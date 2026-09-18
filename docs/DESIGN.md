@@ -1,0 +1,86 @@
+# Mentaculus Design Overview
+
+Mentaculus is a retrofantastical virtual computing environment. Its user interface is influenced by early GUI programming environments — Smalltalk, Oberon, Lisp machines. The core language is based on Prolog, with Clojure and Erlang influences. Persistent data is accessed through a Datalog-like database.
+
+## Vision
+
+A self-contained computing world: a live, explorable environment where code and data live together in a database, and where the UI is built out of the same values users manipulate. Prior iterations of this project exist; some ideas from them may be referenced or revived as work proceeds.
+
+## Concept Map
+
+The three subsystems relate as follows:
+
+- **Language** — the medium of code. A **box** is simultaneously a data structure and a call form. Code is data.
+- **Database** — the single source of mutable state. All mutable state lives in the database, including source code. Boxes carry database ids, binding code to data.
+- **Browser** — where values become visible. A **view** is code (stored in the database) that maps values to UI; a **morph** is a visible representation of a value.
+
+```
+ language (boxes, clauses)          browser (views, morphs)
+        │  code is data                    │  views are code
+        ▼                                  ▼
+     database (EAVT log) ──── values feed ───► morphs on boards/screen
+        ▲
+        └── commands gate all mutations
+```
+
+## Cross-Cutting Principles
+
+- **All values are immutable.** Mutability is handled exclusively via the database.
+- **State lives only in the database.** The language has no mutable variables; the database is the single source of mutable state.
+- **Code lives in the database.** Source is stored as data (`code` attrs on entities), loaded/interpreted, later compiled and cached.
+- **Commands gate transactions.** Every database update goes through a command, and the triggering command is recorded in the transaction — this is the basis for undo.
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| box | Basic compound data structure: an id (database id) plus a list of values. Used for both data and calls. *Contested name — see open questions.* |
+| clause | Head (parameter list) + body (goal list), represented as a "clause" box containing two "list" boxes. |
+| ident (`db.ident`) | Attribute mapping human-readable names to database ids; code refers to names, storage holds ids. |
+| shape | A list of types matching a box's items. |
+| schema | A set of attrs that must be present in a record. |
+| attr | Defines the valid value types for an attribute and the indexes its values join. |
+| view | Code that produces a UI for values of a type. |
+| morph | Visible representation of a value: value + view + position + parent + optional extra data. |
+| board | 2D layout plane (dashboard/slide analogy) on which morphs are positioned. |
+| screen | 2D plane morphs can attach to; moves independently of boards. |
+| command | A message that, when approved, produces a database transaction; recorded in the transaction for undo. |
+
+Naming note: "box" is not settled. Alternatives under consideration include terms abstract enough to cover both data and call roles; the naming question is tracked in open questions.
+
+## Subsystem Docs
+
+- [Language](language.md) — values, boxes, clauses, collections, control flow, dynamic scope.
+- [Database](database.md) — EAVT log, idents, types, code-as-data, commands.
+- [Browser](browser.md) — views, morphs, boards, screen, rendering and events.
+
+## ADR Index
+
+- [0000 — ADR Template](adr/0000-adr-template.md)
+- [0001 — Architecture-agnostic core; deployment deferred](adr/0001-architecture-deferred.md)
+
+## Open Questions
+
+Consolidated from all subsystem docs. This table is the agenda for deep-dive passes.
+
+| # | Question | Owning doc | Suggested decision path |
+|---|---|---|---|
+| 1 | Name for "box" — needs an abstract term not already claimed | language.md | discuss |
+| 2 | Concrete syntax/notation for the language | language.md | discuss, then ADR |
+| 3 | Module/namespace story | language.md | ADR |
+| 4 | Error taxonomy (beyond catch/throw) | language.md | defer to prototype |
+| 5 | How pattern-matching grammar interacts with db.idents | language.md | discuss |
+| 6 | Precise cancellation semantics for concurrent solutions (take-first-n, race) | language.md | ADR |
+| 7 | State/history retention policy — how much is kept, how it's queried | database.md | ADR |
+| 8 | Storage engine: embedded existing vs. custom | database.md | defer to prototype |
+| 9 | Transaction approval flow (who approves commands, how) | database.md | discuss |
+| 10 | Identity/id allocation strategy | database.md | defer to prototype |
+| 11 | How view code executes: server interpreter vs. client-side WASM | browser.md | ADR (depends on ADR-0001) |
+| 12 | Event protocol between client and view code | browser.md | defer to prototype |
+| 13 | Coordinate systems for boards/screen/morphs | browser.md | defer to prototype |
+| 14 | How the retrofantastical aesthetic manifests in rendering primitives | browser.md | discuss |
+| 15 | Deployment: Rust server + JS client vs. WASM-in-browser | adr/0001 | ADR-0001 (deferred; decide after persistence prototyping) |
+
+## Architecture Decision Summary
+
+The core (language + DB engine + view logic) is planned as a platform-neutral Rust crate. Deployment — a Rust server with a JS client, versus the Rust core compiled to WASM running in the browser — is deliberately deferred. See [ADR-0001](adr/0001-architecture-deferred.md) for the comparison, recommendation, and decision criteria.

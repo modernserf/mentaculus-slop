@@ -1,0 +1,29 @@
+# AGENTS.md
+
+## Project
+
+Mentaculus is a retrofantastical virtual computing environment: a Prolog-inspired language, an EAVT-transaction-log database holding all mutable state (including source code), and a web-based UI influenced by Smalltalk, Oberon, and Lisp machines. Start at [docs/DESIGN.md](docs/DESIGN.md) for the overview, concept map, glossary, and open-question agenda.
+
+## Documentation Conventions
+
+- Subsystem docs live in `docs/`: `DESIGN.md` (overview hub), `language.md`, `database.md`, `browser.md`.
+- Each subsystem doc has four sections: **Purpose**, **Core Concepts**, **Invariants**, **Open Questions**.
+- **Open questions** stay in the owning doc's Open Questions section until resolved. When resolved, either answer them in place or promote them to an ADR, and update the summary table in `DESIGN.md`.
+- The consolidated open-questions table in `DESIGN.md` must stay in sync with the subsystem docs — every open question appears in both.
+
+## ADR Process
+
+When a design fork is decided, record it as an architecture decision record at `docs/adr/NNNN-slug.md` (zero-padded, sequential), using `docs/adr/0000-adr-template.md` as the template: status/date, context, decision, consequences. Keep the ADR index in `DESIGN.md` current.
+
+## Build & Test
+
+- `cargo build`
+- `cargo test`
+
+(Currently trivial — the crate is minimal with no dependencies. This section grows as code lands.)
+
+## Working Conventions
+
+- Rust edition 2024.
+- This repository uses **`jj` (jujutsu)**, **not git** — do not assume git-specific workflows, flags, or hooks.
+- **Design before code**: during the current documentation phase, substantive subsystem work begins with the corresponding doc deep-dived and its open questions resolved or ADR'd.
