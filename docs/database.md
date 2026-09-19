@@ -24,7 +24,7 @@ Data integrity is preserved with **schema**, **shape**, **attr**, and **index**:
 
 - A "type" can be a **primitive**, a **schema**, or a more complex expression.
 - A **shape** is a list of types matching a box's items.
-- A **schema** defines a set of attrs that must be present in a record.
+- A **schema** defines a set of attrs that must be present in an entity.
 - An **attr** defines the valid types of its value, and the indexes that the value will be included in.
 - **Indexes** apply further constraint — e.g., a unique-value index.
 - An entity can satisfy **multiple schemas, or none**.
@@ -35,7 +35,7 @@ A comprehensive typechecking system is a future goal, but is not necessary now: 
 
 - **Source code lives in the database.**
 - Code can be loaded from the database and **interpreted**; eventually we will likely want to **compile code and cache** the results.
-- An entity representing something like a "function" has a **`code` attr**.
+- An entity representing something like a "function" has a **`goal` attr**.
 - A schema may define a set of attrs with clause values; this makes the schema function like an **interface**, and the entities that conform to that schema are its **implementations**.
 
 ### Commands

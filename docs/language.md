@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The Mentaculus language is the medium in which all code in the environment is written. It is inspired by Prolog (unification, goals, backtracking), with strong Clojure and Erlang influences (immutable collections, concurrency model). It is mostly functional with dynamic type checking, pervasive pattern matching, and unification. Syntax and notation are open questions (see Open Questions); this doc describes semantics.
+The Mentaculus language is the medium in which all code in the environment is written. It is inspired by Prolog (unification, goals, backtracking), with strong Clojure and Erlang influences (immutable collections, concurrency model). It is mostly functional with dynamic type checking, pervasive pattern matching, and unification. Syntax and notation are open questions (see Open Questions; a working sketch exists under [Concrete Syntax (sketch)](#concrete-syntax-sketch)); this doc describes semantics.
 
 ## Core Concepts
 
@@ -26,16 +26,16 @@ The Mentaculus language is the medium in which all code in the environment is wr
 - A clause is represented as a "clause" box containing two "list" boxes.
 - Evaluation: unify the parameters with the arguments, then evaluate the clause's goals.
 
-### Vec & Map
+### List & Map
 
-- Immutable **vec** and ordered **map**/**set** data structures exist alongside boxes.
+- Immutable **list** and ordered **map**/**set** data structures exist alongside boxes. The square-bracket collection is a **list**; `[a, b]` is sugar for `list(a, b)`.
 
 ### Control Flow
 
 - Control flow is Prolog-like: goals may have multiple solutions, with **backtracking**.
 - There is no direct equivalent to Prolog's "cut". **Soft-cut** is used for if-then-else-style constructs.
 - When a goal has multiple solutions, those solutions are **computed concurrently**.
-- Goals with multiple solutions can be **collected into vecs or maps**; collecting solutions also serves to **join** the tasks spawned for them.
+- Goals with multiple solutions can be **collected into lists or maps**; collecting solutions also serves to **join** the tasks spawned for them.
 - You can take only the **first n solutions** from a goal and **cancel** the rest — or **race** a goal against a timeout.
 - Precise cancellation semantics (what "cancel" guarantees, observable effects of abandoned branches) are an open question.
 
@@ -43,6 +43,109 @@ The Mentaculus language is the medium in which all code in the environment is wr
 
 - **`provide` / `use`**: syntax for context, i.e. "dynamic scope".
 - **`catch` / `throw`**: syntax for nonlocal control flow.
+
+## Concrete Syntax (sketch)
+
+> **This is a working sketch, not a fixed decision.** Nothing here is settled; see open question #2 (tracked in [DESIGN.md](DESIGN.md)). Where details are unspecified, semantics follow popular-language conventions.
+
+**Literals.** Integers, floats, and strings (double-quoted). Plain identifiers name variables; `_` is an unbound placeholder. `//` starts a line comment.
+
+**Box literals.** A box is written as an identifier (which may be namespaced with dots) followed by values in parentheses:
+
+```
+foo.bar(123, "hello", baz.quux())
+```
+
+- The parentheses are what mark a box literal: an identifier followed by `()` is a box (a bare id), not a variable. The identifier may be bare (`baz()`) or dotted (`baz.quux()`).
+- Dotted identifiers are a namespace *convention* for now (namespace semantics are open question #3).
+- Newlines and commas are interchangeable separators.
+
+**List sugar.** Square brackets are sugar for a `list` box: `[123, "hello"]` ≡ `list(123, "hello")`.
+
+**Operators as boxes.** Operators are ordinary boxes in prefix position: `a = b` ≡ `=(a, b)`.
+
+**Clause literals.** The anonymous form
+
+```
+[arg1, arg2]::
+    some_goal(arg3, arg2)
+    another_goal(arg1, arg3)
+end
+```
+
+desugars to `clause([arg1, arg2], [some_goal(arg3, arg2), another_goal(arg1, arg3)])`. The named form
+
+```
+some.clause(arg1, arg2):: ... end
+```
+
+desugars to `clause(some.clause(arg1, arg2), [...goals...])`.
+
+**Maps.** Written with braces, as a set of box entries: `{foo(), bar(123), baz(quux())}`.
+
+### DB notation
+
+DB notation is a text format for initializing a database, using boxes for syntax. 
+
+DB notation is used for the glossary entries.
+
+A top-level box describes an entity. The box's id (as represented in text) is the entity's `db.ident`. The box's items are the entity's attrs. Attribute heads may be bare or dotted — the parentheses are what make them boxes. For example:
+
+```
+foo(
+    db.doc("a foo entity")
+)
+```
+
+Produces the `(entity, attr, value)` database items:
+
+```
+(id, db.ident(), "foo")
+(id, db.doc(), "a foo entity")
+```
+
+When an entity has multiple values for one attr, each value is its own repeated field occurrence — not multiple values packed into one field:
+
+```
+some_entity(
+    some_attr("first value")
+    some_attr("second value")
+)
+```
+
+Produces:
+
+```
+(id, db.ident(), "some_entity")
+(id, some_attr(), "first value")
+(id, some_attr(), "second value")
+```
+
+A clause item inside an entity becomes an attr whose value is the clause:
+
+```
+int.in_range(
+    db.doc("succeeds if val between min and max")
+    [val, min, max]::
+        val >= min
+        val < max
+    end
+
+    test()::
+        test.ok(int.in_range(5, 0, 10))
+        test.fail(int.in_range(20, 0, 10))
+    end
+)
+```
+
+Produces
+
+```
+(id, db.ident(), "int.in_range")
+(id, db.doc(), "succeeds if val between min and max")
+(id, goal(), clause([val, min, max], [>=(val, min), <(val, max)]))
+(id, test(), clause([], [test.ok(int.in_range(5, 0, 10)), test.fail(int.in_range(20, 0, 10))]))
+```
 
 ## Invariants
 
@@ -55,7 +158,7 @@ The Mentaculus language is the medium in which all code in the environment is wr
 ## Open Questions
 
 - **Name for "box"**: the term needs to be abstract enough to cover both data and call roles, and unclaimed; alternatives are under consideration (tracked in [DESIGN.md](DESIGN.md) as question 1).
-- **Concrete syntax/notation**: no surface syntax is fixed yet.
+- **Concrete syntax/notation**: a working sketch exists under [Concrete Syntax (sketch)](#concrete-syntax-sketch), but the question remains open — the sketch is a baseline to react to, not a fixed decision.
 - **Module/namespace story**: how code is organized and namespaced.
 - **Error taxonomy**: what errors exist beyond catch/throw, and how they're represented.
 - **Pattern-matching grammar vs. db.idents**: how the pattern-matching syntax interacts with the name↔id indirection (can patterns match on structure? on names?).

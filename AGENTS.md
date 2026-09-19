@@ -6,10 +6,10 @@ Mentaculus is a retrofantastical virtual computing environment: a Prolog-inspire
 
 ## Documentation Conventions
 
-- Subsystem docs live in `docs/`: `DESIGN.md` (overview hub), `language.md`, `database.md`, `browser.md`.
-- Each subsystem doc has four sections: **Purpose**, **Core Concepts**, **Invariants**, **Open Questions**.
+- Subsystem docs live in `docs/`: `DESIGN.md` (overview hub), `language.md`, `database.md`, `browser.md`. Cross-cutting docs also live in `docs/` and follow the same conventions; currently: `glossary.md` (authoritative definitions as DB entity notation).
+- Each subsystem and cross-cutting doc has four sections: **Purpose**, **Core Concepts**, **Invariants**, **Open Questions**.
 - **Open questions** stay in the owning doc's Open Questions section until resolved. When resolved, either answer them in place or promote them to an ADR, and update the summary table in `DESIGN.md`.
-- The consolidated open-questions table in `DESIGN.md` must stay in sync with the subsystem docs — every open question appears in both.
+- The consolidated open-questions table in `DESIGN.md` must stay in sync with the subsystem and cross-cutting docs — every open question appears in both.
 
 ## ADR Process
 

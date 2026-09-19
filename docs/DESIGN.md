@@ -38,15 +38,24 @@ The three subsystems relate as follows:
 | clause | Head (parameter list) + body (goal list), represented as a "clause" box containing two "list" boxes. |
 | ident (`db.ident`) | Attribute mapping human-readable names to database ids; code refers to names, storage holds ids. |
 | shape | A list of types matching a box's items. |
-| schema | A set of attrs that must be present in a record. |
+| schema | A set of attrs that must be present in an entity. |
 | attr | Defines the valid value types for an attribute and the indexes its values join. |
 | view | Code that produces a UI for values of a type. |
 | morph | Visible representation of a value: value + view + position + parent + optional extra data. |
 | board | 2D layout plane (dashboard/slide analogy) on which morphs are positioned. |
 | screen | 2D plane morphs can attach to; moves independently of boards. |
 | command | A message that, when approved, produces a database transaction; recorded in the transaction for undo. |
+| list | Immutable ordered collection; `[a, b]` is sugar for `list(a, b)`. |
+| map | Immutable ordered map/set alongside lists and boxes. |
+| goal | An element of a clause's body; may have multiple solutions, evaluated with backtracking and concurrency. |
+| entity | The unit of stored state in the EAVT log. |
+| transaction | The unit of database mutation; records its triggering command (the basis for undo). |
+| index | A constraint attached to an attr's values (e.g. unique-value). |
+| value | An immutable datum: primitives, boxes, lists, maps, and database entities. |
 
 Naming note: "box" is not settled. Alternatives under consideration include terms abstract enough to cover both data and call roles; the naming question is tracked in open questions.
+
+This table is a one-line summary. The full, authoritative glossary — written as parseable DB entity notation — lives in [glossary.md](glossary.md). When editing a definition, edit glossary.md first.
 
 ## Subsystem Docs
 
@@ -66,7 +75,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | # | Question | Owning doc | Suggested decision path |
 |---|---|---|---|
 | 1 | Name for "box" — needs an abstract term not already claimed | language.md | discuss |
-| 2 | Concrete syntax/notation for the language | language.md | discuss, then ADR |
+| 2 | Concrete syntax/notation for the language — a working sketch now exists in language.md ("Concrete Syntax (sketch)"), but the question stays open | language.md | discuss, then ADR |
 | 3 | Module/namespace story | language.md | ADR |
 | 4 | Error taxonomy (beyond catch/throw) | language.md | defer to prototype |
 | 5 | How pattern-matching grammar interacts with db.idents | language.md | discuss |
@@ -80,6 +89,8 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 13 | Coordinate systems for boards/screen/morphs | browser.md | defer to prototype |
 | 14 | How the retrofantastical aesthetic manifests in rendering primitives | browser.md | discuss |
 | 15 | Deployment: Rust server + JS client vs. WASM-in-browser | adr/0001 | ADR-0001 (deferred; decide after persistence prototyping) |
+| 16 | Structured rich-text type for `db.doc` (currently plain string) | glossary.md | discuss |
+| 17 | How glossary entries are validated against actual schemas | glossary.md | defer to prototype |
 
 ## Architecture Decision Summary
 
