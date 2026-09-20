@@ -80,8 +80,54 @@ Solutions are collected in input order (`1` from the first block, `2` from the s
 
 ### Dynamic Scope & Nonlocal Flow
 
-- **`provide` / `use`**: syntax for context, i.e. "dynamic scope".
-- **`catch` / `throw`**: syntax for nonlocal control flow.
+Two primitive pairs implement dynamically-scoped communication between a sender deep in the call stack and a receiver established further up: **`provide`/`use`** for context ("dynamic scope") and **`catch`/`throw`** for nonlocal control flow.
+
+**`provide(clause, [body...])` / `use(goal)`.** `provide` defines a dynamically-scoped goal, accessible via `use` in goals executing in the scope of the body:
+
+```
+// use a value in a child:
+log("A")
+use(foo(result, "input"))
+log("C")
+
+// provide a value in a parent:
+provide(foo(result, input)::
+    log("B")
+    check(input) // TODO: what happens if this fails?
+    result = "result"
+end, [
+    // code in this scope can `use(foo(result, input))`
+])
+log("D")
+```
+
+When `use` sends a goal, it is matched against the clauses of enclosing `provide` forms by unification. When one matches, the handler's body runs with the use site's bindings, and control **resumes at the use site** — the log order above is A, B, C, D.
+
+**`catch(clause, [body...])` / `throw(goal)`.** `catch` defines a dynamically scoped handler for values produced by `throw` in goals executing in the scope of the body:
+
+```
+// throw an exit in child
+log("A")
+throw(bar("error"))
+// code after this point is unreachable
+
+// catch an exit in parent
+catch(bar(message)::
+    log("B")
+end, [
+    // code in this scope can `throw(bar(error))`
+])
+// goals following this run whether or not bar(_) is thrown
+log("C")
+```
+
+`throw` sends a goal up the dynamic scope to a matching `catch`; goals after the throw in the sending context are **unreachable**. The handler runs with the thrown goal's bindings, and control **resumes after the catch block** — the log order above is A, B, C.
+
+**Key difference — resume point.** With `provide`, control resumes from the handler back to the **use site**; with `catch`, control resumes from the handler to **after the catch block**. The log orderings in the examples above demonstrate this.
+
+**Sender/receiver matching.** The receiver is matched with the sender via unification. Nesting implies sent goals "bubble up" the chain of receivers; a matching receiver handles the goal. Two behaviors are open (tracked in [DESIGN.md](DESIGN.md) as question 21): receiver-selection order among nested receivers (e.g. innermost-first), and what happens when a matching receiver *fails*. A possible `then`-block design, analogous to `try_then_else`, has been sketched for the failure case — failures in the first block let the error bubble up to the next receiver, while failures in the second block fail "for real" — but this is a sketch under consideration, not a decision.
+
+**Unhandled context.** What happens when a thrown error is not caught, or a used goal is not provided, is open (tracked in [DESIGN.md](DESIGN.md) as question 22). Note these primitives are distinct from the broader error-taxonomy question (question 4): `catch`/`throw` here are a control-flow mechanism, not an error-representation scheme.
 
 ## Concrete Syntax (sketch)
 
@@ -227,3 +273,5 @@ Produces
 - **Name for "goal"**: the Prolog loanword is used differently here — inline clause bodies act as lambdas, which Prolog has no inline form for. A rename is under consideration (tracked in [DESIGN.md](DESIGN.md) as question 18).
 - **`collect_while` semantics**: exact signature, state threading protocol, what "stop when you've collected what you need" means, and cancellation guarantees (tracked in [DESIGN.md](DESIGN.md) as question 19).
 - **Comprehension grammar**: how `[x for ...goals...]` maps to a collection call — the comprehension sits in expression position while the equivalent `list.collect`/`map.collect` call with an inline clause sits in statement position, so it is an equivalence, not a strict desugaring; fresh variable binding rules and nested patterns are also open (tracked in [DESIGN.md](DESIGN.md) as question 20).
+- **Handler-failure propagation for `provide`/`catch`**: when a receiver clause matches but fails, does control bubble up to the next receiver or does the current execution fail? Would a `then`-block design (analogous to `try_then_else`) distinguish bubble-up failure from real failure? Also, receiver-selection order among nested receivers (e.g. innermost-first) is unsettled. Includes the inline TODO in the provide example (what happens if `check(input)` fails?) (tracked in [DESIGN.md](DESIGN.md) as question 21).
+- **Unhandled context**: what happens when a thrown error is not caught, or a used goal is not provided (tracked in [DESIGN.md](DESIGN.md) as question 22).

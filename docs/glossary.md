@@ -175,6 +175,26 @@ collect_while(
     db.schema(goal())
 )
 
+provide(
+    db.doc("Defines a dynamically-scoped goal for the scope of its body: provide(clause, [body...]). Goals sent with use from within the body are matched against the clause by unification and, when they match, the handler runs with control resuming at the use site.")
+    db.schema(goal())
+)
+
+use(
+    db.doc("Sends a goal to enclosing dynamically-scoped definitions (see provide): use(goal). Goals are matched against receivers by unification and control resumes at the use site after a handler succeeds. Receiver-selection order among nested receivers (e.g. innermost-first) is unsettled. (Tracked in DESIGN.md as question #21.)")
+    db.schema(goal())
+)
+
+catch(
+    db.doc("Defines a dynamically scoped handler for the scope of its body: catch(clause, [body...]). Values thrown with throw from within the body are matched against the clause, the handler runs, and control resumes after the catch block.")
+    db.schema(goal())
+)
+
+throw(
+    db.doc("Sends a goal (typically an error value) up the dynamic scope to a matching catch handler: throw(goal). Goals after the throw in the sending context are unreachable.")
+    db.schema(goal())
+)
+
 ```
 
 ## Invariants

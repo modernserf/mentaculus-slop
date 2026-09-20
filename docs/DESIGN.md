@@ -94,6 +94,8 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 18 | Term for "goal" — the Prolog loanword is used differently here (inline clause bodies act as lambdas; Prolog has no inline clauses-as-lambdas); consider renaming | language.md | discuss |
 | 19 | `collect_while` semantics: exact signature, state threading protocol, what "stop when you've collected what you need" means, and cancellation guarantees | language.md | ADR (relates to #6 cancellation) |
 | 20 | Comprehension grammar: how `[x for ...goals...]` maps to a collection call — the comprehension is used in expression position while the equivalent `list.collect`/`map.collect` call with an inline clause is in statement position, so it is an equivalence, not a strict desugaring (fresh variable binding rules? nested patterns?) | language.md | discuss |
+| 21 | Handler-failure propagation for `provide`/`catch`: when a matching receiver clause fails, does control bubble up to the next receiver or does the execution fail? Would a `then`-block design (analogous to `try_then_else`) distinguish bubble-up failure from real failure? Receiver-selection order among nested receivers is also unsettled. Includes the inline TODO in the provide example (what happens if `check(input)` fails?) | language.md | discuss |
+| 22 | Unhandled context: what happens when a thrown error is not caught, or a used goal is not provided | language.md | discuss |
 
 ## Architecture Decision Summary
 
