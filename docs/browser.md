@@ -28,6 +28,14 @@ The browser is Mentaculus's user interface layer: the part where values become v
 - The **screen moves independently of the board**.
 - Framing: the screen/board relationship is in some sense an **inversion of window and desktop** — instead of windows floating over a static desktop, boards are the movable objects carried on the screen plane.
 
+### UI Primitives
+
+- A view renders **UI primitives** or composes other views; primitives are the only way pixels appear. The primitives are `ui.text`, `ui.line`, `ui.rect`, and `ui.image` (see the [glossary](glossary.md)).
+- **Coordinate plane**: the origin is at the top-left; positions are given in logical pixels as float pairs (`ui.position`), so subpixel positioning within the logical grid is possible. One logical pixel — the smallest common border width of UI elements — is several device pixels across, giving the chunky resolution characteristic of the retro aesthetic; exact scaling factors are not yet fixed. Anchoring is top-left for text and images.
+- **Stroke asymmetry**: line strokes are drawn *outset* — a line from (0,0) to (10,0) with a 3px stroke fills (0,0) to (12,2) — while rect strokes are drawn *inset* (border-box semantics, unlike SVG's centered strokes).
+- **Styles are entities**: `ui.text.style`, `ui.line.style`, and `ui.rect.style` are referenced by id from the primitives and can be shared across elements, consistent with the database invariant that stored references use ids. Corner rounding on `ui.rect` is a style attribute, not a separate primitive.
+- **Composition**: primitives are drawn at absolute positions; how they compose inside morphs and boards is part of the existing coordinate-systems question below.
+
 ## Invariants
 
 - A morph's view is always type-compatible with its value.
@@ -39,4 +47,9 @@ The browser is Mentaculus's user interface layer: the part where values become v
 - **View execution model**: how view code runs — interpreted on a server, or compiled to WASM and run client-side. (ADR; depends on [ADR-0001](adr/0001-architecture-deferred.md).)
 - **Event protocol**: how events travel between the web client and view code.
 - **Coordinate systems**: how positions are expressed across boards, screen, and nested morphs.
-- **Aesthetic**: how the retrofantastical theme manifests in the rendering primitives (text, rectangle, line, image).
+- **Aesthetic**: how the retrofantastical theme manifests in the rendering primitives — see **UI Primitives** above and the corresponding glossary entries (`ui.text`, `ui.line`, `ui.rect`, `ui.image`).
+- **Text style flags**: is the "style" part of `ui.text.style` (bold, italic, ...) a set of cardinality-many flag attrs, an enum attr, or a bitmask?
+- **Dash-style**: does `ui.line.style` need a dash pattern at all, and if so how is it expressed (an entity? a list of on/off lengths)?
+- **Color representation**: numeric tuple vs. named-color entity for `color`; how is alpha handled?
+- **Image representation**: what encoding does `image` use (PNG? raw bytes plus separate metadata?), and how do views supply image data?
+- **Style identity and lifecycle**: how style entities are created and edited — presumably via commands/transactions like all state — and whether views share a style registry.

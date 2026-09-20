@@ -19,6 +19,8 @@ entity_name(
 
 When an entity has multiple values for one attr, each value is its own repeated field occurrence — not multiple values packed into one field. See [DB notation](language.md#db-notation).
 
+Schema parents follow a convention: an entity whose instances are primitive datums declares `db.schema(value())`; an entity whose instances are structured values implemented as boxes declares `db.schema(shape())`, meaning instances are boxes whose items match the entity's shape.
+
 ### Entries
 
 ```
@@ -52,7 +54,7 @@ box(
 )
 
 shape(
-    db.doc("A definition for a box, with a list of types matching a box's items.")
+    db.doc("A definition for a box: a list of types matching the box's items. Entities whose instances are structured box values (list, clause, ui.position, color, image) declare shape() as their schema.")
     db.schema(db.schema())
 )
 list(
@@ -81,10 +83,27 @@ db.schema(
     db.doc("A set of attrs that must be present in an entity.")
     db.schema(db.schema())
     db.schema(db.attr())
+    db.schema.attr(db.schema.attr())
+)
+db.schema.attr(
+    db.doc("An attr expected by a schema.")
+    db.schema(db.attr())
+    db.attr.type(db.attr())
 )
 db.attr(
     db.doc("Defines the valid value types for an attribute and the indexes its values join.")
     db.schema(db.schema())
+    db.schema.attr(db.attr.type())
+    db.schema.attr(db.attr.index())
+)
+db.attr.type(
+    db.doc("Attr holding the declared value type of an attribute — the \"type\" side of an attr definition.")
+    db.schema(db.attr())
+)
+db.attr.index(
+    db.doc("Attr holding an index constraint attached to an attribute. Its values have type db.index.")
+    db.schema(db.attr())
+    db.attr.type(db.index())
 )
 db.command(
     db.doc("A message that, when approved, produces a database transaction; recorded in the transaction for undo.")
@@ -99,7 +118,7 @@ db.transaction(
 )
 db.index(
     db.doc("A constraint attached to an attr's values — e.g. a unique-value index — determining how values join and what integrity is enforced.")
-    db.schema(db.attr())
+    db.schema(db.schema())
 )
 
 view(
@@ -118,6 +137,109 @@ board(
 screen(
     db.doc("2D plane morphs can attach to; moves independently of boards.")
     db.schema(db.schema())
+)
+
+ui.primitive(
+    db.doc("Parent schema for rendering goals: the only way pixels appear on screen. Views render ui primitives or compose other views; primitives are drawn at absolute positions on the coordinate plane.")
+    db.schema(db.schema())
+)
+ui.text(
+    db.doc("Renders one line of text, anchored at its position's top-left corner. No wrapping, multi-style runs, or alignment — those are delegated to higher-level views/components.")
+    db.schema(ui.primitive())
+)
+ui.line(
+    db.doc("Renders a stroked line between two positions. The stroke is drawn outset: a line from (0,0) to (10,0) with a 3px stroke fills the rectangle (0,0) to (12,2) — the stroke extends outward from the segment, not centered on it.")
+    db.schema(ui.primitive())
+)
+ui.rect(
+    db.doc("Renders a rectangle. The stroke is drawn inset: the outline occupies the border-box interior, so the stated corners bound the drawn pixels (unlike SVG, whose default stroke is centered on the path).")
+    db.schema(ui.primitive())
+)
+ui.image(
+    db.doc("Renders an image, anchored at its position's top-left corner.")
+    db.schema(ui.primitive())
+)
+
+ui.position(
+    db.doc("A point on the coordinate plane: (x, y) floats, origin at the top-left, units are logical pixels. Because the components are floats, subpixel rendering is possible within the logical grid.")
+    db.schema(shape())
+)
+
+color(
+    db.doc("A color value referenced by style entities. Its representation — numeric tuple vs. named-color entity — and alpha handling are open. (Tracked in DESIGN.md as question #25.)")
+    db.schema(shape())
+)
+image(
+    db.doc("An image value: pixel data plus enough metadata to draw it. Its encoding — e.g. PNG vs. raw bytes with separate metadata — is open. (Tracked in DESIGN.md as question #26.)")
+    db.schema(shape())
+)
+
+ui.text.style(
+    db.doc("Text styling: font, size, and style flags (bold, italic, ...). Referenced by id from ui.text entities; style entities are shared across elements.")
+    db.schema(db.schema())
+    db.schema.attr(ui.style.font_face())
+    db.schema.attr(ui.style.font_size())
+    db.schema.attr(ui.style.font_style())
+    db.schema.attr(ui.style.text_color())
+)
+ui.line.style(
+    db.doc("Line styling: stroke width and color, plus a contemplated dash pattern (whether dash-style is needed at all, and how it would be expressed, is open). Referenced by id from ui.line entities; style entities are shared across elements.")
+    db.schema(db.schema())
+    db.schema.attr(ui.style.stroke_color())
+    db.schema.attr(ui.style.stroke_width())
+    db.schema.attr(ui.style.stroke_pattern())
+)
+ui.rect.style(
+    db.doc("Shape styling: line styling (stroke) plus a fill color. Referenced by id from ui.rect entities; style entities are shared across elements.")
+    db.schema(db.schema())
+    db.schema.attr(ui.style.stroke_color())
+    db.schema.attr(ui.style.stroke_width())
+    db.schema.attr(ui.style.stroke_pattern())
+    db.schema.attr(ui.style.fill_color())
+    db.schema.attr(ui.style.corner_radius())
+)
+ui.style.stroke_color(
+    db.doc("Stroke color for line and rect styling.")
+    db.schema(db.attr())
+    db.attr.type(color())
+)
+ui.style.stroke_width(
+    db.doc("Stroke width for line and rect styling, in logical pixels.")
+    db.schema(db.attr())
+    db.attr.type(float())
+)
+ui.style.stroke_pattern(
+    db.doc("Dash/stroke pattern for line and rect styling; contemplated, not settled. (Tracked in DESIGN.md as question #24.)")
+    db.schema(db.attr())
+)
+ui.style.fill_color(
+    db.doc("Fill color for ui.rect.style.")
+    db.schema(db.attr())
+    db.attr.type(color())
+)
+ui.style.corner_radius(
+    db.doc("Corner-rounding radii: (rx, ry) floats, giving an elliptical rounding profile for ui.rect.")
+    db.schema(db.attr())
+    db.attr.type([float(), float()])
+)
+ui.style.font_face(
+    db.doc("Typeface name for ui.text.style. Naming scheme (system fonts vs. entities bundling font data) is undecided.")
+    db.schema(db.attr())
+    db.attr.type(string())
+)
+ui.style.font_size(
+    db.doc("Font size for ui.text.style, in logical pixels.")
+    db.schema(db.attr())
+    db.attr.type(float())
+)
+ui.style.font_style(
+    db.doc("Style flags (bold, italic, ...) for ui.text.style. Representation is open. (Tracked in DESIGN.md as question #23.)")
+    db.schema(db.attr())
+)
+ui.style.text_color(
+    db.doc("Text fill color for ui.text.style.")
+    db.schema(db.attr())
+    db.attr.type(color())
 )
 
 test(

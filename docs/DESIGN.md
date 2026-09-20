@@ -44,6 +44,17 @@ The three subsystems relate as follows:
 | morph | Visible representation of a value: value + view + position + parent + optional extra data. |
 | board | 2D layout plane (dashboard/slide analogy) on which morphs are positioned. |
 | screen | 2D plane morphs can attach to; moves independently of boards. |
+| `ui.primitive` | Parent schema for rendering goals — the only way pixels appear on screen. |
+| `ui.text` | Renders one line of text, top-left anchored; no wrapping/multi-style/alignment. |
+| `ui.line` | Stroked line between two positions; stroke is drawn outset. |
+| `ui.rect` | Rectangle with stroke drawn inset; corner rounding via style attribute. |
+| `ui.image` | Renders an image, top-left anchored. |
+| `ui.text.style` | Text styling (font, size, flags); referenced by id, shared across elements. |
+| `ui.line.style` | Line styling (stroke width, color; dash pattern contemplated); referenced by id, shared. |
+| `ui.rect.style` | Rect styling (stroke + fill + corner radius); referenced by id, shared. |
+| `ui.position` | A point on the coordinate plane: float (x, y), origin top-left, logical pixels (one logical pixel ≈ several device pixels — the chunky retro grid). |
+| color | A color value referenced by style entities; representation is open (question #25). |
+| image | An image value: pixel data plus metadata; encoding is open (question #26). |
 | command | A message that, when approved, produces a database transaction; recorded in the transaction for undo. |
 | list | Immutable ordered collection; `[a, b]` is sugar for `list(a, b)`. |
 | map | Immutable sorted map/set alongside lists and boxes. |
@@ -96,6 +107,11 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 20 | Comprehension grammar: how `[x for ...goals...]` maps to a collection call — the comprehension is used in expression position while the equivalent `list.collect`/`map.collect` call with an inline clause is in statement position, so it is an equivalence, not a strict desugaring (fresh variable binding rules? nested patterns?) | language.md | discuss |
 | 21 | Handler-failure propagation for `provide`/`catch`: when a matching receiver clause fails, does control bubble up to the next receiver or does the execution fail? Would a `then`-block design (analogous to `try_then_else`) distinguish bubble-up failure from real failure? Receiver-selection order among nested receivers is also unsettled. Includes the inline TODO in the provide example (what happens if `check(input)` fails?) | language.md | discuss |
 | 22 | Unhandled context: what happens when a thrown error is not caught, or a used goal is not provided | language.md | discuss |
+| 23 | Text style flags: flag attrs vs. enum attr vs. bitmask on `ui.text.style` | browser.md | discuss |
+| 24 | Dash-style: whether `ui.line.style` needs a dash pattern and how it would be expressed | browser.md | discuss |
+| 25 | Color representation: numeric tuple vs. named-color entity; alpha handling | browser.md | discuss |
+| 26 | Image representation: encoding (PNG? raw bytes + metadata?) and how views supply image data | browser.md | discuss |
+| 27 | Style identity and lifecycle: how style entities are created/edited and whether views share a registry | browser.md | discuss |
 
 ## Architecture Decision Summary
 
