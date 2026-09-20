@@ -28,16 +28,55 @@ The Mentaculus language is the medium in which all code in the environment is wr
 
 ### List & Map
 
-- Immutable **list** and ordered **map**/**set** data structures exist alongside boxes. The square-bracket collection is a **list**; `[a, b]` is sugar for `list(a, b)`.
+- Immutable **list** and sorted **map**/**set** data structures exist alongside boxes. The square-bracket collection is a **list**; `[a, b]` is sugar for `list(a, b)`.
 
 ### Control Flow
 
 - Control flow is Prolog-like: goals may have multiple solutions, with **backtracking**.
-- There is no direct equivalent to Prolog's "cut". **Soft-cut** is used for if-then-else-style constructs.
+- There is no direct equivalent to Prolog's "cut". **Soft-cut** is used for if-then-else-style constructs (see `try_then_else` below).
 - When a goal has multiple solutions, those solutions are **computed concurrently**.
 - Goals with multiple solutions can be **collected into lists or maps**; collecting solutions also serves to **join** the tasks spawned for them.
 - You can take only the **first n solutions** from a goal and **cancel** the rest — or **race** a goal against a timeout.
-- Precise cancellation semantics (what "cancel" guarantees, observable effects of abandoned branches) are an open question.
+- Precise cancellation semantics (what "cancel" guarantees, observable effects of abandoned branches) are an open question (tracked in [DESIGN.md](DESIGN.md) as question 6).
+
+The success/failure, application, conditional, and collection primitives below are the language's control-flow vocabulary. Semantics described here are the working specification; where noted, details remain open.
+
+**Success and failure.** `ok()` is a goal that always succeeds with exactly one solution. `fail()` is a goal that always fails (zero solutions).
+
+**Application.** `apply([args...], goal)` calls a goal with additional arguments:
+
+- When `goal` is a clause, the arguments are unified with the clause's parameter list:
+
+  ```
+  apply([choice, 1, 2], [x, y, z]:: x = z end)
+  // choice = 2
+  ```
+
+- When `goal` is another box (a call form), the arguments are **prepended** to the box's existing items:
+
+  ```
+  apply([5], int.in_range(1, 10))
+  // ≡ int.in_range(5, 1, 10)
+  ```
+
+**Soft-cut conditional.** `try_then_else([try...], [then...], [else...])` evaluates the try block; for **every** try solution, the then block proceeds (with that solution's bindings). If the try block has **no** solutions, the else block runs. This is the language's soft-cut: it subsumes if-then-else. It is modelled on Prolog's soft-cut if-then-else (`*->`), with the difference that here every try solution flows through to the then block rather than committing to the first.
+
+**Concurrent conjunction.** `try_and([try...], [and...])` evaluates both blocks **concurrently**, allowing multiple solutions — a parallel conjunction. Both sides' solution streams are joined at collection.
+
+**Collection.** `list.collect(list, goal)` collects all solutions to `goal` into `list`, **in input order** (deterministically), not completion order; collection is also the join point for the goal's concurrent tasks. `map.collect(map, goal)` does the same for maps; because maps are **sorted**, not ordered, input-order preservation does not apply to them.
+
+The comprehension syntax `[x for ...goals...]` is collection written in expression position — equivalent to `list.collect` (or `map.collect` for `{x for ...goals...}`) with the goals wrapped in an inline clause — see [Concrete Syntax (sketch)](#concrete-syntax-sketch).
+
+Order preservation example:
+
+```
+list = [x for try_and([sleep(1000), x = 1], [x = 2])]
+// list = [1, 2]
+```
+
+Solutions are collected in input order (`1` from the first block, `2` from the second), not completion order, even though the second block finishes first.
+
+**Bounded collection.** `collect_while(result, init_state, goal)` collects solutions **in production order**, carrying state between solutions, and stops when enough has been collected, cancelling pending solutions. Timeouts and take-first-n limits are implemented in terms of this primitive. Its exact signature and semantics are not settled (tracked in [DESIGN.md](DESIGN.md) as question 19).
 
 ### Dynamic Scope & Nonlocal Flow
 
@@ -82,6 +121,28 @@ some.clause(arg1, arg2):: ... end
 desugars to `clause(some.clause(arg1, arg2), [...goals...])`.
 
 **Maps.** Written with braces, as a set of box entries: `{foo(), bar(123), baz(quux())}`.
+
+**Comprehensions.** List and map comprehensions are collection in expression position:
+
+```
+list = [x for goal(y), another_goal(x, y)]
+```
+
+is equivalent to
+
+```
+list.collect(list, [x]::
+    goal(y)
+    another_goal(x, y)
+end)
+```
+
+The comprehension body is a comma/newline-separated sequence of goals; it is wrapped in an inline clause whose parameter is the bound variable. This is an equivalence rather than a strict desugaring: the comprehension appears in **expression** position, while the goal/clause form appears in **statement** position. The precise grammar (fresh-variable rules, nested patterns, multiple or structured bindings) is open question #20 (tracked in [DESIGN.md](DESIGN.md)). Comprehensions compose with the control-flow primitives — e.g. order-preserving collection over a concurrent conjunction:
+
+```
+list = [x for try_and([sleep(1000), x = 1], [x = 2])]
+// list = [1, 2]
+```
 
 ### DB notation
 
@@ -162,4 +223,7 @@ Produces
 - **Module/namespace story**: how code is organized and namespaced.
 - **Error taxonomy**: what errors exist beyond catch/throw, and how they're represented.
 - **Pattern-matching grammar vs. db.idents**: how the pattern-matching syntax interacts with the name↔id indirection (can patterns match on structure? on names?).
-- **Cancellation semantics**: precise guarantees for take-first-n cancellation and goal-vs-timeout races.
+- **Cancellation semantics**: precise guarantees for take-first-n cancellation and goal-vs-timeout races (tracked in [DESIGN.md](DESIGN.md) as question 6; see also question 19 on `collect_while`).
+- **Name for "goal"**: the Prolog loanword is used differently here — inline clause bodies act as lambdas, which Prolog has no inline form for. A rename is under consideration (tracked in [DESIGN.md](DESIGN.md) as question 18).
+- **`collect_while` semantics**: exact signature, state threading protocol, what "stop when you've collected what you need" means, and cancellation guarantees (tracked in [DESIGN.md](DESIGN.md) as question 19).
+- **Comprehension grammar**: how `[x for ...goals...]` maps to a collection call — the comprehension sits in expression position while the equivalent `list.collect`/`map.collect` call with an inline clause sits in statement position, so it is an equivalence, not a strict desugaring; fresh variable binding rules and nested patterns are also open (tracked in [DESIGN.md](DESIGN.md) as question 20).

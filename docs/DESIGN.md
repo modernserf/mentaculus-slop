@@ -46,7 +46,7 @@ The three subsystems relate as follows:
 | screen | 2D plane morphs can attach to; moves independently of boards. |
 | command | A message that, when approved, produces a database transaction; recorded in the transaction for undo. |
 | list | Immutable ordered collection; `[a, b]` is sugar for `list(a, b)`. |
-| map | Immutable ordered map/set alongside lists and boxes. |
+| map | Immutable sorted map/set alongside lists and boxes. |
 | goal | An element of a clause's body; may have multiple solutions, evaluated with backtracking and concurrency. |
 | entity | The unit of stored state in the EAVT log. |
 | transaction | The unit of database mutation; records its triggering command (the basis for undo). |
@@ -79,7 +79,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 3 | Module/namespace story | language.md | ADR |
 | 4 | Error taxonomy (beyond catch/throw) | language.md | defer to prototype |
 | 5 | How pattern-matching grammar interacts with db.idents | language.md | discuss |
-| 6 | Precise cancellation semantics for concurrent solutions (take-first-n, race) | language.md | ADR |
+| 6 | Precise cancellation semantics for concurrent solutions (take-first-n, race); `collect_while` — the primitive limits/timeouts build on — shares these open questions | language.md | ADR |
 | 7 | State/history retention policy — how much is kept, how it's queried | database.md | ADR |
 | 8 | Storage engine: embedded existing vs. custom | database.md | defer to prototype |
 | 9 | Transaction approval flow (who approves commands, how) | database.md | discuss |
@@ -91,6 +91,9 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 15 | Deployment: Rust server + JS client vs. WASM-in-browser | adr/0001 | ADR-0001 (deferred; decide after persistence prototyping) |
 | 16 | Structured rich-text type for `db.doc` (currently plain string) | glossary.md | discuss |
 | 17 | How glossary entries are validated against actual schemas | glossary.md | defer to prototype |
+| 18 | Term for "goal" — the Prolog loanword is used differently here (inline clause bodies act as lambdas; Prolog has no inline clauses-as-lambdas); consider renaming | language.md | discuss |
+| 19 | `collect_while` semantics: exact signature, state threading protocol, what "stop when you've collected what you need" means, and cancellation guarantees | language.md | ADR (relates to #6 cancellation) |
+| 20 | Comprehension grammar: how `[x for ...goals...]` maps to a collection call — the comprehension is used in expression position while the equivalent `list.collect`/`map.collect` call with an inline clause is in statement position, so it is an equivalence, not a strict desugaring (fresh variable binding rules? nested patterns?) | language.md | discuss |
 
 ## Architecture Decision Summary
 

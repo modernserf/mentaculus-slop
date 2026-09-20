@@ -43,7 +43,7 @@ bytes(
     db.schema(value())
 )
 map(
-    db.doc("Immutable ordered map (and set) data structure existing alongside lists and boxes; goals with multiple solutions can be collected into maps.")
+    db.doc("Immutable sorted map (and set) data structure existing alongside lists and boxes; goals with multiple solutions can be collected into maps.")
     db.schema(value())
 )
 box(
@@ -123,6 +123,56 @@ screen(
 test(
     db.doc("Defines a unit test associated with the entity.")
     db.schema(db.attr())
+)
+
+ok(
+    db.doc("A goal that always succeeds with exactly one solution.")
+    db.schema(goal())
+)
+
+fail(
+    db.doc("A goal that always fails (zero solutions).")
+    db.schema(goal())
+)
+
+test.ok(
+    db.doc("Test-only assertion that the wrapped goal succeeds (has at least one solution). See test().")
+    db.schema(db.attr())
+)
+
+test.fail(
+    db.doc("Test-only assertion that the wrapped goal fails (has zero solutions). See test().")
+    db.schema(db.attr())
+)
+
+apply(
+    db.doc("Calls a goal with additional arguments. When the goal is a clause, the arguments are unified with the clause's parameter list; when the goal is another box (call form), the arguments are prepended to the box's existing items — apply([5], int.in_range(1, 10)) ≡ int.in_range(5, 1, 10).")
+    db.schema(goal())
+)
+
+try_then_else(
+    db.doc("Soft-cut-style conditional: try_then_else([try...], [then...], [else...]) evaluates the try block; for every try solution the then block proceeds with that solution's bindings; if the try block has no solutions, the else block runs.")
+    db.schema(goal())
+)
+
+try_and(
+    db.doc("Concurrent conjunction: try_and([try...], [and...]) evaluates both blocks concurrently, allowing multiple solutions; both sides' solution streams are joined at collection.")
+    db.schema(goal())
+)
+
+list.collect(
+    db.doc("Collects all solutions to a goal into a list, in input order (deterministically, not completion order); collection is the join point for the goal's concurrent tasks. The comprehension [x for ...goals...] is this call written in expression position, with the goals wrapped in an inline clause.")
+    db.schema(goal())
+)
+
+map.collect(
+    db.doc("Collects all solutions to a goal into a map. Maps are sorted, not ordered, so input-order preservation does not apply. The comprehension {x for ...goals...} is this call written in expression position, with the goals wrapped in an inline clause.")
+    db.schema(goal())
+)
+
+collect_while(
+    db.doc("Bounded collection: collects solutions in production order, carrying state between solutions, and stops when enough has been collected, cancelling pending solutions. Timeouts and take-first-n limits are implemented in terms of this primitive. Exact signature and semantics are open. (Tracked in DESIGN.md as question #19.)")
+    db.schema(goal())
 )
 
 ```
