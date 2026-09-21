@@ -141,6 +141,8 @@ log("C")
 foo.bar(123, "hello", baz.quux())
 ```
 
+> **Where type notation appears**: type expressions — `int()`, `color()`, `db.attr.type(...)`, `db.shape(...)`, `list.of(t)` — use the same box syntax. They are data, defined as a closed grammar with matching rules in the [Types section of database.md](database.md#types) (ADR-0003).
+
 - The parentheses are what mark a box literal: an identifier followed by `()` is a box (a bare id), not a variable. The identifier may be bare (`baz()`) or dotted (`baz.quux()`).
 - Dotted identifiers are a namespace *convention* for now (namespace semantics are open question #3).
 - Newlines and commas are interchangeable separators.

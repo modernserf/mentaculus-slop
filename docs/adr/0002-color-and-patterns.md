@@ -1,6 +1,6 @@
 # ADR-0002: Color Values, Theme Slots, and Bitmask Patterns
 
-- **Status**: Accepted
+- **Status**: Accepted (note: `color`'s `db.schema(shape())` membership and the bare `shape` schema were later superseded by the `db.shape` attr — see [ADR-0003](0003-type-expressions.md))
 - **Date**: 2026-09-20
 
 ## Context

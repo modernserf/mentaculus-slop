@@ -19,14 +19,17 @@ entity_name(
 
 When an entity has multiple values for one attr, each value is its own repeated field occurrence — not multiple values packed into one field. See [DB notation](language.md#db-notation).
 
-Schema parents follow a convention: an entity whose instances are primitive datums declares `db.schema(value())`; an entity whose instances are structured values implemented as boxes declares `db.schema(shape())`, meaning instances are boxes whose items match the entity's shape.
+Schema parents follow a convention: an entity whose instances are primitive datums declares `db.schema(value())`. An entity whose instances are structured box values declares the `db.shape` attr — a single value, a list of type expressions, positionally describing the box's items; carrying `db.shape` is what makes an entity's instances boxes, and no separate schema is needed.
+
+Type expressions are data: a schema may extend another via `db.schema.extends` — members of the extending schema are thereby members of the extended one, transitively. `value()` and `db.schema()` extend `db.type()`, so every value entity and every schema ref is a type expression without individual markers; `union`, `list.of`, and `map.of` declare `db.schema(db.type())` directly. The grammar and matching rules are defined in the [Types section of database.md](database.md#types).
 
 ### Entries
 
 ```
 value(
-    db.doc("An immutable datum: primitives (int, float, string, bytes), boxes, lists, maps, and database entities. All values admit a total ordering.")
+    db.doc("An immutable datum: primitives (int, float, string, bytes), boxes, lists, maps, and database entities. All values admit a total ordering. The top type expression: every value conforms to value().")
     db.schema(db.schema())
+    db.schema.extends(db.type())
 )
 int(
     db.doc("a signed integer.")
@@ -49,21 +52,19 @@ map(
     db.schema(value())
 )
 box(
-    db.doc("Basic compound data structure: an id (database id) plus a list of values. Used for both data and calls. Contested name — see open questions.")
+    db.doc("Basic compound data structure: an id (database id) plus a list of values. Used for both data and calls. Contested name — see open questions. As a type expression, box() matches any box regardless of shape.")
     db.schema(value())
 )
 
-shape(
-    db.doc("A definition for a box: a list of types matching the box's items. Entities whose instances are structured box values (list, clause, ui.position, image) declare shape() as their schema.")
-    db.schema(db.schema())
+db.shape(
+    db.doc("The declarative type shape of a box-valued entity: one value, a type expression — written as a list [T1, ..., Tn] whose items are, positionally, the types of the box's items. (One datom per attr: repeating db.shape would mean two independent shapes, so the shape is a single list argument.) Carrying db.shape is what makes an entity's instances box values. The expression may contain type variables — a type variable in type position is an ordinary variable, unified at the type level (see ll.cons's db.shape in the linked-list example in database.md).")
+    db.schema(db.attr())
 )
 list(
-    db.doc("Immutable, ordered collection value. The square-bracket syntax [a, b] is sugar for list(a, b). Goals collected from concurrent solutions form lists.")
-    db.schema(shape())
+    db.doc("Immutable, ordered collection value. The square-bracket syntax [a, b] is sugar for list(a, b). Goals collected from concurrent solutions form lists. Its db.shape is variadic — the positional grammar has no rest-parameter notation, so list's shape is documented, not encoded: a list matches list.of(t) when every item matches t (see Types in database.md).")
 )
 clause(
-    db.doc("Head (parameter list) + body (goal list), represented as a \"clause\" box containing two \"list\" boxes.")
-    db.schema(shape())
+    db.doc("Head (parameter list) + body (goal list), represented as a \"clause\" box containing two \"list\" boxes. Its box shape is positional: (list-of-parameters, list-of-goals); the parameter types themselves are not fixed, so no db.shape is encoded.")
 )
 
 goal(
@@ -84,6 +85,12 @@ db.schema(
     db.schema(db.schema())
     db.schema(db.attr())
     db.schema.attr(db.schema.attr())
+    db.schema.extends(db.type())
+)
+db.schema.extends(
+    db.doc("Attr by which one schema extends another: members of the extending schema are thereby members of the extended one — membership is transitive through extends edges. Distinct from db.schema membership, which is the metaclass relation (\"instances of\"), not inheritance. Example: value() extends db.type(), so every entity declaring db.schema(value()) is a type expression.")
+    db.schema(db.attr())
+    db.attr.type(db.schema())
 )
 db.schema.attr(
     db.doc("An attr expected by a schema.")
@@ -104,6 +111,26 @@ db.attr.index(
     db.doc("Attr holding an index constraint attached to an attribute. Its values have type db.index.")
     db.schema(db.attr())
     db.attr.type(db.index())
+)
+db.type(
+    db.doc("Schema marker for type expressions: an entity whose instances may appear in type-expression position — as a db.attr.type value, in goal signatures (future), or as an argument to type.check. Type expressions are data, not programs; see the Types section of [database.md](database.md). Membership need not be declared directly: schemas may extend db.type via db.schema.extends.")
+    db.schema(db.schema())
+)
+union(
+    db.doc("Type constructor for a union type: union(int(), string()) matches a value that matches int() or string(). Members are themselves type expressions.")
+    db.schema(db.type())
+)
+list.of(
+    db.doc("Parameterized type constructor: list.of(t) matches a list whose elements all match t.")
+    db.schema(db.type())
+)
+map.of(
+    db.doc("Parameterized type constructor: map.of(k, v) matches a map whose keys match k and whose values match v. Maps double as sets, so there is deliberately no set.of — map.of covers both readings.")
+    db.schema(db.type())
+)
+type.check(
+    db.doc("Goal that checks value conformity: type.check(expr, value) succeeds when value conforms to the type expression expr. Conformity is implemented by walking the declarative type-expression grammar — checking is an ordinary goal callable in-language, while the expression itself stays data that static analysis can compare.")
+    db.schema(goal())
 )
 db.command(
     db.doc("A message that, when approved, produces a database transaction; recorded in the transaction for undo.")
@@ -162,16 +189,17 @@ ui.image(
 
 ui.position(
     db.doc("A point on the coordinate plane: (x, y) floats, origin at the top-left, units are logical pixels. Because the components are floats, subpixel rendering is possible within the logical grid.")
-    db.schema(shape())
+    db.shape([float(), float()])
 )
 
 color(
-    db.doc("A color value referenced by style entities. An instance is a color.rgba(...) value, color.transparent(), or one of the four color.theme slot selectors (color.background(), color.tint(), color.tone(), color.foreground()), resolved against the current theme at draw time. Decided in ADR-0002.")
+    db.doc("A color value referenced by style entities. An instance is a color.rgba(...) value, color.transparent(), or one of the four color.theme slot selectors (color.background(), color.tint(), color.tone(), color.foreground()), resolved against the current theme at draw time. Decided in ADR-0002. As a type expression, a schema ref: entity values match color() by schema membership (declaring db.schema(color())); box values must additionally conform to the member's db.shape — color.rgba(\"hello\") fails color() despite its membership datom. See Types in database.md.")
     db.schema(db.schema())
 )
 color.rgba(
     db.doc("An RGBA color value: int channels 0–255 plus float alpha 0.0–1.0; rgba(255,255,255,1.0) is white.")
     db.schema(color())
+    db.shape([int(), int(), int(), float()])
 )
 color.transparent(
     db.doc("A color value meaning 'not rendered'; e.g. a ui.rect.style with no visible fill.")
@@ -210,7 +238,7 @@ color.foreground(
     db.schema(color())
 )
 pattern(
-    db.doc("A 1-bit mask over a variable-size square grid of logical pixels: pattern.size gives the grid dimensions and pattern.data holds the mask bits, tiling across the stroked/filled area. Used for stroke and fill patterns; classic Mac patterns are the 8×8 special case. Referenced by id from style entities. The concrete bytes literal syntax needed to write one is open (question #29).")
+    db.doc("A 1-bit mask over a variable-size square grid of logical pixels: pattern.size gives the grid dimensions and pattern.data holds the mask bits, tiling across the stroked/filled area. Used for stroke and fill patterns; classic Mac patterns are the 8×8 special case. Referenced by id from style entities. No db.shape: the grid dimensions are not positional box items. The concrete bytes literal syntax needed to write one is open (question #29).")
     db.schema(db.schema())
     db.schema.attr(pattern.size())
     db.schema.attr(pattern.data())
@@ -226,8 +254,7 @@ pattern.data(
     db.attr.type(bytes())
 )
 image(
-    db.doc("An image value: pixel data plus enough metadata to draw it. Its encoding — e.g. PNG vs. raw bytes with separate metadata — is open. (Tracked in DESIGN.md as question #26.)")
-    db.schema(shape())
+    db.doc("An image value: pixel data plus enough metadata to draw it. Its encoding — e.g. PNG vs. raw bytes with separate metadata — is open. (Tracked in DESIGN.md as question #26.) No db.shape: the encoding is undecided.")
 )
 
 ui.text.style(
@@ -391,5 +418,5 @@ throw(
 ## Open Questions
 
 - **Structured rich text for `db.doc`**: definitions are currently plain strings; a structured rich-text type is under consideration. (Tracked in DESIGN.md as question #16.)
-- **Validating glossary entries against actual schemas**: once the DB engine exists, entries should be checked against their declared `db.schema`. (Tracked in DESIGN.md as question #17.)
+- **Validating glossary entries against actual schemas**: once the DB engine exists, entries should be checked against their declared `db.schema`. (Tracked in DESIGN.md as question #17. First slice landed: `cargo test` runs a lint asserting `db.doc` presence, paren balance, ident resolution, and type-attr invariants — see `src/main.rs`.)
 - **Generating DESIGN.md's table from this file**: the summary table in DESIGN.md could be generated from these entries, eliminating duplicate maintenance. Kept here as a doc-local idea; it overlaps questions #16–#17 and has no separate DESIGN.md row.

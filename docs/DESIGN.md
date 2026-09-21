@@ -37,7 +37,6 @@ The three subsystems relate as follows:
 | box | Basic compound data structure: an id (database id) plus a list of values. Used for both data and calls. *Contested name — see open questions.* |
 | clause | Head (parameter list) + body (goal list), represented as a "clause" box containing two "list" boxes. |
 | ident (`db.ident`) | Attribute mapping human-readable names to database ids; code refers to names, storage holds ids. |
-| shape | A list of types matching a box's items. |
 | schema | A set of attrs that must be present in an entity. |
 | attr | Defines the valid value types for an attribute and the indexes its values join. |
 | view | Code that produces a UI for values of a type. |
@@ -64,7 +63,11 @@ The three subsystems relate as follows:
 | entity | The unit of stored state in the EAVT log. |
 | transaction | The unit of database mutation; records its triggering command (the basis for undo). |
 | index | A constraint attached to an attr's values (e.g. unique-value). |
-| value | An immutable datum: primitives, boxes, lists, maps, and database entities. |
+| value | An immutable datum: primitives, boxes, lists, maps, and database entities. The top type expression (`value()` = "any"). |
+| type expression | Declarative type grammar (data, not programs): primitive refs, schema refs, fixed-length lists, `list.of`/`map.of`, `union(...)`, type variables (ADR-0003). |
+| `db.shape` | Attr holding a box-valued entity's positional type shape — one datom, a list of type expressions; carrying it makes the entity's instances box values (ADR-0003). |
+| `db.type` | Schema marker for entities whose instances may appear in type-expression position (ADR-0003). |
+| `type.check` | Goal checking value conformity: walks the declarative type-expression grammar (ADR-0003). |
 
 Naming note: "box" is not settled. Alternatives under consideration include terms abstract enough to cover both data and call roles; the naming question is tracked in open questions.
 
@@ -81,6 +84,7 @@ This table is a one-line summary. The full, authoritative glossary — written a
 - [0000 — ADR Template](adr/0000-adr-template.md)
 - [0001 — Architecture-agnostic core; deployment deferred](adr/0001-architecture-deferred.md)
 - [0002 — Color values, theme slots, and bitmask patterns](adr/0002-color-and-patterns.md)
+- [0003 — Type expressions: declarative type grammar, `db.shape`, conformity vs. static analysis](adr/0003-type-expressions.md)
 
 ## Open Questions
 
@@ -117,6 +121,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 27 | Style identity and lifecycle: how style entities are created/edited and whether views share a registry | browser.md | discuss |
 | 28 | Current theme selection: how the active `color.theme` is chosen globally so symbolic slot selectors resolve | browser.md | discuss |
 | 29 | `bytes` literal syntax for writing `pattern` bit masks (concrete-syntax concern, like #2) | language.md | discuss |
+| 30 | Type compatibility relation for static analysis: subtype-directional (`<:`) vs. intersection/unification-based. Decided in ADR-0003 that types are data; this fixes how the best-effort pass compares them. Value conformity (`type.check`) does not depend on it | database.md | discuss, then ADR |
 
 ## Architecture Decision Summary
 
