@@ -54,7 +54,7 @@ box(
 )
 
 shape(
-    db.doc("A definition for a box: a list of types matching the box's items. Entities whose instances are structured box values (list, clause, ui.position, color, image) declare shape() as their schema.")
+    db.doc("A definition for a box: a list of types matching the box's items. Entities whose instances are structured box values (list, clause, ui.position, image) declare shape() as their schema.")
     db.schema(db.schema())
 )
 list(
@@ -166,8 +166,64 @@ ui.position(
 )
 
 color(
-    db.doc("A color value referenced by style entities. Its representation — numeric tuple vs. named-color entity — and alpha handling are open. (Tracked in DESIGN.md as question #25.)")
-    db.schema(shape())
+    db.doc("A color value referenced by style entities. An instance is a color.rgba(...) value, color.transparent(), or one of the four color.theme slot selectors (color.background(), color.tint(), color.tone(), color.foreground()), resolved against the current theme at draw time. Decided in ADR-0002.")
+    db.schema(db.schema())
+)
+color.rgba(
+    db.doc("An RGBA color value: int channels 0–255 plus float alpha 0.0–1.0; rgba(255,255,255,1.0) is white.")
+    db.schema(color())
+)
+color.transparent(
+    db.doc("A color value meaning 'not rendered'; e.g. a ui.rect.style with no visible fill.")
+    db.schema(color())
+)
+color.theme(
+    db.doc("A named 4-color palette: background, tint, tone, foreground. UI color style attrs may reference its slots symbolically; the renderer resolves slots against the current theme at draw time. See ADR-0002.")
+    db.schema(db.schema())
+    db.schema.attr(color.background())
+    db.schema.attr(color.tint())
+    db.schema.attr(color.tone())
+    db.schema.attr(color.foreground())
+)
+color.background(
+    db.doc("A color.theme slot, typed color.rgba — a theme must define it with a real color, not another slot (no slot→slot nesting). Also usable as a symbolic color value in any style color attr, resolved against the current theme at draw time.")
+    db.schema(db.attr())
+    db.attr.type(color.rgba())
+    db.schema(color())
+)
+color.tint(
+    db.doc("A color.theme slot, typed color.rgba — a theme must define it with a real color, not another slot (no slot→slot nesting). Also usable as a symbolic color value in any style color attr, resolved against the current theme at draw time.")
+    db.schema(db.attr())
+    db.attr.type(color.rgba())
+    db.schema(color())
+)
+color.tone(
+    db.doc("A color.theme slot, typed color.rgba — a theme must define it with a real color, not another slot (no slot→slot nesting). Also usable as a symbolic color value in any style color attr, resolved against the current theme at draw time.")
+    db.schema(db.attr())
+    db.attr.type(color.rgba())
+    db.schema(color())
+)
+color.foreground(
+    db.doc("A color.theme slot, typed color.rgba — a theme must define it with a real color, not another slot (no slot→slot nesting). Also usable as a symbolic color value in any style color attr, resolved against the current theme at draw time.")
+    db.schema(db.attr())
+    db.attr.type(color.rgba())
+    db.schema(color())
+)
+pattern(
+    db.doc("A 1-bit mask over a variable-size square grid of logical pixels: pattern.size gives the grid dimensions and pattern.data holds the mask bits, tiling across the stroked/filled area. Used for stroke and fill patterns; classic Mac patterns are the 8×8 special case. Referenced by id from style entities. The concrete bytes literal syntax needed to write one is open (question #29).")
+    db.schema(db.schema())
+    db.schema.attr(pattern.size())
+    db.schema.attr(pattern.data())
+)
+pattern.size(
+    db.doc("The width and height of the pattern.")
+    db.schema(db.attr())
+    db.attr.type([int(), int()])
+)
+pattern.data(
+    db.doc("The byte representation of the pattern.")
+    db.schema(db.attr())
+    db.attr.type(bytes())
 )
 image(
     db.doc("An image value: pixel data plus enough metadata to draw it. Its encoding — e.g. PNG vs. raw bytes with separate metadata — is open. (Tracked in DESIGN.md as question #26.)")
@@ -183,19 +239,20 @@ ui.text.style(
     db.schema.attr(ui.style.text_color())
 )
 ui.line.style(
-    db.doc("Line styling: stroke width and color, plus a contemplated dash pattern (whether dash-style is needed at all, and how it would be expressed, is open). Referenced by id from ui.line entities; style entities are shared across elements.")
+    db.doc("Line styling: stroke width, color, and pattern. Referenced by id from ui.line entities; style entities are shared across elements.")
     db.schema(db.schema())
     db.schema.attr(ui.style.stroke_color())
     db.schema.attr(ui.style.stroke_width())
     db.schema.attr(ui.style.stroke_pattern())
 )
 ui.rect.style(
-    db.doc("Shape styling: line styling (stroke) plus a fill color. Referenced by id from ui.rect entities; style entities are shared across elements.")
+    db.doc("Shape styling: line styling (stroke) plus a fill color and fill pattern. Referenced by id from ui.rect entities; style entities are shared across elements.")
     db.schema(db.schema())
     db.schema.attr(ui.style.stroke_color())
     db.schema.attr(ui.style.stroke_width())
     db.schema.attr(ui.style.stroke_pattern())
     db.schema.attr(ui.style.fill_color())
+    db.schema.attr(ui.style.fill_pattern())
     db.schema.attr(ui.style.corner_radius())
 )
 ui.style.stroke_color(
@@ -209,8 +266,14 @@ ui.style.stroke_width(
     db.attr.type(float())
 )
 ui.style.stroke_pattern(
-    db.doc("Dash/stroke pattern for line and rect styling; contemplated, not settled. (Tracked in DESIGN.md as question #24.)")
+    db.doc("Stroke pattern for line and rect styling: a bitmask pattern() that tiles across the stroked area (a halftone/pen pattern, not dash lengths — whether a separate dash-length mechanism is needed remains open, question #24).")
     db.schema(db.attr())
+    db.attr.type(pattern())
+)
+ui.style.fill_pattern(
+    db.doc("Fill pattern for ui.rect.style; a pattern() referenced by id. A color.transparent() fill means nothing is drawn; a non-transparent fill without a pattern means a solid, unpatterned fill.")
+    db.schema(db.attr())
+    db.attr.type(pattern())
 )
 ui.style.fill_color(
     db.doc("Fill color for ui.rect.style.")

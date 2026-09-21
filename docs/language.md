@@ -266,6 +266,7 @@ Produces
 
 - **Name for "box"**: the term needs to be abstract enough to cover both data and call roles, and unclaimed; alternatives are under consideration (tracked in [DESIGN.md](DESIGN.md) as question 1).
 - **Concrete syntax/notation**: a working sketch exists under [Concrete Syntax (sketch)](#concrete-syntax-sketch), but the question remains open — the sketch is a baseline to react to, not a fixed decision.
+- **`bytes` literal syntax**: how byte data (e.g. `pattern` bit masks — see [ADR-0002](adr/0002-color-and-patterns.md)) is written in concrete syntax. A concrete-syntax concern like the notation question above (tracked in [DESIGN.md](DESIGN.md) as question 29).
 - **Module/namespace story**: how code is organized and namespaced.
 - **Error taxonomy**: what errors exist beyond catch/throw, and how they're represented.
 - **Pattern-matching grammar vs. db.idents**: how the pattern-matching syntax interacts with the name↔id indirection (can patterns match on structure? on names?).

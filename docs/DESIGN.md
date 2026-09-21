@@ -50,10 +50,12 @@ The three subsystems relate as follows:
 | `ui.rect` | Rectangle with stroke drawn inset; corner rounding via style attribute. |
 | `ui.image` | Renders an image, top-left anchored. |
 | `ui.text.style` | Text styling (font, size, flags); referenced by id, shared across elements. |
-| `ui.line.style` | Line styling (stroke width, color; dash pattern contemplated); referenced by id, shared. |
-| `ui.rect.style` | Rect styling (stroke + fill + corner radius); referenced by id, shared. |
+| `ui.line.style` | Line styling (stroke width, color, bitmask pattern); referenced by id, shared. |
+| `ui.rect.style` | Rect styling (stroke + fill + fill pattern + corner radius); referenced by id, shared. |
 | `ui.position` | A point on the coordinate plane: float (x, y), origin top-left, logical pixels (one logical pixel ≈ several device pixels — the chunky retro grid). |
-| color | A color value referenced by style entities; representation is open (question #25). |
+| color | A color value referenced by style entities: RGBA value, `color.transparent()`, or a symbolic theme slot (ADR-0002). |
+| `color.theme` | Named 4-color palette (background, tint, tone, foreground); its slots are symbolic color values resolved at draw time (ADR-0002). |
+| `pattern` | 1-bit mask over a variable-size square grid of logical pixels, bytes-backed; stroke and fill patterns (ADR-0002). |
 | image | An image value: pixel data plus metadata; encoding is open (question #26). |
 | command | A message that, when approved, produces a database transaction; recorded in the transaction for undo. |
 | list | Immutable ordered collection; `[a, b]` is sugar for `list(a, b)`. |
@@ -78,6 +80,7 @@ This table is a one-line summary. The full, authoritative glossary — written a
 
 - [0000 — ADR Template](adr/0000-adr-template.md)
 - [0001 — Architecture-agnostic core; deployment deferred](adr/0001-architecture-deferred.md)
+- [0002 — Color values, theme slots, and bitmask patterns](adr/0002-color-and-patterns.md)
 
 ## Open Questions
 
@@ -108,10 +111,12 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 21 | Handler-failure propagation for `provide`/`catch`: when a matching receiver clause fails, does control bubble up to the next receiver or does the execution fail? Would a `then`-block design (analogous to `try_then_else`) distinguish bubble-up failure from real failure? Receiver-selection order among nested receivers is also unsettled. Includes the inline TODO in the provide example (what happens if `check(input)` fails?) | language.md | discuss |
 | 22 | Unhandled context: what happens when a thrown error is not caught, or a used goal is not provided | language.md | discuss |
 | 23 | Text style flags: flag attrs vs. enum attr vs. bitmask on `ui.text.style` | browser.md | discuss |
-| 24 | Dash-style: whether `ui.line.style` needs a dash pattern and how it would be expressed | browser.md | discuss |
-| 25 | Color representation: numeric tuple vs. named-color entity; alpha handling | browser.md | discuss |
+| 24 | Dash-style: whether a separate dash-length mechanism is needed beyond the decided bitmask patterns (`ui.style.stroke_pattern` is a `pattern()`, ADR-0002) | browser.md | discuss |
+| 25 | **Resolved** (ADR-0002): color representation is RGBA values + `color.transparent()` + symbolic theme slots. Row kept for numbering stability | adr/0002 | resolved |
 | 26 | Image representation: encoding (PNG? raw bytes + metadata?) and how views supply image data | browser.md | discuss |
 | 27 | Style identity and lifecycle: how style entities are created/edited and whether views share a registry | browser.md | discuss |
+| 28 | Current theme selection: how the active `color.theme` is chosen globally so symbolic slot selectors resolve | browser.md | discuss |
+| 29 | `bytes` literal syntax for writing `pattern` bit masks (concrete-syntax concern, like #2) | language.md | discuss |
 
 ## Architecture Decision Summary
 

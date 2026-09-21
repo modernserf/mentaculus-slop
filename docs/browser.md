@@ -34,6 +34,7 @@ The browser is Mentaculus's user interface layer: the part where values become v
 - **Coordinate plane**: the origin is at the top-left; positions are given in logical pixels as float pairs (`ui.position`), so subpixel positioning within the logical grid is possible. One logical pixel — the smallest common border width of UI elements — is several device pixels across, giving the chunky resolution characteristic of the retro aesthetic; exact scaling factors are not yet fixed. Anchoring is top-left for text and images.
 - **Stroke asymmetry**: line strokes are drawn *outset* — a line from (0,0) to (10,0) with a 3px stroke fills (0,0) to (12,2) — while rect strokes are drawn *inset* (border-box semantics, unlike SVG's centered strokes).
 - **Styles are entities**: `ui.text.style`, `ui.line.style`, and `ui.rect.style` are referenced by id from the primitives and can be shared across elements, consistent with the database invariant that stored references use ids. Corner rounding on `ui.rect` is a style attribute, not a separate primitive.
+- **Color and patterns**: a `color` is an RGBA value (`color.rgba(r, g, b, a)`), `color.transparent()`, or a symbolic theme slot (`color.background()`, `color.tint()`, `color.tone()`, `color.foreground()`) resolved against the current theme at draw time — so switching the global `color.theme` recolors every UI without rewriting style entities. A `pattern` is a 1-bit mask over a variable-size square grid of logical pixels (bytes-backed; classic Mac patterns are the 8×8 special case), usable as both stroke and fill pattern. Decided in [ADR-0002](adr/0002-color-and-patterns.md); see the [glossary](glossary.md) for the authoritative entries.
 - **Composition**: primitives are drawn at absolute positions; how they compose inside morphs and boards is part of the existing coordinate-systems question below.
 
 ## Invariants
@@ -49,7 +50,7 @@ The browser is Mentaculus's user interface layer: the part where values become v
 - **Coordinate systems**: how positions are expressed across boards, screen, and nested morphs.
 - **Aesthetic**: how the retrofantastical theme manifests in the rendering primitives — see **UI Primitives** above and the corresponding glossary entries (`ui.text`, `ui.line`, `ui.rect`, `ui.image`).
 - **Text style flags**: is the "style" part of `ui.text.style` (bold, italic, ...) a set of cardinality-many flag attrs, an enum attr, or a bitmask?
-- **Dash-style**: does `ui.line.style` need a dash pattern at all, and if so how is it expressed (an entity? a list of on/off lengths)?
-- **Color representation**: numeric tuple vs. named-color entity for `color`; how is alpha handled?
+- **Dash-style**: `ui.style.stroke_pattern` is now a decided bitmask `pattern()` (see ADR-0002) — a halftone/pen concept, not dash lengths. The remaining question is whether a separate dash-length mechanism is needed at all.
+- **Current theme selection**: how the active `color.theme` is chosen globally (root setting? per-board? a command?) so symbolic slot selectors resolve at draw time. See ADR-0002.
 - **Image representation**: what encoding does `image` use (PNG? raw bytes plus separate metadata?), and how do views supply image data?
 - **Style identity and lifecycle**: how style entities are created and edited — presumably via commands/transactions like all state — and whether views share a style registry.
