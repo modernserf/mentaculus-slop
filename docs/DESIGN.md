@@ -93,7 +93,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | # | Question | Owning doc | Suggested decision path |
 |---|---|---|---|
 | 1 | Name for "box" — needs an abstract term not already claimed | language.md | discuss |
-| 2 | Concrete syntax/notation for the language — a working sketch now exists in language.md ("Concrete Syntax (sketch)"), but the question stays open | language.md | discuss, then ADR |
+| 2 | Concrete syntax/notation for the language — a working front end now exists (`src/lexer.rs`, `src/parser.rs`) and is enforced by tests; the enforced subset is documented in language.md ("Concrete Syntax"), and the question stays open for the unimplemented remainder | language.md | discuss, then ADR |
 | 3 | Module/namespace story | language.md | ADR |
 | 4 | Error taxonomy (beyond catch/throw) | language.md | defer to prototype |
 | 5 | How pattern-matching grammar interacts with db.idents | language.md | discuss |
@@ -108,7 +108,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 14 | How the retrofantastical aesthetic manifests in rendering primitives | browser.md | discuss |
 | 15 | Deployment: Rust server + JS client vs. WASM-in-browser | adr/0001 | ADR-0001 (deferred; decide after persistence prototyping) |
 | 16 | Structured rich-text type for `db.doc` (currently plain string) | glossary.md | discuss |
-| 17 | How glossary entries are validated against actual schemas | glossary.md | defer to prototype |
+| 17 | How glossary entries are validated against actual schemas — partially landed: `cargo test` runs the validator lint (`src/validator.rs`) over glossary fences; deeper validation (shape conformance, live-schema checking) deferred | glossary.md | partially landed (validator lint); deeper validation deferred |
 | 18 | Term for "goal" — the Prolog loanword is used differently here (inline clause bodies act as lambdas; Prolog has no inline clauses-as-lambdas); consider renaming | language.md | discuss |
 | 19 | `collect_while` semantics: exact signature, state threading protocol, what "stop when you've collected what you need" means, and cancellation guarantees | language.md | ADR (relates to #6 cancellation) |
 | 20 | Comprehension grammar: how `[x for ...goals...]` maps to a collection call — the comprehension is used in expression position while the equivalent `list.collect`/`map.collect` call with an inline clause is in statement position, so it is an equivalence, not a strict desugaring (fresh variable binding rules? nested patterns?) | language.md | discuss |

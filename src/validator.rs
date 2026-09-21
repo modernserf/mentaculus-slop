@@ -1,0 +1,405 @@
+//! DB-notation semantic checks over the parsed AST — a thin port of the old
+//! string-level glossary lint (glossary open question #17, first slice).
+//!
+//! Deeper validation (type-expression grammar per ADR-0003, structural shape
+//! conformance) is deliberately deferred to a follow-up pass.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::ast::Ast;
+use crate::lexer::Span;
+use crate::parser::{parse_top, ParseError};
+
+/// Attrs/items an entry may use. Item heads must be in this set.
+pub const KNOWN_ITEMS: &[&str] = &[
+    "db.doc",
+    "db.schema",
+    "db.schema.attr",
+    "db.schema.extends",
+    "db.attr.type",
+    "db.shape",
+    "goal",
+    "test",
+];
+
+/// Entities whose instances may appear in type-expression position; each must
+/// declare membership in `db.type` (directly or via `db.schema.extends`).
+pub const TYPE_CAPABLE: &[&str] = &[
+    "value",
+    "int",
+    "float",
+    "string",
+    "bytes",
+    "map",
+    "box",
+    "color",
+    "pattern",
+    "ui.primitive",
+    "db.type",
+    "union",
+    "list.of",
+    "map.of",
+];
+
+/// Entities that must carry a `db.shape(...)` item. Only presence is checked
+/// this pass; exact structural conformance is the follow-up.
+pub const MUST_HAVE_SHAPE: &[&str] = &["color.rgba", "ui.position"];
+
+/// A parsed top-level entry box: its head ident and its items.
+#[derive(Debug, Clone)]
+pub struct Entry {
+    pub head: String,
+    #[allow(dead_code)] // kept for future diagnostics
+    pub span: Span,
+    pub items: Vec<crate::ast::Spanned<Ast>>,
+}
+
+/// Parse a DB-notation fence into entry boxes. Every top-level expression
+/// must be a box.
+pub fn parse_entries(text: &str) -> Result<Vec<Entry>, Vec<ParseError>> {
+    let top = parse_top(text)?;
+    let mut entries = Vec::new();
+    let mut errs = Vec::new();
+    for e in top {
+        match e.node {
+            Ast::Box { head, items } => entries.push(Entry { head, span: e.span, items }),
+            _ => errs.push(ParseError {
+                span: e.span,
+                message: "expected a top-level entry box".into(),
+            }),
+        }
+    }
+    if errs.is_empty() {
+        Ok(entries)
+    } else {
+        Err(errs)
+    }
+}
+
+/// Item head name: a box item's head; clause items classify as `goal`
+/// (anonymous) or their own name (named clause).
+fn item_head(item: &Ast) -> Option<String> {
+    match item {
+        Ast::Box { head, .. } => Some(head.clone()),
+        Ast::ListClause(_, _) => Some("goal".to_string()),
+        Ast::BoxClause(name, _, _) => Some(name.clone()),
+        _ => None,
+    }
+}
+
+/// Collect the head of every box in `ast`, recursively (into clause bodies,
+/// lists, maps, operands — matching the old scanner's behavior). Note this
+/// intentionally includes known attr heads (`db.doc`, `db.schema`, …) and
+/// heads inside type expressions like `db.shape([int(), ...])`, so referenced
+/// type names must themselves be defined entries — same strictness as the
+/// old string-level lint. Relaxing this (e.g. exempting KNOWN_ITEMS) is a
+/// follow-up decision.
+fn collect_box_heads(ast: &Ast, out: &mut Vec<String>) {
+    match ast {
+        Ast::Box { head, items } => {
+            out.push(head.clone());
+            for i in items {
+                collect_box_heads(&i.node, out);
+            }
+        }
+        Ast::List(items) | Ast::Map(items) => {
+            for i in items {
+                collect_box_heads(&i.node, out);
+            }
+        }
+        Ast::ListClause(_, body) => {
+            for i in body {
+                collect_box_heads(&i.node, out);
+            }
+        }
+        Ast::BoxClause(_, params, body) => {
+            for i in params.iter().chain(body.iter()) {
+                collect_box_heads(&i.node, out);
+            }
+        }
+        Ast::BinaryOp { lhs, rhs, .. } => {
+            collect_box_heads(&lhs.node, out);
+            collect_box_heads(&rhs.node, out);
+        }
+        Ast::PrefixOp { operand, .. } => collect_box_heads(&operand.node, out),
+        Ast::Comprehension { goals, .. } => {
+            for g in goals {
+                collect_box_heads(&g.node, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn box_heads_in(items: &[crate::ast::Spanned<Ast>]) -> Vec<String> {
+    let mut out = Vec::new();
+    for i in items {
+        collect_box_heads(&i.node, &mut out);
+    }
+    out
+}
+
+/// Validate entries: every entry has `db.doc`; item heads are known; every
+/// referenced ident resolves; type-capable entities are `db.type` members;
+/// shape-required entities carry `db.shape`.
+pub fn validate(entries: &[Entry]) -> Result<(), String> {
+    let mut errors: Vec<String> = Vec::new();
+    let heads: Vec<&str> = entries.iter().map(|e| e.head.as_str()).collect();
+
+    for entry in entries {
+        // 1. db.doc presence
+        if !entry.items.iter().any(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.doc")) {
+            errors.push(format!("entry {} is missing db.doc", entry.head));
+        }
+        // 2. every top-level item head is a known attr
+        for item in &entry.items {
+            match item_head(&item.node) {
+                Some(h) if KNOWN_ITEMS.contains(&h.as_str()) => {}
+                Some(h) => errors.push(format!(
+                    "entry {} uses unknown item head {}()",
+                    entry.head, h
+                )),
+                None => errors.push(format!(
+                    "entry {} has an item that is not a box or clause",
+                    entry.head
+                )),
+            }
+        }
+        // 3. ident resolution: every referenced box head is a defined entry
+        for ident in box_heads_in(&entry.items) {
+            if !heads.contains(&ident.as_str()) {
+                errors.push(format!(
+                    "entry {} references undefined ident {}()",
+                    entry.head, ident
+                ));
+            }
+        }
+    }
+
+    // 4. db.type membership closure, direct or through db.schema.extends.
+    let mut direct_schemas: HashMap<&str, Vec<String>> = HashMap::new();
+    let mut extends_edges: HashMap<&str, Vec<String>> = HashMap::new();
+    for entry in entries {
+        for item in &entry.items {
+            if let Ast::Box { head, items } = &item.node {
+                let refs = box_heads_in(items);
+                match head.as_str() {
+                    "db.schema" => direct_schemas.entry(entry.head.as_str()).or_default().extend(refs),
+                    "db.schema.extends" => extends_edges.entry(entry.head.as_str()).or_default().extend(refs),
+                    _ => {}
+                }
+            }
+        }
+    }
+    let reaches = |schema: &str, target: &str| -> bool {
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut stack = vec![schema.to_string()];
+        while let Some(s) = stack.pop() {
+            if s == target {
+                return true;
+            }
+            // let-chain: mark visited, then walk extends edges
+            if seen.insert(s.clone())
+                && let Some(next) = extends_edges.get(s.as_str())
+            {
+                stack.extend(next.iter().cloned());
+            }
+        }
+        false
+    };
+    for name in TYPE_CAPABLE {
+        let entry = match entries.iter().find(|e| e.head == *name) {
+            Some(e) => e,
+            None => {
+                errors.push(format!("type-capable entity {name}() has no glossary entry"));
+                continue;
+            }
+        };
+        let empty: Vec<String> = Vec::new();
+        let schemas = direct_schemas.get(entry.head.as_str()).unwrap_or(&empty);
+        if !schemas.iter().any(|s| reaches(s, "db.type")) {
+            errors.push(format!(
+                "type-capable entity {name}() is not a member of db.type() (directly or via db.schema.extends)"
+            ));
+        }
+    }
+    // No reverse check: since db.schema extends db.type, every schema ref is
+    // a type expression, so a literal reverse assertion would be vacuous.
+
+    // 5. shape presence (minimal this pass)
+    for name in MUST_HAVE_SHAPE {
+        let entry = match entries.iter().find(|e| e.head == *name) {
+            Some(e) => e,
+            None => {
+                errors.push(format!("expected entry {name}() in glossary"));
+                continue;
+            }
+        };
+        if !entry.items.iter().any(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.shape")) {
+            errors.push(format!("entry {name}() lacks a db.shape(...) item"));
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("\n"))
+    }
+}
+
+/// Split a markdown document into the bodies of its ``` code fences.
+/// Errors on an unterminated fence (an opening ``` with no closer), so a
+/// truncated doc can't silently drop entries.
+pub fn code_fences(doc: &str) -> Result<Vec<&str>, String> {
+    if doc.matches("```").count() % 2 != 0 {
+        return Err("unterminated code fence (odd number of ``` markers)".into());
+    }
+    let mut fences = Vec::new();
+    let mut rest = doc;
+    while let Some(start) = rest.find("```") {
+        let after = &rest[start + 3..];
+        let line_end = after.find('\n').map(|i| i + 1).unwrap_or(0);
+        let body = &after[line_end..];
+        match body.find("```") {
+            Some(end) => {
+                fences.push(&body[..end]);
+                rest = &body[end + 3..];
+            }
+            None => break,
+        }
+    }
+    Ok(fences)
+}
+
+pub const GLOSSARY_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/glossary.md");
+
+/// Full pipeline: parse every entry fence of the glossary and validate.
+pub fn lint_glossary() -> Result<(), String> {
+    let doc = std::fs::read_to_string(GLOSSARY_PATH)
+        .map_err(|e| format!("cannot read {GLOSSARY_PATH}: {e}"))?;
+    lint_glossary_doc(&doc)
+}
+
+/// The first fence is the entry-format example (uses placeholder idents);
+/// every later fence is real entries.
+pub fn lint_glossary_doc(doc: &str) -> Result<(), String> {
+    let fences = code_fences(doc)?;
+    if fences.len() < 2 {
+        return Err("expected at least two code fences (format example + entries)".into());
+    }
+    let mut entries: Vec<Entry> = Vec::new();
+    for fence in &fences[1..] {
+        entries.extend(parse_entries(fence).map_err(|e| {
+            e.iter()
+                .map(|e| format!("parse error at byte {}: {}", e.span.start, e.message))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })?);
+    }
+    if entries.is_empty() {
+        return Err("no entries parsed from glossary".into());
+    }
+    validate(&entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entries(text: &str) -> Vec<Entry> {
+        parse_entries(text).unwrap_or_else(|e| panic!("parse failed: {e:?}"))
+    }
+
+    #[test]
+    fn validator_seeded_faults() {
+        // well-formed baseline
+        let ok = infra();
+        assert!(validate(&ok).is_ok(), "baseline: {:?}", validate(&ok));
+
+        // fault 1: missing db.doc
+        let mut e = entries("foo(db.schema(color()))");
+        let mut all = ok.clone();
+        all.append(&mut e);
+        assert!(validate(&all).unwrap_err().contains("missing db.doc"));
+
+        // fault 2: unknown item head
+        let mut e = entries("foo(db.doc(\"x\") db.bogus(\"y\"))");
+        let mut all = ok.clone();
+        all.append(&mut e);
+        assert!(validate(&all).unwrap_err().contains("unknown item head db.bogus"));
+
+        // fault 3: undefined ident reference (inside a clause body, too)
+        let mut e = entries("foo(db.doc(\"x\") db.schema(nonexistent()))");
+        let mut all = ok.clone();
+        all.append(&mut e);
+        assert!(validate(&all).unwrap_err().contains("undefined ident nonexistent"));
+        let mut e = entries("foo(db.doc(\"x\") test():: ghost() end)");
+        let mut all = ok.clone();
+        all.append(&mut e);
+        assert!(validate(&all).unwrap_err().contains("undefined ident ghost"));
+
+        // fault 4: type-capable entity not a member of db.type
+        let text = "value(db.doc(\"v\"))\nint(db.doc(\"i\") db.schema(value()))\n";
+        let errs = validate(&entries(text)).unwrap_err();
+        assert!(errs.contains("not a member of db.type"), "{errs}");
+
+        // fault 5: shape presence
+        let text = "color.rgba(db.doc(\"c\"))\n";
+        let errs = validate(&entries(text)).unwrap_err();
+        assert!(errs.contains("lacks a db.shape"), "{errs}");
+    }
+
+    /// Minimal self-contained entry set: infrastructure + every TYPE_CAPABLE
+    /// entity + the shape-required entities, all as valid stubs.
+    fn infra() -> Vec<Entry> {
+        entries(concat!(
+            "value(db.doc(\"top type\") db.schema(db.schema()) db.schema.extends(db.type()))\n",
+            "int(db.doc(\"i\") db.schema(value()))\n",
+            "float(db.doc(\"f\") db.schema(value()))\n",
+            "string(db.doc(\"s\") db.schema(value()))\n",
+            "bytes(db.doc(\"b\") db.schema(value()))\n",
+            "map(db.doc(\"m\") db.schema(value()))\n",
+            "box(db.doc(\"bx\") db.schema(value()))\n",
+            "color(db.doc(\"c\") db.schema(db.schema()))\n",
+            "pattern(db.doc(\"p\") db.schema(db.schema()))\n",
+            "ui.primitive(db.doc(\"ui\") db.schema(db.schema()))\n",
+            "db.type(db.doc(\"t\") db.schema(db.schema()))\n",
+            "union(db.doc(\"u\") db.schema(db.type()))\n",
+            "list.of(db.doc(\"lo\") db.schema(db.type()))\n",
+            "map.of(db.doc(\"mo\") db.schema(db.type()))\n",
+            "color.rgba(db.doc(\"rgba\") db.schema(color()) db.shape([int(), int(), int(), float()]))\n",
+            "ui.position(db.doc(\"pos\") db.shape([float(), float()]))\n",
+            "db.doc(db.doc(\"doc\") db.schema(db.attr()))\n",
+            "db.attr(db.doc(\"attr\") db.schema(db.schema()))\n",
+            "db.attr.type(db.doc(\"at\") db.schema(db.attr()))\n",
+            "db.schema.attr(db.doc(\"sa\") db.schema(db.attr()))\n",
+            "db.schema.extends(db.doc(\"se\") db.schema(db.attr()))\n",
+            "db.shape(db.doc(\"sh\") db.schema(db.attr()))\n",
+            "db.schema(db.doc(\"sc\") db.schema(db.schema()) db.schema(db.attr()) db.schema.attr(db.schema.attr()) db.schema.extends(db.type()))\n",
+        ))
+    }
+
+    #[test]
+    fn clause_items_classify_as_goal_heads() {
+        let mut es = infra();
+        es.extend(entries(concat!(
+            "goal(db.doc(\"a goal\") db.schema(db.attr()))\n",
+            "test(db.doc(\"a test\") db.schema(db.attr()))\n",
+            "ok(db.doc(\"ok\") db.schema(goal()))\n",
+            "test.ok(db.doc(\"assert ok\") db.schema(db.attr()))\n",
+            "int.in_range(\n",
+            "    db.doc(\"range\")\n",
+            "    [val, min, max]:: val >= min val < max end\n",
+            "    test():: test.ok(ok()) end\n",
+            ")\n",
+        )));
+        assert!(validate(&es).is_ok(), "{:?}", validate(&es));
+    }
+
+    #[test]
+    fn glossary_lint() {
+        if let Err(e) = lint_glossary() {
+            panic!("glossary lint failed: {e}");
+        }
+    }
+}

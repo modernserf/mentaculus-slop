@@ -20,7 +20,7 @@ When a design fork is decided, record it as an architecture decision record at `
 - `cargo build`
 - `cargo test`
 
-(Currently trivial — the crate is minimal with no dependencies. This section grows as code lands.)
+(The crate has no dependencies. `cargo test` runs the Mentaculus concrete-syntax front end — lexer, recursive-descent parser, and the glossary DB-notation validator in `src/` — including doc-example drift tests. This section grows as code lands.)
 
 ## Working Conventions
 

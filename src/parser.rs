@@ -1,0 +1,668 @@
+//! Recursive-descent parser + precedence climbing for the Mentaculus
+//! concrete syntax (sketch — language.md, open question #2).
+
+use crate::ast::{Ast, CompKind, Spanned};
+use crate::lexer::{lex, Span, Tok, TokType};
+
+#[derive(Debug, Clone)]
+pub struct ParseError {
+    pub span: Span,
+    pub message: String,
+}
+
+struct Parser {
+    toks: Vec<Tok>,
+    pos: usize,
+    errors: Vec<ParseError>,
+}
+
+/// Parse a whole DB-notation / program source: a Separator-delimited sequence
+/// of top-level expressions, EOF-terminated. Recovers at Separator boundaries,
+/// so multiple parse errors can be collected.
+pub fn parse_top(src: &str) -> Result<Vec<Spanned<Ast>>, Vec<ParseError>> {
+    let toks = lex(src).map_err(|e| vec![ParseError { span: e.span, message: e.message }])?;
+    let mut p = Parser { toks, pos: 0, errors: Vec::new() };
+    p.skip_separators();
+    let seq = p.parse_seq(&[]);
+    if !p.errors.is_empty() {
+        return Err(p.errors);
+    }
+    Ok(seq)
+}
+
+impl Parser {
+    fn peek(&self) -> Option<&Tok> {
+        self.toks.get(self.pos)
+    }
+
+    /// Next non-separator token, without consuming anything.
+    fn peek_nosep(&self) -> Option<&Tok> {
+        let mut i = self.pos;
+        while matches!(self.toks.get(i).map(|t| t.ty), Some(TokType::Separator)) {
+            i += 1;
+        }
+        self.toks.get(i)
+    }
+
+    fn bump(&mut self) -> Option<Tok> {
+        self.skip_separators();
+        let t = self.toks.get(self.pos).cloned();
+        if t.is_some() {
+            self.pos += 1;
+        }
+        t
+    }
+
+    fn skip_separators(&mut self) {
+        while matches!(self.peek().map(|t| t.ty), Some(TokType::Separator)) {
+            self.pos += 1;
+        }
+    }
+
+    /// If (skipping separators) the next token is `ty`, consume everything up
+    /// to and including it and return true.
+    fn eat_after_separators(&mut self, ty: TokType) -> bool {
+        let mut scan = self.pos;
+        while matches!(self.toks.get(scan).map(|t| t.ty), Some(TokType::Separator)) {
+            scan += 1;
+        }
+        if matches!(self.toks.get(scan).map(|t| t.ty), Some(t) if t == ty) {
+            self.pos = scan + 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn error(&mut self, span: Span, message: impl Into<String>) {
+        self.errors.push(ParseError { span, message: message.into() });
+    }
+
+    fn expect(&mut self, ty: TokType, what: &str) -> Option<Tok> {
+        self.skip_separators();
+        match self.peek() {
+            Some(t) if t.ty == ty => self.bump(),
+            Some(t) => {
+                let span = t.span;
+                self.error(span, format!("expected {what}, found {:?}", t.text));
+                None
+            }
+            None => {
+                let end = self.toks.last().map(|t| t.span.end).unwrap_or(0);
+                self.error(Span { start: end, end }, format!("expected {what}, found end of input"));
+                None
+            }
+        }
+    }
+
+    /// Separator-delimited expression sequence. Stops (without consuming) at
+    /// any terminator or at EOF. On a per-expression error, records it and
+    /// skips to the next Separator (recovery point).
+    fn parse_seq(&mut self, terminators: &[TokType]) -> Vec<Spanned<Ast>> {
+        let mut out = Vec::new();
+        loop {
+            self.skip_separators();
+            match self.peek() {
+                None => return out,
+                Some(t) if terminators.contains(&t.ty) => return out,
+                _ => {}
+            }
+            match self.parse_expr() {
+                Some(e) => out.push(e),
+                None => {
+                    // recover: skip to next Separator (consumed) or terminator
+                    while let Some(t) = self.peek() {
+                        if t.ty == TokType::Separator {
+                            self.pos += 1;
+                            break;
+                        }
+                        if terminators.contains(&t.ty) {
+                            break;
+                        }
+                        self.pos += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_expr(&mut self) -> Option<Spanned<Ast>> {
+        self.parse_cmp()
+    }
+
+    fn is_op(&self, text: &str) -> bool {
+        matches!(self.peek_nosep(), Some(t) if t.ty == TokType::Operator && t.text == text)
+    }
+
+    fn parse_cmp(&mut self) -> Option<Spanned<Ast>> {
+        let lhs = self.parse_add()?;
+        let comp = ["=", "<", ">", "<=", ">=", "!="];
+        let has_op = matches!(self.peek_nosep(), Some(t) if t.ty == TokType::Operator && comp.contains(&t.text.as_str()));
+        if !has_op {
+            return Some(lhs);
+        }
+        let op = match self.peek_nosep() {
+            Some(t) => t.text.clone(),
+            None => return Some(lhs),
+        };
+        self.bump();
+        let rhs = self.parse_add()?;
+        // comparisons are mutually non-associative: `a = b = c` is an error
+        if matches!(self.peek_nosep(), Some(t) if t.ty == TokType::Operator && comp.contains(&t.text.as_str())) {
+            let span = self.peek_nosep().unwrap().span;
+            self.error(span, "chained comparison operators are not allowed");
+        }
+        let span = Span { start: lhs.span.start, end: rhs.span.end };
+        Some(Spanned {
+            node: Ast::BinaryOp {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            },
+            span,
+        })
+    }
+
+    fn parse_add(&mut self) -> Option<Spanned<Ast>> {
+        let mut lhs = self.parse_mul()?;
+        loop {
+            let op = if self.is_op("+") { "+" } else if self.is_op("-") { "-" } else { break };
+            self.bump();
+            let rhs = self.parse_mul()?;
+            let span = Span { start: lhs.span.start, end: rhs.span.end };
+            lhs = Spanned {
+                node: Ast::BinaryOp { op: op.into(), lhs: Box::new(lhs), rhs: Box::new(rhs) },
+                span,
+            };
+        }
+        Some(lhs)
+    }
+
+    fn parse_mul(&mut self) -> Option<Spanned<Ast>> {
+        let mut lhs = self.parse_unary()?;
+        loop {
+            let op = if self.is_op("*") { "*" } else if self.is_op("/") { "/" } else { break };
+            self.bump();
+            let rhs = self.parse_unary()?;
+            let span = Span { start: lhs.span.start, end: rhs.span.end };
+            lhs = Spanned {
+                node: Ast::BinaryOp { op: op.into(), lhs: Box::new(lhs), rhs: Box::new(rhs) },
+                span,
+            };
+        }
+        Some(lhs)
+    }
+
+    fn parse_unary(&mut self) -> Option<Spanned<Ast>> {
+        if self.is_op("-") {
+            let minus = self.bump()?;
+            // fold `-1` / `-1.5` into the literal
+            let folded = match self.peek() {
+                Some(t) if t.ty == TokType::Int => {
+                    let t = self.bump();
+                    Some(t.and_then(|t| {
+                        t.text.parse::<i64>().ok().map(|v| {
+                            Spanned { node: Ast::Int(-v), span: Span { start: minus.span.start, end: t.span.end } }
+                        })
+                    }))
+                }
+                Some(t) if t.ty == TokType::Float => {
+                    let t = self.bump();
+                    Some(t.and_then(|t| {
+                        t.text.parse::<f64>().ok().map(|v| {
+                            Spanned { node: Ast::Float(-v), span: Span { start: minus.span.start, end: t.span.end } }
+                        })
+                    }))
+                }
+                _ => None,
+            };
+            if let Some(folded) = folded {
+                return Some(folded.unwrap_or_else(|| {
+                    self.error(minus.span, "numeric literal out of range");
+                    Spanned { node: Ast::Int(0), span: minus.span }
+                }));
+            }
+            let operand = self.parse_unary()?;
+            let span = Span { start: minus.span.start, end: operand.span.end };
+            return Some(Spanned {
+                node: Ast::PrefixOp { op: "-".into(), operand: Box::new(operand) },
+                span,
+            });
+        }
+        self.parse_primary()
+    }
+
+    fn parse_primary(&mut self) -> Option<Spanned<Ast>> {
+        let Some(tok) = self.bump() else {
+            let end = self.last_span_end();
+            self.error(Span { start: end, end }, "expected an expression, found end of input");
+            return None;
+        };
+        match tok.ty {
+            TokType::Int => {
+                let v: i64 = match tok.text.parse() {
+                    Ok(v) => v,
+                    Err(_) => {
+                        self.error(tok.span, "integer literal out of range");
+                        return None;
+                    }
+                };
+                Some(Spanned { node: Ast::Int(v), span: tok.span })
+            }
+            TokType::Float => {
+                let v: f64 = match tok.text.parse() {
+                    Ok(v) => v,
+                    Err(_) => {
+                        self.error(tok.span, "float literal out of range");
+                        return None;
+                    }
+                };
+                Some(Spanned { node: Ast::Float(v), span: tok.span })
+            }
+            TokType::Str => {
+                let content = decode_escapes(&tok.text).map_err(|m| self.error(tok.span, m)).ok()?;
+                Some(Spanned { node: Ast::Str(content), span: tok.span })
+            }
+            TokType::Ident => self.finish_ident(tok),
+            TokType::Operator => {
+                // operator-as-box-head: `=(a, b)` is the prefix form of `a = b`
+                if matches!(self.peek_nosep().map(|t| t.ty), Some(TokType::OpenParen)) {
+                    let items = self.parse_paren_items()?;
+                    let end = self.last_span_end();
+                    Some(Spanned {
+                        node: Ast::Box { head: tok.text, items },
+                        span: Span { start: tok.span.start, end },
+                    })
+                } else {
+                    self.error(tok.span, format!("unexpected operator {:?}", tok.text));
+                    None
+                }
+            }
+            TokType::OpenBracket => self.parse_bracket(),
+            TokType::OpenBrace => self.parse_brace(),
+            t => {
+                self.error(tok.span, format!("unexpected token {:?}", tok.text));
+                let _ = t;
+                None
+            }
+        }
+    }
+
+    /// After an `Ident`: either a `Box`, a `BoxClause` (`h(args):: body end`),
+    /// or a bare variable reference.
+    fn finish_ident(&mut self, head_tok: Tok) -> Option<Spanned<Ast>> {
+        if matches!(self.peek_nosep().map(|t| t.ty), Some(TokType::OpenParen)) {
+            let params = self.parse_paren_items()?;
+            if self.eat_after_separators(TokType::ColonColon) {
+                let body = self.parse_clause_body();
+                let end = self.last_span_end();
+                return Some(Spanned {
+                    node: Ast::BoxClause(head_tok.text, params, body),
+                    span: Span { start: head_tok.span.start, end },
+                });
+            }
+            let end = self.last_span_end();
+            return Some(Spanned {
+                node: Ast::Box { head: head_tok.text, items: params },
+                span: Span { start: head_tok.span.start, end },
+            });
+        }
+        Some(Spanned { node: Ast::Ident(head_tok.text), span: head_tok.span })
+    }
+
+    fn parse_paren_items(&mut self) -> Option<Vec<Spanned<Ast>>> {
+        self.expect(TokType::OpenParen, "'('")?;
+        let items = self.parse_seq(&[TokType::CloseParen]);
+        self.expect(TokType::CloseParen, "')'")?;
+        Some(items)
+    }
+
+    fn parse_clause_body(&mut self) -> Vec<Spanned<Ast>> {
+        let body = self.parse_seq(&[TokType::End]);
+        self.expect(TokType::End, "'end'");
+        body
+    }
+
+    fn last_span_end(&self) -> usize {
+        self.toks.get(self.pos.saturating_sub(1)).map(|t| t.span.end).unwrap_or(0)
+    }
+
+    /// `[` — list literal, list clause literal (`[params]::`), or list
+    /// comprehension (`[x for goals]`). Decided by lookahead.
+    fn parse_bracket(&mut self) -> Option<Spanned<Ast>> {
+        let open = self.toks[self.pos - 1].span.start; // `[` (consumed by caller)
+        self.skip_separators();
+        let close = |p: &Self| Span { start: open, end: p.last_span_end() };
+        if matches!(self.peek().map(|t| t.ty), Some(TokType::CloseBracket)) {
+            self.bump();
+            // `[]::` anonymous clause with no params
+            if self.eat_after_separators(TokType::ColonColon) {
+                let body = self.parse_clause_body();
+                return Some(Spanned {
+                    node: Ast::ListClause(Vec::new(), body),
+                    span: close(self),
+                });
+            }
+            return Some(Spanned { node: Ast::List(Vec::new()), span: close(self) });
+        }
+        // `for` right after `[` is not a valid comprehension
+        if matches!(self.peek().map(|t| t.ty), Some(TokType::For)) {
+            let span = self.peek().unwrap().span;
+            self.error(span, "comprehension needs a binding before 'for'");
+            self.bump();
+            let _ = self.parse_seq(&[TokType::CloseBracket]);
+            self.expect(TokType::CloseBracket, "']'")?;
+            return None;
+        }
+        let first = self.parse_expr()?;
+        if matches!(self.peek_nosep().map(|t| t.ty), Some(TokType::For)) {
+            self.bump();
+            let binding = match &first.node {
+                Ast::Ident(name) => name.clone(),
+                _ => {
+                    self.error(first.span, "comprehension binding must be an identifier");
+                    "_".to_string()
+                }
+            };
+            let goals = self.parse_seq(&[TokType::CloseBracket]);
+            self.expect(TokType::CloseBracket, "']'")?;
+            return Some(Spanned {
+                node: Ast::Comprehension { kind: CompKind::List, binding, goals },
+                span: close(self),
+            });
+        }
+        // ordinary list literal (possibly a clause literal's parameter list)
+        let mut items = vec![first];
+        loop {
+            self.skip_separators();
+            match self.peek().map(|t| t.ty) {
+                Some(TokType::CloseBracket) => {
+                    self.bump();
+                    break;
+                }
+                Some(TokType::End) | Some(TokType::CloseParen) | Some(TokType::CloseBrace) => {
+                    let span = self.peek().unwrap().span;
+                    self.error(span, "expected ']'");
+                    break;
+                }
+                None => {
+                    let end = self.last_span_end();
+                    self.error(Span { start: end, end }, "expected ']', found end of input");
+                    break;
+                }
+                _ => match self.parse_expr() {
+                    Some(e) => items.push(e),
+                    None => break,
+                },
+            }
+        }
+        if self.eat_after_separators(TokType::ColonColon) {
+            let body = self.parse_clause_body();
+            return Some(Spanned {
+                node: Ast::ListClause(items, body),
+                span: close(self),
+            });
+        }
+        Some(Spanned { node: Ast::List(items), span: close(self) })
+    }
+
+    /// `{` — map literal or map comprehension (`{x for goals}`).
+    fn parse_brace(&mut self) -> Option<Spanned<Ast>> {
+        let open = self.toks[self.pos - 1].span.start; // `{` (consumed by caller)
+        let close = |p: &Self| Span { start: open, end: p.last_span_end() };
+        self.skip_separators();
+        if matches!(self.peek().map(|t| t.ty), Some(TokType::CloseBrace)) {
+            self.bump();
+            return Some(Spanned { node: Ast::Map(Vec::new()), span: close(self) });
+        }
+        let first = self.parse_expr()?;
+        if matches!(self.peek_nosep().map(|t| t.ty), Some(TokType::For)) {
+            self.bump();
+            let binding = match &first.node {
+                Ast::Ident(name) => name.clone(),
+                _ => {
+                    self.error(first.span, "comprehension binding must be an identifier");
+                    "_".to_string()
+                }
+            };
+            let goals = self.parse_seq(&[TokType::CloseBrace]);
+            self.expect(TokType::CloseBrace, "'}'")?;
+            return Some(Spanned {
+                node: Ast::Comprehension { kind: CompKind::Map, binding, goals },
+                span: close(self),
+            });
+        }
+        let mut items = vec![first];
+        loop {
+            self.skip_separators();
+            match self.peek().map(|t| t.ty) {
+                Some(TokType::CloseBrace) => {
+                    self.bump();
+                    break;
+                }
+                Some(TokType::End) | Some(TokType::CloseParen) | Some(TokType::CloseBracket) => {
+                    let span = self.peek().unwrap().span;
+                    self.error(span, "expected '}'");
+                    break;
+                }
+                None => {
+                    let end = self.last_span_end();
+                    self.error(Span { start: end, end }, "expected '}', found end of input");
+                    break;
+                }
+                _ => match self.parse_expr() {
+                    Some(e) => items.push(e),
+                    None => break,
+                },
+            }
+        }
+        Some(Spanned { node: Ast::Map(items), span: close(self) })
+    }
+}
+
+/// Decode string escapes in a lexed `Str` token's raw text (including the
+/// surrounding quotes). Supports `\"`, `\\`, `\n`, `\t`.
+fn decode_escapes(raw: &str) -> Result<String, String> {
+    let inner = &raw[1..raw.len() - 1];
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('"') => out.push('"'),
+            Some('\\') => out.push('\\'),
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some(other) => return Err(format!("unknown string escape `\\{other}`")),
+            None => return Err("dangling backslash in string literal".into()),
+        }
+    }
+    Ok(out)
+}
+
+/// Coarse kind name, for concise test assertions.
+impl Ast {
+    fn kind(&self) -> &'static str {
+        match self {
+            Ast::Box { .. } => "Box",
+            Ast::List(_) => "List",
+            Ast::Map(_) => "Map",
+            Ast::ListClause(_, _) => "ListClause",
+            Ast::BoxClause(_, _, _) => "BoxClause",
+            Ast::Comprehension { .. } => "Comprehension",
+            Ast::BinaryOp { .. } => "BinaryOp",
+            Ast::PrefixOp { .. } => "PrefixOp",
+            _ => "Other",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ok(src: &str) -> Vec<Spanned<Ast>> {
+        parse_top(src).unwrap_or_else(|e| panic!("unexpected parse errors: {e:?}"))
+    }
+
+    fn err(src: &str) -> Vec<ParseError> {
+        match parse_top(src) {
+            Ok(ast) => panic!("expected parse errors, got {ast:?}"),
+            Err(e) => e,
+        }
+    }
+
+    fn fmt(src: &str) -> String {
+        format!("{:?}", ok(src))
+    }
+
+    #[test]
+    fn parses_box_and_nested_boxes() {
+        let ast = ok("foo.bar(123, \"hello\", baz.quux())");
+        assert_eq!(ast[0].node.kind(), "Box");
+        assert!(fmt("foo.bar(123)").starts_with("[Spanned { node: Box { head: \"foo.bar\""));
+    }
+
+    #[test]
+    fn parses_operators_and_precedence() {
+        // a = b -> BinaryOp("=", Ident(a), Ident(b))
+        assert_eq!(
+            ok("a = b")[0].node,
+            Ast::BinaryOp {
+                op: "=".into(),
+                lhs: Box::new(Spanned { node: Ast::Ident("a".into()), span: Span { start: 0, end: 1 } }),
+                rhs: Box::new(Spanned { node: Ast::Ident("b".into()), span: Span { start: 4, end: 5 } }),
+            }
+        );
+        // * binds tighter than +
+        if let Ast::BinaryOp { op, rhs, .. } = &ok("a + b * c")[0].node {
+            assert_eq!(op, "+");
+            assert!(matches!(rhs.node, Ast::BinaryOp { .. }));
+        } else {
+            panic!("expected binary op");
+        }
+        // unary minus folds into int literals
+        assert!(matches!(ok("x = -1")[0].node, Ast::BinaryOp { .. }));
+        // unary minus on non-literal becomes PrefixOp
+        assert!(fmt("x = -y").contains("PrefixOp"));
+        // operator as box head
+        assert_eq!(ok("=(a, b)")[0].node.kind(), "Box");
+    }
+
+    #[test]
+    fn parses_clause_literals() {
+        let ast = ok("apply([choice, 1, 2], [x, y, z]:: x = z end)");
+        assert_eq!(ast.len(), 1);
+        assert!(fmt("[a, b]:: g(a, b) end").contains("ListClause"));
+        assert!(fmt("test():: ok() end").contains("BoxClause"));
+        assert!(fmt("some.clause(p):: g(p) end").contains("BoxClause"));
+    }
+
+    #[test]
+    fn parses_comprehensions_and_maps() {
+        assert!(fmt("list = [x for goal(y), another_goal(x, y)]").contains("Comprehension"));
+        assert!(fmt("{x for goal(x)}").contains("Comprehension"));
+        assert!(fmt("{foo(), bar(123), baz(quux())}").contains("Map"));
+        assert!(fmt("[]").contains("List"));
+        assert!(fmt("db.shape([])").contains("head: \"db.shape\""));
+    }
+
+    #[test]
+    fn parses_language_doc_examples() {
+        // Concrete snippets embedded verbatim from docs/language.md so syntax
+        // drift breaks the build. Meta-syntactic fragments (`[try...]`,
+        // `some.clause(arg1, arg2):: ... end`) are instantiated below with a
+        // comment noting the substitution.
+        let examples: &[&str] = &[
+            // Box literals
+            "foo.bar(123, \"hello\", baz.quux())",
+            "baz()",
+            // List sugar
+            "[123, \"hello\"]",
+            // Application: clause in argument position
+            "apply([choice, 1, 2], [x, y, z]::\n    x = z\nend)",
+            // Application: box call form
+            "apply([5], int.in_range(1, 10))",
+            // provide/use (verbatim, multi-line, with comment)
+            "log(\"A\")\nuse(foo(result, \"input\"))\nlog(\"C\")\n\nprovide(foo(result, input)::\n    log(\"B\")\n    check(input) // TODO: what happens if this fails?\n    result = \"result\"\nend, [\n    // code in this scope can `use(foo(result, input))`\n])\nlog(\"D\")",
+            // catch/throw (verbatim)
+            "log(\"A\")\nthrow(bar(\"error\"))\n\ncatch(bar(message)::\n    log(\"B\")\nend, [\n    // code in this scope can `throw(bar(error))`\n])\nlog(\"C\")",
+            // try_then_else: instantiated from try_then_else([try...], [then...], [else...])
+            "try_then_else([try_one()], [then_two()], [else_three()])",
+            // Collection / comprehensions
+            "list.collect(list, goal)",
+            "map.collect(map, goal)",
+            "list = [x for try_and([sleep(1000), x = 1], [x = 2])]",
+            "list = [x for goal(y), another_goal(x, y)]",
+            // comprehension ≡ list.collect with inline clause
+            "list.collect(list, [x]::\n    goal(y)\n    another_goal(x, y)\nend)",
+            // Maps
+            "{foo(), bar(123), baz(quux())}",
+            // Clause literals: anonymous (verbatim), named (instantiated from `some.clause(arg1, arg2):: ... end`)
+            "[arg1, arg2]::\n    some_goal(arg3, arg2)\n    another_goal(arg1, arg3)\nend",
+            "some.clause(arg1, arg2)::\n    some_goal(arg1)\nend",
+            // Operators as boxes: infix ≡ prefix head
+            "a = b",
+            "=(a, b)",
+            "val >= min",
+        ];
+        for ex in examples {
+            parse_top(ex).unwrap_or_else(|e| panic!("doc example failed to parse: {ex:?}\n{e:?}"));
+        }
+        // spot-check: comprehension preserved as Comprehension
+        let ast = parse_top("list = [x for goal(y)]").unwrap();
+        assert!(format!("{:?}", ast[0].node).contains("Comprehension"));
+    }
+
+    #[test]
+    fn parses_db_notation_examples() {
+        // Verbatim DB-notation examples from docs/language.md (DB notation)
+        // and docs/database.md (linked-list worked example).
+        let examples: &[&str] = &[
+            "foo(\n    db.doc(\"a foo entity\")\n)",
+            "some_entity(\n    some_attr(\"first value\")\n    some_attr(\"second value\")\n)",
+            // clause item + named test clause inside an entity (verbatim)
+            "int.in_range(\n    db.doc(\"succeeds if val between min and max\")\n    [val, min, max]::\n        val >= min\n        val < max\n    end\n\n    test()::\n        test.ok(int.in_range(5, 0, 10))\n        test.fail(int.in_range(20, 0, 10))\n    end\n)",
+            // database.md: parameterized types worked example (verbatim)
+            "ll(\n    db.doc(\"Schema for linked-list cons cells and the empty list.\")\n    db.schema(db.schema())\n    db.schema(db.type())\n)\nll.cons(\n    db.schema(ll())\n    db.shape([t, ll(t)])\n)\nll.nil(\n    db.schema(ll())\n    db.shape([])\n)",
+        ];
+        for ex in examples {
+            let ast =
+                parse_top(ex).unwrap_or_else(|e| panic!("doc example failed to parse: {ex:?}\n{e:?}"));
+            assert!(!ast.is_empty());
+            for e in &ast {
+                assert!(matches!(e.node, Ast::Box { .. }), "top level must be boxes");
+            }
+        }
+    }
+
+    #[test]
+    fn parser_rejects_malformed() {
+        // unbalanced parens / brackets
+        assert!(!err("foo(db.doc(\"hi\")").is_empty());
+        assert!(!err("foo(db.doc(\"hi\")))").is_empty());
+        // unterminated string (lexer error)
+        let e = err("foo(db.doc(\"abc)");
+        assert!(e[0].message.contains("unterminated"));
+        // unknown escape
+        assert!(err("foo(db.doc(\"a \\qb\"))")[0].message.contains("unknown string escape"));
+        // chained comparison
+        assert!(err("a = b = c").iter().any(|e| e.message.contains("chained")));
+        // missing end
+        assert!(err("[x]:: g(x)").iter().any(|e| e.message.contains("'end'")));
+        assert!(!err("foo(").is_empty());
+        // truncated input is rejected, not silently accepted
+        assert!(err("a =").iter().any(|e| e.message.contains("expected an expression")));
+        assert!(err("a +").iter().any(|e| e.message.contains("expected an expression")));
+        // out-of-range numeric literal
+        assert!(err("99999999999999999999999").iter().any(|e| e.message.contains("out of range")));
+        // error spans are within source bounds and point at the problem
+        let e = err("a = b = c");
+        assert!(e.iter().all(|e| e.span.start < e.span.end && e.span.end <= "a = b = c".len()));
+        // multiple errors collected via separator recovery
+        assert!(!err("foo(), bar(").is_empty());
+    }
+}

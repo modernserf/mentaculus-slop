@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The Mentaculus language is the medium in which all code in the environment is written. It is inspired by Prolog (unification, goals, backtracking), with strong Clojure and Erlang influences (immutable collections, concurrency model). It is mostly functional with dynamic type checking, pervasive pattern matching, and unification. Syntax and notation are open questions (see Open Questions; a working sketch exists under [Concrete Syntax (sketch)](#concrete-syntax-sketch)); this doc describes semantics.
+The Mentaculus language is the medium in which all code in the environment is written. It is inspired by Prolog (unification, goals, backtracking), with strong Clojure and Erlang influences (immutable collections, concurrency model). It is mostly functional with dynamic type checking, pervasive pattern matching, and unification. A working concrete-syntax front end now exists and is enforced by tests (see [Concrete Syntax](#concrete-syntax-sketch)); question #2 remains open for the remaining syntax decisions; this doc describes semantics.
 
 ## Core Concepts
 
@@ -131,9 +131,9 @@ log("C")
 
 ## Concrete Syntax (sketch)
 
-> **This is a working sketch, not a fixed decision.** Nothing here is settled; see open question #2 (tracked in [DESIGN.md](DESIGN.md)). Where details are unspecified, semantics follow popular-language conventions.
+> **Status.** The **Decided and enforced** subset below is implemented by the concrete-syntax front end (`src/lexer.rs`, `src/parser.rs`); `cargo test` runs doc-example drift tests against it (`parses_language_doc_examples`, `parses_db_notation_examples`). The enforced subset: identifiers are a letter or `_` followed by letters, digits, `_`, or `.` (snake_case, dotted namespaces — as a consequence, `a-b` lexes as subtraction); `_` placeholder; `//` line comments; commas and newlines as interchangeable separators; `[a, b]` list sugar; `::` + `end` clause literals (anonymous and named); operators as ordinary boxes in prefix position (`a = b` ≡ `=(a, b)`); brace maps; list/map comprehensions with a single identifier binding; precedence — comparisons are mutually non-associative and bind below `+`/`-`, which bind below `*`/`/`; unary `-` folds into numeric literals — and string escapes (`\"`, `\\`, `\n`, `\t`). **Still open**: question #2 (tracked in [DESIGN.md](DESIGN.md)) remains open for aspects not yet implemented or not yet decided (e.g. the breadth of the operator set); #29 (bytes literal syntax) is separately open.
 
-**Literals.** Integers, floats, and strings (double-quoted). Plain identifiers name variables; `_` is an unbound placeholder. `//` starts a line comment.
+**Literals.** Integers, floats, and strings (double-quoted, with escapes `\"`, `\\`, `\n`, `\t`). Plain identifiers name variables and are **snake_case**; an identifier is a letter or `_` followed by letters, digits, `_`, or `.` — so namespaces are dotted (`foo.bar`). `_` is an unbound placeholder. `//` starts a line comment. (Enforced by `src/lexer.rs`'s ident-character rule, tested by `hyphen_is_an_operator_not_an_ident_char`.)
 
 **Box literals.** A box is written as an identifier (which may be namespaced with dots) followed by values in parentheses:
 
@@ -267,7 +267,7 @@ Produces
 ## Open Questions
 
 - **Name for "box"**: the term needs to be abstract enough to cover both data and call roles, and unclaimed; alternatives are under consideration (tracked in [DESIGN.md](DESIGN.md) as question 1).
-- **Concrete syntax/notation**: a working sketch exists under [Concrete Syntax (sketch)](#concrete-syntax-sketch), but the question remains open — the sketch is a baseline to react to, not a fixed decision.
+- **Concrete syntax/notation**: a working concrete-syntax front end now exists (`src/lexer.rs`, `src/parser.rs`) and is enforced by tests (see [Concrete Syntax](#concrete-syntax-sketch) for the enforced subset); the question stays open for the unimplemented remainder (tracked in [DESIGN.md](DESIGN.md) as question 2).
 - **`bytes` literal syntax**: how byte data (e.g. `pattern` bit masks — see [ADR-0002](adr/0002-color-and-patterns.md)) is written in concrete syntax. A concrete-syntax concern like the notation question above (tracked in [DESIGN.md](DESIGN.md) as question 29).
 - **Module/namespace story**: how code is organized and namespaced.
 - **Error taxonomy**: what errors exist beyond catch/throw, and how they're represented.
