@@ -13,6 +13,8 @@ pub enum TokType {
     Str,
     Ident,
     Operator,
+    /// `=>` — map-pair syntax (ADR-0005); not an operator, no prefix form.
+    FatArrow,
     ColonColon,
     OpenParen,
     CloseParen,
@@ -164,6 +166,9 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
         let (ty, len) = match scan {
             [b':', b':', ..] => (TokType::ColonColon, 2),
             [b'<', b'=', ..] | [b'>', b'=', ..] | [b'!', b'=', ..] => (TokType::Operator, 2),
+            // `=>` must be tried before the single-char `=` operator
+            // (maximal munch; shares no prefix with `>=`).
+            [b'=', b'>', ..] => (TokType::FatArrow, 2),
             [b'(', ..] => (TokType::OpenParen, 1),
             [b')', ..] => (TokType::CloseParen, 1),
             [b'[', ..] => (TokType::OpenBracket, 1),
@@ -243,6 +248,40 @@ mod tests {
             vec!["a", "<=", "b", ">=", "c", "!=", "d", "<", "e", ">", "f", "=", "g"]
         );
         assert_eq!(texts("a*b/c - d + e"), vec!["a", "*", "b", "/", "c", "-", "d", "+", "e"]);
+    }
+
+    #[test]
+    fn lexes_map_pair_token() {
+        // `=>` is one distinct token (ADR-0005), not `=` then `>`
+        assert_eq!(
+            types("a => b"),
+            vec![
+                TokType::Ident,
+                TokType::Separator,
+                TokType::FatArrow,
+                TokType::Separator,
+                TokType::Ident
+            ]
+        );
+        assert_eq!(texts("a => b"), vec!["a", "=>", "b"]);
+    }
+
+    #[test]
+    fn still_lexes_ge_as_one_token() {
+        // `>=` keeps maximal munch; `=>` and `>=` share no prefix but both
+        // must win over their single-char prefixes (`=`, `>`)
+        assert_eq!(
+            types("x >= y"),
+            vec![
+                TokType::Ident,
+                TokType::Separator,
+                TokType::Operator,
+                TokType::Separator,
+                TokType::Ident
+            ]
+        );
+        assert_eq!(texts("x >= y"), vec!["x", ">=", "y"]);
+        assert_eq!(texts("a=>b >= c"), vec!["a", "=>", "b", ">=", "c"]);
     }
 
     #[test]

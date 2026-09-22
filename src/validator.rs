@@ -102,9 +102,22 @@ fn collect_box_heads(ast: &Ast, out: &mut Vec<String>) {
                 collect_box_heads(&i.node, out);
             }
         }
-        Ast::List(items) | Ast::Map(items) => {
+        Ast::List(items) => {
             for i in items {
                 collect_box_heads(&i.node, out);
+            }
+        }
+        Ast::Map(items) => {
+            for i in items {
+                match &i.node {
+                    crate::ast::MapItem::Bare(e) => collect_box_heads(&e.node, out),
+                    // ADR-0005: pair keys and values are both expression
+                    // positions, so both sides' box heads count as references.
+                    crate::ast::MapItem::Pair { key, value } => {
+                        collect_box_heads(&key.node, out);
+                        collect_box_heads(&value.node, out);
+                    }
+                }
             }
         }
         Ast::ListClause(_, body) => {
@@ -122,7 +135,7 @@ fn collect_box_heads(ast: &Ast, out: &mut Vec<String>) {
             collect_box_heads(&rhs.node, out);
         }
         Ast::PrefixOp { operand, .. } => collect_box_heads(&operand.node, out),
-        Ast::Comprehension { goals, .. } => {
+        Ast::ListComp { goals, .. } | Ast::SetComp { goals, .. } | Ast::MapComp { goals, .. } => {
             for g in goals {
                 collect_box_heads(&g.node, out);
             }
@@ -394,6 +407,21 @@ mod tests {
             ")\n",
         )));
         assert!(validate(&es).is_ok(), "{:?}", validate(&es));
+    }
+
+    #[test]
+    fn collects_box_heads_inside_pairs() {
+        // ADR-0005: box heads in pair keys and values are still ident
+        // references — collect_box_heads recurses into both sides, so an
+        // undefined head inside a pair is reported exactly like one anywhere
+        // else (glossary lint behavior unchanged).
+        let mut es = infra();
+        es.extend(entries(concat!(
+            "foo(db.doc(\"x\") db.shape({ghost() => 1, w => phantom()}))\n",
+        )));
+        let errs = validate(&es).unwrap_err();
+        assert!(errs.contains("undefined ident ghost"), "{errs}");
+        assert!(errs.contains("undefined ident phantom"), "{errs}");
     }
 
     #[test]

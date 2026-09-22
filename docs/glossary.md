@@ -48,7 +48,7 @@ bytes(
     db.schema(value())
 )
 map(
-    db.doc("Immutable sorted map (and set) data structure existing alongside lists and boxes; goals with multiple solutions can be collected into maps.")
+    db.doc("Immutable sorted map (and set) data structure existing alongside lists and boxes; goals with multiple solutions can be collected into maps. A brace collection holds keys with optional values: an item written with the pair arrow (key => value) carries a value; a bare key-only item is a set member, and mixed forms are allowed. Keys are ground at insertion — a key may contain no bindable (unbound) variables, and inserting one fails the insertion; values may contain variables. The _ placeholder is allowed as a key and each occurrence is fresh and distinct ({_, _} has two items). Box keys compare by database-entity identity: box literals reference existing entities and do not create them, so structurally identical box literals denote the same key ({foo(1), foo(1)} is a one-item set). See ADR-0004.")
     db.schema(value())
 )
 box(
@@ -378,7 +378,7 @@ list.collect(
 )
 
 map.collect(
-    db.doc("Collects all solutions to a goal into a map. Maps are sorted, not ordered, so input-order preservation does not apply. The comprehension {x for ...goals...} is this call written in expression position, with the goals wrapped in an inline clause.")
+    db.doc("Collects all solutions to a goal into a map. Maps are sorted, not ordered, so input-order preservation does not apply. The comprehension {x for ...goals...} is this call written in expression position, with the goals wrapped in an inline clause; the pair form {k => v for ...goals...} is this call with a two-parameter [k, v] inline clause — one name for the collected key, one for the collected value (ADR-0005).")
     db.schema(goal())
 )
 

@@ -58,7 +58,7 @@ The three subsystems relate as follows:
 | image | An image value: pixel data plus metadata; encoding is open (question #26). |
 | command | A message that, when approved, produces a database transaction; recorded in the transaction for undo. |
 | list | Immutable ordered collection; `[a, b]` is sugar for `list(a, b)`. |
-| map | Immutable sorted map/set alongside lists and boxes. |
+| map | Immutable sorted map/set alongside lists and boxes; keys ground at insertion (no bindable vars); `=>` pairs, bare items are set members (ADR-0004). |
 | goal | An element of a clause's body; may have multiple solutions, evaluated with backtracking and concurrency. |
 | entity | The unit of stored state in the EAVT log. |
 | transaction | The unit of database mutation; records its triggering command (the basis for undo). |
@@ -85,6 +85,8 @@ This table is a one-line summary. The full, authoritative glossary — written a
 - [0001 — Architecture-agnostic core; deployment deferred](adr/0001-architecture-deferred.md)
 - [0002 — Color values, theme slots, and bitmask patterns](adr/0002-color-and-patterns.md)
 - [0003 — Type expressions: declarative type grammar, `db.shape`, conformity vs. static analysis](adr/0003-type-expressions.md)
+- [0004 — Map/set keys: ground keys, placeholder freshness, entity-id key identity](adr/0004-map-keys.md)
+- [0005 — Map pair syntax: dedicated map syntax, full-expression sides, pair comprehension bindings](adr/0005-map-pair-syntax.md)
 
 ## Open Questions
 
@@ -111,7 +113,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 17 | How glossary entries are validated against actual schemas — partially landed: `cargo test` runs the validator lint (`src/validator.rs`) over glossary fences; deeper validation (shape conformance, live-schema checking) deferred | glossary.md | partially landed (validator lint); deeper validation deferred |
 | 18 | Term for "goal" — the Prolog loanword is used differently here (inline clause bodies act as lambdas; Prolog has no inline clauses-as-lambdas); consider renaming | language.md | discuss |
 | 19 | `collect_while` semantics: exact signature, state threading protocol, what "stop when you've collected what you need" means, and cancellation guarantees | language.md | ADR (relates to #6 cancellation) |
-| 20 | Comprehension grammar: how `[x for ...goals...]` maps to a collection call — the comprehension is used in expression position while the equivalent `list.collect`/`map.collect` call with an inline clause is in statement position, so it is an equivalence, not a strict desugaring (fresh variable binding rules? nested patterns?) | language.md | discuss |
+| 20 | Comprehension grammar: how `[x for ...goals...]` maps to a collection call — the comprehension is used in expression position while the equivalent `list.collect`/`map.collect` call with an inline clause is in statement position, so it is an equivalence, not a strict desugaring. Map-comprehension pair bindings (`{k => v for ...}` ≡ a two-parameter `[k, v]` inline clause) were decided in ADR-0005; fresh-variable rules, nested patterns, and broader structured bindings remain open | language.md | discuss |
 | 21 | Handler-failure propagation for `provide`/`catch`: when a matching receiver clause fails, does control bubble up to the next receiver or does the execution fail? Would a `then`-block design (analogous to `try_then_else`) distinguish bubble-up failure from real failure? Receiver-selection order among nested receivers is also unsettled. Includes the inline TODO in the provide example (what happens if `check(input)` fails?) | language.md | discuss |
 | 22 | Unhandled context: what happens when a thrown error is not caught, or a used goal is not provided | language.md | discuss |
 | 23 | Text style flags: flag attrs vs. enum attr vs. bitmask on `ui.text.style` | browser.md | discuss |
@@ -122,6 +124,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 28 | Current theme selection: how the active `color.theme` is chosen globally so symbolic slot selectors resolve | browser.md | discuss |
 | 29 | `bytes` literal syntax for writing `pattern` bit masks (concrete-syntax concern, like #2) | language.md | discuss |
 | 30 | Type compatibility relation for static analysis: subtype-directional (`<:`) vs. intersection/unification-based. Decided in ADR-0003 that types are data; this fixes how the best-effort pass compares them. Value conformity (`type.check`) does not depend on it | database.md | discuss, then ADR |
+| 31 | Map unification: how (and whether) maps unify (`{X => 1} = {a => Y}`); key semantics decided in ADR-0004, unification explicitly deferred | language.md | discuss, then ADR; deferred by ADR-0004 |
 
 ## Architecture Decision Summary
 

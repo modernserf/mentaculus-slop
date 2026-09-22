@@ -8,10 +8,19 @@ pub struct Spanned<T> {
     pub span: Span,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CompKind {
-    List,
-    Map,
+/// A brace-collection item: a bare key-only entry, or a `key => value` pair
+/// (ADR-0005). There is deliberately no general pair *expression* — pairs are
+/// structurally impossible outside maps.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MapItem {
+    /// A key-only item (a set member).
+    Bare(Spanned<Ast>),
+    /// `key => value`; the whole-item span is carried by the outer
+    /// `Spanned<MapItem>` (key start .. value end).
+    Pair {
+        key: Box<Spanned<Ast>>,
+        value: Box<Spanned<Ast>>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -24,8 +33,8 @@ pub enum Ast {
     Ident(String),
     /// `[..]`
     List(Vec<Spanned<Ast>>),
-    /// `{..}` — entries are boxes.
-    Map(Vec<Spanned<Ast>>),
+    /// `{..}` — entries are boxes or `key => value` pairs.
+    Map(Vec<Spanned<MapItem>>),
     /// `foo.bar(123)` — head may be a dotted ident or an operator (`=(a, b)`).
     Box { head: String, items: Vec<Spanned<Ast>> },
     /// `[p, q]:: body end`
@@ -41,10 +50,24 @@ pub enum Ast {
         op: String,
         operand: Box<Spanned<Ast>>,
     },
-    /// `[x for goals]` / `{x for goals}`
-    Comprehension {
-        kind: CompKind,
-        binding: String,
+    /// `[x for goals]` — `list.collect` in expression position; the binding
+    /// is a single identifier (enforced syntax; broader bindings are open,
+    /// question #20).
+    ListComp {
+        binding: Box<Spanned<Ast>>,
+        goals: Vec<Spanned<Ast>>,
+    },
+    /// `{x for goals}` — key-only (set) collection in expression position;
+    /// single identifier binding.
+    SetComp {
+        binding: Box<Spanned<Ast>>,
+        goals: Vec<Spanned<Ast>>,
+    },
+    /// `{k => v for goals}` — `map.collect` with a two-name inline clause
+    /// (ADR-0005); both binding sides are identifiers in enforced syntax.
+    MapComp {
+        key: Box<Spanned<Ast>>,
+        value: Box<Spanned<Ast>>,
         goals: Vec<Spanned<Ast>>,
     },
 }

@@ -29,6 +29,10 @@ The Mentaculus language is the medium in which all code in the environment is wr
 ### List & Map
 
 - Immutable **list** and sorted **map**/**set** data structures exist alongside boxes. The square-bracket collection is a **list**; `[a, b]` is sugar for `list(a, b)`.
+- Brace collections are a single sorted structure that doubles as map and set (representation: `BTreeMap<Value, Option<Value>>` — key plus optional value). A **key-only** item is a set member; an item written with `=>` is a key-value pair; mixed forms are allowed: `{width() => 10, class("foo")}` is an EAV-like bag.
+- **Keys are ground at insertion** (see [ADR-0004](adr/0004-map-keys.md)): a key may contain no *bindable* (unbound) variables; inserting a term with a bindable variable in key position fails the insertion (goal failure — the failure-vs-error taxonomy is question #4). Values may freely contain variables.
+- The `_` placeholder is allowed in key position; each occurrence is fresh and distinct, so `{_, _}` has two items.
+- Box keys compare by database-entity identity: box literals reference existing entities (via `db.ident`) and do not create them, so structurally identical box literals denote the same key — `{foo(1), foo(1)}` is a one-item set.
 
 ### Control Flow
 
@@ -131,7 +135,7 @@ log("C")
 
 ## Concrete Syntax (sketch)
 
-> **Status.** The **Decided and enforced** subset below is implemented by the concrete-syntax front end (`src/lexer.rs`, `src/parser.rs`); `cargo test` runs doc-example drift tests against it (`parses_language_doc_examples`, `parses_db_notation_examples`). The enforced subset: identifiers are a letter or `_` followed by letters, digits, `_`, or `.` (snake_case, dotted namespaces — as a consequence, `a-b` lexes as subtraction); `_` placeholder; `//` line comments; commas and newlines as interchangeable separators; `[a, b]` list sugar; `::` + `end` clause literals (anonymous and named); operators as ordinary boxes in prefix position (`a = b` ≡ `=(a, b)`); brace maps; list/map comprehensions with a single identifier binding; precedence — comparisons are mutually non-associative and bind below `+`/`-`, which bind below `*`/`/`; unary `-` folds into numeric literals — and string escapes (`\"`, `\\`, `\n`, `\t`). **Still open**: question #2 (tracked in [DESIGN.md](DESIGN.md)) remains open for aspects not yet implemented or not yet decided (e.g. the breadth of the operator set); #29 (bytes literal syntax) is separately open.
+> **Status.** The **Decided and enforced** subset below is implemented by the concrete-syntax front end (`src/lexer.rs`, `src/parser.rs`); `cargo test` runs doc-example drift tests against it (`parses_language_doc_examples`, `parses_db_notation_examples`). The enforced subset: identifiers are a letter or `_` followed by letters, digits, `_`, or `.` (snake_case, dotted namespaces — as a consequence, `a-b` lexes as subtraction); `_` placeholder; `//` line comments; commas and newlines as interchangeable separators; `[a, b]` list sugar; `::` + `end` clause literals (anonymous and named); operators as ordinary boxes in prefix position (`a = b` ≡ `=(a, b)`); brace maps with `=>` key-value pairs (bare items are key-only; mixed forms allowed; pairs exist only inside braces); list/map comprehensions with a single identifier binding or — for map comprehensions — a `k => v` identifier-pair binding; precedence — comparisons are mutually non-associative and bind below `+`/`-`, which bind below `*`/`/`; unary `-` folds into numeric literals — and string escapes (`\"`, `\\`, `\n`, `\t`). **Still open**: question #2 (tracked in [DESIGN.md](DESIGN.md)) remains open for aspects not yet implemented or not yet decided (e.g. the breadth of the operator set); #29 (bytes literal syntax) is separately open.
 
 **Literals.** Integers, floats, and strings (double-quoted, with escapes `\"`, `\\`, `\n`, `\t`). Plain identifiers name variables and are **snake_case**; an identifier is a letter or `_` followed by letters, digits, `_`, or `.` — so namespaces are dotted (`foo.bar`). `_` is an unbound placeholder. `//` starts a line comment. (Enforced by `src/lexer.rs`'s ident-character rule, tested by `hyphen_is_an_operator_not_an_ident_char`.)
 
@@ -168,7 +172,7 @@ some.clause(arg1, arg2):: ... end
 
 desugars to `clause(some.clause(arg1, arg2), [...goals...])`.
 
-**Maps.** Written with braces, as a set of box entries: `{foo(), bar(123), baz(quux())}`.
+**Maps.** Written with braces, and enforced by the front end (see [ADR-0005](adr/0005-map-pair-syntax.md)). A brace collection doubles as map and set: a **bare** item is a key-only entry (a set member); an item written with **`=>`** is a key-value pair. Mixed forms are allowed — `{width() => 10, height() => 20, class("foo"), class("bar")}` — and both sides of a pair are full expressions: `{a + b => c * d}` is one pair item whose key and value are the sum and the product. Separators cut between items, and `=>` is not an operator: outside a brace literal (`a => b`) or nested in a value position (`{a => b => c}`) it is a parse error. Keys are ground at insertion (no bindable variables; `_` placeholders allowed, fresh per occurrence) and box keys compare by entity-id identity — see [ADR-0004](adr/0004-map-keys.md). The parser accepts variables in key position (`{x => 1}` parses); a bindable key is rejected dynamically, when the insertion fails — never at parse time.
 
 **Comprehensions.** List and map comprehensions are collection in expression position:
 
@@ -185,7 +189,22 @@ list.collect(list, [x]::
 end)
 ```
 
-The comprehension body is a comma/newline-separated sequence of goals; it is wrapped in an inline clause whose parameter is the bound variable. This is an equivalence rather than a strict desugaring: the comprehension appears in **expression** position, while the goal/clause form appears in **statement** position. The precise grammar (fresh-variable rules, nested patterns, multiple or structured bindings) is open question #20 (tracked in [DESIGN.md](DESIGN.md)). Comprehensions compose with the control-flow primitives — e.g. order-preserving collection over a concurrent conjunction:
+The comprehension body is a comma/newline-separated sequence of goals; it is wrapped in an inline clause whose parameter is the bound variable. This is an equivalence rather than a strict desugaring: the comprehension appears in **expression** position, while the goal/clause form appears in **statement** position. Map comprehensions additionally accept a **pair binding**, written with `=>` (ADR-0005):
+
+```
+m = {k => v for goal(y), another_goal(x, y)}
+```
+
+is equivalent to
+
+```
+map.collect(map, [k, v]::
+    goal(y)
+    another_goal(x, y)
+end)
+```
+
+The inline clause takes a two-parameter list — one name for the collected key, one for the collected value; both sides of the binding must be bare identifiers. The bare form `{x for ...}` is unchanged: it collects key-only (set) members with a single-identifier binding. Beyond the pair binding (decided in [ADR-0005](adr/0005-map-pair-syntax.md)), the precise grammar — fresh-variable rules, nested patterns, other structured bindings — is open question #20 (tracked in [DESIGN.md](DESIGN.md)). Comprehensions compose with the control-flow primitives — e.g. order-preserving collection over a concurrent conjunction:
 
 ```
 list = [x for try_and([sleep(1000), x = 1], [x = 2])]
@@ -261,6 +280,7 @@ Produces
 - Values never mutate; all observable state change goes through the database.
 - Boxes always carry database ids; source text references names, storage holds ids.
 - A clause is itself data (a box), so clauses can be built, inspected, and stored like any value.
+- A map is a sorted map/set; keys are ground at insertion (no bindable variables; `_` placeholders allowed, fresh per occurrence); box keys compare by entity id (ADR-0004).
 - All values admit a total ordering.
 - Collection of a goal's solutions is a join point for the concurrency it spawned.
 
@@ -275,6 +295,7 @@ Produces
 - **Cancellation semantics**: precise guarantees for take-first-n cancellation and goal-vs-timeout races (tracked in [DESIGN.md](DESIGN.md) as question 6; see also question 19 on `collect_while`).
 - **Name for "goal"**: the Prolog loanword is used differently here — inline clause bodies act as lambdas, which Prolog has no inline form for. A rename is under consideration (tracked in [DESIGN.md](DESIGN.md) as question 18).
 - **`collect_while` semantics**: exact signature, state threading protocol, what "stop when you've collected what you need" means, and cancellation guarantees (tracked in [DESIGN.md](DESIGN.md) as question 19).
-- **Comprehension grammar**: how `[x for ...goals...]` maps to a collection call — the comprehension sits in expression position while the equivalent `list.collect`/`map.collect` call with an inline clause sits in statement position, so it is an equivalence, not a strict desugaring; fresh variable binding rules and nested patterns are also open (tracked in [DESIGN.md](DESIGN.md) as question 20).
+- **Comprehension grammar**: how `[x for ...goals...]` maps to a collection call — the comprehension sits in expression position while the equivalent `list.collect`/`map.collect` call with an inline clause sits in statement position, so it is an equivalence, not a strict desugaring. The map-comprehension pair binding (`{k => v for ...}` ≡ a two-parameter `[k, v]` inline clause) was decided in [ADR-0005](adr/0005-map-pair-syntax.md); fresh-variable rules, nested patterns, and broader structured bindings remain open (tracked in [DESIGN.md](DESIGN.md) as question 20).
 - **Handler-failure propagation for `provide`/`catch`**: when a receiver clause matches but fails, does control bubble up to the next receiver or does the current execution fail? Would a `then`-block design (analogous to `try_then_else`) distinguish bubble-up failure from real failure? Also, receiver-selection order among nested receivers (e.g. innermost-first) is unsettled. Includes the inline TODO in the provide example (what happens if `check(input)` fails?) (tracked in [DESIGN.md](DESIGN.md) as question 21).
+- **Map unification**: how (and whether) maps unify (`{X => 1} = {a => Y}`); key semantics were decided in [ADR-0004](adr/0004-map-keys.md) but unification was explicitly deferred (tracked in [DESIGN.md](DESIGN.md) as question 31).
 - **Unhandled context**: what happens when a thrown error is not caught, or a used goal is not provided (tracked in [DESIGN.md](DESIGN.md) as question 22).

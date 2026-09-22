@@ -1,7 +1,7 @@
 //! Recursive-descent parser + precedence climbing for the Mentaculus
 //! concrete syntax (sketch — language.md, open question #2).
 
-use crate::ast::{Ast, CompKind, Spanned};
+use crate::ast::{Ast, MapItem, Spanned};
 use crate::lexer::{lex, Span, Tok, TokType};
 
 #[derive(Debug, Clone)]
@@ -357,17 +357,16 @@ impl Parser {
         let first = self.parse_expr()?;
         if matches!(self.peek_nosep().map(|t| t.ty), Some(TokType::For)) {
             self.bump();
-            let binding = match &first.node {
-                Ast::Ident(name) => name.clone(),
-                _ => {
-                    self.error(first.span, "comprehension binding must be an identifier");
-                    "_".to_string()
-                }
-            };
+            // enforced syntax: the binding must be a single identifier. On a
+            // non-ident binding the error fails the parse; the parsed node is
+            // kept in place (it is already an Ast node).
+            if !matches!(first.node, Ast::Ident(_)) {
+                self.error(first.span, "comprehension binding must be an identifier");
+            }
             let goals = self.parse_seq(&[TokType::CloseBracket]);
             self.expect(TokType::CloseBracket, "']'")?;
             return Some(Spanned {
-                node: Ast::Comprehension { kind: CompKind::List, binding, goals },
+                node: Ast::ListComp { binding: Box::new(first), goals },
                 span: close(self),
             });
         }
@@ -406,7 +405,9 @@ impl Parser {
         Some(Spanned { node: Ast::List(items), span: close(self) })
     }
 
-    /// `{` — map literal or map comprehension (`{x for goals}`).
+    /// `{` — brace literal or comprehension: `{x for goals}` (set form) or
+    /// `{k => v for goals}` (map form). A fat arrow after an item's key
+    /// expression promotes it to a pair (ADR-0005).
     fn parse_brace(&mut self) -> Option<Spanned<Ast>> {
         let open = self.toks[self.pos - 1].span.start; // `{` (consumed by caller)
         let close = |p: &Self| Span { start: open, end: p.last_span_end() };
@@ -416,23 +417,48 @@ impl Parser {
             return Some(Spanned { node: Ast::Map(Vec::new()), span: close(self) });
         }
         let first = self.parse_expr()?;
+        // set comprehension: `{x for ...goals...}` — key-only collection with
+        // a single identifier binding. On a non-ident binding the error fails
+        // the parse; the parsed node is kept in place (it is already an Ast).
         if matches!(self.peek_nosep().map(|t| t.ty), Some(TokType::For)) {
             self.bump();
-            let binding = match &first.node {
-                Ast::Ident(name) => name.clone(),
-                _ => {
-                    self.error(first.span, "comprehension binding must be an identifier");
-                    "_".to_string()
-                }
-            };
+            if !matches!(first.node, Ast::Ident(_)) {
+                self.error(first.span, "comprehension binding must be an identifier");
+            }
             let goals = self.parse_seq(&[TokType::CloseBrace]);
             self.expect(TokType::CloseBrace, "'}'")?;
             return Some(Spanned {
-                node: Ast::Comprehension { kind: CompKind::Map, binding, goals },
+                node: Ast::SetComp { binding: Box::new(first), goals },
                 span: close(self),
             });
         }
-        let mut items = vec![first];
+        // A fat arrow after the first key expression makes it a pair — either
+        // a pair-bound comprehension (`{k => v for ...}`) or a plain map pair.
+        let first_item = self.pair_or_bare(first)?;
+        // map comprehension: `{k => v for ...goals...}` ≡
+        // `map.collect(map, [k, v]:: ... end)` (ADR-0005, decision 3): the
+        // inline clause takes a two-name list.
+        if matches!(&first_item.node, MapItem::Pair { .. })
+            && matches!(self.peek_nosep().map(|t| t.ty), Some(TokType::For))
+        {
+            let MapItem::Pair { key, value } = first_item.node else {
+                unreachable!("pair-checked above")
+            };
+            self.bump();
+            // enforced syntax: both binding sides must be identifiers; on a
+            // non-ident side the error fails the parse, the parsed nodes stay.
+            if !matches!((&key.node, &value.node), (Ast::Ident(_), Ast::Ident(_))) {
+                let span = Span { start: key.span.start, end: value.span.end };
+                self.error(span, "comprehension pair binding must be two identifiers");
+            }
+            let goals = self.parse_seq(&[TokType::CloseBrace]);
+            self.expect(TokType::CloseBrace, "'}'")?;
+            return Some(Spanned {
+                node: Ast::MapComp { key, value, goals },
+                span: close(self),
+            });
+        }
+        let mut items = vec![first_item];
         loop {
             self.skip_separators();
             match self.peek().map(|t| t.ty) {
@@ -450,13 +476,40 @@ impl Parser {
                     self.error(Span { start: end, end }, "expected '}', found end of input");
                     break;
                 }
-                _ => match self.parse_expr() {
-                    Some(e) => items.push(e),
+                _ => match self.parse_expr().and_then(|e| self.pair_or_bare(e)) {
+                    Some(item) => items.push(item),
                     None => break,
                 },
             }
         }
         Some(Spanned { node: Ast::Map(items), span: close(self) })
+    }
+
+    /// Promote a parsed brace-item expression to a `MapItem`: bare, or a
+    /// `key => value` pair when a fat arrow follows. The nested-pair check
+    /// (`{a => b => c}` is a parse error) lives here so the first-item and
+    /// item-loop paths reject it identically (ADR-0005).
+    ///
+    /// Precedence (ADR-0005, decision 2): `=>` is deliberately not an infix
+    /// operator, so the precedence-climbing chain inside `parse_expr` stops
+    /// at the fat-arrow token — the key and value sides are full expressions,
+    /// and separators still cut between items.
+    fn pair_or_bare(&mut self, key: Spanned<Ast>) -> Option<Spanned<MapItem>> {
+        if !self.eat_after_separators(TokType::FatArrow) {
+            let span = key.span;
+            return Some(Spanned { node: MapItem::Bare(key), span });
+        }
+        let value = self.parse_expr()?;
+        if matches!(self.peek_nosep().map(|t| t.ty), Some(TokType::FatArrow)) {
+            let span = self.peek_nosep().unwrap().span;
+            self.error(span, "map pairs cannot nest");
+            self.bump(); // consume the stray arrow so recovery resumes after it
+        }
+        let span = Span { start: key.span.start, end: value.span.end };
+        Some(Spanned {
+            node: MapItem::Pair { key: Box::new(key), value: Box::new(value) },
+            span,
+        })
     }
 }
 
@@ -492,7 +545,9 @@ impl Ast {
             Ast::Map(_) => "Map",
             Ast::ListClause(_, _) => "ListClause",
             Ast::BoxClause(_, _, _) => "BoxClause",
-            Ast::Comprehension { .. } => "Comprehension",
+            Ast::ListComp { .. } => "ListComp",
+            Ast::SetComp { .. } => "SetComp",
+            Ast::MapComp { .. } => "MapComp",
             Ast::BinaryOp { .. } => "BinaryOp",
             Ast::PrefixOp { .. } => "PrefixOp",
             _ => "Other",
@@ -563,11 +618,104 @@ mod tests {
 
     #[test]
     fn parses_comprehensions_and_maps() {
-        assert!(fmt("list = [x for goal(y), another_goal(x, y)]").contains("Comprehension"));
-        assert!(fmt("{x for goal(x)}").contains("Comprehension"));
+        assert!(fmt("list = [x for goal(y), another_goal(x, y)]").contains("ListComp"));
+        assert!(fmt("{x for goal(x)}").contains("SetComp"));
+        assert!(fmt("{k => v for goal(x)}").contains("MapComp"));
         assert!(fmt("{foo(), bar(123), baz(quux())}").contains("Map"));
         assert!(fmt("[]").contains("List"));
         assert!(fmt("db.shape([])").contains("head: \"db.shape\""));
+    }
+
+    #[test]
+    fn parses_map_pairs_mixed() {
+        // `{a => 1, b}` — one Pair, then one Bare (ADR-0005)
+        let ast = ok("{a => 1, b}");
+        let Ast::Map(items) = &ast[0].node else { panic!("expected Map, got {:?}", ast[0].node) };
+        assert_eq!(items.len(), 2);
+        let MapItem::Pair { key, value } = &items[0].node else {
+            panic!("expected a Pair first, got {:?}", items[0].node)
+        };
+        assert!(matches!(key.node, Ast::Ident(ref k) if k == "a"));
+        assert!(matches!(value.node, Ast::Int(1)));
+        let MapItem::Bare(bare) = &items[1].node else {
+            panic!("expected a Bare second, got {:?}", items[1].node)
+        };
+        assert!(matches!(bare.node, Ast::Ident(ref b) if b == "b"));
+    }
+
+    #[test]
+    fn parses_pair_in_nonfirst_position() {
+        // `{a, b => c}` — the fat arrow is recognized in the item loop,
+        // not just the first-item path (ADR-0005)
+        let ast = ok("{a, b => c}");
+        let Ast::Map(items) = &ast[0].node else { panic!("expected Map") };
+        assert_eq!(items.len(), 2);
+        assert!(matches!(&items[0].node, MapItem::Bare(_)));
+        let MapItem::Pair { key, value } = &items[1].node else {
+            panic!("expected Pair in non-first position, got {:?}", items[1].node)
+        };
+        assert!(matches!(key.node, Ast::Ident(ref k) if k == "b"));
+        assert!(matches!(value.node, Ast::Ident(ref v) if v == "c"));
+    }
+
+    #[test]
+    fn parses_pair_with_infix_sides() {
+        // `{a + b => c * d, e}` — the key and value sides are the full infix
+        // expressions: `=>` sits above the infix layer and separators still
+        // cut items (ADR-0005, decision 2)
+        let ast = ok("{a + b => c * d, e}");
+        let Ast::Map(items) = &ast[0].node else { panic!("expected Map") };
+        assert_eq!(items.len(), 2);
+        let MapItem::Pair { key, value } = &items[0].node else {
+            panic!("expected Pair, got {:?}", items[0].node)
+        };
+        let Ast::BinaryOp { op: kop, .. } = &key.node else { panic!("expected BinaryOp key") };
+        assert_eq!(kop, "+");
+        let Ast::BinaryOp { op: vop, .. } = &value.node else { panic!("expected BinaryOp value") };
+        assert_eq!(vop, "*");
+        assert!(matches!(&items[1].node, MapItem::Bare(_)));
+    }
+
+    #[test]
+    fn parses_placeholder_and_dedupe_examples() {
+        // ADR-0004's examples, now front-end enforced (ADR-0005)
+        let ast = ok("{_, _}");
+        let Ast::Map(items) = &ast[0].node else { panic!("expected Map") };
+        assert_eq!(items.len(), 2);
+        assert!(items
+            .iter()
+            .all(|i| matches!(&i.node, MapItem::Bare(e) if matches!(e.node, Ast::Ident(ref s) if s == "_"))));
+        let ast = ok("{foo() => 1, bar() => 2}");
+        let Ast::Map(items) = &ast[0].node else { panic!("expected Map") };
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().all(|i| matches!(&i.node, MapItem::Pair { .. })));
+        // unbound variables parse in key position — bindable-key rejection
+        // is a dynamic insertion check (ADR-0004), never a parse error
+        assert!(matches!(&ok("{x => 1}")[0].node, Ast::Map(_)));
+    }
+
+    #[test]
+    fn parses_map_comprehension_pair_binding() {
+        // `{k => v for ...}` — the binding is the key/value Ast nodes,
+        // equivalent to `map.collect(map, [k, v]:: ... end)` (ADR-0005)
+        let ast = ok("{k => v for goal(y), another_goal(x, y)}");
+        let Ast::MapComp { key, value, .. } = &ast[0].node else {
+            panic!("expected MapComp, got {:?}", ast[0].node)
+        };
+        assert!(matches!(key.node, Ast::Ident(ref k) if k == "k"));
+        assert!(matches!(value.node, Ast::Ident(ref v) if v == "v"));
+        // the single-binding set comprehension is unchanged
+        let ast = ok("{x for goal(x)}");
+        let Ast::SetComp { binding, .. } = &ast[0].node else {
+            panic!("expected SetComp, got {:?}", ast[0].node)
+        };
+        assert!(matches!(binding.node, Ast::Ident(ref b) if b == "x"));
+        // list comprehensions keep single bindings
+        let ast = ok("[x for goal(x)]");
+        let Ast::ListComp { binding, .. } = &ast[0].node else {
+            panic!("expected ListComp, got {:?}", ast[0].node)
+        };
+        assert!(matches!(binding.node, Ast::Ident(ref b) if b == "x"));
     }
 
     #[test]
@@ -599,8 +747,14 @@ mod tests {
             "list = [x for goal(y), another_goal(x, y)]",
             // comprehension ≡ list.collect with inline clause
             "list.collect(list, [x]::\n    goal(y)\n    another_goal(x, y)\nend)",
-            // Maps
+            // map comprehension with a pair binding ≡ map.collect with a
+            // two-parameter inline clause (ADR-0005)
+            "m = {k => v for goal(y), another_goal(x, y)}",
+            "map.collect(map, [k, v]::\n    goal(y)\n    another_goal(x, y)\nend)",
+            // Maps: bare items and `=>` pairs (ADR-0005)
             "{foo(), bar(123), baz(quux())}",
+            "{width() => 10, height() => 20, class(\"foo\"), class(\"bar\")}",
+            "{a + b => c * d}",
             // Clause literals: anonymous (verbatim), named (instantiated from `some.clause(arg1, arg2):: ... end`)
             "[arg1, arg2]::\n    some_goal(arg3, arg2)\n    another_goal(arg1, arg3)\nend",
             "some.clause(arg1, arg2)::\n    some_goal(arg1)\nend",
@@ -612,9 +766,9 @@ mod tests {
         for ex in examples {
             parse_top(ex).unwrap_or_else(|e| panic!("doc example failed to parse: {ex:?}\n{e:?}"));
         }
-        // spot-check: comprehension preserved as Comprehension
+        // spot-check: comprehension preserved as a comprehension node
         let ast = parse_top("list = [x for goal(y)]").unwrap();
-        assert!(format!("{:?}", ast[0].node).contains("Comprehension"));
+        assert!(format!("{:?}", ast[0].node).contains("ListComp"));
     }
 
     #[test]
@@ -664,5 +818,21 @@ mod tests {
         assert!(e.iter().all(|e| e.span.start < e.span.end && e.span.end <= "a = b = c".len()));
         // multiple errors collected via separator recovery
         assert!(!err("foo(), bar(").is_empty());
+        // ADR-0005: `=>` is map-pair syntax — outside braces it reaches the
+        // expression parser and is rejected
+        assert!(err("a => b").iter().any(|e| e.message.contains("unexpected token")));
+        // nested pairs in value position are rejected, not silently associated
+        assert!(err("{a => b => c}").iter().any(|e| e.message.contains("cannot nest")));
+        // a pair binding with a non-identifier side is rejected
+        assert!(err("{foo(x) => y for goal(x)}")
+            .iter()
+            .any(|e| e.message.contains("must be two identifiers")));
+        assert!(err("{x => foo(y) for goal(y)}")
+            .iter()
+            .any(|e| e.message.contains("must be two identifiers")));
+        // pairs are structurally impossible outside braces — list and box
+        // argument positions reject the fat arrow too
+        assert!(err("[a => b]").iter().any(|e| e.message.contains("unexpected token")));
+        assert!(err("f(a => b)").iter().any(|e| e.message.contains("unexpected token")));
     }
 }
