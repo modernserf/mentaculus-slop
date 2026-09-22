@@ -229,6 +229,37 @@ impl Parser {
                 span,
             });
         }
+        // Generic prefix operator: `@foo(1)`, `@@bar(3, 4)` — any Operator
+        // token in prefix position (before an operand) becomes a PrefixOp
+        // node. If it *is* followed by `(`, it is the operator-as-box-head
+        // form (`=(a, b)`), which parse_primary handles. The lookahead looks
+        // past the operator token itself.
+        //
+        // Deliberately permissive: ANY operator is accepted in prefix
+        // position, including infix-only ones (`a + *b` parses as
+        // `a + PrefixOp("*", b)`). Semantic validation is not the front
+        // end's job; pinned by `parses_infix_operator_in_prefix_position`.
+        // Locate the next non-separator token (parse_primary's `bump` skips
+        // separators too, so this is the token it would see).
+        let mut i = self.pos;
+        while matches!(self.toks.get(i).map(|t| t.ty), Some(TokType::Separator)) {
+            i += 1;
+        }
+        let is_operator = matches!(self.toks.get(i).map(|t| t.ty), Some(TokType::Operator));
+        let followed_by_paren = matches!(
+            self.toks.get(i + 1..).unwrap_or(&[]).iter().find(|t| t.ty != TokType::Separator).map(|t| t.ty),
+            Some(TokType::OpenParen)
+        );
+        if is_operator && !followed_by_paren {
+            let op = self.bump()?;
+            let operand = self.parse_unary()?;
+            let span = Span { start: op.span.start, end: operand.span.end };
+            return Some(Spanned {
+                node: Ast::PrefixOp { op: op.text, operand: Box::new(operand) },
+                span,
+            });
+        }
+
         self.parse_primary()
     }
 
@@ -274,6 +305,11 @@ impl Parser {
                         span: Span { start: tok.span.start, end },
                     })
                 } else {
+                    // Unreachable via parse_unary: any Operator token in prefix
+                    // position that is not followed by `(` is taken by the
+                    // generic prefix-operator branch above. Reaching here with
+                    // no `(` after the operator means an internal invariant
+                    // broke; report it rather than guessing.
                     self.error(tok.span, format!("unexpected operator {:?}", tok.text));
                     None
                 }
@@ -762,6 +798,9 @@ mod tests {
             "a = b",
             "=(a, b)",
             "val >= min",
+            // Splat goal-lift prefix operators (question #32)
+            "foo(1, 2, @bar(3, 4))",
+            "foo(1, 2, @@bar(3, 4))",
         ];
         for ex in examples {
             parse_top(ex).unwrap_or_else(|e| panic!("doc example failed to parse: {ex:?}\n{e:?}"));
@@ -769,6 +808,27 @@ mod tests {
         // spot-check: comprehension preserved as a comprehension node
         let ast = parse_top("list = [x for goal(y)]").unwrap();
         assert!(format!("{:?}", ast[0].node).contains("ListComp"));
+    }
+
+    #[test]
+    fn parses_splat_prefix_operators() {
+        // generic prefix-operator branch: `@`/`@@` become PrefixOp nodes
+        let out = fmt("@foo(123)");
+        assert!(out.contains("PrefixOp") && out.contains("\"@\""), "{out}");
+        assert!(out.contains("foo") && out.contains("Int(123)"), "{out}");
+        let out = fmt("@@bar(3, 4)");
+        assert!(out.contains("PrefixOp") && out.contains("\"@@\""), "{out}");
+        // in call-argument position (operator preceded by a separator)
+        let out = fmt("foo(1, 2, @bar(3, 4))");
+        assert!(out.contains("PrefixOp") && out.contains("\"@\""), "{out}");
+    }
+
+    #[test]
+    fn parses_infix_operator_in_prefix_position() {
+        // The generic prefix branch is permissive by design: an infix-only
+        // operator before an operand parses as PrefixOp rather than erroring.
+        let fmt = fmt("a + *b");
+        assert!(fmt.contains("PrefixOp") && fmt.contains("\"*\""), "{fmt}");
     }
 
     #[test]

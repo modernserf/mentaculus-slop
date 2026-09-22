@@ -87,6 +87,7 @@ This table is a one-line summary. The full, authoritative glossary — written a
 - [0003 — Type expressions: declarative type grammar, `db.shape`, conformity vs. static analysis](adr/0003-type-expressions.md)
 - [0004 — Map/set keys: ground keys, placeholder freshness, entity-id key identity](adr/0004-map-keys.md)
 - [0005 — Map pair syntax: dedicated map syntax, full-expression sides, pair comprehension bindings](adr/0005-map-pair-syntax.md)
+- [0006 — Argument order: output/subject first, inputs last, clauses in tail position, constructed-before-constituents](adr/0006-argument-order.md)
 
 ## Open Questions
 
@@ -125,6 +126,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 29 | `bytes` literal syntax for writing `pattern` bit masks (concrete-syntax concern, like #2) | language.md | discuss |
 | 30 | Type compatibility relation for static analysis: subtype-directional (`<:`) vs. intersection/unification-based. Decided in ADR-0003 that types are data; this fixes how the best-effort pass compares them. Value conformity (`type.check`) does not depend on it | database.md | discuss, then ADR |
 | 31 | Map unification: how (and whether) maps unify (`{X => 1} = {a => Y}`); key semantics decided in ADR-0004, unification explicitly deferred | language.md | discuss, then ADR; deferred by ADR-0004 |
+| 32 | Splat goal-lift operators (`@` / `@@`): front end landed (lexes and parses as prefix operators); open: evaluation semantics — desugaring, fresh-variable hygiene, hoisting order, multi-solution and failure behavior — whether splat-after (`@@`) is worth its syntax cost, and final naming | language.md | front end landed; discuss semantics, then ADR |
 
 ## Architecture Decision Summary
 

@@ -26,6 +26,12 @@ The Mentaculus language is the medium in which all code in the environment is wr
 - A clause is represented as a "clause" box containing two "list" boxes.
 - Evaluation: unify the parameters with the arguments, then evaluate the clause's goals.
 
+### Argument order
+
+- Clause arguments run **output/primary subject first, inputs after**: `add(sum, a, b)` mirrors `sum = a + b`; input-only clauses read subject-first (`int.in_range(5, 1, 10)` tests `5`). Clause-valued arguments go in **tail position**: `list.collect(list, goal)`, `apply([args], goal)`. This deliberately departs from Prolog's inputs-first convention (see [ADR-0006](adr/0006-argument-order.md)).
+- **Partial application applies to the left** — a consequence of the layout.
+- Multi-mode clauses put the **most-constructed value first**: `box(constructed, foo(), [1, 2, 3])` builds, `box(foo(1, 2, 3), tag, list)` destructures.
+
 ### List & Map
 
 - Immutable **list** and sorted **map**/**set** data structures exist alongside boxes. The square-bracket collection is a **list**; `[a, b]` is sugar for `list(a, b)`.
@@ -154,6 +160,8 @@ foo.bar(123, "hello", baz.quux())
 **List sugar.** Square brackets are sugar for a `list` box: `[123, "hello"]` ≡ `list(123, "hello")`.
 
 **Operators as boxes.** Operators are ordinary boxes in prefix position: `a = b` ≡ `=(a, b)`.
+
+**Prefix splat operators.** `@` and `@@` parse as prefix operators over a goal call (`@bar(3, 4)`, `@@bar(3, 4)` — see [Open Questions](#open-questions), question 32, for the semantics). Whitespace does not disambiguate: an operator followed (across separators) by `(` is always the operator-as-box-head form, so `@ (x)` is a box, not a splat.
 
 **Clause literals.** The anonymous form
 
@@ -299,3 +307,16 @@ Produces
 - **Handler-failure propagation for `provide`/`catch`**: when a receiver clause matches but fails, does control bubble up to the next receiver or does the current execution fail? Would a `then`-block design (analogous to `try_then_else`) distinguish bubble-up failure from real failure? Also, receiver-selection order among nested receivers (e.g. innermost-first) is unsettled. Includes the inline TODO in the provide example (what happens if `check(input)` fails?) (tracked in [DESIGN.md](DESIGN.md) as question 21).
 - **Map unification**: how (and whether) maps unify (`{X => 1} = {a => Y}`); key semantics were decided in [ADR-0004](adr/0004-map-keys.md) but unification was explicitly deferred (tracked in [DESIGN.md](DESIGN.md) as question 31).
 - **Unhandled context**: what happens when a thrown error is not caught, or a used goal is not provided (tracked in [DESIGN.md](DESIGN.md) as question 22).
+- **Splat goal-lift operators**: provisional prefix operators for lifting a goal into expression position, so a helper call can supply one argument of a larger call. **Splat before** hoists the goal *before* the surrounding call:
+
+    ```
+    foo(1, 2, @bar(3, 4))    // ≡ bar(out, 3, 4), then foo(1, 2, out)
+    ```
+
+    **Splat after** hoists it *after* (wanted for symmetry, but inessential):
+
+    ```
+    foo(1, 2, @@bar(3, 4))   // ≡ foo(1, 2, out), then bar(out, 3, 4)
+    ```
+
+    The front end now lexes and parses both forms as prefix operators (enforced by the drift-test examples above). Names and operators remain provisional. Still open: exact desugaring and fresh-variable hygiene for nested/multiple splats, hoisting order for multiple splats in one call, multiple-solution behavior (free backtracking through expression position), failure propagation (identical to the desugared form), and whether splat-after earns its syntax cost (tracked in [DESIGN.md](DESIGN.md) as question 32).

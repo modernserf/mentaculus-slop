@@ -407,6 +407,15 @@ throw(
     db.schema(goal())
 )
 
+@(
+    db.doc("Splat before: prefix form @goal(args...) written in call-argument position, lifting a goal into expression position. foo(1, 2, @bar(3, 4)) evaluates as bar(out, 3, 4) — with out fresh — then foo(1, 2, out); the lifted goal runs BEFORE the surrounding call. Provisional name and operator. Evaluation details — fresh-variable hygiene, hoisting order for multiple splats, multi-solution and failure behavior — are open. (Tracked in DESIGN.md as question #32.)")
+    db.shape([box()])
+)
+@@(
+    db.doc("Splat after: prefix form @@goal(args...) like @, but the lifted goal runs AFTER the surrounding call — foo(1, 2, @@bar(3, 4)) evaluates as foo(1, 2, out), then bar(out, 3, 4). Wanted for symmetry; possibly inessential. Provisional name and operator; same open evaluation details as @. (Tracked in DESIGN.md as question #32.)")
+    db.shape([box()])
+)
+
 ```
 
 ## Invariants

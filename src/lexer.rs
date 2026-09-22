@@ -91,7 +91,10 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
             toks.push(Tok {
                 ty: TokType::Operator,
                 text: "/".into(),
-                span: Span { start: i, end: i + 1 },
+                span: Span {
+                    start: i,
+                    end: i + 1,
+                },
             });
             i += 1;
             continue;
@@ -126,14 +129,21 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
                 while i < s.len() && s[i].is_ascii_digit() {
                     i += 1;
                 }
-            } else if i < s.len() && s[i] == b'.' && !s.get(i + 1).map(|c| c.is_ascii_digit()).unwrap_or(false) {
+            } else if i < s.len()
+                && s[i] == b'.'
+                && !s.get(i + 1).map(|c| c.is_ascii_digit()).unwrap_or(false)
+            {
                 return Err(LexError {
                     span: Span { start, end: i + 1 },
                     message: "malformed float literal".into(),
                 });
             }
             toks.push(Tok {
-                ty: if is_float { TokType::Float } else { TokType::Int },
+                ty: if is_float {
+                    TokType::Float
+                } else {
+                    TokType::Int
+                },
                 text: src[start..i].to_string(),
                 span: Span { start, end: i },
             });
@@ -150,7 +160,10 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
             }
             if i >= s.len() {
                 return Err(LexError {
-                    span: Span { start, end: s.len() },
+                    span: Span {
+                        start,
+                        end: s.len(),
+                    },
                     message: "unterminated string literal".into(),
                 });
             }
@@ -165,7 +178,9 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
         let scan = &s[i..];
         let (ty, len) = match scan {
             [b':', b':', ..] => (TokType::ColonColon, 2),
-            [b'<', b'=', ..] | [b'>', b'=', ..] | [b'!', b'=', ..] => (TokType::Operator, 2),
+            [b'<', b'=', ..] | [b'>', b'=', ..] | [b'!', b'=', ..] | [b'@', b'@', ..] => {
+                (TokType::Operator, 2)
+            }
             // `=>` must be tried before the single-char `=` operator
             // (maximal munch; shares no prefix with `>=`).
             [b'=', b'>', ..] => (TokType::FatArrow, 2),
@@ -175,14 +190,21 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
             [b']', ..] => (TokType::CloseBracket, 1),
             [b'{', ..] => (TokType::OpenBrace, 1),
             [b'}', ..] => (TokType::CloseBrace, 1),
-            [b'=', ..] | [b'<', ..] | [b'>', ..] | [b'*', ..] | [b'+', ..] | [b'-', ..] => {
-                (TokType::Operator, 1)
-            }
+            [b'=', ..]
+            | [b'<', ..]
+            | [b'>', ..]
+            | [b'*', ..]
+            | [b'+', ..]
+            | [b'-', ..]
+            | [b'@', ..] => (TokType::Operator, 1),
             _ => {
                 let ch = src[i..].chars().next().unwrap();
                 if err.is_none() {
                     err = Some(LexError {
-                        span: Span { start: i, end: i + ch.len_utf8() },
+                        span: Span {
+                            start: i,
+                            end: i + ch.len_utf8(),
+                        },
                         message: format!("unexpected character {ch:?}"),
                     });
                 }
@@ -193,7 +215,10 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
         toks.push(Tok {
             ty,
             text: src[i..i + len].to_string(),
-            span: Span { start: i, end: i + len },
+            span: Span {
+                start: i,
+                end: i + len,
+            },
         });
         i += len;
     }
@@ -245,9 +270,19 @@ mod tests {
     fn lexes_operators_maximal_munch() {
         assert_eq!(
             texts("a <= b >= c != d < e > f = g"),
-            vec!["a", "<=", "b", ">=", "c", "!=", "d", "<", "e", ">", "f", "=", "g"]
+            vec![
+                "a", "<=", "b", ">=", "c", "!=", "d", "<", "e", ">", "f", "=", "g"
+            ]
         );
-        assert_eq!(texts("a*b/c - d + e"), vec!["a", "*", "b", "/", "c", "-", "d", "+", "e"]);
+        assert_eq!(
+            texts("a*b/c - d + e"),
+            vec!["a", "*", "b", "/", "c", "-", "d", "+", "e"]
+        );
+        // splat operators: `@@` munches maximally to one two-char token
+        assert_eq!(types("@@f"), vec![TokType::Operator, TokType::Ident]);
+        assert_eq!(texts("@@f"), vec!["@@", "f"]);
+        assert_eq!(types("@f"), vec![TokType::Operator, TokType::Ident]);
+        assert_eq!(texts("@f"), vec!["@", "f"]);
     }
 
     #[test]
@@ -288,45 +323,75 @@ mod tests {
     fn hyphen_is_an_operator_not_an_ident_char() {
         // identifiers are snake_case; `a-b` is subtraction, not one ident
         assert_eq!(texts("a-b"), vec!["a", "-", "b"]);
-        assert_eq!(types("a-b"), vec![TokType::Ident, TokType::Operator, TokType::Ident]);
+        assert_eq!(
+            types("a-b"),
+            vec![TokType::Ident, TokType::Operator, TokType::Ident]
+        );
     }
 
     #[test]
     fn separator_runs_collapse() {
-        assert_eq!(types("a,  b\n\nc // comment\n, d"), vec![
-            TokType::Ident,
-            TokType::Separator,
-            TokType::Ident,
-            TokType::Separator,
-            TokType::Ident,
-            TokType::Separator,
-            TokType::Ident
-        ]);
+        assert_eq!(
+            types("a,  b\n\nc // comment\n, d"),
+            vec![
+                TokType::Ident,
+                TokType::Separator,
+                TokType::Ident,
+                TokType::Separator,
+                TokType::Ident,
+                TokType::Separator,
+                TokType::Ident
+            ]
+        );
     }
 
     #[test]
     fn keywords_and_punctuation() {
-        assert_eq!(types("end for :: {} []"), vec![
-            TokType::End,
-            TokType::Separator,
-            TokType::For,
-            TokType::Separator,
-            TokType::ColonColon,
-            TokType::Separator,
-            TokType::OpenBrace,
-            TokType::CloseBrace,
-            TokType::Separator,
-            TokType::OpenBracket,
-            TokType::CloseBracket,
-        ]);
+        assert_eq!(
+            types("end for :: {} []"),
+            vec![
+                TokType::End,
+                TokType::Separator,
+                TokType::For,
+                TokType::Separator,
+                TokType::ColonColon,
+                TokType::Separator,
+                TokType::OpenBrace,
+                TokType::CloseBrace,
+                TokType::Separator,
+                TokType::OpenBracket,
+                TokType::CloseBracket,
+            ]
+        );
     }
 
     #[test]
     fn spans_are_byte_ranges() {
         let toks = lex("ab + 1").unwrap();
-        assert_eq!(toks[0], Tok { ty: TokType::Ident, text: "ab".into(), span: Span { start: 0, end: 2 } });
-        assert_eq!(toks[2], Tok { ty: TokType::Operator, text: "+".into(), span: Span { start: 3, end: 4 } });
-        assert_eq!(toks[4], Tok { ty: TokType::Int, text: "1".into(), span: Span { start: 5, end: 6 } });
+        assert_eq!(
+            toks[0],
+            Tok {
+                ty: TokType::Ident,
+                text: "ab".into(),
+                span: Span { start: 0, end: 2 }
+            }
+        );
+        assert_eq!(
+            toks[2],
+            Tok {
+                ty: TokType::Operator,
+                text: "+".into(),
+                span: Span { start: 3, end: 4 }
+            }
+        );
+        assert_eq!(
+            toks[4],
+            Tok {
+                ty: TokType::Int,
+                text: "1".into(),
+                span: Span { start: 5, end: 6 }
+            }
+        );
     }
 
     #[test]
