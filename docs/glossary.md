@@ -137,7 +137,7 @@ db.constraint(
     db.attr.type(db.constraint())
 )
 db.constraint.one(
-    db.doc("Constraint limiting how many values an attr may carry per entity: at most one value, enforced by retract-on-write — asserting a new value retracts the old. Enforced at transaction boundaries; no dedicated index is needed (EAVT already provides attribute⇒value for an entity).")
+    db.doc("Constraint limiting how many values an attr may carry per entity: at most one value, enforced by explicit retraction — a transaction asserting a new value must itself carry the retract of the old, verified against the basis at commit (ADR-0009). Enforced at transaction boundaries; no dedicated index is needed (EAVT already provides attribute⇒value for an entity).")
     db.schema(db.constraint())
 )
 db.constraint.unique(

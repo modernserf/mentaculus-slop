@@ -23,7 +23,10 @@ mod tests {
     /// Doc-drift test for the ADR-0007 terminology decisions
     /// (`docs/adr/0007-ids-and-index-model.md`): forbidden index-as-constraint
     /// strings must stay absent from `docs/`, and the decided terminology must
-    /// stay present in `docs/database.md`.
+    /// stay present in `docs/database.md`. Extended for ADR-0009
+    /// (`docs/adr/0009-explicit-retraction.md`): the retired auto-retraction
+    /// phrasing ("retract-on-write") must stay absent from living docs, and the
+    /// explicit-retraction phrasing must stay present in `docs/database.md`.
     #[test]
     fn doc_drift_terms() {
         let docs_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/docs");
@@ -44,8 +47,15 @@ mod tests {
 
         // (a) forbidden: index-as-constraint terminology (ADR-0007 retired it),
         // and the retired database-wide retention phrasing (ADR-0008 replaced
-        // it with the per-basis invariant and per-branch reachability)
-        let forbidden = ["db.index.unique", "db.index.single", "index membership and log retention"];
+        // it with the per-basis invariant and per-branch reachability), plus
+        // the retired auto-retraction phrasing for `db.constraint.one`
+        // (ADR-0009 replaced it with explicit retraction, verified at commit)
+        let forbidden = [
+            "db.index.unique",
+            "db.index.single",
+            "index membership and log retention",
+            "retract-on-write",
+        ];
         for (path, text) in &sources {
             for banned in forbidden {
                 assert!(
@@ -69,6 +79,9 @@ mod tests {
             "materialize before assert",
             "index membership of a materialized view and the view's basis are the same decision",
             "retention follows per-branch reachability",
+            // ADR-0009: explicit retraction, verified at commit
+            "explicit retraction",
+            "verified against the basis at commit",
         ];
         for marker in required {
             assert!(
@@ -94,6 +107,50 @@ mod tests {
                 "DESIGN.md glossary table contains index-as-constraint language {banned:?}"
             );
         }
+
+        // (d) required decision marker in DESIGN.md's open-questions table:
+        // row 35 (undo under branching) must reflect the ADR-0009 decision.
+        let design_open = design
+            .split("## Open Questions")
+            .nth(1)
+            .and_then(|rest| rest.split("## Architecture Decision Summary").next())
+            .expect("DESIGN.md Open Questions table found");
+        let row_35 = design_open
+            .lines()
+            .find(|l| l.starts_with("| 35 |"))
+            .expect("DESIGN.md open-questions row 35 present");
+        assert!(
+            row_35.contains("ADR-0009"),
+            "DESIGN.md open-questions row 35 does not reference ADR-0009"
+        );
+        assert!(
+            row_35.starts_with("| 35 | Undo under branching:"),
+            "DESIGN.md open-questions row 35 must keep its title"
+        );
+    }
+
+    /// AC.1 — ADR-0009 (explicit retraction for `db.constraint.one`) exists,
+    /// follows the template's section structure, and is listed in DESIGN.md's
+    /// ADR index.
+    #[test]
+    fn adr_0009_recorded() {
+        let adr = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/docs/adr/0009-explicit-retraction.md"
+        ))
+        .expect("docs/adr/0009-explicit-retraction.md exists");
+        for heading in ["## Context", "## Decision", "## Consequences"] {
+            assert!(
+                adr.contains(heading),
+                "ADR-0009 is missing template section heading {heading:?}"
+            );
+        }
+        let design = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/DESIGN.md"))
+            .expect("can read docs/DESIGN.md");
+        assert!(
+            design.contains("adr/0009-explicit-retraction.md"),
+            "DESIGN.md's ADR index does not list ADR-0009"
+        );
     }
 
     /// AC.4 — the validator passes on the current glossary through the new
