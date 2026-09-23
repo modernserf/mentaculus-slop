@@ -9,8 +9,45 @@ The database is the single source of mutable state in Mentaculus. Persistent dat
 ### EAVT Log
 
 - The database is an **entity–attribute–value–transaction (EAVT) log** with a set of indexes over it.
+- A **datom** — the unit of stored fact — has the shape `(assert|retract, transaction, entity, attribute, value)`. The op records whether the fact was asserted or retracted; the transaction field names the transaction that produced it.
+- **Transaction ids are UUIDv7** (see [Ids](#ids)), so log order ≈ time order. This is a convenience, not a guarantee: id order is approximate under clock skew and is never treated as causal order.
 - It is common for attributes to have **multiple values** (cardinality-many).
-- **Lots but not all** historical data is kept — partial history retention, with the retention policy as an open question.
+- **Lots but not all** historical data is kept — partial history retention, with the retention policy as an open question. Index membership and log retention are **the same decision**: a datom cannot remain in the log but be evicted from an index without making historical queries wrong. (This sharpens, but does not resolve, the retention question — see Open Questions.)
+
+### Ids
+
+Ids are **UUIDv7** (RFC 9562): time-ordered UUIDs whose collision-freedom needs no coordination between nodes or processes. Transaction ids use the same scheme, which is what makes log order approximate time order.
+
+Accepted trade-offs, stated so they are not rediscovered as surprises:
+
+- **Ordering is approximate.** UUIDv7 orders by embedding a timestamp, so clock skew across writers makes id order drift from true creation order. Id order is never treated as causal order; causality comes from transaction structure.
+- **Ids leak creation time.** The timestamp is in the id. This is accepted — arguably a feature, since it makes debugging and rough dating free.
+- **Ids are 16 bytes**, versus Datomic's packed ~63-bit ids, making index keys roughly 2× larger. Accepted at Mentaculus's scale.
+
+### Values and groundness
+
+Stored values use the language's value taxonomy — primitives (`int`, `float`, `string`, `bytes`), plus `box`, `list`, `map`, and database entities (see [language.md](language.md)).
+
+**Storage admits only ground values: no variable ever appears stored.** Binding happens in the query/execution layer, and every variable must materialize before assert — a transaction never contains an unbound var. This ground-before-assert invariant is what makes ground values safe as map keys and index keys: a stored value is always a fully concrete datum that can be ordered, hashed, and compared.
+
+Because values are index keys, the database requires a **defined total order across all stored values** — type-tag-first ordering (compare type tags before payloads, so values of different types have a fixed relative order), with a specified placement for `NaN` (IEEE `totalOrder`-style: NaN ordered consistently rather than incomparably). Note this is a known Rust trap: the derived `Ord` on a `Float`-containing enum is partial and inconsistent for NaN, so the ordering must be implemented explicitly, not derived. See the `value` glossary entry's total-ordering claim.
+
+### Index membership policy
+
+The indexes are **EAVT / AEVT / AVET / VAET** — the same datoms keyed in different orders:
+
+- **EAVT** (entity→attribute→value): enumerate everything known about an entity. On for **all attrs**.
+- **AEVT** (attribute→entity→value): the query-planning workhorse — enumerate entities by attribute. On for **all attrs**.
+- **AVET** (attribute→value→entity): value lookup. **Opt-in** per attr via `db.index(db.index.avet())`, and **automatically enabled** by `db.constraint(db.constraint.unique())` (see [Types](#types)).
+- **VAET** (value→entity): reverse lookup, exists only for ref values.
+
+AVET is opt-in for concrete reasons, not cargo-culted from Datomic:
+
+- AVET keys on the value, so large values bloat keys and hurt B-tree fanout.
+- Low-cardinality attributes collapse into huge posting lists, where AVET is useless.
+- Every index is write amplification per datom; unused indexes are pure cost.
+
+**Constraints are not indexes.** `db.constraint.one()` (enforced by retract-on-write — EAVT already provides attribute⇒value for an entity, so no dedicated index is needed) and `db.constraint.unique` (enforced by lookup-before-commit via AVET) are integrity constraints enforced at transaction boundaries. See [Types](#types).
 
 ### Ident
 
@@ -20,11 +57,12 @@ The database is the single source of mutable state in Mentaculus. Persistent dat
 
 ### Types
 
-Data integrity is preserved with **schema**, **attr**, and **index**:
+Data integrity is preserved with **schema**, **attr**, **index membership**, and **constraints**. Indexes and constraints are distinct things:
 
+- **Indexes** are EAVT / AEVT / AVET / VAET — the same datoms keyed in different orders (see [Index membership policy](#index-membership-policy)).
+- **Constraints** are integrity rules enforced at transaction boundaries: `db.constraint.one()` — at most one value per attr, enforced by retract-on-write (a new value retracts the old; EAVT already provides attribute⇒value for an entity, so no dedicated index is needed) — and `db.constraint.unique()` — no two entities may carry the same value, enforced by lookup-before-commit via AVET (so `unique` implies AVET membership). Constraints are **entities** — members of the `db.constraint` schema, attached to an attr by the attr's `db.constraint` values: `db.constraint(db.constraint.unique())`.
+- An **attr** defines the valid types of its value (`db.attr.type`), which indexes its values join (`db.index` — a plain membership declaration per index kind, not a constraint), and its constraints (`db.constraint`).
 - A **schema** defines a set of attrs that must be present in an entity.
-- An **attr** defines the valid types of its value, and the indexes that the value will be included in.
-- **Indexes** apply further constraint — e.g., a unique-value index.
 - An entity can satisfy **multiple schemas, or none**.
 
 #### Type expressions are data
@@ -99,7 +137,19 @@ No named shape items are needed: the purely positional grammar suffices — `[t,
 ### Code as Data
 
 - **Source code lives in the database.**
-- Code can be loaded from the database and **interpreted**; eventually we will likely want to **compile code and cache** the results.
+- Code can be loaded from the database and **interpreted**. Compiled code is **cached as derived data in the database** — not as an index. Cache entries are ordinary entities:
+
+```
+my_function.bytecode(
+    db.doc("Compiled bytecode for my_function's source.")
+    db.bytecode.source("sha-256-of-source")
+    db.bytecode.compiler("mentaculum-compiler-0.1")
+    db.bytecode.code("byte-bytes")
+)
+```
+
+  The cache key is **(source content hash, compiler version)**. Content-addressing means identical source shares one bytecode entry across entity lifecycles; putting the compiler version in the key ensures stale bytecode can never match. Lookup is: hash the source → AVET-style query on `db.bytecode.source` (declare `db.index` there — a legitimate high-cardinality AVET use) → hit, or compile-and-assert. **Eviction is retraction**, indistinguishable from a cache miss — fine under partial history; GC retracts entries whose source is gone. Provenance ("when did this function's bytecode change") comes free from the log.
+  The lifecycle rationale for keeping this out of the index layer: **indexes are deterministic, complete, and lossless relative to the log; caches are evictable and cold-startable.** Conflating the two forces eviction semantics into structures whose value is determinism. An out-of-DB memo with the same keys is a later pure optimization.
 - An entity representing something like a "function" has a **`goal` attr**.
 - A schema may define a set of attrs with clause values; this makes the schema function like an **interface**, and the entities that conform to that schema are its **implementations**.
 
@@ -115,11 +165,16 @@ No named shape items are needed: the purely positional grammar suffices — `[t,
 - Every mutation is a transaction, and every transaction records its triggering command.
 - Code is data: source is stored in the database like any other value.
 - Names and ids are distinct: `db.ident` provides the mapping; stored references use ids.
+- **Every stored value is ground.** Binding lives in the query/execution layer and materializes before assert; a transaction never contains an unbound var. (See [Values and groundness](#values-and-groundness).)
+- **A datom's index membership and log retention are the same decision.** A datom cannot stay in the log while being absent from an index historical queries read.
+- **Uniqueness and cardinality are constraints, not indexes** — enforced at transaction boundaries (lookup-before-commit via AVET for `db.constraint.unique()`; retract-on-write for `db.constraint.one()`).
 
 ## Open Questions
 
-- **State/history retention policy**: how much history is kept, how old data is retired, and how historical data is queried. (Suggests an ADR.)
+- **State/history retention policy**: how much history is kept, how old data is retired, and how historical data is queried. Sharpened by the invariant that **index membership and log retention are the same decision**: retention cannot be per-index — a datom kept in the log must stay in every index it belongs to, and retiring it retires it everywhere. (Suggests an ADR.)
 - **Storage engine**: use an embedded existing engine vs. build a custom one. (Defer to prototype.)
 - **Transaction approval flow**: who approves commands and how approval is expressed. (Discuss.)
-- **Identity/id allocation**: how ids are allocated and what guarantees they carry. (Defer to prototype.)
+- **Text index**: full-text search over string values. The standard shape is an inverted index — in this model, AVET over tokens: tokenize the value and index `(entity, token)` postings. Open sub-questions: tokenization rules; whether relevance ranking (BM25/tf-idf) is in scope or it is plain term→entity lookup; and update cost (re-indexing on every write of a text attr). Datomic itself never shipped native full-text, so there is no canonical design to copy. (Discuss; suggests an ADR.)
 - **Type compatibility relation semantics**: is passing subtype-directional (`<:`), or intersection/unification-based? Needed before static analysis of goal bodies is specified in detail; not needed for value conformity, which is decided (see Types). (Discuss; suggests an ADR.)
+
+Resolved: **Identity/id allocation** — ids are UUIDv7 (RFC 9562); see [Ids](#ids) and [ADR-0007](adr/0007-ids-and-index-model.md).

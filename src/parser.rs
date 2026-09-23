@@ -842,6 +842,8 @@ mod tests {
             "int.in_range(\n    db.doc(\"succeeds if val between min and max\")\n    [val, min, max]::\n        val >= min\n        val < max\n    end\n\n    test()::\n        test.ok(int.in_range(5, 0, 10))\n        test.fail(int.in_range(20, 0, 10))\n    end\n)",
             // database.md: parameterized types worked example (verbatim)
             "ll(\n    db.doc(\"Schema for linked-list cons cells and the empty list.\")\n    db.schema(db.schema())\n    db.schema(db.type())\n)\nll.cons(\n    db.schema(ll())\n    db.shape([t, ll(t)])\n)\nll.nil(\n    db.schema(ll())\n    db.shape([])\n)",
+            // database.md: bytecode-cache derived-data entity (verbatim, ADR-0007)
+            "my_function.bytecode(\n    db.doc(\"Compiled bytecode for my_function's source.\")\n    db.bytecode.source(\"sha-256-of-source\")\n    db.bytecode.compiler(\"mentaculum-compiler-0.1\")\n    db.bytecode.code(\"byte-bytes\")\n)",
         ];
         for ex in examples {
             let ast =

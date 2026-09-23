@@ -27,7 +27,7 @@ Type expressions are data: a schema may extend another via `db.schema.extends` �
 
 ```
 value(
-    db.doc("An immutable datum: primitives (int, float, string, bytes), boxes, lists, maps, and database entities. All values admit a total ordering. The top type expression: every value conforms to value().")
+    db.doc("An immutable datum: primitives (int, float, string, bytes), boxes, lists, maps, and database entities. All values admit a total ordering — type-tag-first (values of different types order by type tag), with NaN given a fixed placement (IEEE totalOrder-style), since stored values serve as map and index keys; see Values and groundness in database.md. The top type expression: every value conforms to value().")
     db.schema(db.schema())
     db.schema.extends(db.type())
 )
@@ -98,19 +98,64 @@ db.schema.attr(
     db.attr.type(db.attr())
 )
 db.attr(
-    db.doc("Defines the valid value types for an attribute and the indexes its values join.")
+    db.doc("Defines the valid value types for an attribute (db.attr.type), which indexes its values join (db.index), and its integrity constraints (db.constraint).")
     db.schema(db.schema())
     db.schema.attr(db.attr.type())
-    db.schema.attr(db.attr.index())
+    db.schema.attr(db.index())
+    db.schema.attr(db.constraint())
 )
 db.attr.type(
     db.doc("Attr holding the declared value type of an attribute — the \"type\" side of an attr definition.")
     db.schema(db.attr())
 )
-db.attr.index(
-    db.doc("Attr holding an index constraint attached to an attribute. Its values have type db.index.")
+db.index(
+    db.doc("Attr declaring index membership: repeated once per index kind (eavt, aevt, avet, vaet) that the attr's values join. A plain membership declaration, not a constraint — integrity lives in db.constraint. See Index membership policy in database.md.")
+    db.schema(db.schema())
     db.schema(db.attr())
-    db.attr.type(db.index())
+)
+db.index.eavt(
+    db.doc("entity→attribute→value: enumerate everything known about an entity. On for all attrs.")
+    db.schema(db.index())
+)
+db.index.aevt(
+    db.doc("attribute→entity→value: the query-planning workhorse — enumerate entities by attribute. On for all attrs.")
+    db.schema(db.index())
+)
+db.index.avet(
+    db.doc("attribute→value→entity: value lookup. Opt-in via db.index(db.index.avet()), and automatically enabled by db.constraint.unique().")
+    db.schema(db.index())
+)
+db.index.vaet(
+    db.doc("value→entity: reverse lookup, exists only for ref values.")
+    db.schema(db.index())
+)
+
+db.constraint(
+    db.doc("An integrity rule enforced at transaction boundaries, as distinct from an index. See Types and Index membership policy in database.md, and ADR-0007.")
+    db.schema(db.schema())
+    db.schema(db.attr())
+    db.attr.type(db.constraint())
+)
+db.constraint.one(
+    db.doc("Constraint limiting how many values an attr may carry per entity: at most one value, enforced by retract-on-write — asserting a new value retracts the old. Enforced at transaction boundaries; no dedicated index is needed (EAVT already provides attribute⇒value for an entity).")
+    db.schema(db.constraint())
+)
+db.constraint.unique(
+    db.doc("Constraint requiring that no two entities carry the same value for the attr: enforced by lookup-before-commit via AVET at transaction boundaries, so unique implies AVET index membership for the attr.")
+    db.schema(db.constraint())
+)
+
+db.bytecode.source(
+    db.doc("Attr on a bytecode-cache entity holding the content hash of the compiled source. Part of the cache key (source content hash, compiler version); indexed via db.index for hash→bytecode lookup. The cache is derived data in the database — evictable, cold-startable — not an index. See Code as Data in database.md.")
+    db.schema(db.attr())
+)
+db.bytecode.compiler(
+    db.doc("Attr on a bytecode-cache entity holding the compiler version that produced the code. Part of the cache key, so stale bytecode can never match after a compiler change.")
+    db.schema(db.attr())
+)
+db.bytecode.code(
+    db.doc("Attr on a bytecode-cache entity holding the compiled bytecode bytes.")
+    db.schema(db.attr())
 )
 db.type(
     db.doc("Schema marker for type expressions: an entity whose instances may appear in type-expression position — as a db.attr.type value, in goal signatures (future), or as an argument to type.check. Type expressions are data, not programs; see the Types section of [database.md](database.md). Membership need not be declared directly: schemas may extend db.type via db.schema.extends.")
@@ -142,10 +187,6 @@ db.entity(
 db.transaction(
     db.doc("The unit of database mutation: a set of datoms recording state change, including the command that triggered it (the basis for undo).")
     db.schema(db.attr())
-)
-db.index(
-    db.doc("A constraint attached to an attr's values — e.g. a unique-value index — determining how values join and what integrity is enforced.")
-    db.schema(db.schema())
 )
 
 view(

@@ -27,7 +27,7 @@ The three subsystems relate as follows:
 
 - **All values are immutable.** Mutability is handled exclusively via the database.
 - **State lives only in the database.** The language has no mutable variables; the database is the single source of mutable state.
-- **Code lives in the database.** Source is stored as data (`code` attrs on entities), loaded/interpreted, later compiled and cached.
+- **Code lives in the database.** Source is stored as data (`code` attrs on entities), loaded/interpreted; compiled bytecode is cached as DB-resident derived data keyed by (source content hash, compiler version) (ADR-0007).
 - **Commands gate transactions.** Every database update goes through a command, and the triggering command is recorded in the transaction — this is the basis for undo.
 
 ## Glossary
@@ -38,7 +38,8 @@ The three subsystems relate as follows:
 | clause | Head (parameter list) + body (goal list), represented as a "clause" box containing two "list" boxes. |
 | ident (`db.ident`) | Attribute mapping human-readable names to database ids; code refers to names, storage holds ids. |
 | schema | A set of attrs that must be present in an entity. |
-| attr | Defines the valid value types for an attribute and the indexes its values join. |
+| attr | Defines an attribute's valid value types (`db.attr.type`), which indexes its values join (`db.index` — a membership declaration, not a constraint), and its constraints (`db.constraint`). |
+| constraint | Integrity enforced at transaction boundaries, as distinct from indexes: `db.constraint.one()` (retract-on-write) and `db.constraint.unique()` (lookup-before-commit via AVET, so unique implies AVET) (ADR-0007). |
 | view | Code that produces a UI for values of a type. |
 | morph | Visible representation of a value: value + view + position + parent + optional extra data. |
 | board | 2D layout plane (dashboard/slide analogy) on which morphs are positioned. |
@@ -62,8 +63,8 @@ The three subsystems relate as follows:
 | goal | An element of a clause's body; may have multiple solutions, evaluated with backtracking and concurrency. |
 | entity | The unit of stored state in the EAVT log. |
 | transaction | The unit of database mutation; records its triggering command (the basis for undo). |
-| index | A constraint attached to an attr's values (e.g. unique-value). |
-| value | An immutable datum: primitives, boxes, lists, maps, and database entities. The top type expression (`value()` = "any"). |
+| index | One of EAVT / AEVT / AVET / VAET — the same datoms keyed in different orders. Membership per attr is declared via `db.index`; AVET is opt-in (auto-enabled by `db.constraint.unique()`). Constraints are not indexes (ADR-0007). |
+| value | An immutable datum: primitives, boxes, lists, maps, and database entities. Stored values are always ground and admit a total ordering (type-tag-first, fixed NaN placement). The top type expression (`value()` = "any"). |
 | type expression | Declarative type grammar (data, not programs): primitive refs, schema refs, fixed-length lists, `list.of`/`map.of`, `union(...)`, type variables (ADR-0003). |
 | `db.shape` | Attr holding a box-valued entity's positional type shape — one datom, a list of type expressions; carrying it makes the entity's instances box values (ADR-0003). |
 | `db.type` | Schema marker for entities whose instances may appear in type-expression position (ADR-0003). |
@@ -88,6 +89,7 @@ This table is a one-line summary. The full, authoritative glossary — written a
 - [0004 — Map/set keys: ground keys, placeholder freshness, entity-id key identity](adr/0004-map-keys.md)
 - [0005 — Map pair syntax: dedicated map syntax, full-expression sides, pair comprehension bindings](adr/0005-map-pair-syntax.md)
 - [0006 — Argument order: output/subject first, inputs last, clauses in tail position, constructed-before-constituents](adr/0006-argument-order.md)
+- [0007 — Ids, index model, and the bytecode cache: UUIDv7, constraints-not-indexes, AVET opt-in, DB-resident cache](adr/0007-ids-and-index-model.md)
 
 ## Open Questions
 
@@ -101,10 +103,10 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 4 | Error taxonomy (beyond catch/throw) | language.md | defer to prototype |
 | 5 | How pattern-matching grammar interacts with db.idents | language.md | discuss |
 | 6 | Precise cancellation semantics for concurrent solutions (take-first-n, race); `collect_while` — the primitive limits/timeouts build on — shares these open questions | language.md | ADR |
-| 7 | State/history retention policy — how much is kept, how it's queried | database.md | ADR |
+| 7 | State/history retention policy — how much is kept, how it's queried. Sharpened by ADR-0007's invariant that index membership and log retention are the same decision: retention cannot be per-index | database.md | ADR |
 | 8 | Storage engine: embedded existing vs. custom | database.md | defer to prototype |
 | 9 | Transaction approval flow (who approves commands, how) | database.md | discuss |
-| 10 | Identity/id allocation strategy | database.md | defer to prototype |
+| 10 | **Resolved** (ADR-0007): ids are UUIDv7 (RFC 9562), transaction ids too, so log order ≈ time order; accepted caveats: approximate order under clock skew, time leakage, 16-byte key size. Row kept for numbering stability | database.md | resolved (ADR-0007) |
 | 11 | How view code executes: server interpreter vs. client-side WASM | browser.md | ADR (depends on ADR-0001) |
 | 12 | Event protocol between client and view code | browser.md | defer to prototype |
 | 13 | Coordinate systems for boards/screen/morphs | browser.md | defer to prototype |
@@ -127,6 +129,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 30 | Type compatibility relation for static analysis: subtype-directional (`<:`) vs. intersection/unification-based. Decided in ADR-0003 that types are data; this fixes how the best-effort pass compares them. Value conformity (`type.check`) does not depend on it | database.md | discuss, then ADR |
 | 31 | Map unification: how (and whether) maps unify (`{X => 1} = {a => Y}`); key semantics decided in ADR-0004, unification explicitly deferred | language.md | discuss, then ADR; deferred by ADR-0004 |
 | 32 | Splat goal-lift operators (`@` / `@@`): front end landed (lexes and parses as prefix operators); open: evaluation semantics — desugaring, fresh-variable hygiene, hoisting order, multi-solution and failure behavior — whether splat-after (`@@`) is worth its syntax cost, and final naming | language.md | front end landed; discuss semantics, then ADR |
+| 33 | Text index: full-text search over string values as an inverted index — in this model, AVET over tokens (tokenize the value, index `(entity, token)` postings). Sub-questions: tokenization rules; relevance ranking (BM25/tf-idf) in scope vs. plain term→entity lookup; update cost. Datomic never shipped native full-text — no canonical design to copy | database.md | discuss, then ADR |
 
 ## Architecture Decision Summary
 
