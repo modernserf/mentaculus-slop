@@ -42,13 +42,15 @@ mod tests {
         }
         assert!(!sources.is_empty(), "found docs to scan");
 
-        // (a) forbidden: index-as-constraint terminology (ADR-0007 retired it)
-        let forbidden = ["db.index.unique", "db.index.single"];
+        // (a) forbidden: index-as-constraint terminology (ADR-0007 retired it),
+        // and the retired database-wide retention phrasing (ADR-0008 replaced
+        // it with the per-basis invariant and per-branch reachability)
+        let forbidden = ["db.index.unique", "db.index.single", "index membership and log retention"];
         for (path, text) in &sources {
             for banned in forbidden {
                 assert!(
                     !text.contains(banned),
-                    "{} contains forbidden index-as-constraint string {banned:?} (retired by ADR-0007)",
+                    "{} contains forbidden retired string {banned:?}",
                     path.display()
                 );
             }
@@ -65,11 +67,12 @@ mod tests {
             "db.constraint.unique",
             "db.constraint.one",
             "materialize before assert",
-            "index membership and log retention",
+            "index membership of a materialized view and the view's basis are the same decision",
+            "retention follows per-branch reachability",
         ];
         for marker in required {
             assert!(
-                db_doc.contains(marker),
+                db_doc.to_lowercase().contains(&marker.to_lowercase()),
                 "docs/database.md is missing required decision marker {marker:?}"
             );
         }
@@ -125,5 +128,115 @@ mod tests {
         }
         // keep GLOSSARY_PATH referenced from main too
         assert!(GLOSSARY_PATH.ends_with("glossary.md"));
+    }
+
+    /// AC.1 — ADR-0008 (branching transaction log) exists, follows the
+    /// template's section structure, and is listed in DESIGN.md's ADR index.
+    #[test]
+    fn adr_0008_recorded() {
+        let adr = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/docs/adr/0008-branching-transaction-log.md"
+        ))
+        .expect("docs/adr/0008-branching-transaction-log.md exists");
+        for heading in ["## Context", "## Decision", "## Consequences"] {
+            assert!(
+                adr.contains(heading),
+                "ADR-0008 is missing template section heading {heading:?}"
+            );
+        }
+        let design = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/DESIGN.md"))
+            .expect("can read docs/DESIGN.md");
+        assert!(
+            design.contains("adr/0008-branching-transaction-log.md"),
+            "DESIGN.md's ADR index does not list ADR-0008"
+        );
+    }
+
+    /// AC.3 — the branching-log vocabulary from ADR-0008 has glossary entries.
+    #[test]
+    fn glossary_branching_terms() {
+        let glossary =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/glossary.md"))
+                .expect("can read docs/glossary.md");
+        for term in ["commit(", "branch(", "basis(", "checkout("] {
+            assert!(
+                glossary.contains(term),
+                "glossary.md is missing a db-notation entry for {term:?}"
+            );
+        }
+    }
+
+    /// AC.4 — DESIGN.md's consolidated open-questions table stays in sync with
+    /// docs/database.md's Open Questions section, checked by key-phrase
+    /// matching in both directions (database.md questions must appear in the
+    /// table; table rows owned by database.md must appear in database.md).
+    #[test]
+    fn design_open_questions_sync() {
+        let db_doc = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/database.md"))
+            .expect("can read docs/database.md");
+        let design = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/DESIGN.md"))
+            .expect("can read docs/DESIGN.md");
+        let db_open = db_doc
+            .split("## Open Questions")
+            .nth(1)
+            .expect("database.md Open Questions section found");
+        let design_open = design
+            .split("## Open Questions")
+            .nth(1)
+            .and_then(|rest| rest.split("## Architecture Decision Summary").next())
+            .expect("DESIGN.md Open Questions table found");
+
+        // First two words of a question, lowercased: the key phrase.
+        let key = |s: &str| -> String {
+            let words: Vec<&str> = s
+                .split(|c: char| !c.is_alphanumeric() && c != '/' && c != '-')
+                .filter(|w| !w.is_empty())
+                .collect();
+            words
+                .iter()
+                .take(2)
+                .map(|w| w.to_ascii_lowercase())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+
+        // (a) every database.md open question appears in the DESIGN.md table
+        for line in db_open.lines().filter(|l| l.starts_with("- **")) {
+            let title = line
+                .trim_start_matches("- **")
+                .split("**")
+                .next()
+                .expect("bold title found");
+            let k = key(title);
+            assert!(
+                design_open.to_lowercase().contains(&k),
+                "DESIGN.md open-questions table is missing database.md question {title:?}"
+            );
+        }
+
+        // (b) every non-resolved DESIGN.md row owned by database.md appears in
+        // database.md's Open Questions
+        for line in design_open
+            .lines()
+            .filter(|l| l.starts_with("| ") && !l.contains("|---"))
+        {
+            let cells: Vec<&str> = line.split('|').collect();
+            if cells.len() < 4 {
+                continue;
+            }
+            let question = cells[2].trim();
+            if question.starts_with("**Resolved**") {
+                continue;
+            }
+            if cells[3].trim() != "database.md" {
+                continue;
+            }
+            let k = key(question);
+            assert!(
+                db_open.to_lowercase().contains(&k),
+                "database.md Open Questions is missing DESIGN.md table row {question:?}"
+            );
+        }
     }
 }

@@ -63,6 +63,10 @@ The three subsystems relate as follows:
 | goal | An element of a clause's body; may have multiple solutions, evaluated with backtracking and concurrency. |
 | entity | The unit of stored state in the EAVT log. |
 | transaction | The unit of database mutation; records its triggering command (the basis for undo). |
+| commit | A node in the branching transaction log: a set of transactions plus metadata and parent references; commits form the DAG (ADR-0008). |
+| branch | A named reference to a commit (ADR-0008). |
+| basis | The small set of commits whose union defines a working state (ADR-0008). |
+| checkout | A materialized index view over a basis; recomputable from the lossless log (ADR-0008). |
 | index | One of EAVT / AEVT / AVET / VAET — the same datoms keyed in different orders. Membership per attr is declared via `db.index`; AVET is opt-in (auto-enabled by `db.constraint.unique()`). Constraints are not indexes (ADR-0007). |
 | value | An immutable datum: primitives, boxes, lists, maps, and database entities. Stored values are always ground and admit a total ordering (type-tag-first, fixed NaN placement). The top type expression (`value()` = "any"). |
 | type expression | Declarative type grammar (data, not programs): primitive refs, schema refs, fixed-length lists, `list.of`/`map.of`, `union(...)`, type variables (ADR-0003). |
@@ -77,7 +81,7 @@ This table is a one-line summary. The full, authoritative glossary — written a
 ## Subsystem Docs
 
 - [Language](language.md) — values, boxes, clauses, collections, control flow, dynamic scope.
-- [Database](database.md) — EAVT log, idents, types, code-as-data, commands.
+- [Database](database.md) — EAVT log, commits and branches, idents, types, code-as-data, commands.
 - [Browser](browser.md) — views, morphs, boards, screen, rendering and events.
 
 ## ADR Index
@@ -90,6 +94,7 @@ This table is a one-line summary. The full, authoritative glossary — written a
 - [0005 — Map pair syntax: dedicated map syntax, full-expression sides, pair comprehension bindings](adr/0005-map-pair-syntax.md)
 - [0006 — Argument order: output/subject first, inputs last, clauses in tail position, constructed-before-constituents](adr/0006-argument-order.md)
 - [0007 — Ids, index model, and the bytecode cache: UUIDv7, constraints-not-indexes, AVET opt-in, DB-resident cache](adr/0007-ids-and-index-model.md)
+- [0008 — Branching transaction log: commit DAG over the EAVT store, basis checkouts, retention by reachability](adr/0008-branching-transaction-log.md)
 
 ## Open Questions
 
@@ -103,7 +108,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 4 | Error taxonomy (beyond catch/throw) | language.md | defer to prototype |
 | 5 | How pattern-matching grammar interacts with db.idents | language.md | discuss |
 | 6 | Precise cancellation semantics for concurrent solutions (take-first-n, race); `collect_while` — the primitive limits/timeouts build on — shares these open questions | language.md | ADR |
-| 7 | State/history retention policy — how much is kept, how it's queried. Sharpened by ADR-0007's invariant that index membership and log retention are the same decision: retention cannot be per-index | database.md | ADR |
+| 7 | State/history retention — liveness policy. Shape decided (ADR-0008): retention is per-branch reachability — a datom is retained if its transaction is reachable from any live ref (branch, tag, open checkout basis); GC collects the rest. Still open: what makes a ref live, and when checkouts/branches are collected | database.md | shaped by ADR-0008; discuss liveness policy |
 | 8 | Storage engine: embedded existing vs. custom | database.md | defer to prototype |
 | 9 | Transaction approval flow (who approves commands, how) | database.md | discuss |
 | 10 | **Resolved** (ADR-0007): ids are UUIDv7 (RFC 9562), transaction ids too, so log order ≈ time order; accepted caveats: approximate order under clock skew, time leakage, 16-byte key size. Row kept for numbering stability | database.md | resolved (ADR-0007) |
@@ -130,6 +135,8 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 31 | Map unification: how (and whether) maps unify (`{X => 1} = {a => Y}`); key semantics decided in ADR-0004, unification explicitly deferred | language.md | discuss, then ADR; deferred by ADR-0004 |
 | 32 | Splat goal-lift operators (`@` / `@@`): front end landed (lexes and parses as prefix operators); open: evaluation semantics — desugaring, fresh-variable hygiene, hoisting order, multi-solution and failure behavior — whether splat-after (`@@`) is worth its syntax cost, and final naming | language.md | front end landed; discuss semantics, then ADR |
 | 33 | Text index: full-text search over string values as an inverted index — in this model, AVET over tokens (tokenize the value, index `(entity, token)` postings). Sub-questions: tokenization rules; relevance ranking (BM25/tf-idf) in scope vs. plain term→entity lookup; update cost. Datomic never shipped native full-text — no canonical design to copy | database.md | discuss, then ADR |
+| 34 | Merge semantics for datoms: how divergent bases combine at a merge commit; syntactic union is wrong for cardinality-one attrs; Pijul/Dolt prior art | database.md | discuss, then ADR (deferred by ADR-0008) |
+| 35 | Undo under branching: compensating transaction vs. branch reset; pending explicit-retraction proposal for `db.constraint.one` would make transactions self-inverting; sub-questions: undo as transaction vs. ref operation, revert of buried transactions (blocked on #34), strictness, sugar | database.md | discuss (raised by ADR-0008; discussion updated) |
 
 ## Architecture Decision Summary
 

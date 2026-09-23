@@ -189,6 +189,23 @@ db.transaction(
     db.schema(db.attr())
 )
 
+db.commit(
+    db.doc("A node in the branching transaction log: an entity holding a set of transaction ids, commit metadata (message, tags, timestamps), and parent commit references. Commits form the DAG through their parent references; the log remains the lossless source of truth. Defined in database terms — no git object-model assumptions (no Merkle tree; the log's transaction ids play the content-addressing role). See Commits and branches in database.md and ADR-0008.")
+    db.schema(db.schema())
+)
+db.branch(
+    db.doc("A named reference to a commit. A branch is a pointer, not a container: its history is the commit's ancestor path in the DAG. See Commits and branches in database.md and ADR-0008.")
+    db.schema(db.schema())
+)
+db.basis(
+    db.doc("The small set of commits whose union defines a working state — what a checkout is materialized over. Cost of switching or adding a basis is proportional to divergence between bases, not shared history. See Commits and branches in database.md and ADR-0008.")
+    db.schema(db.schema())
+)
+db.checkout(
+    db.doc("A materialized index view over a basis. Checkouts are derived data: recomputable from the lossless log. The invariant 'index membership of a materialized view and the view's basis are the same decision' replaces the retired database-wide phrasing. See Commits and branches in database.md and ADR-0008.")
+    db.schema(db.schema())
+)
+
 view(
     db.doc("Code that produces a UI for values of a type.")
     db.schema(db.schema())

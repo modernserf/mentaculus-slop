@@ -12,7 +12,16 @@ The database is the single source of mutable state in Mentaculus. Persistent dat
 - A **datom** — the unit of stored fact — has the shape `(assert|retract, transaction, entity, attribute, value)`. The op records whether the fact was asserted or retracted; the transaction field names the transaction that produced it.
 - **Transaction ids are UUIDv7** (see [Ids](#ids)), so log order ≈ time order. This is a convenience, not a guarantee: id order is approximate under clock skew and is never treated as causal order.
 - It is common for attributes to have **multiple values** (cardinality-many).
-- **Lots but not all** historical data is kept — partial history retention, with the retention policy as an open question. Index membership and log retention are **the same decision**: a datom cannot remain in the log but be evicted from an index without making historical queries wrong. (This sharpens, but does not resolve, the retention question — see Open Questions.)
+- **Lots but not all** historical data is kept — partial history retention, with the liveness policy as an open question. Retention follows **per-branch reachability**: a datom is retained if its transaction is reachable from any live ref (branch, tag, open checkout basis); GC collects transactions unreachable from all refs. See [Commits and branches](#commits-and-branches) and Open Questions.
+
+### Commits and branches
+
+The transaction log is a **DAG**, not a linear sequence (ADR-0008):
+
+- A **commit** is an entity holding a set of transaction ids, commit metadata (message, tags, timestamps), and parent commit references.
+- A **branch** is a named reference to a commit; a **basis** is the small set of commits whose union defines a working state. A **checkout** is a materialized index view over a basis.
+- The log remains the complete, lossless source of truth: any basis's view is recomputable from it, so the cost of an additional checkout is proportional to the divergence between bases, not to shared history. No separate Merkle tree is needed for v1 — the log's transaction ids play the content-addressing role.
+- Transaction validity is **path-relative**: constraints (`db.constraint.unique`, `db.constraint.one`) are enforced against the basis state a transaction commits to, and every query takes an implicit branch/basis argument (`as-of` generalized to a DAG point). Merge semantics are an open question, not a decided mechanism.
 
 ### Ids
 
@@ -166,12 +175,15 @@ my_function.bytecode(
 - Code is data: source is stored in the database like any other value.
 - Names and ids are distinct: `db.ident` provides the mapping; stored references use ids.
 - **Every stored value is ground.** Binding lives in the query/execution layer and materializes before assert; a transaction never contains an unbound var. (See [Values and groundness](#values-and-groundness).)
-- **A datom's index membership and log retention are the same decision.** A datom cannot stay in the log while being absent from an index historical queries read.
+- **Index membership of a materialized view and the view's basis are the same decision.** Each checkout has its own index view over its basis; a datom cannot be in a view's index while absent from the view's basis. The log is lossless and shared; views are derived from it.
+- **Retention follows per-branch reachability.** A datom is retained if its transaction is reachable from any live ref (branch, tag, open checkout basis); GC collects transactions unreachable from all refs. (See [Commits and branches](#commits-and-branches) and ADR-0008.)
 - **Uniqueness and cardinality are constraints, not indexes** — enforced at transaction boundaries (lookup-before-commit via AVET for `db.constraint.unique()`; retract-on-write for `db.constraint.one()`).
 
 ## Open Questions
 
-- **State/history retention policy**: how much history is kept, how old data is retired, and how historical data is queried. Sharpened by the invariant that **index membership and log retention are the same decision**: retention cannot be per-index — a datom kept in the log must stay in every index it belongs to, and retiring it retires it everywhere. (Suggests an ADR.)
+- **State/history retention — liveness policy**: the *shape* of retention is decided (ADR-0008: per-branch reachability — a datom is retained if its transaction is reachable from any live ref; GC collects the rest). Still open: what makes a ref *live* (branches? tags? open checkout bases? named refs only?), and when/whether checkouts and branches are collected. (Discuss; suggests a follow-up decision.)
+- **Merge semantics for datoms**: how two divergent bases combine at a merge commit. Syntactic union is wrong for cardinality-one attrs (which side's value wins?); Pijul/Dolt are prior art for principled merge. (Discuss; suggests an ADR.)
+- **Undo under branching**: two mechanisms are in play — undo as a *compensating transaction* (write the inverse facts) vs. *resetting the branch to a parent commit* — and their interaction with the command/approval model is open. A pending proposal strengthens the compensating side: change `db.constraint.one` from engine auto-retraction to **required explicit retraction** — a transaction writing a new value to a cardinality-one attr must itself carry the retract datom, which the engine verifies (not infers) against the basis at commit, per ADR-0008's path-relative enforcement; this reuses the same lookup-before-commit machinery as `db.constraint.unique`, giving both constraints one enforcement shape. The payoff for undo: with retraction explicit, every transaction is self-inverting (flip each datom's op), so compensating undo becomes exact and stateless, and redo is flip-the-flip; merge (#34) also benefits, since conflict resolution must be written explicitly rather than papered over by auto-retraction. Branch reset remains the tool for abandoning a divergent line outright. Costs: writers must read before write (two datoms per one-attr update), and language-level sugar for the read-then-retract+assert pattern is likely wanted. Residual sub-questions: is an undo itself a command/transaction or a ref operation (jj-style oplog; auditability, undo-of-undo)?; reverting a transaction buried under descendants (blocked on merge semantics, see above); whether a missing retraction is strictly rejected (lean: yes) or an assisted mode is offered. (Discuss; suggests an ADR once merge semantics settle.)
 - **Storage engine**: use an embedded existing engine vs. build a custom one. (Defer to prototype.)
 - **Transaction approval flow**: who approves commands and how approval is expressed. (Discuss.)
 - **Text index**: full-text search over string values. The standard shape is an inverted index — in this model, AVET over tokens: tokenize the value and index `(entity, token)` postings. Open sub-questions: tokenization rules; whether relevance ranking (BM25/tf-idf) is in scope or it is plain term→entity lookup; and update cost (re-indexing on every write of a text attr). Datomic itself never shipped native full-text, so there is no canonical design to copy. (Discuss; suggests an ADR.)
