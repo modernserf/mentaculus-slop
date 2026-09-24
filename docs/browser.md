@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The browser is Mentaculus's user interface layer: the part where values become visible and interactive. Its design is influenced by early GUI programming environments — Smalltalk, Oberon, Lisp machines — and carries a retrofantastical aesthetic. The interface is web-based; how view code executes relative to the web client is an open architectural question (see [ADR-0001](adr/0001-architecture-deferred.md) and open questions).
+The browser is Mentaculus's user interface layer: the part where values become visible and interactive. Its design is influenced by early GUI programming environments — Smalltalk, Oberon, Lisp machines — and carries a retrofantastical aesthetic. The interface is web-based; how view code executes relative to the web client is an open architectural question (see [ADR-0001](adr/0001-architecture-deferred.md) and open questions). The display side is defined as a protocol — Mentaculus emits scene messages, the browser composites them — independent of that transport decision; see [ADR-0010](adr/0010-ui-protocol.md).
 
 ## Core Concepts
 
@@ -35,22 +35,64 @@ The browser is Mentaculus's user interface layer: the part where values become v
 - **Stroke asymmetry**: line strokes are drawn *outset* — a line from (0,0) to (10,0) with a 3px stroke fills (0,0) to (12,2) — while rect strokes are drawn *inset* (border-box semantics, unlike SVG's centered strokes).
 - **Styles are entities**: `ui.text.style`, `ui.line.style`, and `ui.rect.style` are referenced by id from the primitives and can be shared across elements, consistent with the database invariant that stored references use ids. Corner rounding on `ui.rect` is a style attribute, not a separate primitive.
 - **Color and patterns**: a `color` is an RGBA value (`color.rgba(r, g, b, a)`), `color.transparent()`, or a symbolic theme slot (`color.background()`, `color.tint()`, `color.tone()`, `color.foreground()`) resolved against the current theme at draw time — so switching the global `color.theme` recolors every UI without rewriting style entities. A `pattern` is a 1-bit mask over a variable-size square grid of logical pixels (bytes-backed; classic Mac patterns are the 8×8 special case), usable as both stroke and fill pattern. Decided in [ADR-0002](adr/0002-color-and-patterns.md); see the [glossary](glossary.md) for the authoritative entries.
-- **Composition**: primitives are drawn at absolute positions; how they compose inside morphs and boards is part of the existing coordinate-systems question below.
+- **Composition**: primitives are drawn at absolute positions; `ui.section` nodes group and clip them (see below).
+
+### Display protocol
+
+Mentaculus is the **display server** and the browser is the **compositor** ([ADR-0010](adr/0010-ui-protocol.md)). Mentaculus emits messages; the browser executes them. Message categories:
+
+- **Resource upload** — shared resources referenced by id: styles, images, theme, font metrics.
+- **Structure** — section create/update/delete/reorder.
+- **Render** — primitive draw operations within a section.
+- **Events** — messages back to Mentaculus, addressed to a section id: a semantic commit or a coalesced raw stream.
+
+The browser's state is a **reproducible cache of the message log**: replaying the messages produces exactly the display state. Anything the browser draws on its own account (gesture feedback) is **provisional** and overwritten by the next authoritative render message — Mentaculus's scene description is truth.
+
+### `ui.section`
+
+A **`ui.section`** is a protocol-level scene node: a **position** (`ui.position`), a **size** (`ui.size`), an ordered list of **children** (primitives and nested sections), a **capture set** (event kinds the section will receive), and an **id**. Children render relative to the section position and clip to the section size.
+
+- **Z-order** is the painter's algorithm: children paint in list order; hit-testing walks topmost-first. No z-index attribute.
+- **Ids and deltas**: the view runtime assigns stable section ids by tree position (a React-reconciler analogue); authors never hand-manage ids. A changed view re-emits its section subtree, so sections are the unit of independent re-render and damage tracking.
+- **Sections vs. morphs**: sections are strictly lower-level. A view renders a morph into a section subtree; sections may exist without morphs; the protocol does not know what a morph is.
+
+### Text measurement and layout
+
+Text measurement is a **protocol-published shared resource**: Mentaculus uploads font metrics for the small fixed font set, and view code measures text against them locally. The wrap rule — greedy, break on spaces — is part of the protocol contract, so view-computed layout matches browser painting deterministically.
+
+Layout is **absolute, computed in view code**; conveniences (stack/row/pack helpers) are view-side library functions, not protocol features. Re-layout on resize happens only on gesture commit — repaint on release, classic-Mac style. No mid-gesture re-layout.
+
+### Gestures and events
+
+Gestures come in two tiers ([ADR-0010](adr/0010-ui-protocol.md)):
+
+- **Pure-local** — move, resize, scroll, select, drag outline: executed entirely in the browser; one semantic event commits on release.
+- **View-mediated** — text editing, drag-into-snap-preview: the browser streams coalesced raw events to the owning view mid-gesture.
+
+Rule of thumb: geometric-only response ⇒ pure-local; the view must react mid-gesture ⇒ view-mediated. Local feedback in either tier is provisional (see the Display protocol invariant above).
 
 ## Invariants
 
 - A morph's view is always type-compatible with its value.
 - Views and morphs describe UI; any resulting state change flows back through commands and the database — the browser layer itself holds no independent mutable state.
 - A morph has exactly one parent (board, screen, or morph) at a time.
+- The browser holds only display state — a reproducible cache of the messages Mentaculus has sent.
+- Local feedback is provisional and always overwritten by the next authoritative render; Mentaculus's scene description is truth.
+- Browser rasterization and hit-testing conform to the published text metrics and wrap contract ([ADR-0010](adr/0010-ui-protocol.md)).
+- Every section is owned by a view invocation; every displayed morph is presented through at least one section.
 
 ## Open Questions
 
-- **View execution model**: how view code runs — interpreted on a server, or compiled to WASM and run client-side. (ADR; depends on [ADR-0001](adr/0001-architecture-deferred.md).)
-- **Event protocol**: how events travel between the web client and view code.
-- **Coordinate systems**: how positions are expressed across boards, screen, and nested morphs.
+- **View execution model**: how view code runs — interpreted on a server, or compiled to WASM and run client-side. (ADR; depends on [ADR-0001](adr/0001-architecture-deferred.md).) The display protocol is now transport-independent ([ADR-0010](adr/0010-ui-protocol.md)), so this decision is purely about latency/round-trip budget.
+- **Event protocol**: routing and gesture policy are decided in [ADR-0010](adr/0010-ui-protocol.md). Remaining sub-question: the **capture-set vocabulary** — which event kinds exist and how keyboard focus works. (DESIGN.md row #12.)
+- **Coordinate systems**: largely resolved by [ADR-0010](adr/0010-ui-protocol.md): each message is in the target section's local coordinates; the browser resolves the nested transform chain; screen/board motion is browser-local until commit. Residual: exact representation of section size/clip when nested sections exceed their parents (clip-composition detail). (DESIGN.md row #13.)
 - **Aesthetic**: how the retrofantastical theme manifests in the rendering primitives — see **UI Primitives** above and the corresponding glossary entries (`ui.text`, `ui.line`, `ui.rect`, `ui.image`).
 - **Text style flags**: is the "style" part of `ui.text.style` (bold, italic, ...) a set of cardinality-many flag attrs, an enum attr, or a bitmask?
 - **Dash-style**: `ui.style.stroke_pattern` is now a decided bitmask `pattern()` (see ADR-0002) — a halftone/pen concept, not dash lengths. The remaining question is whether a separate dash-length mechanism is needed at all.
 - **Current theme selection**: how the active `color.theme` is chosen globally (root setting? per-board? a command?) so symbolic slot selectors resolve at draw time. See ADR-0002.
 - **Image representation**: what encoding does `image` use (PNG? raw bytes plus separate metadata?), and how do views supply image data?
 - **Style identity and lifecycle**: how style entities are created and edited — presumably via commands/transactions like all state — and whether views share a style registry.
+- **Golden test for metric conformance**: mechanism for verifying browser rasterization against the published text metrics and wrap rule — blocked until a rendering engine exists to probe. (See ADR-0010.)
+- **Z escape hatch**: whether a float-above-siblings z escape hatch is ever needed. Expected answer: no — the drag ghost is browser-side local feedback, outside the scene.
+- **Text-editing event detail**: the view-mediated gesture for text editing — which raw events stream, their coalescing rule, and how the view's provisional edits reconcile with authoritative renders. (See ADR-0010.)
+- **Capture-set event vocabulary**: which event kinds exist for `ui.section` capture sets, and the keyboard focus model. Remaining sub-question of the event protocol above (DESIGN.md row #12).

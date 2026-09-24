@@ -44,7 +44,10 @@ The three subsystems relate as follows:
 | morph | Visible representation of a value: value + view + position + parent + optional extra data. |
 | board | 2D layout plane (dashboard/slide analogy) on which morphs are positioned. |
 | screen | 2D plane morphs can attach to; moves independently of boards. |
-| `ui.primitive` | Parent schema for rendering goals — the only way pixels appear on screen. |
+| `ui.primitive` | Parent schema for rendering goals — the only way pixels appear on screen; `ui.section` nodes group and clip them. |
+| `ui.section` | Scene node of the display protocol (ADR-0010): position, size, ordered children, capture set, id; children relative + clipped; painter's-algorithm z-order. |
+| `ui.size` | A size in logical pixels: (width, height) floats; mirrors `ui.position`. |
+| `ui.capture` | Set of event kinds a `ui.section` receives; vocabulary and encoding open. |
 | `ui.text` | Renders one line of text, top-left anchored; no wrapping/multi-style/alignment. |
 | `ui.line` | Stroked line between two positions; stroke is drawn outset. |
 | `ui.rect` | Rectangle with stroke drawn inset; corner rounding via style attribute. |
@@ -96,6 +99,7 @@ This table is a one-line summary. The full, authoritative glossary — written a
 - [0007 — Ids, index model, and the bytecode cache: UUIDv7, constraints-not-indexes, AVET opt-in, DB-resident cache](adr/0007-ids-and-index-model.md)
 - [0008 — Branching transaction log: commit DAG over the EAVT store, basis checkouts, retention by reachability](adr/0008-branching-transaction-log.md)
 - [0009 — Explicit retraction: `db.constraint.one` moves from engine auto-retraction to transaction-carried retracts, verified at commit](adr/0009-explicit-retraction.md)
+- [0010 — UI display protocol: Mentaculus as display server, browser as compositor, `ui.section`, absolute layout with published text metrics, two-tier gestures](adr/0010-ui-protocol.md)
 
 ## Open Questions
 
@@ -113,9 +117,9 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 8 | Storage engine: embedded existing vs. custom | database.md | defer to prototype |
 | 9 | Transaction approval flow (who approves commands, how) | database.md | discuss |
 | 10 | **Resolved** (ADR-0007): ids are UUIDv7 (RFC 9562), transaction ids too, so log order ≈ time order; accepted caveats: approximate order under clock skew, time leakage, 16-byte key size. Row kept for numbering stability | database.md | resolved (ADR-0007) |
-| 11 | How view code executes: server interpreter vs. client-side WASM | browser.md | ADR (depends on ADR-0001) |
-| 12 | Event protocol between client and view code | browser.md | defer to prototype |
-| 13 | Coordinate systems for boards/screen/morphs | browser.md | defer to prototype |
+| 11 | How view code executes: server interpreter vs. client-side WASM. The display protocol is transport-independent (ADR-0010), so the decision is purely about latency/round-trip budget | browser.md | ADR (depends on ADR-0001) |
+| 12 | Event protocol: routing and gesture policy decided in ADR-0010. Remaining sub-question: capture-set vocabulary — which event kinds exist, keyboard focus model | browser.md | partially decided (ADR-0010); capture-set vocabulary discuss |
+| 13 | Coordinate systems for boards/screen/morphs: largely resolved by ADR-0010 (messages in the target section's local coordinates; browser resolves the nested transform chain; screen/board motion browser-local until commit). Residual: section size/clip representation when nested sections exceed parents | browser.md | partially decided (ADR-0010); residual clip-composition detail |
 | 14 | How the retrofantastical aesthetic manifests in rendering primitives | browser.md | discuss |
 | 15 | Deployment: Rust server + JS client vs. WASM-in-browser | adr/0001 | ADR-0001 (deferred; decide after persistence prototyping) |
 | 16 | Structured rich-text type for `db.doc` (currently plain string) | glossary.md | discuss |
@@ -138,6 +142,10 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 33 | Text index: full-text search over string values as an inverted index — in this model, AVET over tokens (tokenize the value, index `(entity, token)` postings). Sub-questions: tokenization rules; relevance ranking (BM25/tf-idf) in scope vs. plain term→entity lookup; update cost. Datomic never shipped native full-text — no canonical design to copy | database.md | discuss, then ADR |
 | 34 | Merge semantics for datoms: how divergent bases combine at a merge commit; syntactic union is wrong for cardinality-one attrs; Pijul/Dolt prior art | database.md | discuss, then ADR (deferred by ADR-0008) |
 | 35 | Undo under branching: compensating transaction vs. branch reset; explicit retraction for `db.constraint.one` decided via ADR-0009 (transactions self-inverting); residual sub-questions: undo as transaction vs. ref operation, revert of buried transactions (blocked on #34), strictness, sugar | database.md | partially decided (ADR-0009); residual sub-questions discuss |
+| 36 | Golden test for metric conformance: mechanism for verifying browser rasterization against the published text metrics and wrap rule (ADR-0010); blocked until a rendering engine exists to probe | browser.md | defer until renderer exists |
+| 37 | Z escape hatch: whether a float-above-siblings z-order escape is ever needed beyond ADR-0010's painter's algorithm. Expected: no — the drag ghost is browser-side local feedback | browser.md | discuss, expected close as no |
+| 38 | Text-editing event detail: which raw events stream in the view-mediated text-editing gesture, coalescing rule, and how provisional edits reconcile with authoritative renders (ADR-0010) | browser.md | discuss, then ADR |
+| 39 | Capture-set event vocabulary: which event kinds exist for `ui.section` capture sets, and the keyboard focus model (remaining sub-question of #12, ADR-0010) | browser.md | discuss, then ADR |
 
 ## Architecture Decision Summary
 

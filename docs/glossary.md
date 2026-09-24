@@ -225,8 +225,19 @@ screen(
 )
 
 ui.primitive(
-    db.doc("Parent schema for rendering goals: the only way pixels appear on screen. Views render ui primitives or compose other views; primitives are drawn at absolute positions on the coordinate plane.")
+    db.doc("Parent schema for rendering goals: the only way pixels appear on screen; ui.section nodes group and clip them. Views render ui primitives or compose other views; primitives are drawn at absolute positions on the coordinate plane.")
     db.schema(db.schema())
+)
+ui.section(
+    db.doc("Scene node of the display protocol (ADR-0010): a position (ui.position), a size (ui.size), an ordered list of children (primitives and nested sections), a capture set (event kinds the section receives), and an id. Children render relative to the section position and clip to the section size; z-order is the painter's algorithm — children paint in list order, hit-testing walks topmost-first. Sections are the unit of independent re-render and damage tracking, and are strictly lower-level than morphs: the protocol does not know what a morph is.")
+    db.schema(db.schema())
+)
+ui.size(
+    db.doc("A size in logical pixels: (width, height) floats. Mirrors ui.position.")
+    db.shape([float(), float()])
+)
+ui.capture(
+    db.doc("The set of event kinds a ui.section will receive. The event-kind vocabulary and the encoding of the capture set are open (see ADR-0010 follow-ups); no db.schema or db.shape is encoded.")
 )
 ui.text(
     db.doc("Renders one line of text, anchored at its position's top-left corner. No wrapping, multi-style runs, or alignment — those are delegated to higher-level views/components.")
