@@ -1,0 +1,549 @@
+//! Doc-drift and doc-sync tests, consolidated here to keep `parser.rs`
+//! focused on language syntax and `main.rs` on the binary. Each test pins an
+//! invariant between `docs/` and the code:
+//!
+//! - doc examples must parse (`parses_language_doc_examples`,
+//!   `parses_db_notation_examples`);
+//! - the consolidated open-questions table must stay in sync with the owning
+//!   docs, and the ADR index must list every ADR file
+//!   (`open_questions_table_sync`, `design_open_questions_sync`);
+//! - decided ADRs must be recorded and their terminology retired / required
+//!   (`doc_drift_terms`, `adr_0008_recorded`, `adr_0009_recorded`);
+//! - the glossary must lint and carry required vocabulary (`glossary_lint`,
+//!   `glossary_branching_terms`).
+
+use crate::ast::Ast;
+use crate::parser::parse_top;
+use crate::validator::{GLOSSARY_PATH, lint_glossary};
+
+fn repo_path(rel: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)
+}
+
+fn read_doc(rel: &str) -> String {
+    std::fs::read_to_string(repo_path(rel))
+        .unwrap_or_else(|e| panic!("failed to read {rel}: {e}"))
+}
+
+/// Rows of DESIGN.md's consolidated open-questions table as
+/// (number, text, resolved?) in order.
+fn design_open_question_rows(design: &str) -> Vec<(u32, String, bool)> {
+    let mut rows = Vec::new();
+    let mut in_table = false;
+    for line in design.lines() {
+        if line.starts_with("| # | Question") {
+            in_table = true;
+            continue;
+        }
+        if !in_table {
+            continue;
+        }
+        if !line.starts_with("|") {
+            break; // table ended
+        }
+        if line.starts_with("|--") {
+            continue; // separator row
+        }
+        let cells: Vec<&str> = line.split('|').collect();
+        // split on '|' yields ["", " N ", " Question ", " doc ", " path ", ""]
+        if cells.len() < 5 {
+            continue;
+        }
+        let num: u32 = match cells[1].trim().parse() {
+            Ok(n) => n,
+            Err(_) => continue,
+        };
+        let text = cells[2].trim().to_string();
+        let resolved = text.contains("**Resolved**")
+            || text.contains("partially decided")
+            || text.contains("partially landed")
+            || text.contains("shaped by ADR")
+            || text.to_lowercase().contains("resolved");
+        rows.push((num, text, resolved));
+    }
+    rows
+}
+
+/// Open-question entries of a doc's "## Open Questions" section that cite a
+/// consolidated question number ("... as question N"), as
+/// (number, entry text, decided?) in document order.
+fn doc_open_question_refs(doc: &str) -> Vec<(u32, String, bool)> {
+    let section = doc
+        .split("## Open Questions")
+        .nth(1)
+        .expect("doc must have an Open Questions section");
+    let mut refs = Vec::new();
+    let mut entry = String::new();
+    for line in section.lines().skip(1) {
+        if line.starts_with("- ") {
+            if !entry.is_empty() {
+                push_ref(&mut refs, &entry);
+            }
+            entry = line.to_string();
+        } else if !entry.is_empty() {
+            entry.push(' ');
+            entry.push_str(line.trim());
+        }
+    }
+    if !entry.is_empty() {
+        push_ref(&mut refs, &entry);
+    }
+    refs
+}
+
+fn push_ref(refs: &mut Vec<(u32, String, bool)>, entry: &str) {
+    // find every "question N" citation; take the last (entries cite one
+    // number, sometimes alongside a related one)
+    let mut nums: Vec<u32> = Vec::new();
+    let mut search_from = 0;
+    while let Some(pos) = entry[search_from..].find("question") {
+        let rest = &entry[search_from + pos + "question".len()..];
+        let trimmed = rest.trim_start_matches([' ', '#']);
+        let digits: String = trimmed.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !digits.is_empty() {
+            nums.push(digits.parse().unwrap());
+        }
+        search_from += pos + "question".len();
+    }
+    if let Some(&n) = nums.last() {
+        let decided = entry.contains("**Resolved**")
+            || entry.contains(": decided in [ADR-")
+            || entry.contains("minimally decided in [ADR-");
+        refs.push((n, entry.to_string(), decided));
+    }
+}
+
+#[test]
+fn parses_language_doc_examples() {
+    // Concrete snippets embedded verbatim from docs/language.md so syntax
+    // drift breaks the build. Meta-syntactic fragments (`[try...]`,
+    // `some.clause(arg1, arg2):: ... end`) are instantiated below with a
+    // comment noting the substitution.
+    let examples: &[&str] = &[
+        // Box literals
+        "foo.bar(123, \"hello\", baz.quux())",
+        "baz()",
+        // List sugar
+        "[123, \"hello\"]",
+        // Application: clause in argument position
+        "apply([choice, 1, 2], [x, y, z]::\n    x = z\nend)",
+        // Application: box call form
+        "apply([5], int.in_range(1, 10))",
+        // provide/use (verbatim, multi-line, with comment)
+        "log(\"A\")\nuse(foo(result, \"input\"))\nlog(\"C\")\n\nprovide(foo(result, input)::\n    log(\"B\")\n    check(input) // TODO: what happens if this fails?\n    result = \"result\"\nend, [\n    // code in this scope can `use(foo(result, input))`\n])\nlog(\"D\")",
+        // catch/throw (verbatim)
+        "catch(bar(message)::\n    log(\"B\")\nend, [\n    // code in this scope can `throw(bar(error))`\n    log(\"A\")\n    throw(bar(\"error\"))\n    // code after this point is unreachable\n])\nlog(\"C\")",
+        // try_then_else: instantiated from try_then_else([try...], [then...], [else...])
+        "try_then_else([try_one()], [then_two()], [else_three()])",
+        // Collection / comprehensions
+        "list.collect(list, goal)",
+        "map.collect(map, goal)",
+        "list = [x for try_and([sleep(1000), x = 1], [x = 2])]",
+        "list = [x for goal(y), another_goal(x, y)]",
+        // comprehension ≡ list.collect with inline clause
+        "list.collect(list, [x]::\n    goal(y)\n    another_goal(x, y)\nend)",
+        // map comprehension with a pair binding ≡ map.collect with a
+        // two-parameter inline clause (ADR-0005)
+        "m = {k => v for goal(y), another_goal(x, y)}",
+        "map.collect(map, [k, v]::\n    goal(y)\n    another_goal(x, y)\nend)",
+        // Maps: bare items and `=>` pairs (ADR-0005)
+        "{foo(), bar(123), baz(quux())}",
+        "{width() => 10, height() => 20, class(\"foo\"), class(\"bar\")}",
+        "{a + b => c * d}",
+        // Clause literals: anonymous (verbatim), named (instantiated from `some.clause(arg1, arg2):: ... end`)
+        "[arg1, arg2]::\n    some_goal(arg3, arg2)\n    another_goal(arg1, arg3)\nend",
+        "some.clause(arg1, arg2)::\n    some_goal(arg1)\nend",
+        // Operators as boxes: infix ≡ prefix head
+        "a = b",
+        "=(a, b)",
+        "val >= min",
+        // Splat goal-lift prefix operators (question #32)
+        "foo(1, 2, @bar(3, 4))",
+        "foo(1, 2, @@bar(3, 4))",
+    ];
+    for ex in examples {
+        parse_top(ex).unwrap_or_else(|e| panic!("doc example failed to parse: {ex:?}\n{e:?}"));
+    }
+    // spot-check: comprehension preserved as a comprehension node
+    let ast = parse_top("list = [x for goal(y)]").unwrap();
+    assert!(format!("{:?}", ast[0].node).contains("ListComp"));
+}
+
+#[test]
+fn parses_db_notation_examples() {
+    // Verbatim DB-notation examples from docs/language.md (DB notation)
+    // and docs/database.md (linked-list worked example).
+    let examples: &[&str] = &[
+        "foo(\n    db.doc(\"a foo entity\")\n)",
+        "some_entity(\n    some_attr(\"first value\")\n    some_attr(\"second value\")\n)",
+        // clause item + named test clause inside an entity (verbatim)
+        "int.in_range(\n    db.doc(\"succeeds if val between min and max\")\n    [val, min, max]::\n        val >= min\n        val < max\n    end\n\n    test()::\n        test.ok(int.in_range(5, 0, 10))\n        test.fail(int.in_range(20, 0, 10))\n    end\n)",
+        // database.md: parameterized types worked example (verbatim)
+        "ll(\n    db.doc(\"Schema for linked-list cons cells and the empty list.\")\n    db.schema(db.schema())\n    db.schema(db.type())\n)\nll.cons(\n    db.schema(ll())\n    db.shape([t, ll(t)])\n)\nll.nil(\n    db.schema(ll())\n    db.shape([])\n)",
+        // database.md: bytecode-cache derived-data entity (verbatim, ADR-0007)
+        "my_function.bytecode(\n    db.doc(\"Compiled bytecode for my_function's source.\")\n    db.bytecode.source(\"sha-256-of-source\")\n    db.bytecode.compiler(\"mentaculum-compiler-0.1\")\n    db.bytecode.code(\"byte-bytes\")\n)",
+    ];
+    for ex in examples {
+        let ast =
+            parse_top(ex).unwrap_or_else(|e| panic!("doc example failed to parse: {ex:?}\n{e:?}"));
+        assert!(!ast.is_empty());
+        for e in &ast {
+            assert!(matches!(e.node, Ast::Box { .. }), "top level must be boxes");
+        }
+    }
+}
+
+#[test]
+fn open_questions_table_sync() {
+    // DESIGN.md's consolidated open-questions table and language.md's Open
+    // Questions section must cite the same question numbers with agreeing
+    // resolved status, and the ADR Index must list every docs/adr file.
+    let design = read_doc("docs/DESIGN.md");
+    let language = read_doc("docs/language.md");
+
+    let rows = design_open_question_rows(&design);
+    assert!(!rows.is_empty(), "no open-question rows found in DESIGN.md");
+    let mut numbers: Vec<u32> = rows.iter().map(|(n, _, _)| *n).collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    assert_eq!(
+        numbers,
+        (1..=numbers.len() as u32).collect::<Vec<_>>(),
+        "DESIGN.md open-question numbering has gaps or duplicates"
+    );
+
+    // every "as question N" citation in language.md's Open Questions
+    // section must exist in the table with matching resolved status
+    for (n, entry, decided) in doc_open_question_refs(&language) {
+        let row = rows
+            .iter()
+            .find(|(num, _, _)| *num == n)
+            .unwrap_or_else(|| {
+                panic!("language.md cites question {n} but DESIGN.md has no row {n}: {entry}")
+            });
+        assert_eq!(
+            decided, row.2,
+            "resolved-status disagreement on question {n}: language.md says decided={decided}, DESIGN.md row says resolved={}: {entry}",
+            row.2
+        );
+    }
+
+    // the ADR Index must list every docs/adr/NNNN-*.md file
+    let index_start = design
+        .find("## ADR Index")
+        .expect("DESIGN.md must have an ADR Index section");
+    let mut indexed: Vec<u32> = Vec::new();
+    for line in design[index_start..].lines().skip(1) {
+        if line.starts_with("## ") {
+            break;
+        }
+        let trimmed = line.trim_start_matches("- ");
+        if let Some(rest) = trimmed.strip_prefix('[') {
+            if let Some(path) = rest.split("](adr/").nth(1) {
+                let num_part = path.split('-').next().unwrap_or("");
+                if let Ok(n) = num_part.parse::<u32>() {
+                    indexed.push(n);
+                }
+            }
+        }
+    }
+    let mut files: Vec<u32> = Vec::new();
+    for entry in std::fs::read_dir(repo_path("docs/adr")).expect("docs/adr must exist") {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        if let Some(rest) = name.strip_suffix(".md") {
+            if rest.len() > 5 {
+                let num = &rest[..4];
+                if num.chars().all(|c| c.is_ascii_digit()) {
+                    files.push(num.parse().unwrap());
+                }
+            }
+        }
+    }
+    files.sort_unstable();
+    let mut indexed_sorted = indexed.clone();
+    indexed_sorted.sort_unstable();
+    indexed_sorted.dedup();
+    assert_eq!(
+        indexed_sorted, files,
+        "ADR Index in DESIGN.md does not match docs/adr/ contents (indexed {indexed_sorted:?}, files {files:?})"
+    );
+}
+
+/// Doc-drift test for the ADR-0007 terminology decisions
+/// (`docs/adr/0007-ids-and-index-model.md`): forbidden index-as-constraint
+/// strings must stay absent from `docs/`, and the decided terminology must
+/// stay present in `docs/database.md`. Extended for ADR-0009
+/// (`docs/adr/0009-explicit-retraction.md`): the retired auto-retraction
+/// phrasing ("retract-on-write") must stay absent from living docs, and the
+/// explicit-retraction phrasing must stay present in `docs/database.md`.
+#[test]
+fn doc_drift_terms() {
+    let docs_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/docs");
+    let mut sources = Vec::new();
+    for entry in std::fs::read_dir(docs_dir).expect("docs dir readable") {
+        let entry = entry.expect("docs dir entry readable");
+        let path = entry.path();
+        if path.is_dir() {
+            // ADRs may discuss the retired terminology in the past tense;
+            // only the living docs are drift-policed.
+            continue;
+        }
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("can read {}: {e}", path.display()));
+        sources.push((path, text));
+    }
+    assert!(!sources.is_empty(), "found docs to scan");
+
+    // (a) forbidden: index-as-constraint terminology (ADR-0007 retired it),
+    // and the retired database-wide retention phrasing (ADR-0008 replaced
+    // it with the per-basis invariant and per-branch reachability), plus
+    // the retired auto-retraction phrasing for `db.constraint.one`
+    // (ADR-0009 replaced it with explicit retraction, verified at commit)
+    let forbidden = [
+        "db.index.unique",
+        "db.index.single",
+        "index membership and log retention",
+        "retract-on-write",
+    ];
+    for (path, text) in &sources {
+        for banned in forbidden {
+            assert!(
+                !text.contains(banned),
+                "{} contains forbidden retired string {banned:?}",
+                path.display()
+            );
+        }
+    }
+
+    // (b) required decision markers in docs/database.md
+    let db_doc = &sources
+        .iter()
+        .find(|(p, _)| p.ends_with("database.md"))
+        .expect("docs/database.md present")
+        .1;
+    let required = [
+        "UUIDv7",
+        "db.constraint.unique",
+        "db.constraint.one",
+        "materialize before assert",
+        "index membership of a materialized view and the view's basis are the same decision",
+        "retention follows per-branch reachability",
+        // ADR-0009: explicit retraction, verified at commit
+        "explicit retraction",
+        "verified against the basis at commit",
+    ];
+    for marker in required {
+        assert!(
+            db_doc.to_lowercase().contains(&marker.to_lowercase()),
+            "docs/database.md is missing required decision marker {marker:?}"
+        );
+    }
+
+    // (c) DESIGN.md's glossary table must not define index as a constraint
+    let design = &sources
+        .iter()
+        .find(|(p, _)| p.ends_with("DESIGN.md"))
+        .expect("docs/DESIGN.md present")
+        .1;
+    let glossary_table = design
+        .split("## Glossary")
+        .nth(1)
+        .and_then(|rest| rest.split("## Subsystem Docs").next())
+        .expect("DESIGN.md glossary table found");
+    for banned in ["a constraint attached", "constraint attached to an attr"] {
+        assert!(
+            !glossary_table.contains(banned),
+            "DESIGN.md glossary table contains index-as-constraint language {banned:?}"
+        );
+    }
+
+    // (d) required decision marker in DESIGN.md's open-questions table:
+    // row 35 (undo under branching) must reflect the ADR-0009 decision.
+    let design_open = design
+        .split("## Open Questions")
+        .nth(1)
+        .and_then(|rest| rest.split("## Architecture Decision Summary").next())
+        .expect("DESIGN.md Open Questions table found");
+    let row_35 = design_open
+        .lines()
+        .find(|l| l.starts_with("| 35 |"))
+        .expect("DESIGN.md open-questions row 35 present");
+    assert!(
+        row_35.contains("ADR-0009"),
+        "DESIGN.md open-questions row 35 does not reference ADR-0009"
+    );
+    assert!(
+        row_35.starts_with("| 35 | Undo under branching:"),
+        "DESIGN.md open-questions row 35 must keep its title"
+    );
+}
+
+/// AC.1 — ADR-0009 (explicit retraction for `db.constraint.one`) exists,
+/// follows the template's section structure, and is listed in DESIGN.md's
+/// ADR index.
+#[test]
+fn adr_0009_recorded() {
+    let adr = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/adr/0009-explicit-retraction.md"
+    ))
+    .expect("docs/adr/0009-explicit-retraction.md exists");
+    for heading in ["## Context", "## Decision", "## Consequences"] {
+        assert!(
+            adr.contains(heading),
+            "ADR-0009 is missing template section heading {heading:?}"
+        );
+    }
+    let design = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/DESIGN.md"))
+        .expect("can read docs/DESIGN.md");
+    assert!(
+        design.contains("adr/0009-explicit-retraction.md"),
+        "DESIGN.md's ADR index does not list ADR-0009"
+    );
+}
+
+/// AC.4 — the validator passes on the current glossary through the new
+/// parser pipeline.
+#[test]
+fn glossary_lint() {
+    if let Err(e) = lint_glossary() {
+        panic!("glossary lint failed: {e}");
+    }
+}
+
+/// AC.6 — no legacy string-scanner symbols remain in `src/main.rs`
+/// (read-own-source pattern, same as reading GLOSSARY_PATH). Scoped to
+/// main.rs deliberately: validator.rs legitimately uses some of these names
+/// for the parser-based replacements (e.g. `parse_entries`).
+#[test]
+fn no_legacy_scanners() {
+    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/main.rs"))
+        .expect("can read own source");
+    // assembled so this very list doesn't trip the check
+    let banned = [
+        format!("parse_{}", "entries"),
+        format!("item_{}", "heads"),
+        format!("split_{}", "items"),
+        format!("referenced_{}", "idents"),
+        format!("has_{}", "item"),
+        concat!("MUST_HAVE", "_SHAPE").to_string(),
+    ];
+    for banned in banned {
+        assert!(
+            !src.contains(banned.as_str()),
+            "legacy scanner symbol {banned} still present in src/main.rs"
+        );
+    }
+    // keep GLOSSARY_PATH referenced from tests too
+    assert!(GLOSSARY_PATH.ends_with("glossary.md"));
+}
+
+/// AC.1 — ADR-0008 (branching transaction log) exists, follows the
+/// template's section structure, and is listed in DESIGN.md's ADR index.
+#[test]
+fn adr_0008_recorded() {
+    let adr = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/adr/0008-branching-transaction-log.md"
+    ))
+    .expect("docs/adr/0008-branching-transaction-log.md exists");
+    for heading in ["## Context", "## Decision", "## Consequences"] {
+        assert!(
+            adr.contains(heading),
+            "ADR-0008 is missing template section heading {heading:?}"
+        );
+    }
+    let design = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/DESIGN.md"))
+        .expect("can read docs/DESIGN.md");
+    assert!(
+        design.contains("adr/0008-branching-transaction-log.md"),
+        "DESIGN.md's ADR index does not list ADR-0008"
+    );
+}
+
+/// AC.3 — the branching-log vocabulary from ADR-0008 has glossary entries.
+#[test]
+fn glossary_branching_terms() {
+    let glossary =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/glossary.md"))
+            .expect("can read docs/glossary.md");
+    for term in ["commit(", "branch(", "basis(", "checkout("] {
+        assert!(
+            glossary.contains(term),
+            "glossary.md is missing a db-notation entry for {term:?}"
+        );
+    }
+}
+
+/// AC.4 — DESIGN.md's consolidated open-questions table stays in sync with
+/// docs/database.md's Open Questions section, checked by key-phrase
+/// matching in both directions (database.md questions must appear in the
+/// table; table rows owned by database.md must appear in database.md).
+#[test]
+fn design_open_questions_sync() {
+    let db_doc = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/database.md"))
+        .expect("can read docs/database.md");
+    let design = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/DESIGN.md"))
+        .expect("can read docs/DESIGN.md");
+    let db_open = db_doc
+        .split("## Open Questions")
+        .nth(1)
+        .expect("database.md Open Questions section found");
+    let design_open = design
+        .split("## Open Questions")
+        .nth(1)
+        .and_then(|rest| rest.split("## Architecture Decision Summary").next())
+        .expect("DESIGN.md Open Questions table found");
+
+    // First two words of a question, lowercased: the key phrase.
+    let key = |s: &str| -> String {
+        let words: Vec<&str> = s
+            .split(|c: char| !c.is_alphanumeric() && c != '/' && c != '-')
+            .filter(|w| !w.is_empty())
+            .collect();
+        words
+            .iter()
+            .take(2)
+            .map(|w| w.to_ascii_lowercase())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+
+    // (a) every database.md open question appears in the DESIGN.md table
+    for line in db_open.lines().filter(|l| l.starts_with("- **")) {
+        let title = line
+            .trim_start_matches("- **")
+            .split("**")
+            .next()
+            .expect("bold title found");
+        let k = key(title);
+        assert!(
+            design_open.to_lowercase().contains(&k),
+            "DESIGN.md open-questions table is missing database.md question {title:?}"
+        );
+    }
+
+    // (b) every non-resolved DESIGN.md row owned by database.md appears in
+    // database.md's Open Questions
+    for line in design_open
+        .lines()
+        .filter(|l| l.starts_with("| ") && !l.contains("|---"))
+    {
+        let cells: Vec<&str> = line.split('|').collect();
+        if cells.len() < 4 {
+            continue;
+        }
+        let question = cells[2].trim();
+        if question.starts_with("**Resolved**") {
+            continue;
+        }
+        if cells[3].trim() != "database.md" {
+            continue;
+        }
+        let k = key(question);
+        assert!(
+            db_open.to_lowercase().contains(&k),
+            "database.md Open Questions is missing DESIGN.md table row {question:?}"
+        );
+    }
+}

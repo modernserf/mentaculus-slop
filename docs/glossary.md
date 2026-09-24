@@ -452,7 +452,7 @@ map.collect(
 )
 
 collect_while(
-    db.doc("Bounded collection: collects solutions in production order, carrying state between solutions, and stops when enough has been collected, cancelling pending solutions. Timeouts and take-first-n limits are implemented in terms of this primitive. Exact signature and semantics are open. (Tracked in DESIGN.md as question #19.)")
+    db.doc("Bounded collection: collects solutions in production order — deliberately unlike list.collect's input order — carrying state between solutions. The clause continues by falling through (solution appended, bindings carry the state) and completes by calling collect.stop(final_state), an abortive escape caught by the collection machinery; remaining producers are cancelled and joined before return. Take-first-n is a counting wrapper clause; timeouts are external cancellation (ADR-0011).")
     db.schema(goal())
 )
 
@@ -462,7 +462,7 @@ provide(
 )
 
 use(
-    db.doc("Sends a goal to enclosing dynamically-scoped definitions (see provide): use(goal). Goals are matched against receivers by unification and control resumes at the use site after a handler succeeds. Receiver-selection order among nested receivers (e.g. innermost-first) is unsettled. (Tracked in DESIGN.md as question #21.)")
+    db.doc("Sends a goal to enclosing dynamically-scoped definitions (see provide): use(goal). Goals are matched against receivers by unification and control resumes at the use site after a handler succeeds. An unmatched use bubbles to the root and fails the whole computation, like an uncaught throw (ADR-0011). Receiver-selection order among nested receivers (e.g. innermost-first) is unsettled. (Tracked in DESIGN.md as question #21.)")
     db.schema(goal())
 )
 
@@ -472,7 +472,7 @@ catch(
 )
 
 throw(
-    db.doc("Sends a goal (typically an error value) up the dynamic scope to a matching catch handler: throw(goal). Goals after the throw in the sending context are unreachable.")
+    db.doc("Sends a goal (typically an error value) up the dynamic scope to a matching catch handler: throw(goal). Goals after the throw in the sending context are unreachable. The throw bubbles toward a matching catch handler — receiver-selection order among nested receivers is question #21 — cancelling sibling tasks as it goes; an uncaught throw reaches the root and fails the whole computation (ADR-0011).")
     db.schema(goal())
 )
 

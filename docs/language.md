@@ -36,7 +36,7 @@ The Mentaculus language is the medium in which all code in the environment is wr
 
 - Immutable **list** and sorted **map**/**set** data structures exist alongside boxes. The square-bracket collection is a **list**; `[a, b]` is sugar for `list(a, b)`.
 - Brace collections are a single sorted structure that doubles as map and set (representation: `BTreeMap<Value, Option<Value>>` — key plus optional value). A **key-only** item is a set member; an item written with `=>` is a key-value pair; mixed forms are allowed: `{width() => 10, class("foo")}` is an EAV-like bag.
-- **Keys are ground at insertion** (see [ADR-0004](adr/0004-map-keys.md)): a key may contain no *bindable* (unbound) variables; inserting a term with a bindable variable in key position fails the insertion (goal failure — the failure-vs-error taxonomy is question #4). Values may freely contain variables.
+- **Keys are ground at insertion** (see [ADR-0004](adr/0004-map-keys.md)): a key may contain no *bindable* (unbound) variables; inserting a term with a bindable variable in key position fails the insertion (goal failure — the fail/throw split is decided in [ADR-0011](adr/0011-effects-and-cancellation.md); standard error-value schemas remain deferred). Values may freely contain variables.
 - The `_` placeholder is allowed in key position; each occurrence is fresh and distinct, so `{_, _}` has two items.
 - Box keys compare by database-entity identity: box literals reference existing entities (via `db.ident`) and do not create them, so structurally identical box literals denote the same key — `{foo(1), foo(1)}` is a one-item set.
 
@@ -45,9 +45,9 @@ The Mentaculus language is the medium in which all code in the environment is wr
 - Control flow is Prolog-like: goals may have multiple solutions, with **backtracking**.
 - There is no direct equivalent to Prolog's "cut". **Soft-cut** is used for if-then-else-style constructs (see `try_then_else` below).
 - When a goal has multiple solutions, those solutions are **computed concurrently**.
-- Goals with multiple solutions can be **collected into lists or maps**; collecting solutions also serves to **join** the tasks spawned for them.
+- Goals with multiple solutions can be **collected into lists or maps**; collecting solutions also serves to **join** the tasks spawned for them. Stopping a collection early is both the **join point and the cancellation point**: remaining producers are cancelled and joined to quiescence before the collector returns.
 - You can take only the **first n solutions** from a goal and **cancel** the rest — or **race** a goal against a timeout.
-- Precise cancellation semantics (what "cancel" guarantees, observable effects of abandoned branches) are an open question (tracked in [DESIGN.md](DESIGN.md) as question 6).
+- **Cancellation semantics are decided** (see [ADR-0011](adr/0011-effects-and-cancellation.md)): cancelling a task sets a flag; the task may run pure computation arbitrarily further, but terminates without performing the next `use` effect it reaches. Cancellation is silent — cancelled branches are simply absent from results. A `throw` also propagates as cancellation: it cancels sibling tasks while bubbling to the nearest matching `catch`.
 
 The success/failure, application, conditional, and collection primitives below are the language's control-flow vocabulary. Semantics described here are the working specification; where noted, details remain open.
 
@@ -86,11 +86,13 @@ list = [x for try_and([sleep(1000), x = 1], [x = 2])]
 
 Solutions are collected in input order (`1` from the first block, `2` from the second), not completion order, even though the second block finishes first.
 
-**Bounded collection.** `collect_while(result, init_state, goal)` collects solutions **in production order**, carrying state between solutions, and stops when enough has been collected, cancelling pending solutions. Timeouts and take-first-n limits are implemented in terms of this primitive. Its exact signature and semantics are not settled (tracked in [DESIGN.md](DESIGN.md) as question 19).
+**Bounded collection.** `collect_while(result, init_state, goal)` collects solutions **in production order** — deliberately different from `list.collect`'s input order, since it is for streams where production order is the meaningful order — carrying state between solutions, and stopping when the caller has enough, cancelling and joining remaining producers (see [ADR-0011](adr/0011-effects-and-cancellation.md)). The clause continues by falling through (its solution is appended, its bindings carry the state) and completes by calling `collect.stop(final_state)`, an abortive escape caught by the collection machinery — stop is control flow, not failure (`fail()` there would mean "skip this solution"). Take-first-n is a wrapper clause that calls `collect.stop` after n solutions; a timeout is external cancellation of the producer tree rather than a clause-level signal.
 
 ### Dynamic Scope & Nonlocal Flow
 
 Two primitive pairs implement dynamically-scoped communication between a sender deep in the call stack and a receiver established further up: **`provide`/`use`** for context ("dynamic scope") and **`catch`/`throw`** for nonlocal control flow.
+
+**The effects model.** `provide`/`use` is the language's effect boundary (see [ADR-0011](adr/0011-effects-and-cancellation.md)): all effectful operations — randomness, current time, and ultimately database writes via commands — are handlers provided by an enclosing scope and invoked with `use`; the top level provides the base handlers. Database *reads* are not effects: a task holds a basis checkout (ADR-0008) as a fixed snapshot, and reading against it — including every goal, since a goal is a DB lookup — is pure.
 
 **`provide(clause, [body...])` / `use(goal)`.** `provide` defines a dynamically-scoped goal, accessible via `use` in goals executing in the scope of the body:
 
@@ -117,27 +119,25 @@ When `use` sends a goal, it is matched against the clauses of enclosing `provide
 
 ```
 // throw an exit in child
-log("A")
-throw(bar("error"))
-// code after this point is unreachable
-
-// catch an exit in parent
 catch(bar(message)::
     log("B")
 end, [
     // code in this scope can `throw(bar(error))`
+    log("A")
+    throw(bar("error"))
+    // code after this point is unreachable
 ])
 // goals following this run whether or not bar(_) is thrown
 log("C")
 ```
 
-`throw` sends a goal up the dynamic scope to a matching `catch`; goals after the throw in the sending context are **unreachable**. The handler runs with the thrown goal's bindings, and control **resumes after the catch block** — the log order above is A, B, C.
+`throw` sends a goal up the dynamic scope to a matching `catch`; goals after the throw in the sending context are **unreachable**. The handler runs with the thrown goal's bindings, and control **resumes after the catch block** — the log order above is A, B, C. (The throw is shown inside the catch's body scope; a throw thrown where no matching catch encloses it is an unhandled throw — see below.)
 
 **Key difference — resume point.** With `provide`, control resumes from the handler back to the **use site**; with `catch`, control resumes from the handler to **after the catch block**. The log orderings in the examples above demonstrate this.
 
 **Sender/receiver matching.** The receiver is matched with the sender via unification. Nesting implies sent goals "bubble up" the chain of receivers; a matching receiver handles the goal. Two behaviors are open (tracked in [DESIGN.md](DESIGN.md) as question 21): receiver-selection order among nested receivers (e.g. innermost-first), and what happens when a matching receiver *fails*. A possible `then`-block design, analogous to `try_then_else`, has been sketched for the failure case — failures in the first block let the error bubble up to the next receiver, while failures in the second block fail "for real" — but this is a sketch under consideration, not a decision.
 
-**Unhandled context.** What happens when a thrown error is not caught, or a used goal is not provided, is open (tracked in [DESIGN.md](DESIGN.md) as question 22). Note these primitives are distinct from the broader error-taxonomy question (question 4): `catch`/`throw` here are a control-flow mechanism, not an error-representation scheme.
+**Unhandled context.** Decided (see [ADR-0011](adr/0011-effects-and-cancellation.md)): a `throw` bubbles toward a matching `catch` — which receiver, among nested ones, is still question 21 — **cancelling sibling tasks as it goes**; a throw that reaches the root is unhandled — the whole computation fails and all tasks are torn down. Unmatched `use` behaves symmetrically: it bubbles the same way. In practice programs establish catch-all error boundaries at the top. These primitives remain distinct from the error-taxonomy question (question 4, now minimally decided): `catch`/`throw` here are a control-flow mechanism, not an error-representation scheme.
 
 ## Concrete Syntax (sketch)
 
@@ -298,15 +298,15 @@ Produces
 - **Concrete syntax/notation**: a working concrete-syntax front end now exists (`src/lexer.rs`, `src/parser.rs`) and is enforced by tests (see [Concrete Syntax](#concrete-syntax-sketch) for the enforced subset); the question stays open for the unimplemented remainder (tracked in [DESIGN.md](DESIGN.md) as question 2).
 - **`bytes` literal syntax**: how byte data (e.g. `pattern` bit masks — see [ADR-0002](adr/0002-color-and-patterns.md)) is written in concrete syntax. A concrete-syntax concern like the notation question above (tracked in [DESIGN.md](DESIGN.md) as question 29).
 - **Module/namespace story**: how code is organized and namespaced.
-- **Error taxonomy**: what errors exist beyond catch/throw, and how they're represented.
+- **Error taxonomy**: minimally decided in [ADR-0011](adr/0011-effects-and-cancellation.md): **fail** (zero solutions, consumed by control flow) vs. **throw** (abortive escape carrying an arbitrary goal value, dispatched by `catch`). Error classes, standard error-value schemas, and stack traces are deferred to the prototype (tracked in [DESIGN.md](DESIGN.md) as question 4).
 - **Pattern-matching grammar vs. db.idents**: how the pattern-matching syntax interacts with the name↔id indirection (can patterns match on structure? on names?).
-- **Cancellation semantics**: precise guarantees for take-first-n cancellation and goal-vs-timeout races (tracked in [DESIGN.md](DESIGN.md) as question 6; see also question 19 on `collect_while`).
+- **Cancellation semantics**: decided in [ADR-0011](adr/0011-effects-and-cancellation.md) — cooperative, observed at effect boundaries ("no further effects after cancellation," no wall-clock bound on pure computation); silent; collectors join after signalling cancellation. Take-first-n and timeouts are defined in terms of `collect_while`/cancellation (tracked in [DESIGN.md](DESIGN.md) as question 6; see also question 19 on `collect_while`).
 - **Name for "goal"**: the Prolog loanword is used differently here — inline clause bodies act as lambdas, which Prolog has no inline form for. A rename is under consideration (tracked in [DESIGN.md](DESIGN.md) as question 18).
-- **`collect_while` semantics**: exact signature, state threading protocol, what "stop when you've collected what you need" means, and cancellation guarantees (tracked in [DESIGN.md](DESIGN.md) as question 19).
+- **`collect_while` semantics**: decided in [ADR-0011](adr/0011-effects-and-cancellation.md): `collect_while(result, init_state, goal)` (ADR-0006 argument order) collects in production order, threads state between solutions, stops via the `collect.stop(final_state)` escape, and cancels-and-joins remaining producers; take-first-n and timeouts are defined in terms of it (tracked in [DESIGN.md](DESIGN.md) as question 19).
 - **Comprehension grammar**: how `[x for ...goals...]` maps to a collection call — the comprehension sits in expression position while the equivalent `list.collect`/`map.collect` call with an inline clause sits in statement position, so it is an equivalence, not a strict desugaring. The map-comprehension pair binding (`{k => v for ...}` ≡ a two-parameter `[k, v]` inline clause) was decided in [ADR-0005](adr/0005-map-pair-syntax.md); fresh-variable rules, nested patterns, and broader structured bindings remain open (tracked in [DESIGN.md](DESIGN.md) as question 20).
 - **Handler-failure propagation for `provide`/`catch`**: when a receiver clause matches but fails, does control bubble up to the next receiver or does the current execution fail? Would a `then`-block design (analogous to `try_then_else`) distinguish bubble-up failure from real failure? Also, receiver-selection order among nested receivers (e.g. innermost-first) is unsettled. Includes the inline TODO in the provide example (what happens if `check(input)` fails?) (tracked in [DESIGN.md](DESIGN.md) as question 21).
 - **Map unification**: how (and whether) maps unify (`{X => 1} = {a => Y}`); key semantics were decided in [ADR-0004](adr/0004-map-keys.md) but unification was explicitly deferred (tracked in [DESIGN.md](DESIGN.md) as question 31).
-- **Unhandled context**: what happens when a thrown error is not caught, or a used goal is not provided (tracked in [DESIGN.md](DESIGN.md) as question 22).
+- **Unhandled context**: decided in [ADR-0011](adr/0011-effects-and-cancellation.md): an uncaught `throw` or unmatched `use` bubbles to the root, failing the whole computation and tearing down all tasks; programs establish catch-all error boundaries at the top (tracked in [DESIGN.md](DESIGN.md) as question 22).
 - **Splat goal-lift operators**: provisional prefix operators for lifting a goal into expression position, so a helper call can supply one argument of a larger call. **Splat before** hoists the goal *before* the surrounding call:
 
     ```

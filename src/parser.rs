@@ -755,62 +755,6 @@ mod tests {
     }
 
     #[test]
-    fn parses_language_doc_examples() {
-        // Concrete snippets embedded verbatim from docs/language.md so syntax
-        // drift breaks the build. Meta-syntactic fragments (`[try...]`,
-        // `some.clause(arg1, arg2):: ... end`) are instantiated below with a
-        // comment noting the substitution.
-        let examples: &[&str] = &[
-            // Box literals
-            "foo.bar(123, \"hello\", baz.quux())",
-            "baz()",
-            // List sugar
-            "[123, \"hello\"]",
-            // Application: clause in argument position
-            "apply([choice, 1, 2], [x, y, z]::\n    x = z\nend)",
-            // Application: box call form
-            "apply([5], int.in_range(1, 10))",
-            // provide/use (verbatim, multi-line, with comment)
-            "log(\"A\")\nuse(foo(result, \"input\"))\nlog(\"C\")\n\nprovide(foo(result, input)::\n    log(\"B\")\n    check(input) // TODO: what happens if this fails?\n    result = \"result\"\nend, [\n    // code in this scope can `use(foo(result, input))`\n])\nlog(\"D\")",
-            // catch/throw (verbatim)
-            "log(\"A\")\nthrow(bar(\"error\"))\n\ncatch(bar(message)::\n    log(\"B\")\nend, [\n    // code in this scope can `throw(bar(error))`\n])\nlog(\"C\")",
-            // try_then_else: instantiated from try_then_else([try...], [then...], [else...])
-            "try_then_else([try_one()], [then_two()], [else_three()])",
-            // Collection / comprehensions
-            "list.collect(list, goal)",
-            "map.collect(map, goal)",
-            "list = [x for try_and([sleep(1000), x = 1], [x = 2])]",
-            "list = [x for goal(y), another_goal(x, y)]",
-            // comprehension ≡ list.collect with inline clause
-            "list.collect(list, [x]::\n    goal(y)\n    another_goal(x, y)\nend)",
-            // map comprehension with a pair binding ≡ map.collect with a
-            // two-parameter inline clause (ADR-0005)
-            "m = {k => v for goal(y), another_goal(x, y)}",
-            "map.collect(map, [k, v]::\n    goal(y)\n    another_goal(x, y)\nend)",
-            // Maps: bare items and `=>` pairs (ADR-0005)
-            "{foo(), bar(123), baz(quux())}",
-            "{width() => 10, height() => 20, class(\"foo\"), class(\"bar\")}",
-            "{a + b => c * d}",
-            // Clause literals: anonymous (verbatim), named (instantiated from `some.clause(arg1, arg2):: ... end`)
-            "[arg1, arg2]::\n    some_goal(arg3, arg2)\n    another_goal(arg1, arg3)\nend",
-            "some.clause(arg1, arg2)::\n    some_goal(arg1)\nend",
-            // Operators as boxes: infix ≡ prefix head
-            "a = b",
-            "=(a, b)",
-            "val >= min",
-            // Splat goal-lift prefix operators (question #32)
-            "foo(1, 2, @bar(3, 4))",
-            "foo(1, 2, @@bar(3, 4))",
-        ];
-        for ex in examples {
-            parse_top(ex).unwrap_or_else(|e| panic!("doc example failed to parse: {ex:?}\n{e:?}"));
-        }
-        // spot-check: comprehension preserved as a comprehension node
-        let ast = parse_top("list = [x for goal(y)]").unwrap();
-        assert!(format!("{:?}", ast[0].node).contains("ListComp"));
-    }
-
-    #[test]
     fn parses_splat_prefix_operators() {
         // generic prefix-operator branch: `@`/`@@` become PrefixOp nodes
         let out = fmt("@foo(123)");
@@ -829,30 +773,6 @@ mod tests {
         // operator before an operand parses as PrefixOp rather than erroring.
         let fmt = fmt("a + *b");
         assert!(fmt.contains("PrefixOp") && fmt.contains("\"*\""), "{fmt}");
-    }
-
-    #[test]
-    fn parses_db_notation_examples() {
-        // Verbatim DB-notation examples from docs/language.md (DB notation)
-        // and docs/database.md (linked-list worked example).
-        let examples: &[&str] = &[
-            "foo(\n    db.doc(\"a foo entity\")\n)",
-            "some_entity(\n    some_attr(\"first value\")\n    some_attr(\"second value\")\n)",
-            // clause item + named test clause inside an entity (verbatim)
-            "int.in_range(\n    db.doc(\"succeeds if val between min and max\")\n    [val, min, max]::\n        val >= min\n        val < max\n    end\n\n    test()::\n        test.ok(int.in_range(5, 0, 10))\n        test.fail(int.in_range(20, 0, 10))\n    end\n)",
-            // database.md: parameterized types worked example (verbatim)
-            "ll(\n    db.doc(\"Schema for linked-list cons cells and the empty list.\")\n    db.schema(db.schema())\n    db.schema(db.type())\n)\nll.cons(\n    db.schema(ll())\n    db.shape([t, ll(t)])\n)\nll.nil(\n    db.schema(ll())\n    db.shape([])\n)",
-            // database.md: bytecode-cache derived-data entity (verbatim, ADR-0007)
-            "my_function.bytecode(\n    db.doc(\"Compiled bytecode for my_function's source.\")\n    db.bytecode.source(\"sha-256-of-source\")\n    db.bytecode.compiler(\"mentaculum-compiler-0.1\")\n    db.bytecode.code(\"byte-bytes\")\n)",
-        ];
-        for ex in examples {
-            let ast =
-                parse_top(ex).unwrap_or_else(|e| panic!("doc example failed to parse: {ex:?}\n{e:?}"));
-            assert!(!ast.is_empty());
-            for e in &ast {
-                assert!(matches!(e.node, Ast::Box { .. }), "top level must be boxes");
-            }
-        }
     }
 
     #[test]

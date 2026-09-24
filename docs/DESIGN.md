@@ -100,6 +100,7 @@ This table is a one-line summary. The full, authoritative glossary — written a
 - [0008 — Branching transaction log: commit DAG over the EAVT store, basis checkouts, retention by reachability](adr/0008-branching-transaction-log.md)
 - [0009 — Explicit retraction: `db.constraint.one` moves from engine auto-retraction to transaction-carried retracts, verified at commit](adr/0009-explicit-retraction.md)
 - [0010 — UI display protocol: Mentaculus as display server, browser as compositor, `ui.section`, absolute layout with published text metrics, two-tier gestures](adr/0010-ui-protocol.md)
+- [0011 — Effects, cancellation, and the fail/throw taxonomy: effects via `provide`/`use`, cooperative effect-boundary cancellation, throw-as-cancellation, `collect_while` contract](adr/0011-effects-and-cancellation.md)
 
 ## Open Questions
 
@@ -110,9 +111,9 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 1 | Name for "box" — needs an abstract term not already claimed | language.md | discuss |
 | 2 | Concrete syntax/notation for the language — a working front end now exists (`src/lexer.rs`, `src/parser.rs`) and is enforced by tests; the enforced subset is documented in language.md ("Concrete Syntax"), and the question stays open for the unimplemented remainder | language.md | discuss, then ADR |
 | 3 | Module/namespace story | language.md | ADR |
-| 4 | Error taxonomy (beyond catch/throw) | language.md | defer to prototype |
+| 4 | **Resolved** (ADR-0011): minimal taxonomy — fail (zero solutions, consumed by control flow) vs. throw (abortive escape carrying an arbitrary goal value, dispatched by `catch` via unification); throw propagation is cancellation; unhandled throw bubbles to the root. Error classes and standard error-value schemas deferred to the prototype. Row kept for numbering stability | language.md | resolved (ADR-0011) |
 | 5 | How pattern-matching grammar interacts with db.idents | language.md | discuss |
-| 6 | Precise cancellation semantics for concurrent solutions (take-first-n, race); `collect_while` — the primitive limits/timeouts build on — shares these open questions | language.md | ADR |
+| 6 | **Resolved** (ADR-0011): cancellation is cooperative and observed at effect boundaries — a cancelled task runs pure computation arbitrarily further but terminates without performing its next `use` effect; cancellation is silent; collectors signal cancellation and join to quiescence. Row kept for numbering stability | language.md | resolved (ADR-0011) |
 | 7 | State/history retention — liveness policy. Shape decided (ADR-0008): retention is per-branch reachability — a datom is retained if its transaction is reachable from any live ref (branch, tag, open checkout basis); GC collects the rest. Still open: what makes a ref live, and when checkouts/branches are collected | database.md | shaped by ADR-0008; discuss liveness policy |
 | 8 | Storage engine: embedded existing vs. custom | database.md | defer to prototype |
 | 9 | Transaction approval flow (who approves commands, how) | database.md | discuss |
@@ -125,10 +126,10 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 16 | Structured rich-text type for `db.doc` (currently plain string) | glossary.md | discuss |
 | 17 | How glossary entries are validated against actual schemas — partially landed: `cargo test` runs the validator lint (`src/validator.rs`) over glossary fences; deeper validation (shape conformance, live-schema checking) deferred | glossary.md | partially landed (validator lint); deeper validation deferred |
 | 18 | Term for "goal" — the Prolog loanword is used differently here (inline clause bodies act as lambdas; Prolog has no inline clauses-as-lambdas); consider renaming | language.md | discuss |
-| 19 | `collect_while` semantics: exact signature, state threading protocol, what "stop when you've collected what you need" means, and cancellation guarantees | language.md | ADR (relates to #6 cancellation) |
+| 19 | **Resolved** (ADR-0011): `collect_while(result, init_state, goal)` (ADR-0006 argument order) collects in production order (deliberately unlike `list.collect`'s input order), threads state between solutions, stops via the `collect.stop(final_state)` escape, cancels and joins remaining producers; take-first-n is a counting wrapper clause, timeouts are external cancellation. Row kept for numbering stability | language.md | resolved (ADR-0011) |
 | 20 | Comprehension grammar: how `[x for ...goals...]` maps to a collection call — the comprehension is used in expression position while the equivalent `list.collect`/`map.collect` call with an inline clause is in statement position, so it is an equivalence, not a strict desugaring. Map-comprehension pair bindings (`{k => v for ...}` ≡ a two-parameter `[k, v]` inline clause) were decided in ADR-0005; fresh-variable rules, nested patterns, and broader structured bindings remain open | language.md | discuss |
 | 21 | Handler-failure propagation for `provide`/`catch`: when a matching receiver clause fails, does control bubble up to the next receiver or does the execution fail? Would a `then`-block design (analogous to `try_then_else`) distinguish bubble-up failure from real failure? Receiver-selection order among nested receivers is also unsettled. Includes the inline TODO in the provide example (what happens if `check(input)` fails?) | language.md | discuss |
-| 22 | Unhandled context: what happens when a thrown error is not caught, or a used goal is not provided | language.md | discuss |
+| 22 | **Resolved** (ADR-0011): an uncaught `throw` — or an unmatched `use`, symmetrically — bubbles to the root, failing the whole computation and tearing down all tasks; programs establish catch-all error boundaries at the top. Row kept for numbering stability | language.md | resolved (ADR-0011) |
 | 23 | Text style flags: flag attrs vs. enum attr vs. bitmask on `ui.text.style` | browser.md | discuss |
 | 24 | Dash-style: whether a separate dash-length mechanism is needed beyond the decided bitmask patterns (`ui.style.stroke_pattern` is a `pattern()`, ADR-0002) | browser.md | discuss |
 | 25 | **Resolved** (ADR-0002): color representation is RGBA values + `color.transparent()` + symbolic theme slots. Row kept for numbering stability | adr/0002 | resolved |
