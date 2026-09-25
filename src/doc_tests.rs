@@ -8,7 +8,8 @@
 //!   docs, and the ADR index must list every ADR file
 //!   (`open_questions_table_sync`, `design_open_questions_sync`);
 //! - decided ADRs must be recorded and their terminology retired / required
-//!   (`doc_drift_terms`, `adr_0008_recorded`, `adr_0009_recorded`);
+//!   (`doc_drift_terms`, `adr_0008_recorded`, `adr_0009_recorded`,
+//!   `adr_0012_recorded`);
 //! - the glossary must lint and carry required vocabulary (`glossary_lint`,
 //!   `glossary_branching_terms`).
 
@@ -106,6 +107,12 @@ fn push_ref(refs: &mut Vec<(u32, String, bool)>, entry: &str) {
         search_from += pos + "question".len();
     }
     if let Some(&n) = nums.last() {
+        // "decided" here means the entry cites an ADR decision for (at least)
+        // a sub-question — not that the whole question is resolved. Entries
+        // routinely stay open for a remainder ("stays open for the
+        // unimplemented remainder") while a sub-question is ADR'd; the
+        // DESIGN.md row is expected to carry a matching marker ("partially
+        // decided", "shaped by ADR") so the two heuristics agree.
         let decided = entry.contains("**Resolved**")
             || entry.contains(": decided in [ADR-")
             || entry.contains("minimally decided in [ADR-");
@@ -157,6 +164,14 @@ fn parses_language_doc_examples() {
         "a = b",
         "=(a, b)",
         "val >= min",
+        // Fixed operator set (ADR-0012): precedence tiers and box-head form
+        // (arithmetic boxes take an output argument first, ADR-0006)
+        "a = b + c * d",
+        "x < y",
+        "+(sum, 1, 2)",
+        // string concatenation is a stdlib predicate (output first), not an
+        // operator (ADR-0012)
+        "string.concat(greeting, \"hello, \", name)",
         // Splat goal-lift prefix operators (question #32)
         "foo(1, 2, @bar(3, 4))",
         "foo(1, 2, @@bar(3, 4))",
@@ -167,6 +182,14 @@ fn parses_language_doc_examples() {
     // spot-check: comprehension preserved as a comprehension node
     let ast = parse_top("list = [x for goal(y)]").unwrap();
     assert!(format!("{:?}", ast[0].node).contains("ListComp"));
+
+    // ADR-0012: comparisons are mutually non-associative — a chained
+    // comparison is a parse error (documented in language.md as prose,
+    // pinned here rather than in the parseable-examples array).
+    assert!(
+        parse_top("a = b = c").is_err(),
+        "chained comparison `a = b = c` must be a parse error (ADR-0012)"
+    );
 }
 
 #[test]
@@ -399,6 +422,52 @@ fn adr_0009_recorded() {
     assert!(
         design.contains("adr/0009-explicit-retraction.md"),
         "DESIGN.md's ADR index does not list ADR-0009"
+    );
+}
+
+/// AC.1 — ADR-0012 (fixed operator set) exists, follows the template's
+/// section structure, is listed in DESIGN.md's ADR index, and carries the
+/// decided terminology: the fixed-set ruling, `string.concat` as the string
+/// concatenation path (no `+` string overload), and the permissive-prefix
+/// ruling.
+#[test]
+fn adr_0012_recorded() {
+    let adr = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/adr/0012-fixed-operator-set.md"
+    ))
+    .expect("docs/adr/0012-fixed-operator-set.md exists");
+    for heading in ["## Context", "## Decision", "## Consequences"] {
+        assert!(
+            adr.contains(heading),
+            "ADR-0012 is missing template section heading {heading:?}"
+        );
+    }
+    for marker in [
+        "Fixed operator set",
+        "string.concat(out, a, b)",
+        "int/float only",
+        "mutually non-associative",
+        "left-associative",
+        "x < y` ≡ `<(x, y)",
+        "a + b` ≡ `@+(a, b)",
+    ] {
+        assert!(
+            adr.contains(marker),
+            "ADR-0012 is missing decided terminology {marker:?}"
+        );
+    }
+    let design = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/DESIGN.md"))
+        .expect("can read docs/DESIGN.md");
+    assert!(
+        design.contains("adr/0012-fixed-operator-set.md"),
+        "DESIGN.md's ADR index does not list ADR-0012"
+    );
+    let language = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/language.md"))
+        .expect("can read docs/language.md");
+    assert!(
+        language.contains("string.concat(greeting, \"hello, \", name)"),
+        "language.md should carry the string.concat predicate example (ADR-0012)"
     );
 }
 

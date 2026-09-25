@@ -24,6 +24,10 @@ schemas, and operations.
 ### Structured text
 - Rich-text block/value type for `db.doc` (currently a plain string — open
   question #16). Stores as boxes, renders via views; usable outside `db.doc`.
+- `string.concat(out, a, b)` — string-concatenation predicate: succeeds with
+  `out` bound to the concatenation of `a` and `b` (output first, ADR-0006).
+  The language has no string operator: `+` is int/float only (ADR-0012), so
+  concatenation is a stdlib predicate, not operator sugar.
 
 ### Errors
 - ADR-0011 deferred error classes and standard error-value schemas to the

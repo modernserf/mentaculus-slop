@@ -141,7 +141,7 @@ log("C")
 
 ## Concrete Syntax (sketch)
 
-> **Status.** The **Decided and enforced** subset below is implemented by the concrete-syntax front end (`src/lexer.rs`, `src/parser.rs`); `cargo test` runs doc-example drift tests against it (`parses_language_doc_examples`, `parses_db_notation_examples`). The enforced subset: identifiers are a letter or `_` followed by letters, digits, `_`, or `.` (snake_case, dotted namespaces — as a consequence, `a-b` lexes as subtraction); `_` placeholder; `//` line comments; commas and newlines as interchangeable separators; `[a, b]` list sugar; `::` + `end` clause literals (anonymous and named); operators as ordinary boxes in prefix position (`a = b` ≡ `=(a, b)`); brace maps with `=>` key-value pairs (bare items are key-only; mixed forms allowed; pairs exist only inside braces); list/map comprehensions with a single identifier binding or — for map comprehensions — a `k => v` identifier-pair binding; precedence — comparisons are mutually non-associative and bind below `+`/`-`, which bind below `*`/`/`; unary `-` folds into numeric literals — and string escapes (`\"`, `\\`, `\n`, `\t`). **Still open**: question #2 (tracked in [DESIGN.md](DESIGN.md)) remains open for aspects not yet implemented or not yet decided (e.g. the breadth of the operator set); #29 (bytes literal syntax) is separately open.
+> **Status.** The **Decided and enforced** subset below is implemented by the concrete-syntax front end (`src/lexer.rs`, `src/parser.rs`); `cargo test` runs doc-example drift tests against it (`parses_language_doc_examples`, `parses_db_notation_examples`). The enforced subset: identifiers are a letter or `_` followed by letters, digits, `_`, or `.` (snake_case, dotted namespaces — as a consequence, `a-b` lexes as subtraction); `_` placeholder; `//` line comments; commas and newlines as interchangeable separators; `[a, b]` list sugar; `::` + `end` clause literals (anonymous and named); operators as ordinary boxes in prefix position (`a = b` ≡ `=(a, b)`); brace maps with `=>` key-value pairs (bare items are key-only; mixed forms allowed; pairs exist only inside braces); list/map comprehensions with a single identifier binding or — for map comprehensions — a `k => v` identifier-pair binding; precedence — comparisons are mutually non-associative and bind below `+`/`-`, which bind below `*`/`/`; unary `-` folds into numeric literals — and string escapes (`\"`, `\\`, `\n`, `\t`). The operator set is **fixed** (see [ADR-0012](adr/0012-fixed-operator-set.md)): `=` `!=` `<` `>` `<=` `>=`, `+` `-`, `*` `/`, unary `-`; each infix form is sugar over the corresponding box (`a + b` ≡ `+(a, b)`). **Still open**: question #2 (tracked in [DESIGN.md](DESIGN.md)) remains open for aspects not yet implemented or not yet decided (the operator set itself is decided — [ADR-0012](adr/0012-fixed-operator-set.md)); #29 (bytes literal syntax) is separately open.
 
 **Literals.** Integers, floats, and strings (double-quoted, with escapes `\"`, `\\`, `\n`, `\t`). Plain identifiers name variables and are **snake_case**; an identifier is a letter or `_` followed by letters, digits, `_`, or `.` — so namespaces are dotted (`foo.bar`). `_` is an unbound placeholder. `//` starts a line comment. (Enforced by `src/lexer.rs`'s ident-character rule, tested by `hyphen_is_an_operator_not_an_ident_char`.)
 
@@ -159,7 +159,23 @@ foo.bar(123, "hello", baz.quux())
 
 **List sugar.** Square brackets are sugar for a `list` box: `[123, "hello"]` ≡ `list(123, "hello")`.
 
-**Operators as boxes.** Operators are ordinary boxes in prefix position: `a = b` ≡ `=(a, b)`.
+**Operators as boxes.** Operators are ordinary boxes in prefix position: `a = b` ≡ `=(a, b)`. The set is **fixed and enumerated** ([ADR-0012](adr/0012-fixed-operator-set.md)); authors cannot define infix operators.
+
+Comparison (mutually non-associative, lowest precedence): `=` (unification), `!=`, `<`, `>`, `<=`, `>=`. Additive (left-associative): `+`, `-`. Multiplicative (left-associative): `*`, `/`. Unary `-` folds into numeric literals and otherwise parses as a prefix operator. Comparison forms are two-argument goals (`x < y` ≡ `<(x, y)`); the additive and multiplicative boxes compute, taking an output argument first (ADR-0006) — `+(sum, a, b)` — so infix arithmetic in expression position is sugar for a splat-hoisted goal call (`a + b` ≡ `@+(a, b)`, question 32's splat-before). Precedence, from loosest to tightest: comparisons below additive below multiplicative:
+
+```
+a = b + c * d    // ≡ =(a, @+(b, @*(c, d)))
+x < y            // ≡ <(x, y)
++(sum, 1, 2)     // the box-head form; infix is sugar for it
+```
+
+Comparisons being mutually non-associative means a chain like `a = b = c` is a parse error — write it as a conjunction of goals instead. `+` is int/float only; string concatenation is a stdlib predicate ([ADR-0012](adr/0012-fixed-operator-set.md)):
+
+```
+string.concat(greeting, "hello, ", name)
+```
+
+The front end stays permissive in prefix position: any operator before an operand parses (as `PrefixOp` for infix-only symbols), and the evaluator rejects operator boxes that don't exist. `=>` is map-pair syntax (ADR-0005), not an operator; `@`/`@@` are provisional splat prefixes (question 32), not part of this set.
 
 **Prefix splat operators.** `@` and `@@` parse as prefix operators over a goal call (`@bar(3, 4)`, `@@bar(3, 4)` — see [Open Questions](#open-questions), question 32, for the semantics). Whitespace does not disambiguate: an operator followed (across separators) by `(` is always the operator-as-box-head form, so `@ (x)` is a box, not a splat.
 
@@ -312,7 +328,7 @@ Produces
 ## Open Questions
 
 - **Name for "box"**: the term needs to be abstract enough to cover both data and call roles, and unclaimed; alternatives are under consideration (tracked in [DESIGN.md](DESIGN.md) as question 1).
-- **Concrete syntax/notation**: a working concrete-syntax front end now exists (`src/lexer.rs`, `src/parser.rs`) and is enforced by tests (see [Concrete Syntax](#concrete-syntax-sketch) for the enforced subset); the question stays open for the unimplemented remainder (tracked in [DESIGN.md](DESIGN.md) as question 2).
+- **Concrete syntax/notation**: a working concrete-syntax front end now exists (`src/lexer.rs`, `src/parser.rs`) and is enforced by tests (see [Concrete Syntax](#concrete-syntax-sketch) for the enforced subset); the operator set: decided in [ADR-0012](adr/0012-fixed-operator-set.md) — fixed and enumerated, no user-definable infix; the question stays open for the unimplemented remainder (tracked in [DESIGN.md](DESIGN.md) as question 2).
 - **`bytes` literal syntax**: how byte data (e.g. `pattern` bit masks — see [ADR-0002](adr/0002-color-and-patterns.md)) is written in concrete syntax. A concrete-syntax concern like the notation question above (tracked in [DESIGN.md](DESIGN.md) as question 29).
 - **Module/namespace story**: how code is organized and namespaced.
 - **Error taxonomy**: minimally decided in [ADR-0011](adr/0011-effects-and-cancellation.md): **fail** (zero solutions, consumed by control flow) vs. **throw** (abortive escape carrying an arbitrary goal value, dispatched by `catch`). Error classes, standard error-value schemas, and stack traces are deferred to the prototype (tracked in [DESIGN.md](DESIGN.md) as question 4).

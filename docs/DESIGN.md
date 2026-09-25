@@ -105,6 +105,7 @@ Cross-cutting docs:
 - [0009 — Explicit retraction: `db.constraint.one` moves from engine auto-retraction to transaction-carried retracts, verified at commit](adr/0009-explicit-retraction.md)
 - [0010 — UI display protocol: Mentaculus as display server, browser as compositor, `ui.section`, absolute layout with published text metrics, two-tier gestures](adr/0010-ui-protocol.md)
 - [0011 — Effects, cancellation, and the fail/throw taxonomy: effects via `provide`/`use`, cooperative effect-boundary cancellation, throw-as-cancellation, `collect_while` contract](adr/0011-effects-and-cancellation.md)
+- [0012 — Fixed operator set: enumerated infix operators, box-equivalence sugar, string concatenation via `string.concat`, permissive prefix position](adr/0012-fixed-operator-set.md)
 
 ## Open Questions
 
@@ -113,7 +114,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | # | Question | Owning doc | Suggested decision path |
 |---|---|---|---|
 | 1 | Name for "box" — needs an abstract term not already claimed | language.md | discuss |
-| 2 | Concrete syntax/notation for the language — a working front end now exists (`src/lexer.rs`, `src/parser.rs`) and is enforced by tests; the enforced subset is documented in language.md ("Concrete Syntax"), and the question stays open for the unimplemented remainder | language.md | discuss, then ADR |
+| 2 | Concrete syntax/notation for the language — a working front end now exists (`src/lexer.rs`, `src/parser.rs`) and is enforced by tests; the enforced subset is documented in language.md ("Concrete Syntax"), and the operator set is partially decided (ADR-0012) — fixed and enumerated, no user-definable infix; the question stays open for the unimplemented remainder | language.md | operator set decided (ADR-0012); remainder discuss |
 | 3 | Module/namespace story | language.md | ADR |
 | 4 | **Resolved** (ADR-0011): minimal taxonomy — fail (zero solutions, consumed by control flow) vs. throw (abortive escape carrying an arbitrary goal value, dispatched by `catch` via unification); throw propagation is cancellation; unhandled throw bubbles to the root. Error classes and standard error-value schemas deferred to the prototype. Row kept for numbering stability | language.md | resolved (ADR-0011) |
 | 5 | How pattern-matching grammar interacts with db.idents | language.md | discuss |
