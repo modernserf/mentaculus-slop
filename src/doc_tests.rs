@@ -547,3 +547,161 @@ fn design_open_questions_sync() {
         );
     }
 }
+
+/// Rows of a doc's 4-column open-questions table as (number, question, path)
+/// in order.
+fn table_open_question_rows(doc: &str) -> Vec<(u32, String, String)> {
+    let mut rows = Vec::new();
+    let mut in_table = false;
+    for line in doc.lines() {
+        if line.starts_with("| # | Question") {
+            in_table = true;
+            continue;
+        }
+        if !in_table {
+            continue;
+        }
+        if !line.starts_with("|") {
+            break; // table ended
+        }
+        if line.starts_with("|--") {
+            continue; // separator row
+        }
+        let cells: Vec<&str> = line.split('|').collect();
+        if cells.len() < 5 {
+            continue;
+        }
+        let num: u32 = match cells[1].trim().parse() {
+            Ok(n) => n,
+            Err(_) => continue,
+        };
+        rows.push((
+            num,
+            cells[2].trim().to_string(),
+            cells[4].trim().to_string(),
+        ));
+    }
+    rows
+}
+
+/// AC.1 — docs/stdlib.md exists with the four standard sections and
+/// enumerates every type family from the discussion.
+#[test]
+fn stdlib_doc_structure() {
+    let stdlib = read_doc("docs/stdlib.md");
+    for heading in [
+        "## Purpose",
+        "## Core Concepts",
+        "## Invariants",
+        "## Open Questions",
+    ] {
+        assert!(
+            stdlib.contains(heading),
+            "stdlib.md is missing standard section {heading:?}"
+        );
+    }
+    for family in [
+        "### Time",
+        "### Structured text",
+        "### Errors",
+        "### Parsing",
+        "### Foundational types",
+        "### Explicitly out of scope",
+    ] {
+        assert!(
+            stdlib.contains(family),
+            "stdlib.md is missing family subsection {family:?}"
+        );
+    }
+    for mentioned in [
+        "instant",
+        "duration",
+        "structured text",
+        "error",
+        "parser",
+        "span",
+        "bytes",
+        "uuid",
+        "option",
+        "result",
+        "point",
+        "Random source",
+        "stream",
+    ] {
+        assert!(
+            stdlib.contains(mentioned),
+            "stdlib.md does not mention {mentioned:?}"
+        );
+    }
+}
+
+/// AC.2 — DESIGN.md's consolidated open-questions table contains rows #40–#49
+/// exactly matching stdlib.md's table (question text and decision path), with
+/// no collision with #1–#39.
+#[test]
+fn stdlib_design_sync() {
+    let stdlib = read_doc("docs/stdlib.md");
+    let design = read_doc("docs/DESIGN.md");
+    let stdlib_rows = table_open_question_rows(&stdlib);
+    assert!(
+        !stdlib_rows.is_empty(),
+        "stdlib.md open-questions table not found or unparsable"
+    );
+    let design_rows = table_open_question_rows(&design);
+    assert!(
+        !design_rows.is_empty(),
+        "DESIGN.md open-questions table not found or unparsable"
+    );
+    for (n, question, path) in &stdlib_rows {
+        let row = design_rows
+            .iter()
+            .find(|(num, _, _)| num == n)
+            .unwrap_or_else(|| panic!("DESIGN.md table is missing stdlib.md question {n}"));
+        assert_eq!(
+            &row.1, question,
+            "DESIGN.md question {n} text disagrees with stdlib.md"
+        );
+        assert_eq!(
+            design
+                .lines()
+                .find(|l| l.starts_with(&format!("| {n} | ")))
+                .map(|l| l.split('|').nth(3).unwrap_or("").trim().to_string())
+                .unwrap_or_default(),
+            "stdlib.md",
+            "DESIGN.md question {n} must be owned by stdlib.md"
+        );
+        assert_eq!(
+            design
+                .lines()
+                .find(|l| l.starts_with(&format!("| {n} | ")))
+                .map(|l| l.split('|').nth(4).unwrap_or("").trim().to_string())
+                .unwrap_or_default(),
+            *path,
+            "DESIGN.md question {n} decision path disagrees with stdlib.md"
+        );
+    }
+}
+
+/// AC.2 — stdlib.md's questions occupy exactly #40–#49 with no gaps or
+/// duplicates, and no collision with DESIGN.md's #1–#39.
+#[test]
+fn stdlib_question_numbers() {
+    let stdlib = read_doc("docs/stdlib.md");
+    let stdlib_rows = table_open_question_rows(&stdlib);
+    let mut nums: Vec<u32> = stdlib_rows.iter().map(|(n, _, _)| *n).collect();
+    nums.sort_unstable();
+    assert_eq!(
+        nums,
+        (40..=49).collect::<Vec<_>>(),
+        "stdlib.md open questions must be exactly #40–#49, no gaps or duplicates"
+    );
+    // no other doc (language.md, database.md, browser.md) may claim #40+
+    for doc in ["docs/language.md", "docs/database.md", "docs/browser.md"] {
+        for (n, _, _) in table_open_question_rows(&read_doc(doc)) {
+            assert!(
+                n < 40,
+                "{doc} claims question {n}, which belongs to the stdlib.md range"
+            );
+        }
+    }
+}

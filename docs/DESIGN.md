@@ -87,6 +87,11 @@ This table is a one-line summary. The full, authoritative glossary — written a
 - [Database](database.md) — EAVT log, commits and branches, idents, types, code-as-data, commands.
 - [Browser](browser.md) — views, morphs, boards, screen, rendering and events.
 
+Cross-cutting docs:
+
+- [Glossary](glossary.md) — authoritative definitions as parseable DB entity notation; edit glossary.md first when definitions change.
+- [Standard Library](stdlib.md) — the standard value types (time, structured text, errors, parsing, spans, bytes, ids, geometry, randomness, streams).
+
 ## ADR Index
 
 - [0000 — ADR Template](adr/0000-adr-template.md)
@@ -147,6 +152,16 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 37 | Z escape hatch: whether a float-above-siblings z-order escape is ever needed beyond ADR-0010's painter's algorithm. Expected: no — the drag ghost is browser-side local feedback | browser.md | discuss, expected close as no |
 | 38 | Text-editing event detail: which raw events stream in the view-mediated text-editing gesture, coalescing rule, and how provisional edits reconcile with authoritative renders (ADR-0010) | browser.md | discuss, then ADR |
 | 39 | Capture-set event vocabulary: which event kinds exist for `ui.section` capture sets, and the keyboard focus model (remaining sub-question of #12, ADR-0010) | browser.md | discuss, then ADR |
+| 40 | What does the time model expose — instant/duration/civil? One clock, one zone? How do instants interoperate with UUIDv7 tx ids? | stdlib.md | discuss |
+| 41 | Structured text shape: block tree schema, inline markup, relation to views; resolves #16 | stdlib.md | discuss, then ADR |
+| 42 | Which built-in error schemas exist, and what is the cause-chaining convention? Resolves the ADR-0011 deferral | stdlib.md | discuss, then ADR |
+| 43 | Parser value representation; does `span` live here or in the language core? | stdlib.md | discuss |
+| 44 | `bytes` is a language primitive (language.md "Values") — does `uuid` join the primitive list, where does each primitive's operation vocabulary live, and what is the `bytes` literal syntax (subsumes #29)? | stdlib.md | discuss |
+| 45 | Do `option`/`result` values exist, or is "just fail" sufficient everywhere? | stdlib.md | discuss |
+| 46 | Geometry values: minimal set and arithmetic; conversion rule to `ui.*` entities | stdlib.md | discuss |
+| 47 | Random source: representation, seeding, splitting under immutability | stdlib.md | discuss |
+| 48 | First-class stream value vs. goal convention for producers | stdlib.md | discuss |
+| 49 | Text API basics: string length semantics (codepoints vs. graphemes), needed for metrics rule (ADR-0010) and the text format | stdlib.md | discuss |
 
 ## Architecture Decision Summary
 
