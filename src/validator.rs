@@ -284,24 +284,53 @@ pub fn code_fences(doc: &str) -> Result<Vec<&str>, String> {
     Ok(fences)
 }
 
-pub const GLOSSARY_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/glossary.md");
+pub const GLOSSARY_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/glossary.mnt");
 
-/// Full pipeline: parse every entry fence of the glossary and validate.
+/// Full pipeline: parse the glossary data file directly (it is pure
+/// DB-notation — no markdown fences) and validate.
 pub fn lint_glossary() -> Result<(), String> {
     let doc = std::fs::read_to_string(GLOSSARY_PATH)
         .map_err(|e| format!("cannot read {GLOSSARY_PATH}: {e}"))?;
-    lint_glossary_doc(&doc)
+    lint_glossary_data(&doc)
 }
 
-/// The first fence is the entry-format example (uses placeholder idents);
-/// every later fence is real entries.
-pub fn lint_glossary_doc(doc: &str) -> Result<(), String> {
-    let fences = code_fences(doc)?;
-    if fences.len() < 2 {
-        return Err("expected at least two code fences (format example + entries)".into());
+fn lint_glossary_data(data: &str) -> Result<(), String> {
+    let entries = parse_entries(data).map_err(|e| {
+        e.iter()
+            .map(|e| format!("parse error at byte {}: {}", e.span.start, e.message))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })?;
+    if entries.is_empty() {
+        return Err("no entries parsed from glossary".into());
     }
-    let mut entries: Vec<Entry> = Vec::new();
-    for fence in &fences[1..] {
+    validate(&entries)
+}
+
+/// Validate DB-notation example fences embedded in a markdown doc: parse
+/// every code fence and validate the example entries *together with* the
+/// real glossary entries, so idents must resolve against the authoritative
+/// definitions (doc-example drift check). Used for fenced examples in the
+/// markdown docs — the glossary data file itself is plain DB notation and
+/// goes through `lint_glossary`.
+pub fn lint_doc_entries(doc: &str) -> Result<(), String> {
+    let base = std::fs::read_to_string(GLOSSARY_PATH)
+        .map_err(|e| format!("cannot read {GLOSSARY_PATH}: {e}"))?;
+    let entries = parse_entries(&base).map_err(|e| {
+        e.iter()
+            .map(|e| format!("glossary parse error at byte {}: {}", e.span.start, e.message))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })?;
+    lint_doc_entries_with(&entries, doc)
+}
+
+/// Like `lint_doc_entries`, but against an explicit base entry set
+/// (hermetic for tests and future callers).
+pub fn lint_doc_entries_with(base: &[Entry], doc: &str) -> Result<(), String> {
+    let fences = code_fences(doc)?;
+    let mut entries: Vec<Entry> = base.to_vec();
+    for fence in &fences {
         entries.extend(parse_entries(fence).map_err(|e| {
             e.iter()
                 .map(|e| format!("parse error at byte {}: {}", e.span.start, e.message))
@@ -309,8 +338,8 @@ pub fn lint_glossary_doc(doc: &str) -> Result<(), String> {
                 .join("\n")
         })?);
     }
-    if entries.is_empty() {
-        return Err("no entries parsed from glossary".into());
+    if entries.len() == base.len() {
+        return Err("no entries parsed from doc".into());
     }
     validate(&entries)
 }
@@ -429,5 +458,32 @@ mod tests {
         if let Err(e) = lint_glossary() {
             panic!("glossary lint failed: {e}");
         }
+    }
+
+    #[test]
+    fn code_fences_extraction() {
+        let doc = "prose\n```\nfoo(db.doc(\"a\"))\n```\nmore\n```\nbar(db.doc(\"b\"))\n```\n";
+        let fences = code_fences(doc).unwrap();
+        assert_eq!(fences.len(), 2);
+        assert_eq!(fences[0], "foo(db.doc(\"a\"))\n");
+        assert_eq!(fences[1], "bar(db.doc(\"b\"))\n");
+    }
+
+    #[test]
+    fn code_fences_unterminated() {
+        let err = code_fences("```\nfoo(db.doc(\"a\"))\n").unwrap_err();
+        assert!(err.contains("unterminated"), "{err}");
+    }
+
+    #[test]
+    fn lint_doc_entries_fixture() {
+        // hermetic: validate example fences against a minimal base entry set
+        let base = infra();
+        let doc = "text\n```\nint(db.doc(\"i again\") db.schema(value()))\n```\n";
+        assert!(lint_doc_entries_with(&base, doc).is_ok(), "{:?}", lint_doc_entries_with(&base, doc));
+        // drift: an undefined ident inside an example fence is reported
+        let bad = "text\n```\nint(db.doc(\"i again\") db.schema(ghost()))\n```\n";
+        let errs = lint_doc_entries_with(&base, bad).unwrap_err();
+        assert!(errs.contains("undefined ident ghost"), "{errs}");
     }
 }

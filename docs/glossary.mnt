@@ -1,31 +1,3 @@
-# The Mentaculus Glossary
-
-## Purpose
-
-This glossary is the beginning of the database: every system concept is an **entity**, and each entry is written in the (sketch) [entity notation](language.md#concrete-syntax-sketch) so the glossary is machine-parseable and eventually loadable. Definitions here are **authoritative** — the summary table in [DESIGN.md](DESIGN.md) is a shortened gloss of these entries. When editing a definition, edit this file first.
-
-## Core Concepts
-
-### Entry format
-
-Each entry is an entity in DB notation. The entry's head is the entity's identity (its `db.ident`); each item is an attribute: a human-readable `db.doc` definition and any number of `db.schema` values:
-
-```
-entity_name(
-    db.doc("human-readable definition")
-    db.schema(schema_name())
-)
-```
-
-When an entity has multiple values for one attr, each value is its own repeated field occurrence — not multiple values packed into one field. See [DB notation](language.md#db-notation).
-
-Schema parents follow a convention: an entity whose instances are primitive datums declares `db.schema(value())`. An entity whose instances are structured box values declares the `db.shape` attr — a single value, a list of type expressions, positionally describing the box's items; carrying `db.shape` is what makes an entity's instances boxes, and no separate schema is needed.
-
-Type expressions are data: a schema may extend another via `db.schema.extends` — members of the extending schema are thereby members of the extended one, transitively. `value()` and `db.schema()` extend `db.type()`, so every value entity and every schema ref is a type expression without individual markers; `union`, `list.of`, and `map.of` declare `db.schema(db.type())` directly. The grammar and matching rules are defined in the [Types section of database.md](database.md#types).
-
-### Entries
-
-```
 value(
     db.doc("An immutable datum: primitives (int, float, string, bytes), boxes, lists, maps, and database entities. All values admit a total ordering — type-tag-first (values of different types order by type tag), with NaN given a fixed placement (IEEE totalOrder-style), since stored values serve as map and index keys; see Values and groundness in database.md. The top type expression: every value conforms to value().")
     db.schema(db.schema())
@@ -484,17 +456,3 @@ throw(
     db.doc("Splat after: prefix form @@goal(args...) like @, but the lifted goal runs AFTER the surrounding call — foo(1, 2, @@bar(3, 4)) evaluates as foo(1, 2, out), then bar(out, 3, 4). Wanted for symmetry; possibly inessential. Provisional name and operator; same open evaluation details as @. (Tracked in DESIGN.md as question #32.)")
     db.shape([box()])
 )
-
-```
-
-## Invariants
-
-- Every glossary entity carries `db.doc`.
-- Concepts bolded in the design docs correspond to glossary entities.
-- This glossary is authoritative for definitions; DESIGN.md's table is a summary gloss that links here.
-
-## Open Questions
-
-- **Structured rich text for `db.doc`**: definitions are currently plain strings; a structured rich-text type is under consideration. (Tracked in DESIGN.md as question #16.)
-- **Validating glossary entries against actual schemas**: once the DB engine exists, entries should be checked against their declared `db.schema`. (Tracked in DESIGN.md as question #17. First slice landed: `cargo test` runs a validator over the glossary's entry fences (`src/validator.rs`, built on the lexer/parser in `src/lexer.rs`/`src/parser.rs`) asserting parse validity (well-formed fences, top-level boxes), `db.doc` presence, known item heads, ident resolution, `db.type` membership closure (direct or via `db.schema.extends`), and `db.shape` presence for required entities. The open remainder is deeper validation — structural shape conformance and eventual checking against a live database's schemas.)
-- **Generating DESIGN.md's table from this file**: the summary table in DESIGN.md could be generated from these entries, eliminating duplicate maintenance. Kept here as a doc-local idea; it overlaps questions #16–#17 and has no separate DESIGN.md row.

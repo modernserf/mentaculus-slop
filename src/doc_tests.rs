@@ -435,7 +435,7 @@ fn no_legacy_scanners() {
         );
     }
     // keep GLOSSARY_PATH referenced from tests too
-    assert!(GLOSSARY_PATH.ends_with("glossary.md"));
+    assert!(GLOSSARY_PATH.ends_with("glossary.mnt"));
 }
 
 /// AC.1 — ADR-0008 (branching transaction log) exists, follows the
@@ -465,14 +465,95 @@ fn adr_0008_recorded() {
 #[test]
 fn glossary_branching_terms() {
     let glossary =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/glossary.md"))
-            .expect("can read docs/glossary.md");
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/glossary.mnt"))
+            .expect("can read docs/glossary.mnt");
     for term in ["commit(", "branch(", "basis(", "checkout("] {
         assert!(
             glossary.contains(term),
-            "glossary.md is missing a db-notation entry for {term:?}"
+            "glossary.mnt is missing a db-notation entry for {term:?}"
         );
     }
+}
+
+/// AC.4 — entry-count parity: the glossary data file parses to the same
+/// number of top-level entries the old glossary markdown entries fence held.
+#[test]
+fn glossary_entry_count() {
+    let data = std::fs::read_to_string(GLOSSARY_PATH)
+        .expect("can read docs/glossary.mnt");
+    let entries = crate::validator::parse_entries(&data)
+        .unwrap_or_else(|e| panic!("glossary.mnt failed to parse: {e:?}"));
+    assert_eq!(
+        entries.len(),
+        96,
+        "glossary entry count changed; update this test deliberately"
+    );
+}
+
+/// AC.1 — no stale references to the deleted glossary markdown doc anywhere
+/// in the repo (docs, src, AGENTS.md). Note: this file's own source is
+/// checked too, so it must not contain the old filename as a literal — hence
+/// the constructed string below.
+#[test]
+fn test_no_glossary_md_references() {
+    let stale = format!("glossary.{}", "md");
+    for path in [
+        "docs/DESIGN.md",
+        "docs/language.md",
+        "docs/database.md",
+        "docs/browser.md",
+        "docs/stdlib.md",
+        "AGENTS.md",
+        "src/main.rs",
+        "src/validator.rs",
+        "src/doc_tests.rs",
+    ] {
+        let text =
+            std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path))
+                .unwrap_or_else(|e| panic!("can read {path}: {e}"));
+        assert!(
+            !text.contains(stale.as_str()),
+            "{path} still references the deleted glossary markdown doc"
+        );
+    }
+}
+
+/// AC.5 — redistributed glossary prose landed in the docs that own it.
+#[test]
+fn glossary_prose_redistributed() {
+    let read =
+        |p: &str| std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(p))
+            .unwrap_or_else(|e| panic!("can read {p}: {e}"));
+    let design = read("docs/DESIGN.md");
+    assert!(
+        design.contains("glossary.mnt") && design.contains("authoritative"),
+        "DESIGN.md should point at glossary.mnt as the authoritative definitions"
+    );
+    let language = read("docs/language.md");
+    for phrase in ["db.schema.extends", "db.shape"] {
+        assert!(
+            language.contains(phrase),
+            "language.md's DB-notation section should carry the entry-format spec ({phrase})"
+        );
+    }
+    let database = read("docs/database.md");
+    let open = database
+        .split("## Open Questions")
+        .nth(1)
+        .expect("database.md Open Questions section found");
+    assert!(
+        open.contains("rich text") || open.contains("rich-text"),
+        "database.md Open Questions should include the structured rich-text db.doc question"
+    );
+    assert!(
+        open.contains("db.schema"),
+        "database.md Open Questions should include the validate-against-schemas question"
+    );
+    let agents = read("AGENTS.md");
+    assert!(
+        agents.contains("glossary.mnt"),
+        "AGENTS.md should reference the glossary data file"
+    );
 }
 
 /// AC.4 — DESIGN.md's consolidated open-questions table stays in sync with

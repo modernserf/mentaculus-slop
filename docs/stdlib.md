@@ -7,7 +7,7 @@ structured text, errors, parsing, and the smaller types everything else leans
 on (spans, geometry, optionality) — plus the operation vocabulary over the
 language's primitive values (int, float, string, bytes, ids). This doc
 enumerates the families and tracks their design; authoritative definitions
-land in [glossary.md](glossary.md) as each type is decided.
+land in the glossary ([glossary.mnt](glossary.mnt)) as each type is decided.
 
 ## Core Concepts
 

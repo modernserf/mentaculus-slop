@@ -6,7 +6,8 @@ Mentaculus is a retrofantastical virtual computing environment: a Prolog-inspire
 
 ## Documentation Conventions
 
-- Subsystem docs live in `docs/`: `DESIGN.md` (overview hub), `language.md`, `database.md`, `browser.md`. Cross-cutting docs also live in `docs/` and follow the same conventions; currently: `glossary.md` (authoritative definitions as DB entity notation), `stdlib.md` (the standard library value types).
+- Subsystem docs live in `docs/`: `DESIGN.md` (overview hub), `language.md`, `database.md`, `browser.md`. Cross-cutting docs also live in `docs/` and follow the same conventions; currently: `stdlib.md` (the standard library value types).
+- The glossary is a data file, not a doc: `docs/glossary.mnt` holds the authoritative DB-notation entry definitions (`cargo test` validates it). When a definition changes, edit `glossary.mnt` first; `DESIGN.md`'s table is only a summary gloss.
 - Each subsystem and cross-cutting doc has four sections: **Purpose**, **Core Concepts**, **Invariants**, **Open Questions**.
 - **Open questions** stay in the owning doc's Open Questions section until resolved. When resolved, either answer them in place or promote them to an ADR, and update the summary table in `DESIGN.md`.
 - The consolidated open-questions table in `DESIGN.md` must stay in sync with the subsystem and cross-cutting docs — every open question appears in both.

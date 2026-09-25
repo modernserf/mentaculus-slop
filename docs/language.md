@@ -223,7 +223,24 @@ list = [x for try_and([sleep(1000), x = 1], [x = 2])]
 
 DB notation is a text format for initializing a database, using boxes for syntax. 
 
-DB notation is used for the glossary entries.
+DB notation is used for the glossary entries (`docs/glossary.mnt`, the authoritative definitions data file).
+
+### Glossary entry format
+
+Each glossary entry is an entity in DB notation. The entry's head is the entity's identity (its `db.ident`); each item is an attribute: a human-readable `db.doc` definition and any number of `db.schema` values:
+
+```
+entity_name(
+    db.doc("human-readable definition")
+    db.schema(schema_name())
+)
+```
+
+Every glossary entity carries `db.doc`.
+
+Schema parents follow a convention: an entity whose instances are primitive datums declares `db.schema(value())`. An entity whose instances are structured box values declares the `db.shape` attr — a single value, a list of type expressions, positionally describing the box's items; carrying `db.shape` is what makes an entity's instances boxes, and no separate schema is needed.
+
+Type expressions are data: a schema may extend another via `db.schema.extends` — members of the extending schema are thereby members of the extended one, transitively. `value()` and `db.schema()` extend `db.type()`, so every value entity and every schema ref is a type expression without individual markers; `union`, `list.of`, and `map.of` declare `db.schema(db.type())` directly. The grammar and matching rules are defined in the [Types section of database.md](database.md#types).
 
 A top-level box describes an entity. The box's id (as represented in text) is the entity's `db.ident`. The box's items are the entity's attrs. Attribute heads may be bare or dotted — the parentheses are what make them boxes. For example:
 

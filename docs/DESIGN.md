@@ -79,7 +79,7 @@ The three subsystems relate as follows:
 
 Naming note: "box" is not settled. Alternatives under consideration include terms abstract enough to cover both data and call roles; the naming question is tracked in open questions.
 
-This table is a one-line summary. The full, authoritative glossary — written as parseable DB entity notation — lives in [glossary.md](glossary.md). When editing a definition, edit glossary.md first.
+This table is a one-line summary. The full, authoritative glossary — written as DB entity notation, one entry per box — lives in the data file [glossary.mnt](glossary.mnt); this table is only a summary gloss. When editing a definition, edit glossary.mnt first. Every glossary entity carries a `db.doc` definition, and concepts bolded in the design docs correspond to glossary entities; the glossary is authoritative for definitions. `cargo test` validates the data file.
 
 ## Subsystem Docs
 
@@ -89,7 +89,6 @@ This table is a one-line summary. The full, authoritative glossary — written a
 
 Cross-cutting docs:
 
-- [Glossary](glossary.md) — authoritative definitions as parseable DB entity notation; edit glossary.md first when definitions change.
 - [Standard Library](stdlib.md) — the standard value types (time, structured text, errors, parsing, spans, bytes, ids, geometry, randomness, streams).
 
 ## ADR Index
@@ -128,8 +127,8 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 13 | Coordinate systems for boards/screen/morphs: largely resolved by ADR-0010 (messages in the target section's local coordinates; browser resolves the nested transform chain; screen/board motion browser-local until commit). Residual: section size/clip representation when nested sections exceed parents | browser.md | partially decided (ADR-0010); residual clip-composition detail |
 | 14 | How the retrofantastical aesthetic manifests in rendering primitives | browser.md | discuss |
 | 15 | Deployment: Rust server + JS client vs. WASM-in-browser | adr/0001 | ADR-0001 (deferred; decide after persistence prototyping) |
-| 16 | Structured rich-text type for `db.doc` (currently plain string) | glossary.md | discuss |
-| 17 | How glossary entries are validated against actual schemas — partially landed: `cargo test` runs the validator lint (`src/validator.rs`) over glossary fences; deeper validation (shape conformance, live-schema checking) deferred | glossary.md | partially landed (validator lint); deeper validation deferred |
+| 16 | Structured rich-text type for `db.doc` (currently plain string) | database.md | discuss |
+| 17 | Validating glossary entries against actual schemas — partially landed: `cargo test` runs the validator lint (`src/validator.rs`) over the glossary data file (`docs/glossary.mnt`); deeper validation (shape conformance, live-schema checking) deferred; a related idea — generating this table from the glossary — folds in here | database.md | partially landed (validator lint); deeper validation deferred |
 | 18 | Term for "goal" — the Prolog loanword is used differently here (inline clause bodies act as lambdas; Prolog has no inline clauses-as-lambdas); consider renaming | language.md | discuss |
 | 19 | **Resolved** (ADR-0011): `collect_while(result, init_state, goal)` (ADR-0006 argument order) collects in production order (deliberately unlike `list.collect`'s input order), threads state between solutions, stops via the `collect.stop(final_state)` escape, cancels and joins remaining producers; take-first-n is a counting wrapper clause, timeouts are external cancellation. Row kept for numbering stability | language.md | resolved (ADR-0011) |
 | 20 | Comprehension grammar: how `[x for ...goals...]` maps to a collection call — the comprehension is used in expression position while the equivalent `list.collect`/`map.collect` call with an inline clause is in statement position, so it is an equivalence, not a strict desugaring. Map-comprehension pair bindings (`{k => v for ...}` ≡ a two-parameter `[k, v]` inline clause) were decided in ADR-0005; fresh-variable rules, nested patterns, and broader structured bindings remain open | language.md | discuss |
