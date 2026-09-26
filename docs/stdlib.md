@@ -31,10 +31,54 @@ The scalar primitives — **int**, **float**, **string**, **bytes** — are lang
 - Text API — string length semantics (codepoints vs. graphemes) feed the   metrics rule (ADR-0010) and the text format (#49).
 
 ### Foundational types (shared dependencies)
-- `option` / `result` values — fail-vs-throw is decided (ADR-0011), but   explicit maybe/either values are needed for combinators and map lookups.
+- `option` / `result` values — **decided**: they exist as the `ok`/`fail`   value triple (see [Booleans, options, and results](#booleans-options-and-results)   below); the multi-solution question is resolved in place there too.
 - Geometry values — plain `point`, `size`, `rect` (+ maybe transform) with   arithmetic; distinct from the `ui.position`/`ui.size`/`ui.rect` UI   entities, converted at the browser edge.
 - Random source — a seeded, splittable, immutable generator value (randomness   is an effect per ADR-0011; the value side is undesigned).
 - Lazy streams/producers — is `collect_while` (ADR-0011) just a goal   convention or is there a first-class `stream` value?
+
+### Booleans, options, and results
+
+`ok` and `fail` are the standard library's value-and-control pair. They follow the fail/throw taxonomy of [ADR-0011](adr/0011-effects-and-cancellation.md): `fail`/`throw` are the two control signals, and `ok`/`fail` reify them as ordinary values so combinators and data structures can carry them.
+
+**The `ok`/`fail` value triple.** `ok`/`fail` are overloaded by arity into three readings:
+
+| Reading | Success | Failure | Analogue |
+|---|---|---|---|
+| boolean | `ok()` | `fail()` | `true` / `false` |
+| option | `ok(value)` | `fail()` | `Some(value)` / `None` |
+| result | `ok(value)` | `fail(error)` | `Ok(value)` / `Err(error)` |
+
+The same names also exist as **goals**: `ok()` is a goal that always succeeds with exactly one solution, `fail()` a goal that always fails (language.md "Success and failure"); the goal reading shares the arity-zero spelling `ok()`/`fail()` with the boolean value reading.
+
+**Value → control.** A value becomes control by unification: unifying `fail()` against a computed value fails the enclosing goal — this is the ordinary failure signal, consumed by control flow. Thrown errors are reified through `expect.eq(expected, received, thrown)`: it checks `expected` against `received` by unification and throws `thrown` on mismatch. Directionality follows the `catch`-matching rule of ADR-0011 decision 5 ("matches by unification"): `expected` may contain variables unifying with ground terms in `received`, but not vice versa.
+
+**Runtime vs. test assertions.** `expect.eq` is the runtime assertion. Its test-predicate analogues — `test.ok`, `test.fail`, `test.eq` — wrap the same checks but produce unit-test-suitable errors (see the `test()` attr examples in language.md's glossary-entry format section).
+
+**Control → value (lifting).** Three higher-order predicates lift the control outcome of a goal into a value (constructed result first, clause-valued goal in tail position, per ADR-0006):
+
+- `boolean(out, goal)` — `out` is `ok()` if `goal` succeeds, `fail()` otherwise.
+- `option(out, goal)` — `out` is `ok(value)` if `goal` succeeds binding `value`, `fail()` if it has zero solutions.
+- `result(out, goal)` — `out` is `ok(value)` if `goal` succeeds, `fail(error)` if `goal` throws `error`.
+
+Sketches, built on the control-flow primitives:
+
+```
+// boolean:
+[out]::
+    try_then_else([goal], [out = ok()], [out = fail()])
+end
+
+// result:
+[out]::
+    catch(error(err):: out = fail(err) end, [try_then_else([goal], [out = ok()], [out = fail()])])
+end
+```
+
+(`option(out, goal)` is `boolean` with the success branch `out = ok(value)`; `result` differs from it only in intercepting throws via `catch`.)
+
+**Exactly-one-solution semantics.** The converters produce exactly one solution. If the wrapped goal yields **multiple** solutions, that is an **error** — not silently ignored: lifting asserts the goal is deterministic. A goal with **zero** solutions succeeds via the else/fail branch. This resolves the previously-open multi-solution question in place.
+
+**Terminology.** Converting control outcomes into values is called **lift/lifting** (functional-programming provenance); the converter predicates are the lift predicates.
 
 ### Explicitly out of scope 
 JSON/interchange formats (values are already data), regex (combinators cover it), units/quantities, filesystem paths (the database is the world).
@@ -54,7 +98,7 @@ JSON/interchange formats (values are already data), regex (combinators cover it)
 | 42 | Which built-in error schemas exist, and what is the cause-chaining convention? Resolves the ADR-0011 deferral | stdlib.md | discuss, then ADR |
 | 43 | Parser value representation; does `span` live here or in the language core? | stdlib.md | discuss |
 | 44 | `bytes` is a language primitive (language.md "Values") — does `uuid` join the primitive list, where does each primitive's operation vocabulary live, and what is the `bytes` literal syntax (subsumes #29)? | stdlib.md | discuss |
-| 45 | Do `option`/`result` values exist, or is "just fail" sufficient everywhere? | stdlib.md | discuss |
+| 45 | **Resolved** (in place, stdlib.md "Booleans, options, and results"): yes — `option`/`result` values exist as the `ok`/`fail` value triple, overloaded by arity (boolean / option / result readings), with lift converters `boolean`/`option`/`result` and exactly-one-solution semantics (multiple solutions of a lifted goal are an error). Current working names | stdlib.md | resolved |
 | 46 | Geometry values: minimal set and arithmetic; conversion rule to `ui.*` entities | stdlib.md | discuss |
 | 47 | Random source: representation, seeding, splitting under immutability | stdlib.md | discuss |
 | 48 | First-class stream value vs. goal convention for producers | stdlib.md | discuss |

@@ -160,7 +160,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 42 | Which built-in error schemas exist, and what is the cause-chaining convention? Resolves the ADR-0011 deferral | stdlib.md | discuss, then ADR |
 | 43 | Parser value representation; does `span` live here or in the language core? | stdlib.md | discuss |
 | 44 | `bytes` is a language primitive (language.md "Values") — does `uuid` join the primitive list, where does each primitive's operation vocabulary live, and what is the `bytes` literal syntax (subsumes #29)? | stdlib.md | discuss |
-| 45 | Do `option`/`result` values exist, or is "just fail" sufficient everywhere? | stdlib.md | discuss |
+| 45 | **Resolved** (in place, stdlib.md "Booleans, options, and results"): yes — `option`/`result` values exist as the `ok`/`fail` value triple, overloaded by arity (boolean / option / result readings), with lift converters `boolean`/`option`/`result` and exactly-one-solution semantics (multiple solutions of a lifted goal are an error). Current working names | stdlib.md | resolved |
 | 46 | Geometry values: minimal set and arithmetic; conversion rule to `ui.*` entities | stdlib.md | discuss |
 | 47 | Random source: representation, seeding, splitting under immutability | stdlib.md | discuss |
 | 48 | First-class stream value vs. goal convention for producers | stdlib.md | discuss |

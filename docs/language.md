@@ -51,7 +51,7 @@ The Mentaculus language is the medium in which all code in the environment is wr
 
 The success/failure, application, conditional, and collection primitives below are the language's control-flow vocabulary. Semantics described here are the working specification; where noted, details remain open.
 
-**Success and failure.** `ok()` is a goal that always succeeds with exactly one solution. `fail()` is a goal that always fails (zero solutions).
+**Success and failure.** `ok()` is a goal that always succeeds with exactly one solution. `fail()` is a goal that always fails (zero solutions). The same names exist as ordinary values, overloaded by arity (boolean, option, result readings) — see [Values as control](#values-as-control) below and the [standard library](stdlib.md) for the value-type details.
 
 **Application.** `apply([args...], goal)` calls a goal with additional arguments:
 
@@ -138,6 +138,10 @@ log("C")
 **Sender/receiver matching.** The receiver is matched with the sender via unification. Nesting implies sent goals "bubble up" the chain of receivers; a matching receiver handles the goal. Two behaviors are open (tracked in [DESIGN.md](DESIGN.md) as question 21): receiver-selection order among nested receivers (e.g. innermost-first), and what happens when a matching receiver *fails*. A possible `then`-block design, analogous to `try_then_else`, has been sketched for the failure case — failures in the first block let the error bubble up to the next receiver, while failures in the second block fail "for real" — but this is a sketch under consideration, not a decision.
 
 **Unhandled context.** Decided (see [ADR-0011](adr/0011-effects-and-cancellation.md)): a `throw` bubbles toward a matching `catch` — which receiver, among nested ones, is still question 21 — **cancelling sibling tasks as it goes**; a throw that reaches the root is unhandled — the whole computation fails and all tasks are torn down. Unmatched `use` behaves symmetrically: it bubbles the same way. In practice programs establish catch-all error boundaries at the top. These primitives remain distinct from the error-taxonomy question (question 4, now minimally decided): `catch`/`throw` here are a control-flow mechanism, not an error-representation scheme.
+
+### Values as control
+
+`fail`/`throw` are the language's two control signals (the ADR-0011 taxonomy), and `ok`/`fail` reify them as ordinary values so combinators and data structures can carry them. `ok()`/`fail()` exist both as goals — always succeed / always fail — and as values at three arities (boolean, option, result readings). Idiomatically, prefer control flow — plain failure for absence, thrown errors for abnormal conditions; the value forms exist for when failure must be a first-class value. The full design — the value triple, `expect.eq`, and the `boolean`/`option`/`result` lift converters — is specified in [stdlib.md](stdlib.md).
 
 ## Concrete Syntax (sketch)
 

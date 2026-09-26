@@ -797,10 +797,12 @@ fn glossary_entry_count() {
         .expect("can read docs/glossary.mnt");
     let entries = crate::validator::parse_entries(&data)
         .unwrap_or_else(|e| panic!("glossary.mnt failed to parse: {e:?}"));
-    // 95: ADR-0013 dropped splat-after, so the `@@(` entry was removed.
+    // 100: ok/fail reworked into the ok/fail value triple; expect.eq, test.eq,
+    // and the boolean/option/result lift converters added (stdlib.md
+    // "Booleans, options, and results").
     assert_eq!(
         entries.len(),
-        95,
+        100,
         "glossary entry count changed; update this test deliberately"
     );
 }

@@ -379,23 +379,48 @@ test(
 )
 
 ok(
-    db.doc("A goal that always succeeds with exactly one solution.")
+    db.doc("Overloaded by arity. As a goal, ok() always succeeds with exactly one solution. As a value: ok() is the boolean true; ok(value) is an option holding value (Some); ok(value) paired with fail(error) is a result (Ok/Err). See stdlib.md.")
     db.schema(goal())
 )
 
 fail(
-    db.doc("A goal that always fails (zero solutions).")
+    db.doc("Overloaded by arity. As a goal, fail() always fails (zero solutions). As a value: fail() is the boolean false, the empty option (None), or the error result. Values fail via unification; thrown errors are reified via expect.eq. See stdlib.md.")
     db.schema(goal())
 )
 
 test.ok(
-    db.doc("Test-only assertion that the wrapped goal succeeds (has at least one solution). See test().")
+    db.doc("Test-only assertion that the wrapped goal succeeds (has at least one solution), producing a unit-test-suitable error on failure. See test().")
     db.schema(db.attr())
 )
 
 test.fail(
-    db.doc("Test-only assertion that the wrapped goal fails (has zero solutions). See test().")
+    db.doc("Test-only assertion that the wrapped goal fails (has zero solutions), producing a unit-test-suitable error on failure. See test().")
     db.schema(db.attr())
+)
+
+expect.eq(
+    db.doc("Runtime assertion: checks expected against received by unification and throws thrown on mismatch. Directionality: expected may contain variables unifying with ground terms in received; not vice versa. For test-time analogues see test.eq / test.ok / test.fail.")
+    db.schema(db.attr())
+)
+
+test.eq(
+    db.doc("Test-only assertion that expected and received unify, producing a unit-test-suitable error on mismatch. Runtime counterpart: expect.eq.")
+    db.schema(db.attr())
+)
+
+boolean(
+    db.doc("Higher-order converter (lift): boolean(out, goal) succeeds with out bound to ok() or fail() according to whether goal succeeds — exactly one solution; a goal yielding multiple solutions is an error, zero solutions yields fail(). Built on try_then_else. Current working name.")
+    db.schema(goal())
+)
+
+option(
+    db.doc("Higher-order converter (lift): option(out, goal) succeeds with out bound to ok(value) when goal succeeds with exactly one solution binding value, or fail() when goal has zero solutions; multiple solutions are an error. Built on try_then_else. Current working name.")
+    db.schema(goal())
+)
+
+result(
+    db.doc("Higher-order converter (lift): result(out, goal) succeeds with out bound to ok(value) when goal succeeds with exactly one solution, or fail(error) when goal throws error (via catch); zero solutions yields fail() with no error component. Multiple solutions are an error. Current working name.")
+    db.schema(goal())
 )
 
 apply(
