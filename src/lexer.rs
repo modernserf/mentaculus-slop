@@ -178,9 +178,7 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
         let scan = &s[i..];
         let (ty, len) = match scan {
             [b':', b':', ..] => (TokType::ColonColon, 2),
-            [b'<', b'=', ..] | [b'>', b'=', ..] | [b'!', b'=', ..] | [b'@', b'@', ..] => {
-                (TokType::Operator, 2)
-            }
+            [b'<', b'=', ..] | [b'>', b'=', ..] | [b'!', b'=', ..] => (TokType::Operator, 2),
             // `=>` must be tried before the single-char `=` operator
             // (maximal munch; shares no prefix with `>=`).
             [b'=', b'>', ..] => (TokType::FatArrow, 2),
@@ -278,9 +276,13 @@ mod tests {
             texts("a*b/c - d + e"),
             vec!["a", "*", "b", "/", "c", "-", "d", "+", "e"]
         );
-        // splat operators: `@@` munches maximally to one two-char token
-        assert_eq!(types("@@f"), vec![TokType::Operator, TokType::Ident]);
-        assert_eq!(texts("@@f"), vec!["@@", "f"]);
+        // `@@` is no longer an operator (ADR-0013 dropped splat-after):
+        // `@@f` lexes as two `@` tokens — nested splat, not a distinct token
+        assert_eq!(
+            types("@@f"),
+            vec![TokType::Operator, TokType::Operator, TokType::Ident]
+        );
+        assert_eq!(texts("@@f"), vec!["@", "@", "f"]);
         assert_eq!(types("@f"), vec![TokType::Operator, TokType::Ident]);
         assert_eq!(texts("@f"), vec!["@", "f"]);
     }

@@ -161,7 +161,7 @@ foo.bar(123, "hello", baz.quux())
 
 **Operators as boxes.** Operators are ordinary boxes in prefix position: `a = b` ≡ `=(a, b)`. The set is **fixed and enumerated** ([ADR-0012](adr/0012-fixed-operator-set.md)); authors cannot define infix operators.
 
-Comparison (mutually non-associative, lowest precedence): `=` (unification), `!=`, `<`, `>`, `<=`, `>=`. Additive (left-associative): `+`, `-`. Multiplicative (left-associative): `*`, `/`. Unary `-` folds into numeric literals and otherwise parses as a prefix operator. Comparison forms are two-argument goals (`x < y` ≡ `<(x, y)`); the additive and multiplicative boxes compute, taking an output argument first (ADR-0006) — `+(sum, a, b)` — so infix arithmetic in expression position is sugar for a splat-hoisted goal call (`a + b` ≡ `@+(a, b)`, question 32's splat-before). Precedence, from loosest to tightest: comparisons below additive below multiplicative:
+Comparison (mutually non-associative, lowest precedence): `=` (unification), `!=`, `<`, `>`, `<=`, `>=`. Additive (left-associative): `+`, `-`. Multiplicative (left-associative): `*`, `/`. Unary `-` folds into numeric literals and otherwise parses as a prefix operator. Comparison forms are two-argument goals (`x < y` ≡ `<(x, y)`); the additive and multiplicative boxes compute, taking an output argument first (ADR-0006) — `+(sum, a, b)` — so infix arithmetic in expression position is sugar for a splat-hoisted goal call (`a + b` ≡ `@+(a, b)`; splat-before is pure desugaring per [ADR-0013](adr/0013-splat-desugaring.md)). Precedence, from loosest to tightest: comparisons below additive below multiplicative:
 
 ```
 a = b + c * d    // ≡ =(a, @+(b, @*(c, d)))
@@ -175,9 +175,9 @@ Comparisons being mutually non-associative means a chain like `a = b = c` is a p
 string.concat(greeting, "hello, ", name)
 ```
 
-The front end stays permissive in prefix position: any operator before an operand parses (as `PrefixOp` for infix-only symbols), and the evaluator rejects operator boxes that don't exist. `=>` is map-pair syntax (ADR-0005), not an operator; `@`/`@@` are provisional splat prefixes (question 32), not part of this set.
+The front end stays permissive in prefix position: any operator before an operand parses (as `PrefixOp` for infix-only symbols), and the evaluator rejects operator boxes that don't exist. `=>` is map-pair syntax (ADR-0005), not an operator; `@` is the splat prefix ([ADR-0013](adr/0013-splat-desugaring.md)), not part of this set.
 
-**Prefix splat operators.** `@` and `@@` parse as prefix operators over a goal call (`@bar(3, 4)`, `@@bar(3, 4)` — see [Open Questions](#open-questions), question 32, for the semantics). Whitespace does not disambiguate: an operator followed (across separators) by `(` is always the operator-as-box-head form, so `@ (x)` is a box, not a splat.
+**Splat operator.** `@` parses as a prefix operator over a goal call (`@bar(3, 4)`). It is pure desugaring ([ADR-0013](adr/0013-splat-desugaring.md)): `foo(1, 2, @bar(3, 4))` is exactly `bar(out, 3, 4)` — with `out` a compiler-fresh variable, distinct per hoist site — then `foo(1, 2, out)`. The rewrite is freely backtracking (multiple solutions of the lifted goal yield multiple solutions of the enclosing call); failure propagation is identical to the desugared form; sibling splats hoist left-to-right, nested splats innermost-first. Whitespace does not disambiguate: an operator followed (across separators) by `(` is always the operator-as-box-head form, so `@ (x)` is a box, not a splat.
 
 **Clause literals.** The anonymous form
 
@@ -340,16 +340,10 @@ Produces
 - **Handler-failure propagation for `provide`/`catch`**: when a receiver clause matches but fails, does control bubble up to the next receiver or does the current execution fail? Would a `then`-block design (analogous to `try_then_else`) distinguish bubble-up failure from real failure? Also, receiver-selection order among nested receivers (e.g. innermost-first) is unsettled. Includes the inline TODO in the provide example (what happens if `check(input)` fails?) (tracked in [DESIGN.md](DESIGN.md) as question 21).
 - **Map unification**: how (and whether) maps unify (`{X => 1} = {a => Y}`); key semantics were decided in [ADR-0004](adr/0004-map-keys.md) but unification was explicitly deferred (tracked in [DESIGN.md](DESIGN.md) as question 31).
 - **Unhandled context**: decided in [ADR-0011](adr/0011-effects-and-cancellation.md): an uncaught `throw` or unmatched `use` bubbles to the root, failing the whole computation and tearing down all tasks; programs establish catch-all error boundaries at the top (tracked in [DESIGN.md](DESIGN.md) as question 22).
-- **Splat goal-lift operators**: provisional prefix operators for lifting a goal into expression position, so a helper call can supply one argument of a larger call. **Splat before** hoists the goal *before* the surrounding call:
+- **Splat goal-lift operators**: decided in [ADR-0013](adr/0013-splat-desugaring.md): pure desugaring — `foo(1, 2, @bar(3, 4))` is exactly:
 
     ```
     foo(1, 2, @bar(3, 4))    // ≡ bar(out, 3, 4), then foo(1, 2, out)
     ```
 
-    **Splat after** hoists it *after* (wanted for symmetry, but inessential):
-
-    ```
-    foo(1, 2, @@bar(3, 4))   // ≡ foo(1, 2, out), then bar(out, 3, 4)
-    ```
-
-    The front end now lexes and parses both forms as prefix operators (enforced by the drift-test examples above). Names and operators remain provisional. Still open: exact desugaring and fresh-variable hygiene for nested/multiple splats, hoisting order for multiple splats in one call, multiple-solution behavior (free backtracking through expression position), failure propagation (identical to the desugared form), and whether splat-after earns its syntax cost (tracked in [DESIGN.md](DESIGN.md) as question 32).
+    with `out` a compiler-fresh variable (distinct per hoist site; nested splats each get their own). Sibling splats hoist in left-to-right textual order; nested splats hoist innermost-first. The rewrite is freely backtracking — multiple solutions of the lifted goal yield multiple solutions of the enclosing call — and failure propagation is identical to the desugared form. Splat-after is dropped: nothing needed it, and its after-hoisting semantics strained the relational reading; reintroduction would be a new ADR (tracked in [DESIGN.md](DESIGN.md) as question 32).

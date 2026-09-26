@@ -229,7 +229,7 @@ impl Parser {
                 span,
             });
         }
-        // Generic prefix operator: `@foo(1)`, `@@bar(3, 4)` — any Operator
+        // Generic prefix operator: `@foo(1)` — any Operator
         // token in prefix position (before an operand) becomes a PrefixOp
         // node. If it *is* followed by `(`, it is the operator-as-box-head
         // form (`=(a, b)`), which parse_primary handles. The lookahead looks
@@ -756,12 +756,35 @@ mod tests {
 
     #[test]
     fn parses_splat_prefix_operators() {
-        // generic prefix-operator branch: `@`/`@@` become PrefixOp nodes
+        // generic prefix-operator branch: `@` becomes a PrefixOp node.
+        // `@@` is no longer a token (ADR-0013): `@@bar(3, 4)` now parses as
+        // *nested* PrefixOp "@" nodes — the front end stays permissive.
         let out = fmt("@foo(123)");
         assert!(out.contains("PrefixOp") && out.contains("\"@\""), "{out}");
         assert!(out.contains("foo") && out.contains("Int(123)"), "{out}");
-        let out = fmt("@@bar(3, 4)");
-        assert!(out.contains("PrefixOp") && out.contains("\"@@\""), "{out}");
+        let nested = fmt("@@bar(3, 4)");
+        let single = fmt("@ @bar(3, 4)");
+        // nested splat-before: PrefixOp("@") over PrefixOp("@") over the box.
+        // Compare Debug output with `span: Span { ... }` fields stripped, so
+        // the one-space offset between the two texts doesn't matter.
+        let strip_spans = |s: &str| -> String {
+            let mut out = String::with_capacity(s.len());
+            let mut rest = s;
+            while let Some(i) = rest.find("span: Span {") {
+                out.push_str(&rest[..i]);
+                let after = &rest[i..];
+                let close = after.find('}').expect("span debug closes");
+                rest = &after[close + 1..];
+            }
+            out.push_str(rest);
+            out
+        };
+        assert_eq!(
+            strip_spans(&nested),
+            strip_spans(&single),
+            "expected nested collapse: {nested}"
+        );
+        assert!(nested.matches("PrefixOp").count() == 2, "{nested}");
         // in call-argument position (operator preceded by a separator)
         let out = fmt("foo(1, 2, @bar(3, 4))");
         assert!(out.contains("PrefixOp") && out.contains("\"@\""), "{out}");

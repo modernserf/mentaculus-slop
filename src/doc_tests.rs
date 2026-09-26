@@ -9,7 +9,7 @@
 //!   (`open_questions_table_sync`, `design_open_questions_sync`);
 //! - decided ADRs must be recorded and their terminology retired / required
 //!   (`doc_drift_terms`, `adr_0008_recorded`, `adr_0009_recorded`,
-//!   `adr_0012_recorded`);
+//!   `adr_0012_recorded`, `adr_0013_recorded`);
 //! - the glossary must lint and carry required vocabulary (`glossary_lint`,
 //!   `glossary_branching_terms`).
 
@@ -172,9 +172,8 @@ fn parses_language_doc_examples() {
         // string concatenation is a stdlib predicate (output first), not an
         // operator (ADR-0012)
         "string.concat(greeting, \"hello, \", name)",
-        // Splat goal-lift prefix operators (question #32)
+        // Splat goal-lift prefix operator (ADR-0013)
         "foo(1, 2, @bar(3, 4))",
-        "foo(1, 2, @@bar(3, 4))",
     ];
     for ex in examples {
         parse_top(ex).unwrap_or_else(|e| panic!("doc example failed to parse: {ex:?}\n{e:?}"));
@@ -471,6 +470,72 @@ fn adr_0012_recorded() {
     );
 }
 
+/// ADR-0013 (splat desugaring) exists, follows the template's section
+/// structure, is listed in DESIGN.md's ADR index, and carries the decided
+/// terminology: pure desugaring with free backtracking and fresh variables,
+/// splat-after dropped. Also machine-checks that `@@` is retired from the
+/// living docs: no `@@` presentation in language.md, no `@@(` glossary entry,
+/// and the `@(` glossary entry states the decided semantics.
+#[test]
+fn adr_0013_recorded() {
+    let adr = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/adr/0013-splat-desugaring.md"
+    ))
+    .expect("docs/adr/0013-splat-desugaring.md exists");
+    for heading in ["## Context", "## Decision", "## Consequences"] {
+        assert!(
+            adr.contains(heading),
+            "ADR-0013 is missing template section heading {heading:?}"
+        );
+    }
+    for marker in [
+        "pure desugaring",
+        "backtracking",
+        "fresh",
+        "splat-after",
+        "bar(out, 3, 4)",
+    ] {
+        assert!(
+            adr.contains(marker),
+            "ADR-0013 is missing decided terminology {marker:?}"
+        );
+    }
+    let design = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/DESIGN.md"))
+        .expect("can read docs/DESIGN.md");
+    assert!(
+        design.contains("adr/0013-splat-desugaring.md"),
+        "DESIGN.md's ADR index does not list ADR-0013"
+    );
+    let language = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/language.md"))
+        .expect("can read docs/language.md");
+    assert!(
+        language.contains("foo(1, 2, @bar(3, 4))"),
+        "language.md should carry the splat desugaring example (ADR-0013)"
+    );
+    assert!(
+        !language.contains("@@"),
+        "language.md must not present the dropped `@@` operator (ADR-0013)"
+    );
+    let glossary =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/glossary.mnt"))
+            .expect("can read docs/glossary.mnt");
+    assert!(
+        !glossary.contains("@@("),
+        "glossary must not carry a `@@(` entry (ADR-0013 dropped splat-after)"
+    );
+    // pin the `@(` entry to the decided semantics: take a window after the
+    // entry header (wide enough to cover its db.doc, which itself contains
+    // parentheses) and require the ADR citation
+    let idx = glossary.find("\n@(").expect("glossary has an @(` entry");
+    let end = (idx + 800).min(glossary.len());
+    let window = &glossary[idx..end];
+    assert!(
+        window.contains("ADR-0013"),
+        "the `@(` glossary entry should cite ADR-0013"
+    );
+}
+
 /// AC.4 — the validator passes on the current glossary through the new
 /// parser pipeline.
 #[test]
@@ -552,9 +617,10 @@ fn glossary_entry_count() {
         .expect("can read docs/glossary.mnt");
     let entries = crate::validator::parse_entries(&data)
         .unwrap_or_else(|e| panic!("glossary.mnt failed to parse: {e:?}"));
+    // 95: ADR-0013 dropped splat-after, so the `@@(` entry was removed.
     assert_eq!(
         entries.len(),
-        96,
+        95,
         "glossary entry count changed; update this test deliberately"
     );
 }

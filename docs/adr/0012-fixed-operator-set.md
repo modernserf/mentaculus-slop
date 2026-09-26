@@ -50,15 +50,13 @@ succeeds or fails, it binds nothing. The additive and multiplicative boxes
 compute: following ADR-0006 argument order their output argument comes first
 (`+(sum, a, b)`), so infix arithmetic in expression position is sugar for a
 splat-hoisted goal call — `a + b` ≡ `@+(a, b)`, lifting `+(out, a, b)` and
-substituting the fresh output (`a = b + c * d` ≡ `=(a, @+(b, @*(c, d)))`).
-Splat-before semantics are provisional (question 32); if they shift, this
-sugar shifts with them. Precedence and associativity are exactly what
-`src/parser.rs` enforces (comparisons bind below additive, additive below
-multiplicative).
+substituting the fresh output (`a = b + c * d` ≡ `=(a, @+(b, @*(c, d)))`). Splat-before is decided in
+ADR-0013 (pure desugaring); the sugar is exact. Precedence and associativity
+are exactly what `src/parser.rs` enforces (comparisons bind below additive,
+additive below multiplicative).
 
 **Not operators**: `=>` is map-pair syntax (ADR-0005), not an operator; `@`
-and `@@` are provisional prefix splat operators (question #32), outside this
-set.
+is the splat prefix operator (ADR-0013), outside this set.
 
 **Deliberately absent:**
 

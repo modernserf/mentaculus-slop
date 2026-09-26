@@ -106,6 +106,7 @@ Cross-cutting docs:
 - [0010 — UI display protocol: Mentaculus as display server, browser as compositor, `ui.section`, absolute layout with published text metrics, two-tier gestures](adr/0010-ui-protocol.md)
 - [0011 — Effects, cancellation, and the fail/throw taxonomy: effects via `provide`/`use`, cooperative effect-boundary cancellation, throw-as-cancellation, `collect_while` contract](adr/0011-effects-and-cancellation.md)
 - [0012 — Fixed operator set: enumerated infix operators, box-equivalence sugar, string concatenation via `string.concat`, permissive prefix position](adr/0012-fixed-operator-set.md)
+- [0013 — Splat desugaring: `@` as pure goal-lift sugar with free backtracking; splat-after `@@` dropped](adr/0013-splat-desugaring.md)
 
 ## Open Questions
 
@@ -144,7 +145,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 29 | `bytes` literal syntax for writing `pattern` bit masks (concrete-syntax concern, like #2) | language.md | discuss |
 | 30 | Type compatibility relation for static analysis: subtype-directional (`<:`) vs. intersection/unification-based. Decided in ADR-0003 that types are data; this fixes how the best-effort pass compares them. Value conformity (`type.check`) does not depend on it | database.md | discuss, then ADR |
 | 31 | Map unification: how (and whether) maps unify (`{X => 1} = {a => Y}`); key semantics decided in ADR-0004, unification explicitly deferred | language.md | discuss, then ADR; deferred by ADR-0004 |
-| 32 | Splat goal-lift operators (`@` / `@@`): front end landed (lexes and parses as prefix operators); open: evaluation semantics — desugaring, fresh-variable hygiene, hoisting order, multi-solution and failure behavior — whether splat-after (`@@`) is worth its syntax cost, and final naming | language.md | front end landed; discuss semantics, then ADR |
+| 32 | **Resolved** (ADR-0013): splat-before (`@`) is pure desugaring — fresh output variable, goal hoisted before the enclosing call, free backtracking, failure identical to the desugared form; splat-after (`@@`) dropped. Row kept for numbering stability | language.md | resolved (ADR-0013) |
 | 33 | Text index: full-text search over string values as an inverted index — in this model, AVET over tokens (tokenize the value, index `(entity, token)` postings). Sub-questions: tokenization rules; relevance ranking (BM25/tf-idf) in scope vs. plain term→entity lookup; update cost. Datomic never shipped native full-text — no canonical design to copy | database.md | discuss, then ADR |
 | 34 | Merge semantics for datoms: how divergent bases combine at a merge commit; syntactic union is wrong for cardinality-one attrs; Pijul/Dolt prior art | database.md | discuss, then ADR (deferred by ADR-0008) |
 | 35 | Undo under branching: compensating transaction vs. branch reset; explicit retraction for `db.constraint.one` decided via ADR-0009 (transactions self-inverting); residual sub-questions: undo as transaction vs. ref operation, revert of buried transactions (blocked on #34), strictness, sugar | database.md | partially decided (ADR-0009); residual sub-questions discuss |
