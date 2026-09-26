@@ -75,7 +75,7 @@ The success/failure, application, conditional, and collection primitives below a
 
 **Collection.** `list.collect(list, goal)` collects all solutions to `goal` into `list`, **in input order** (deterministically), not completion order; collection is also the join point for the goal's concurrent tasks. `map.collect(map, goal)` does the same for maps; because maps are **sorted**, not ordered, input-order preservation does not apply to them.
 
-The comprehension syntax `[x for ...goals...]` is collection written in expression position — equivalent to `list.collect` (or `map.collect` for `{x for ...goals...}`) with the goals wrapped in an inline clause — see [Concrete Syntax (sketch)](#concrete-syntax-sketch).
+The comprehension syntax `[x for ...goals...]` is collection written in expression position — pure desugaring ([ADR-0014](adr/0014-comprehension-desugaring.md)): `[x for ...]` ≡ `@list.collect([x]:: ... end)`, and the map forms over `map.collect` — see [Concrete Syntax (sketch)](#concrete-syntax-sketch).
 
 Order preservation example:
 
@@ -141,7 +141,7 @@ log("C")
 
 ## Concrete Syntax (sketch)
 
-> **Status.** The **Decided and enforced** subset below is implemented by the concrete-syntax front end (`src/lexer.rs`, `src/parser.rs`); `cargo test` runs doc-example drift tests against it (`parses_language_doc_examples`, `parses_db_notation_examples`). The enforced subset: identifiers are a letter or `_` followed by letters, digits, `_`, or `.` (snake_case, dotted namespaces — as a consequence, `a-b` lexes as subtraction); `_` placeholder; `//` line comments; commas and newlines as interchangeable separators; `[a, b]` list sugar; `::` + `end` clause literals (anonymous and named); operators as ordinary boxes in prefix position (`a = b` ≡ `=(a, b)`); brace maps with `=>` key-value pairs (bare items are key-only; mixed forms allowed; pairs exist only inside braces); list/map comprehensions with a single identifier binding or — for map comprehensions — a `k => v` identifier-pair binding; precedence — comparisons are mutually non-associative and bind below `+`/`-`, which bind below `*`/`/`; unary `-` folds into numeric literals — and string escapes (`\"`, `\\`, `\n`, `\t`). The operator set is **fixed** (see [ADR-0012](adr/0012-fixed-operator-set.md)): `=` `!=` `<` `>` `<=` `>=`, `+` `-`, `*` `/`, unary `-`; each infix form is sugar over the corresponding box (`a + b` ≡ `+(a, b)`). **Still open**: question #2 (tracked in [DESIGN.md](DESIGN.md)) remains open for aspects not yet implemented or not yet decided (the operator set itself is decided — [ADR-0012](adr/0012-fixed-operator-set.md)); #29 (bytes literal syntax) is separately open.
+> **Status.** The **Decided and enforced** subset below is implemented by the concrete-syntax front end (`src/lexer.rs`, `src/parser.rs`); `cargo test` runs doc-example drift tests against it (`parses_language_doc_examples`, `parses_db_notation_examples`). The enforced subset: identifiers are a letter or `_` followed by letters, digits, `_`, or `.` (snake_case, dotted namespaces — as a consequence, `a-b` lexes as subtraction); `_` placeholder; `//` line comments; commas and newlines as interchangeable separators; `[a, b]` list sugar; `::` + `end` clause literals (anonymous and named); operators as ordinary boxes in prefix position (`a = b` ≡ `=(a, b)`); brace maps with `=>` key-value pairs (bare items are key-only; mixed forms allowed; pairs exist only inside braces); list/map/set comprehensions whose binding slots are clause-head parameter slots — full expressions exactly as clause heads allow, in the pre-`for` slot, the bare map form, and both `k => v` pair sides (ADR-0015); precedence — comparisons are mutually non-associative and bind below `+`/`-`, which bind below `*`/`/`; unary `-` folds into numeric literals — and string escapes (`\"`, `\\`, `\n`, `\t`). The operator set is **fixed** (see [ADR-0012](adr/0012-fixed-operator-set.md)): `=` `!=` `<` `>` `<=` `>=`, `+` `-`, `*` `/`, unary `-`; each infix form is sugar over the corresponding box (`a + b` ≡ `+(a, b)`). **Still open**: question #2 (tracked in [DESIGN.md](DESIGN.md)) remains open for aspects not yet implemented or not yet decided (the operator set itself is decided — [ADR-0012](adr/0012-fixed-operator-set.md)); #29 (bytes literal syntax) is separately open.
 
 **Literals.** Integers, floats, and strings (double-quoted, with escapes `\"`, `\\`, `\n`, `\t`). Plain identifiers name variables and are **snake_case**; an identifier is a letter or `_` followed by letters, digits, `_`, or `.` — so namespaces are dotted (`foo.bar`). `_` is an unbound placeholder. `//` starts a line comment. (Enforced by `src/lexer.rs`'s ident-character rule, tested by `hyphen_is_an_operator_not_an_ident_char`.)
 
@@ -198,37 +198,44 @@ desugars to `clause(some.clause(arg1, arg2), [...goals...])`.
 
 **Maps.** Written with braces, and enforced by the front end (see [ADR-0005](adr/0005-map-pair-syntax.md)). A brace collection doubles as map and set: a **bare** item is a key-only entry (a set member); an item written with **`=>`** is a key-value pair. Mixed forms are allowed — `{width() => 10, height() => 20, class("foo"), class("bar")}` — and both sides of a pair are full expressions: `{a + b => c * d}` is one pair item whose key and value are the sum and the product. Separators cut between items, and `=>` is not an operator: outside a brace literal (`a => b`) or nested in a value position (`{a => b => c}`) it is a parse error. Keys are ground at insertion (no bindable variables; `_` placeholders allowed, fresh per occurrence) and box keys compare by entity-id identity — see [ADR-0004](adr/0004-map-keys.md). The parser accepts variables in key position (`{x => 1}` parses); a bindable key is rejected dynamically, when the insertion fails — never at parse time.
 
-**Comprehensions.** List and map comprehensions are collection in expression position:
+**Comprehensions.** List and map comprehensions are collection in expression position — pure desugaring ([ADR-0014](adr/0014-comprehension-desugaring.md)):
 
 ```
 list = [x for goal(y), another_goal(x, y)]
 ```
 
-is equivalent to
+is exactly
 
 ```
-list.collect(list, [x]::
+list = @list.collect([x]::
     goal(y)
     another_goal(x, y)
 end)
 ```
 
-The comprehension body is a comma/newline-separated sequence of goals; it is wrapped in an inline clause whose parameter is the bound variable. This is an equivalence rather than a strict desugaring: the comprehension appears in **expression** position, while the goal/clause form appears in **statement** position. Map comprehensions additionally accept a **pair binding**, written with `=>` (ADR-0005):
+The comprehension body is a comma/newline-separated sequence of goals; it is wrapped in an inline clause whose head is the binding slot. The splat ([ADR-0013](adr/0013-splat-desugaring.md)) hoists the collect call immediately before the enclosing goal, with a fresh variable in the output slot (ADR-0006) and the clause in tail position; `list.collect` always succeeds, so the comprehension has exactly one solution, re-collected under backtracking. Map comprehensions additionally accept a **pair binding**, written with `=>` (ADR-0005):
 
 ```
 m = {k => v for goal(y), another_goal(x, y)}
 ```
 
-is equivalent to
+is exactly
 
 ```
-map.collect(map, [k, v]::
+m = @map.collect([k, v]::
     goal(y)
     another_goal(x, y)
 end)
 ```
 
-The inline clause takes a two-parameter list — one name for the collected key, one for the collected value; both sides of the binding must be bare identifiers. The bare form `{x for ...}` is unchanged: it collects key-only (set) members with a single-identifier binding. Beyond the pair binding (decided in [ADR-0005](adr/0005-map-pair-syntax.md)), the precise grammar — fresh-variable rules, nested patterns, other structured bindings — is open question #20 (tracked in [DESIGN.md](DESIGN.md)). Comprehensions compose with the control-flow primitives — e.g. order-preserving collection over a concurrent conjunction:
+The inline clause takes a two-parameter list — the pair sides, which are full expressions exactly as clause heads allow. **Every comprehension binding slot — the list pre-`for` slot, the bare map form `{x for ...}`, and both sides of the pair form — is exactly a clause-head parameter slot** ([ADR-0015](adr/0015-comprehension-binding-slots.md)): binding grammar, fresh-variable rules, and pattern forms are inherited from clause heads, not redefined. So the head may be a general expression:
+
+```
+list = [n * n for int.between(1, 3, n)]
+// ≡ @list.collect([n * n]:: int.between(1, 3, n) end)
+```
+
+Comprehensions compose with the control-flow primitives — e.g. order-preserving collection over a concurrent conjunction:
 
 ```
 list = [x for try_and([sleep(1000), x = 1], [x = 2])]
@@ -336,7 +343,7 @@ Produces
 - **Cancellation semantics**: decided in [ADR-0011](adr/0011-effects-and-cancellation.md) — cooperative, observed at effect boundaries ("no further effects after cancellation," no wall-clock bound on pure computation); silent; collectors join after signalling cancellation. Take-first-n and timeouts are defined in terms of `collect_while`/cancellation (tracked in [DESIGN.md](DESIGN.md) as question 6; see also question 19 on `collect_while`).
 - **Name for "goal"**: the Prolog loanword is used differently here — inline clause bodies act as lambdas, which Prolog has no inline form for. A rename is under consideration (tracked in [DESIGN.md](DESIGN.md) as question 18).
 - **`collect_while` semantics**: decided in [ADR-0011](adr/0011-effects-and-cancellation.md): `collect_while(result, init_state, goal)` (ADR-0006 argument order) collects in production order, threads state between solutions, stops via the `collect.stop(final_state)` escape, and cancels-and-joins remaining producers; take-first-n and timeouts are defined in terms of it (tracked in [DESIGN.md](DESIGN.md) as question 19).
-- **Comprehension grammar**: how `[x for ...goals...]` maps to a collection call — the comprehension sits in expression position while the equivalent `list.collect`/`map.collect` call with an inline clause sits in statement position, so it is an equivalence, not a strict desugaring. The map-comprehension pair binding (`{k => v for ...}` ≡ a two-parameter `[k, v]` inline clause) was decided in [ADR-0005](adr/0005-map-pair-syntax.md); fresh-variable rules, nested patterns, and broader structured bindings remain open (tracked in [DESIGN.md](DESIGN.md) as question 20).
+- **Comprehension grammar**: decided in [ADR-0015](adr/0015-comprehension-binding-slots.md): binding slots are clause-head slots — expressions allowed exactly as clause heads allow, in the pre-`for` slot, the bare map form, and both pair sides (amending [ADR-0005](adr/0005-map-pair-syntax.md)'s bare-identifier restriction); collected value is the head unified with the collect call's fresh argument (desugaring in [ADR-0014](adr/0014-comprehension-desugaring.md), splat in [ADR-0013](adr/0013-splat-desugaring.md)) — question 20 fully resolved (tracked in [DESIGN.md](DESIGN.md) as question 20). Pattern-form questions (nested patterns, structure vs. names) are owned by the separate pattern-matching grammar open question, which is deliberately untracked (no question number).
 - **Handler-failure propagation for `provide`/`catch`**: when a receiver clause matches but fails, does control bubble up to the next receiver or does the current execution fail? Would a `then`-block design (analogous to `try_then_else`) distinguish bubble-up failure from real failure? Also, receiver-selection order among nested receivers (e.g. innermost-first) is unsettled. Includes the inline TODO in the provide example (what happens if `check(input)` fails?) (tracked in [DESIGN.md](DESIGN.md) as question 21).
 - **Map unification**: how (and whether) maps unify (`{X => 1} = {a => Y}`); key semantics were decided in [ADR-0004](adr/0004-map-keys.md) but unification was explicitly deferred (tracked in [DESIGN.md](DESIGN.md) as question 31).
 - **Unhandled context**: decided in [ADR-0011](adr/0011-effects-and-cancellation.md): an uncaught `throw` or unmatched `use` bubbles to the root, failing the whole computation and tearing down all tasks; programs establish catch-all error boundaries at the top (tracked in [DESIGN.md](DESIGN.md) as question 22).

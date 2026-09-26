@@ -1,0 +1,93 @@
+# ADR-0014: Comprehension desugaring
+
+- **Status**: Accepted
+- **Date**: 2026-09-25
+
+## Context
+
+Comprehensions — `[x for ...goals...]` and, since ADR-0005, the map pair form
+`{k => v for ...goals...}` — are collection written in expression position.
+language.md has long stated their relationship to the collection calls as an
+*equivalence*: `[x for ...]` is "equivalent to" `list.collect(list, [x]::
+... end)`, but the docs were careful not to call it a desugaring, because the
+two forms sat on opposite sides of an asymmetry the language had not
+resolved: the comprehension appears in **expression** position while the
+equivalent collect call is a **statement**-position goal. There was no
+sanctioned way to put a goal call in expression position, so the sugar had no
+expansion — the two forms were merely asserted to correspond. Open question
+#20 tracked the mapping and carried that hedge.
+
+Forces:
+
+- **ADR-0013 removed the asymmetry.** The splat `@` is pure desugaring: a
+  goal call lifted into expression position via a fresh variable and a hoist.
+  An expression-position collection can now *be* a goal call, exactly.
+- **ADR-0006 fixed the argument layout.** `list.collect(list, goal)` puts the
+  output/subject first and the clause in tail position, so a splat-lifted
+  collect has an unambiguous slot for the fresh variable.
+- **ADR-0005 already used the clause shape.** The map pair binding was
+  decided as a two-parameter inline clause (`[k, v]::`), so the collect-call
+  form is the settled spelling of "collection" in both cases; only the
+  expression-position bridge was missing.
+
+## Decision
+
+**Comprehensions are pure desugaring** — the same character of rewrite as
+ADR-0013, chained through it:
+
+```
+list = [x for goal(y), another_goal(x, y)]
+```
+
+is exactly
+
+```
+list = @list.collect([x]::
+    goal(y)
+    another_goal(x, y)
+end)
+```
+
+which desugars (ADR-0013) to: a fresh variable `out`; the hoisted call
+`list.collect(out, [x]:: goal(y) another_goal(x, y) end)` immediately before
+the innermost enclosing goal; then `=(list, out)`. The fresh variable lands
+in the collect's first argument — the output/subject slot (ADR-0006) — with
+the clause in tail position. Map comprehensions are the same rewrite over
+ADR-0005's pair binding: `m = {k => v for goal(y), another_goal(x, y)}` is
+exactly `m = @map.collect([k, v]:: goal(y) another_goal(x, y) end)`.
+
+Details:
+
+- **Semantic identity, not a front-end rewrite.** The parser preserves
+  comprehensions as dedicated AST nodes (pinned by a doc test), exactly as
+  ADR-0012's infix arithmetic parses to operators rather than being rewritten
+  to boxes. The desugaring explains what a comprehension *means*; it is not a
+  parser transform.
+- **Composition is free.** ADR-0013's hoisting is textual and
+  innermost-first, so a comprehension nested inside another splat composes
+  without new rules: the comprehension's collect hoists before the enclosing
+  splatted goal, which hoists before its own enclosing goal.
+- **Solution behavior.** `list.collect` always succeeds (zero solutions
+  collect to the empty list), so the splatted expression yields exactly one
+  solution; under backtracking, the enclosing goal re-runs the collect. The
+  collected elements' multiplicity comes from the comprehension body's goals,
+  inside the collect.
+- **What this does not decide.** The comprehension's binding grammar is
+  untouched: whether the pre-`for` slot may be a general expression
+  (`[n * n for ...]`) rather than a variable bound by the body goals,
+  fresh-variable rules for the body pattern, nested patterns, and broader
+  structured bindings all remain open in question #20. This ADR resolves
+  #20's equivalence-vs-desugaring framing only.
+
+## Consequences
+
+- **One collection mechanism, one expression-position escape hatch.**
+  Comprehensions are now exact sugar over `list.collect`/`map.collect` plus
+  the splat; language.md presents the desugaring rather than an equivalence,
+  and question #20 is narrowed to the binding grammar.
+- **The comprehension's free variables are the hoist site's.** Because the
+  desugaring is textual, the body goals see exactly the enclosing scope at
+  the point of use — no capture rules beyond ADR-0013's.
+- ADR-0005's map pair binding now composes with the splat: `{k => v for ...}`
+  is collection in expression position with the same one-mechanism story as
+  lists.

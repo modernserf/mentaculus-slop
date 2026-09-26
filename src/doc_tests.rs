@@ -9,7 +9,8 @@
 //!   (`open_questions_table_sync`, `design_open_questions_sync`);
 //! - decided ADRs must be recorded and their terminology retired / required
 //!   (`doc_drift_terms`, `adr_0008_recorded`, `adr_0009_recorded`,
-//!   `adr_0012_recorded`, `adr_0013_recorded`);
+//!   `adr_0012_recorded`, `adr_0013_recorded`, `adr_0014_recorded`,
+//!   `adr_0015_recorded`);
 //! - the glossary must lint and carry required vocabulary (`glossary_lint`,
 //!   `glossary_branching_terms`).
 
@@ -149,6 +150,9 @@ fn parses_language_doc_examples() {
         "list = [x for goal(y), another_goal(x, y)]",
         // comprehension ≡ list.collect with inline clause
         "list.collect(list, [x]::\n    goal(y)\n    another_goal(x, y)\nend)",
+        // comprehension desugaring RHS: splat + collect in expression
+        // position (ADR-0014)
+        "list = @list.collect([x]::\n    goal(y)\n    another_goal(x, y)\nend)",
         // map comprehension with a pair binding ≡ map.collect with a
         // two-parameter inline clause (ADR-0005)
         "m = {k => v for goal(y), another_goal(x, y)}",
@@ -174,6 +178,11 @@ fn parses_language_doc_examples() {
         "string.concat(greeting, \"hello, \", name)",
         // Splat goal-lift prefix operator (ADR-0013)
         "foo(1, 2, @bar(3, 4))",
+        // ADR-0015: comprehension binding slots are clause-head slots —
+        // expression head and expression pair sides
+        "list = [n * n for int.between(1, 3, n)]",
+        "m = {foo(x) => y for goal(x)}",
+        "m = {x => foo(y) for goal(y)}",
     ];
     for ex in examples {
         parse_top(ex).unwrap_or_else(|e| panic!("doc example failed to parse: {ex:?}\n{e:?}"));
@@ -533,6 +542,177 @@ fn adr_0013_recorded() {
     assert!(
         window.contains("ADR-0013"),
         "the `@(` glossary entry should cite ADR-0013"
+    );
+}
+
+/// ADR-0014 (comprehension desugaring) exists, follows the template's
+/// section structure, is listed in DESIGN.md's ADR index, and carries the
+/// decided terminology: the strict desugaring chained through ADR-0013's
+/// splat and ADR-0006's argument order, and the parser-preserves-AST ruling.
+/// language.md must present the desugaring rather than the old
+/// equivalence-not-desugaring hedge.
+#[test]
+fn adr_0014_recorded() {
+    let adr = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/adr/0014-comprehension-desugaring.md"
+    ))
+    .expect("docs/adr/0014-comprehension-desugaring.md exists");
+    for heading in ["## Context", "## Decision", "## Consequences"] {
+        assert!(
+            adr.contains(heading),
+            "ADR-0014 is missing template section heading {heading:?}"
+        );
+    }
+    for marker in [
+        "pure desugaring",
+        "@list.collect([x]::",
+        "@map.collect([k, v]::",
+        "ADR-0013",
+        "ADR-0006",
+        "dedicated AST nodes",
+    ] {
+        assert!(
+            adr.contains(marker),
+            "ADR-0014 is missing decided terminology {marker:?}"
+        );
+    }
+    let design = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/DESIGN.md"))
+        .expect("can read docs/DESIGN.md");
+    assert!(
+        design.contains("adr/0014-comprehension-desugaring.md"),
+        "DESIGN.md's ADR index does not list ADR-0014"
+    );
+    // pin the sync marker: row 20 was "partially decided (ADR-0014)" until
+    // ADR-0015 resolved the binding grammar; it now carries the resolved
+    // marker naming both ADRs (pinned in adr_0015_recorded too)
+    assert!(
+        design.contains("**Resolved** (ADR-0014, ADR-0015)"),
+        "DESIGN.md row 20 should be resolved via ADR-0014 + ADR-0015"
+    );
+    let language = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/language.md"))
+        .expect("can read docs/language.md");
+    assert!(
+        language.contains("desugaring in [ADR-0014]"),
+        "language.md's #20 entry should still cite ADR-0014's desugaring (marker now [ADR-0015], pinned in adr_0015_recorded)"
+    );
+    assert!(
+        language.contains("@list.collect([x]::"),
+        "language.md should carry the comprehension desugaring example (ADR-0014)"
+    );
+    assert!(
+        !language.contains("equivalence rather than a strict desugaring"),
+        "language.md must retire the equivalence-not-desugaring hedge (ADR-0014)"
+    );
+    assert!(
+        !language.contains("equivalent to `list.collect`"),
+        "language.md must retire the comprehension-as-equivalence framing (ADR-0014)"
+    );
+}
+
+/// AC.1/AC.2/AC.4/AC.5 — ADR-0015 (comprehension binding slots are
+/// clause-head slots) is recorded, indexed, and synced: language.md carries
+/// the clause-head-slot rule with an expression example and the decided
+/// marker; DESIGN.md's row 20 is Resolved; ADR-0005's lifted restriction and
+/// parse-error line are retired in favor of the ADR-0015 pointer.
+#[test]
+fn adr_0015_recorded() {
+    let adr = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/adr/0015-comprehension-binding-slots.md"
+    ))
+    .expect("docs/adr/0015-comprehension-binding-slots.md exists");
+    for heading in ["## Context", "## Decision", "## Consequences"] {
+        assert!(
+            adr.contains(heading),
+            "ADR-0015 is missing template section heading {heading:?}"
+        );
+    }
+    for marker in [
+        "clause-head",
+        "ADR-0005",
+        "ADR-0014",
+        "expression",
+        "pre-`for`",
+        "pair",
+    ] {
+        assert!(
+            adr.contains(marker),
+            "ADR-0015 is missing decided terminology {marker:?}"
+        );
+    }
+    let design = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/DESIGN.md"))
+        .expect("can read docs/DESIGN.md");
+    assert!(
+        design.contains("adr/0015-comprehension-binding-slots.md"),
+        "DESIGN.md's ADR index does not list ADR-0015"
+    );
+    // pin the resolved-row marker deliberately (same lesson as ADR-0014's
+    // sync-marker pins)
+    assert!(
+        design.contains("**Resolved** (ADR-0014, ADR-0015)"),
+        "DESIGN.md row 20 should carry the resolved marker for ADR-0014 + ADR-0015"
+    );
+    assert!(
+        design.contains("binding slots are clause-head slots"),
+        "DESIGN.md row 20 should state the clause-head-slot rule"
+    );
+    let language = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/language.md"))
+        .expect("can read docs/language.md");
+    assert!(
+        language.contains(": decided in [ADR-0015]"),
+        "language.md's #20 entry should carry the decided marker the sync heuristic matches"
+    );
+    assert!(
+        language.contains("[n * n for int.between(1, 3, n)]"),
+        "language.md should carry the expression-head comprehension example (ADR-0015)"
+    );
+    assert!(
+        language.contains("clause-head parameter slot"),
+        "language.md should state the clause-head-slot rule (ADR-0015)"
+    );
+    assert!(
+        !language.contains("must be bare identifiers"),
+        "language.md must retire the bare-identifier binding restriction (ADR-0015)"
+    );
+    assert!(
+        !language.contains("single identifier binding"),
+        "language.md must retire the enforced-subset single-identifier claim (ADR-0015)"
+    );
+    // AC.5 — ADR-0005 is amended in place: the lifted restriction and its
+    // parse-error line are gone, replaced by the ADR-0015 pointer
+    let adr0005 = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/adr/0005-map-pair-syntax.md"
+    ))
+    .expect("can read docs/adr/0005-map-pair-syntax.md");
+    assert!(
+        adr0005.contains("Amendment (2026-09-25"),
+        "ADR-0005 should carry a dated amendment note pointing at ADR-0015"
+    );
+    // the glossary's map.collect db.doc carries the clause-head-slot framing
+    let glossary =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/glossary.mnt"))
+            .expect("can read docs/glossary.mnt");
+    assert!(
+        glossary.contains("each accepting whatever a clause head accepts (ADR-0005; ADR-0015)"),
+        "glossary.mnt's map.collect db.doc should use clause-head-slot phrasing (ADR-0015)"
+    );
+    assert!(
+        !glossary.contains("one name for the collected key"),
+        "glossary.mnt must retire the pair-side bare-name framing (ADR-0015)"
+    );
+    assert!(
+        !adr0005.contains("Both sides of the binding must be bare identifiers"),
+        "ADR-0005 must no longer present the lifted bare-identifier restriction as current"
+    );
+    assert!(
+        !adr0005.contains("{foo(x) => y for goal(x)}     // pair binding"),
+        "ADR-0005 must no longer list the lifted parse error as an error"
+    );
+    assert!(
+        adr0005.contains("0015-comprehension-binding-slots.md"),
+        "ADR-0005 should point at its amendment (ADR-0015)"
     );
 }
 

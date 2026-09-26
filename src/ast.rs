@@ -51,20 +51,21 @@ pub enum Ast {
         operand: Box<Spanned<Ast>>,
     },
     /// `[x for goals]` — `list.collect` in expression position; the binding
-    /// is a single identifier (enforced syntax; broader bindings are open,
-    /// question #20).
+    /// is a clause-head parameter slot (ADR-0015): full expressions allowed
+    /// exactly as clause heads allow.
     ListComp {
         binding: Box<Spanned<Ast>>,
         goals: Vec<Spanned<Ast>>,
     },
     /// `{x for goals}` — key-only (set) collection in expression position;
-    /// single identifier binding.
+    /// the binding is a clause-head parameter slot (ADR-0015).
     SetComp {
         binding: Box<Spanned<Ast>>,
         goals: Vec<Spanned<Ast>>,
     },
     /// `{k => v for goals}` — `map.collect` with a two-name inline clause
-    /// (ADR-0005); both binding sides are identifiers in enforced syntax.
+    /// (ADR-0005); both binding sides are clause-head parameter slots
+    /// (ADR-0015).
     MapComp {
         key: Box<Spanned<Ast>>,
         value: Box<Spanned<Ast>>,

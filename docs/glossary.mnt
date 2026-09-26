@@ -414,12 +414,12 @@ try_and(
 )
 
 list.collect(
-    db.doc("Collects all solutions to a goal into a list, in input order (deterministically, not completion order); collection is the join point for the goal's concurrent tasks. The comprehension [x for ...goals...] is this call written in expression position, with the goals wrapped in an inline clause.")
+    db.doc("Collects all solutions to a goal into a list, in input order (deterministically, not completion order); collection is the join point for the goal's concurrent tasks. The comprehension [x for ...goals...] is this call written in expression position — strict desugaring: [x for ...goals...] ≡ @list.collect([x]:: ... end), hoisted by the splat (ADR-0013; ADR-0014).")
     db.schema(goal())
 )
 
 map.collect(
-    db.doc("Collects all solutions to a goal into a map. Maps are sorted, not ordered, so input-order preservation does not apply. The comprehension {x for ...goals...} is this call written in expression position, with the goals wrapped in an inline clause; the pair form {k => v for ...goals...} is this call with a two-parameter [k, v] inline clause — one name for the collected key, one for the collected value (ADR-0005).")
+    db.doc("Collects all solutions to a goal into a map. Maps are sorted, not ordered, so input-order preservation does not apply. The comprehension {x for ...goals...} is this call written in expression position, with the goals wrapped in an inline clause; the pair form {k => v for ...goals...} is this call with a two-parameter [k, v] inline clause — a clause head whose two slots are the collected key and value, each accepting whatever a clause head accepts (ADR-0005; ADR-0015). Strict desugaring: {x for ...goals...} ≡ @map.collect([x]:: ... end) and {k => v for ...goals...} ≡ @map.collect([k, v]:: ... end), hoisted by the splat (ADR-0013; ADR-0014).")
     db.schema(goal())
 )
 

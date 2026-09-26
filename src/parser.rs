@@ -393,12 +393,8 @@ impl Parser {
         let first = self.parse_expr()?;
         if matches!(self.peek_nosep().map(|t| t.ty), Some(TokType::For)) {
             self.bump();
-            // enforced syntax: the binding must be a single identifier. On a
-            // non-ident binding the error fails the parse; the parsed node is
-            // kept in place (it is already an Ast node).
-            if !matches!(first.node, Ast::Ident(_)) {
-                self.error(first.span, "comprehension binding must be an identifier");
-            }
+            // binding slots are clause-head slots (ADR-0015): the binding is
+            // whatever expression a clause head accepts, no ident check.
             let goals = self.parse_seq(&[TokType::CloseBracket]);
             self.expect(TokType::CloseBracket, "']'")?;
             return Some(Spanned {
@@ -453,14 +449,10 @@ impl Parser {
             return Some(Spanned { node: Ast::Map(Vec::new()), span: close(self) });
         }
         let first = self.parse_expr()?;
-        // set comprehension: `{x for ...goals...}` — key-only collection with
-        // a single identifier binding. On a non-ident binding the error fails
-        // the parse; the parsed node is kept in place (it is already an Ast).
+        // set comprehension: `{x for ...goals...}` — key-only collection.
+        // Binding slots are clause-head slots (ADR-0015): no ident check.
         if matches!(self.peek_nosep().map(|t| t.ty), Some(TokType::For)) {
             self.bump();
-            if !matches!(first.node, Ast::Ident(_)) {
-                self.error(first.span, "comprehension binding must be an identifier");
-            }
             let goals = self.parse_seq(&[TokType::CloseBrace]);
             self.expect(TokType::CloseBrace, "'}'")?;
             return Some(Spanned {
@@ -481,12 +473,8 @@ impl Parser {
                 unreachable!("pair-checked above")
             };
             self.bump();
-            // enforced syntax: both binding sides must be identifiers; on a
-            // non-ident side the error fails the parse, the parsed nodes stay.
-            if !matches!((&key.node, &value.node), (Ast::Ident(_), Ast::Ident(_))) {
-                let span = Span { start: key.span.start, end: value.span.end };
-                self.error(span, "comprehension pair binding must be two identifiers");
-            }
+            // binding slots are clause-head slots (ADR-0015): both pair sides
+            // are full expressions, exactly as clause heads allow.
             let goals = self.parse_seq(&[TokType::CloseBrace]);
             self.expect(TokType::CloseBrace, "'}'")?;
             return Some(Spanned {
@@ -828,13 +816,9 @@ mod tests {
         assert!(err("a => b").iter().any(|e| e.message.contains("unexpected token")));
         // nested pairs in value position are rejected, not silently associated
         assert!(err("{a => b => c}").iter().any(|e| e.message.contains("cannot nest")));
-        // a pair binding with a non-identifier side is rejected
-        assert!(err("{foo(x) => y for goal(x)}")
-            .iter()
-            .any(|e| e.message.contains("must be two identifiers")));
-        assert!(err("{x => foo(y) for goal(y)}")
-            .iter()
-            .any(|e| e.message.contains("must be two identifiers")));
+        // ADR-0015: the pair-binding identifier restriction is lifted —
+        // `{foo(x) => y for goal(x)}` and `{x => foo(y) for goal(y)}` now
+        // parse (positive cases in `parses_language_doc_examples`)
         // pairs are structurally impossible outside braces — list and box
         // argument positions reject the fat arrow too
         assert!(err("[a => b]").iter().any(|e| e.message.contains("unexpected token")));
