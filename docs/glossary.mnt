@@ -477,3 +477,78 @@ throw(
     db.doc("Splat: prefix form @goal(args...) lifting a goal call into expression position. Pure desugaring (ADR-0013): foo(1, 2, @bar(3, 4)) is exactly bar(out, 3, 4) — with out a compiler-fresh variable, distinct per hoist site — then foo(1, 2, out). Freely backtracking: multiple solutions of the lifted goal yield multiple solutions of the enclosing call; failure is identical to the desugared form. Sibling splats hoist left-to-right, nested splats innermost-first.")
     db.shape([box()])
 )
+
+point(
+    db.doc("A stdlib geometry value: a point (x, y) in the abstract coordinate system — top-left origin, y-down, the same orientation as ui.position — so conversion to a UI position never flips axes. Structurally a box [float(), float()]; the engine cannot distinguish point from size (same shape), so the point/size separation is by convention. Distinct from the ui.position display-protocol value; ui.position.of converts. Coordinates are plain floats; non-negativity is a convention of use, not an invariant. See stdlib.md 'Geometry'.")
+    db.shape([float(), float()])
+)
+
+size(
+    db.doc("A stdlib geometry value: width and height as plain floats — non-negative is a convention of use, not an invariant. Structurally a box [float(), float()], identical to point's shape: the separation is by convention, not engine-checked. Distinct from the ui.size display-protocol value; ui.size.of converts. See stdlib.md 'Geometry'.")
+    db.shape([float(), float()])
+)
+
+rect(
+    db.doc("A stdlib geometry value: a rectangle stored as origin + size — db.shape([point(), size()]). No empty/normalized-rect convention: operations do not normalize. Distinct from the ui.rect display-protocol primitive entity (which is a db.schema(ui.primitive()) with no shape); value conversion to ui.rect is deferred, not decided against — see stdlib.md 'Geometry'.")
+    db.shape([point(), size()])
+)
+
+point.add(
+    db.doc("Translation composition: point.add(out, a, b) binds out to the component-wise sum of points a and b. Point + point only; to move a point by a size use point.translate. Output first (ADR-0006). See stdlib.md 'Geometry'.")
+    db.schema(goal())
+)
+
+point.sub(
+    db.doc("Displacement: point.sub(out, a, b) binds out to the component-wise difference a − b — the displacement from b to a, again a point (same predicate serves point−point→point). Output first (ADR-0006). See stdlib.md 'Geometry'.")
+    db.schema(goal())
+)
+
+point.translate(
+    db.doc("Moves a point by a size: point.translate(out, p, s) binds out to the point p shifted by size s component-wise. The dedicated point+size operation; point.add stays point+point. Since point and size share the [float(), float()] shape, the distinction is by convention, unenforceable by the engine. Output first (ADR-0006). See stdlib.md 'Geometry'.")
+    db.schema(goal())
+)
+
+size.add(
+    db.doc("Component-wise size addition: size.add(out, a, b) binds out to (a.width + b.width, a.height + b.height). Output first (ADR-0006). See stdlib.md 'Geometry'.")
+    db.schema(goal())
+)
+
+size.sub(
+    db.doc("Component-wise size subtraction: size.sub(out, a, b) binds out to (a.width − b.width, a.height − b.height); the result may have negative components — non-negative sizes are a convention of use, not an invariant. Output first (ADR-0006). See stdlib.md 'Geometry'.")
+    db.schema(goal())
+)
+
+size.scale(
+    db.doc("Component-wise scalar multiply: size.scale(out, s, sz) binds out to (s * sz.width, s * sz.height). Output first (ADR-0006). See stdlib.md 'Geometry'.")
+    db.schema(goal())
+)
+
+rect.contains.point(
+    db.doc("Membership test: rect.contains.point(r, p) is a boolean goal (no out parameter) succeeding iff point p lies within rect r — origin + size, no normalization. See stdlib.md 'Geometry'.")
+    db.schema(goal())
+)
+
+rect.contains.rect(
+    db.doc("Containment test: rect.contains.rect(r, other) is a boolean goal (no out parameter) succeeding iff rect r fully contains rect other — origin + size, no normalization. See stdlib.md 'Geometry'.")
+    db.schema(goal())
+)
+
+rect.intersect(
+    db.doc("Intersection: rect.intersect(out, a, b) binds out to ok(rect) holding the overlapping rectangle of a and b, or fail() when they are disjoint (the ok/fail value triple, stdlib.md 'Booleans, options, and results'). No normalization. Output first (ADR-0006). See stdlib.md 'Geometry'.")
+    db.schema(goal())
+)
+
+rect.union(
+    db.doc("Bounding box: rect.union(out, a, b) binds out to the smallest rect covering both a and b; always succeeds. No normalization. Output first (ADR-0006). See stdlib.md 'Geometry'.")
+    db.schema(goal())
+)
+
+ui.position.of(
+    db.doc("Pure value conversion: ui.position.of(out, p) copies stdlib geometry point p into a ui.position value — identical [float(), float()] shapes, so this is a structural copy, not a protocol-entity creation. Same orientation (top-left origin, y-down): no axis flip. See stdlib.md 'Geometry'.")
+    db.schema(goal())
+)
+
+ui.size.of(
+    db.doc("Pure value conversion: ui.size.of(out, s) copies stdlib geometry size s into a ui.size value — identical [float(), float()] shapes, so this is a structural copy. Contrast rect→ui.rect, which is deferred: ui.rect is a display-protocol primitive entity, not a value. See stdlib.md 'Geometry'.")
+    db.schema(goal())
+)

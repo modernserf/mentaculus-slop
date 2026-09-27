@@ -56,6 +56,9 @@ The three subsystems relate as follows:
 | `ui.line.style` | Line styling (stroke width, color, bitmask pattern); referenced by id, shared. |
 | `ui.rect.style` | Rect styling (stroke + fill + fill pattern + corner radius); referenced by id, shared. |
 | `ui.position` | A point on the coordinate plane: float (x, y), origin top-left, logical pixels (one logical pixel ≈ several device pixels — the chunky retro grid). |
+| `point` | Stdlib geometry value: (x, y) floats, same top-left/y-down orientation as `ui.position`; distinct from the display-protocol value (`ui.position.of` converts). |
+| `size` | Stdlib geometry value: (width, height) floats, non-negative by convention; distinct from `ui.size` (`ui.size.of` converts). |
+| `rect` | Stdlib geometry value: origin + size (`db.shape([point(), size()])`); contains/intersect/union ops; value conversion to the `ui.rect` protocol entity is deferred, not decided against. |
 | color | A color value referenced by style entities: RGBA value, `color.transparent()`, or a symbolic theme slot (ADR-0002). |
 | `color.theme` | Named 4-color palette (background, tint, tone, foreground); its slots are symbolic color values resolved at draw time (ADR-0002). |
 | `pattern` | 1-bit mask over a variable-size square grid of logical pixels, bytes-backed; stroke and fill patterns (ADR-0002). |
@@ -161,7 +164,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 43 | Parser value representation; does `span` live here or in the language core? | stdlib.md | discuss |
 | 44 | `bytes` is a language primitive (language.md "Values") — does `uuid` join the primitive list, where does each primitive's operation vocabulary live, and what is the `bytes` literal syntax (subsumes #29)? | stdlib.md | discuss |
 | 45 | **Resolved** (in place, stdlib.md "Booleans, options, and results"): yes — `option`/`result` values exist as the `ok`/`fail` value triple, overloaded by arity (boolean / option / result readings), with lift converters `boolean`/`option`/`result` and exactly-one-solution semantics (multiple solutions of a lifted goal are an error). Current working names | stdlib.md | resolved |
-| 46 | Geometry values: minimal set and arithmetic; conversion rule to `ui.*` entities | stdlib.md | discuss |
+| 46 | **Resolved** (in place, stdlib.md "Geometry"): `point`/`size`/`rect` as plain box values, `rect` stored origin + size; component-wise arithmetic (`point.add`/`sub`/`translate`, `size.add`/`sub`/`scale`), boolean `rect.contains.*`, `rect.intersect` (ok/fail) and `rect.union` (bounding box); `point`→`ui.position` and `size`→`ui.size` are structural value copies (`ui.position.of`, `ui.size.of`); `rect`→`ui.rect` deferred (ui.rect is a protocol entity, not a value); transforms out of scope | stdlib.md | resolved |
 | 47 | Random source: representation, seeding, splitting under immutability | stdlib.md | discuss |
 | 48 | First-class stream value vs. goal convention for producers | stdlib.md | discuss |
 | 49 | Text API basics: string length semantics (codepoints vs. graphemes), needed for metrics rule (ADR-0010) and the text format | stdlib.md | discuss |

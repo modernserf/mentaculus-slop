@@ -799,12 +799,14 @@ fn glossary_entry_count() {
     let data = std::fs::read_to_string(GLOSSARY_PATH).expect("can read docs/glossary.mnt");
     let entries = crate::validator::parse_entries(&data)
         .unwrap_or_else(|e| panic!("glossary.mnt failed to parse: {e:?}"));
-    // 100: ok/fail reworked into the ok/fail value triple; expect.eq, test.eq,
+    // 115: ok/fail reworked into the ok/fail value triple; expect.eq, test.eq,
     // and the boolean/option/result lift converters added (stdlib.md
-    // "Booleans, options, and results").
+    // "Booleans, options, and results"); 15 more for the geometry family
+    // (point, size, rect + arithmetic, rect ops, ui.* conversions — stdlib.md
+    // "Geometry").
     assert_eq!(
         entries.len(),
-        100,
+        115,
         "glossary entry count changed; update this test deliberately"
     );
 }

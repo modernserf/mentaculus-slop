@@ -32,7 +32,7 @@ The scalar primitives — **int**, **float**, **string**, **bytes** — are lang
 
 ### Foundational types (shared dependencies)
 - `option` / `result` values — **decided**: they exist as the `ok`/`fail`   value triple (see [Booleans, options, and results](#booleans-options-and-results)   below); the multi-solution question is resolved in place there too.
-- Geometry values — plain `point`, `size`, `rect` (+ maybe transform) with   arithmetic; distinct from the `ui.position`/`ui.size`/`ui.rect` UI   entities, converted at the browser edge.
+- Geometry values — plain `point`, `size`, `rect` with arithmetic; distinct   from the `ui.position`/`ui.size`/`ui.rect` UI entities. **Decided** — see   [Geometry](#geometry) below (transforms deferred; `point`/`size` convert   via pure value copies, `rect`→`ui.rect` is browser-side).
 - Random source — a seeded, splittable, immutable generator value (randomness   is an effect per ADR-0011; the value side is undesigned).
 - Lazy streams/producers — is `collect_while` (ADR-0011) just a goal   convention or is there a first-class `stream` value?
 
@@ -80,6 +80,37 @@ end
 
 **Terminology.** Converting control outcomes into values is called **lift/lifting** (functional-programming provenance); the converter predicates are the lift predicates.
 
+### Geometry
+
+The geometry family is three plain box values — `point`, `size`, `rect` — with component-wise arithmetic. They are ordinary stdlib values, distinct from the `ui.position`/`ui.size`/`ui.rect` display-protocol entities; conversion to the UI side happens at the browser edge. Transforms (matrices, rotation) are explicitly out of scope (open question #46 resolved in place; see below).
+
+**Value types.** All three are box values, mirroring the `ui.*` component layout so conversion is structural:
+
+- `point` — `db.shape([float(), float()])`: (x, y) in the abstract coordinate system. The orientation is top-left origin, y-down — the same as `ui.position` — so no conversion ever flips axes.
+- `size` — `db.shape([float(), float()])`: (width, height). Width/height may be any floats at the value level; non-negative is a convention of use, not an invariant. `size` is distinct from the `ui.size` display-protocol value by name and role only.
+- `rect` — `db.shape([point(), size()])`: a rectangle stored as **origin + size** (corner + corner was rejected: origin+size composes with translate/scale and matches the `ui.*` layout). No empty/normalized-rect convention is introduced: operations do not normalize.
+
+**Structural typing, stated plainly.** `point` and `size` share the same `[float(), float()]` shape, so the engine cannot distinguish them — the point/size separation is **by convention**, not engine-checked. The operation set is designed around that fact rather than pretending otherwise.
+
+**Arithmetic.** Component-wise, output-first argument order per ADR-0006 / language.md "Argument order":
+
+- `point.add(out, a, b)` — point + point → point (translation composition).
+- `point.sub(out, a, b)` — point − point → point (displacement).
+- `point.translate(out, p, s)` — move a point by a size. This is the dedicated point+size operation: `point.add` stays point+point, so intent is legible at call sites even though the engine cannot enforce it.
+- `size.add(out, a, b)`, `size.sub(out, a, b)` — component-wise.
+- `size.scale(out, s, size)` — component-wise scalar multiply.
+
+**Rect operations** (minimal set for this pass):
+
+- `rect.contains.point(r, p)` — boolean goal, **no** `out` parameter; succeeds iff `p` is within `r`.
+- `rect.contains.rect(r, other)` — boolean goal, same convention; succeeds iff `r` fully contains `other`.
+- `rect.intersect(out, a, b)` — `out` is `ok(rect)` for the intersection, `fail()` for disjoint rects (the ok/fail value triple, above).
+- `rect.union(out, a, b)` — the bounding box; always succeeds.
+
+Deferred (not decided against, just not this pass): inset/outset, center, normalization. **Transforms are out of scope** per the #46 decision.
+
+**Conversion to UI entities.** `point`→`ui.position` and `size`→`ui.size` are **structural value copies** — identical `[float(), float()]` shapes, same orientation — so `ui.position.of(out, p)` and `ui.size.of(out, s)` are pure value conversions. **`rect`→`ui.rect` is deferred.** `ui.rect` is a display-protocol primitive **entity** (`db.schema(ui.primitive())`, no `db.shape`; it carries a style reference and participates in the ADR-0010 scene protocol), so converting to it means creating a new protocol entity, not copying a value — that is a rendering-side operation, not a stdlib value conversion. The rule for rect→scene-node placement belongs to the browser side (ADR-0010). Geometry values are ordinary values usable anywhere; `ui.*` entities belong to the display protocol.
+
 ### Explicitly out of scope 
 JSON/interchange formats (values are already data), regex (combinators cover it), units/quantities, filesystem paths (the database is the world).
 
@@ -88,6 +119,7 @@ JSON/interchange formats (values are already data), regex (combinators cover it)
 - All stdlib values are immutable and admit the total value ordering   (type-tag-first, fixed NaN placement) — see glossary `value`.
 - Stdlib types are ordinary schemas/entities: no special engine privileges   beyond what other schemas get, except where an ADR says otherwise.
 - Spans are defined once here and reused, never redefined per subsystem;   primitives live in the language core, and their operation vocabulary is   defined once here for the same reason.
+- Geometry values (`point`, `size`, `rect`) are immutable, admit the total   value ordering (as boxes), and share the coordinate orientation with   `ui.position` (top-left origin, y-down) — no conversion flips axes.
 
 ## Open Questions
 
@@ -99,7 +131,7 @@ JSON/interchange formats (values are already data), regex (combinators cover it)
 | 43 | Parser value representation; does `span` live here or in the language core? | stdlib.md | discuss |
 | 44 | `bytes` is a language primitive (language.md "Values") — does `uuid` join the primitive list, where does each primitive's operation vocabulary live, and what is the `bytes` literal syntax (subsumes #29)? | stdlib.md | discuss |
 | 45 | **Resolved** (in place, stdlib.md "Booleans, options, and results"): yes — `option`/`result` values exist as the `ok`/`fail` value triple, overloaded by arity (boolean / option / result readings), with lift converters `boolean`/`option`/`result` and exactly-one-solution semantics (multiple solutions of a lifted goal are an error). Current working names | stdlib.md | resolved |
-| 46 | Geometry values: minimal set and arithmetic; conversion rule to `ui.*` entities | stdlib.md | discuss |
+| 46 | **Resolved** (in place, stdlib.md "Geometry"): `point`/`size`/`rect` as plain box values, `rect` stored origin + size; component-wise arithmetic (`point.add`/`sub`/`translate`, `size.add`/`sub`/`scale`), boolean `rect.contains.*`, `rect.intersect` (ok/fail) and `rect.union` (bounding box); `point`→`ui.position` and `size`→`ui.size` are structural value copies (`ui.position.of`, `ui.size.of`); `rect`→`ui.rect` deferred (ui.rect is a protocol entity, not a value); transforms out of scope | stdlib.md | resolved |
 | 47 | Random source: representation, seeding, splitting under immutability | stdlib.md | discuss |
 | 48 | First-class stream value vs. goal convention for producers | stdlib.md | discuss |
 | 49 | Text API basics: string length semantics (codepoints vs. graphemes), needed for metrics rule (ADR-0010) and the text format | stdlib.md | discuss |
