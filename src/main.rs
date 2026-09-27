@@ -10,6 +10,7 @@
 
 mod ast;
 mod db;
+mod idents;
 mod lexer;
 mod parser;
 mod validator;

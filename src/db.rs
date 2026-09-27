@@ -48,7 +48,7 @@ pub enum TxError {
 pub struct TxId(pub uuid::Uuid);
 
 /// The log (EAVT order via `BTreeSet`) plus the maintained AEVT view.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Db {
     /// The datom log, ordered EAVT-style by `Datom`'s derived order. Set
     /// semantics: identical datoms (same entity/attribute/op/value/tx)
@@ -60,9 +60,40 @@ pub struct Db {
     aevt: BTreeMap<uuid::Uuid, BTreeMap<uuid::Uuid, BTreeSet<Datom>>>,
 }
 
+impl Default for Db {
+    /// A default database is a seeded database — never a seedless one.
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Db {
+    /// A fresh database seeded with the core idents: one `db.ident` datom
+    /// per `crate::idents::ALL` entry (entity = the ident's id, value = the
+    /// name string), transacted through the normal path so it gets a tx id
+    /// and lands in the log like any data. The genesis transaction's
+    /// command id is `uuid::Uuid::nil()` — the conventional "no triggering
+    /// command" marker.
     pub fn new() -> Self {
-        Self::default()
+        let mut db = Self {
+            datoms: BTreeSet::new(),
+            current: BTreeSet::new(),
+            aevt: BTreeMap::new(),
+        };
+        let seeds: Vec<Datom> = crate::idents::ALL
+            .iter()
+            .map(|(name, ident)| Datom {
+                entity: *ident,
+                attribute: crate::idents::DB_IDENT,
+                op: Op::Assert,
+                value: Value::string((*name).to_string()),
+                // overwritten by transact's tx stamping; kept for construction
+                tx: uuid::Uuid::nil(),
+            })
+            .collect();
+        db.transact(uuid::Uuid::nil(), seeds)
+            .expect("core ident seeding is ground");
+        db
     }
 
     pub fn datoms(&self) -> impl Iterator<Item = &Datom> {
@@ -91,7 +122,7 @@ impl Db {
         // the command that triggered the transaction is part of it
         stamped.push(Datom {
             entity: tx,
-            attribute: TX_COMMAND_ATTR,
+            attribute: crate::idents::DB_TX_COMMAND,
             op: Op::Assert,
             value: Value::bytes(cmd_id.as_bytes()),
             tx,
@@ -168,10 +199,6 @@ impl Db {
     }
 }
 
-/// `db.tx.command` placeholder attribute — plain uuid for now; the schema
-/// vocabulary arrives with the `db.ident` slice.
-pub const TX_COMMAND_ATTR: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000db01");
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,7 +207,6 @@ mod tests {
     const A: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000a001");
     const E1: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000e001");
     const E2: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000e002");
-    const LIST_IDENT: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-000000000001");
 
     fn assert_d(entity: uuid::Uuid, value: Value) -> Datom {
         Datom {
@@ -211,19 +237,26 @@ mod tests {
         // UUIDv7 monotonicity within a process
         assert!(tx2.0 > tx1.0);
         // every datom in the second batch carries the tx id; the command
-        // datom is recorded with it
-        let log: Vec<&Datom> = db.datoms().collect();
-        assert!(log.iter().all(|d| d.tx == tx1.0 || d.tx == tx2.0));
+        // datom is recorded with it (seed datoms carry the genesis tx)
+        let log: Vec<&Datom> = db
+            .datoms()
+            .filter(|d| d.attribute != crate::idents::DB_IDENT)
+            .collect();
+        assert!(
+            log.iter()
+                .filter(|d| [E1, E2, tx1.0, tx2.0].contains(&d.entity))
+                .all(|d| d.tx == tx1.0 || d.tx == tx2.0)
+        );
         let e2: Vec<&&Datom> = log.iter().filter(|d| d.entity == E2).collect();
         assert!(!e2.is_empty() && e2.iter().all(|d| d.tx == tx2.0));
         assert!(
             log.iter()
-                .any(|d| d.entity == tx2.0 && d.attribute == TX_COMMAND_ATTR)
+                .any(|d| d.entity == tx2.0 && d.attribute == crate::idents::DB_TX_COMMAND)
         );
         // cmd id round-trips through the command datom
         let cmd = log
             .iter()
-            .find(|d| d.attribute == TX_COMMAND_ATTR)
+            .find(|d| d.attribute == crate::idents::DB_TX_COMMAND && d.entity == tx2.0)
             .unwrap()
             .value
             .resolve_bytes()
@@ -249,7 +282,7 @@ mod tests {
             }
         );
         // id-less var nested in a list box
-        let nested = Value::list(LIST_IDENT, vec![Value::int(1), Value::var("y".into())]);
+        let nested = Value::list(vec![Value::int(1), Value::var("y".into())]);
         assert!(
             db.transact(uuid::Uuid::nil(), vec![assert_d(E1, nested)])
                 .is_err()
@@ -384,8 +417,11 @@ mod tests {
             v
         };
         let mut log: Vec<Datom> = db.datoms().cloned().collect();
-        // the per-tx command datoms are extras the raw submissions lack
-        log.retain(|d| d.attribute != TX_COMMAND_ATTR);
+        // the per-tx command datoms are extras the raw submissions lack,
+        // as are the seeded db.ident datoms from the genesis transaction
+        log.retain(|d| {
+            d.attribute != crate::idents::DB_TX_COMMAND && d.attribute != crate::idents::DB_IDENT
+        });
         assert_eq!(proj(&log), proj(&expected_datoms));
 
         // AEVT view agrees with a linear scan of the log
@@ -403,29 +439,54 @@ mod tests {
     }
 
     #[test]
+    fn ident_seeding() {
+        let db = Db::new();
+        // all five core names resolve to their static ids
+        for (name, ident) in crate::idents::ALL {
+            assert_eq!(
+                db.entities_by_value(crate::idents::DB_IDENT, &Value::string(name.to_string())),
+                vec![ident]
+            );
+        }
+        // each seeded entity carries exactly the one ident datom
+        let count: usize = db
+            .datoms()
+            .filter(|d| d.attribute == crate::idents::DB_IDENT)
+            .count();
+        assert_eq!(count, crate::idents::ALL.len());
+        // seeded datoms carry a (genesis) tx id
+        assert!(
+            db.datoms()
+                .filter(|d| d.attribute == crate::idents::DB_IDENT)
+                .all(|d| d.tx != uuid::Uuid::nil())
+        );
+        // the genesis tx records the conventional "no triggering command"
+        // marker: a nil command id
+        let genesis_cmd = db
+            .datoms()
+            .find(|d| d.attribute == crate::idents::DB_TX_COMMAND)
+            .unwrap();
+        assert_eq!(
+            genesis_cmd.value.resolve_bytes().unwrap(),
+            uuid::Uuid::nil().as_bytes()
+        );
+    }
+
+    #[test]
     fn clause_fresh_vars() {
         let mut db = Db::new();
         // a clause-shaped value: box(head, [head-box, body-list]) with var
         // occurrences carrying freshly allocated ids
         let build_clause = |h0: VarId, x0: VarId, x1: VarId| {
-            let head = Value::list(
-                LIST_IDENT,
-                vec![
-                    Value::string("likes".into()),
-                    Value::var_trail("H".into(), h0.clone()),
-                    Value::string("pizza".into()),
-                ],
-            );
-            let body = Value::list(
-                LIST_IDENT,
-                vec![Value::list(
-                    LIST_IDENT,
-                    vec![
-                        Value::string("hungry".into()),
-                        Value::var_trail("X".into(), x0.clone()),
-                    ],
-                )],
-            );
+            let head = Value::list(vec![
+                Value::string("likes".into()),
+                Value::var_trail("H".into(), h0.clone()),
+                Value::string("pizza".into()),
+            ]);
+            let body = Value::list(vec![Value::list(vec![
+                Value::string("hungry".into()),
+                Value::var_trail("X".into(), x0.clone()),
+            ])]);
             Value::box_(
                 uuid::Uuid::now_v7(),
                 vec![head, body, Value::var_trail("X".into(), x1)],

@@ -206,12 +206,11 @@ impl Value {
         }))
     }
     /// Build a list value: `[a, b, c]` ≡ `list(a, b, c)` — a box whose head
-    /// ident is `list`. Callers must pass the *shared* `list` ident's id so
-    /// all list boxes compare structurally (box ordering is id-first); the
-    /// ident namespace that provides this id arrives with the ident slice,
-    /// until then tests pass a fixed uuid. Lists report type name `"box"`.
-    pub fn list(ident_id: uuid::Uuid, items: impl Into<im::Vector<Value>>) -> Self {
-        Self::box_(ident_id, items)
+    /// ident is the shared `list` ident (`crate::idents::LIST`). All list
+    /// boxes share the id, so they compare structurally (box ordering is
+    /// id-first). Lists report type name `"box"`.
+    pub fn list(items: impl Into<im::Vector<Value>>) -> Self {
+        Self::box_(crate::idents::LIST, items)
     }
     pub fn map(xs: impl Into<im::OrdMap<Value, Option<Value>>>) -> Self {
         Self(Arc::new(ValueData::Map(xs.into())))
@@ -295,8 +294,6 @@ mod tests {
     use super::*;
     use im::ordmap;
 
-    const LIST_IDENT: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-000000000001");
-
     fn err_type(v: &Value, f: impl FnOnce(&Value) -> Result<(), RuntimeError>) -> &'static str {
         match f(v) {
             Err(RuntimeError::ExpectedType { expected, .. }) => expected,
@@ -311,16 +308,13 @@ mod tests {
         assert_eq!(Value::string("hi".into()).resolve_string().unwrap(), "hi");
         assert_eq!(Value::bytes([1u8, 2]).resolve_bytes().unwrap(), &[1u8, 2]);
 
-        let (id, items) = Value::list(LIST_IDENT, vec![Value::int(1), Value::int(2)])
+        let (id, items) = Value::list(vec![Value::int(1), Value::int(2)])
             .resolve_box()
             .unwrap();
-        assert_eq!(id, LIST_IDENT);
+        assert_eq!(id, crate::idents::LIST); // pins the internal wiring
         assert_eq!(items.len(), 2);
         // lists report type name "box"
-        assert_eq!(
-            Value::list(LIST_IDENT, Vec::<Value>::new()).type_name(),
-            "box"
-        );
+        assert_eq!(Value::list(Vec::<Value>::new()).type_name(), "box");
 
         let m: im::OrdMap<Value, Option<Value>> = ordmap! {Value::int(1) => Some(Value::int(2))};
         assert_eq!(Value::map(m.clone()).resolve_map().unwrap(), m);
@@ -412,14 +406,30 @@ mod tests {
         );
         // id-carrying sorts before id-less
         assert!(Value::var_trail("x".into(), VarId::fresh()) < Value::var("x".into()));
+
+        // list boxes share one ident id, so they compare by items
+        let list = |xs: Vec<Value>| Value::list(xs);
+        assert_eq!(
+            list(vec![Value::int(1), Value::int(2)]),
+            list(vec![Value::int(1), Value::int(2)])
+        );
+        assert!(list(vec![Value::int(1)]) < list(vec![Value::int(1), Value::int(2)]));
+        assert!(
+            list(vec![Value::int(1), Value::int(2)]) < list(vec![Value::int(1), Value::int(3)])
+        );
     }
 
     #[test]
     fn map_with_value_keys() {
         let mut m = im::OrdMap::new();
-        let nested_key = Value::list(LIST_IDENT, vec![Value::int(1), Value::int(2)]);
+        let nested_key = Value::list(vec![Value::int(1), Value::int(2)]);
         m.insert(nested_key.clone(), Some(Value::string("v".into())));
         assert_eq!(m.get(&nested_key), Some(&Some(Value::string("v".into()))));
+        // an independently-built list with equal items is the same key
+        assert_eq!(
+            m.get(&Value::list(vec![Value::int(1), Value::int(2)])),
+            Some(&Some(Value::string("v".into())))
+        );
         // NaN key is retrievable (reflexive equality)
         m.insert(Value::float(f64::NAN), None);
         assert_eq!(m.get(&Value::float(f64::NAN)), Some(&None));
@@ -436,7 +446,7 @@ mod tests {
         assert!(Value::var_trail("x".into(), VarId::fresh()).ground());
 
         assert!(!Value::var("x".into()).ground());
-        assert!(!Value::list(LIST_IDENT, vec![Value::int(1), Value::var("x".into())]).ground());
+        assert!(!Value::list(vec![Value::int(1), Value::var("x".into())]).ground());
         let m: im::OrdMap<Value, Option<Value>> =
             ordmap! {Value::int(1) => Some(Value::var("x".into()))};
         assert!(!Value::map(m).ground());
