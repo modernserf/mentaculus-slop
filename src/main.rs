@@ -9,9 +9,11 @@
 #![cfg_attr(not(test), allow(dead_code))] // pipeline is test-driven for now
 
 mod ast;
+mod db;
 mod lexer;
 mod parser;
 mod validator;
+mod value;
 
 #[cfg(test)]
 mod doc_tests;

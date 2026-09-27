@@ -62,7 +62,7 @@ The three subsystems relate as follows:
 | image | An image value: pixel data plus metadata; encoding is open (question #26). |
 | command | A message that, when approved, produces a database transaction; recorded in the transaction for undo. |
 | list | Immutable ordered collection; `[a, b]` is sugar for `list(a, b)`. |
-| map | Immutable sorted map/set alongside lists and boxes; keys ground at insertion (no bindable vars); `=>` pairs, bare items are set members (ADR-0004). |
+| map | Immutable sorted map/set, a box sibling (list is a box with `list` head ident, `[a, b]` sugar); keys ground at insertion (no bindable vars); `=>` pairs, bare items are set members (ADR-0004). |
 | goal | An element of a clause's body; may have multiple solutions, evaluated with backtracking and concurrency. |
 | entity | The unit of stored state in the EAVT log. |
 | transaction | The unit of database mutation; records its triggering command (the basis for undo). |

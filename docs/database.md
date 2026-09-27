@@ -35,9 +35,9 @@ Accepted trade-offs, stated so they are not rediscovered as surprises:
 
 ### Values and groundness
 
-Stored values use the language's value taxonomy — primitives (`int`, `float`, `string`, `bytes`), plus `box`, `list`, `map`, and database entities (see [language.md](language.md)).
+Stored values use the language's value taxonomy — primitives (`int`, `float`, `string`, `bytes`), plus `box`, `map`, and database entities (see [language.md](language.md)).
 
-**Storage admits only ground values: no variable ever appears stored.** Binding happens in the query/execution layer, and every variable must materialize before assert — a transaction never contains an unbound var. This ground-before-assert invariant is what makes ground values safe as map keys and index keys: a stored value is always a fully concrete datum that can be ordered, hashed, and compared.
+**Storage admits only ground values: no bindable (id-less) variable ever appears stored.** Binding happens in the query/execution layer, and every variable must materialize before assert — a transaction never contains an unbound var. An id-carrying variable reference is a ground, storable value naming a variable slot (equal ids are the same logical variable). This ground-before-assert invariant is what makes ground values safe as map keys and index keys: a stored value is always a fully concrete datum that can be ordered, hashed, and compared.
 
 Because values are index keys, the database requires a **defined total order across all stored values** — type-tag-first ordering (compare type tags before payloads, so values of different types have a fixed relative order), with a specified placement for `NaN` (IEEE `totalOrder`-style: NaN ordered consistently rather than incomparably). Note this is a known Rust trap: the derived `Ord` on a `Float`-containing enum is partial and inconsistent for NaN, so the ordering must be implemented explicitly, not derived. See the `value` glossary entry's total-ordering claim.
 
@@ -174,7 +174,7 @@ my_function.bytecode(
 - Every mutation is a transaction, and every transaction records its triggering command.
 - Code is data: source is stored in the database like any other value.
 - Names and ids are distinct: `db.ident` provides the mapping; stored references use ids.
-- **Every stored value is ground.** Binding lives in the query/execution layer and materializes before assert; a transaction never contains an unbound var. (See [Values and groundness](#values-and-groundness).)
+- **Every stored value is ground** — no *bindable* (id-less) variable ever appears stored; an id-carrying variable reference is a ground, storable value naming a variable slot. Binding lives in the query/execution layer and materializes before assert; a transaction never contains an unbound var. (See [Values and groundness](#values-and-groundness).)
 - **Index membership of a materialized view and the view's basis are the same decision.** Each checkout has its own index view over its basis; a datom cannot be in a view's index while absent from the view's basis. The log is lossless and shared; views are derived from it.
 - **Retention follows per-branch reachability.** A datom is retained if its transaction is reachable from any live ref (branch, tag, open checkout basis); GC collects transactions unreachable from all refs. (See [Commits and branches](#commits-and-branches) and ADR-0008.)
 - **Uniqueness and cardinality are constraints, not indexes** — enforced at transaction boundaries (lookup-before-commit via AVET for `db.constraint.unique()`; explicit retraction for `db.constraint.one()` (ADR-0009) — the transaction carries the retract, verified against the basis at commit).

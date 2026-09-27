@@ -1,0 +1,444 @@
+use std::cmp::Ordering;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+
+#[derive(Debug)]
+pub enum RuntimeError {
+    ExpectedType {
+        expected: &'static str,
+        received: &'static str,
+    },
+}
+
+impl RuntimeError {
+    pub fn expected_type(expected: &'static str, received: &'static str) -> Self {
+        Self::ExpectedType { expected, received }
+    }
+}
+
+pub type RunRes<T> = Result<T, RuntimeError>;
+
+/// Identity of a variable reference stored as data. A process-global counter
+/// is enough for the prototype: uniqueness within the process suffices, and
+/// the unification/trail work this precedes decides the final shape
+/// (counter vs uuid).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct VarId(u64);
+
+impl VarId {
+    /// Allocate a fresh, process-unique id.
+    pub fn fresh() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self(NEXT.fetch_add(1, AtomicOrdering::Relaxed))
+    }
+
+    pub fn as_u64(&self) -> u64 {
+        self.0
+    }
+}
+
+/// A first-class value, per `docs/language.md` (taxonomy: primitives, box,
+/// map) plus the execution-layer `var`. Lists are boxes: `[a, b, c]` ≡
+/// `list(a, b, c)` — a box whose head ident is `list` (see
+/// `Value::list`). See `docs/database.md` § Values and groundness for the
+/// total-ordering invariant these impls satisfy.
+#[derive(Debug, Clone)]
+pub enum ValueData {
+    Int(i64),
+    Float(f64),
+    String(String),
+    Bytes(Vec<u8>),
+    Box {
+        id: uuid::Uuid,
+        items: im::Vector<Value>,
+    },
+    /// Map representation per `docs/language.md` § List & Map (sorted,
+    /// key + optional value). The doc says `BTreeMap<Value, Option<Value>>`;
+    /// `im::OrdMap` is the persistent B-tree equivalent with identical
+    /// ordering semantics.
+    Map(im::OrdMap<Value, Option<Value>>),
+    Var {
+        name: String,
+        /// `None`: a bindable runtime var (never storable). `Some(id)`:
+        /// a variable reference as data — a concrete, ground datum naming a
+        /// variable slot; equal ids are the same logical variable and
+        /// `name` is presentation only.
+        id: Option<VarId>,
+    },
+}
+
+impl ValueData {
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Self::Int(_) => "int",
+            Self::Float(_) => "float",
+            Self::String(_) => "string",
+            Self::Bytes(_) => "bytes",
+            Self::Box { .. } => "box",
+            Self::Map(_) => "map",
+            Self::Var { .. } => "var",
+        }
+    }
+}
+
+// Total equality/ordering per `docs/database.md` § Values and groundness:
+// explicitly implemented (never derived — a derived impl on a
+// float-carrying enum would be partial/inconsistent for NaN). Type tag
+// first (declaration order above), then payload; float payloads order by
+// `f64::total_cmp` (IEEE 754 totalOrder) and compare equal exactly when
+// `total_cmp` says Equal — so NaN == NaN, `Eq` is reflexive, and `Value`
+// `Value` is sound as an `im::OrdMap` key; `0.0` and `-0.0` are distinct
+// under both the ordering and the equality (`total_cmp` distinguishes
+// them, as IEEE totalOrder does). Vars with ids compare by id only (`name` is
+// presentation); id-less vars compare by name (they are never stored).
+impl PartialEq for ValueData {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for ValueData {}
+
+impl PartialOrd for ValueData {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for ValueData {
+    fn cmp(&self, other: &Self) -> Ordering {
+        fn tag(v: &ValueData) -> u8 {
+            match v {
+                ValueData::Int(_) => 0,
+                ValueData::Float(_) => 1,
+                ValueData::String(_) => 2,
+                ValueData::Bytes(_) => 3,
+                ValueData::Box { .. } => 4,
+                ValueData::Map(_) => 5,
+                ValueData::Var { .. } => 6,
+            }
+        }
+        match tag(self).cmp(&tag(other)) {
+            Ordering::Equal => {}
+            ord => return ord,
+        }
+        match (self, other) {
+            (ValueData::Int(a), ValueData::Int(b)) => a.cmp(b),
+            (ValueData::Float(a), ValueData::Float(b)) => a.total_cmp(b),
+            (ValueData::String(a), ValueData::String(b)) => a.cmp(b),
+            (ValueData::Bytes(a), ValueData::Bytes(b)) => a.cmp(b),
+            (ValueData::Box { id: ia, items: sa }, ValueData::Box { id: ib, items: sb }) => {
+                ia.cmp(ib).then_with(|| cmp_values(sa, sb))
+            }
+            (ValueData::Map(a), ValueData::Map(b)) => cmp_maps(a, b),
+            (ValueData::Var { name: na, id: ia }, ValueData::Var { name: nb, id: ib }) => {
+                match (ia, ib) {
+                    (Some(a), Some(b)) => a.cmp(b),
+                    (None, None) => na.cmp(nb),
+                    // id-carrying (ground) vars sort before id-less ones
+                    (Some(_), None) => Ordering::Less,
+                    (None, Some(_)) => Ordering::Greater,
+                }
+            }
+            _ => unreachable!("tags equal but variants differ"),
+        }
+    }
+}
+
+fn cmp_values(a: &im::Vector<Value>, b: &im::Vector<Value>) -> Ordering {
+    let (mut ai, mut bi) = (a.iter(), b.iter());
+    loop {
+        match (ai.next(), bi.next()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(x), Some(y)) => {
+                let ord = x.cmp(y);
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+        }
+    }
+}
+
+fn cmp_maps(
+    a: &im::OrdMap<Value, Option<Value>>,
+    b: &im::OrdMap<Value, Option<Value>>,
+) -> Ordering {
+    let (mut ai, mut bi) = (a.iter(), b.iter());
+    loop {
+        match (ai.next(), bi.next()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some((ka, va)), Some((kb, vb))) => {
+                let ord = ka.cmp(kb).then_with(|| va.cmp(vb));
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Value(pub Arc<ValueData>);
+
+impl Value {
+    // construct
+    pub fn int(int: i64) -> Self {
+        Self(Arc::new(ValueData::Int(int)))
+    }
+    pub fn float(float: f64) -> Self {
+        Self(Arc::new(ValueData::Float(float)))
+    }
+    pub fn string(str: String) -> Self {
+        Self(Arc::new(ValueData::String(str)))
+    }
+    pub fn bytes(bytes: impl Into<Vec<u8>>) -> Self {
+        Self(Arc::new(ValueData::Bytes(bytes.into())))
+    }
+    pub fn box_(id: uuid::Uuid, items: impl Into<im::Vector<Value>>) -> Self {
+        Self(Arc::new(ValueData::Box {
+            id,
+            items: items.into(),
+        }))
+    }
+    /// Build a list value: `[a, b, c]` ≡ `list(a, b, c)` — a box whose head
+    /// ident is `list`. Callers must pass the *shared* `list` ident's id so
+    /// all list boxes compare structurally (box ordering is id-first); the
+    /// ident namespace that provides this id arrives with the ident slice,
+    /// until then tests pass a fixed uuid. Lists report type name `"box"`.
+    pub fn list(ident_id: uuid::Uuid, items: impl Into<im::Vector<Value>>) -> Self {
+        Self::box_(ident_id, items)
+    }
+    pub fn map(xs: impl Into<im::OrdMap<Value, Option<Value>>>) -> Self {
+        Self(Arc::new(ValueData::Map(xs.into())))
+    }
+    pub fn var(name: String) -> Self {
+        Self(Arc::new(ValueData::Var { name, id: None }))
+    }
+    pub fn var_trail(name: String, id: VarId) -> Self {
+        Self(Arc::new(ValueData::Var { name, id: Some(id) }))
+    }
+
+    // extract
+    pub fn resolve_int(&self) -> RunRes<i64> {
+        match self.0.as_ref() {
+            ValueData::Int(x) => Ok(*x),
+            _ => Err(RuntimeError::expected_type("int", self.0.type_name())),
+        }
+    }
+    pub fn resolve_float(&self) -> RunRes<f64> {
+        match self.0.as_ref() {
+            ValueData::Float(x) => Ok(*x),
+            _ => Err(RuntimeError::expected_type("float", self.0.type_name())),
+        }
+    }
+    pub fn resolve_string(&self) -> RunRes<&str> {
+        match self.0.as_ref() {
+            ValueData::String(x) => Ok(x),
+            _ => Err(RuntimeError::expected_type("string", self.0.type_name())),
+        }
+    }
+    pub fn resolve_bytes(&self) -> RunRes<&[u8]> {
+        match self.0.as_ref() {
+            ValueData::Bytes(x) => Ok(x),
+            _ => Err(RuntimeError::expected_type("bytes", self.0.type_name())),
+        }
+    }
+    pub fn resolve_box(&self) -> RunRes<(uuid::Uuid, im::Vector<Value>)> {
+        match self.0.as_ref() {
+            ValueData::Box { id, items } => Ok((*id, items.clone())),
+            _ => Err(RuntimeError::expected_type("box", self.0.type_name())),
+        }
+    }
+    pub fn resolve_map(&self) -> RunRes<im::OrdMap<Value, Option<Value>>> {
+        match self.0.as_ref() {
+            ValueData::Map(map) => Ok(map.clone()),
+            _ => Err(RuntimeError::expected_type("map", self.0.type_name())),
+        }
+    }
+    pub fn resolve_var(&self) -> RunRes<(&str, Option<VarId>)> {
+        match self.0.as_ref() {
+            ValueData::Var { name, id } => Ok((name, id.clone())),
+            _ => Err(RuntimeError::expected_type("var", self.0.type_name())),
+        }
+    }
+
+    // utils
+    pub fn type_name(&self) -> &'static str {
+        self.0.type_name()
+    }
+
+    /// True when no reachable var lacks an id. Id-carrying var references
+    /// are ground, storable values; id-less vars are bindable and never
+    /// storable (ground-before-assert, `docs/database.md`).
+    pub fn ground(&self) -> bool {
+        match self.0.as_ref() {
+            ValueData::Int(_)
+            | ValueData::Float(_)
+            | ValueData::String(_)
+            | ValueData::Bytes(_) => true,
+            ValueData::Box { items, .. } => items.iter().all(|v| v.ground()),
+            ValueData::Map(map) => map
+                .iter()
+                .all(|(k, v)| k.ground() && v.as_ref().map(|v| v.ground()).unwrap_or(true)),
+            ValueData::Var { id, .. } => id.is_some(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use im::ordmap;
+
+    const LIST_IDENT: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-000000000001");
+
+    fn err_type(v: &Value, f: impl FnOnce(&Value) -> Result<(), RuntimeError>) -> &'static str {
+        match f(v) {
+            Err(RuntimeError::ExpectedType { expected, .. }) => expected,
+            Ok(_) => panic!("expected type error"),
+        }
+    }
+
+    #[test]
+    fn value_roundtrip() {
+        assert_eq!(Value::int(7).resolve_int().unwrap(), 7);
+        assert_eq!(Value::float(2.5).resolve_float().unwrap(), 2.5);
+        assert_eq!(Value::string("hi".into()).resolve_string().unwrap(), "hi");
+        assert_eq!(Value::bytes([1u8, 2]).resolve_bytes().unwrap(), &[1u8, 2]);
+
+        let (id, items) = Value::list(LIST_IDENT, vec![Value::int(1), Value::int(2)])
+            .resolve_box()
+            .unwrap();
+        assert_eq!(id, LIST_IDENT);
+        assert_eq!(items.len(), 2);
+        // lists report type name "box"
+        assert_eq!(
+            Value::list(LIST_IDENT, Vec::<Value>::new()).type_name(),
+            "box"
+        );
+
+        let m: im::OrdMap<Value, Option<Value>> = ordmap! {Value::int(1) => Some(Value::int(2))};
+        assert_eq!(Value::map(m.clone()).resolve_map().unwrap(), m);
+
+        let v = Value::var("x".into());
+        let (name, id) = v.resolve_var().unwrap();
+        assert_eq!((name, id.clone()), ("x", None));
+        assert_eq!(v.type_name(), "var");
+
+        // error paths carry the right expected/received names
+        assert_eq!(
+            err_type(&Value::int(1), |v| v.resolve_float().map(drop)),
+            "float"
+        );
+        // resolve_map's error must name "map", not "box" (bug fix)
+        assert_eq!(
+            err_type(&Value::int(1), |v| v.resolve_map().map(drop)),
+            "map"
+        );
+        assert_eq!(
+            err_type(&Value::box_(uuid::Uuid::nil(), vec![]), |v| v
+                .resolve_int()
+                .map(drop)),
+            "int"
+        );
+        assert_eq!(
+            err_type(&Value::string("s".into()), |v| v.resolve_bytes().map(drop)),
+            "bytes"
+        );
+        assert_eq!(
+            err_type(&Value::int(1), |v| v.resolve_var().map(drop)),
+            "var"
+        );
+        assert_eq!(
+            err_type(&Value::float(1.0), |v| v.resolve_string().map(drop)),
+            "string"
+        );
+    }
+
+    #[test]
+    fn value_total_order() {
+        // tag-first across types
+        let mut vs = vec![
+            Value::var("z".into()),
+            Value::bytes([9u8]),
+            Value::string("a".into()),
+            Value::map(ordmap! {}),
+            Value::int(-5),
+            Value::box_(uuid::Uuid::nil(), vec![]),
+            Value::float(0.0),
+        ];
+        let expected = vec![
+            Value::int(-5),
+            Value::float(0.0),
+            Value::string("a".into()),
+            Value::bytes([9u8]),
+            Value::box_(uuid::Uuid::nil(), vec![]),
+            Value::map(ordmap! {}),
+            Value::var("z".into()),
+        ];
+        vs.sort();
+        assert_eq!(vs, expected);
+
+        // IEEE totalOrder for floats: -NaN < -0.0 < 0.0 < NaN
+        let neg_nan = Value::float(-f64::NAN);
+        let neg_zero = Value::float(-0.0);
+        let pos_zero = Value::float(0.0);
+        let nan = Value::float(f64::NAN);
+        assert!(neg_nan < neg_zero);
+        assert!(neg_zero < pos_zero);
+        assert!(pos_zero < nan);
+
+        // equality via total_cmp: NaN == NaN (Eq reflexive). -0.0 and 0.0
+        // are NOT equal: total_cmp (IEEE totalOrder) distinguishes them,
+        // which also places -0.0 < 0.0 in the ordering
+        assert_eq!(Value::float(f64::NAN), Value::float(f64::NAN));
+        assert_ne!(neg_zero, pos_zero);
+
+        // id-carrying vars: id is identity, name is not
+        let id = VarId::fresh();
+        assert_eq!(
+            Value::var_trail("a".into(), id.clone()),
+            Value::var_trail("b".into(), id.clone())
+        );
+        // different ids differ regardless of name
+        assert_ne!(
+            Value::var_trail("x".into(), VarId::fresh()),
+            Value::var_trail("x".into(), VarId::fresh())
+        );
+        // id-carrying sorts before id-less
+        assert!(Value::var_trail("x".into(), VarId::fresh()) < Value::var("x".into()));
+    }
+
+    #[test]
+    fn map_with_value_keys() {
+        let mut m = im::OrdMap::new();
+        let nested_key = Value::list(LIST_IDENT, vec![Value::int(1), Value::int(2)]);
+        m.insert(nested_key.clone(), Some(Value::string("v".into())));
+        assert_eq!(m.get(&nested_key), Some(&Some(Value::string("v".into()))));
+        // NaN key is retrievable (reflexive equality)
+        m.insert(Value::float(f64::NAN), None);
+        assert_eq!(m.get(&Value::float(f64::NAN)), Some(&None));
+        assert_eq!(m.len(), 2);
+    }
+
+    #[test]
+    fn ground_detection() {
+        assert!(Value::int(1).ground());
+        assert!(Value::float(1.0).ground());
+        assert!(Value::string("s".into()).ground());
+        assert!(Value::bytes([0u8]).ground());
+        assert!(Value::map(ordmap! {}).ground());
+        assert!(Value::var_trail("x".into(), VarId::fresh()).ground());
+
+        assert!(!Value::var("x".into()).ground());
+        assert!(!Value::list(LIST_IDENT, vec![Value::int(1), Value::var("x".into())]).ground());
+        let m: im::OrdMap<Value, Option<Value>> =
+            ordmap! {Value::int(1) => Some(Value::var("x".into()))};
+        assert!(!Value::map(m).ground());
+    }
+}
