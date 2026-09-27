@@ -18,6 +18,7 @@ When a design fork is decided, record it as an architecture decision record at `
 
 ## Build & Test
 
+- `cargo +nightly fmt`
 - `cargo build`
 - `cargo test`
 

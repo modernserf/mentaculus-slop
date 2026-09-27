@@ -36,7 +36,10 @@ pub enum Ast {
     /// `{..}` — entries are boxes or `key => value` pairs.
     Map(Vec<Spanned<MapItem>>),
     /// `foo.bar(123)` — head may be a dotted ident or an operator (`=(a, b)`).
-    Box { head: String, items: Vec<Spanned<Ast>> },
+    Box {
+        head: String,
+        items: Vec<Spanned<Ast>>,
+    },
     /// `[p, q]:: body end`
     ListClause(Vec<Spanned<Ast>>, Vec<Spanned<Ast>>),
     /// `some.clause(p):: body end`

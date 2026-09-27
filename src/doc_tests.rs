@@ -23,8 +23,7 @@ fn repo_path(rel: &str) -> std::path::PathBuf {
 }
 
 fn read_doc(rel: &str) -> String {
-    std::fs::read_to_string(repo_path(rel))
-        .unwrap_or_else(|e| panic!("failed to read {rel}: {e}"))
+    std::fs::read_to_string(repo_path(rel)).unwrap_or_else(|e| panic!("failed to read {rel}: {e}"))
 }
 
 /// Rows of DESIGN.md's consolidated open-questions table as
@@ -471,8 +470,9 @@ fn adr_0012_recorded() {
         design.contains("adr/0012-fixed-operator-set.md"),
         "DESIGN.md's ADR index does not list ADR-0012"
     );
-    let language = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/language.md"))
-        .expect("can read docs/language.md");
+    let language =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/language.md"))
+            .expect("can read docs/language.md");
     assert!(
         language.contains("string.concat(greeting, \"hello, \", name)"),
         "language.md should carry the string.concat predicate example (ADR-0012)"
@@ -516,8 +516,9 @@ fn adr_0013_recorded() {
         design.contains("adr/0013-splat-desugaring.md"),
         "DESIGN.md's ADR index does not list ADR-0013"
     );
-    let language = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/language.md"))
-        .expect("can read docs/language.md");
+    let language =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/language.md"))
+            .expect("can read docs/language.md");
     assert!(
         language.contains("foo(1, 2, @bar(3, 4))"),
         "language.md should carry the splat desugaring example (ADR-0013)"
@@ -590,8 +591,9 @@ fn adr_0014_recorded() {
         design.contains("**Resolved** (ADR-0014, ADR-0015)"),
         "DESIGN.md row 20 should be resolved via ADR-0014 + ADR-0015"
     );
-    let language = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/language.md"))
-        .expect("can read docs/language.md");
+    let language =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/language.md"))
+            .expect("can read docs/language.md");
     assert!(
         language.contains("desugaring in [ADR-0014]"),
         "language.md's #20 entry should still cite ADR-0014's desugaring (marker now [ADR-0015], pinned in adr_0015_recorded)"
@@ -657,8 +659,9 @@ fn adr_0015_recorded() {
         design.contains("binding slots are clause-head slots"),
         "DESIGN.md row 20 should state the clause-head-slot rule"
     );
-    let language = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/language.md"))
-        .expect("can read docs/language.md");
+    let language =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/language.md"))
+            .expect("can read docs/language.md");
     assert!(
         language.contains(": decided in [ADR-0015]"),
         "language.md's #20 entry should carry the decided marker the sync heuristic matches"
@@ -793,8 +796,7 @@ fn glossary_branching_terms() {
 /// number of top-level entries the old glossary markdown entries fence held.
 #[test]
 fn glossary_entry_count() {
-    let data = std::fs::read_to_string(GLOSSARY_PATH)
-        .expect("can read docs/glossary.mnt");
+    let data = std::fs::read_to_string(GLOSSARY_PATH).expect("can read docs/glossary.mnt");
     let entries = crate::validator::parse_entries(&data)
         .unwrap_or_else(|e| panic!("glossary.mnt failed to parse: {e:?}"));
     // 100: ok/fail reworked into the ok/fail value triple; expect.eq, test.eq,
@@ -838,9 +840,10 @@ fn test_no_glossary_md_references() {
 /// AC.5 — redistributed glossary prose landed in the docs that own it.
 #[test]
 fn glossary_prose_redistributed() {
-    let read =
-        |p: &str| std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(p))
-            .unwrap_or_else(|e| panic!("can read {p}: {e}"));
+    let read = |p: &str| {
+        std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(p))
+            .unwrap_or_else(|e| panic!("can read {p}: {e}"))
+    };
     let design = read("docs/DESIGN.md");
     assert!(
         design.contains("glossary.mnt") && design.contains("authoritative"),

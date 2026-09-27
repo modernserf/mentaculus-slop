@@ -4,11 +4,10 @@
 //! Deeper validation (type-expression grammar per ADR-0003, structural shape
 //! conformance) is deliberately deferred to a follow-up pass.
 
-use std::collections::{HashMap, HashSet};
-
 use crate::ast::Ast;
 use crate::lexer::Span;
-use crate::parser::{parse_top, ParseError};
+use crate::parser::{ParseError, parse_top};
+use std::collections::{HashMap, HashSet};
 
 /// Attrs/items an entry may use. Item heads must be in this set.
 pub const KNOWN_ITEMS: &[&str] = &[
@@ -62,7 +61,11 @@ pub fn parse_entries(text: &str) -> Result<Vec<Entry>, Vec<ParseError>> {
     let mut errs = Vec::new();
     for e in top {
         match e.node {
-            Ast::Box { head, items } => entries.push(Entry { head, span: e.span, items }),
+            Ast::Box { head, items } => entries.push(Entry {
+                head,
+                span: e.span,
+                items,
+            }),
             _ => errs.push(ParseError {
                 span: e.span,
                 message: "expected a top-level entry box".into(),
@@ -161,7 +164,11 @@ pub fn validate(entries: &[Entry]) -> Result<(), String> {
 
     for entry in entries {
         // 1. db.doc presence
-        if !entry.items.iter().any(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.doc")) {
+        if !entry
+            .items
+            .iter()
+            .any(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.doc"))
+        {
             errors.push(format!("entry {} is missing db.doc", entry.head));
         }
         // 2. every top-level item head is a known attr
@@ -197,8 +204,14 @@ pub fn validate(entries: &[Entry]) -> Result<(), String> {
             if let Ast::Box { head, items } = &item.node {
                 let refs = box_heads_in(items);
                 match head.as_str() {
-                    "db.schema" => direct_schemas.entry(entry.head.as_str()).or_default().extend(refs),
-                    "db.schema.extends" => extends_edges.entry(entry.head.as_str()).or_default().extend(refs),
+                    "db.schema" => direct_schemas
+                        .entry(entry.head.as_str())
+                        .or_default()
+                        .extend(refs),
+                    "db.schema.extends" => extends_edges
+                        .entry(entry.head.as_str())
+                        .or_default()
+                        .extend(refs),
                     _ => {}
                 }
             }
@@ -224,7 +237,9 @@ pub fn validate(entries: &[Entry]) -> Result<(), String> {
         let entry = match entries.iter().find(|e| e.head == *name) {
             Some(e) => e,
             None => {
-                errors.push(format!("type-capable entity {name}() has no glossary entry"));
+                errors.push(format!(
+                    "type-capable entity {name}() has no glossary entry"
+                ));
                 continue;
             }
         };
@@ -248,7 +263,11 @@ pub fn validate(entries: &[Entry]) -> Result<(), String> {
                 continue;
             }
         };
-        if !entry.items.iter().any(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.shape")) {
+        if !entry
+            .items
+            .iter()
+            .any(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.shape"))
+        {
             errors.push(format!("entry {name}() lacks a db.shape(...) item"));
         }
     }
@@ -318,7 +337,12 @@ pub fn lint_doc_entries(doc: &str) -> Result<(), String> {
         .map_err(|e| format!("cannot read {GLOSSARY_PATH}: {e}"))?;
     let entries = parse_entries(&base).map_err(|e| {
         e.iter()
-            .map(|e| format!("glossary parse error at byte {}: {}", e.span.start, e.message))
+            .map(|e| {
+                format!(
+                    "glossary parse error at byte {}: {}",
+                    e.span.start, e.message
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n")
     })?;
@@ -368,17 +392,29 @@ mod tests {
         let mut e = entries("foo(db.doc(\"x\") db.bogus(\"y\"))");
         let mut all = ok.clone();
         all.append(&mut e);
-        assert!(validate(&all).unwrap_err().contains("unknown item head db.bogus"));
+        assert!(
+            validate(&all)
+                .unwrap_err()
+                .contains("unknown item head db.bogus")
+        );
 
         // fault 3: undefined ident reference (inside a clause body, too)
         let mut e = entries("foo(db.doc(\"x\") db.schema(nonexistent()))");
         let mut all = ok.clone();
         all.append(&mut e);
-        assert!(validate(&all).unwrap_err().contains("undefined ident nonexistent"));
+        assert!(
+            validate(&all)
+                .unwrap_err()
+                .contains("undefined ident nonexistent")
+        );
         let mut e = entries("foo(db.doc(\"x\") test():: ghost() end)");
         let mut all = ok.clone();
         all.append(&mut e);
-        assert!(validate(&all).unwrap_err().contains("undefined ident ghost"));
+        assert!(
+            validate(&all)
+                .unwrap_err()
+                .contains("undefined ident ghost")
+        );
 
         // fault 4: type-capable entity not a member of db.type
         let text = "value(db.doc(\"v\"))\nint(db.doc(\"i\") db.schema(value()))\n";
@@ -480,7 +516,11 @@ mod tests {
         // hermetic: validate example fences against a minimal base entry set
         let base = infra();
         let doc = "text\n```\nint(db.doc(\"i again\") db.schema(value()))\n```\n";
-        assert!(lint_doc_entries_with(&base, doc).is_ok(), "{:?}", lint_doc_entries_with(&base, doc));
+        assert!(
+            lint_doc_entries_with(&base, doc).is_ok(),
+            "{:?}",
+            lint_doc_entries_with(&base, doc)
+        );
         // drift: an undefined ident inside an example fence is reported
         let bad = "text\n```\nint(db.doc(\"i again\") db.schema(ghost()))\n```\n";
         let errs = lint_doc_entries_with(&base, bad).unwrap_err();
