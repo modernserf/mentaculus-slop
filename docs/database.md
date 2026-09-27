@@ -13,6 +13,7 @@ The database is the single source of mutable state in Mentaculus. Persistent dat
 - **Transaction ids are UUIDv7** (see [Ids](#ids)), so log order ≈ time order. This is a convenience, not a guarantee: id order is approximate under clock skew and is never treated as causal order.
 - It is common for attributes to have **multiple values** (cardinality-many).
 - **Lots but not all** historical data is kept — partial history retention, with the liveness policy as an open question. Retention follows **per-branch reachability**: a datom is retained if its transaction is reachable from any live ref (branch, tag, open checkout basis); GC collects transactions unreachable from all refs. See [Commits and branches](#commits-and-branches) and Open Questions.
+- The glossary (`docs/glossary.mnt`) is itself loaded into a database as ordinary datoms by the loader in `src/glossary.rs`: one `db.ident` datom per newly minted entity plus each entry's attr datoms, in a single transaction.
 
 ### Commits and branches
 
