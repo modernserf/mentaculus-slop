@@ -577,3 +577,44 @@ string.utf8.decode(
     db.doc("Bytes to text: string.utf8.decode(out, bytes) binds out to the string when bytes is valid UTF-8, fail() otherwise (the ok/fail value triple). The checked bytes↔text conversion. See stdlib.md 'Strings'.")
     db.schema(goal())
 )
+
+db.error(
+    db.doc("Enum-type schema for the standard error values: a thrown standard error is a box value whose head entity is a case schema and whose items conform to the case's db.shape — no error datoms are stored (ADR-0016). Declares exactly one requirement, db.error.message (goal-typed, implemented per case): the interface-method pattern. Extends db.type() via db.schema.extends, so the enum is a type expression — type.check(db.error(), err) accepts any standard error. Throw carries an arbitrary value (ADR-0011 decision 6): the enum is convention and convenience over that freedom, never engine-enforced. See stdlib.md 'Errors'.")
+    db.schema(db.schema())
+    db.schema.extends(db.type())
+    db.schema.attr(db.error.message())
+)
+
+db.error.message(
+    db.doc("The one requirement db.error declares on its cases: a goal-typed attr — each case implements it as a goal [msg, err]:: receiving the error box and binding msg to the human-facing message. Computed at render time, never stored per-value; the interface-method pattern (ADR-0016). goal() is not a type expression in the closed type grammar — the goal-typed attr is the documented exception. See stdlib.md 'Errors'.")
+    db.schema(db.attr())
+    db.attr.type(goal())
+)
+
+db.error.not_found(
+    db.doc("Standard error case: a lookup expected to find something found nothing and the zero-solution result was treated as exceptional — the stdlib's fail() convention covers the normal zero-solutions case; this case is for the exceptional reading. db.shape([value()]): slot 0 is the sought value. A db.schema(db.error()) case extending db.error via db.schema.extends, so a not_found value is a db.error for type checking; implements db.error.message. See stdlib.md 'Errors'.")
+    db.schema(db.error())
+    db.schema.extends(db.error())
+    db.shape([value()])
+)
+
+db.error.type_mismatch(
+    db.doc("Standard error case: a value failed a type expectation — type.check, checked conversions, engine-side shape expectations. db.shape([string(), string()]): expected type name, received type name. A db.schema(db.error()) case extending db.error via db.schema.extends, so a type_mismatch value is a db.error for type checking; implements db.error.message. See stdlib.md 'Errors'.")
+    db.schema(db.error())
+    db.schema.extends(db.error())
+    db.shape([string(), string()])
+)
+
+db.error.unhandled(
+    db.doc("Standard error case, the top-level boundary: what an error boundary raises when an unhandled throw reaches the root (ADR-0011's error-boundary motivation). db.shape([value()]): slot 0 is the original thrown value, which may be any value at all. A db.schema(db.error()) case extending db.error via db.schema.extends, so an unhandled value is a db.error for type checking; implements db.error.message. See stdlib.md 'Errors'.")
+    db.schema(db.error())
+    db.schema.extends(db.error())
+    db.shape([value()])
+)
+
+db.error.wrapped(
+    db.doc("Standard error case, the cause-chaining wrapper: when an error is raised while handling another error, it is raised as db.error.wrapped(context, error) — slot 0 the context (the error being handled, or any non-error context such as the offending value), slot 1 the wrapped error. Chains are inspected by unification on slots; the wrapper's message goal renders the inner error's message — no walk-the-chain API. A db.schema(db.error()) case extending db.error via db.schema.extends; implements db.error.message. See stdlib.md 'Errors'.")
+    db.schema(db.error())
+    db.schema.extends(db.error())
+    db.shape([value(), value()])
+)

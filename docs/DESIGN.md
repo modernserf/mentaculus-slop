@@ -80,6 +80,7 @@ The three subsystems relate as follows:
 | `db.shape` | Attr holding a box-valued entity's positional type shape — one datom, a list of type expressions; carrying it makes the entity's instances box values (ADR-0003). |
 | `db.type` | Schema marker for entities whose instances may appear in type-expression position (ADR-0003). |
 | `type.check` | Goal checking value conformity: walks the declarative type-expression grammar (ADR-0003). |
+| `db.error` | Enum-type schema for standard error values (ADR-0016): a thrown error is a box headed by a case entity conforming to its `db.shape`; the `db.error.message` attr is goal-typed, implemented per case (computed, never stored); cases `not_found`, `type_mismatch`, `unhandled`, and the cause-chaining wrapper `wrapped`. Throw accepts any value — convention, never engine-enforced; enum-wide catch open (#50); diagnostics deferred to #43. |
 
 Naming note: "box" is not settled. Alternatives under consideration include terms abstract enough to cover both data and call roles; the naming question is tracked in open questions.
 
@@ -113,6 +114,7 @@ Cross-cutting docs:
 - [0013 — Splat desugaring: `@` as pure goal-lift sugar with free backtracking; splat-after `@@` dropped](adr/0013-splat-desugaring.md)
 - [0014 — Comprehension desugaring: `[x for ...]` as exact sugar over the splat and `list.collect`/`map.collect`; binding grammar still open](adr/0014-comprehension-desugaring.md)
 - [0015 — Comprehension binding slots: clause-head slots, expressions allowed; ADR-0005 pair-side restriction lifted; question #20 resolved](adr/0015-comprehension-binding-slots.md)
+- [0016 — Error value model: errors as box values, `db.error` enum-type schema, goal-typed message attr (interface-method pattern), cause chaining via the `db.error.wrapped` wrapper case](adr/0016-error-value-model.md)
 
 ## Open Questions
 
@@ -123,7 +125,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 1 | Name for "box" — needs an abstract term not already claimed | language.md | discuss |
 | 2 | Concrete syntax/notation for the language — a working front end now exists (`src/lexer.rs`, `src/parser.rs`) and is enforced by tests; the enforced subset is documented in language.md ("Concrete Syntax"), and the operator set is partially decided (ADR-0012) — fixed and enumerated, no user-definable infix; the question stays open for the unimplemented remainder | language.md | operator set decided (ADR-0012); remainder discuss |
 | 3 | Module/namespace story | language.md | ADR |
-| 4 | **Resolved** (ADR-0011): minimal taxonomy — fail (zero solutions, consumed by control flow) vs. throw (abortive escape carrying an arbitrary goal value, dispatched by `catch` via unification); throw propagation is cancellation; unhandled throw bubbles to the root. Error classes and standard error-value schemas deferred to the prototype. Row kept for numbering stability | language.md | resolved (ADR-0011) |
+| 4 | **Resolved** (ADR-0011): minimal taxonomy — fail (zero solutions, consumed by control flow) vs. throw (abortive escape carrying an arbitrary goal value, dispatched by `catch` via unification); throw propagation is cancellation; unhandled throw bubbles to the root. Standard error-value schemas since decided in ADR-0016 (stdlib.md "Errors"); classes and stack traces still deferred. Row kept for numbering stability | language.md | resolved (ADR-0011) |
 | 5 | How pattern-matching grammar interacts with db.idents | language.md | discuss |
 | 6 | **Resolved** (ADR-0011): cancellation is cooperative and observed at effect boundaries — a cancelled task runs pure computation arbitrarily further but terminates without performing its next `use` effect; cancellation is silent; collectors signal cancellation and join to quiescence. Row kept for numbering stability | language.md | resolved (ADR-0011) |
 | 7 | State/history retention — liveness policy. Shape decided (ADR-0008): retention is per-branch reachability — a datom is retained if its transaction is reachable from any live ref (branch, tag, open checkout basis); GC collects the rest. Still open: what makes a ref live, and when checkouts/branches are collected | database.md | shaped by ADR-0008; discuss liveness policy |
@@ -161,7 +163,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 39 | Capture-set event vocabulary: which event kinds exist for `ui.section` capture sets, and the keyboard focus model (remaining sub-question of #12, ADR-0010) | browser.md | discuss, then ADR |
 | 40 | What does the time model expose — instant/duration/civil? One clock, one zone? How do instants interoperate with UUIDv7 tx ids? | stdlib.md | discuss |
 | 41 | Structured text shape: block tree schema, inline markup, relation to views; resolves #16 | stdlib.md | discuss, then ADR |
-| 42 | Which built-in error schemas exist, and what is the cause-chaining convention? Resolves the ADR-0011 deferral | stdlib.md | discuss, then ADR |
+| 42 | **Resolved** (ADR-0016; stdlib.md "Errors"): standard error values are box values — `db.error` is the enum-type schema (extends `db.type()` via `db.schema.extends`; one requirement, the goal-typed `db.error.message` attr, implemented per case as a `[msg, err]::` goal — the interface-method pattern; message computed, never stored). Initial cases, each a `db.schema(db.error())` case extending it via `db.schema.extends`: `db.error.not_found` (`[value()]`, the sought value), `db.error.type_mismatch` (`[string(), string()]`, expected/received type names), `db.error.unhandled` (`[value()]`, the original thrown value, the top-level boundary case), `db.error.wrapped` (`[value(), value()]` — slot 0 context, slot 1 the wrapped error). Exact-case catch is plain unification; enum-wide catch is open as #50; diagnostics deferred to #43 | stdlib.md | resolved |
 | 43 | Parser value representation; does `span` live here or in the language core? | stdlib.md | discuss |
 | 44 | `bytes` is a language primitive (language.md "Values") — does `uuid` join the primitive list, where does each primitive's operation vocabulary live, and what is the `bytes` literal syntax (subsumes #29)? | stdlib.md | discuss |
 | 45 | **Resolved** (in place, stdlib.md "Booleans, options, and results"): yes — `option`/`result` values exist as the `ok`/`fail` value triple, overloaded by arity (boolean / option / result readings), with lift converters `boolean`/`option`/`result` and exactly-one-solution semantics (multiple solutions of a lifted goal are an error). Current working names | stdlib.md | resolved |
@@ -169,6 +171,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 47 | Random source: representation, seeding, splitting under immutability | stdlib.md | discuss |
 | 48 | First-class stream value vs. goal convention for producers | stdlib.md | discuss |
 | 49 | **Resolved** (in place, stdlib.md "Strings"): graphemes are the user-facing unit (`string.length` counts grapheme clusters, `string.graphemes` enumerates them); segmentation is pinned to UAX #29 as of Unicode 17.0.0 (engine-side via `unicode-segmentation` 1.13.x; the pinned Unicode version is part of the language contract); equality is byte-exact — no normalization, which is deferred, not rejected; UTF-8 is the canonical bytes↔text encoding (`string.utf8.encode` always succeeds, `string.utf8.decode` is `fail()` on invalid bytes); strings stay an opaque primitive with an operation vocabulary, never a list of graphemes | stdlib.md | resolved |
+| 50 | Does `catch` extend to schema-membership matching — a clause head naming a schema (`db.error(err)`) matching any thrown value whose box head is a member case? Plain unification is case-exact (a thrown box's head entity is the case, not the enum), so enum-wide error catching waits on this; exact-case and bare-variable catches work today (ADR-0016) | language.md | discuss |
 
 ## Architecture Decision Summary
 

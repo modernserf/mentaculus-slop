@@ -409,13 +409,24 @@ fn doc_drift_terms() {
 
     // (e) required decision markers in docs/stdlib.md: the strings section
     // (open question #49) — graphemes as the user-facing unit, the pinned
-    // Unicode segmentation version, and the checked UTF-8 decode.
+    // Unicode segmentation version, and the checked UTF-8 decode. Plus the
+    // error enum (open question #42, ADR-0016) — the cases and the
+    // wrapper-case cause rule.
     let stdlib_doc = &sources
         .iter()
         .find(|(p, _)| p.ends_with("stdlib.md"))
         .expect("docs/stdlib.md present")
         .1;
-    let required_stdlib = ["grapheme", "Unicode 17.0.0", "string.utf8.decode"];
+    let required_stdlib = [
+        "grapheme",
+        "Unicode 17.0.0",
+        "string.utf8.decode",
+        "db.error.not_found",
+        "db.error.type_mismatch",
+        "db.error.unhandled",
+        "db.error.wrapped",
+        "raised as `db.error.wrapped(context, error)`",
+    ];
     for marker in required_stdlib {
         assert!(
             stdlib_doc.contains(marker),
@@ -821,10 +832,12 @@ fn glossary_entry_count() {
     // (point, size, rect + arithmetic, rect ops, ui.* conversions — stdlib.md
     // "Geometry"); 5 more for the strings family (string.concat, string.length,
     // string.graphemes, string.utf8.encode, string.utf8.decode — stdlib.md
-    // "Strings").
+    // "Strings"); 6 for the error enum (db.error, db.error.message, and the
+    // cases db.error.not_found, db.error.type_mismatch, db.error.unhandled,
+    // db.error.wrapped — stdlib.md "Errors", ADR-0016).
     assert_eq!(
         entries.len(),
-        120,
+        126,
         "glossary entry count changed; update this test deliberately"
     );
 }
@@ -1125,4 +1138,43 @@ fn stdlib_question_numbers() {
             );
         }
     }
+}
+
+/// ADR-0016 (error value model) exists, follows the template's section
+/// structure, is listed in DESIGN.md's ADR index, and carries the decided
+/// terminology: errors as box values, the enum-type schema, the goal-typed
+/// message attr (interface-method pattern), and the wrapper-case cause
+/// convention.
+#[test]
+fn adr_0016_recorded() {
+    let adr = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/adr/0016-error-value-model.md"
+    ))
+    .expect("docs/adr/0016-error-value-model.md exists");
+    for heading in ["## Context", "## Decision", "## Consequences"] {
+        assert!(
+            adr.contains(heading),
+            "ADR-0016 is missing template section heading {heading:?}"
+        );
+    }
+    for marker in [
+        "box value",
+        "enum-type schema",
+        "db.error.wrapped",
+        "interface-method",
+        "computed, not stored",
+        "db.schema.extends(db.error())",
+    ] {
+        assert!(
+            adr.contains(marker),
+            "ADR-0016 is missing decided terminology {marker:?}"
+        );
+    }
+    let design = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/DESIGN.md"))
+        .expect("can read docs/DESIGN.md");
+    assert!(
+        design.contains("adr/0016-error-value-model.md"),
+        "DESIGN.md's ADR index does not list ADR-0016"
+    );
 }

@@ -42,7 +42,25 @@ UTF-8 concatenation is closed: `string.concat` of valid strings is always valid 
 Deferred (not decided against): slice/index-by-grapheme-position, case conversion (needs version-pinned Unicode case tables — the same pinning pattern as segmentation), normalization, and word/sentence segmentation.
 
 ### Errors
-- ADR-0011 deferred error classes and standard error-value schemas to the   prototype. Plan: a small set of standard error-box schemas   (`db.error.not_found`, `db.error.type_mismatch`, …), a cause-chaining   convention, and a diagnostic type. No class hierarchy — throw carries an   arbitrary value.
+
+Standard error values are ordinary box values, not stored entities: `db.error.type_mismatch("int", "string")` is a box whose head entity is the error case and whose items conform to the case's `db.shape`. `db.error` itself is the enum-type schema — an interface; each case implements it. Decided in [ADR-0016](adr/0016-error-value-model.md), resolving ADR-0011's deferral. Throw still carries an arbitrary value ([ADR-0011](adr/0011-effects-and-cancellation.md) decision 6): the enum is a convenience vocabulary over that freedom, never engine-enforced — an error thrown by user code may be any value at all.
+
+**The enum schema.** `db.error` extends `db.type()` via `db.schema.extends`, so standard errors are type-checkable: `type.check(db.error(), err)` accepts any of them. It declares exactly one requirement, `db.error.message` — a goal-typed attr. Each case implements it as a goal `[msg, err]::` (error box in, human-facing message out): the message is **computed, never stored** — nothing about an error value is persisted, and rendering is dispatch on the case entity.
+
+**The cases** (the whole initial set; more join when concrete need appears):
+
+- `db.error.not_found` — `db.shape([value()])`, slot 0 the sought value: a lookup expected to find something found nothing and the zero-solution result was treated as exceptional (the stdlib's `fail()` convention covers the normal zero-solutions case; this case is for the exceptional reading, e.g. a required record).
+- `db.error.type_mismatch` — `db.shape([string(), string()])`, expected and received type names: a value failed a type expectation (`type.check`, checked conversions, engine-side shape expectations).
+- `db.error.unhandled` — `db.shape([value()])`, slot 0 the original thrown value: what a top-level error boundary raises when an unhandled throw reaches the root (ADR-0011's error-boundary motivation).
+- `db.error.wrapped` — `db.shape([value(), value()])`: the cause-chaining case, below.
+
+Cases declare `db.schema(db.error())` (case-of) and `db.schema.extends(db.error())` (a case's values are thereby enum values).
+
+**Catching.** Matching a case in `catch` is plain unification on the box — `catch(db.error.type_mismatch(expected, received):: ... end, [...])` — and a bare-variable head (`catch(err:: ...)`) unifies with any thrown value: the catch-all. Catching the enum as a whole (`catch(db.error(err):: ...)`) cannot be plain unification — the thrown box's head entity is the case, not `db.error` — so enum-wide filtering waits on schema-membership matching in `catch` semantics (open question #50, owned by language.md). Exact-case and catch-all uses work today; user errors remain free-form, catchable by unifying against any value. For the unhandled-throw story, see ADR-0011 decision 5 (throw propagation is cancellation).
+
+**Cause chaining.** When an error is raised while handling another error, it is raised as `db.error.wrapped(context, error)` — slot 0 the context (the error being handled, or any non-error value such as the offending value, or a span once #43 lands), slot 1 the wrapped error. Chains are inspected by unification on slots; the wrapper's message goal renders the inner error's message, so display-level chain-walking falls out without a walk-the-chain API.
+
+**Diagnostics deferred.** The sketch's promised diagnostic type (message + position for user-facing reporting) waits for `span` (open question #43) — a dependency, not an omission.
 
 ### Parsing
 - First-class parser values (combinator style, not DCG style).
@@ -147,6 +165,7 @@ JSON/interchange formats (values are already data), regex (combinators cover it)
 - Spans are defined once here and reused, never redefined per subsystem;   primitives live in the language core, and their operation vocabulary is   defined once here for the same reason.
 - Geometry values (`point`, `size`, `rect`) are immutable, admit the total   value ordering (as boxes), and share the coordinate orientation with   `ui.position` (top-left origin, y-down) — no conversion flips axes.
 - String operations are deterministic under the pinned Unicode version   (17.0.0); string equality is byte-exact (no normalization).
+- Error values are ordinary box values admitting the total value ordering;   `db.error` is an enum-type schema whose cases are schema entities   (ADR-0016); throw accepts any value, and the standard error vocabulary is   convention and convenience, never enforced by the engine.
 
 ## Open Questions
 
@@ -154,7 +173,7 @@ JSON/interchange formats (values are already data), regex (combinators cover it)
 |---|---|---|---|
 | 40 | What does the time model expose — instant/duration/civil? One clock, one zone? How do instants interoperate with UUIDv7 tx ids? | stdlib.md | discuss |
 | 41 | Structured text shape: block tree schema, inline markup, relation to views; resolves #16 | stdlib.md | discuss, then ADR |
-| 42 | Which built-in error schemas exist, and what is the cause-chaining convention? Resolves the ADR-0011 deferral | stdlib.md | discuss, then ADR |
+| 42 | **Resolved** (ADR-0016; stdlib.md "Errors"): standard error values are box values — `db.error` is the enum-type schema (extends `db.type()` via `db.schema.extends`; one requirement, the goal-typed `db.error.message` attr, implemented per case as a `[msg, err]::` goal — the interface-method pattern; message computed, never stored). Initial cases, each a `db.schema(db.error())` case extending it via `db.schema.extends`: `db.error.not_found` (`[value()]`, the sought value), `db.error.type_mismatch` (`[string(), string()]`, expected/received type names), `db.error.unhandled` (`[value()]`, the original thrown value, the top-level boundary case), `db.error.wrapped` (`[value(), value()]` — slot 0 context, slot 1 the wrapped error). Exact-case catch is plain unification; enum-wide catch is open as #50; diagnostics deferred to #43 | stdlib.md | resolved |
 | 43 | Parser value representation; does `span` live here or in the language core? | stdlib.md | discuss |
 | 44 | `bytes` is a language primitive (language.md "Values") — does `uuid` join the primitive list, where does each primitive's operation vocabulary live, and what is the `bytes` literal syntax (subsumes #29)? | stdlib.md | discuss |
 | 45 | **Resolved** (in place, stdlib.md "Booleans, options, and results"): yes — `option`/`result` values exist as the `ok`/`fail` value triple, overloaded by arity (boolean / option / result readings), with lift converters `boolean`/`option`/`result` and exactly-one-solution semantics (multiple solutions of a lifted goal are an error). Current working names | stdlib.md | resolved |
