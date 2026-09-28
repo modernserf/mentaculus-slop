@@ -53,19 +53,47 @@ Standard error values are ordinary box values, not stored entities: `db.error.ty
 - `db.error.type_mismatch` — `db.shape([string(), string()])`, expected and received type names: a value failed a type expectation (`type.check`, checked conversions, engine-side shape expectations).
 - `db.error.unhandled` — `db.shape([value()])`, slot 0 the original thrown value: what a top-level error boundary raises when an unhandled throw reaches the root (ADR-0011's error-boundary motivation).
 - `db.error.wrapped` — `db.shape([value(), value()])`: the cause-chaining case, below.
+- `db.error.parse` — `db.shape([span(), string()])`, the failure span and the expected description: the parse-failure case, riding the ok/fail result reading of parser combinators — see [Parsing](#parsing).
 
 Cases declare `db.schema(db.error())` (case-of) and `db.schema.extends(db.error())` (a case's values are thereby enum values).
 
 **Catching.** Matching a case in `catch` is plain unification on the box — `catch(db.error.type_mismatch(expected, received):: ... end, [...])` — and a bare-variable head (`catch(err:: ...)`) unifies with any thrown value: the catch-all. Catching the enum as a whole (`catch(db.error(err):: ...)`) cannot be plain unification — the thrown box's head entity is the case, not `db.error` — so enum-wide filtering waits on schema-membership matching in `catch` semantics (open question #50, owned by language.md). Exact-case and catch-all uses work today; user errors remain free-form, catchable by unifying against any value. For the unhandled-throw story, see ADR-0011 decision 5 (throw propagation is cancellation).
 
-**Cause chaining.** When an error is raised while handling another error, it is raised as `db.error.wrapped(context, error)` — slot 0 the context (the error being handled, or any non-error value such as the offending value, or a span once #43 lands), slot 1 the wrapped error. Chains are inspected by unification on slots; the wrapper's message goal renders the inner error's message, so display-level chain-walking falls out without a walk-the-chain API.
+**Cause chaining.** When an error is raised while handling another error, it is raised as `db.error.wrapped(context, error)` — slot 0 the context (the error being handled, or any non-error value such as the offending value, or a span), slot 1 the wrapped error. Chains are inspected by unification on slots; the wrapper's message goal renders the inner error's message, so display-level chain-walking falls out without a walk-the-chain API.
 
-**Diagnostics deferred.** The sketch's promised diagnostic type (message + position for user-facing reporting) waits for `span` (open question #43) — a dependency, not an omission.
+**Diagnostics.** The sketch's promised diagnostic type (message + position for user-facing reporting) is now decided: the `diagnostic` value — a (message, span) box — is documented in [Parsing](#parsing), below; severity levels are deferred.
 
 ### Parsing
-- First-class parser values (combinator style, not DCG style).
-- Parse result: success (value + remainder) / failure (position + expected).
-- `span` — offset/line/column; shared with errors and structured text.
+
+The parsing family is a first-class **parser value** — combinator style, not DCG style — plus the **`span`** value it and every position-reporting subsystem share, the **`diagnostic`** report value, and a small combinator vocabulary. Parse failure rides the standard error enum: failure is `fail(db.error.parse(span, expected))`, a value the combinators branch on, never a throw.
+
+**The `span` value.** `span` is an ordinary stdlib box value, `db.shape([int(), int(), int()])`: **byte offset (0-based)** into the UTF-8 string, **line** (1-based), **column** (1-based, counted in bytes). It is a **point, not a range** — a range is two spans, and span ranges are deferred. Conventions, consistent with the strings pass's byte-exact ruling:
+
+- **LF (`\n`) is the line separator.** No normalization: a `\r` before `\n` counts as a column byte.
+- **A tab counts one byte.** Column expansion is a rendering concern, not a value convention.
+- Offsets and columns count **bytes** of the UTF-8 string — the engine-native addressing, giving byte-exact equality and O(1) seeks. (The user-facing unit rule of the strings pass governs text measurement, not position addressing; a grapheme-oriented column view can be derived later if a UI needs it.)
+
+Stdlib placement follows the geometry precedent: the engine's own front end (`src/lexer.rs`/`src/parser.rs`) tracks positions internally and converts to spans at the edge — the stdlib span is the **interchange value**, with no engine privilege (the same edge-conversion pattern as `rect`→`ui.rect`).
+
+**Parser values.** A `parser` is an ordinary immutable box value wrapping a clause: `db.shape([clause()])`. The wrapped clause has signature `[rest, out]::` — given the unconsumed input string, it binds `out` to `ok([value, rest'])` on success (the parsed value and the remaining input after the match) or `fail(db.error.parse(span, expected))` on failure. **Parsers are deterministic: at most one solution per input** — the same ruling as the lift converters' exactly-one-solution semantics. Grammar ambiguity is not modeled: multiple-parse enumeration is deferred (a different model, not a strict extension of this one). Immutability makes parser values freely shareable — a grammar is a value graph.
+
+**Operations this pass** (output first, ADR-0006):
+
+- `parse.run(out, p, input)` — run parser `p` on `input`, binding `out` per the parser clause contract; the remainder is exposed. Whole-input parsing is the idiom `parse.run` + check the remainder is empty — no separate `parse.all` sugar this pass.
+- `parser.succeed(out, value)` — consumes nothing, yields `value`.
+- `parser.fail(out, expected)` — always fails at the current offset with the `expected` description.
+- `parser.literal(out, s)` — matches the exact string `s` (byte-exact, like string equality), yielding `s`.
+- `parser.map(out, p, f)` — `f` is a clause `[out, value]::` transforming the parsed value.
+- `parser.seq(out, a, b)` — run `a` then `b` on the remainder; yields `[a_value, b_value]`. Failure reports whichever parser failed (`a` if `a` fails, else `b`).
+- `parser.alt(out, a, b)` — try `a`; if it fails, try `b` on the original input. On both failing, reports `a`'s error — furthest-failure/expected-set accumulation is deferred.
+- `parser.many(out, p)` — zero or more matches collected into a list, stopping at `p`'s first failure. **Progress guard**: if `p` succeeds without consuming input, `many` fails with `db.error.parse` at the current span — the non-termination guard.
+- `span.of(out, s, offset)` — computes the line/column of byte `offset` in `s`; fails (zero solutions) when `offset` is out of bounds — the ordinary zero-solutions signal, lift to the exceptional reading via `option`/`result`.
+
+Deferred (not decided against): `parser.some`, `parser.optional`, `parser.satisfy`, `parser.filter`, furthest-failure error accumulation, span ranges, `parse.all` sugar.
+
+**Failure semantics.** Parse failure is the **ok/fail result reading**: a failing parser binds `out` to `fail(db.error.parse(span, expected))` — a **value**, so combinators branch on failure (`parser.alt` inspects it) without throwing. Throwing is reserved for abortive escapes (ADR-0011). `db.error.parse` is `db.shape([span(), string()])` — the failure span and the expected description — and is a standard enum case: it declares `db.schema(db.error())` + `db.schema.extends(db.error())` and implements the computed `db.error.message` goal like every case (see [Errors](#errors) and [ADR-0016](adr/0016-error-value-model.md)).
+
+**Diagnostics.** The `diagnostic` value — `db.shape([string(), span()])`, a message plus a position — closes the Errors section's deferral. It is **not an error**: a plain report value that tooling produces (parser front ends, the `expect.*`/`test.*` machinery) and UIs render. Severity levels (error/warning/…) are deferred.
 
 ### Primitives (language values, stdlib operations)
 The scalar primitives — **int**, **float**, **string**, **bytes** — are language values (language.md "Values"), not stdlib types: they arrive with the language core, like the total value ordering. The stdlib's role for primitives is the predicate/operation vocabulary over them:
@@ -166,6 +194,7 @@ JSON/interchange formats (values are already data), regex (combinators cover it)
 - Geometry values (`point`, `size`, `rect`) are immutable, admit the total   value ordering (as boxes), and share the coordinate orientation with   `ui.position` (top-left origin, y-down) — no conversion flips axes.
 - String operations are deterministic under the pinned Unicode version   (17.0.0); string equality is byte-exact (no normalization).
 - Error values are ordinary box values admitting the total value ordering;   `db.error` is an enum-type schema whose cases are schema entities   (ADR-0016); throw accepts any value, and the standard error vocabulary is   convention and convenience, never enforced by the engine.
+- Spans count bytes of the UTF-8 string (0-based offset; 1-based line and   byte column; LF separator, no normalization, tabs one byte). Parsers are   deterministic — at most one solution per input — and parse failures are   values: `fail(db.error.parse(...))`, never a throw inside combinator flow.
 
 ## Open Questions
 
@@ -173,8 +202,8 @@ JSON/interchange formats (values are already data), regex (combinators cover it)
 |---|---|---|---|
 | 40 | What does the time model expose — instant/duration/civil? One clock, one zone? How do instants interoperate with UUIDv7 tx ids? | stdlib.md | discuss |
 | 41 | Structured text shape: block tree schema, inline markup, relation to views; resolves #16 | stdlib.md | discuss, then ADR |
-| 42 | **Resolved** (ADR-0016; stdlib.md "Errors"): standard error values are box values — `db.error` is the enum-type schema (extends `db.type()` via `db.schema.extends`; one requirement, the goal-typed `db.error.message` attr, implemented per case as a `[msg, err]::` goal — the interface-method pattern; message computed, never stored). Initial cases, each a `db.schema(db.error())` case extending it via `db.schema.extends`: `db.error.not_found` (`[value()]`, the sought value), `db.error.type_mismatch` (`[string(), string()]`, expected/received type names), `db.error.unhandled` (`[value()]`, the original thrown value, the top-level boundary case), `db.error.wrapped` (`[value(), value()]` — slot 0 context, slot 1 the wrapped error). Exact-case catch is plain unification; enum-wide catch is open as #50; diagnostics deferred to #43 | stdlib.md | resolved |
-| 43 | Parser value representation; does `span` live here or in the language core? | stdlib.md | discuss |
+| 42 | **Resolved** (ADR-0016; stdlib.md "Errors"): standard error values are box values — `db.error` is the enum-type schema (extends `db.type()` via `db.schema.extends`; one requirement, the goal-typed `db.error.message` attr, implemented per case as a `[msg, err]::` goal — the interface-method pattern; message computed, never stored). Initial cases, each a `db.schema(db.error())` case extending it via `db.schema.extends`: `db.error.not_found` (`[value()]`, the sought value), `db.error.type_mismatch` (`[string(), string()]`, expected/received type names), `db.error.unhandled` (`[value()]`, the original thrown value, the top-level boundary case), `db.error.wrapped` (`[value(), value()]` — slot 0 context, slot 1 the wrapped error); diagnostics resolved in stdlib.md "Parsing" (#43) | stdlib.md | resolved |
+| 43 | **Resolved** (in place, stdlib.md "Parsing"): `span` is a stdlib box value — db.shape([int(), int(), int()]): byte offset (0-based), line and column 1-based in bytes (LF separator, no normalization, tabs one byte; a point, ranges deferred); parser values are boxes wrapping a clause ([rest, out]::) — deterministic, at most one solution; combinators parser.succeed/fail/literal/map/seq/alt/many and parse.run; parse failure is the ok/fail result reading carrying the standard error db.error.parse (db.shape([span(), string()]) — failure span, expected description), a value not a throw; the diagnostic value is decided (db.shape([string(), span()]) — message + span; severity deferred) | stdlib.md | resolved |
 | 44 | `bytes` is a language primitive (language.md "Values") — does `uuid` join the primitive list, where does each primitive's operation vocabulary live, and what is the `bytes` literal syntax (subsumes #29)? | stdlib.md | discuss |
 | 45 | **Resolved** (in place, stdlib.md "Booleans, options, and results"): yes — `option`/`result` values exist as the `ok`/`fail` value triple, overloaded by arity (boolean / option / result readings), with lift converters `boolean`/`option`/`result` and exactly-one-solution semantics (multiple solutions of a lifted goal are an error). Current working names | stdlib.md | resolved |
 | 46 | **Resolved** (in place, stdlib.md "Geometry"): `point`/`size`/`rect` as plain box values, `rect` stored origin + size; component-wise arithmetic (`point.add`/`sub`/`translate`, `size.add`/`sub`/`scale`), boolean `rect.contains.*`, `rect.intersect` (ok/fail) and `rect.union` (bounding box); `point`→`ui.position` and `size`→`ui.size` are structural value copies (`ui.position.of`, `ui.size.of`); `rect`→`ui.rect` deferred (ui.rect is a protocol entity, not a value); transforms out of scope | stdlib.md | resolved |

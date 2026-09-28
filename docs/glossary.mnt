@@ -618,3 +618,70 @@ db.error.wrapped(
     db.schema.extends(db.error())
     db.shape([value(), value()])
 )
+
+db.error.parse(
+    db.doc("Standard error case: a parse failed — raised as fail(db.error.parse(span, expected)) inside combinator flow, a value the combinators branch on, never a throw (ADR-0011 reserves throwing for abortive escapes). db.shape([span(), string()]): slot 0 the span where the failure occurred, slot 1 the expected description. A db.schema(db.error()) case extending db.error via db.schema.extends, so a parse value is a db.error for type checking; implements db.error.message. See stdlib.md 'Parsing'.")
+    db.schema(db.error())
+    db.schema.extends(db.error())
+    db.shape([span(), string()])
+)
+
+span(
+    db.doc("A position in a string: db.shape([int(), int(), int()]) — byte offset (0-based) into the UTF-8 string, line (1-based), column (1-based, counted in bytes). A point, not a range: ranges are two spans and deferred. Conventions: LF is the line separator; no normalization (a CR before LF counts as a column byte); a tab counts one byte — expansion is a rendering concern. The engine's own front end tracks positions internally and converts at the edge; the stdlib span is the interchange value. See stdlib.md 'Parsing'.")
+    db.shape([int(), int(), int()])
+)
+
+span.of(
+    db.doc("Position computation: span.of(out, s, offset) computes the line and column of byte offset in string s, binding out to the span. Fails (zero solutions) when offset is out of bounds — the ordinary zero-solutions signal; callers wanting the exceptional reading lift via option/result. Output first (ADR-0006). See stdlib.md 'Parsing'.")
+    db.schema(goal())
+)
+
+diagnostic(
+    db.doc("A user-facing report item: db.shape([string(), span()]) — message plus position. Not an error: a plain report value tooling produces (parser front ends, expect.*/test.* machinery) and UIs render. Severity levels (error/warning/...) deferred. See stdlib.md 'Parsing'.")
+    db.shape([string(), span()])
+)
+
+parser(
+    db.doc("A first-class parser value: db.shape([clause()]) — the wrapped clause has signature [rest, out]::, receiving the unconsumed input string and binding out to ok([value, rest']) on success or fail(db.error.parse(span, expected)) on failure (rest' the remaining input after the match). Deterministic: at most one solution per input — grammar ambiguity and multiple-parse enumeration are not modeled. Immutable, so parser values are freely shareable. See stdlib.md 'Parsing'.")
+    db.shape([clause()])
+)
+
+parse.run(
+    db.doc("Run a parser: parse.run(out, p, input) runs parser p on input, binding out per the parser clause contract — ok([value, rest]) exposing the remainder. Whole-input parsing is the idiom parse.run + check the remainder is empty; no separate parse.all sugar this pass. See stdlib.md 'Parsing'.")
+    db.schema(goal())
+)
+
+parser.succeed(
+    db.doc("The trivial parser: parser.succeed(out, value) binds out to a parser consuming nothing and yielding value — always succeeds. See stdlib.md 'Parsing'.")
+    db.schema(goal())
+)
+
+parser.fail(
+    db.doc("The failing parser: parser.fail(out, expected) binds out to a parser that always fails at the current offset with the expected description (db.error.parse). See stdlib.md 'Parsing'.")
+    db.schema(goal())
+)
+
+parser.literal(
+    db.doc("Literal match: parser.literal(out, s) binds out to a parser matching the exact string s (byte-exact, like string equality) and yielding s; fails at the match start otherwise. See stdlib.md 'Parsing'.")
+    db.schema(goal())
+)
+
+parser.map(
+    db.doc("Value transform: parser.map(out, p, f) binds out to a parser running p and applying clause f ([out, value]::) to the parsed value. Fails when p fails. See stdlib.md 'Parsing'.")
+    db.schema(goal())
+)
+
+parser.seq(
+    db.doc("Sequence: parser.seq(out, a, b) binds out to a parser running a then b on a's remainder, yielding [a_value, b_value]. On failure reports whichever parser failed (a if a fails, else b). See stdlib.md 'Parsing'.")
+    db.schema(goal())
+)
+
+parser.alt(
+    db.doc("Alternative: parser.alt(out, a, b) binds out to a parser trying a; if a fails, trying b on the original input. On both failing, reports a's error — furthest-failure/expected-set accumulation is deferred. See stdlib.md 'Parsing'.")
+    db.schema(goal())
+)
+
+parser.many(
+    db.doc("Repetition: parser.many(out, p) binds out to a parser matching zero or more p's, collected into a list, stopping at p's first failure. Progress guard: if p succeeds without consuming input, many fails with db.error.parse at the current span — the non-termination guard. See stdlib.md 'Parsing'.")
+    db.schema(goal())
+)

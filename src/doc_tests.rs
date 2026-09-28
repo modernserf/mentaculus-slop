@@ -411,7 +411,8 @@ fn doc_drift_terms() {
     // (open question #49) — graphemes as the user-facing unit, the pinned
     // Unicode segmentation version, and the checked UTF-8 decode. Plus the
     // error enum (open question #42, ADR-0016) — the cases and the
-    // wrapper-case cause rule.
+    // wrapper-case cause rule. Plus the parsing family (open question #43):
+    // the span conventions, the parser combinator, and the parse error case.
     let stdlib_doc = &sources
         .iter()
         .find(|(p, _)| p.ends_with("stdlib.md"))
@@ -426,6 +427,10 @@ fn doc_drift_terms() {
         "db.error.unhandled",
         "db.error.wrapped",
         "raised as `db.error.wrapped(context, error)`",
+        "span.of",
+        "db.error.parse",
+        "byte offset (0-based)",
+        "parser.many",
     ];
     for marker in required_stdlib {
         assert!(
@@ -834,10 +839,12 @@ fn glossary_entry_count() {
     // string.graphemes, string.utf8.encode, string.utf8.decode — stdlib.md
     // "Strings"); 6 for the error enum (db.error, db.error.message, and the
     // cases db.error.not_found, db.error.type_mismatch, db.error.unhandled,
-    // db.error.wrapped — stdlib.md "Errors", ADR-0016).
+    // db.error.wrapped — stdlib.md "Errors", ADR-0016); 13 for the parsing
+    // family (db.error.parse, span, span.of, diagnostic, parser, parse.run,
+    // parser.succeed/fail/literal/map/seq/alt/many — stdlib.md "Parsing").
     assert_eq!(
         entries.len(),
-        126,
+        139,
         "glossary entry count changed; update this test deliberately"
     );
 }
