@@ -13,7 +13,33 @@ Skeleton — one subsection per family, each to be filled in with its types, sch
 
 ### Structured text
 - Rich-text block/value type for `db.doc` (currently a plain string — open   question #16). Stores as boxes, renders via views; usable outside `db.doc`.
-- `string.concat(out, a, b)` — string-concatenation predicate: succeeds with   `out` bound to the concatenation of `a` and `b` (output first, ADR-0006).   The language has no string operator: `+` is int/float only (ADR-0012), so   concatenation is a stdlib predicate, not operator sugar.
+- String concatenation lives in the [Strings](#strings) section below   (`string.concat`); its documentation home moved there when the string   operation vocabulary was decided (#49).
+
+### Strings
+
+`string` is a language primitive ([language.md](language.md) "Values"), like int and float; the stdlib's role is the operation vocabulary over it. Strings never become "a list of graphemes" — they stay an opaque primitive, and all addressing goes through predicates, so the byte-based engine representation never leaks into the language.
+
+**Graphemes are the user-facing unit.** `string.length(out, s)` counts **grapheme clusters** — what a user perceives as one character — and grapheme position is what `string.graphemes` exposes. This is the right default for a UI-centric computing environment: the metrics rule (ADR-0010) and any future text-format work measure what users see. Codepoints and bytes are explicit secondary views, never the default.
+
+**Pinned segmentation.** Grapheme segmentation is per **UAX #29 as of Unicode 17.0.0**, implemented engine-side by the `unicode-segmentation` crate (whose versions track Unicode versions 1:1; 1.13.x implements Unicode 17.0.0). The accepted Unicode version is part of the language contract — recorded here so a future dependency bump cannot silently change `string.length` results. The engine phase must pin the crate version exactly and assert the Unicode version (the exact pin mechanism is an engine-phase detail).
+
+**Equality is byte-exact; no normalization.** String comparison and map-key unification are byte-exact: `é` as U+00E9 and `e` + U+0301 are different strings (both typically one grapheme, but different bytes). This is a deliberate choice, not an omission; a normalization operation is deferred (below).
+
+**UTF-8 encoding.** The canonical bytes↔text encoding is UTF-8, matching the engine's native string representation — so bytes↔text is a checked decode / trivial encode, not a transcode:
+
+- `string.utf8.encode(out, s)` — text → bytes; always succeeds (every string is valid UTF-8 by construction).
+- `string.utf8.decode(out, bytes)` — bytes → text; `out` is the string when `bytes` is valid UTF-8, `fail()` otherwise (the [ok/fail value triple](#booleans-options-and-results)). This is the checked conversion the `bytes` family (#44) needs.
+
+UTF-8 concatenation is closed: `string.concat` of valid strings is always valid UTF-8 — no re-validation is needed.
+
+**Operations this pass** (output first, ADR-0006):
+
+- `string.concat(out, a, b)` — concatenation; the language has no string   operator: `+` is int/float only (ADR-0012), so concatenation is a stdlib   predicate, not operator sugar.
+- `string.length(out, s)` — grapheme-cluster count.
+- `string.graphemes(out, s)` — `out` is the list of 1-grapheme-cluster   substrings, in order (a list value, not a stream — stream producers are #48).
+- `string.utf8.encode(out, s)`, `string.utf8.decode(out, bytes)` — as above.
+
+Deferred (not decided against): slice/index-by-grapheme-position, case conversion (needs version-pinned Unicode case tables — the same pinning pattern as segmentation), normalization, and word/sentence segmentation.
 
 ### Errors
 - ADR-0011 deferred error classes and standard error-value schemas to the   prototype. Plan: a small set of standard error-box schemas   (`db.error.not_found`, `db.error.type_mismatch`, …), a cause-chaining   convention, and a diagnostic type. No class hierarchy — throw carries an   arbitrary value.
@@ -28,7 +54,7 @@ The scalar primitives — **int**, **float**, **string**, **bytes** — are lang
 
 - `bytes` — operations and a canonical bytes↔text encoding; needed by   `pattern` (ADR-0002) and images (#26). Literal syntax is a concrete-syntax   concern (#29).
 - `uuid` / `db.id` — ids are UUIDv7 everywhere (ADR-0007) but no value type   exists in the glossary yet; whether `uuid` joins the primitive list (and   where its operations live) is open (#44).
-- Text API — string length semantics (codepoints vs. graphemes) feed the   metrics rule (ADR-0010) and the text format (#49).
+- Text API — **decided** (see [Strings](#strings) below): graphemes are the   user-facing unit (`string.length` counts grapheme clusters), segmentation   pinned to UAX #29 / Unicode 17.0.0, equality is byte-exact (no   normalization), UTF-8 is the canonical bytes↔text encoding. Feeds the   metrics rule (ADR-0010).
 
 ### Foundational types (shared dependencies)
 - `option` / `result` values — **decided**: they exist as the `ok`/`fail`   value triple (see [Booleans, options, and results](#booleans-options-and-results)   below); the multi-solution question is resolved in place there too.
@@ -120,6 +146,7 @@ JSON/interchange formats (values are already data), regex (combinators cover it)
 - Stdlib types are ordinary schemas/entities: no special engine privileges   beyond what other schemas get, except where an ADR says otherwise.
 - Spans are defined once here and reused, never redefined per subsystem;   primitives live in the language core, and their operation vocabulary is   defined once here for the same reason.
 - Geometry values (`point`, `size`, `rect`) are immutable, admit the total   value ordering (as boxes), and share the coordinate orientation with   `ui.position` (top-left origin, y-down) — no conversion flips axes.
+- String operations are deterministic under the pinned Unicode version   (17.0.0); string equality is byte-exact (no normalization).
 
 ## Open Questions
 
@@ -134,4 +161,4 @@ JSON/interchange formats (values are already data), regex (combinators cover it)
 | 46 | **Resolved** (in place, stdlib.md "Geometry"): `point`/`size`/`rect` as plain box values, `rect` stored origin + size; component-wise arithmetic (`point.add`/`sub`/`translate`, `size.add`/`sub`/`scale`), boolean `rect.contains.*`, `rect.intersect` (ok/fail) and `rect.union` (bounding box); `point`→`ui.position` and `size`→`ui.size` are structural value copies (`ui.position.of`, `ui.size.of`); `rect`→`ui.rect` deferred (ui.rect is a protocol entity, not a value); transforms out of scope | stdlib.md | resolved |
 | 47 | Random source: representation, seeding, splitting under immutability | stdlib.md | discuss |
 | 48 | First-class stream value vs. goal convention for producers | stdlib.md | discuss |
-| 49 | Text API basics: string length semantics (codepoints vs. graphemes), needed for metrics rule (ADR-0010) and the text format | stdlib.md | discuss |
+| 49 | **Resolved** (in place, stdlib.md "Strings"): graphemes are the user-facing unit (`string.length` counts grapheme clusters, `string.graphemes` enumerates them); segmentation is pinned to UAX #29 as of Unicode 17.0.0 (engine-side via `unicode-segmentation` 1.13.x; the pinned Unicode version is part of the language contract); equality is byte-exact — no normalization, which is deferred, not rejected; UTF-8 is the canonical bytes↔text encoding (`string.utf8.encode` always succeeds, `string.utf8.decode` is `fail()` on invalid bytes); strings stay an opaque primitive with an operation vocabulary, never a list of graphemes | stdlib.md | resolved |

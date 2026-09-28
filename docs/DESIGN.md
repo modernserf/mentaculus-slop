@@ -66,6 +66,7 @@ The three subsystems relate as follows:
 | command | A message that, when approved, produces a database transaction; recorded in the transaction for undo. |
 | list | Immutable ordered collection; `[a, b]` is sugar for `list(a, b)`. |
 | map | Immutable sorted map/set, a box sibling (list is a box with `list` head ident, `[a, b]` sugar); keys ground at insertion (no bindable vars); `=>` pairs, bare items are set members (ADR-0004). |
+| string | A language primitive with a stdlib operation vocabulary: graphemes are the user-facing unit (`string.length` counts grapheme clusters, `string.graphemes` enumerates them), segmentation pinned to UAX #29 / Unicode 17.0.0; UTF-8 is the canonical bytes↔text encoding (`string.utf8.encode`/`string.utf8.decode`); equality is byte-exact (no normalization); concatenation is `string.concat` (no `+` string overload, ADR-0012). |
 | goal | An element of a clause's body; may have multiple solutions, evaluated with backtracking and concurrency. |
 | entity | The unit of stored state in the EAVT log. |
 | transaction | The unit of database mutation; records its triggering command (the basis for undo). |
@@ -167,7 +168,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 46 | **Resolved** (in place, stdlib.md "Geometry"): `point`/`size`/`rect` as plain box values, `rect` stored origin + size; component-wise arithmetic (`point.add`/`sub`/`translate`, `size.add`/`sub`/`scale`), boolean `rect.contains.*`, `rect.intersect` (ok/fail) and `rect.union` (bounding box); `point`→`ui.position` and `size`→`ui.size` are structural value copies (`ui.position.of`, `ui.size.of`); `rect`→`ui.rect` deferred (ui.rect is a protocol entity, not a value); transforms out of scope | stdlib.md | resolved |
 | 47 | Random source: representation, seeding, splitting under immutability | stdlib.md | discuss |
 | 48 | First-class stream value vs. goal convention for producers | stdlib.md | discuss |
-| 49 | Text API basics: string length semantics (codepoints vs. graphemes), needed for metrics rule (ADR-0010) and the text format | stdlib.md | discuss |
+| 49 | **Resolved** (in place, stdlib.md "Strings"): graphemes are the user-facing unit (`string.length` counts grapheme clusters, `string.graphemes` enumerates them); segmentation is pinned to UAX #29 as of Unicode 17.0.0 (engine-side via `unicode-segmentation` 1.13.x; the pinned Unicode version is part of the language contract); equality is byte-exact — no normalization, which is deferred, not rejected; UTF-8 is the canonical bytes↔text encoding (`string.utf8.encode` always succeeds, `string.utf8.decode` is `fail()` on invalid bytes); strings stay an opaque primitive with an operation vocabulary, never a list of graphemes | stdlib.md | resolved |
 
 ## Architecture Decision Summary
 

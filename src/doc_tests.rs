@@ -406,6 +406,22 @@ fn doc_drift_terms() {
         row_35.starts_with("| 35 | Undo under branching:"),
         "DESIGN.md open-questions row 35 must keep its title"
     );
+
+    // (e) required decision markers in docs/stdlib.md: the strings section
+    // (open question #49) — graphemes as the user-facing unit, the pinned
+    // Unicode segmentation version, and the checked UTF-8 decode.
+    let stdlib_doc = &sources
+        .iter()
+        .find(|(p, _)| p.ends_with("stdlib.md"))
+        .expect("docs/stdlib.md present")
+        .1;
+    let required_stdlib = ["grapheme", "Unicode 17.0.0", "string.utf8.decode"];
+    for marker in required_stdlib {
+        assert!(
+            stdlib_doc.contains(marker),
+            "docs/stdlib.md is missing required strings marker {marker:?}"
+        );
+    }
 }
 
 /// AC.1 — ADR-0009 (explicit retraction for `db.constraint.one`) exists,
@@ -803,10 +819,12 @@ fn glossary_entry_count() {
     // and the boolean/option/result lift converters added (stdlib.md
     // "Booleans, options, and results"); 15 more for the geometry family
     // (point, size, rect + arithmetic, rect ops, ui.* conversions — stdlib.md
-    // "Geometry").
+    // "Geometry"); 5 more for the strings family (string.concat, string.length,
+    // string.graphemes, string.utf8.encode, string.utf8.decode — stdlib.md
+    // "Strings").
     assert_eq!(
         entries.len(),
-        115,
+        120,
         "glossary entry count changed; update this test deliberately"
     );
 }

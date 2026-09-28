@@ -552,3 +552,28 @@ ui.size.of(
     db.doc("Pure value conversion: ui.size.of(out, s) copies stdlib geometry size s into a ui.size value — identical [float(), float()] shapes, so this is a structural copy. Contrast rect→ui.rect, which is deferred: ui.rect is a display-protocol primitive entity, not a value. See stdlib.md 'Geometry'.")
     db.schema(goal())
 )
+
+string.concat(
+    db.doc("String concatenation: string.concat(out, a, b) binds out to the concatenation of a and b. The language has no string operator: + is int/float only (ADR-0012), so concatenation is a stdlib predicate. UTF-8 is closed under concatenation — the concatenation of valid strings is always valid UTF-8, no re-validation. See stdlib.md 'Strings'.")
+    db.schema(goal())
+)
+
+string.length(
+    db.doc("Grapheme count: string.length(out, s) binds out to the number of grapheme clusters in s — what a user perceives as one character. Segmentation is per UAX #29 as of Unicode 17.0.0 (the accepted version is part of the language contract). Not the codepoint count. See stdlib.md 'Strings'.")
+    db.schema(goal())
+)
+
+string.graphemes(
+    db.doc("Grapheme enumeration: string.graphemes(out, s) binds out to the list of 1-grapheme-cluster substrings of s, in order (a list value, not a stream). Segmentation is per UAX #29 as of Unicode 17.0.0. This is the only positional view this pass; no codepoint (string.chars-style) view is provided. See stdlib.md 'Strings'.")
+    db.schema(goal())
+)
+
+string.utf8.encode(
+    db.doc("Text to bytes: string.utf8.encode(out, s) binds out to the UTF-8 bytes of s. Always succeeds — every string is valid UTF-8 by construction. See stdlib.md 'Strings'.")
+    db.schema(goal())
+)
+
+string.utf8.decode(
+    db.doc("Bytes to text: string.utf8.decode(out, bytes) binds out to the string when bytes is valid UTF-8, fail() otherwise (the ok/fail value triple). The checked bytes↔text conversion. See stdlib.md 'Strings'.")
+    db.schema(goal())
+)
