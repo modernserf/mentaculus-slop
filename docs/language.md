@@ -28,7 +28,7 @@ The Mentaculus language is the medium in which all code in the environment is wr
 
 ### Argument order
 
-- Clause arguments run **output/primary subject first, inputs after**: `add(sum, a, b)` mirrors `sum = a + b`; input-only clauses read subject-first (`int.in_range(5, 1, 10)` tests `5`). Clause-valued arguments go in **tail position**: `list.collect(list, goal)`, `apply([args], goal)`. This deliberately departs from Prolog's inputs-first convention (see [ADR-0006](adr/0006-argument-order.md)).
+- Clause arguments run **output/primary subject first, inputs after**: `add(sum, a, b)` mirrors `sum = a + b`; input-only clauses read subject-first (`range.through(5, 1, 10)` tests `5`). Clause-valued arguments go in **tail position**: `list.collect(list, goal)`, `apply([args], goal)`. This deliberately departs from Prolog's inputs-first convention (see [ADR-0006](adr/0006-argument-order.md)).
 - **Partial application applies to the left** — a consequence of the layout.
 - Multi-mode clauses put the **most-constructed value first**: `box(constructed, foo(), [1, 2, 3])` builds, `box(foo(1, 2, 3), tag, list)` destructures.
 
@@ -65,8 +65,8 @@ The success/failure, application, conditional, and collection primitives below a
 - When `goal` is another box (a call form), the arguments are **prepended** to the box's existing items:
 
   ```
-  apply([5], int.in_range(1, 10))
-  // ≡ int.in_range(5, 1, 10)
+  apply([n], range.to(0, 10))
+  // ≡ range.to(n, 0, 10)
   ```
 
 **Soft-cut conditional.** `try_then_else([try...], [then...], [else...])` evaluates the try block; for **every** try solution, the then block proceeds (with that solution's bindings). If the try block has **no** solutions, the else block runs. This is the language's soft-cut: it subsumes if-then-else. It is modelled on Prolog's soft-cut if-then-else (`*->`), with the difference that here every try solution flows through to the then block rather than committing to the first.
@@ -235,8 +235,8 @@ end)
 The inline clause takes a two-parameter list — the pair sides, which are full expressions exactly as clause heads allow. **Every comprehension binding slot — the list pre-`for` slot, the bare map form `{x for ...}`, and both sides of the pair form — is exactly a clause-head parameter slot** ([ADR-0015](adr/0015-comprehension-binding-slots.md)): binding grammar, fresh-variable rules, and pattern forms are inherited from clause heads, not redefined. So the head may be a general expression:
 
 ```
-list = [n * n for int.between(1, 3, n)]
-// ≡ @list.collect([n * n]:: int.between(1, 3, n) end)
+list = [n * n for range.to(n, 1, 3)]
+// ≡ @list.collect([n * n]:: range.to(n, 1, 3) end)
 ```
 
 Comprehensions compose with the control-flow primitives — e.g. order-preserving collection over a concurrent conjunction:
@@ -304,16 +304,16 @@ Produces:
 A clause item inside an entity becomes an attr whose value is the clause:
 
 ```
-int.in_range(
-    db.doc("succeeds if val between min and max")
-    [val, min, max]::
-        val >= min
-        val < max
+range.to(
+    db.doc("half-open range: range.to(min, max) is [min, max); range.to(out, min, max) holds for out in it")
+    [out, min, max]::
+        out >= min
+        out < max
     end
 
     test()::
-        test.ok(int.in_range(5, 0, 10))
-        test.fail(int.in_range(20, 0, 10))
+        test.ok(range.to(5, 0, 10))
+        test.fail(range.to(20, 0, 10))
     end
 )
 ```
@@ -321,11 +321,13 @@ int.in_range(
 Produces
 
 ```
-(id, db.ident(), "int.in_range")
-(id, db.doc(), "succeeds if val between min and max")
-(id, goal(), clause([val, min, max], [>=(val, min), <(val, max)]))
-(id, test(), clause([], [test.ok(int.in_range(5, 0, 10)), test.fail(int.in_range(20, 0, 10))]))
+(id, db.ident(), "range.to")
+(id, db.doc(), "half-open range: range.to(min, max) is [min, max); range.to(out, min, max) holds for out in it")
+(id, goal(), clause([out, min, max], [>=(out, min), <(out, max)]))
+(id, test(), clause([], [test.ok(range.to(5, 0, 10)), test.fail(range.to(20, 0, 10))]))
 ```
+
+(The clause-valued attr is the point of the example — an attr whose value is a clause. Here the clause body *is* the enumeration primitive: with `out` unbound, `range.to` enumerates; with `out` ground, it tests. See [ADR-0017](adr/0017-range-values-and-goals.md).)
 
 ## Invariants
 
@@ -348,6 +350,7 @@ Produces
 - **Name for "goal"**: the Prolog loanword is used differently here — inline clause bodies act as lambdas, which Prolog has no inline form for. A rename is under consideration (tracked in [DESIGN.md](DESIGN.md) as question 18).
 - **`collect_while` semantics**: decided in [ADR-0011](adr/0011-effects-and-cancellation.md): `collect_while(result, init_state, goal)` (ADR-0006 argument order) collects in production order, threads state between solutions, stops via the `collect.stop(final_state)` escape, and cancels-and-joins remaining producers; take-first-n and timeouts are defined in terms of it (tracked in [DESIGN.md](DESIGN.md) as question 19).
 - **Comprehension grammar**: decided in [ADR-0015](adr/0015-comprehension-binding-slots.md): binding slots are clause-head slots — expressions allowed exactly as clause heads allow, in the pre-`for` slot, the bare map form, and both pair sides (amending [ADR-0005](adr/0005-map-pair-syntax.md)'s bare-identifier restriction); collected value is the head unified with the collect call's fresh argument (desugaring in [ADR-0014](adr/0014-comprehension-desugaring.md), splat in [ADR-0013](adr/0013-splat-desugaring.md)) — question 20 fully resolved (tracked in [DESIGN.md](DESIGN.md) as question 20). Pattern-form questions (nested patterns, structure vs. names) are owned by the separate pattern-matching grammar open question, which is deliberately untracked (no question number).
+- **Enumeration primitive**: decided in [ADR-0017](adr/0017-range-values-and-goals.md): `range.to`/`range.through` *are* the enumeration primitive — one entity, two readings (goal in call position, value in box position, disambiguated by arity); the retired arithmetic range clauses are superseded (see the ADR); conformance needs no new rules (existing schema-membership + `db.shape` composition); infinite ranges iterate only under bounded collection — question 51 resolved (tracked in [DESIGN.md](DESIGN.md) as question 51).
 - **Handler-failure propagation for `provide`/`catch`**: when a receiver clause matches but fails, does control bubble up to the next receiver or does the current execution fail? Would a `then`-block design (analogous to `try_then_else`) distinguish bubble-up failure from real failure? Also, receiver-selection order among nested receivers (e.g. innermost-first) is unsettled. Includes the inline TODO in the provide example (what happens if `check(input)` fails?) (tracked in [DESIGN.md](DESIGN.md) as question 21).
 - **Catch matching for schema heads**: `catch` matches by unification (ADR-0011 decision 5), which is case-exact for box values — a thrown standard error is a box whose head entity is the case schema (e.g. `db.error.type_mismatch`), so a head naming the enum itself (`db.error(err)`) cannot unify. Does `catch` extend to schema-membership matching — matching any thrown value whose head is a member of the named schema? Until decided, enum-wide error filtering (ADR-0016) waits; exact-case and bare-variable catches work (open question 50).
 - **Map unification**: how (and whether) maps unify (`{X => 1} = {a => Y}`); key semantics were decided in [ADR-0004](adr/0004-map-keys.md) but unification was explicitly deferred (tracked in [DESIGN.md](DESIGN.md) as question 31).

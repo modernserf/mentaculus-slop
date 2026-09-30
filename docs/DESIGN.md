@@ -118,6 +118,7 @@ Cross-cutting docs:
 - [0014 — Comprehension desugaring: `[x for ...]` as exact sugar over the splat and `list.collect`/`map.collect`; binding grammar still open](adr/0014-comprehension-desugaring.md)
 - [0015 — Comprehension binding slots: clause-head slots, expressions allowed; ADR-0005 pair-side restriction lifted; question #20 resolved](adr/0015-comprehension-binding-slots.md)
 - [0016 — Error value model: errors as box values, `db.error` enum-type schema, goal-typed message attr (interface-method pattern), cause chaining via the `db.error.wrapped` wrapper case](adr/0016-error-value-model.md)
+- [0017 — Range values and goals: `range`/`range.to`/`range.through` replace the retired arithmetic range clauses; one entity, two readings disambiguated by arity; conformance unchanged; question #51 resolved](adr/0017-range-values-and-goals.md)
 
 ## Open Questions
 
@@ -175,6 +176,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 48 | First-class stream value vs. goal convention for producers | stdlib.md | discuss |
 | 49 | **Resolved** (in place, stdlib.md "Strings"): graphemes are the user-facing unit (`string.length` counts grapheme clusters, `string.graphemes` enumerates them); segmentation is pinned to UAX #29 as of Unicode 17.0.0 (engine-side via `unicode-segmentation` 1.13.x; the pinned Unicode version is part of the language contract); equality is byte-exact — no normalization, which is deferred, not rejected; UTF-8 is the canonical bytes↔text encoding (`string.utf8.encode` always succeeds, `string.utf8.decode` is `fail()` on invalid bytes); strings stay an opaque primitive with an operation vocabulary, never a list of graphemes | stdlib.md | resolved |
 | 50 | Does `catch` extend to schema-membership matching — a clause head naming a schema (`db.error(err)`) matching any thrown value whose box head is a member case? Plain unification is case-exact (a thrown box's head entity is the case, not the enum), so enum-wide error catching waits on this; exact-case and bare-variable catches work today (ADR-0016) | language.md | discuss |
+| 51 | **Resolved** (ADR-0017): the enumeration primitive is `range.to`/`range.through` — one entity, two readings (goal in call position, value in box position, disambiguated by arity); `range.to(out, min, max)` is half-open `[min, max)`, `range.through(out, min, max)` inclusive and goal-level convenience only; the retired arithmetic range clauses are superseded (see the ADR); conformance needs no new rules (existing schema-membership + `db.shape` composition); infinite ranges (`_` bounds) iterate only under `collect_while`/cancellation, with the partially-ground value form pending interpreter-phase confirmation | language.md | resolved (ADR-0017) |
 
 ## Architecture Decision Summary
 

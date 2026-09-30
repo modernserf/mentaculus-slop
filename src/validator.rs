@@ -465,9 +465,9 @@ mod tests {
             "test(db.doc(\"a test\") db.schema(db.attr()))\n",
             "ok(db.doc(\"ok\") db.schema(goal()))\n",
             "test.ok(db.doc(\"assert ok\") db.schema(db.attr()))\n",
-            "int.in_range(\n",
-            "    db.doc(\"range\")\n",
-            "    [val, min, max]:: val >= min val < max end\n",
+            "range.to(\n",
+            "    db.doc(\"half-open range\")\n",
+            "    [out, min, max]:: out >= min out < max end\n",
             "    test():: test.ok(ok()) end\n",
             ")\n",
         )));

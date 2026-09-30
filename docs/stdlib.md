@@ -183,6 +183,20 @@ Deferred (not decided against, just not this pass): inset/outset, center, normal
 
 **Conversion to UI entities.** `point`→`ui.position` and `size`→`ui.size` are **structural value copies** — identical `[float(), float()]` shapes, same orientation — so `ui.position.of(out, p)` and `ui.size.of(out, s)` are pure value conversions. **`rect`→`ui.rect` is deferred.** `ui.rect` is a display-protocol primitive **entity** (`db.schema(ui.primitive())`, no `db.shape`; it carries a style reference and participates in the ADR-0010 scene protocol), so converting to it means creating a new protocol entity, not copying a value — that is a rendering-side operation, not a stdlib value conversion. The rule for rect→scene-node placement belongs to the browser side (ADR-0010). Geometry values are ordinary values usable anywhere; `ui.*` entities belong to the display protocol.
 
+### Ranges
+
+The range family is the generation/membership primitive for bounded integer domains — and the retired arithmetic range clauses, collapsed into one entity with two readings ([ADR-0017](adr/0017-range-values-and-goals.md)). Decided in the ADR; definitions are in the glossary.
+
+- `range` — the range type (schema, `db.schema(db.schema())`).
+- `range.to` — half-open member, `db.shape([int(), int()])`. **Value form** `range.to(min, max)` is the range `[min, max)`; **goal form** `range.to(out, min, max)` holds for `out ∈ [min, max)`.
+- `range.through` — inclusive member, same shape. Goal form `range.through(out, min, max)` holds for `out ∈ [min, max]` — goal-level convenience (≈ `range.to(out, min, max+1)`).
+
+**One entity, two readings.** In call position a range entity is a goal (`range.to(n, 0, 10)` — three arguments); in box position it is a value (`range.to(0, 10)` — a two-item box). Disambiguation is by arity. The `apply` prepend rule composes: `apply([n], range.to(0, 10))` ≡ `range.to(n, 0, 10)`; the explicit membership/iteration spelling is `range(n, my_range)`.
+
+**Generation and testing.** With `out` unbound the range goal enumerates; with `out` ground it tests — both by construction of the primitive's definition, no steadfastness issue. `list = [n * n for range.to(n, 1, 3)]`. 
+
+**Infinite ranges.** `_` bounds are valid in goal position and as a partially-ground value, but iteration over them must be bounded by `collect_while` or cancellation (ADR-0011); interpreter-phase confirmation is flagged in the ADR.
+
 ### Explicitly out of scope 
 JSON/interchange formats (values are already data), regex (combinators cover it), units/quantities, filesystem paths (the database is the world).
 

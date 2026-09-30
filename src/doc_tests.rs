@@ -135,7 +135,7 @@ fn parses_language_doc_examples() {
         // Application: clause in argument position
         "apply([choice, 1, 2], [x, y, z]::\n    x = z\nend)",
         // Application: box call form
-        "apply([5], int.in_range(1, 10))",
+        "apply([n], range.to(0, 10))",
         // provide/use (verbatim, multi-line, with comment)
         "log(\"A\")\nuse(foo(result, \"input\"))\nlog(\"C\")\n\nprovide(foo(result, input)::\n    log(\"B\")\n    check(input) // TODO: what happens if this fails?\n    result = \"result\"\nend, [\n    // code in this scope can `use(foo(result, input))`\n])\nlog(\"D\")",
         // catch/throw (verbatim)
@@ -178,8 +178,9 @@ fn parses_language_doc_examples() {
         // Splat goal-lift prefix operator (ADR-0013)
         "foo(1, 2, @bar(3, 4))",
         // ADR-0015: comprehension binding slots are clause-head slots —
-        // expression head and expression pair sides
-        "list = [n * n for int.between(1, 3, n)]",
+        // expression head and expression pair sides (enumeration primitive
+        // updated to the range forms of ADR-0017)
+        "list = [n * n for range.to(n, 1, 3)]",
         "m = {foo(x) => y for goal(x)}",
         "m = {x => foo(y) for goal(y)}",
     ];
@@ -206,8 +207,9 @@ fn parses_db_notation_examples() {
     let examples: &[&str] = &[
         "foo(\n    db.doc(\"a foo entity\")\n)",
         "some_entity(\n    some_attr(\"first value\")\n    some_attr(\"second value\")\n)",
-        // clause item + named test clause inside an entity (verbatim)
-        "int.in_range(\n    db.doc(\"succeeds if val between min and max\")\n    [val, min, max]::\n        val >= min\n        val < max\n    end\n\n    test()::\n        test.ok(int.in_range(5, 0, 10))\n        test.fail(int.in_range(20, 0, 10))\n    end\n)",
+        // clause item + named test clause inside an entity (verbatim,
+        // ADR-0017 range forms)
+        "range.to(\n    db.doc(\"half-open range: range.to(min, max) is [min, max); range.to(out, min, max) holds for out in it\")\n    [out, min, max]::\n        out >= min\n        out < max\n    end\n\n    test()::\n        test.ok(range.to(5, 0, 10))\n        test.fail(range.to(10, 0, 10))\n    end\n)",
         // database.md: parameterized types worked example (verbatim)
         "ll(\n    db.doc(\"Schema for linked-list cons cells and the empty list.\")\n    db.schema(db.schema())\n    db.schema(db.type())\n)\nll.cons(\n    db.schema(ll())\n    db.shape([t, ll(t)])\n)\nll.nil(\n    db.schema(ll())\n    db.shape([])\n)",
         // database.md: bytecode-cache derived-data entity (verbatim, ADR-0007)
@@ -699,8 +701,8 @@ fn adr_0015_recorded() {
         "language.md's #20 entry should carry the decided marker the sync heuristic matches"
     );
     assert!(
-        language.contains("[n * n for int.between(1, 3, n)]"),
-        "language.md should carry the expression-head comprehension example (ADR-0015)"
+        language.contains("[n * n for range.to(n, 1, 3)]"),
+        "language.md should carry the expression-head comprehension example (ADR-0015; enumeration primitive per ADR-0017)"
     );
     assert!(
         language.contains("clause-head parameter slot"),
@@ -844,7 +846,8 @@ fn glossary_entry_count() {
     // parser.succeed/fail/literal/map/seq/alt/many — stdlib.md "Parsing").
     assert_eq!(
         entries.len(),
-        139,
+        // 139 + range, range.to, range.through (ADR-0017)
+        142,
         "glossary entry count changed; update this test deliberately"
     );
 }
@@ -1184,4 +1187,97 @@ fn adr_0016_recorded() {
         design.contains("adr/0016-error-value-model.md"),
         "DESIGN.md's ADR index does not list ADR-0016"
     );
+}
+
+/// ADR-0017 (range values and goals) is recorded per the template, listed in
+/// DESIGN.md's ADR index, and the retired `int.in_range` / `int.between`
+/// spellings are absent from the living docs (docs/ top level; ADR-0015's
+/// historical prose and ADR-0017 itself are the only permitted mentions, and
+/// ADRs live in the docs/adr/ subtree this scanner deliberately skips).
+/// Also parses the ADR's defs and usage-sketch forms so the examples stay
+/// machine-checked (AC.6).
+#[test]
+fn adr_0017_recorded() {
+    let adr = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/adr/0017-range-values-and-goals.md"
+    ))
+    .expect("docs/adr/0017-range-values-and-goals.md exists");
+    for heading in ["## Context", "## Decision", "## Consequences"] {
+        assert!(
+            adr.contains(heading),
+            "ADR-0017 is missing template section heading {heading:?}"
+        );
+    }
+    for marker in [
+        "range.to",
+        "range.through",
+        "db.shape([int(), int()])",
+        "one entity, two readings",
+        "arity",
+        "collect_while",
+        "ADR-0011",
+        "ADR-0006",
+        "supersession",
+    ] {
+        assert!(
+            adr.contains(marker),
+            "ADR-0017 is missing decided terminology {marker:?}"
+        );
+    }
+    let design = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/DESIGN.md"))
+        .expect("can read docs/DESIGN.md");
+    assert!(
+        design.contains("adr/0017-range-values-and-goals.md"),
+        "DESIGN.md's ADR index does not list ADR-0017"
+    );
+    assert!(
+        design.contains("**Resolved** (ADR-0017)"),
+        "DESIGN.md row 51 should carry the resolved marker for ADR-0017"
+    );
+
+    // AC.2 — retired spellings must not appear in the living docs
+    let docs_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/docs");
+    let mut retired_hits = Vec::new();
+    for entry in std::fs::read_dir(docs_dir).expect("docs dir readable") {
+        let path = entry.expect("docs dir entry readable").path();
+        if path.is_dir() {
+            continue; // ADRs may discuss retired names historically
+        }
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("can read {}: {e}", path.display()));
+        for banned in ["in_range", "int.between"] {
+            if text.contains(banned) {
+                retired_hits.push((path.display().to_string(), banned));
+            }
+        }
+    }
+    assert!(
+        retired_hits.is_empty(),
+        "retired range spellings still present in living docs: {retired_hits:?}"
+    );
+
+    // AC.6 — ADR-0017 defs block parses as DB notation
+    let defs = "range(\n    db.doc(\"The range type. A range value is a two-item box [min, max].\")\n    db.schema(db.schema())\n)\n\nrange.to(\n    db.doc(\"Half-open range member.\")\n    db.schema(range())\n    db.shape([int(), int()])\n)\n\nrange.through(\n    db.doc(\"Inclusive range member.\")\n    db.schema(range())\n    db.shape([int(), int()])\n)";
+    let ast =
+        parse_top(defs).unwrap_or_else(|e| panic!("ADR-0017 defs block failed to parse: {e:?}"));
+    assert_eq!(ast.len(), 3, "defs block is three entities");
+    for e in &ast {
+        assert!(matches!(e.node, Ast::Box { .. }), "top level must be boxes");
+    }
+
+    // AC.6 — usage-sketch forms parse (generation, membership, inclusive
+    // goal, value form + apply prepend, explicit range membership, infinite
+    // range under bounded collection)
+    for ex in [
+        "list = [n * n for range.to(1, 3, n)]",
+        "range.to(5, 0, 10)",
+        "range(n, my_range)",
+        "range.through(10, 1, 10)",
+        "apply([n], range.to(0, 10))",
+        "collect_while(result, 0, range.to(n, 0, _))",
+    ] {
+        parse_top(ex)
+            .unwrap_or_else(|e| panic!("ADR-0017 usage form failed to parse: {ex:?}\n{e:?}"));
+    }
 }
