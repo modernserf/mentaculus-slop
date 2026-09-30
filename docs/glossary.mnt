@@ -702,3 +702,13 @@ range.through(
     db.schema(range())
     db.shape([int(), int()])
 )
+
+random(
+    db.doc("Use-effect goal: use(random(x)) binds x to a uniform float in [0, 1). No generator value — randomness is an effect like the current time; the environment provides an entropy-backed base handler, and tests provide deterministic handlers via provide (fixed seed or scripted sequence). See stdlib.md 'Random' and ADR-0018.")
+    db.schema(goal())
+)
+
+random.in_range(
+    db.doc("Use-effect goal: use(random.in_range(x, r)) binds x to a uniform int drawn over range value r's members (ADR-0017 range values). Boundaries are inherited from the range value — a stored range is half-open (range.to), so range.to(0, 6) gives a 0..5 die roll. See stdlib.md 'Random' and ADR-0018.")
+    db.schema(goal())
+)

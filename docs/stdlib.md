@@ -11,6 +11,17 @@ Skeleton — one subsection per family, each to be filled in with its types, sch
 - `duration` — exists the moment timeouts do (ADR-0011).
 - Civil/calendar date-time for human-facing display; likely a single   environment clock and zone (open question #40).
 
+### Random
+
+Randomness is a `use` effect (ADR-0011), like the current time — there is no generator value and no in-language seed (ADR-0018). Two goals:
+
+- `random(out)` — binds `out` to a uniform float in [0, 1); head spelling `random(float())`.
+- `random.in_range(out, r)` — binds `out` to a uniform int drawn over range value `r`'s members. `r` is an ordinary range value ([Ranges](#ranges), ADR-0017); uniformity is over members, and boundary inclusivity is inherited from the range value itself — `random.in_range` carries no boundary rule of its own.
+
+The environment's base handler is entropy-backed; tests provide deterministic handlers (fixed seed or scripted sequence) via `provide`, so reproducibility is a property of which handler is provided, not an in-language knob. Under concurrency, the handler-call sequence is scheduling-dependent and accepted (ADR-0018 decision 4).
+
+Deferred: seeded-RNG value variants and further distributions (float-in-range, weighted) — add on concrete need.
+
 ### Structured text
 - Rich-text block/value type for `db.doc` (currently a plain string — open   question #16). Stores as boxes, renders via views; usable outside `db.doc`.
 - String concatenation lives in the [Strings](#strings) section below   (`string.concat`); its documentation home moved there when the string   operation vocabulary was decided (#49).
@@ -105,7 +116,7 @@ The scalar primitives — **int**, **float**, **string**, **bytes** — are lang
 ### Foundational types (shared dependencies)
 - `option` / `result` values — **decided**: they exist as the `ok`/`fail`   value triple (see [Booleans, options, and results](#booleans-options-and-results)   below); the multi-solution question is resolved in place there too.
 - Geometry values — plain `point`, `size`, `rect` with arithmetic; distinct   from the `ui.position`/`ui.size`/`ui.rect` UI entities. **Decided** — see   [Geometry](#geometry) below (transforms deferred; `point`/`size` convert   via pure value copies, `rect`→`ui.rect` is browser-side).
-- Random source — a seeded, splittable, immutable generator value (randomness   is an effect per ADR-0011; the value side is undesigned).
+- Random source — **decided** (ADR-0018): randomness is a `use` effect with   no generator value; see [Random](#random) above.
 - Lazy streams/producers — is `collect_while` (ADR-0011) just a goal   convention or is there a first-class `stream` value?
 
 ### Booleans, options, and results
@@ -221,6 +232,6 @@ JSON/interchange formats (values are already data), regex (combinators cover it)
 | 44 | `bytes` is a language primitive (language.md "Values") — does `uuid` join the primitive list, where does each primitive's operation vocabulary live, and what is the `bytes` literal syntax (subsumes #29)? | stdlib.md | discuss |
 | 45 | **Resolved** (in place, stdlib.md "Booleans, options, and results"): yes — `option`/`result` values exist as the `ok`/`fail` value triple, overloaded by arity (boolean / option / result readings), with lift converters `boolean`/`option`/`result` and exactly-one-solution semantics (multiple solutions of a lifted goal are an error). Current working names | stdlib.md | resolved |
 | 46 | **Resolved** (in place, stdlib.md "Geometry"): `point`/`size`/`rect` as plain box values, `rect` stored origin + size; component-wise arithmetic (`point.add`/`sub`/`translate`, `size.add`/`sub`/`scale`), boolean `rect.contains.*`, `rect.intersect` (ok/fail) and `rect.union` (bounding box); `point`→`ui.position` and `size`→`ui.size` are structural value copies (`ui.position.of`, `ui.size.of`); `rect`→`ui.rect` deferred (ui.rect is a protocol entity, not a value); transforms out of scope | stdlib.md | resolved |
-| 47 | Random source: representation, seeding, splitting under immutability | stdlib.md | discuss |
+| 47 | **Resolved** (ADR-0018; stdlib.md "Random"): randomness is a `use` effect with no generator value — `random(float())` and `random.in_range(int(), range())`; seeding and splitting are handler-implementation concerns | stdlib.md | resolved |
 | 48 | First-class stream value vs. goal convention for producers | stdlib.md | discuss |
 | 49 | **Resolved** (in place, stdlib.md "Strings"): graphemes are the user-facing unit (`string.length` counts grapheme clusters, `string.graphemes` enumerates them); segmentation is pinned to UAX #29 as of Unicode 17.0.0 (engine-side via `unicode-segmentation` 1.13.x; the pinned Unicode version is part of the language contract); equality is byte-exact — no normalization, which is deferred, not rejected; UTF-8 is the canonical bytes↔text encoding (`string.utf8.encode` always succeeds, `string.utf8.decode` is `fail()` on invalid bytes); strings stay an opaque primitive with an operation vocabulary, never a list of graphemes | stdlib.md | resolved |

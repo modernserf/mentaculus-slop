@@ -846,8 +846,8 @@ fn glossary_entry_count() {
     // parser.succeed/fail/literal/map/seq/alt/many — stdlib.md "Parsing").
     assert_eq!(
         entries.len(),
-        // 139 + range, range.to, range.through (ADR-0017)
-        142,
+        // 142 + random, random.in_range (ADR-0018)
+        144,
         "glossary entry count changed; update this test deliberately"
     );
 }
@@ -1246,7 +1246,9 @@ fn adr_0017_recorded() {
         }
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("can read {}: {e}", path.display()));
-        for banned in ["in_range", "int.between"] {
+        // `int.in_range` (not bare "in_range"): the goal `random.in_range`
+        // (ADR-0018) legitimately contains that substring in living docs
+        for banned in ["int.in_range", "int.between"] {
             if text.contains(banned) {
                 retired_hits.push((path.display().to_string(), banned));
             }
