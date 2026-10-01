@@ -26,7 +26,7 @@ The transaction log is a **DAG**, not a linear sequence (ADR-0008):
 
 ### Ids
 
-Ids are **UUIDv7** (RFC 9562): time-ordered UUIDs whose collision-freedom needs no coordination between nodes or processes. Transaction ids use the same scheme, which is what makes log order approximate time order.
+Ids are **UUIDv7** (RFC 9562): time-ordered UUIDs whose collision-freedom needs no coordination between nodes or processes. Transaction ids use the same scheme, which is what makes log order approximate time order. Every stored id — entity, attribute, and transaction — is itself usable as a uuid value: a uuid value is a 0-item box whose tag is the uuid ([ADR-0019](adr/0019-uuid-values.md), [stdlib.md](stdlib.md) "Uuids").
 
 Accepted trade-offs, stated so they are not rediscovered as surprises:
 

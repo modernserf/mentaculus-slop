@@ -11,6 +11,7 @@ The Mentaculus language is the medium in which all code in the environment is wr
 - All values are **immutable**. State and mutability are handled via the database, never in-language.
 - Primitive types: **int**, **float**, **string**, **bytes**.
 - **Total ordering**: all values are comparable and follow a standard (consistent) ordering across types.
+- **Uuid values are 0-item boxes** ([ADR-0019](adr/0019-uuid-values.md)): there is no `uuid` primitive — a uuid value is a box whose tag is the uuid itself. Box-literal syntax cannot denote one (a box head comes from `db.ident`, an existing entity); uuid boxes are built by the stdlib generation goals `uuid.of`/`uuid.parse`/`uuid.now` (`uuid.format` only renders the canonical string form of an existing uuid — see [stdlib.md](stdlib.md) "Uuids").
 
 ### Box
 

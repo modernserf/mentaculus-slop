@@ -712,3 +712,23 @@ random.in_range(
     db.doc("Use-effect goal: use(random.in_range(x, r)) binds x to a uniform int drawn over range value r's members (ADR-0017 range values). Boundaries are inherited from the range value — a stored range is half-open (range.to), so range.to(0, 6) gives a 0..5 die roll. See stdlib.md 'Random' and ADR-0018.")
     db.schema(goal())
 )
+
+uuid.of(
+    db.doc("Checked conversion, bytes to uuid: uuid.of(out, bytes) binds out to ok(uuid) when bytes is exactly 16 bytes, fail() otherwise (the ok/fail value reading, like string.utf8.decode). A uuid value is a 0-item box whose tag is the uuid — there is no uuid primitive type. See stdlib.md 'Uuids' and ADR-0019.")
+    db.schema(goal())
+)
+
+uuid.parse(
+    db.doc("Checked conversion, text to uuid: uuid.parse(out, s) binds out to ok(uuid) when s is the canonical 8-4-4-4-12 RFC 9562 string form, fail() on malformed input (the ok/fail value reading, like string.utf8.decode). See stdlib.md 'Uuids' and ADR-0019.")
+    db.schema(goal())
+)
+
+uuid.format(
+    db.doc("Uuid to text: uuid.format(out, u) binds out to the canonical 8-4-4-4-12 RFC 9562 string form of u. Always succeeds. See stdlib.md 'Uuids' and ADR-0019.")
+    db.schema(goal())
+)
+
+uuid.now(
+    db.doc("Use-effect goal: use(uuid.now(id)) binds id to a fresh UUIDv7 (uuid::Uuid::now_v7, the same primitive transaction ids use). Nullary — the id argument is the binding destination. Wall-clock access is environment-provided nondeterminism: the root handler is clock-backed, tests provide deterministic handlers via provide. See stdlib.md 'Uuids' and ADR-0019.")
+    db.schema(goal())
+)

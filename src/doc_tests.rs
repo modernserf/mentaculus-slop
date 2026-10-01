@@ -846,8 +846,8 @@ fn glossary_entry_count() {
     // parser.succeed/fail/literal/map/seq/alt/many — stdlib.md "Parsing").
     assert_eq!(
         entries.len(),
-        // 142 + random, random.in_range (ADR-0018)
-        144,
+        // 144 + uuid.of, uuid.parse, uuid.format, uuid.now (ADR-0019)
+        148,
         "glossary entry count changed; update this test deliberately"
     );
 }
