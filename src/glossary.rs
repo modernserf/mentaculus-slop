@@ -100,7 +100,11 @@ pub fn load_glossary(db: &mut Db, text: &str) -> Result<LoadSummary, LoadError> 
     }
 
     let inserted = datoms.len();
-    db.transact(uuid::Uuid::nil(), datoms)
+    // one transaction over the default checkout: the whole glossary load
+    // is atomic (constraint checks included; the loaded idents carry no
+    // constraints)
+    let mut checkout = db.checkout();
+    db.transact(&mut checkout, uuid::Uuid::nil(), datoms)
         .map_err(LoadError::Transact)?;
     Ok(LoadSummary {
         entities_minted: minted,

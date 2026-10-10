@@ -30,15 +30,40 @@ pub const CLAUSE: uuid::Uuid = uuid::uuid!("bc4cf83f-aaf8-5631-9ef8-87e8ba72af83
 pub const SPLAT: uuid::Uuid = uuid::uuid!("73cba93a-8d89-50d3-ab09-1f3fa77f3434");
 /// `db.tx.command` — attribute of the per-transaction command datom.
 pub const DB_TX_COMMAND: uuid::Uuid = uuid::uuid!("68dfcc4f-d5f3-5cee-b3ff-3d57f3e45a40");
+/// `db.constraint` — attribute holding constraint values on an attr entity:
+/// `db.constraint(db.constraint.unique())` declares the attr's constraints.
+pub const DB_CONSTRAINT: uuid::Uuid = uuid::uuid!("ed30e743-e05e-593f-8b3f-46afe4986a34");
+/// `db.constraint.one` — constraint value: at most one value per
+/// entity/attr, enforced by explicit retraction (ADR-0009).
+pub const DB_CONSTRAINT_ONE: uuid::Uuid = uuid::uuid!("df22c821-a7ca-5e48-b362-0bf7ae521784");
+/// `db.constraint.unique` — constraint value: value unique across entities,
+/// enforced by lookup-before-commit via AVET.
+pub const DB_CONSTRAINT_UNIQUE: uuid::Uuid = uuid::uuid!("47827c7a-3aed-56b9-9b55-853a827cefe9");
+/// `db.index` — attribute holding index-membership values on an attr entity.
+pub const DB_INDEX: uuid::Uuid = uuid::uuid!("88354de3-51ff-5ce4-983e-bc0a67178669");
+/// `db.index.avet` — index value: AVET maintained for this attr. Deliberately
+/// no `db.index.eavt`/`aevt`/`vaet` consts: EAVT/AEVT are always on and VAET
+/// is ref-value-driven, so only the opt-in kind needs a name (matching
+/// ADR-0007's index kinds minus the unconditional ones).
+pub const DB_INDEX_AVET: uuid::Uuid = uuid::uuid!("d578464f-0a8f-59d3-9d6d-ba909bf690c5");
+/// `db.attr.type` — attribute holding the attr's type expression. Added so
+/// metadata reads are uniform; *enforcement* of types stays out of scope.
+pub const DB_ATTR_TYPE: uuid::Uuid = uuid::uuid!("9c8caff9-e814-51c1-878c-5ca8675837d6");
 
 /// Every core ident as (name, id) pairs — the single source the seeding
 /// loop and tests iterate. Adding an ident later is one const plus one row.
-pub const ALL: [(&str, uuid::Uuid); 5] = [
+pub const ALL: [(&str, uuid::Uuid); 11] = [
     ("db.ident", DB_IDENT),
     ("list", LIST),
     ("clause", CLAUSE),
     ("splat", SPLAT),
     ("db.tx.command", DB_TX_COMMAND),
+    ("db.constraint", DB_CONSTRAINT),
+    ("db.constraint.one", DB_CONSTRAINT_ONE),
+    ("db.constraint.unique", DB_CONSTRAINT_UNIQUE),
+    ("db.index", DB_INDEX),
+    ("db.index.avet", DB_INDEX_AVET),
+    ("db.attr.type", DB_ATTR_TYPE),
 ];
 
 #[cfg(test)]
@@ -57,6 +82,12 @@ mod tests {
         assert_eq!(id("clause"), CLAUSE);
         assert_eq!(id("splat"), SPLAT);
         assert_eq!(id("db.tx.command"), DB_TX_COMMAND);
+        assert_eq!(id("db.constraint"), DB_CONSTRAINT);
+        assert_eq!(id("db.constraint.one"), DB_CONSTRAINT_ONE);
+        assert_eq!(id("db.constraint.unique"), DB_CONSTRAINT_UNIQUE);
+        assert_eq!(id("db.index"), DB_INDEX);
+        assert_eq!(id("db.index.avet"), DB_INDEX_AVET);
+        assert_eq!(id("db.attr.type"), DB_ATTR_TYPE);
     }
 
     #[test]

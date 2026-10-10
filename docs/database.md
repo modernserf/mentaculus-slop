@@ -8,7 +8,8 @@ The database is the single source of mutable state in Mentaculus. Persistent dat
 
 ### EAVT Log
 
-- The database is an **entity–attribute–value–transaction (EAVT) log** with a set of indexes over it.
+- The database is a **transaction log** with index views over it. The log is kept in **TEAV order** — transaction, then entity, attribute, value, with the op as the final tiebreak (`Assert` < `Retract`) — so a transaction's datoms are contiguous and per-transaction replay is well-defined; the indexes re-key the same datoms as projections (EAVT/AEVT/AVET/VAET), each with its own key order.
+- **Indexes are checkout-local.** `Db` holds the log only; a **checkout** (`Checkout` in `src/db.rs`) is a materialized index view over a single basis (see [Commits and branches](#commits-and-branches)). Materializing the default checkout replays the log transaction by transaction through the same application path incremental commits take, so per-transaction application and full-log replay produce identical views.
 - A **datom** — the unit of stored fact — has the shape `(assert|retract, transaction, entity, attribute, value)`. The op records whether the fact was asserted or retracted; the transaction field names the transaction that produced it.
 - **Transaction ids are UUIDv7** (see [Ids](#ids)), so log order ≈ time order. This is a convenience, not a guarantee: id order is approximate under clock skew and is never treated as causal order.
 - It is common for attributes to have **multiple values** (cardinality-many).
@@ -49,7 +50,7 @@ The indexes are **EAVT / AEVT / AVET / VAET** — the same datoms keyed in diffe
 - **EAVT** (entity→attribute→value): enumerate everything known about an entity. On for **all attrs**.
 - **AEVT** (attribute→entity→value): the query-planning workhorse — enumerate entities by attribute. On for **all attrs**.
 - **AVET** (attribute→value→entity): value lookup. **Opt-in** per attr via `db.index(db.index.avet())`, and **automatically enabled** by `db.constraint(db.constraint.unique())` (see [Types](#types)).
-- **VAET** (value→entity): reverse lookup, exists only for ref values.
+- **VAET** (value→entity): reverse lookup, exists only for ref values. A **ref value** is a 0-item box whose tag is the referenced id — the uuid-value shape ([ADR-0019](adr/0019-uuid-values.md)); every 0-item box indexes into VAET. This is the accepted prototype convention: shape is ambiguous by design (an empty list box reads as a ref), and ADR-0019 states that ambiguity plainly.
 
 AVET is opt-in for concrete reasons, not cargo-culted from Datomic:
 
@@ -57,7 +58,9 @@ AVET is opt-in for concrete reasons, not cargo-culted from Datomic:
 - Low-cardinality attributes collapse into huge posting lists, where AVET is useless.
 - Every index is write amplification per datom; unused indexes are pure cost.
 
-**Constraints are not indexes.** `db.constraint.one()` — enforced by explicit retraction (ADR-0009): a transaction asserting a new value carries the retract of the old, verified against the basis at commit; EAVT already provides attribute⇒value for an entity, so no dedicated index is needed — and `db.constraint.unique` (enforced by lookup-before-commit via AVET) are integrity constraints enforced at transaction boundaries. See [Types](#types).
+Membership is evaluated **per transaction**: a transaction's own `db.index` / `db.constraint` datoms take effect before its data datoms apply, so a transaction that declares `db.index(db.index.avet())` on an attr and first uses it is indexed from that transaction on. In the prototype (`src/db.rs`) all four projections are maintained per checkout — EAVT/AEVT for every datom, AVET per the opt-in policy above, VAET per the ref-value convention.
+
+**Constraints are not indexes.** `db.constraint.one()` — enforced by explicit retraction (ADR-0009): a transaction asserting a new value carries the retract of the old, verified against the basis at commit; EAVT already provides attribute⇒value for an entity, so no dedicated index is needed — and `db.constraint.unique` (enforced by lookup-before-commit — the lookup unions the AVET projection with a scan, so values asserted before the declaration, which AVET does not retro-index, are still seen) are integrity constraints enforced at transaction boundaries. See [Types](#types).
 
 ### Ident
 
@@ -176,7 +179,8 @@ my_function.bytecode(
 - Code is data: source is stored in the database like any other value.
 - Names and ids are distinct: `db.ident` provides the mapping; stored references use ids.
 - **Every stored value is ground** — no *bindable* (id-less) variable ever appears stored; an id-carrying variable reference is a ground, storable value naming a variable slot. Binding lives in the query/execution layer and materializes before assert; a transaction never contains an unbound var. (See [Values and groundness](#values-and-groundness).)
-- **Index membership of a materialized view and the view's basis are the same decision.** Each checkout has its own index view over its basis; a datom cannot be in a view's index while absent from the view's basis. The log is lossless and shared; views are derived from it.
+- **Index membership of a materialized view and the view's basis are the same decision.** The database splits into the log (`Db`) and per-checkout index views (`Checkout` in `src/db.rs`): a checkout is a materialized view over a single basis, its EAVT/AEVT/AVET/VAET sets are maintained only by that checkout's application of transactions, and two bases never share index state — a datom cannot be in a view's index while absent from the view's basis. The log is lossless, TEAV-ordered, and shared; views are derived from it by per-transaction replay.
+- **VAET indexes ref values, and a ref value is a 0-item box** — the uuid-value shape ([ADR-0019](adr/0019-uuid-values.md), Status: Proposed; adopted as the prototype's convention, so every 0-item box indexes into VAET).
 - **Retention follows per-branch reachability.** A datom is retained if its transaction is reachable from any live ref (branch, tag, open checkout basis); GC collects transactions unreachable from all refs. (See [Commits and branches](#commits-and-branches) and ADR-0008.)
 - **Uniqueness and cardinality are constraints, not indexes** — enforced at transaction boundaries (lookup-before-commit via AVET for `db.constraint.unique()`; explicit retraction for `db.constraint.one()` (ADR-0009) — the transaction carries the retract, verified against the basis at commit).
 

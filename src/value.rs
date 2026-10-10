@@ -287,6 +287,23 @@ impl Value {
             ValueData::Var { id, .. } => id.is_some(),
         }
     }
+
+    /// True when the value is a 0-item box. Per ADR-0019 (uuid values) a
+    /// uuid value is a 0-item box whose tag is the uuid — shape-ambiguous by
+    /// design (an empty `list` box reads as a uuid too). The database adopts
+    /// this shape as its ref-value convention: every 0-item box indexes into
+    /// VAET (see `docs/database.md`, Index membership policy).
+    pub fn is_ref(&self) -> bool {
+        matches!(self.0.as_ref(), ValueData::Box { items, .. } if items.is_empty())
+    }
+
+    /// The uuid of a ref value: the 0-item box's tag.
+    pub fn ref_id(&self) -> Option<uuid::Uuid> {
+        match self.0.as_ref() {
+            ValueData::Box { id, items } if items.is_empty() => Some(*id),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -450,5 +467,27 @@ mod tests {
         let m: im::OrdMap<Value, Option<Value>> =
             ordmap! {Value::int(1) => Some(Value::var("x".into()))};
         assert!(!Value::map(m).ground());
+    }
+
+    #[test]
+    fn ref_values_are_zero_item_boxes() {
+        // ADR-0019 convention: a uuid value is a 0-item box whose tag is the
+        // uuid; the database treats every 0-item box as a ref value.
+        let id = uuid::Uuid::now_v7();
+        assert!(Value::box_(id, Vec::<Value>::new()).is_ref());
+        assert_eq!(Value::box_(id, Vec::<Value>::new()).ref_id(), Some(id));
+        // an empty list is a 0-item box — shape-ambiguous by design
+        assert!(Value::list(Vec::<Value>::new()).is_ref());
+        assert_eq!(
+            Value::list(Vec::<Value>::new()).ref_id(),
+            Some(crate::idents::LIST)
+        );
+        // non-empty boxes, primitives, and maps are not refs
+        assert!(!Value::box_(id, vec![Value::int(1)]).is_ref());
+        assert_eq!(Value::box_(id, vec![Value::int(1)]).ref_id(), None);
+        assert!(!Value::int(1).is_ref());
+        assert_eq!(Value::int(1).ref_id(), None);
+        assert!(!Value::string("s".into()).is_ref());
+        assert!(!Value::map(ordmap! {}).is_ref());
     }
 }

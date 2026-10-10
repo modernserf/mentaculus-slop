@@ -1,23 +1,44 @@
-//! In-memory database prototype: datom log + EAVT/AEVT views + transactions.
+//! In-memory database prototype: TEAV transaction log + per-checkout index
+//! views + constraint-checked transactions.
 //!
 //! See `docs/database.md`. Storage engine is an open question there ("defer
-//! to prototype"); this slice is a plain `BTreeSet`-based in-memory store —
-//! no persistence, no GC, no branches. Only EAVT (the log order) and AEVT
-//! are maintained; VAET waits for ref values; AVET is computed on demand in
-//! reads (the opt-in `db.index` policy is a later slice).
+//! to prototype"); this slice is a plain `BTreeSet`-based in-memory log —
+//! no persistence, no GC, no branches. `Db` holds the log only; a
+//! `Checkout` is a materialized index view over a single basis (ADR-0008:
+//! index membership of a materialized view and the view's basis are the
+//! same decision, so a second basis must not share index state — this
+//! slice has exactly one basis, the full log). All four projections are
+//! maintained per checkout: EAVT/AEVT always, AVET for attrs declaring
+//! `db.index(db.index.avet())` or carrying `db.constraint(db.constraint.unique())`,
+//! VAET for ref values (0-item boxes — the ADR-0019 uuid-value convention,
+//! adopted here as the prototype's ref-value shape). `db.constraint.one`
+//! (explicit retraction, ADR-0009) and `db.constraint.unique`
+//! (lookup-before-commit) are verified at transaction boundaries, against
+//! the checkout state the transaction commits to.
 
 use crate::value::Value;
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Assert or retract. `Assert` sorts before `Retract`, so a same-EAV
+/// assert/retract pair within one transaction normalizes to
+/// assert-then-retract — applying the pair nets it to absence, and log
+/// replay reproduces that deterministically.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Op {
     Assert,
     Retract,
 }
 
-/// One asserted or retracted fact. Ordering (EAVT-style): entity, attribute,
-/// op, value, tx — all fields totally ordered because `Value` is.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+/// One asserted or retracted fact: `(op, entity, attribute, value, tx)`.
+///
+/// Ordering is the log's TEAV order — transaction first, then entity,
+/// attribute, value, with `op` as the final tiebreak. Per-transaction
+/// batches are contiguous in this order, which is what replay
+/// (`Db::checkout`) groups on. `op` never participates in index ordering:
+/// index entries are asserted datoms, and each projection orders by its own
+/// projected fields.
+#[derive(Debug, Clone)]
 pub struct Datom {
     pub entity: uuid::Uuid,
     pub attribute: uuid::Uuid,
@@ -26,12 +47,127 @@ pub struct Datom {
     pub tx: uuid::Uuid,
 }
 
-/// A currently-asserted fact: the EAV/A projections reads answer over.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct CurrentFact {
-    entity: uuid::Uuid,
-    attribute: uuid::Uuid,
-    value: Value,
+impl PartialEq for Datom {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+impl Eq for Datom {}
+impl PartialOrd for Datom {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Datom {
+    fn cmp(&self, other: &Self) -> Ordering {
+        // TEAV: tx, entity, attribute, value, op (Assert < Retract)
+        self.tx
+            .cmp(&other.tx)
+            .then_with(|| self.entity.cmp(&other.entity))
+            .then_with(|| self.attribute.cmp(&other.attribute))
+            .then_with(|| self.value.cmp(&other.value))
+            .then_with(|| self.op.cmp(&other.op))
+    }
+}
+
+/// Define one index projection: a full datom wrapped in the projection's
+/// key order. The `Ord` impl compares only the projected fields, in
+/// projection order, ending at the asserting tx — so the asserting tx
+/// survives in every entry for future `as-of` filtering. `op` never
+/// participates (index entries are asserted datoms). Equality is projection
+/// equality, consistent with `Ord`, so entries work as `BTreeSet` elements.
+macro_rules! projection {
+    ($name:ident, $doc:expr, ($($field:ident),+ $(,)?)) => {
+        #[doc = $doc]
+        #[derive(Debug, Clone)]
+        struct $name(Datom);
+
+        impl PartialEq for $name {
+            fn eq(&self, other: &Self) -> bool {
+                self.cmp(other) == Ordering::Equal
+            }
+        }
+        impl Eq for $name {}
+
+        impl PartialOrd for $name {
+            fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+                Some(self.cmp(other))
+            }
+        }
+
+        impl Ord for $name {
+            fn cmp(&self, other: &Self) -> Ordering {
+                let (a, b) = (&self.0, &other.0);
+                ($( &a.$field ),+).cmp(&($( &b.$field ),+))
+            }
+        }
+    };
+}
+
+projection!(
+    EavtEntry,
+    "EAVT projection: (entity, attribute, value, tx).",
+    (entity, attribute, value, tx)
+);
+projection!(
+    AevtEntry,
+    "AEVT projection: (attribute, entity, value, tx).",
+    (attribute, entity, value, tx)
+);
+projection!(
+    AvetEntry,
+    "AVET projection: (attribute, value, entity, tx).",
+    (attribute, value, entity, tx)
+);
+projection!(
+    VaetEntry,
+    "VAET projection: (value, entity, attribute, tx).",
+    (value, entity, attribute, tx)
+);
+
+/// Entity-reference value: a 0-item box whose tag is the id — the
+/// ADR-0019 uuid-value shape, adopted prototype-wide as the ref-value
+/// convention (every 0-item box indexes into VAET).
+fn ref_value(id: uuid::Uuid) -> Value {
+    Value::box_(id, Vec::new())
+}
+
+/// A scratch datom for range bounds: asserted, with the given tx. Index
+/// entries are asserted datoms, so bounds built from these compare
+/// correctly inside a projection's ordering.
+fn probe(entity: uuid::Uuid, attribute: uuid::Uuid, value: Value, tx: uuid::Uuid) -> Datom {
+    Datom {
+        entity,
+        attribute,
+        op: Op::Assert,
+        value,
+        tx,
+    }
+}
+
+/// (lo, hi) datoms bracketing every tx for the retracted (entity, attribute,
+/// value): a retract removes every asserted entry with that projection,
+/// regardless of which transaction asserted it — a re-asserted value's
+/// earlier entry cannot linger.
+fn tx_bounds(d: &Datom) -> (Datom, Datom) {
+    (
+        probe(d.entity, d.attribute, d.value.clone(), uuid::Uuid::nil()),
+        probe(d.entity, d.attribute, d.value.clone(), uuid::Uuid::max()),
+    )
+}
+
+/// The least `Value` (type-tag order: int is the first tag, i64::MIN the
+/// first int) — the open lower bound for prefix scans.
+fn least_value() -> Value {
+    Value::int(i64::MIN)
+}
+
+/// Remove every set element in `[lo, hi]`.
+fn remove_all<T: Ord + Clone>(set: &mut BTreeSet<T>, lo: T, hi: T) {
+    let victims: Vec<T> = set.range(lo..=hi).cloned().collect();
+    for v in victims {
+        set.remove(&v);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,22 +178,406 @@ pub enum TxError {
         entity: uuid::Uuid,
         attribute: uuid::Uuid,
     },
+    /// A constraint carried on the attribute rejected the transaction at
+    /// commit (path-relative, ADR-0008): `db.constraint.one` requires
+    /// explicit retraction (ADR-0009); `db.constraint.unique` requires the
+    /// (attr, value) pair to go unclaimed by any other entity post-tx.
+    ConstraintViolation {
+        entity: uuid::Uuid,
+        attribute: uuid::Uuid,
+        constraint: ConstraintKind,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConstraintKind {
+    /// `db.constraint.one` — at most one value per entity/attr.
+    One,
+    /// `db.constraint.unique` — value unique across entities.
+    Unique,
 }
 
 #[derive(Debug, Clone)]
 pub struct TxId(pub uuid::Uuid);
 
-/// The log (EAVT order via `BTreeSet`) plus the maintained AEVT view.
+/// Post-transaction index/constraint applicability for one attr — evaluated
+/// under the tx's final metadata (see `Checkout::meta_snapshot`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct AttrMeta {
+    /// AVET maintained: `db.index(db.index.avet())` or a `unique` constraint.
+    avet: bool,
+    /// `db.constraint(db.constraint.one())` present.
+    one: bool,
+    /// `db.constraint(db.constraint.unique())` present.
+    unique: bool,
+}
+
+/// Post-tx `AttrMeta` per attr touched by a transaction's batch.
+type MetaSnapshot = BTreeMap<uuid::Uuid, AttrMeta>;
+
+/// A materialized index view over a single basis — current facts only
+/// (ADR-0008). Every entry is an `Assert` datom carrying its asserting tx,
+/// so entries survive for future `as-of` filtering; op never orders an
+/// index. In this slice the only basis is the full log (no branches), and
+/// `Db::checkout` materializes it by replaying the log transaction by
+/// transaction. The checkout is self-describing: its own metadata attrs'
+/// datoms decide AVET membership and constraint applicability, read from
+/// these very indexes (no separate cache until a measured need).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Checkout {
+    eavt: BTreeSet<EavtEntry>,
+    aevt: BTreeSet<AevtEntry>,
+    avet: BTreeSet<AvetEntry>,
+    vaet: BTreeSet<VaetEntry>,
+}
+
+impl Checkout {
+    /// Apply one transaction's datoms (in TEAV log order) to the indexes.
+    ///
+    /// Metadata visibility is decided per transaction: the tx's own
+    /// `db.index`/`db.constraint` datoms are folded on top of the current
+    /// metadata *before* any data datom is applied (post-tx snapshot), so a
+    /// transaction that declares `db.index.avet` on an attr and first uses
+    /// it lands its data in AVET from that tx on.
+    pub fn apply(&mut self, batch: &[Datom]) {
+        assert!(
+            batch.windows(2).all(|w| w[0] <= w[1]),
+            "apply requires the batch in TEAV log order"
+        );
+        let meta = self.meta_snapshot(batch);
+        self.apply_with(batch, &meta);
+    }
+
+    fn apply_with(&mut self, batch: &[Datom], meta: &MetaSnapshot) {
+        for d in batch {
+            match d.op {
+                Op::Assert => {
+                    self.eavt.insert(EavtEntry(d.clone()));
+                    self.aevt.insert(AevtEntry(d.clone()));
+                    if meta.get(&d.attribute).copied().unwrap_or_default().avet {
+                        self.avet.insert(AvetEntry(d.clone()));
+                    }
+                    // VAET is ref-value-driven: every 0-item box indexes (the
+                    // ADR-0019 uuid-value convention, docs/database.md).
+                    if d.value.is_ref() {
+                        self.vaet.insert(VaetEntry(d.clone()));
+                    }
+                }
+                Op::Retract => {
+                    // Retraction removes every asserted entry with the same
+                    // (entity, attribute, value) — regardless of which tx
+                    // asserted it, and regardless of the attr's current
+                    // membership policy (absence is a no-op, so ungated
+                    // removal keeps stale entries from outliving a dropped
+                    // declaration).
+                    let (lo, hi) = tx_bounds(d);
+                    remove_all(&mut self.eavt, EavtEntry(lo.clone()), EavtEntry(hi.clone()));
+                    remove_all(&mut self.aevt, AevtEntry(lo.clone()), AevtEntry(hi.clone()));
+                    remove_all(&mut self.avet, AvetEntry(lo.clone()), AvetEntry(hi.clone()));
+                    remove_all(&mut self.vaet, VaetEntry(lo), VaetEntry(hi));
+                }
+            }
+        }
+    }
+
+    /// Post-tx `AttrMeta` for every attr this batch touches, computed from
+    /// the checkout's own indexes with the batch's metadata datoms folded
+    /// on top in order (the post-tx snapshot).
+    fn meta_snapshot(&self, batch: &[Datom]) -> MetaSnapshot {
+        let mut attrs: BTreeSet<uuid::Uuid> = batch.iter().map(|d| d.attribute).collect();
+        attrs.extend(
+            batch
+                .iter()
+                .filter(|d| {
+                    d.attribute == crate::idents::DB_INDEX
+                        || d.attribute == crate::idents::DB_CONSTRAINT
+                })
+                .map(|d| d.entity),
+        );
+        attrs
+            .into_iter()
+            .map(|attr| (attr, self.post_tx_meta(attr, batch)))
+            .collect()
+    }
+
+    /// `attr`'s metadata after `batch` applies: current declared values,
+    /// then the batch's own metadata datoms for `attr` folded in log order.
+    fn post_tx_meta(&self, attr: uuid::Uuid, batch: &[Datom]) -> AttrMeta {
+        let mut index_vals: BTreeSet<Value> = self
+            .attr_values(attr, crate::idents::DB_INDEX)
+            .into_iter()
+            .collect();
+        let mut constraint_vals: BTreeSet<Value> = self
+            .attr_values(attr, crate::idents::DB_CONSTRAINT)
+            .into_iter()
+            .collect();
+        for d in batch {
+            if d.entity != attr {
+                continue;
+            }
+            let set = if d.attribute == crate::idents::DB_INDEX {
+                &mut index_vals
+            } else if d.attribute == crate::idents::DB_CONSTRAINT {
+                &mut constraint_vals
+            } else {
+                continue;
+            };
+            match d.op {
+                Op::Assert => {
+                    set.insert(d.value.clone());
+                }
+                Op::Retract => {
+                    set.remove(&d.value);
+                }
+            }
+        }
+        attr_meta_from(&index_vals, &constraint_vals)
+    }
+
+    /// `attr`'s current metadata, read from this checkout's own indexes.
+    fn attr_meta(&self, attr: uuid::Uuid) -> AttrMeta {
+        let index_vals: BTreeSet<Value> = self
+            .attr_values(attr, crate::idents::DB_INDEX)
+            .into_iter()
+            .collect();
+        let constraint_vals: BTreeSet<Value> = self
+            .attr_values(attr, crate::idents::DB_CONSTRAINT)
+            .into_iter()
+            .collect();
+        attr_meta_from(&index_vals, &constraint_vals)
+    }
+
+    /// Verify `db.constraint.one` / `db.constraint.unique` for the stamped
+    /// batch against the pre-tx basis (this checkout) and the batch itself,
+    /// with constraint applicability evaluated post-tx — a transaction that
+    /// declares a constraint and first uses it is checked (and can fail)
+    /// under its own declaration.
+    fn check_constraints(&self, batch: &[Datom], meta: &MetaSnapshot) -> Result<(), TxError> {
+        self.check_constraint_one(batch, meta)?;
+        self.check_constraint_unique(batch, meta)?;
+        Ok(())
+    }
+
+    /// `db.constraint.one` (ADR-0009, explicit retraction): the engine
+    /// verifies, never infers.
+    fn check_constraint_one(&self, batch: &[Datom], meta: &MetaSnapshot) -> Result<(), TxError> {
+        let mut pairs: BTreeSet<(uuid::Uuid, uuid::Uuid)> = BTreeSet::new();
+        for d in batch {
+            pairs.insert((d.entity, d.attribute));
+        }
+        for (entity, attribute) in &pairs {
+            if !meta.get(attribute).copied().unwrap_or_default().one {
+                continue;
+            }
+            let pre: BTreeSet<Value> = self.attr_values(*entity, *attribute).into_iter().collect();
+            let asserted: BTreeSet<Value> = batch
+                .iter()
+                .filter(|d| d.entity == *entity && d.attribute == *attribute && d.op == Op::Assert)
+                .map(|d| d.value.clone())
+                .collect();
+            let retracted: BTreeSet<Value> = batch
+                .iter()
+                .filter(|d| d.entity == *entity && d.attribute == *attribute && d.op == Op::Retract)
+                .map(|d| d.value.clone())
+                .collect();
+            // (a) every retract must match a value asserted in the pre-tx
+            // basis — or the identical assert in this same tx (the
+            // normalized same-EAV pair: the assert is the matching write).
+            // A retract of a never-asserted value is rejected even though
+            // post-tx state would look valid.
+            for v in &retracted {
+                if !pre.contains(v) && !asserted.contains(v) {
+                    return Err(TxError::ConstraintViolation {
+                        entity: *entity,
+                        attribute: *attribute,
+                        constraint: ConstraintKind::One,
+                    });
+                }
+            }
+            // (b) post-tx values on (entity, attr) number at most one —
+            // computed by applying the batch in log order, which is what
+            // makes the same-EAV pair net to absence rather than presence.
+            let mut post = pre;
+            for d in batch
+                .iter()
+                .filter(|d| d.entity == *entity && d.attribute == *attribute)
+            {
+                match d.op {
+                    Op::Assert => {
+                        post.insert(d.value.clone());
+                    }
+                    Op::Retract => {
+                        post.remove(&d.value);
+                    }
+                }
+            }
+            if post.len() > 1 {
+                return Err(TxError::ConstraintViolation {
+                    entity: *entity,
+                    attribute: *attribute,
+                    constraint: ConstraintKind::One,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// `db.constraint.unique`: lookup-before-commit via the checkout's AVET
+    /// (unique implies AVET membership, so the lookup structure exists).
+    fn check_constraint_unique(&self, batch: &[Datom], meta: &MetaSnapshot) -> Result<(), TxError> {
+        // (attr, value) pairs this tx asserts on unique-constrained attrs
+        let mut pairs: BTreeSet<(uuid::Uuid, Value)> = BTreeSet::new();
+        for d in batch.iter().filter(|d| d.op == Op::Assert) {
+            if meta.get(&d.attribute).copied().unwrap_or_default().unique {
+                pairs.insert((d.attribute, d.value.clone()));
+            }
+        }
+        for (attribute, value) in &pairs {
+            // pre-tx claimants of (attr, value): the AVET projection,
+            // unioned with a scan. AVET is maintained only from the attr's
+            // declaration on — no retro-indexing — so values asserted
+            // before the unique constraint (or the index) was declared must
+            // still be seen, or the declaration would silently open a
+            // bypass. (Unique implies AVET membership for later writes; the
+            // scan is the completeness backstop.)
+            let mut post: BTreeSet<uuid::Uuid> =
+                self.avet_entities(*attribute, value).into_iter().collect();
+            post.extend(
+                self.eavt
+                    .iter()
+                    .filter(|d| d.0.attribute == *attribute && d.0.value == *value)
+                    .map(|d| d.0.entity),
+            );
+            // …then the tx's own datoms for this (attr, value) fold on top
+            // in log order: same-shape retracts free their entity, same-tx
+            // claims count.
+            for d in batch
+                .iter()
+                .filter(|d| d.attribute == *attribute && d.value == *value)
+            {
+                match d.op {
+                    Op::Assert => {
+                        post.insert(d.entity);
+                    }
+                    Op::Retract => {
+                        post.remove(&d.entity);
+                    }
+                }
+            }
+            for d in batch
+                .iter()
+                .filter(|d| d.attribute == *attribute && d.value == *value && d.op == Op::Assert)
+            {
+                if post.iter().any(|e| *e != d.entity) {
+                    return Err(TxError::ConstraintViolation {
+                        entity: d.entity,
+                        attribute: *attribute,
+                        constraint: ConstraintKind::Unique,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Pre-tx entities asserting `(attr, value)`, via the AVET projection.
+    fn avet_entities(&self, attribute: uuid::Uuid, value: &Value) -> Vec<uuid::Uuid> {
+        let lo = AvetEntry(probe(
+            uuid::Uuid::nil(),
+            attribute,
+            value.clone(),
+            uuid::Uuid::nil(),
+        ));
+        let hi = AvetEntry(probe(
+            uuid::Uuid::max(),
+            attribute,
+            value.clone(),
+            uuid::Uuid::max(),
+        ));
+        self.avet.range(lo..=hi).map(|e| e.0.entity).collect()
+    }
+
+    // reads
+
+    /// Currently-asserted values of `attr` on `entity` (EAVT).
+    pub fn attr_values(&self, entity: uuid::Uuid, attr: uuid::Uuid) -> Vec<Value> {
+        let lo = EavtEntry(probe(entity, attr, least_value(), uuid::Uuid::nil()));
+        self.eavt
+            .range(lo..)
+            .take_while(|d| d.0.entity == entity && d.0.attribute == attr)
+            .map(|d| d.0.value.clone())
+            .collect()
+    }
+
+    /// Entities with any currently-asserted datom on `attr` (AEVT).
+    pub fn entities_with(&self, attr: uuid::Uuid) -> Vec<uuid::Uuid> {
+        let lo = AevtEntry(probe(
+            uuid::Uuid::nil(),
+            attr,
+            least_value(),
+            uuid::Uuid::nil(),
+        ));
+        let mut ents: Vec<uuid::Uuid> = self
+            .aevt
+            .range(lo..)
+            .take_while(|d| d.0.attribute == attr)
+            .map(|d| d.0.entity)
+            .collect();
+        ents.sort();
+        ents.dedup();
+        ents
+    }
+
+    /// Entities whose `attr` currently equals `value`. Answers via AVET when
+    /// the attr maintains it (opt-in `db.index.avet` or a `unique`
+    /// constraint), falling back to an EAVT scan otherwise. Only
+    /// currently-asserted facts are visible (a retracted fact is invisible
+    /// to value-lookup consumers).
+    pub fn entities_by_value(&self, attr: uuid::Uuid, value: &Value) -> Vec<uuid::Uuid> {
+        if self.attr_meta(attr).avet {
+            let mut ents = self.avet_entities(attr, value);
+            ents.sort();
+            ents.dedup();
+            return ents;
+        }
+        let mut ents: Vec<uuid::Uuid> = self
+            .eavt
+            .iter()
+            .filter(|d| d.0.attribute == attr && d.0.value == *value)
+            .map(|d| d.0.entity)
+            .collect();
+        ents.sort();
+        ents.dedup();
+        ents
+    }
+}
+
+/// Post-tx applicability from declared value sets. Unknown `db.index` /
+/// `db.constraint` values are inert in this slice: the only index-kind value
+/// with an ident is `db.index.avet` (EAVT/AEVT are unconditional, VAET is
+/// ref-value-driven), and the only constraint values are `one` and `unique`.
+fn attr_meta_from(index_vals: &BTreeSet<Value>, constraint_vals: &BTreeSet<Value>) -> AttrMeta {
+    let unique = constraint_vals.contains(&ref_value(crate::idents::DB_CONSTRAINT_UNIQUE));
+    AttrMeta {
+        avet: index_vals.contains(&ref_value(crate::idents::DB_INDEX_AVET)) || unique,
+        one: constraint_vals.contains(&ref_value(crate::idents::DB_CONSTRAINT_ONE)),
+        unique,
+    }
+}
+
+/// The transaction log, plus the thin delegations existing call sites read
+/// through. The log is the complete, lossless source of truth (ADR-0008);
+/// every index view is derived from it.
 #[derive(Debug)]
 pub struct Db {
-    /// The datom log, ordered EAVT-style by `Datom`'s derived order. Set
-    /// semantics: identical datoms (same entity/attribute/op/value/tx)
-    /// collapse, so a duplicate assert in one tx is one datom.
-    datoms: BTreeSet<Datom>,
-    /// Currently-asserted facts: asserts add, retracts remove.
-    current: BTreeSet<CurrentFact>,
-    /// Maintained AEVT view over the full log: attribute → entity → datoms.
-    aevt: BTreeMap<uuid::Uuid, BTreeMap<uuid::Uuid, BTreeSet<Datom>>>,
+    /// The datom log, ordered TEAV by `Datom`'s `Ord`. Set semantics:
+    /// identical datoms (same tx/entity/attribute/op/value) collapse, which
+    /// is correct because applying a duplicate assert is idempotent (set
+    /// insert) — a repeated assert in one tx is one datom. Same-EAV
+    /// assert/retract pairs are *not* identical (op differs): both are kept,
+    /// ordered assert-first by the op tiebreak, so replay nets the pair to
+    /// absence exactly as incremental application does.
+    log: BTreeSet<Datom>,
 }
 
 impl Default for Db {
@@ -76,9 +596,7 @@ impl Db {
     /// command" marker.
     pub fn new() -> Self {
         let mut db = Self {
-            datoms: BTreeSet::new(),
-            current: BTreeSet::new(),
-            aevt: BTreeMap::new(),
+            log: BTreeSet::new(),
         };
         let seeds: Vec<Datom> = crate::idents::ALL
             .iter()
@@ -91,18 +609,63 @@ impl Db {
                 tx: uuid::Uuid::nil(),
             })
             .collect();
-        db.transact(uuid::Uuid::nil(), seeds)
-            .expect("core ident seeding is ground");
+        db.transact(&mut Checkout::default(), uuid::Uuid::nil(), seeds)
+            .expect("core ident seeding is ground and constraint-clean");
         db
     }
 
+    /// Iterate the log in TEAV order.
     pub fn datoms(&self) -> impl Iterator<Item = &Datom> {
-        self.datoms.iter()
+        self.log.iter()
+    }
+
+    /// Materialize the default checkout: the index view over the full log,
+    /// replayed transaction by transaction (per-tx batches are contiguous
+    /// in TEAV order) through `Checkout::apply` — the same
+    /// metadata-snapshot path incremental commits take, so bootstrap
+    /// transactions replay correctly. Accepted prototype constraint: replay
+    /// order is tx-id order, which is causal only because
+    /// `uuid::Uuid::now_v7()` is monotonic within a process (ADR-0007: id
+    /// order is never causal order); a multi-writer future needs explicit
+    /// commit ordering per ADR-0007/0008 — likely a `Vec` of per-tx batches
+    /// preserving commit sequence.
+    pub fn checkout(&self) -> Checkout {
+        let mut co = Checkout::default();
+        let mut batch: Vec<Datom> = Vec::new();
+        let mut cur_tx: Option<uuid::Uuid> = None;
+        for d in self.log.iter() {
+            if cur_tx == Some(d.tx) {
+                batch.push(d.clone());
+            } else {
+                if !batch.is_empty() {
+                    co.apply(&batch);
+                    batch.clear();
+                }
+                batch.push(d.clone());
+                cur_tx = Some(d.tx);
+            }
+        }
+        if !batch.is_empty() {
+            co.apply(&batch);
+        }
+        co
     }
 
     /// Apply one transaction: validate, stamp with a fresh UUIDv7 tx id,
-    /// record the triggering command, and insert into log + indexes.
-    pub fn transact(&mut self, cmd_id: uuid::Uuid, datoms: Vec<Datom>) -> Result<TxId, TxError> {
+    /// record the triggering command, verify constraints, then — only if
+    /// every check passes — apply to `checkout`'s indexes and append to the
+    /// log as one indivisible step (log append and index application cannot
+    /// succeed independently, and a rejected transaction writes nothing).
+    ///
+    /// `checkout` must be this log's default checkout (`Db::checkout`) in
+    /// this slice: there is one basis, and constraint verification is
+    /// path-relative to the basis the transaction commits to (ADR-0008).
+    pub fn transact(
+        &mut self,
+        checkout: &mut Checkout,
+        cmd_id: uuid::Uuid,
+        datoms: Vec<Datom>,
+    ) -> Result<TxId, TxError> {
         // ground-before-assert: reject id-less vars anywhere in a value
         for d in &datoms {
             if !d.value.ground() {
@@ -114,11 +677,13 @@ impl Db {
         }
 
         let tx = uuid::Uuid::now_v7();
-        let mut stamped = Vec::with_capacity(datoms.len());
-        for mut d in datoms {
-            d.tx = tx;
-            stamped.push(d);
-        }
+        let mut stamped: Vec<Datom> = datoms
+            .into_iter()
+            .map(|mut d| {
+                d.tx = tx;
+                d
+            })
+            .collect();
         // the command that triggered the transaction is part of it
         stamped.push(Datom {
             entity: tx,
@@ -127,75 +692,56 @@ impl Db {
             value: Value::bytes(cmd_id.as_bytes()),
             tx,
         });
-        // Apply in log order (Datom's derived EAVT order), not submission
-        // order — so replaying the log reproduces the same live state by
-        // construction, including same-EAV assert/retract pairs in one tx.
+        // Constraint checks and index application both see the batch in log
+        // order (TEAV), not submission order — so replaying the log
+        // reproduces the same checkout state by construction, including
+        // same-EAV assert/retract pairs in one tx.
         stamped.sort();
 
-        for d in stamped {
-            let fact = CurrentFact {
-                entity: d.entity,
-                attribute: d.attribute,
-                value: d.value.clone(),
-            };
-            match d.op {
-                Op::Assert => {
-                    self.current.insert(fact);
-                }
-                Op::Retract => {
-                    self.current.remove(&fact);
-                }
-            }
-            self.aevt
-                .entry(d.attribute)
-                .or_default()
-                .entry(d.entity)
-                .or_default()
-                .insert(d.clone());
-            self.datoms.insert(d);
-        }
+        let meta = checkout.meta_snapshot(&stamped);
+        checkout.check_constraints(&stamped, &meta)?;
+        checkout.apply_with(&stamped, &meta);
+        self.log.extend(stamped.iter().cloned());
         Ok(TxId(tx))
     }
 
-    // reads
+    // reads — thin delegations that materialize the default checkout; a
+    // held `Checkout` answers without the replay
 
-    /// Entities with any currently-asserted datom on `attr` (EAVT scan).
+    /// Entities with any currently-asserted datom on `attr`.
     pub fn entities_with(&self, attr: uuid::Uuid) -> Vec<uuid::Uuid> {
-        let mut ents: Vec<uuid::Uuid> = self
-            .current
-            .iter()
-            .filter(|f| f.attribute == attr)
-            .map(|f| f.entity)
-            .collect();
-        ents.sort();
-        ents.dedup();
-        ents
+        self.checkout().entities_with(attr)
     }
 
-    /// Currently-asserted values of `attr` on `entity` (EAVT).
+    /// Currently-asserted values of `attr` on `entity`.
     pub fn attr_values(&self, entity: uuid::Uuid, attr: uuid::Uuid) -> Vec<Value> {
-        self.current
-            .iter()
-            .filter(|f| f.entity == entity && f.attribute == attr)
-            .map(|f| f.value.clone())
-            .collect()
+        self.checkout().attr_values(entity, attr)
     }
 
-    /// Entities whose `attr` currently equals `value`. AVET is not a
-    /// maintained structure in this slice — the opt-in `db.index` policy is
-    /// a later decision — so this answers by scanning the current-fact set
-    /// on demand. Only currently-asserted facts are visible (a retracted
-    /// fact is invisible to AVET consumers).
+    /// Entities whose `attr` currently equals `value`.
     pub fn entities_by_value(&self, attr: uuid::Uuid, value: &Value) -> Vec<uuid::Uuid> {
-        let mut ents: Vec<uuid::Uuid> = self
-            .current
-            .iter()
-            .filter(|f| f.attribute == attr && &f.value == value)
-            .map(|f| f.entity)
-            .collect();
-        ents.sort();
-        ents.dedup();
-        ents
+        self.checkout().entities_by_value(attr, value)
+    }
+
+    /// Resolve a name to its id via the log's `db.ident` datoms (the
+    /// name→id projection of the log; derived per call — a maintained
+    /// cache waits for a measured need, per the doc's indexes-vs-caches
+    /// line). A name retracted later resolves to nothing.
+    pub fn ident_id(&self, name: &str) -> Option<uuid::Uuid> {
+        let mut found = None;
+        for d in &self.log {
+            if d.attribute != crate::idents::DB_IDENT {
+                continue;
+            }
+            let matches = d.value.resolve_string().map(|s| s == name).unwrap_or(false);
+            if matches {
+                match d.op {
+                    Op::Assert => found = Some(d.entity),
+                    Op::Retract => found = None,
+                }
+            }
+        }
+        found
     }
 }
 
@@ -207,32 +753,111 @@ mod tests {
     const A: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000a001");
     const E1: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000e001");
     const E2: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000e002");
+    /// Attr with no index membership (AVET policy negative control).
+    const PLAIN: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000a002");
+    /// Attr declared `db.index(db.index.avet())`.
+    const DECL: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000a003");
+    /// Attr declared `db.constraint(db.constraint.unique())`.
+    const UNIQ: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000a004");
+    /// Attr for the same-tx metadata bootstrap test (AC.9).
+    const BOOT: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000a005");
+    /// Attr whose AVET membership is declared mid-workload in
+    /// `indexes_match_log_scan`.
+    const BWORK: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000b001");
 
-    fn assert_d(entity: uuid::Uuid, value: Value) -> Datom {
+    fn assert_d_on(entity: uuid::Uuid, attribute: uuid::Uuid, value: Value) -> Datom {
         Datom {
             entity,
-            attribute: A,
+            attribute,
             op: Op::Assert,
             value,
             tx: uuid::Uuid::nil(),
         }
     }
 
-    fn retract_d(entity: uuid::Uuid, value: Value) -> Datom {
+    fn retract_d_on(entity: uuid::Uuid, attribute: uuid::Uuid, value: Value) -> Datom {
         Datom {
             op: Op::Retract,
-            ..assert_d(entity, value)
+            ..assert_d_on(entity, attribute, value)
         }
+    }
+
+    fn assert_d(entity: uuid::Uuid, value: Value) -> Datom {
+        assert_d_on(entity, A, value)
+    }
+
+    fn retract_d(entity: uuid::Uuid, value: Value) -> Datom {
+        retract_d_on(entity, A, value)
+    }
+
+    /// Assert `(attr, db.index, ref(kind))` — the index-membership metadata
+    /// datom. Metadata values are ref values: 0-item boxes tagged with the
+    /// named ident (ADR-0019's uuid-value shape).
+    fn declare_index(attr: uuid::Uuid, kind: uuid::Uuid) -> Datom {
+        Datom {
+            entity: attr,
+            attribute: crate::idents::DB_INDEX,
+            op: Op::Assert,
+            value: ref_value(kind),
+            tx: uuid::Uuid::nil(),
+        }
+    }
+
+    fn retract_index(attr: uuid::Uuid, kind: uuid::Uuid) -> Datom {
+        Datom {
+            op: Op::Retract,
+            ..declare_index(attr, kind)
+        }
+    }
+
+    /// Assert `(attr, db.constraint, ref(kind))`.
+    fn declare_constraint(attr: uuid::Uuid, kind: uuid::Uuid) -> Datom {
+        Datom {
+            entity: attr,
+            attribute: crate::idents::DB_CONSTRAINT,
+            op: Op::Assert,
+            value: ref_value(kind),
+            tx: uuid::Uuid::nil(),
+        }
+    }
+
+    fn violation(entity: uuid::Uuid, attribute: uuid::Uuid, constraint: ConstraintKind) -> TxError {
+        TxError::ConstraintViolation {
+            entity,
+            attribute,
+            constraint,
+        }
+    }
+
+    fn avet_has(co: &Checkout, attribute: uuid::Uuid, value: &Value, entity: uuid::Uuid) -> bool {
+        co.avet
+            .iter()
+            .any(|e| e.0.attribute == attribute && e.0.value == *value && e.0.entity == entity)
+    }
+
+    fn vaet_has(co: &Checkout, value: &Value, entity: uuid::Uuid, attribute: uuid::Uuid) -> bool {
+        co.vaet
+            .iter()
+            .any(|e| e.0.value == *value && e.0.entity == entity && e.0.attribute == attribute)
     }
 
     #[test]
     fn transaction_stamping() {
         let mut db = Db::new();
+        let mut co = db.checkout();
         let tx1 = db
-            .transact(uuid::Uuid::max(), vec![assert_d(E1, Value::int(1))])
+            .transact(
+                &mut co,
+                uuid::Uuid::max(),
+                vec![assert_d(E1, Value::int(1))],
+            )
             .unwrap();
         let tx2 = db
-            .transact(uuid::Uuid::max(), vec![assert_d(E2, Value::int(2))])
+            .transact(
+                &mut co,
+                uuid::Uuid::max(),
+                vec![assert_d(E2, Value::int(2))],
+            )
             .unwrap();
         // UUIDv7 monotonicity within a process
         assert!(tx2.0 > tx1.0);
@@ -267,9 +892,11 @@ mod tests {
     #[test]
     fn rejects_non_ground() {
         let mut db = Db::new();
+        let mut co = db.checkout();
         // id-less var at top level
         let err = db
             .transact(
+                &mut co,
                 uuid::Uuid::nil(),
                 vec![assert_d(E1, Value::var("x".into()))],
             )
@@ -281,72 +908,98 @@ mod tests {
                 attribute: A
             }
         );
+        // failed transactions write nothing: log and checkout untouched
+        let log_len = db.datoms().count();
+        let co_before = co.clone();
         // id-less var nested in a list box
         let nested = Value::list(vec![Value::int(1), Value::var("y".into())]);
         assert!(
-            db.transact(uuid::Uuid::nil(), vec![assert_d(E1, nested)])
+            db.transact(&mut co, uuid::Uuid::nil(), vec![assert_d(E1, nested)])
                 .is_err()
         );
+        assert_eq!(db.datoms().count(), log_len);
+        assert_eq!(co, co_before);
+        assert_eq!(db.checkout(), co_before);
         // id-carrying var references are ground and pass, round-trip unchanged
         let v = Value::var_trail("x".into(), VarId::fresh());
-        db.transact(uuid::Uuid::nil(), vec![assert_d(E1, v.clone())])
+        db.transact(&mut co, uuid::Uuid::nil(), vec![assert_d(E1, v.clone())])
             .unwrap();
-        assert_eq!(db.attr_values(E1, A), vec![v]);
+        assert_eq!(co.attr_values(E1, A), vec![v]);
         // nothing was written by the failed transactions
-        assert_eq!(db.entities_with(A), vec![E1]);
+        assert_eq!(co.entities_with(A), vec![E1]);
     }
 
     #[test]
     fn same_tx_retract_then_assert_applies_in_log_order() {
-        // Application order is log order (Assert < Retract on the derived
-        // tag), so a log replay and live application agree by construction:
-        // same-EAV assert/retract pairs in one tx normalize to
-        // assert-then-retract, leaving the fact absent either way.
+        // Application order is log order (TEAV: value first, then the
+        // Assert < Retract op tiebreak), so a log replay and live
+        // application agree by construction: same-EAV assert/retract pairs
+        // in one tx normalize to assert-then-retract, leaving the fact
+        // absent either way.
         let mut db = Db::new();
+        let mut co = db.checkout();
         db.transact(
+            &mut co,
             uuid::Uuid::nil(),
             vec![retract_d(E1, Value::int(42)), assert_d(E1, Value::int(42))],
         )
         .unwrap();
-        assert!(db.attr_values(E1, A).is_empty());
+        assert!(co.attr_values(E1, A).is_empty());
         // and the mirror case agrees
         let mut db = Db::new();
+        let mut co = db.checkout();
         db.transact(
+            &mut co,
             uuid::Uuid::nil(),
             vec![assert_d(E1, Value::int(42)), retract_d(E1, Value::int(42))],
         )
         .unwrap();
-        assert!(db.attr_values(E1, A).is_empty());
+        assert!(co.attr_values(E1, A).is_empty());
     }
 
     #[test]
     fn retract_roundtrip() {
         let mut db = Db::new();
-        db.transact(uuid::Uuid::nil(), vec![assert_d(E1, Value::int(42))])
-            .unwrap();
-        assert_eq!(db.attr_values(E1, A), vec![Value::int(42)]);
-        assert_eq!(db.entities_by_value(A, &Value::int(42)), vec![E1]);
+        let mut co = db.checkout();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![assert_d(E1, Value::int(42))],
+        )
+        .unwrap();
+        assert_eq!(co.attr_values(E1, A), vec![Value::int(42)]);
+        assert_eq!(co.entities_by_value(A, &Value::int(42)), vec![E1]);
 
-        db.transact(uuid::Uuid::nil(), vec![retract_d(E1, Value::int(42))])
-            .unwrap();
-        assert!(db.attr_values(E1, A).is_empty());
-        assert!(db.entities_with(A).is_empty());
-        // on-demand AVET agrees with what a log scan gives
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![retract_d(E1, Value::int(42))],
+        )
+        .unwrap();
+        assert!(co.attr_values(E1, A).is_empty());
+        assert!(co.entities_with(A).is_empty());
+        // value lookup agrees with what a log scan gives: nothing
         assert_eq!(
-            db.entities_by_value(A, &Value::int(42)),
+            co.entities_by_value(A, &Value::int(42)),
             Vec::<uuid::Uuid>::new()
         );
 
         // re-assert restores
-        db.transact(uuid::Uuid::nil(), vec![assert_d(E1, Value::int(42))])
-            .unwrap();
-        assert_eq!(db.attr_values(E1, A), vec![Value::int(42)]);
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![assert_d(E1, Value::int(42))],
+        )
+        .unwrap();
+        assert_eq!(co.attr_values(E1, A), vec![Value::int(42)]);
     }
 
     #[test]
     fn cardinality_many() {
         let mut db = Db::new();
+        let mut co = db.checkout();
         db.transact(
+            &mut co,
             uuid::Uuid::nil(),
             vec![
                 assert_d(E1, Value::int(1)),
@@ -355,14 +1008,14 @@ mod tests {
             ],
         )
         .unwrap();
-        let mut got: Vec<i64> = db
+        let mut got: Vec<i64> = co
             .attr_values(E1, A)
             .into_iter()
             .filter_map(|v| v.resolve_int().ok())
             .collect();
         got.sort();
         assert_eq!(got, vec![1, 2]);
-        let mut ents = db.entities_with(A);
+        let mut ents = co.entities_with(A);
         ents.sort();
         assert_eq!(ents, vec![E1, E2]);
     }
@@ -370,6 +1023,7 @@ mod tests {
     #[test]
     fn indexes_match_log_scan() {
         let mut db = Db::new();
+        let mut co = db.checkout();
         let mut rng_state = 0x2545F4914F6CDD1Du64;
         let mut rand = move || {
             rng_state ^= rng_state << 13;
@@ -380,25 +1034,35 @@ mod tests {
         let ents = [E1, E2, uuid::Uuid::now_v7()];
         let mut expected_datoms = Vec::new();
         let mut expected_txs = Vec::new();
-        for _ in 0..40 {
-            let n = (rand() % 6) as usize;
-            let batch: Vec<Datom> = (0..n)
-                .map(|_| {
-                    let e = ents[(rand() % 3) as usize];
-                    let v = if rand() % 2 == 0 {
-                        Value::int((rand() % 8) as i64)
-                    } else {
-                        Value::string(format!("s{}", rand() % 4))
-                    };
-                    if rand() % 4 == 0 {
-                        retract_d(e, v)
-                    } else {
-                        assert_d(e, v)
-                    }
-                })
-                .collect();
+        for i in 0..40 {
+            let batch: Vec<Datom> = if i == 20 {
+                // mid-stream declaration: AVET membership on BWORK begins
+                // with this tx — earlier BWORK datoms must stay out of AVET
+                vec![declare_index(BWORK, crate::idents::DB_INDEX_AVET)]
+            } else {
+                let n = (rand() % 6) as usize;
+                (0..n)
+                    .map(|_| {
+                        let e = ents[(rand() % 3) as usize];
+                        let a = if rand() % 2 == 0 { A } else { BWORK };
+                        let v = match rand() % 4 {
+                            0 => Value::int((rand() % 8) as i64),
+                            1 => Value::string(format!("s{}", rand() % 4)),
+                            // ref value (0-item box) → VAET
+                            2 => ref_value(uuid::Uuid::from_u128(rand() as u128)),
+                            // non-empty box → not a ref
+                            _ => Value::list(vec![Value::int((rand() % 3) as i64)]),
+                        };
+                        if rand() % 4 == 0 {
+                            retract_d_on(e, a, v)
+                        } else {
+                            assert_d_on(e, a, v)
+                        }
+                    })
+                    .collect()
+            };
             expected_datoms.extend(batch.iter().cloned());
-            let tx = db.transact(uuid::Uuid::nil(), batch).unwrap();
+            let tx = db.transact(&mut co, uuid::Uuid::nil(), batch).unwrap();
             expected_txs.push(tx.0);
         }
         // tx ids strictly increase across transactions in a process
@@ -424,29 +1088,617 @@ mod tests {
         });
         assert_eq!(proj(&log), proj(&expected_datoms));
 
-        // AEVT view agrees with a linear scan of the log
-        let mut aevt_from_log: BTreeMap<uuid::Uuid, BTreeMap<uuid::Uuid, BTreeSet<Datom>>> =
-            BTreeMap::new();
-        for d in db.datoms() {
-            aevt_from_log
-                .entry(d.attribute)
-                .or_default()
-                .entry(d.entity)
-                .or_default()
-                .insert(d.clone());
+        // all four checkout projections agree with an independent fold of
+        // the log: per-tx batches in TEAV order, post-tx metadata snapshot
+        // per batch, asserts inserted under that batch's policy, retracts
+        // removing every matching entry
+        let oracle = fold_log_oracle(db.datoms());
+        assert_eq!(checkout_tuples(&co), oracle);
+        // and per-transaction replay reproduces the incremental checkout
+        // exactly
+        assert_eq!(co, db.checkout());
+    }
+
+    /// The four projections as plain tuples, for comparison against the
+    /// independent log fold. Each projection keeps its own key shape: EAVT
+    /// and AEVT lead with two uuids (position-dependent meaning), AVET
+    /// carries the value second, VAET first.
+    type EavtAevtTuples = BTreeSet<(uuid::Uuid, uuid::Uuid, Value, uuid::Uuid)>;
+    type AvetTuples = BTreeSet<(uuid::Uuid, Value, uuid::Uuid, uuid::Uuid)>;
+    type VaetTuples = BTreeSet<(Value, uuid::Uuid, uuid::Uuid, uuid::Uuid)>;
+
+    fn checkout_tuples(co: &Checkout) -> (EavtAevtTuples, EavtAevtTuples, AvetTuples, VaetTuples) {
+        (
+            co.eavt
+                .iter()
+                .map(|e| (e.0.entity, e.0.attribute, e.0.value.clone(), e.0.tx))
+                .collect(),
+            co.aevt
+                .iter()
+                .map(|e| (e.0.attribute, e.0.entity, e.0.value.clone(), e.0.tx))
+                .collect(),
+            co.avet
+                .iter()
+                .map(|e| (e.0.attribute, e.0.value.clone(), e.0.entity, e.0.tx))
+                .collect(),
+            co.vaet
+                .iter()
+                .map(|e| (e.0.value.clone(), e.0.entity, e.0.attribute, e.0.tx))
+                .collect(),
+        )
+    }
+
+    /// An independent re-derivation of the four projections from the log:
+    /// group datoms by tx (contiguous in TEAV order), snapshot the tx's
+    /// final index/constraint metadata, then fold the batch — asserts
+    /// inserted under that tx's policy, retracts removing every matching
+    /// entry regardless of asserting tx. Written against plain tuples so a
+    /// drift between `Checkout` and the log's truth cannot hide.
+    fn fold_log_oracle<'a>(
+        datoms: impl Iterator<Item = &'a Datom>,
+    ) -> (EavtAevtTuples, EavtAevtTuples, AvetTuples, VaetTuples) {
+        let (mut eavt, mut aevt, mut avet, mut vaet) = (
+            EavtAevtTuples::new(),
+            EavtAevtTuples::new(),
+            AvetTuples::new(),
+            VaetTuples::new(),
+        );
+        let mut index_decls: BTreeSet<(uuid::Uuid, Value)> = BTreeSet::new();
+        let mut constraint_decls: BTreeSet<(uuid::Uuid, Value)> = BTreeSet::new();
+
+        fn fold_batch(
+            batch: &[Datom],
+            eavt: &mut EavtAevtTuples,
+            aevt: &mut EavtAevtTuples,
+            avet: &mut AvetTuples,
+            vaet: &mut VaetTuples,
+            index_decls: &mut BTreeSet<(uuid::Uuid, Value)>,
+            constraint_decls: &mut BTreeSet<(uuid::Uuid, Value)>,
+        ) {
+            use crate::idents::{DB_CONSTRAINT, DB_CONSTRAINT_UNIQUE, DB_INDEX, DB_INDEX_AVET};
+            // post-tx metadata snapshot: the tx's own metadata datoms fold
+            // on top of the running declarations before any data datom
+            for d in batch {
+                let decls = if d.attribute == DB_INDEX {
+                    &mut *index_decls
+                } else if d.attribute == DB_CONSTRAINT {
+                    &mut *constraint_decls
+                } else {
+                    continue;
+                };
+                match d.op {
+                    Op::Assert => {
+                        decls.insert((d.entity, d.value.clone()));
+                    }
+                    Op::Retract => {
+                        decls.remove(&(d.entity, d.value.clone()));
+                    }
+                }
+            }
+            let avet_on = |a: uuid::Uuid| {
+                index_decls.contains(&(a, ref_value(DB_INDEX_AVET)))
+                    || constraint_decls.contains(&(a, ref_value(DB_CONSTRAINT_UNIQUE)))
+            };
+            for d in batch {
+                match d.op {
+                    Op::Assert => {
+                        eavt.insert((d.entity, d.attribute, d.value.clone(), d.tx));
+                        aevt.insert((d.attribute, d.entity, d.value.clone(), d.tx));
+                        if avet_on(d.attribute) {
+                            avet.insert((d.attribute, d.value.clone(), d.entity, d.tx));
+                        }
+                        if d.value.is_ref() {
+                            vaet.insert((d.value.clone(), d.entity, d.attribute, d.tx));
+                        }
+                    }
+                    Op::Retract => {
+                        // remove every entry with the retracted (e, a, v)
+                        let (pe, pa, pv) = (d.entity, d.attribute, d.value.clone());
+                        eavt.retain(|(e, a, v, _)| !(*e == pe && *a == pa && *v == pv));
+                        aevt.retain(|(a, e, v, _)| !(*e == pe && *a == pa && *v == pv));
+                        avet.retain(|(a, v, e, _)| !(*e == pe && *a == pa && *v == pv));
+                        vaet.retain(|(v, e, a, _)| !(*e == pe && *a == pa && *v == pv));
+                    }
+                }
+            }
         }
-        assert_eq!(db.aevt, aevt_from_log);
+
+        let mut batch: Vec<Datom> = Vec::new();
+        let mut cur_tx: Option<uuid::Uuid> = None;
+        for d in datoms {
+            if cur_tx == Some(d.tx) {
+                batch.push(d.clone());
+            } else {
+                if !batch.is_empty() {
+                    fold_batch(
+                        &batch,
+                        &mut eavt,
+                        &mut aevt,
+                        &mut avet,
+                        &mut vaet,
+                        &mut index_decls,
+                        &mut constraint_decls,
+                    );
+                    batch.clear();
+                }
+                batch.push(d.clone());
+                cur_tx = Some(d.tx);
+            }
+        }
+        if !batch.is_empty() {
+            fold_batch(
+                &batch,
+                &mut eavt,
+                &mut aevt,
+                &mut avet,
+                &mut vaet,
+                &mut index_decls,
+                &mut constraint_decls,
+            );
+        }
+        (eavt, aevt, avet, vaet)
+    }
+
+    #[test]
+    fn log_replay_matches_incremental_apply() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        // tx1: bootstrap — declare AVET on BOOT and first-use it in the
+        // same tx
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_index(BOOT, crate::idents::DB_INDEX_AVET),
+                assert_d_on(E1, BOOT, Value::int(1)),
+                assert_d_on(E2, BOOT, Value::int(2)),
+            ],
+        )
+        .unwrap();
+        // tx2: same-EAV pair normalizes to absence
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                retract_d_on(E1, BOOT, Value::int(1)),
+                assert_d_on(E1, BOOT, Value::int(1)),
+            ],
+        )
+        .unwrap();
+        // tx3: replace a value under maintained AVET
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                retract_d_on(E2, BOOT, Value::int(2)),
+                assert_d_on(E2, BOOT, Value::int(3)),
+            ],
+        )
+        .unwrap();
+        // tx4: drop the declaration and retract E1's data in the same tx;
+        // entries asserted while membership held stay in AVET (no rebuild),
+        // which replay must reproduce
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                retract_index(BOOT, crate::idents::DB_INDEX_AVET),
+                retract_d_on(E1, BOOT, Value::int(1)),
+                assert_d_on(E2, BOOT, Value::int(4)),
+            ],
+        )
+        .unwrap();
+
+        // the log is TEAV-ordered: per-tx batches are contiguous
+        let datoms: Vec<&Datom> = db.datoms().collect();
+        assert!(datoms.windows(2).all(|w| w[0].tx <= w[1].tx));
+        // full-log replay produces the identical checkout state
+        assert_eq!(co, db.checkout());
+    }
+
+    #[test]
+    fn avet_vaet_membership_policy() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        let r = ref_value(E2);
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_index(DECL, crate::idents::DB_INDEX_AVET),
+                declare_constraint(UNIQ, crate::idents::DB_CONSTRAINT_UNIQUE),
+                assert_d_on(E1, PLAIN, Value::int(1)),
+                assert_d_on(E1, DECL, Value::int(1)),
+                assert_d_on(E1, UNIQ, Value::int(1)),
+                // ref values (0-item boxes)
+                assert_d_on(E1, PLAIN, r.clone()),
+                assert_d_on(E1, DECL, r.clone()),
+                // non-ref compound and primitive values on the unindexed attr
+                assert_d_on(E1, PLAIN, Value::list(vec![Value::int(1)])),
+                assert_d_on(E1, PLAIN, Value::string("x".into())),
+            ],
+        )
+        .unwrap();
+
+        // AVET populated only for attrs with AVET membership or a unique
+        // constraint
+        assert!(avet_has(&co, DECL, &Value::int(1), E1));
+        assert!(avet_has(&co, DECL, &r, E1));
+        assert!(avet_has(&co, UNIQ, &Value::int(1), E1));
+        assert!(!avet_has(&co, PLAIN, &Value::int(1), E1));
+        assert!(!avet_has(&co, PLAIN, &r, E1));
+        assert!(!avet_has(&co, PLAIN, &Value::string("x".into()), E1));
+        // VAET only for ref values — on any attr
+        assert!(vaet_has(&co, &r, E1, PLAIN));
+        assert!(vaet_has(&co, &r, E1, DECL));
+        assert!(!vaet_has(&co, &Value::int(1), E1, PLAIN));
+        assert!(!vaet_has(&co, &Value::string("x".into()), E1, PLAIN));
+        assert!(!vaet_has(&co, &Value::list(vec![Value::int(1)]), E1, PLAIN));
+        // metadata datoms are data too: their ref values land in VAET (the
+        // db.index attr itself has no AVET membership)
+        assert!(vaet_has(
+            &co,
+            &ref_value(crate::idents::DB_INDEX_AVET),
+            DECL,
+            crate::idents::DB_INDEX
+        ));
+        // reads agree either way
+        assert_eq!(co.entities_by_value(DECL, &Value::int(1)), vec![E1]);
+        assert_eq!(co.entities_by_value(UNIQ, &Value::int(1)), vec![E1]);
+        assert_eq!(co.entities_by_value(PLAIN, &Value::int(1)), vec![E1]);
+        assert!(
+            co.entities_by_value(PLAIN, &Value::string("x".into()))
+                .contains(&E1)
+        );
+    }
+
+    #[test]
+    fn constraint_one_requires_explicit_retraction() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![declare_constraint(A, crate::idents::DB_CONSTRAINT_ONE)],
+        )
+        .unwrap();
+        // first value on the entity: fine
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![assert_d(E1, Value::int(1))],
+        )
+        .unwrap();
+        // a second value without carrying the retract: rejected
+        let err = db
+            .transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![assert_d(E1, Value::int(2))],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(E1, A, ConstraintKind::One));
+        // atomicity: the rejection wrote nothing
+        assert_eq!(co.attr_values(E1, A), vec![Value::int(1)]);
+        // carrying the correct retract succeeds
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![retract_d(E1, Value::int(1)), assert_d(E1, Value::int(2))],
+        )
+        .unwrap();
+        assert_eq!(co.attr_values(E1, A), vec![Value::int(2)]);
+        // the same-EAV assert+retract pair is exempt from the
+        // matching-retract rule (the assert is the matching write) and nets
+        // to absence
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![assert_d(E1, Value::int(9)), retract_d(E1, Value::int(9))],
+        )
+        .unwrap();
+        assert_eq!(co.attr_values(E1, A), vec![Value::int(2)]);
+        // cardinality one is per (entity, attr): another entity carries its
+        // own value
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![assert_d(E2, Value::int(7))],
+        )
+        .unwrap();
+        assert_eq!(co.attr_values(E2, A), vec![Value::int(7)]);
+    }
+
+    #[test]
+    fn constraint_one_rejects_mismatched_retract() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![declare_constraint(A, crate::idents::DB_CONSTRAINT_ONE)],
+        )
+        .unwrap();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![assert_d(E1, Value::int(1))],
+        )
+        .unwrap();
+        let log_len = db.datoms().count();
+        let co_before = co.clone();
+        // a retract of a never-asserted value: post-tx state would look
+        // valid (the retract is a no-op), but ADR-0009 verification rejects
+        // the mismatched retraction
+        let err = db
+            .transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![retract_d(E1, Value::int(99))],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(E1, A, ConstraintKind::One));
+        // atomicity: log and checkout untouched
+        assert_eq!(db.datoms().count(), log_len);
+        assert_eq!(co, co_before);
+        assert_eq!(db.checkout(), co_before);
+    }
+
+    #[test]
+    fn constraint_unique_rejects_collision() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![declare_constraint(
+                UNIQ,
+                crate::idents::DB_CONSTRAINT_UNIQUE,
+            )],
+        )
+        .unwrap();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![assert_d_on(E1, UNIQ, Value::int(1))],
+        )
+        .unwrap();
+        let log_len = db.datoms().count();
+        let co_before = co.clone();
+        // a collision from another entity: rejected
+        let err = db
+            .transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![assert_d_on(E2, UNIQ, Value::int(1))],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(E2, UNIQ, ConstraintKind::Unique));
+        assert_eq!(db.datoms().count(), log_len);
+        assert_eq!(co, co_before);
+        // distinct values succeed
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![assert_d_on(E2, UNIQ, Value::int(2))],
+        )
+        .unwrap();
+        // same-entity re-assert after retract succeeds
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                retract_d_on(E1, UNIQ, Value::int(1)),
+                assert_d_on(E1, UNIQ, Value::int(5)),
+            ],
+        )
+        .unwrap();
+        // a value transfer in one tx (retract here, assert there) succeeds
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                retract_d_on(E1, UNIQ, Value::int(5)),
+                assert_d_on(E2, UNIQ, Value::int(5)),
+            ],
+        )
+        .unwrap();
+        assert_eq!(co.attr_values(E2, UNIQ), vec![Value::int(2), Value::int(5)]);
+        // two entities claiming the same fresh value in one tx: rejected
+        let log_len = db.datoms().count();
+        let co_before = co.clone();
+        let err = db
+            .transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![
+                    assert_d_on(E1, UNIQ, Value::int(8)),
+                    assert_d_on(E2, UNIQ, Value::int(8)),
+                ],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(E1, UNIQ, ConstraintKind::Unique));
+        assert_eq!(db.datoms().count(), log_len);
+        assert_eq!(co, co_before);
+        assert_eq!(db.checkout(), co_before);
+    }
+
+    #[test]
+    fn failed_tx_leaves_log_and_checkout_untouched() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_constraint(A, crate::idents::DB_CONSTRAINT_ONE),
+                declare_constraint(UNIQ, crate::idents::DB_CONSTRAINT_UNIQUE),
+                assert_d(E1, Value::int(1)),
+                assert_d_on(E2, UNIQ, Value::int(1)),
+            ],
+        )
+        .unwrap();
+        let log_len = db.datoms().count();
+        let co_before = co.clone();
+        // non-ground rejection
+        assert!(
+            db.transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![assert_d(E1, Value::var("x".into()))]
+            )
+            .is_err()
+        );
+        // constraint-one rejection
+        assert!(
+            db.transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![assert_d(E1, Value::int(2))]
+            )
+            .is_err()
+        );
+        // constraint-unique rejection
+        assert!(
+            db.transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![assert_d_on(E1, UNIQ, Value::int(1))]
+            )
+            .is_err()
+        );
+        // every failure left both the log and the checkout untouched, and
+        // the log-derived view still agrees
+        assert_eq!(db.datoms().count(), log_len);
+        assert_eq!(co, co_before);
+        assert_eq!(db.checkout(), co_before);
+        // the delegating Db reads answer identically to the checkout's
+        assert_eq!(db.entities_with(A), co_before.entities_with(A));
+        assert_eq!(db.attr_values(E1, A), co_before.attr_values(E1, A));
+        assert_eq!(
+            db.entities_by_value(A, &Value::int(1)),
+            co_before.entities_by_value(A, &Value::int(1))
+        );
+    }
+
+    #[test]
+    fn constraint_unique_catches_predeclaration_values() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        // value asserted while the attr is unconstrained: no AVET entry is
+        // created (AVET is not retro-indexed when the declaration lands)
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![assert_d_on(E1, UNIQ, Value::int(1))],
+        )
+        .unwrap();
+        // declaring the constraint in a later tx must not open a bypass:
+        // the collision with the pre-declaration value is still rejected
+        let err = db
+            .transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![
+                    declare_constraint(UNIQ, crate::idents::DB_CONSTRAINT_UNIQUE),
+                    assert_d_on(E2, UNIQ, Value::int(1)),
+                ],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(E2, UNIQ, ConstraintKind::Unique));
+        // atomicity: the collision wrote nothing
+        assert!(co.attr_values(E2, UNIQ).is_empty());
+        // declaring without a colliding write commits
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![declare_constraint(
+                UNIQ,
+                crate::idents::DB_CONSTRAINT_UNIQUE,
+            )],
+        )
+        .unwrap();
+        // the pre-declaration holder re-asserting its own value is not a
+        // collision, and its value is still visible
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![assert_d_on(E1, UNIQ, Value::int(1))],
+        )
+        .unwrap();
+        assert_eq!(co.entities_by_value(UNIQ, &Value::int(1)), vec![E1]);
+    }
+
+    #[test]
+    fn same_tx_metadata_bootstrap() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        // AC.9: one tx that both declares db.index.avet on a previously
+        // unindexed attr and asserts data on it produces correct AVET
+        // entries — the data lands in AVET from that tx on
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_index(BOOT, crate::idents::DB_INDEX_AVET),
+                assert_d_on(E1, BOOT, Value::int(1)),
+                assert_d_on(E2, BOOT, Value::int(2)),
+            ],
+        )
+        .unwrap();
+        assert!(avet_has(&co, BOOT, &Value::int(1), E1));
+        assert!(avet_has(&co, BOOT, &Value::int(2), E2));
+        assert_eq!(co.entities_by_value(BOOT, &Value::int(1)), vec![E1]);
+        // and the bootstrap replay correctly
+        assert_eq!(co, db.checkout());
+
+        // constraint enforcement also applies from the declaring tx on: a
+        // unique bootstrap that collides in the declaring tx is rejected
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        let err = db
+            .transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![
+                    declare_constraint(UNIQ, crate::idents::DB_CONSTRAINT_UNIQUE),
+                    assert_d_on(E1, UNIQ, Value::int(1)),
+                    assert_d_on(E2, UNIQ, Value::int(1)),
+                ],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(E1, UNIQ, ConstraintKind::Unique));
+
+        // and a cardinality-one bootstrap that writes two values in the
+        // declaring tx is rejected
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        let err = db
+            .transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![
+                    declare_constraint(A, crate::idents::DB_CONSTRAINT_ONE),
+                    assert_d(E1, Value::int(1)),
+                    assert_d(E1, Value::int(2)),
+                ],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(E1, A, ConstraintKind::One));
     }
 
     #[test]
     fn ident_seeding() {
         let db = Db::new();
-        // all five core names resolve to their static ids
+        let co = db.checkout();
+        // all eleven core names resolve to their static ids, including the
+        // new constraint/index metadata idents
         for (name, ident) in crate::idents::ALL {
             assert_eq!(
-                db.entities_by_value(crate::idents::DB_IDENT, &Value::string(name.to_string())),
+                co.entities_by_value(crate::idents::DB_IDENT, &Value::string(name.to_string())),
                 vec![ident]
             );
+            assert_eq!(db.ident_id(name), Some(ident));
         }
         // each seeded entity carries exactly the one ident datom
         let count: usize = db
@@ -475,6 +1727,7 @@ mod tests {
     #[test]
     fn clause_fresh_vars() {
         let mut db = Db::new();
+        let mut co = db.checkout();
         // a clause-shaped value: box(head, [head-box, body-list]) with var
         // occurrences carrying freshly allocated ids
         let build_clause = |h0: VarId, x0: VarId, x1: VarId| {
@@ -494,15 +1747,19 @@ mod tests {
         };
         let clause = build_clause(VarId::fresh(), VarId::fresh(), VarId::fresh());
         assert!(clause.ground());
-        db.transact(uuid::Uuid::nil(), vec![assert_d(E1, clause.clone())])
-            .unwrap();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![assert_d(E1, clause.clone())],
+        )
+        .unwrap();
 
         // repeated assert of the same source clause: fresh ids per write
         let clause2 = build_clause(VarId::fresh(), VarId::fresh(), VarId::fresh());
-        db.transact(uuid::Uuid::nil(), vec![assert_d(E1, clause2)])
+        db.transact(&mut co, uuid::Uuid::nil(), vec![assert_d(E1, clause2)])
             .unwrap();
 
-        let stored: Vec<Value> = db.attr_values(E1, A);
+        let stored: Vec<Value> = co.attr_values(E1, A);
         assert_eq!(stored.len(), 2);
         // alpha-renamed: the two writes are not equal, and their var ids are
         // distinct across the two stored clauses
