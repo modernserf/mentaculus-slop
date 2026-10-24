@@ -1,6 +1,6 @@
 # ADR-0017: Range values and goals — one entity, two readings
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-09-29
 
 ## Context

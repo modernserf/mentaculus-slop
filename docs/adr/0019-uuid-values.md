@@ -1,6 +1,6 @@
 # ADR-0019: Uuid values — a uuid is a 0-item box, no `uuid` primitive type
 
-- **Status**: Proposed
+- **Status**: Accepted; adopted as the prototype's convention (0-item boxes are ref values in `src/db.rs`)
 - **Date**: 2026-09-30
 
 ## Context

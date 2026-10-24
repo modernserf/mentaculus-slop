@@ -1,6 +1,6 @@
 # ADR-0020: Schema requiredness — `db.schema.attr_required`
 
-- **Status**: Proposed; adopted as the prototype's behavior (enforced in the engine)
+- **Status**: Accepted; adopted as the prototype's behavior (enforced in the engine)
 - **Date**: 2026-10-24
 
 ## Context

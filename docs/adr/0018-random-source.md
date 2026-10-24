@@ -1,6 +1,6 @@
 # ADR-0018: Random source — randomness as a `use` effect, no generator value
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-09-30
 
 ## Context
