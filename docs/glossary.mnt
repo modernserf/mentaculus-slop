@@ -31,6 +31,7 @@ box(
 db.shape(
     db.doc("The declarative type shape of a box-valued entity: one value, a type expression — written as a list [T1, ..., Tn] whose items are, positionally, the types of the box's items. (One datom per attr: repeating db.shape would mean two independent shapes, so the shape is a single list argument.) Carrying db.shape is what makes an entity's instances box values. The expression may contain type variables — a type variable in type position is an ordinary variable, unified at the type level (see ll.cons's db.shape in the linked-list example in database.md).")
     db.schema(db.attr())
+    db.attr.type(list.of(value()))
 )
 list(
     db.doc("Immutable, ordered collection value. The square-bracket syntax [a, b] is sugar for list(a, b). Goals collected from concurrent solutions form lists. Its db.shape is variadic — the positional grammar has no rest-parameter notation, so list's shape is documented, not encoded: a list matches list.of(t) when every item matches t (see Types in database.md).")
@@ -42,22 +43,27 @@ clause(
 goal(
     db.doc("An element of a clause's body: a call form that may have multiple solutions, evaluated with backtracking and concurrency.")
     db.schema(db.attr())
+    db.attr.type(goal())
 )
 
 db.ident(
     db.doc("Attribute mapping human-readable names to database ids; code refers to names, storage holds ids.")
     db.schema(db.attr())
+    db.attr.type(string())
 )
 db.doc(
     db.doc("Attribute holding an entity's human-readable definition.")
     db.schema(db.attr())
+    db.attr.type(string())
 )
 db.schema(
-    db.doc("A set of attrs that must be present in an entity.")
+    db.doc("A set of related attrs that may belong to an entity.")
     db.schema(db.schema())
-    db.schema(db.attr())
     db.schema.attr(db.schema.attr())
+    db.schema.attr(db.schema.attr_required())
     db.schema.extends(db.type())
+    db.schema(db.attr())
+    db.attr.type(db.schema())
 )
 db.schema.extends(
     db.doc("Attr by which one schema extends another: members of the extending schema are thereby members of the extended one — membership is transitive through extends edges. Distinct from db.schema membership, which is the metaclass relation (\"instances of\"), not inheritance. Example: value() extends db.type(), so every entity declaring db.schema(value()) is a type expression.")
@@ -65,25 +71,33 @@ db.schema.extends(
     db.attr.type(db.schema())
 )
 db.schema.attr(
-    db.doc("An attr expected by a schema.")
+    db.doc("An attr known by a schema, which may or may not be present in an entity.")
+    db.schema(db.attr())
+    db.attr.type(db.attr())
+)
+db.schema.attr_required(
+    db.doc("An attr required by a schema; at least one must be present in a conforming entity.")
     db.schema(db.attr())
     db.attr.type(db.attr())
 )
 db.attr(
     db.doc("Defines the valid value types for an attribute (db.attr.type), which indexes its values join (db.index), and its integrity constraints (db.constraint).")
     db.schema(db.schema())
-    db.schema.attr(db.attr.type())
+    db.schema.attr_required(db.attr.type())
     db.schema.attr(db.index())
     db.schema.attr(db.constraint())
 )
 db.attr.type(
     db.doc("Attr holding the declared value type of an attribute — the \"type\" side of an attr definition.")
     db.schema(db.attr())
+    db.attr.type(db.schema())
+    db.constraint(db.constraint.one())
 )
 db.index(
     db.doc("Attr declaring index membership: repeated once per index kind (eavt, aevt, avet, vaet) that the attr's values join. A plain membership declaration, not a constraint — integrity lives in db.constraint. See Index membership policy in database.md.")
     db.schema(db.schema())
     db.schema(db.attr())
+    db.attr.type(value())
 )
 db.index.eavt(
     db.doc("entity→attribute→value: enumerate everything known about an entity. On for all attrs.")
@@ -120,14 +134,20 @@ db.constraint.unique(
 db.bytecode.source(
     db.doc("Attr on a bytecode-cache entity holding the content hash of the compiled source. Part of the cache key (source content hash, compiler version); indexed via db.index for hash→bytecode lookup. The cache is derived data in the database — evictable, cold-startable — not an index. See Code as Data in database.md.")
     db.schema(db.attr())
+    db.constraint(db.constraint.one())
+    db.attr.type(string())
 )
 db.bytecode.compiler(
     db.doc("Attr on a bytecode-cache entity holding the compiler version that produced the code. Part of the cache key, so stale bytecode can never match after a compiler change.")
     db.schema(db.attr())
+    db.constraint(db.constraint.one())
+    db.attr.type(string())
 )
 db.bytecode.code(
     db.doc("Attr on a bytecode-cache entity holding the compiled bytecode bytes.")
     db.schema(db.attr())
+    db.constraint(db.constraint.one())
+    db.attr.type(bytes())
 )
 db.type(
     db.doc("Schema marker for type expressions: an entity whose instances may appear in type-expression position — as a db.attr.type value, in goal signatures (future), or as an argument to type.check. Type expressions are data, not programs; see the Types section of [database.md](database.md). Membership need not be declared directly: schemas may extend db.type via db.schema.extends.")
@@ -159,6 +179,8 @@ db.entity(
 db.transaction(
     db.doc("The unit of database mutation: a set of datoms recording state change, including the command that triggered it (the basis for undo).")
     db.schema(db.attr())
+    db.constraint(db.constraint.one())
+    db.attr.type(value())
 )
 
 db.commit(
@@ -249,50 +271,56 @@ color.transparent(
 color.theme(
     db.doc("A named 4-color palette: background, tint, tone, foreground. UI color style attrs may reference its slots symbolically; the renderer resolves slots against the current theme at draw time. See ADR-0002.")
     db.schema(db.schema())
-    db.schema.attr(color.background())
-    db.schema.attr(color.tint())
-    db.schema.attr(color.tone())
-    db.schema.attr(color.foreground())
+    db.schema.attr_required(color.background())
+    db.schema.attr_required(color.tint())
+    db.schema.attr_required(color.tone())
+    db.schema.attr_required(color.foreground())
 )
 color.background(
     db.doc("A color.theme slot, typed color.rgba — a theme must define it with a real color, not another slot (no slot→slot nesting). Also usable as a symbolic color value in any style color attr, resolved against the current theme at draw time.")
     db.schema(db.attr())
     db.attr.type(color.rgba())
     db.schema(color())
+    db.constraint(db.constraint.one())
 )
 color.tint(
     db.doc("A color.theme slot, typed color.rgba — a theme must define it with a real color, not another slot (no slot→slot nesting). Also usable as a symbolic color value in any style color attr, resolved against the current theme at draw time.")
     db.schema(db.attr())
     db.attr.type(color.rgba())
     db.schema(color())
+    db.constraint(db.constraint.one())
 )
 color.tone(
     db.doc("A color.theme slot, typed color.rgba — a theme must define it with a real color, not another slot (no slot→slot nesting). Also usable as a symbolic color value in any style color attr, resolved against the current theme at draw time.")
     db.schema(db.attr())
     db.attr.type(color.rgba())
     db.schema(color())
+    db.constraint(db.constraint.one())
 )
 color.foreground(
     db.doc("A color.theme slot, typed color.rgba — a theme must define it with a real color, not another slot (no slot→slot nesting). Also usable as a symbolic color value in any style color attr, resolved against the current theme at draw time.")
     db.schema(db.attr())
     db.attr.type(color.rgba())
     db.schema(color())
+    db.constraint(db.constraint.one())
 )
 pattern(
     db.doc("A 1-bit mask over a variable-size square grid of logical pixels: pattern.size gives the grid dimensions and pattern.data holds the mask bits, tiling across the stroked/filled area. Used for stroke and fill patterns; classic Mac patterns are the 8×8 special case. Referenced by id from style entities. No db.shape: the grid dimensions are not positional box items. The concrete bytes literal syntax needed to write one is open (question #29).")
     db.schema(db.schema())
-    db.schema.attr(pattern.size())
-    db.schema.attr(pattern.data())
+    db.schema.attr_required(pattern.size())
+    db.schema.attr_required(pattern.data())
 )
 pattern.size(
     db.doc("The width and height of the pattern.")
     db.schema(db.attr())
     db.attr.type([int(), int()])
+    db.constraint(db.constraint.one())
 )
 pattern.data(
     db.doc("The byte representation of the pattern.")
     db.schema(db.attr())
     db.attr.type(bytes())
+    db.constraint(db.constraint.one())
 )
 image(
     db.doc("An image value: pixel data plus enough metadata to draw it. Its encoding — e.g. PNG vs. raw bytes with separate metadata — is open. (Tracked in DESIGN.md as question #26.) No db.shape: the encoding is undecided.")
@@ -327,55 +355,66 @@ ui.style.stroke_color(
     db.doc("Stroke color for line and rect styling.")
     db.schema(db.attr())
     db.attr.type(color())
+    db.constraint(db.constraint.one())
 )
 ui.style.stroke_width(
     db.doc("Stroke width for line and rect styling, in logical pixels.")
     db.schema(db.attr())
     db.attr.type(float())
+    db.constraint(db.constraint.one())
 )
 ui.style.stroke_pattern(
     db.doc("Stroke pattern for line and rect styling: a bitmask pattern() that tiles across the stroked area (a halftone/pen pattern, not dash lengths — whether a separate dash-length mechanism is needed remains open, question #24).")
     db.schema(db.attr())
     db.attr.type(pattern())
+    db.constraint(db.constraint.one())
 )
 ui.style.fill_pattern(
     db.doc("Fill pattern for ui.rect.style; a pattern() referenced by id. A color.transparent() fill means nothing is drawn; a non-transparent fill without a pattern means a solid, unpatterned fill.")
     db.schema(db.attr())
     db.attr.type(pattern())
+    db.constraint(db.constraint.one())
 )
 ui.style.fill_color(
     db.doc("Fill color for ui.rect.style.")
     db.schema(db.attr())
     db.attr.type(color())
+    db.constraint(db.constraint.one())
 )
 ui.style.corner_radius(
     db.doc("Corner-rounding radii: (rx, ry) floats, giving an elliptical rounding profile for ui.rect.")
     db.schema(db.attr())
     db.attr.type([float(), float()])
+    db.constraint(db.constraint.one())
 )
 ui.style.font_face(
     db.doc("Typeface name for ui.text.style. Naming scheme (system fonts vs. entities bundling font data) is undecided.")
     db.schema(db.attr())
     db.attr.type(string())
+    db.constraint(db.constraint.one())
 )
 ui.style.font_size(
     db.doc("Font size for ui.text.style, in logical pixels.")
     db.schema(db.attr())
     db.attr.type(float())
+    db.constraint(db.constraint.one())
 )
 ui.style.font_style(
     db.doc("Style flags (bold, italic, ...) for ui.text.style. Representation is open. (Tracked in DESIGN.md as question #23.)")
     db.schema(db.attr())
+    db.attr.type(value())
 )
 ui.style.text_color(
     db.doc("Text fill color for ui.text.style.")
     db.schema(db.attr())
     db.attr.type(color())
+    db.constraint(db.constraint.one())
 )
 
 test(
     db.doc("Defines a unit test associated with the entity.")
     db.schema(db.attr())
+    db.attr.type(goal())
 )
 
 ok(
@@ -390,22 +429,22 @@ fail(
 
 test.ok(
     db.doc("Test-only assertion that the wrapped goal succeeds (has at least one solution), producing a unit-test-suitable error on failure. See test().")
-    db.schema(db.attr())
+    db.schema(goal())
 )
 
 test.fail(
     db.doc("Test-only assertion that the wrapped goal fails (has zero solutions), producing a unit-test-suitable error on failure. See test().")
-    db.schema(db.attr())
+    db.schema(goal())
 )
 
 expect.eq(
     db.doc("Runtime assertion: checks expected against received by unification and throws thrown on mismatch. Directionality: expected may contain variables unifying with ground terms in received; not vice versa. For test-time analogues see test.eq / test.ok / test.fail.")
-    db.schema(db.attr())
+    db.schema(goal())
 )
 
 test.eq(
     db.doc("Test-only assertion that expected and received unify, producing a unit-test-suitable error on mismatch. Runtime counterpart: expect.eq.")
-    db.schema(db.attr())
+    db.schema(goal())
 )
 
 boolean(
@@ -582,13 +621,13 @@ db.error(
     db.doc("Enum-type schema for the standard error values: a thrown standard error is a box value whose head entity is a case schema and whose items conform to the case's db.shape — no error datoms are stored (ADR-0016). Declares exactly one requirement, db.error.message (goal-typed, implemented per case): the interface-method pattern. Extends db.type() via db.schema.extends, so the enum is a type expression — type.check(db.error(), err) accepts any standard error. Throw carries an arbitrary value (ADR-0011 decision 6): the enum is convention and convenience over that freedom, never engine-enforced. See stdlib.md 'Errors'.")
     db.schema(db.schema())
     db.schema.extends(db.type())
-    db.schema.attr(db.error.message())
 )
 
 db.error.message(
     db.doc("The one requirement db.error declares on its cases: a goal-typed attr — each case implements it as a goal [msg, err]:: receiving the error box and binding msg to the human-facing message. Computed at render time, never stored per-value; the interface-method pattern (ADR-0016). goal() is not a type expression in the closed type grammar — the goal-typed attr is the documented exception. See stdlib.md 'Errors'.")
     db.schema(db.attr())
     db.attr.type(goal())
+    db.constraint(db.constraint.one())
 )
 
 db.error.not_found(

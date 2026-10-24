@@ -11,9 +11,11 @@ use std::collections::{HashMap, HashSet};
 
 /// Attrs/items an entry may use. Item heads must be in this set.
 pub const KNOWN_ITEMS: &[&str] = &[
+    "db.constraint",
     "db.doc",
     "db.schema",
     "db.schema.attr",
+    "db.schema.attr_required",
     "db.schema.extends",
     "db.attr.type",
     "db.shape",

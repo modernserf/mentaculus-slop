@@ -195,6 +195,9 @@ pub enum ConstraintKind {
     One,
     /// `db.constraint.unique` — value unique across entities.
     Unique,
+    /// `db.schema.attr_required` — at least one value per entity/attr for
+    /// every required attr of each schema the entity is a member of.
+    Required,
 }
 
 #[derive(Debug, Clone)]
@@ -353,8 +356,13 @@ impl Checkout {
     /// declares a constraint and first uses it is checked (and can fail)
     /// under its own declaration.
     fn check_constraints(&self, batch: &[Datom], meta: &MetaSnapshot) -> Result<(), TxError> {
+        assert!(
+            batch.windows(2).all(|w| w[0] <= w[1]),
+            "check_constraints requires the batch in TEAV log order"
+        );
         self.check_constraint_one(batch, meta)?;
         self.check_constraint_unique(batch, meta)?;
+        self.check_constraint_required(batch)?;
         Ok(())
     }
 
@@ -478,6 +486,110 @@ impl Checkout {
             }
         }
         Ok(())
+    }
+
+    /// `db.schema.attr_required`: every entity that is a post-tx member of
+    /// a schema carries at least one post-tx value of every attr the schema
+    /// (transitively, via `db.schema.extends`) marks required. Requiredness
+    /// is evaluated post-tx — a transaction that declares the requirement
+    /// and backfills the values in the same tx is checked against its own
+    /// final state, and retracting a declaration frees the value in the
+    /// same tx. Unlike the other checks it takes no `MetaSnapshot`:
+    /// requiredness is per-schema, not a per-attr flag, so the check
+    /// resolves schema state itself. Batch-local by default; a tx that
+    /// adds, retracts, or reshapes requiredness (`db.schema.attr_required`)
+    /// or membership propagation (`db.schema.extends`) also scans every
+    /// current schema member, so a declaration that strands existing
+    /// members fails at declaration time (the same completeness backstop
+    /// as `check_constraint_unique`'s pre-declaration scan).
+    fn check_constraint_required(&self, batch: &[Datom]) -> Result<(), TxError> {
+        let mut entities: BTreeSet<uuid::Uuid> = batch.iter().map(|d| d.entity).collect();
+        if batch.iter().any(|d| {
+            d.attribute == crate::idents::DB_SCHEMA_ATTR_REQUIRED
+                || d.attribute == crate::idents::DB_SCHEMA_EXTENDS
+        }) {
+            entities.extend(self.entities_with(crate::idents::DB_SCHEMA));
+        }
+        for entity in entities {
+            // post-tx memberships; parameterized schema applications
+            // (multi-item boxes) have no plain schema entity and are skipped
+            let schemas: Vec<uuid::Uuid> = self
+                .post_tx_values(entity, crate::idents::DB_SCHEMA, batch)
+                .iter()
+                .filter_map(|v| v.ref_id())
+                .collect();
+            if schemas.is_empty() {
+                continue;
+            }
+            let mut required: BTreeSet<uuid::Uuid> = BTreeSet::new();
+            for schema in schemas {
+                required.extend(self.required_attrs(schema, batch));
+            }
+            for attr in required {
+                if self.post_tx_values(entity, attr, batch).is_empty() {
+                    return Err(TxError::ConstraintViolation {
+                        entity,
+                        attribute: attr,
+                        constraint: ConstraintKind::Required,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The attrs `schema` requires post-tx: its own `db.schema.attr_required`
+    /// refs plus, transitively, those of every schema reachable through
+    /// `db.schema.extends` (documented transitive-membership semantics).
+    /// Refs naming no existing attr entity stay in the set — required-but-
+    /// unsatisfiable, so a typo'd declaration strands its members rather
+    /// than silently weakening the check. Loop safety on cyclic extends
+    /// graphs comes from the visited-set guard.
+    fn required_attrs(&self, schema: uuid::Uuid, batch: &[Datom]) -> BTreeSet<uuid::Uuid> {
+        let mut required = BTreeSet::new();
+        let mut visited = BTreeSet::new();
+        let mut stack = vec![schema];
+        while let Some(s) = stack.pop() {
+            if !visited.insert(s) {
+                continue;
+            }
+            for v in self.post_tx_values(s, crate::idents::DB_SCHEMA_ATTR_REQUIRED, batch) {
+                if let Some(attr) = v.ref_id() {
+                    required.insert(attr);
+                }
+            }
+            for v in self.post_tx_values(s, crate::idents::DB_SCHEMA_EXTENDS, batch) {
+                if let Some(parent) = v.ref_id() {
+                    stack.push(parent);
+                }
+            }
+        }
+        required
+    }
+
+    /// Post-tx values of `attr` on `entity`: the pre-tx basis values folded
+    /// with the batch's datoms for that (entity, attr) in log order.
+    fn post_tx_values(
+        &self,
+        entity: uuid::Uuid,
+        attr: uuid::Uuid,
+        batch: &[Datom],
+    ) -> BTreeSet<Value> {
+        let mut vals: BTreeSet<Value> = self.attr_values(entity, attr).into_iter().collect();
+        for d in batch
+            .iter()
+            .filter(|d| d.entity == entity && d.attribute == attr)
+        {
+            match d.op {
+                Op::Assert => {
+                    vals.insert(d.value.clone());
+                }
+                Op::Retract => {
+                    vals.remove(&d.value);
+                }
+            }
+        }
+        vals
     }
 
     /// Pre-tx entities asserting `(attr, value)`, via the AVET projection.
@@ -1627,6 +1739,428 @@ mod tests {
         )
         .unwrap();
         assert_eq!(co.entities_by_value(UNIQ, &Value::int(1)), vec![E1]);
+    }
+
+    /// Schema entity whose members must carry `A`.
+    const SCHEMA: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000c001");
+    /// Second schema entity (extends parent / requires `B` scenarios).
+    const SCHEMA2: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000c002");
+    /// Third schema entity (extends-edge and cycle scenarios).
+    const SCHEMA3: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000c003");
+    /// Conforming member entity.
+    const MEMBER: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000e010");
+    /// Stranded member entity (lacks a required value).
+    const STRANDED: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000e011");
+    /// Non-member entity (requiredness negative control).
+    const OUTSIDER: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000e012");
+
+    /// Assert `(entity, db.schema, ref(schema))` — a schema-membership datom.
+    fn declare_membership(entity: uuid::Uuid, schema: uuid::Uuid) -> Datom {
+        Datom {
+            entity,
+            attribute: crate::idents::DB_SCHEMA,
+            op: Op::Assert,
+            value: ref_value(schema),
+            tx: uuid::Uuid::nil(),
+        }
+    }
+
+    /// Assert `(schema, db.schema.attr_required, ref(attr))`.
+    fn declare_required(schema: uuid::Uuid, attr: uuid::Uuid) -> Datom {
+        Datom {
+            entity: schema,
+            attribute: crate::idents::DB_SCHEMA_ATTR_REQUIRED,
+            op: Op::Assert,
+            value: ref_value(attr),
+            tx: uuid::Uuid::nil(),
+        }
+    }
+
+    fn retract_required(schema: uuid::Uuid, attr: uuid::Uuid) -> Datom {
+        Datom {
+            op: Op::Retract,
+            ..declare_required(schema, attr)
+        }
+    }
+
+    /// Assert `(child, db.schema.extends, ref(parent))`.
+    fn declare_extends(child: uuid::Uuid, parent: uuid::Uuid) -> Datom {
+        Datom {
+            entity: child,
+            attribute: crate::idents::DB_SCHEMA_EXTENDS,
+            op: Op::Assert,
+            value: ref_value(parent),
+            tx: uuid::Uuid::nil(),
+        }
+    }
+
+    #[test]
+    fn required_satisfied_commits() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![declare_required(SCHEMA, A)],
+        )
+        .unwrap();
+        // membership and the required value land in the same tx
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_membership(MEMBER, SCHEMA),
+                assert_d_on(MEMBER, A, Value::int(1)),
+            ],
+        )
+        .unwrap();
+        assert_eq!(co.attr_values(MEMBER, A), vec![Value::int(1)]);
+    }
+
+    #[test]
+    fn required_missing_rejected() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![declare_required(SCHEMA, A)],
+        )
+        .unwrap();
+        let log_len = db.datoms().count();
+        let co_before = co.clone();
+        let err = db
+            .transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![declare_membership(MEMBER, SCHEMA)],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(MEMBER, A, ConstraintKind::Required));
+        // atomicity: the rejection wrote nothing
+        assert_eq!(db.datoms().count(), log_len);
+        assert_eq!(co, co_before);
+    }
+
+    #[test]
+    fn required_retract_last_value_rejected() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_required(SCHEMA, A),
+                declare_membership(MEMBER, SCHEMA),
+                assert_d_on(MEMBER, A, Value::int(1)),
+            ],
+        )
+        .unwrap();
+        let err = db
+            .transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![retract_d_on(MEMBER, A, Value::int(1))],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(MEMBER, A, ConstraintKind::Required));
+        assert_eq!(co.attr_values(MEMBER, A), vec![Value::int(1)]);
+    }
+
+    #[test]
+    fn required_transitive_via_extends() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        // SCHEMA2 extends SCHEMA1; SCHEMA1 requires A. No members yet, so
+        // the declaration-changing txs pass their own scans.
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_required(SCHEMA, A),
+                declare_extends(SCHEMA2, SCHEMA),
+            ],
+        )
+        .unwrap();
+        // a member of the extending schema lacking the inherited value:
+        // rejected
+        let err = db
+            .transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![declare_membership(MEMBER, SCHEMA2)],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(MEMBER, A, ConstraintKind::Required));
+        // carrying the inherited required value: commits
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_membership(MEMBER, SCHEMA2),
+                assert_d_on(MEMBER, A, Value::int(5)),
+            ],
+        )
+        .unwrap();
+        assert_eq!(co.attr_values(MEMBER, A), vec![Value::int(5)]);
+    }
+
+    #[test]
+    fn required_declaration_stranding_members_rejected() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        // a member exists before the requirement is declared
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![declare_membership(MEMBER, SCHEMA)],
+        )
+        .unwrap();
+        let err = db
+            .transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![declare_required(SCHEMA, A)],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(MEMBER, A, ConstraintKind::Required));
+        assert!(co.attr_values(MEMBER, A).is_empty());
+    }
+
+    #[test]
+    fn required_declaration_with_backfill_commits() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![declare_membership(MEMBER, SCHEMA)],
+        )
+        .unwrap();
+        // declaration and backfill in one tx: the scan sees post-tx state
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_required(SCHEMA, A),
+                assert_d_on(MEMBER, A, Value::int(2)),
+            ],
+        )
+        .unwrap();
+        assert_eq!(co.attr_values(MEMBER, A), vec![Value::int(2)]);
+    }
+
+    #[test]
+    fn required_non_members_unaffected() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_required(SCHEMA, A),
+                declare_membership(MEMBER, SCHEMA),
+                assert_d_on(MEMBER, A, Value::int(1)),
+            ],
+        )
+        .unwrap();
+        // an entity with no membership: unconstrained on any attr
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![assert_d_on(OUTSIDER, PLAIN, Value::int(9))],
+        )
+        .unwrap();
+        assert_eq!(co.attr_values(OUTSIDER, PLAIN), vec![Value::int(9)]);
+        // a conforming member touching an unrelated attr: unconstrained
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![assert_d_on(MEMBER, PLAIN, Value::int(7))],
+        )
+        .unwrap();
+        assert_eq!(co.attr_values(MEMBER, PLAIN), vec![Value::int(7)]);
+    }
+
+    #[test]
+    fn required_extends_edge_stranding_members_rejected() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![declare_required(SCHEMA, A)],
+        )
+        .unwrap();
+        // SCHEMA2 has a member lacking A before the extends edge lands
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![declare_membership(MEMBER, SCHEMA2)],
+        )
+        .unwrap();
+        let err = db
+            .transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![declare_extends(SCHEMA2, SCHEMA)],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(MEMBER, A, ConstraintKind::Required));
+    }
+
+    #[test]
+    fn required_declaration_retract_allows_value_retraction() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_required(SCHEMA, A),
+                declare_membership(MEMBER, SCHEMA),
+                assert_d_on(MEMBER, A, Value::int(1)),
+            ],
+        )
+        .unwrap();
+        // retracting the declaration frees the value in the same tx
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                retract_required(SCHEMA, A),
+                retract_d_on(MEMBER, A, Value::int(1)),
+            ],
+        )
+        .unwrap();
+        assert!(co.attr_values(MEMBER, A).is_empty());
+        // and now a fresh value retraction would be a plain no-op write
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![assert_d_on(MEMBER, A, Value::int(2))],
+        )
+        .unwrap();
+        assert_eq!(co.attr_values(MEMBER, A), vec![Value::int(2)]);
+    }
+
+    #[test]
+    fn required_extends_cycle_conforming_commits() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        // SCHEMA2 extends SCHEMA; SCHEMA requires A, SCHEMA2 requires B;
+        // SCHEMA3 requires C. MEMBER of SCHEMA carries all three: once the
+        // cycle closes, transitive membership makes every schema's
+        // requirements reach every member.
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_required(SCHEMA, A),
+                declare_required(SCHEMA2, BWORK),
+                declare_required(SCHEMA3, PLAIN),
+                declare_extends(SCHEMA2, SCHEMA),
+                declare_membership(MEMBER, SCHEMA),
+                assert_d_on(MEMBER, A, Value::int(1)),
+                assert_d_on(MEMBER, BWORK, Value::int(2)),
+                assert_d_on(MEMBER, PLAIN, Value::int(3)),
+            ],
+        )
+        .unwrap();
+        // closing the cycle (SCHEMA extends SCHEMA3): the visited-set guard
+        // keeps the traversal finite, and MEMBER — a transitive member of
+        // the whole cycle — already carries every required value, so the
+        // conforming cycle commits
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![declare_extends(SCHEMA, SCHEMA3)],
+        )
+        .unwrap();
+        assert_eq!(co.attr_values(MEMBER, A), vec![Value::int(1)]);
+    }
+
+    #[test]
+    fn required_extends_cycle_stranding_members_rejected() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        // SCHEMA2 extends SCHEMA; SCHEMA requires A, SCHEMA2 requires B;
+        // MEMBER of SCHEMA carries A but not B.
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_required(SCHEMA, A),
+                declare_required(SCHEMA2, BWORK),
+                declare_extends(SCHEMA2, SCHEMA),
+                declare_membership(MEMBER, SCHEMA),
+                assert_d_on(MEMBER, A, Value::int(1)),
+            ],
+        )
+        .unwrap();
+        // closing the cycle would make B required on SCHEMA's members,
+        // stranding MEMBER: rejected by the global scan
+        let err = db
+            .transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![declare_extends(SCHEMA, SCHEMA2)],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(MEMBER, BWORK, ConstraintKind::Required));
+    }
+
+    #[test]
+    fn required_dangling_ref_strands_member() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        // required-attr ref that names no existing attr entity: required-
+        // but-unsatisfiable, so the member is stranded rather than the
+        // check silently weakening
+        let dangling = uuid::uuid!("00000000-0000-0000-0000-00000000d001");
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![declare_required(SCHEMA, dangling)],
+        )
+        .unwrap();
+        let err = db
+            .transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![
+                    declare_membership(MEMBER, SCHEMA),
+                    assert_d_on(MEMBER, A, Value::int(1)),
+                ],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(MEMBER, dangling, ConstraintKind::Required));
+    }
+
+    #[test]
+    fn required_parameterized_membership_skipped() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![declare_required(SCHEMA, A)],
+        )
+        .unwrap();
+        // a membership value that is a multi-item box (a parameterized
+        // schema application) has no plain schema entity: the check skips
+        // it, so the entity commits without the required value
+        let parameterized = Value::list(im::vector![ref_value(SCHEMA)]);
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                assert_d_on(MEMBER, crate::idents::DB_SCHEMA, parameterized),
+                assert_d_on(MEMBER, PLAIN, Value::int(7)),
+            ],
+        )
+        .unwrap();
+        assert!(co.attr_values(MEMBER, A).is_empty());
     }
 
     #[test]

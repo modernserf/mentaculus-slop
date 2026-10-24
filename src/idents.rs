@@ -49,10 +49,22 @@ pub const DB_INDEX_AVET: uuid::Uuid = uuid::uuid!("d578464f-0a8f-59d3-9d6d-ba909
 /// `db.attr.type` — attribute holding the attr's type expression. Added so
 /// metadata reads are uniform; *enforcement* of types stays out of scope.
 pub const DB_ATTR_TYPE: uuid::Uuid = uuid::uuid!("9c8caff9-e814-51c1-878c-5ca8675837d6");
+/// `db.schema` — attribute holding schema-membership values on an entity:
+/// `db.schema(color.theme())` makes the entity a member of the `color.theme`
+/// schema.
+pub const DB_SCHEMA: uuid::Uuid = uuid::uuid!("be5d8d95-1b67-5297-ad7c-d079b6be0a24");
+/// `db.schema.extends` — attribute holding an extends edge on a schema
+/// entity; members of the extending schema are (transitively) members of the
+/// extended schema.
+pub const DB_SCHEMA_EXTENDS: uuid::Uuid = uuid::uuid!("5522fd1d-0e24-57e8-91ad-313283b5eedc");
+/// `db.schema.attr_required` — attribute holding required-attr values on a
+/// schema entity: `db.schema.attr_required(color.background())` requires
+/// every member of the schema to carry at least one value of the attr.
+pub const DB_SCHEMA_ATTR_REQUIRED: uuid::Uuid = uuid::uuid!("bfdcab86-eea1-5c07-b5a3-c7e69460a6d8");
 
 /// Every core ident as (name, id) pairs — the single source the seeding
 /// loop and tests iterate. Adding an ident later is one const plus one row.
-pub const ALL: [(&str, uuid::Uuid); 11] = [
+pub const ALL: [(&str, uuid::Uuid); 14] = [
     ("db.ident", DB_IDENT),
     ("list", LIST),
     ("clause", CLAUSE),
@@ -64,6 +76,9 @@ pub const ALL: [(&str, uuid::Uuid); 11] = [
     ("db.index", DB_INDEX),
     ("db.index.avet", DB_INDEX_AVET),
     ("db.attr.type", DB_ATTR_TYPE),
+    ("db.schema", DB_SCHEMA),
+    ("db.schema.extends", DB_SCHEMA_EXTENDS),
+    ("db.schema.attr_required", DB_SCHEMA_ATTR_REQUIRED),
 ];
 
 #[cfg(test)]
@@ -88,6 +103,9 @@ mod tests {
         assert_eq!(id("db.index"), DB_INDEX);
         assert_eq!(id("db.index.avet"), DB_INDEX_AVET);
         assert_eq!(id("db.attr.type"), DB_ATTR_TYPE);
+        assert_eq!(id("db.schema"), DB_SCHEMA);
+        assert_eq!(id("db.schema.extends"), DB_SCHEMA_EXTENDS);
+        assert_eq!(id("db.schema.attr_required"), DB_SCHEMA_ATTR_REQUIRED);
     }
 
     #[test]

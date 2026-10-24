@@ -39,7 +39,7 @@ The three subsystems relate as follows:
 | ident (`db.ident`) | Attribute mapping human-readable names to database ids; code refers to names, storage holds ids. |
 | schema | A set of attrs that must be present in an entity. |
 | attr | Defines an attribute's valid value types (`db.attr.type`), which indexes its values join (`db.index` — a membership declaration, not a constraint), and its constraints (`db.constraint`). |
-| constraint | Integrity enforced at transaction boundaries, as distinct from indexes: `db.constraint.one()` (explicit retraction, ADR-0009) and `db.constraint.unique()` (lookup-before-commit via AVET, so unique implies AVET) (ADR-0007). |
+| constraint | Integrity enforced at transaction boundaries, as distinct from indexes: `db.constraint.one()` (explicit retraction, ADR-0009) and `db.constraint.unique()` (lookup-before-commit via AVET, so unique implies AVET) (ADR-0007). The "at least one" dual is **requiredness**, declared per schema via `db.schema.attr_required` and enforced through schema membership, not the constraint set (ADR-0020). |
 | view | Code that produces a UI for values of a type. |
 | morph | Visible representation of a value: value + view + position + parent + optional extra data. |
 | board | 2D layout plane (dashboard/slide analogy) on which morphs are positioned. |
@@ -121,6 +121,7 @@ Cross-cutting docs:
 - [0017 — Range values and goals: `range`/`range.to`/`range.through` replace the retired arithmetic range clauses; one entity, two readings disambiguated by arity; conformance unchanged; question #51 resolved](adr/0017-range-values-and-goals.md)
 - [0018 — Random source: randomness as a `use` effect, no generator value; `random`/`random.in_range` interface](adr/0018-random-source.md)
 - [0019 — Uuid values: a uuid is a 0-item box whose tag is the uuid, no `uuid` primitive type; `uuid.of`/`uuid.parse`/`uuid.format`/`uuid.now` generation vocabulary; question #44 (uuid portion) resolved](adr/0019-uuid-values.md)
+- [0020 — Schema requiredness: `db.schema.attr_required` enforced at commit — at least one value per required attr, transitive through `db.schema.extends`, batch-local checks with a declaration-time member scan](adr/0020-schema-attr-required.md)
 
 ## Open Questions
 
