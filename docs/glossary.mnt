@@ -199,6 +199,14 @@ db.checkout(
     db.doc("A materialized index view over a basis. Checkouts are derived data: recomputable from the lossless log. The invariant 'index membership of a materialized view and the view's basis are the same decision' replaces the retired database-wide phrasing. See Commits and branches in database.md and ADR-0008.")
     db.schema(db.schema())
 )
+db.datom(
+    db.doc("The planned pattern goal over a checkout's basis view: db.datom(e, a, v) unifies entity, attribute, and value; the engine picks the index per call from its binding shape — EAVT membership probe when all bound, AVET when declared (else AEVT plus filter) when attribute and value are bound, AEVT range on a bound attribute, EAVT range on a bound entity, scan otherwise. Solutions stream in index order, deterministic via the total order on stored values. The low-level index API stays engine-internal; this goal and db.query are its language surface. See ADR-0021.")
+    db.schema(goal())
+)
+db.query(
+    db.doc("The planned query unit: db.query(out, [pattern, ...]) succeeds once per solution of the conjunction of db.datom patterns, out bound to the variable bindings (output first, ADR-0006). Evaluated against one checkout the unit is pure, so the planner may permute patterns within it — the only reordering anywhere, since clause-body goal order is observable (effects interleave; list.collect preserves input order). Solution order is planner-deterministic, not programmer-predictable; sort afterwards when order matters. Patterns are ordinary boxes, so no new concrete syntax. See ADR-0021.")
+    db.schema(goal())
+)
 
 view(
     db.doc("Code that produces a UI for values of a type.")

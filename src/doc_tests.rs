@@ -843,10 +843,12 @@ fn glossary_entry_count() {
     // cases db.error.not_found, db.error.type_mismatch, db.error.unhandled,
     // db.error.wrapped — stdlib.md "Errors", ADR-0016); 13 for the parsing
     // family (db.error.parse, span, span.of, diagnostic, parser, parse.run,
-    // parser.succeed/fail/literal/map/seq/alt/many — stdlib.md "Parsing").
+    // parser.succeed/fail/literal/map/seq/alt/many — stdlib.md "Parsing");
+    // 2 more for the query interface (db.datom, db.query — database.md
+    // "Queries", ADR-0021).
     assert_eq!(
         entries.len(),
-        149,
+        151,
         "glossary entry count changed; update this test deliberately"
     );
 }

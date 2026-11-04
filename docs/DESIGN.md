@@ -75,6 +75,8 @@ The three subsystems relate as follows:
 | basis | The small set of commits whose union defines a working state (ADR-0008). |
 | checkout | A materialized index view over a basis; recomputable from the lossless log (ADR-0008). |
 | index | One of EAVT / AEVT / AVET / VAET — the same datoms keyed in different orders. Membership per attr is declared via `db.index`; AVET is opt-in (auto-enabled by `db.constraint.unique()`). Constraints are not indexes (ADR-0007). |
+| `db.datom` | Planned pattern goal over the checkout's basis view: `db.datom(e, a, v)`; the engine picks the index per call from the binding shape (EAVT probe / AVET / AEVT range / scan); solutions stream in index order. The low-level index API stays engine-internal; this is its language surface (ADR-0021). |
+| `db.query` | Planned query unit: `db.query(out, [pattern, ...])` — conjunction of patterns solved against one checkout; the unit is pure, so the planner may permute patterns within it (the only reordering allowed); solution order is planner-deterministic (ADR-0021). |
 | value | An immutable datum: primitives, boxes, lists, maps, and database entities. Stored values are always ground and admit a total ordering (type-tag-first, fixed NaN placement). The top type expression (`value()` = "any"). |
 | type expression | Declarative type grammar (data, not programs): primitive refs, schema refs, fixed-length lists, `list.of`/`map.of`, `union(...)`, type variables (ADR-0003). |
 | `db.shape` | Attr holding a box-valued entity's positional type shape — one datom, a list of type expressions; carrying it makes the entity's instances box values (ADR-0003). |
@@ -122,6 +124,7 @@ Cross-cutting docs:
 - [0018 — Random source: randomness as a `use` effect, no generator value; `random`/`random.in_range` interface](adr/0018-random-source.md)
 - [0019 — Uuid values: a uuid is a 0-item box whose tag is the uuid, no `uuid` primitive type; `uuid.of`/`uuid.parse`/`uuid.format`/`uuid.now` generation vocabulary; question #44 (uuid portion) resolved](adr/0019-uuid-values.md)
 - [0020 — Schema requiredness: `db.schema.attr_required` enforced at commit — at least one value per required attr, transitive through `db.schema.extends`, batch-local checks with a declaration-time member scan](adr/0020-schema-attr-required.md)
+- [0021 — Query interface ownership: the database owns the planned datom-pattern interface (`db.datom`/`db.query`), per-pattern index selection and within-form permutation only; low-level index access engine-internal, high-level vocabulary user-space](adr/0021-query-interface-ownership.md)
 
 ## Open Questions
 
@@ -180,6 +183,9 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 49 | **Resolved** (in place, stdlib.md "Strings"): graphemes are the user-facing unit (`string.length` counts grapheme clusters, `string.graphemes` enumerates them); segmentation is pinned to UAX #29 as of Unicode 17.0.0 (engine-side via `unicode-segmentation` 1.13.x; the pinned Unicode version is part of the language contract); equality is byte-exact — no normalization, which is deferred, not rejected; UTF-8 is the canonical bytes↔text encoding (`string.utf8.encode` always succeeds, `string.utf8.decode` is `fail()` on invalid bytes); strings stay an opaque primitive with an operation vocabulary, never a list of graphemes | stdlib.md | resolved |
 | 50 | Does `catch` extend to schema-membership matching — a clause head naming a schema (`db.error(err)`) matching any thrown value whose box head is a member case? Plain unification is case-exact (a thrown box's head entity is the case, not the enum), so enum-wide error catching waits on this; exact-case and bare-variable catches work today (ADR-0016) | language.md | discuss |
 | 51 | **Resolved** (ADR-0017): the enumeration primitive is `range.to`/`range.through` — one entity, two readings (goal in call position, value in box position, disambiguated by arity); `range.to(out, min, max)` is half-open `[min, max)`, `range.through(out, min, max)` inclusive and goal-level convenience only; the retired arithmetic range clauses are superseded (see the ADR); conformance needs no new rules (existing schema-membership + `db.shape` composition); infinite ranges (`_` bounds) iterate only under `collect_while`/cancellation, with the partially-ground value form pending interpreter-phase confirmation | language.md | resolved (ADR-0017) |
+| 52 | Planner statistics for `db.query` join ordering: per-attr cardinality as maintained derived data vs. computed on demand; estimate staleness across transactions. Correctness never depends on statistics — only reorder quality does (ADR-0021) | database.md | discuss |
+| 53 | Pattern vocabulary scope for the planned query interface: which predicate goals over bindings join the vocabulary (comparisons, `type.check`); whether negation and aggregation exist as patterns or are left to goal composition and user clauses (ADR-0021) | database.md | discuss, then ADR if negation/aggregation land |
+| 54 | Self-hosted planner: the planner as an in-language goal the engine calls with (patterns, exposed statistics), shipping an engine-default planner — planning as code-as-data without changing the ADR-0021 contract | database.md | discuss; not needed for v1 |
 
 ## Architecture Decision Summary
 
