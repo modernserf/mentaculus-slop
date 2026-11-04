@@ -1150,7 +1150,8 @@ mod tests {
             let batch: Vec<Datom> = if i == 20 {
                 // mid-stream declaration: AVET membership on BWORK begins
                 // with this tx — earlier BWORK datoms must stay out of AVET
-                vec![declare_index(BWORK, crate::idents::DB_INDEX_AVET)]
+                let r = vec![declare_index(BWORK, crate::idents::DB_INDEX_AVET)];
+                r
             } else {
                 let n = (rand() % 6) as usize;
                 (0..n)
@@ -1750,7 +1751,7 @@ mod tests {
     /// Conforming member entity.
     const MEMBER: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000e010");
     /// Stranded member entity (lacks a required value).
-    const STRANDED: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000e011");
+    // const STRANDED: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000e011");
     /// Non-member entity (requiredness negative control).
     const OUTSIDER: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000e012");
 
