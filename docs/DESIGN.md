@@ -186,6 +186,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 52 | Planner statistics for `db.query` join ordering: per-attr cardinality as maintained derived data vs. computed on demand; estimate staleness across transactions. Correctness never depends on statistics — only reorder quality does (ADR-0021) | database.md | discuss |
 | 53 | Pattern vocabulary scope for the planned query interface: which predicate goals over bindings join the vocabulary (comparisons, `type.check`); whether negation and aggregation exist as patterns or are left to goal composition and user clauses (ADR-0021) | database.md | discuss, then ADR if negation/aggregation land |
 | 54 | Self-hosted planner: the planner as an in-language goal the engine calls with (patterns, exposed statistics), shipping an engine-default planner — planning as code-as-data without changing the ADR-0021 contract | database.md | discuss; not needed for v1 |
+| 55 | AVET non-retro-indexing and the (·,a,v) shape: the attribute+value pattern answers from AVET when declared, but AVET holds datoms only from the attr's declaration on — pre-declaration values are invisible to that shape (the gap the `db.constraint.unique` lookup-backstop union covers); accept as documented (Datomic-style), retro-index on declaration, or serve the shape from AEVT+filter always (ADR-0021) | database.md | discuss |
 
 ## Architecture Decision Summary
 
