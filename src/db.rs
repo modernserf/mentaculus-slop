@@ -218,6 +218,31 @@ struct AttrMeta {
 /// Post-tx `AttrMeta` per attr touched by a transaction's batch.
 type MetaSnapshot = BTreeMap<uuid::Uuid, AttrMeta>;
 
+/// Which index serves one datom pattern — the binding-shape dispatch of
+/// ADR-0021's middle layer, completed to all eight shapes. Private; `mod
+/// tests` asserts on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DatomPlan {
+    /// (e,a,v) all bound: exact EAVT membership probe, every asserting tx.
+    EavtProbe,
+    /// e bound, a bound-or-free, v optionally a filter: EAVT range on the
+    /// (e,a) prefix (a two-component prefix beats AEVT's one; both are
+    /// complete).
+    EavtRange,
+    /// (·,a,v) with the attr AVET-declared: exact (a,v) in AVET, entity
+    /// ascending. AVET holds datoms only from the declaration on — the
+    /// documented non-retro-indexing gap (database.md open question #55).
+    Avet,
+    /// (·,a,v) without AVET: AEVT range on a + value filter.
+    AevtFilter,
+    /// (·,a,·): AEVT range on a.
+    AevtRange,
+    /// (·,·,·) and (·,·,v): full EAVT scan, value filter when bound (VAET
+    /// could serve ref values — a possible future refinement, not
+    /// implemented).
+    Scan,
+}
+
 /// A materialized index view over a single basis — current facts only
 /// (ADR-0008). Every entry is an `Assert` datom carrying its asserting tx,
 /// so entries survive for future `as-of` filtering; op never orders an
@@ -611,56 +636,152 @@ impl Checkout {
 
     // reads
 
-    /// Currently-asserted values of `attr` on `entity` (EAVT).
+    /// Currently-asserted values of `attr` on `entity` (EAVT order,
+    /// duplicates included). Delegates to the planned lookup's
+    /// entity+attribute shape.
     pub fn attr_values(&self, entity: uuid::Uuid, attr: uuid::Uuid) -> Vec<Value> {
-        let lo = EavtEntry(probe(entity, attr, least_value(), uuid::Uuid::nil()));
-        self.eavt
-            .range(lo..)
-            .take_while(|d| d.0.entity == entity && d.0.attribute == attr)
-            .map(|d| d.0.value.clone())
+        self.datoms(Some(entity), Some(attr), None)
+            .map(|d| d.value)
             .collect()
     }
 
-    /// Entities with any currently-asserted datom on `attr` (AEVT).
+    /// Entities with any currently-asserted datom on `attr` (AEVT). The
+    /// lookup's attribute shape streams entities ascending with equal
+    /// entities adjacent, so `dedup()` equals the old sort+dedup.
     pub fn entities_with(&self, attr: uuid::Uuid) -> Vec<uuid::Uuid> {
-        let lo = AevtEntry(probe(
-            uuid::Uuid::nil(),
-            attr,
-            least_value(),
-            uuid::Uuid::nil(),
-        ));
         let mut ents: Vec<uuid::Uuid> = self
-            .aevt
-            .range(lo..)
-            .take_while(|d| d.0.attribute == attr)
-            .map(|d| d.0.entity)
+            .datoms(None, Some(attr), None)
+            .map(|d| d.entity)
             .collect();
-        ents.sort();
         ents.dedup();
         ents
     }
 
     /// Entities whose `attr` currently equals `value`. Answers via AVET when
     /// the attr maintains it (opt-in `db.index.avet` or a `unique`
-    /// constraint), falling back to an EAVT scan otherwise. Only
-    /// currently-asserted facts are visible (a retracted fact is invisible
-    /// to value-lookup consumers).
+    /// constraint), falling back to an AEVT range + value filter otherwise —
+    /// the planned lookup's exact dispatch, and today's exact branch. Both
+    /// arms stream entities ascending with equal entities adjacent, so
+    /// `dedup()` equals the old sort+dedup. Only currently-asserted facts
+    /// are visible (a retracted fact is invisible to value-lookup
+    /// consumers).
     pub fn entities_by_value(&self, attr: uuid::Uuid, value: &Value) -> Vec<uuid::Uuid> {
-        if self.attr_meta(attr).avet {
-            let mut ents = self.avet_entities(attr, value);
-            ents.sort();
-            ents.dedup();
-            return ents;
-        }
         let mut ents: Vec<uuid::Uuid> = self
-            .eavt
-            .iter()
-            .filter(|d| d.0.attribute == attr && d.0.value == *value)
-            .map(|d| d.0.entity)
+            .datoms(None, Some(attr), Some(value))
+            .map(|d| d.entity)
             .collect();
-        ents.sort();
         ents.dedup();
         ents
+    }
+
+    /// The planned datom-pattern lookup (ADR-0021's middle layer): one
+    /// lookup implementation serving every engine-internal consumer, and the
+    /// substrate under the future `db.datom` goal. Solutions stream in the
+    /// serving index's order, one per stored datom — retracted datoms
+    /// absent, no dedup (a value asserted in two transactions with no
+    /// intervening retract matches twice, adjacent: tx is the final key
+    /// component in every projection; the convenience readers dedup at their
+    /// layer). Slots are fully-ground-or-free (`None` = free); a
+    /// partially-ground value term cannot drive a B-tree range, so the goal
+    /// layer plans it as a free value slot and unifies per solution — no
+    /// unification happens here. A bound-but-unknown attribute is
+    /// indistinguishable from an attr with no datoms: zero solutions, never
+    /// an error (the goal layer maps zero solutions to failure). A yielded
+    /// `Datom` always has `op == Assert` and carries its asserting tx; the
+    /// v1 pattern has no tx slot (ADR-0021: possible later extension).
+    pub fn datoms<'s>(
+        &'s self,
+        entity: Option<uuid::Uuid>,
+        attribute: Option<uuid::Uuid>,
+        value: Option<&'s Value>,
+    ) -> Box<dyn Iterator<Item = Datom> + 's> {
+        match self.plan_datom(entity, attribute, value) {
+            DatomPlan::EavtProbe => {
+                let (e, a) = (entity.unwrap(), attribute.unwrap());
+                let v = value.unwrap();
+                let lo = EavtEntry(probe(e, a, v.clone(), uuid::Uuid::nil()));
+                let hi = EavtEntry(probe(e, a, v.clone(), uuid::Uuid::max()));
+                Box::new(self.eavt.range(lo..=hi).map(|en| en.0.clone()))
+            }
+            DatomPlan::EavtRange => {
+                let e = entity.unwrap();
+                let lo = EavtEntry(probe(
+                    e,
+                    attribute.unwrap_or(uuid::Uuid::nil()),
+                    least_value(),
+                    uuid::Uuid::nil(),
+                ));
+                Box::new(
+                    self.eavt
+                        .range(lo..)
+                        .take_while(move |en| {
+                            en.0.entity == e && attribute.map_or(true, |a| en.0.attribute == a)
+                        })
+                        .filter(move |en| value.map_or(true, |v| en.0.value == *v))
+                        .map(|en| en.0.clone()),
+                )
+            }
+            DatomPlan::Avet => {
+                let a = attribute.unwrap();
+                let v = value.unwrap();
+                let lo = AvetEntry(probe(uuid::Uuid::nil(), a, v.clone(), uuid::Uuid::nil()));
+                let hi = AvetEntry(probe(uuid::Uuid::max(), a, v.clone(), uuid::Uuid::max()));
+                Box::new(self.avet.range(lo..=hi).map(|en| en.0.clone()))
+            }
+            // AevtFilter degenerates to AevtRange when the value is free:
+            // one streaming body, the filter passing everything.
+            DatomPlan::AevtFilter | DatomPlan::AevtRange => {
+                let a = attribute.unwrap();
+                let lo = AevtEntry(probe(
+                    uuid::Uuid::nil(),
+                    a,
+                    least_value(),
+                    uuid::Uuid::nil(),
+                ));
+                Box::new(
+                    self.aevt
+                        .range(lo..)
+                        .take_while(move |en| en.0.attribute == a)
+                        .filter(move |en| value.map_or(true, |v| en.0.value == *v))
+                        .map(|en| en.0.clone()),
+                )
+            }
+            DatomPlan::Scan => Box::new(
+                self.eavt
+                    .iter()
+                    .filter(move |en| value.map_or(true, |v| en.0.value == *v))
+                    .map(|en| en.0.clone()),
+            ),
+        }
+    }
+
+    /// Binding-shape dispatch for one datom pattern (private; `tests` assert
+    /// on it).
+    ///
+    /// Recursion guard: only the (·,a,v) arm may consult `attr_meta` —
+    /// `attr_meta` reads through `attr_values`, whose (e,a,·) shape plans to
+    /// `EavtRange`, which never re-enters dispatch with (·,a,v). Keep it
+    /// that way or dispatch recurses silently.
+    fn plan_datom(
+        &self,
+        entity: Option<uuid::Uuid>,
+        attribute: Option<uuid::Uuid>,
+        value: Option<&Value>,
+    ) -> DatomPlan {
+        match (entity, attribute, value) {
+            (Some(_), Some(_), Some(_)) => DatomPlan::EavtProbe,
+            (None, Some(a), Some(_)) => {
+                if self.attr_meta(a).avet {
+                    DatomPlan::Avet
+                } else {
+                    DatomPlan::AevtFilter
+                }
+            }
+            (Some(_), Some(_), None) => DatomPlan::EavtRange,
+            (None, Some(_), None) => DatomPlan::AevtRange,
+            (Some(_), None, _) => DatomPlan::EavtRange,
+            (None, None, _) => DatomPlan::Scan,
+        }
     }
 }
 
@@ -951,6 +1072,31 @@ mod tests {
         co.vaet
             .iter()
             .any(|e| e.0.value == *value && e.0.entity == entity && e.0.attribute == attribute)
+    }
+
+    /// The planned lookup's (entity, attribute, value) triples as a set —
+    /// for set-comparison against a hand-written scan.
+    fn lookup_set(
+        co: &Checkout,
+        e: Option<uuid::Uuid>,
+        a: Option<uuid::Uuid>,
+        v: Option<&Value>,
+    ) -> BTreeSet<(uuid::Uuid, uuid::Uuid, Value)> {
+        co.datoms(e, a, v)
+            .map(|d| (d.entity, d.attribute, d.value))
+            .collect()
+    }
+
+    /// The oracle: a hand-written filtered full-EAVT scan, as a set.
+    fn scan_set(
+        co: &Checkout,
+        keep: impl Fn(&EavtEntry) -> bool,
+    ) -> BTreeSet<(uuid::Uuid, uuid::Uuid, Value)> {
+        co.eavt
+            .iter()
+            .filter(|en| keep(en))
+            .map(|en| (en.0.entity, en.0.attribute, en.0.value.clone()))
+            .collect()
     }
 
     #[test]
@@ -2316,5 +2462,341 @@ mod tests {
         let ids1 = collect(&stored[1]);
         assert!(ids0.iter().all(|i| !ids1.contains(i)));
         assert_ne!(stored[0], stored[1]);
+    }
+
+    #[test]
+    fn datom_plan_dispatch() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_index(DECL, crate::idents::DB_INDEX_AVET),
+                declare_constraint(UNIQ, crate::idents::DB_CONSTRAINT_UNIQUE),
+            ],
+        )
+        .unwrap();
+        let v = Value::int(1);
+
+        // all three bound: exact EAVT probe
+        assert_eq!(
+            co.plan_datom(Some(E1), Some(PLAIN), Some(&v)),
+            DatomPlan::EavtProbe
+        );
+
+        // (·,a,v): the declared-vs-undeclared divergence — AVET when the
+        // attr declares it (a unique constraint counts as declared), AEVT
+        // range + filter otherwise; an unknown attr uuid defaults to no
+        // membership
+        assert_eq!(co.plan_datom(None, Some(DECL), Some(&v)), DatomPlan::Avet);
+        assert_eq!(co.plan_datom(None, Some(UNIQ), Some(&v)), DatomPlan::Avet);
+        assert_eq!(
+            co.plan_datom(None, Some(PLAIN), Some(&v)),
+            DatomPlan::AevtFilter
+        );
+        let unknown = uuid::uuid!("00000000-0000-0000-0000-00000000ff01");
+        assert_eq!(
+            co.plan_datom(None, Some(unknown), Some(&v)),
+            DatomPlan::AevtFilter
+        );
+
+        // (e,a,·): EAVT range on the (e,a) prefix; (·,a,·): AEVT range
+        assert_eq!(
+            co.plan_datom(Some(E1), Some(PLAIN), None),
+            DatomPlan::EavtRange
+        );
+        assert_eq!(co.plan_datom(None, Some(PLAIN), None), DatomPlan::AevtRange);
+
+        // entity bound: EAVT range regardless of a/v groundness
+        assert_eq!(
+            co.plan_datom(Some(E1), None, Some(&v)),
+            DatomPlan::EavtRange
+        );
+        assert_eq!(co.plan_datom(Some(E1), None, None), DatomPlan::EavtRange);
+
+        // nothing (or only a value) bound: scan
+        assert_eq!(co.plan_datom(None, None, Some(&v)), DatomPlan::Scan);
+        assert_eq!(co.plan_datom(None, None, None), DatomPlan::Scan);
+    }
+
+    #[test]
+    fn planned_lookup_matches_scan() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        // metadata before any data datoms (the avet_vaet_membership_policy
+        // idiom), so AVET holds every value of DECL and UNIQ (unique implies
+        // AVET) and the set-compare needs no post-declaration carve-out —
+        // the pre-declaration gap itself is pinned separately, deliberately,
+        // by planned_lookup_avet_predeclaration_gap
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_index(DECL, crate::idents::DB_INDEX_AVET),
+                declare_constraint(UNIQ, crate::idents::DB_CONSTRAINT_UNIQUE),
+            ],
+        )
+        .unwrap();
+        // mixed workload: multiple entities/attrs, multi-valued attrs, refs
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                assert_d_on(E1, PLAIN, Value::int(1)),
+                assert_d_on(E1, PLAIN, Value::int(2)),
+                assert_d_on(E2, PLAIN, Value::int(1)),
+                assert_d_on(E1, DECL, Value::string("x".into())),
+                assert_d_on(E2, DECL, Value::string("x".into())),
+                assert_d_on(E1, UNIQ, Value::int(7)),
+                assert_d_on(E1, A, ref_value(E2)),
+            ],
+        )
+        .unwrap();
+        // retract + re-assert after retract
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                retract_d_on(E1, PLAIN, Value::int(2)),
+                assert_d_on(E1, PLAIN, Value::int(3)),
+            ],
+        )
+        .unwrap();
+        // duplicate asserts across txs (same holder re-asserts UNIQ's value:
+        // not a collision; PLAIN is unconstrained)
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                assert_d_on(E1, UNIQ, Value::int(7)),
+                assert_d_on(E2, PLAIN, Value::int(1)),
+                assert_d_on(E2, DECL, Value::string("y".into())),
+            ],
+        )
+        .unwrap();
+
+        let one = Value::int(1);
+        let seven = Value::int(7);
+        let x = Value::string("x".into());
+
+        // every shape set-compares equal to a hand-written filtered EAVT
+        // scan
+        assert_eq!(
+            lookup_set(&co, Some(E1), Some(PLAIN), Some(&one)),
+            scan_set(&co, |en| en.0.entity == E1
+                && en.0.attribute == PLAIN
+                && en.0.value == one)
+        ); // EavtProbe
+        assert_eq!(
+            lookup_set(&co, None, Some(PLAIN), Some(&one)),
+            scan_set(&co, |en| en.0.attribute == PLAIN && en.0.value == one)
+        ); // AevtFilter
+        assert_eq!(
+            lookup_set(&co, None, Some(DECL), Some(&x)),
+            scan_set(&co, |en| en.0.attribute == DECL && en.0.value == x)
+        ); // Avet (db.index.avet)
+        assert_eq!(
+            lookup_set(&co, None, Some(UNIQ), Some(&seven)),
+            scan_set(&co, |en| en.0.attribute == UNIQ && en.0.value == seven)
+        ); // Avet (unique ⇒ AVET)
+        assert_eq!(
+            lookup_set(&co, Some(E1), Some(PLAIN), None),
+            scan_set(&co, |en| en.0.entity == E1 && en.0.attribute == PLAIN)
+        ); // EavtRange (e,a)
+        assert_eq!(
+            lookup_set(&co, None, Some(PLAIN), None),
+            scan_set(&co, |en| en.0.attribute == PLAIN)
+        ); // AevtRange
+        assert_eq!(
+            lookup_set(&co, Some(E1), None, Some(&one)),
+            scan_set(&co, |en| en.0.entity == E1 && en.0.value == one)
+        ); // EavtRange (e, filter)
+        assert_eq!(
+            lookup_set(&co, Some(E1), None, None),
+            scan_set(&co, |en| en.0.entity == E1)
+        ); // EavtRange (e only)
+        assert_eq!(
+            lookup_set(&co, None, None, Some(&one)),
+            scan_set(&co, |en| en.0.value == one)
+        ); // Scan (value filter)
+        assert_eq!(lookup_set(&co, None, None, None), scan_set(&co, |_| true)); // Scan
+
+        // contract §2.2: a fresh never-declared attr uuid and a
+        // never-asserted value yield empty iterators — zero solutions, no
+        // error — in every shape
+        let ghost_attr = uuid::uuid!("00000000-0000-0000-0000-00000000ff02");
+        let ghost_value = Value::string("never asserted".into());
+        for (e, a, v) in [
+            (None, Some(ghost_attr), None),
+            (None, Some(ghost_attr), Some(&ghost_value)),
+            (Some(E1), Some(ghost_attr), None),
+            (Some(E1), Some(ghost_attr), Some(&ghost_value)),
+            (Some(E1), Some(ghost_attr), Some(&x)),
+            (Some(E1), None, Some(&ghost_value)),
+            (None, None, Some(&ghost_value)),
+        ] {
+            assert!(
+                co.datoms(e, a, v).next().is_none(),
+                "expected zero solutions for the ghost shape ({e:?}, {a:?}, value)"
+            );
+        }
+    }
+
+    #[test]
+    fn planned_lookup_order() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_index(DECL, crate::idents::DB_INDEX_AVET),
+                // scrambled assert order; lookups must stream in index order
+                assert_d_on(E1, PLAIN, Value::int(3)),
+                assert_d_on(E1, PLAIN, Value::int(1)),
+                assert_d_on(E2, PLAIN, Value::int(0)),
+                assert_d_on(E2, PLAIN, Value::int(1)),
+                assert_d_on(E1, PLAIN, Value::int(2)),
+                assert_d_on(E2, DECL, Value::int(7)),
+                assert_d_on(E1, DECL, Value::int(7)),
+            ],
+        )
+        .unwrap();
+
+        // EavtRange: value ascending within the (e,a) prefix
+        let vals: Vec<i64> = co
+            .datoms(Some(E1), Some(PLAIN), None)
+            .filter_map(|d| d.value.resolve_int().ok())
+            .collect();
+        assert_eq!(vals, vec![1, 2, 3]);
+
+        // Avet: entities ascending for a fixed (a,v)
+        let ents: Vec<uuid::Uuid> = co
+            .datoms(None, Some(DECL), Some(&Value::int(7)))
+            .map(|d| d.entity)
+            .collect();
+        assert_eq!(ents, vec![E1, E2]);
+
+        // AevtRange: entity ascending, then value
+        let got: Vec<(uuid::Uuid, i64)> = co
+            .datoms(None, Some(PLAIN), None)
+            .map(|d| (d.entity, d.value.resolve_int().unwrap()))
+            .collect();
+        assert_eq!(got, vec![(E1, 1), (E1, 2), (E1, 3), (E2, 0), (E2, 1)]);
+
+        // AevtFilter: entity ascending for a fixed (a,v)
+        let ents: Vec<uuid::Uuid> = co
+            .datoms(None, Some(PLAIN), Some(&Value::int(1)))
+            .map(|d| d.entity)
+            .collect();
+        assert_eq!(ents, vec![E1, E2]);
+
+        // Scan: full EAVT order — the collected (e,a,v) triples are sorted
+        let all: Vec<(uuid::Uuid, uuid::Uuid, Value)> = co
+            .datoms(None, None, None)
+            .map(|d| (d.entity, d.attribute, d.value))
+            .collect();
+        let mut sorted = all.clone();
+        sorted.sort();
+        assert_eq!(all, sorted);
+
+        // value-only scan: EAVT order restricted to the value
+        let sevens: Vec<(uuid::Uuid, uuid::Uuid)> = co
+            .datoms(None, None, Some(&Value::int(7)))
+            .map(|d| (d.entity, d.attribute))
+            .collect();
+        assert_eq!(sevens, vec![(E1, DECL), (E2, DECL)]);
+    }
+
+    #[test]
+    fn planned_lookup_avet_predeclaration_gap() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        // values asserted while the attr is undeclared
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                assert_d_on(E1, BWORK, Value::int(1)),
+                assert_d_on(E2, BWORK, Value::int(1)),
+            ],
+        )
+        .unwrap();
+        // declare AVET, then assert more values
+        db.transact(
+            &mut co,
+            uuid::Uuid::nil(),
+            vec![
+                declare_index(BWORK, crate::idents::DB_INDEX_AVET),
+                assert_d_on(E1, BWORK, Value::int(2)),
+            ],
+        )
+        .unwrap();
+
+        // dispatch is by declaration: the (·,a,v) shape plans to AVET even
+        // though AVET does not hold the pre-declaration datoms (open
+        // question #55's premise)
+        let v1 = Value::int(1);
+        assert_eq!(co.plan_datom(None, Some(BWORK), Some(&v1)), DatomPlan::Avet);
+        assert_eq!(co.plan_datom(None, Some(BWORK), None), DatomPlan::AevtRange);
+
+        // (·,a,v) answers from AVET: pre-declaration value 1 is invisible,
+        // post-declaration value 2 is visible
+        assert!(
+            co.datoms(None, Some(BWORK), Some(&Value::int(1)))
+                .next()
+                .is_none()
+        );
+        let holders: Vec<uuid::Uuid> = co
+            .datoms(None, Some(BWORK), Some(&Value::int(2)))
+            .map(|d| d.entity)
+            .collect();
+        assert_eq!(holders, vec![E1]);
+
+        // (·,a,·) answers from AEVT: sees all datoms, pre-declaration
+        // included
+        let all: BTreeSet<(uuid::Uuid, i64)> = co
+            .datoms(None, Some(BWORK), None)
+            .filter_map(|d| d.value.resolve_int().ok().map(|i| (d.entity, i)))
+            .collect();
+        assert_eq!(all, BTreeSet::from([(E1, 1), (E2, 1), (E1, 2)]));
+    }
+
+    #[test]
+    fn planned_lookup_duplicate_asserts() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        // same (e,a,v) asserted in two txs with no intervening retract
+        // (PLAIN carries no cardinality constraint)
+        let tx1 = db
+            .transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![assert_d_on(E1, PLAIN, Value::int(42))],
+            )
+            .unwrap();
+        let tx2 = db
+            .transact(
+                &mut co,
+                uuid::Uuid::nil(),
+                vec![assert_d_on(E1, PLAIN, Value::int(42))],
+            )
+            .unwrap();
+
+        // the exact probe yields two solutions, adjacent, in tx order (tx is
+        // the final EAVT key component) — per-datom semantics, no dedup
+        let sols: Vec<Datom> = co
+            .datoms(Some(E1), Some(PLAIN), Some(&Value::int(42)))
+            .collect();
+        assert_eq!(sols.len(), 2);
+        assert_eq!(sols[0].tx, tx1.0);
+        assert_eq!(sols[1].tx, tx2.0);
+
+        // the convenience reader keeps both, unchanged from today
+        assert_eq!(
+            co.attr_values(E1, PLAIN),
+            vec![Value::int(42), Value::int(42)]
+        );
     }
 }
