@@ -703,6 +703,7 @@ fn decode_escapes(raw: &str) -> Result<String, String> {
 
 /// Coarse kind name, for concise test assertions.
 impl Ast {
+    #[cfg_attr(not(test), allow(dead_code))]
     fn kind(&self) -> &'static str {
         match self {
             Ast::Box { .. } => "Box",

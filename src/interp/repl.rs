@@ -1,0 +1,386 @@
+//! The CLI REPL (ADR-0022(f)): the top level is a goal; solutions are
+//! enumerated interactively with `;`, REPL reporting rules are SWI-flavored
+//! and the tokens are the language's own control values (language.md "Values
+//! as control"):
+//!
+//! - success prints one `name = value` line per named top-level var (display
+//!   order; still-unbound vars render `name = _`), `ok()` only when there are
+//!   no named vars;
+//! - failure prints `fail()` alone (bindings from a failed conjunction are
+//!   discarded — each ask starts from an empty subst);
+//! - a dispatch miss throws and prints `Error: <head>/<arity> does not exist`
+//!   (ADR-0022(d) as amended 2026-11-05), with no wrapper — the
+//!   `db.error.unhandled` boundary wrap lands with standard error rendering
+//!   in phase ④ (ADR-0022(h)).
+//!
+//! `run_session` factors I/O so tests drive it; `main_loop` wires
+//! stdin/stdout.
+
+use crate::interp::machine::Machine;
+use crate::interp::{lower, printer};
+use std::io::{BufRead, Write};
+
+/// Run a REPL session over `input`, writing every byte (prompts, `log`
+/// output, solution lines, errors) to `out`.
+pub fn run_session(mut input: impl BufRead, out: &mut dyn Write) -> std::io::Result<()> {
+    let mut machine = Machine::new();
+    let mut buffer = String::new();
+    let mut at_main_prompt = true;
+    loop {
+        prompt(out, if at_main_prompt { "> " } else { "| " })?;
+        let mut line = String::new();
+        if input.read_line(&mut line)? == 0 {
+            return Ok(()); // EOF exits
+        }
+        if at_main_prompt {
+            let trimmed = line.trim();
+            if trimmed == ":quit" || trimmed == ":q" {
+                return Ok(());
+            }
+            if trimmed.is_empty() {
+                continue; // blank line → re-prompt
+            }
+        }
+        buffer.push_str(&line);
+        if needs_continuation(&buffer) {
+            at_main_prompt = false;
+            continue;
+        }
+        at_main_prompt = true;
+        evaluate(&mut input, &mut machine, &buffer, out)?;
+        buffer.clear();
+    }
+}
+
+/// Wire stdin/stdout.
+pub fn main_loop() -> std::io::Result<()> {
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    run_session(stdin.lock(), &mut stdout.lock())
+}
+
+fn prompt(out: &mut dyn Write, p: &str) -> std::io::Result<()> {
+    out.write_all(p.as_bytes())?;
+    out.flush()
+}
+
+/// Evaluate one completed buffer: parse, lower, enumerate solutions with the
+/// `;` protocol.
+fn evaluate(
+    input: &mut dyn BufRead,
+    machine: &mut Machine,
+    src: &str,
+    out: &mut dyn Write,
+) -> std::io::Result<()> {
+    let items = match crate::parser::parse_top(src) {
+        Ok(items) => items,
+        Err(errors) => {
+            let first = &errors[0];
+            let (line, col) = line_col(src, first.span.start);
+            writeln!(out, "Error: {} (line {line}, col {col})", first.message)?;
+            return Ok(());
+        }
+    };
+    let (goal, named) = match lower::lower(&items, &mut machine.idents) {
+        Ok(result) => result,
+        Err(e) => {
+            writeln!(out, "Error: {e}")?;
+            return Ok(());
+        }
+    };
+    let mut sols = machine.ask(goal, named);
+    loop {
+        match sols.next() {
+            Some(Ok(sol)) => {
+                for line in sols.take_emitted() {
+                    out.write_all(line.as_bytes())?;
+                }
+                if sol.bindings.is_empty() {
+                    writeln!(out, "ok()")?;
+                } else {
+                    for (name, v) in &sol.bindings {
+                        writeln!(out, "{name} = {}", printer::render(v, sols.idents()))?;
+                    }
+                }
+                // ` ? ` + read: `;` → next solution; anything else or EOF → stop
+                prompt(out, " ? ")?;
+                let mut answer = String::new();
+                if input.read_line(&mut answer)? == 0 {
+                    return Ok(());
+                }
+                if !answer.trim_start().starts_with(';') {
+                    return Ok(());
+                }
+            }
+            Some(Err(v)) => {
+                for line in sols.take_emitted() {
+                    out.write_all(line.as_bytes())?;
+                }
+                writeln!(out, "Error: {}", printer::render_display(&v, sols.idents()))?;
+                return Ok(());
+            }
+            None => {
+                for line in sols.take_emitted() {
+                    out.write_all(line.as_bytes())?;
+                }
+                // nothing at all, or `;` exhausted the stream
+                writeln!(out, "fail()")?;
+                return Ok(());
+            }
+        }
+    }
+}
+
+/// Multi-line continuation heuristic: the accumulated buffer is heuristically
+/// incomplete when
+///
+/// - brackets are unbalanced (`(`/`[`/`{`),
+/// - a string is unterminated (odd unescaped `"` count),
+/// - the buffer ends with `::`, or
+/// - it contains a `::` with no `end` after it (unterminated clause literal —
+///   without this the first body line parse-fails before `end` is typed).
+///
+/// String and comment contents are skipped so quotes and brackets inside
+/// them don't count; `end` is counted as a token, not a substring.
+fn needs_continuation(buf: &str) -> bool {
+    let b = buf.as_bytes();
+    let n = b.len();
+    let (mut i, mut depth, mut in_string) = (0usize, 0i32, false);
+    let mut colon_colons = 0usize;
+    let mut ends = 0usize;
+    let mut ends_with_coloncolon = false;
+    while i < n {
+        let c = b[i];
+        if in_string {
+            if c == b'\\' {
+                i += 2;
+                continue;
+            }
+            if c == b'"' {
+                in_string = false;
+                ends_with_coloncolon = false;
+            }
+            i += 1;
+            continue;
+        }
+        match c {
+            b'"' => {
+                in_string = true;
+                ends_with_coloncolon = false;
+                i += 1;
+            }
+            b'/' if i + 1 < n && b[i + 1] == b'/' => {
+                while i < n && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'(' | b'[' | b'{' => {
+                depth += 1;
+                ends_with_coloncolon = false;
+                i += 1;
+            }
+            b')' | b']' | b'}' => {
+                depth -= 1;
+                ends_with_coloncolon = false;
+                i += 1;
+            }
+            b':' if i + 1 < n && b[i + 1] == b':' => {
+                colon_colons += 1;
+                ends_with_coloncolon = true;
+                i += 2;
+            }
+            c if c.is_ascii_alphabetic() || c == b'_' => {
+                let start = i;
+                while i < n && (b[i].is_ascii_alphanumeric() || b[i] == b'.' || b[i] == b'_') {
+                    i += 1;
+                }
+                if &buf[start..i] == "end" {
+                    ends += 1;
+                }
+                ends_with_coloncolon = false;
+            }
+            _ => {
+                if !c.is_ascii_whitespace() && c != b',' {
+                    ends_with_coloncolon = false;
+                }
+                i += 1;
+            }
+        }
+    }
+    depth > 0 || in_string || colon_colons > ends || ends_with_coloncolon
+}
+
+/// Byte offset → 1-based (line, column), over the accumulated buffer.
+fn line_col(src: &str, offset: usize) -> (usize, usize) {
+    let off = offset.min(src.len());
+    let before = &src[..off];
+    let line = before.matches('\n').count() + 1;
+    let col = match before.rfind('\n') {
+        Some(idx) => off - idx,
+        None => off + 1,
+    };
+    (line, col)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Drive a session, splitting input into lines and feeding them one at a
+    /// time (exercises the reader exactly as the interactive loop would).
+    fn session(input: &str) -> String {
+        let mut out = Vec::new();
+        run_session(input.as_bytes(), &mut out).expect("session failed");
+        String::from_utf8(out).expect("output was not utf-8")
+    }
+
+    #[test]
+    fn acceptance_transcript() {
+        // The plan's goal transcript, verbatim (answers to the ` ? ` prompts
+        // are blank lines; the plan's transcript elides the prompts).
+        let input = concat!(
+            "log(\"Hello, world!\")\n",
+            "\n",
+            "x = 1 + 2\n",
+            "\n",
+            "x = 3, x < 5\n",
+            "\n",
+            "x = 3, x > 5\n",
+            "x = 1, y = x + 2\n",
+            "\n",
+            "oops(1)\n",
+            "log([1, 2, 3])\n",
+            "\n",
+        );
+        let expected = concat!(
+            "> ",
+            "Hello, world!\nok()\n ? ",
+            "> ",
+            "x = 3\n ? ",
+            "> ",
+            "x = 3\n ? ",
+            "> ",
+            "fail()\n",
+            "> ",
+            "x = 1\ny = 3\n ? ",
+            "> ",
+            "Error: oops/1 does not exist\n",
+            "> ",
+            "[1, 2, 3]\nok()\n ? ",
+            "> ",
+        );
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
+    fn later_bound_vars_render_inside_earlier_structures() {
+        // the reported regression: `a = foo(b, b), b = 2` used to print
+        // `a = foo(_, _)` — solution display must deep-resolve
+        let input = "a = foo(b, b), b = 2\n\n";
+        assert_eq!(session(input), "> a = foo(2, 2)\nb = 2\n ? > ");
+    }
+
+    #[test]
+    fn multi_line_clause_literal_uses_continuation_prompt() {
+        // `[x]::` ends the line mid-clause (continuation), `log(x)` leaves
+        // the `::` unterminated (continuation), `end` completes it. The
+        // clause is inert data in phase 1: it registers no top-level goals,
+        // so the solution is a bare `ok()` — the body's `log(x)` never runs.
+        let input = "[x]::\nlog(x)\nend\n\n";
+        let expected = "> | | ok()\n ? > ";
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
+    fn semicolon_enumerates_and_exhaustion_prints_fail() {
+        // With only deterministic builtins, `ok(), ok()` has one solution:
+        // `;` exhausts the stream → fail() right after the answer
+        let input = "ok()\n;\n";
+        assert_eq!(session(input), "> ok()\n ? fail()\n> ");
+        // stopping with anything else, or EOF at the ` ? ` prompt, returns
+        // to the main prompt (then EOF there exits)
+        let input = "ok()\nn\n";
+        assert_eq!(session(input), "> ok()\n ? > ");
+        let input = "ok()\n";
+        assert_eq!(session(input), "> ok()\n ? > ");
+    }
+
+    #[test]
+    fn type_mismatch_throw_renders_the_error_box() {
+        let input = "x = 1, x < [2]\n";
+        assert_eq!(
+            session(input),
+            "> Error: db.error.type_mismatch(\"number\", \"box\")\n> "
+        );
+    }
+
+    #[test]
+    fn division_dispatch_miss() {
+        // `//3` has no builtin: the head is `/`, arity 3
+        let input = "x = 1 / 2\n";
+        assert_eq!(session(input), "> Error: //3 does not exist\n> ");
+    }
+
+    #[test]
+    fn parse_errors_report_line_and_col() {
+        // the parser's end-of-input span is the last token's end (here: the
+        // trailing separator), rendered over the accumulated buffer
+        let input = "x =\n";
+        assert_eq!(
+            session(input),
+            "> Error: expected an expression, found end of input (line 2, col 1)\n> "
+        );
+        // a genuinely multi-line parse error: the offset is computed over
+        // the whole accumulated buffer (line 3), not the last line
+        let input = "[x]::\n@\nend\n";
+        assert_eq!(
+            session(input),
+            "> | | Error: unexpected token \"end\" (line 3, col 1)\n> "
+        );
+    }
+
+    #[test]
+    fn quit_commands_exit() {
+        assert_eq!(session(":quit\n"), "> ");
+        assert_eq!(session(":q\n"), "> ");
+        assert_eq!(session(""), "> ");
+    }
+
+    #[test]
+    fn blank_line_reprompts() {
+        // initial prompt, then one per blank line
+        assert_eq!(session("\n\n\nok()\n\n"), "> > > > ok()\n ? > ");
+    }
+
+    #[test]
+    fn continuation_heuristic_cases() {
+        assert!(needs_continuation("foo("));
+        assert!(needs_continuation("foo(a, [1, 2"));
+        assert!(needs_continuation("{a => 1"));
+        assert!(!needs_continuation("foo(a, [1, 2])"));
+        assert!(needs_continuation("x = \"unterminated"));
+        assert!(!needs_continuation("x = \"closed \\\" quote\""));
+        // a quote inside a comment must not count
+        assert!(!needs_continuation("x = 1 // don't"));
+        assert!(!needs_continuation("x = \"a(\" // ( "));
+        assert!(needs_continuation("[x]::"));
+        assert!(needs_continuation("[x]:: g(x)"));
+        assert!(!needs_continuation("[x]:: g(x) end"));
+        assert!(!needs_continuation("[x]:: g(x) end, y = 1"));
+        // `end` inside an identifier is not the keyword
+        assert!(needs_continuation("[x]:: endgame(x)"));
+        // a second `::` after a closed clause still awaits its own `end`
+        assert!(!needs_continuation("[x]:: g(x) end"));
+        assert!(needs_continuation("[x]:: g(x) end [y]::"));
+    }
+
+    #[test]
+    fn line_col_from_byte_offset() {
+        assert_eq!(line_col("abc", 0), (1, 1));
+        assert_eq!(line_col("abc", 2), (1, 3));
+        assert_eq!(line_col("ab\ncd", 4), (2, 2));
+        assert_eq!(line_col("ab\ncd", 3), (2, 1));
+        // offsets past the end clamp
+        assert_eq!(line_col("ab", 99), (1, 3));
+    }
+}

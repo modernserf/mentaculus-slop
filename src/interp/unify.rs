@@ -1,0 +1,518 @@
+//! Unification and term materialization over the machine's substitution map
+//! (ADR-0022(b)/(c)).
+//!
+//! The engine materializes both sides to `Value`s and unifies those: an
+//! unbound `Term::Var` materializes to `Value::var_trail(name, id)`, which
+//! unifies through the same substitution map the machine owns. This keeps one
+//! representation for structure walking (occurs check, map keys) at the cost
+//! of a clone per unification — acceptable for the prototype tree-walker.
+//!
+//! Pins implemented here (ADR-0022(c)): occurs check **on**; map
+//! unification is the placeholder stance for question #31 (equal ground key
+//! sets, pairwise values, non-ground key → failure, map vs non-map →
+//! failure); numerics are strict (no cross-type unification; floats do not
+//! exist in phase-1 IR).
+
+use crate::interp::ir::{Goal, Term};
+use crate::value::{Value, ValueData, VarId};
+
+/// The machine's substitution map. `im::HashMap` so choicepoint snapshots
+/// and `!=`'s throwaway attempt are O(1) clones.
+pub type Subst = im::HashMap<VarId, Value>;
+
+/// Materialize an IR term to a value, resolving bound variables through
+/// `subst`. `None` means *goal failure* (never a throw): the only failing
+/// case in phase 1 is a map whose materialized key is not ground — ADR-0004
+/// grounds keys at insertion, and `_` keys are fresh but still non-ground.
+pub fn materialize(subst: &Subst, t: &Term) -> Option<Value> {
+    match t {
+        Term::Int(i) => Some(Value::int(*i)),
+        Term::Str(s) => Some(Value::string(s.clone())),
+        Term::Var { name, id } => Some(subst.get(id).cloned().unwrap_or_else(|| {
+            Value::var_trail(name.clone().unwrap_or_else(|| "_".into()), id.clone())
+        })),
+        Term::Box { head, items } => {
+            let mut vs = im::Vector::new();
+            for item in items {
+                vs.push_back(materialize(subst, item)?);
+            }
+            Some(Value::box_(*head, vs))
+        }
+        Term::Map { entries } => {
+            let mut m = im::OrdMap::new();
+            for (k, v) in entries {
+                let kv = materialize(subst, k)?;
+                if !resolved(subst, &kv) {
+                    return None; // ADR-0004: keys ground at insertion
+                }
+                let vv = match v {
+                    Some(t) => Some(materialize(subst, t)?),
+                    None => None,
+                };
+                // Identical materialized keys collapse to one entry — box
+                // keys compare by entity identity (ADR-0004).
+                m.insert(kv, vv);
+            }
+            Some(Value::map(m))
+        }
+        Term::Clause { params, body } => {
+            // language.md § Clause: a clause is a `clause` box of two list
+            // boxes — parameters, then body goals (each call as its box).
+            let mut ps = im::Vector::new();
+            for p in params {
+                ps.push_back(materialize(subst, p)?);
+            }
+            let mut gs = im::Vector::new();
+            for g in body {
+                gs.push_back(goal_value(subst, g)?);
+            }
+            Some(Value::box_(
+                crate::idents::CLAUSE,
+                vec![Value::list(ps), Value::list(gs)],
+            ))
+        }
+    }
+}
+
+fn goal_value(subst: &Subst, g: &Goal) -> Option<Value> {
+    match g {
+        Goal::Call { head, args } => {
+            let mut items = im::Vector::new();
+            for a in args {
+                items.push_back(materialize(subst, a)?);
+            }
+            Some(Value::box_(crate::idents::id(head), items))
+        }
+        Goal::Conj(gs) => {
+            let mut items = im::Vector::new();
+            for g in gs {
+                items.push_back(goal_value(subst, g)?);
+            }
+            Some(Value::list(items))
+        }
+    }
+}
+
+/// Chase variable bindings along the spine until an unbound var or a
+/// non-var. The result may still be an unbound var leaf; variables *inside*
+/// the returned structure are not chased (they are unresolved leaves —
+/// binding happens through `subst`, never by rewriting values). For fully
+/// resolved output (solution display) use [`resolve_value`].
+pub fn deref_value(subst: &Subst, v: &Value) -> Value {
+    let mut cur = v.clone();
+    while let ValueData::Var { id: Some(id), .. } = &*cur.0 {
+        match subst.get(id) {
+            Some(bound) => cur = bound.clone(),
+            None => return cur,
+        }
+    }
+    cur
+}
+
+/// Fully resolve a value: chase the spine like [`deref_value`] and recurse
+/// into box items and map entries, so variables bound *after* a
+/// unification still show their final bindings (`a = foo(b, b), b = 2`
+/// reports `a = foo(2, 2)`, not `foo(_, _)`). Unbound leaves stay
+/// `var_trail` and render `_`. Termination is guaranteed by the occurs
+/// check being on — the substitution can never be cyclic.
+pub fn resolve_value(subst: &Subst, v: &Value) -> Value {
+    match &*v.0 {
+        ValueData::Var { id: Some(_), .. } => {
+            let d = deref_value(subst, v);
+            if matches!(&*d.0, ValueData::Var { .. }) {
+                d // bottomed out at an unbound leaf
+            } else {
+                resolve_value(subst, &d)
+            }
+        }
+        // id-less vars are unbindable and never arise in phase 1; pass through
+        ValueData::Var { id: None, .. } => v.clone(),
+        ValueData::Box { id, items } => {
+            let resolved: im::Vector<Value> =
+                items.iter().map(|i| resolve_value(subst, i)).collect();
+            Value::box_(*id, resolved)
+        }
+        ValueData::Map(m) => {
+            let mut out = im::OrdMap::new();
+            for (k, val) in m.iter() {
+                // Keys were ground-checked at insertion (ADR-0004), so
+                // resolution cannot merge keys; should that ever change,
+                // insert-overwrite is the collapse rule (identical box keys
+                // denote one key).
+                let rk = resolve_value(subst, k);
+                let rv = val.as_ref().map(|v| resolve_value(subst, v));
+                out.insert(rk, rv);
+            }
+            Value::map(out)
+        }
+        _ => v.clone(),
+    }
+}
+
+/// True when the value contains no unresolved variable leaf anywhere.
+/// Callers use this for ADR-0004 key groundness *after* materialization:
+/// every subst-resolvable var is already resolved, so any remaining var leaf
+/// (id-carrying or not) is a bindable/unresolved variable.
+fn resolved(subst: &Subst, v: &Value) -> bool {
+    match &*v.0 {
+        ValueData::Var { .. } => false,
+        ValueData::Box { items, .. } => items.iter().all(|i| resolved(subst, i)),
+        ValueData::Map(m) => m.iter().all(|(k, val)| {
+            resolved(subst, k) && val.as_ref().map(|v| resolved(subst, v)).unwrap_or(true)
+        }),
+        _ => true,
+    }
+}
+
+/// Unify two materialized values, mutating `subst` on success. On failure no
+/// partial bindings persist beyond what the caller snapshots — the machine
+/// wraps every call in an `im` snapshot, and `!=` takes its own throwaway
+/// snapshot.
+pub fn unify_values(subst: &mut Subst, a: &Value, b: &Value) -> bool {
+    let a = deref_value(subst, a);
+    let b = deref_value(subst, b);
+    match (&*a.0, &*b.0) {
+        (ValueData::Var { id: Some(ia), .. }, ValueData::Var { id: Some(ib), .. }) => {
+            if ia == ib {
+                true
+            } else {
+                subst.insert(ia.clone(), b.clone());
+                true
+            }
+        }
+        (ValueData::Var { id: Some(ia), .. }, _) => {
+            if occurs(subst, ia, &b) {
+                false
+            } else {
+                subst.insert(ia.clone(), b.clone());
+                true
+            }
+        }
+        (_, ValueData::Var { id: Some(ib), .. }) => {
+            if occurs(subst, ib, &a) {
+                false
+            } else {
+                subst.insert(ib.clone(), a.clone());
+                true
+            }
+        }
+        // A bindable var with no id cannot arise from phase-1 lowering
+        // (every IR var carries a VarId); it is never unifiable.
+        (ValueData::Var { id: None, .. }, _) | (_, ValueData::Var { id: None, .. }) => false,
+        (ValueData::Int(x), ValueData::Int(y)) => x == y,
+        // Floats are unreachable in phase-1 IR (deferred); the arm exists so
+        // the match is total and honest about strict numerics (ADR-0022(c)).
+        (ValueData::Float(x), ValueData::Float(y)) => x.total_cmp(y) == std::cmp::Ordering::Equal,
+        (ValueData::String(x), ValueData::String(y)) => x == y,
+        (ValueData::Bytes(x), ValueData::Bytes(y)) => x == y,
+        (ValueData::Box { id: ia, items: sa }, ValueData::Box { id: ib, items: sb }) => {
+            // Box identity is id identity (name identity, ADR-0004); items
+            // unify pairwise, same length required.
+            ia == ib
+                && sa.len() == sb.len()
+                && sa
+                    .iter()
+                    .zip(sb.iter())
+                    .all(|(x, y)| unify_values(subst, x, y))
+        }
+        (ValueData::Map(ma), ValueData::Map(mb)) => {
+            // ADR-0022(c) placeholder for question #31: equal key sets,
+            // pairwise values; any non-ground key on either side fails.
+            if ma.len() != mb.len() {
+                return false;
+            }
+            if !ma.iter().chain(mb.iter()).all(|(k, _)| resolved(subst, k)) {
+                return false;
+            }
+            for (ka, va) in ma.iter() {
+                match mb.get(ka) {
+                    None => return false,
+                    Some(vb) => match (va, vb) {
+                        (None, None) => {}
+                        (Some(x), Some(y)) => {
+                            if !unify_values(subst, x, y) {
+                                return false;
+                            }
+                        }
+                        _ => return false,
+                    },
+                }
+            }
+            true
+        }
+        // Map vs non-map, box vs non-box, strict numerics across types: fail.
+        _ => false,
+    }
+}
+
+/// Occurs check (ADR-0022(c): on): does `target` occur anywhere inside `v`,
+/// chasing bindings? Cyclic terms cannot be constructed with persistent
+/// collections, and `X = foo(X)` would loop the walker — hence no flag.
+fn occurs(subst: &Subst, target: &VarId, v: &Value) -> bool {
+    match &*v.0 {
+        ValueData::Var { id: Some(_), .. } => {
+            let d = deref_value(subst, v);
+            match &*d.0 {
+                // deref bottomed out at an unbound leaf: compare ids
+                ValueData::Var { id: Some(xid), .. } => xid == target,
+                _ => occurs(subst, target, &d),
+            }
+        }
+        // id-less vars are never bindable and contain no slot to occur in
+        ValueData::Var { id: None, .. } => false,
+        ValueData::Box { items, .. } => items.iter().any(|i| occurs(subst, target, i)),
+        ValueData::Map(m) => m.iter().any(|(k, val)| {
+            occurs(subst, target, k)
+                || val
+                    .as_ref()
+                    .map(|v| occurs(subst, target, v))
+                    .unwrap_or(false)
+        }),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn var(name: &str) -> Term {
+        Term::Var {
+            name: Some(name.into()),
+            id: VarId::fresh(),
+        }
+    }
+
+    fn tbox(head: &str, items: Vec<Term>) -> Term {
+        Term::Box {
+            head: crate::idents::id(head),
+            items,
+        }
+    }
+
+    #[test]
+    fn occurs_check_rejects_self_embedding() {
+        let mut subst = Subst::default();
+        let x = var("x");
+        let xv = materialize(&subst, &x).unwrap();
+        // X = foo(X) fails, and binds nothing
+        let foo_x = tbox("foo", vec![x.clone()]);
+        let fv = materialize(&subst, &foo_x).unwrap();
+        assert!(!unify_values(&mut subst, &xv, &fv));
+        assert!(subst.is_empty());
+        // X = foo(Y) succeeds
+        let foo_y = tbox("foo", vec![var("y")]);
+        let fy = materialize(&subst, &foo_y).unwrap();
+        assert!(unify_values(&mut subst, &xv, &fy));
+    }
+
+    #[test]
+    fn var_chains_chase_to_the_final_binding() {
+        let mut subst = Subst::default();
+        let x = var("x");
+        let y = var("y");
+        let (xv, yv) = (
+            materialize(&subst, &x).unwrap(),
+            materialize(&subst, &y).unwrap(),
+        );
+        assert!(unify_values(&mut subst, &xv, &yv)); // x → y
+        // x = 3 now binds y through the chain
+        let xv2 = materialize(&subst, &x).unwrap();
+        assert!(unify_values(&mut subst, &xv2, &Value::int(3)));
+        let yv2 = deref_value(&subst, &materialize(&subst, &y).unwrap());
+        assert_eq!(yv2, Value::int(3));
+    }
+
+    #[test]
+    fn box_id_mismatch_fails() {
+        let mut subst = Subst::default();
+        let a = materialize(&subst, &tbox("foo", vec![Term::Int(1)])).unwrap();
+        let b = materialize(&subst, &tbox("bar", vec![Term::Int(1)])).unwrap();
+        assert!(!unify_values(&mut subst, &a, &b));
+        // same id, differing arity
+        let c = materialize(&subst, &tbox("foo", vec![Term::Int(1), Term::Int(2)])).unwrap();
+        assert!(!unify_values(&mut subst, &a, &c));
+        // same id and items unify
+        let d = materialize(&subst, &tbox("foo", vec![Term::Int(1)])).unwrap();
+        assert!(unify_values(&mut subst, &a, &d));
+    }
+
+    #[test]
+    fn map_unification_placeholder_stance() {
+        fn mv(subst: &Subst, t: &Term) -> Value {
+            materialize(subst, t).unwrap()
+        }
+        let kv = |k: i64, v: Option<i64>| Term::Map {
+            entries: vec![(Term::Int(k), v.map(Term::Int))],
+        };
+        let mut subst = Subst::default();
+        // equal keys, values unify
+        let (ka, kb) = (mv(&subst, &kv(1, Some(2))), mv(&subst, &kv(1, Some(2))));
+        assert!(unify_values(&mut subst, &ka, &kb));
+        // differing keys fail
+        let (kc, kd) = (mv(&subst, &kv(1, None)), mv(&subst, &kv(2, None)));
+        assert!(!unify_values(&mut subst, &kc, &kd));
+        // differing value counts for the same key fail
+        let (ke, kf) = (mv(&subst, &kv(1, None)), mv(&subst, &kv(1, Some(1))));
+        assert!(!unify_values(&mut subst, &ke, &kf));
+        // map vs non-map fails
+        let kg = mv(&subst, &kv(1, None));
+        assert!(!unify_values(&mut subst, &kg, &Value::int(1)));
+        // a non-ground key fails, on whichever side it appears (ADR-0004;
+        // question #31 placeholder): a term-side `{X => 1}` cannot even be
+        // materialized...
+        let x_key = Term::Map {
+            entries: vec![(var("x"), Some(Term::Int(1)))],
+        };
+        assert_eq!(materialize(&subst, &x_key), None);
+        // ...and a value-side map with an unresolved var key fails unification
+        let mut with_var_key = im::OrdMap::new();
+        with_var_key.insert(Value::var("x".into()), Some(Value::int(1)));
+        let mut ground = im::OrdMap::new();
+        ground.insert(Value::int(1), Some(Value::int(2)));
+        assert!(!unify_values(
+            &mut subst,
+            &Value::map(with_var_key),
+            &Value::map(ground)
+        ));
+        // materializing a map with a `_` key fails outright
+        let underscore_key = Term::Map {
+            entries: vec![(
+                Term::Var {
+                    name: None,
+                    id: VarId::fresh(),
+                },
+                None,
+            )],
+        };
+        assert_eq!(materialize(&subst, &underscore_key), None);
+    }
+
+    #[test]
+    fn strict_numerics_and_atoms() {
+        let mut subst = Subst::default();
+        assert!(unify_values(&mut subst, &Value::int(1), &Value::int(1)));
+        assert!(!unify_values(&mut subst, &Value::int(1), &Value::int(2)));
+        assert!(unify_values(
+            &mut subst,
+            &Value::string("a".into()),
+            &Value::string("a".into())
+        ));
+        assert!(!unify_values(
+            &mut subst,
+            &Value::string("a".into()),
+            &Value::string("b".into())
+        ));
+        // int never unifies across types (strict; box vs int here)
+        assert!(!unify_values(
+            &mut subst,
+            &Value::int(1),
+            &Value::string("1".into())
+        ));
+    }
+
+    #[test]
+    fn materialization_resolves_and_collapses_keys() {
+        let mut subst = Subst::default();
+        let x = var("x");
+        let xv = materialize(&subst, &x).unwrap();
+        assert!(unify_values(&mut subst, &xv, &Value::int(7)));
+        // {x => 1} materializes to {7 => 1}
+        let t = Term::Map {
+            entries: vec![(x.clone(), Some(Term::Int(1)))],
+        };
+        let v = materialize(&subst, &t).unwrap();
+        let mut expect = im::OrdMap::new();
+        expect.insert(Value::int(7), Some(Value::int(1)));
+        assert_eq!(v, Value::map(expect));
+        // duplicate materialized keys collapse to one entry (ADR-0004)
+        let y = var("y");
+        let yv = materialize(&subst, &y).unwrap();
+        assert!(unify_values(&mut subst, &yv, &Value::int(7)));
+        let dup = Term::Map {
+            entries: vec![(x, Some(Term::Int(1))), (y, Some(Term::Int(1)))],
+        };
+        let v = materialize(&subst, &dup).unwrap();
+        assert_eq!(v.resolve_map().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn resolve_value_chases_bindings_inside_structures() {
+        let mut subst = Subst::default();
+        let b = var("b");
+        // a = foo(b, b): a's binding holds unresolved b leaves
+        let a = var("a");
+        let av = materialize(&subst, &a).unwrap();
+        let foo_bb = materialize(&subst, &tbox("foo", vec![b.clone(), b.clone()])).unwrap();
+        assert!(unify_values(&mut subst, &av, &foo_bb));
+        // before b is bound, the leaves render unresolved
+        let a_bound = subst.get(&var_id(&a)).cloned().unwrap();
+        assert_eq!(
+            resolve_value(&subst, &a_bound)
+                .resolve_box()
+                .unwrap()
+                .1
+                .iter()
+                .map(|v| v.type_name().to_string())
+                .collect::<Vec<_>>(),
+            vec!["var", "var"]
+        );
+        // b = 2 — a deep resolve now shows foo(2, 2)
+        let bv = materialize(&subst, &b).unwrap();
+        assert!(unify_values(&mut subst, &bv, &Value::int(2)));
+        let resolved = resolve_value(&subst, &a_bound);
+        assert_eq!(
+            resolved,
+            Value::box_(crate::idents::id("foo"), vec![Value::int(2), Value::int(2)])
+        );
+        // unbound leaves stay unresolved (render _)
+        let c = var("c");
+        let list_c = Value::list(vec![materialize(&subst, &c).unwrap()]);
+        assert!(matches!(
+            &*resolve_value(&subst, &list_c).0,
+            crate::value::ValueData::Box { items, .. } if matches!(&*items[0].0, crate::value::ValueData::Var { .. })
+        ));
+        // deep resolve of a var bound through a var chain
+        let y = var("y");
+        let yv = materialize(&subst, &y).unwrap();
+        assert!(unify_values(&mut subst, &yv, &Value::int(9)));
+        assert_eq!(resolve_value(&subst, &yv), Value::int(9));
+    }
+
+    /// The VarId of a term-level var (test helper).
+    fn var_id(t: &Term) -> crate::value::VarId {
+        match t {
+            Term::Var { id, .. } => id.clone(),
+            other => panic!("expected a var term, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn clause_materializes_to_the_documented_box() {
+        let subst = Subst::default();
+        let p = var("out");
+        let clause = Term::Clause {
+            params: vec![p.clone()],
+            body: vec![
+                Goal::Call {
+                    head: ">=".into(),
+                    args: vec![p.clone(), Term::Int(0)],
+                },
+                Goal::Call {
+                    head: "<".into(),
+                    args: vec![p.clone(), Term::Int(10)],
+                },
+            ],
+        };
+        let v = materialize(&subst, &clause).unwrap();
+        let (id, items) = v.resolve_box().unwrap();
+        assert_eq!(id, crate::idents::CLAUSE);
+        assert_eq!(items.len(), 2);
+        let (params_head, _) = items[0].resolve_box().unwrap();
+        assert_eq!(params_head, crate::idents::LIST);
+        // body goals materialize as their operator boxes
+        let (_, body) = items[1].resolve_box().unwrap();
+        let (first_goal_head, _) = body[0].resolve_box().unwrap();
+        assert_eq!(first_goal_head, crate::idents::id(">="));
+    }
+}

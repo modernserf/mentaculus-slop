@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 
 #[derive(Debug)]
 pub enum RuntimeError {
+    #[cfg_attr(not(test), allow(dead_code))] // fields surface only in tests for now
     ExpectedType {
         expected: &'static str,
         received: &'static str,
@@ -32,6 +33,7 @@ impl VarId {
         Self(NEXT.fetch_add(1, AtomicOrdering::Relaxed))
     }
 
+    #[cfg_attr(not(test), allow(dead_code))] // consumed by tests for now
     pub fn as_u64(&self) -> u64 {
         self.0
     }
@@ -45,6 +47,9 @@ impl VarId {
 #[derive(Debug, Clone)]
 pub enum ValueData {
     Int(i64),
+    /// Phase-1 interpreter defers floats (ADR-0022(c) amendment): the variant
+    /// is constructed by tests and the value-model machinery only for now.
+    #[cfg_attr(not(test), allow(dead_code))]
     Float(f64),
     String(String),
     Bytes(Vec<u8>),
@@ -222,13 +227,18 @@ impl Value {
         Self(Arc::new(ValueData::Var { name, id: Some(id) }))
     }
 
-    // extract
+    // extract — the typed accessors are the value model's public surface;
+    // the interpreter currently matches on ValueData directly, and the
+    // accessors are exercised by their unit tests until later phases adopt
+    // them.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn resolve_int(&self) -> RunRes<i64> {
         match self.0.as_ref() {
             ValueData::Int(x) => Ok(*x),
             _ => Err(RuntimeError::expected_type("int", self.0.type_name())),
         }
     }
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn resolve_float(&self) -> RunRes<f64> {
         match self.0.as_ref() {
             ValueData::Float(x) => Ok(*x),
@@ -241,24 +251,28 @@ impl Value {
             _ => Err(RuntimeError::expected_type("string", self.0.type_name())),
         }
     }
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn resolve_bytes(&self) -> RunRes<&[u8]> {
         match self.0.as_ref() {
             ValueData::Bytes(x) => Ok(x),
             _ => Err(RuntimeError::expected_type("bytes", self.0.type_name())),
         }
     }
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn resolve_box(&self) -> RunRes<(uuid::Uuid, im::Vector<Value>)> {
         match self.0.as_ref() {
             ValueData::Box { id, items } => Ok((*id, items.clone())),
             _ => Err(RuntimeError::expected_type("box", self.0.type_name())),
         }
     }
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn resolve_map(&self) -> RunRes<im::OrdMap<Value, Option<Value>>> {
         match self.0.as_ref() {
             ValueData::Map(map) => Ok(map.clone()),
             _ => Err(RuntimeError::expected_type("map", self.0.type_name())),
         }
     }
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn resolve_var(&self) -> RunRes<(&str, Option<VarId>)> {
         match self.0.as_ref() {
             ValueData::Var { name, id } => Ok((name, id.clone())),
