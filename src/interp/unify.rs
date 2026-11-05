@@ -90,6 +90,33 @@ fn goal_value(subst: &Subst, g: &Goal) -> Option<Value> {
             }
             Some(Value::list(items))
         }
+        Goal::IfElse {
+            try_goals,
+            then_goals,
+            else_goals,
+        } => {
+            // An IfElse inside a clause viewed as *data* materializes as
+            // its call box — `try_then_else(tryBlock, thenBlock,
+            // elseBlock)`, three list items, each block a list of goal
+            // values (the `Goal::Conj` precedent). It never *runs* from a
+            // value.
+            let mut items = im::Vector::new();
+            for block in [try_goals, then_goals, else_goals] {
+                let mut blk = im::Vector::new();
+                for g in block {
+                    blk.push_back(goal_value(subst, g)?);
+                }
+                items.push_back(Value::list(blk));
+            }
+            Some(Value::box_(crate::idents::id("try_then_else"), items))
+        }
+        Goal::Witness { .. } => {
+            // Unreachable: the marker exists only inside a running IfElse's
+            // spliced deque, never in clause data (lowering never produces
+            // it).
+            debug_assert!(false, "Witness in clause data");
+            None
+        }
         Goal::Define { name, clause } => {
             // A definition inside a clause viewed as *data* materializes as
             // its documented box (language.md § Clause literals — the named
@@ -177,8 +204,10 @@ pub fn resolve_value(subst: &Subst, v: &Value) -> Value {
 /// True when the value contains no unresolved variable leaf anywhere.
 /// Callers use this for ADR-0004 key groundness *after* materialization:
 /// every subst-resolvable var is already resolved, so any remaining var leaf
-/// (id-carrying or not) is a bindable/unresolved variable.
-fn resolved(subst: &Subst, v: &Value) -> bool {
+/// (id-carrying or not) is a bindable/unresolved variable. `map.collect`
+/// shares it for its per-solution key check (a non-ground key contributes
+/// nothing — ADR-0004's dynamic insertion failure).
+pub(crate) fn resolved(subst: &Subst, v: &Value) -> bool {
     match &*v.0 {
         ValueData::Var { .. } => false,
         ValueData::Box { items, .. } => items.iter().all(|i| resolved(subst, i)),
@@ -539,6 +568,49 @@ mod tests {
         let (_, body) = items[1].resolve_box().unwrap();
         let (first_goal_head, _) = body[0].resolve_box().unwrap();
         assert_eq!(first_goal_head, crate::idents::id(">="));
+    }
+
+    #[test]
+    fn if_else_goal_materializes_as_the_try_then_else_call_box() {
+        // an IfElse inside a clause viewed as *data* materializes as its
+        // call box — try_then_else(tryBlock, thenBlock, elseBlock), three
+        // list items, each block a list of goal values (the Conj
+        // precedent). It never *runs* from a value.
+        let subst = Subst::default();
+        let a = var("a");
+        let if_else = Goal::IfElse {
+            try_goals: vec![Goal::Call {
+                head: ">".into(),
+                args: vec![a.clone(), Term::Int(0)],
+            }],
+            then_goals: vec![Goal::Call {
+                head: "=".into(),
+                args: vec![a.clone(), Term::Str("pos".into())],
+            }],
+            else_goals: vec![],
+        };
+        let clause = Term::Clause {
+            params: vec![a.clone()],
+            body: vec![if_else],
+        };
+        let v = materialize(&subst, &clause).unwrap();
+        let (id, items) = v.resolve_box().unwrap();
+        assert_eq!(id, crate::idents::CLAUSE);
+        let (_, body) = items[1].resolve_box().unwrap();
+        assert_eq!(body.len(), 1);
+        let (head, blocks) = body[0].resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("try_then_else"));
+        assert_eq!(blocks.len(), 3);
+        for block in &blocks {
+            let (block_head, _) = block.resolve_box().unwrap();
+            assert_eq!(block_head, crate::idents::LIST);
+        }
+        let (_, try_block) = blocks[0].resolve_box().unwrap();
+        let (goal_head, _) = try_block[0].resolve_box().unwrap();
+        assert_eq!(goal_head, crate::idents::id(">"));
+        // the empty else block is an empty list
+        let (_, else_block) = blocks[2].resolve_box().unwrap();
+        assert!(else_block.is_empty());
     }
 
     #[test]

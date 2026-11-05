@@ -1,23 +1,29 @@
 //! The builtin table (ADR-0022(g)): the operator boxes, `ok`/`fail`, `log`
 //! — the one effect, shipped as a native builtin marked for later migration
-//! onto the ADR-0011 handler machinery — and, as of phase ②, the range
-//! goals `range.to`/`range.through` (ADR-0017) and the membership/iteration
-//! form `range`, the first real `Flow::Choice` users.
+//! onto the ADR-0011 handler machinery — the range goals
+//! `range.to`/`range.through` (ADR-0017) and the membership/iteration form
+//! `range` (phase ②), and, as of phase ③, the collection mechanism
+//! `list.collect`/`map.collect` (ADR-0014), the runtime application head
+//! `apply`, and `string.concat`.
 //!
 //! Division (`//3` — head `/`, arity 3) has no builtin: any lowered `/`
 //! dispatch-misses into the does-not-exist throw. Unary `-` likewise
-//! (`-/1`), as does the `@(x)` box form (`@/1`).
+//! (`-/1`), as does the `@(x)` box form (`@/1`). `try_then_else`/`try_and`
+//! also have no arms: lowering rewrites their goal-position calls first, so
+//! a splat-hoisted call dispatch-misses (pinned acceptable — splat over a
+//! control construct is meaningless).
 //!
 //! Error values keep their ADR-0016 shape: `db.error.type_mismatch` is a box
 //! `db.error.type_mismatch(expected, received)`. Throws are plain strings
 //! only for overflow and does-not-exist; standard error rendering
 //! (`db.error.unhandled` root wrap) is phase ④ (ADR-0022(h)).
 
-use crate::interp::ir::Term;
-use crate::interp::machine::Machine;
+use crate::interp::ir::{Goal, Term};
+use crate::interp::machine::{Machine, rename_goal, rename_term};
 use crate::interp::printer;
-use crate::interp::unify::{deref_value, materialize, unify_values};
-use crate::value::{Value, ValueData};
+use crate::interp::unify::{deref_value, materialize, resolve_value, resolved, unify_values};
+use crate::value::{Value, ValueData, VarId};
+use std::collections::HashMap;
 
 /// Result of dispatching one builtin call.
 #[derive(Debug)]
@@ -86,6 +92,17 @@ pub const HEAD_NAMES: &[&str] = &[
     "range.to",
     "range.through",
     "range",
+    // Phase ③ (ADR-0022(g)): the v1 builtin surface completes here. All
+    // six feed the lowering collision check (a user clause may not define
+    // these heads) and seed the printer. `try_then_else`/`try_and` never
+    // dispatch (lowering rewrites their goal-position calls first — see the
+    // module comment).
+    "list.collect",
+    "map.collect",
+    "apply",
+    "try_then_else",
+    "try_and",
+    "string.concat",
 ];
 
 /// Extra head names constructed by the engine as values (not callables):
@@ -151,11 +168,11 @@ pub fn not_unify2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
 
 fn compare(m: &mut Machine, args: &[Term], holds: impl FnOnce(std::cmp::Ordering) -> bool) -> Flow {
     let a = match materialize(&m.subst, &args[0]) {
-        Some(v) => v,
+        Some(v) => deref_value(&m.subst, &v),
         None => return Flow::Fail,
     };
     let b = match materialize(&m.subst, &args[1]) {
-        Some(v) => v,
+        Some(v) => deref_value(&m.subst, &v),
         None => return Flow::Fail,
     };
     // Strict numerics: both operands must be ints (phase 1); anything else
@@ -195,12 +212,17 @@ pub fn ge(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 /// case for it. The output argument is unified with the result — binding it
 /// when unbound, checking it when bound.
 fn int_op(m: &mut Machine, args: &[Term], name: &str, op: fn(i64, i64) -> Option<i64>) -> Flow {
+    // deref after materialize (range_goal's discipline): a clause call
+    // aliases its renamed params to the caller's args, so an operand can be
+    // a var CHAIN (param var → caller var) — materialize stops at the first
+    // binding, which may still be an unbound var leaf. Phase ③'s
+    // reverse-mode head hoists run arithmetic on exactly such chains.
     let a = match materialize(&m.subst, &args[1]) {
-        Some(v) => v,
+        Some(v) => deref_value(&m.subst, &v),
         None => return Flow::Fail,
     };
     let b = match materialize(&m.subst, &args[2]) {
-        Some(v) => v,
+        Some(v) => deref_value(&m.subst, &v),
         None => return Flow::Fail,
     };
     let ValueData::Int(x) = &*a.0 else {
@@ -523,5 +545,491 @@ fn next_candidate(c: i64, max: Option<i64>, inclusive: bool) -> Option<i64> {
         None => Some(n),
         Some(max) if inclusive => (n <= max).then_some(n),
         Some(max) => (n < max).then_some(n),
+    }
+}
+
+// ---- Phase ③: the collection mechanism, apply, string.concat ----
+
+/// The ADR-0016 `received` name for a *term's* shape, for goal-slot type
+/// checks: terms report `int`/`str`/`box`/`map`; a var is deref'd one level
+/// — bound to a value, it reports that value's type name (a clause *value*
+/// box reports `box`), unbound it reports `var`.
+fn term_shape_name(m: &Machine, t: &Term) -> String {
+    match t {
+        Term::Int(_) => "int".to_string(),
+        Term::Str(_) => "str".to_string(),
+        Term::Var { .. } => match materialize(&m.subst, t) {
+            Some(v) => deref_value(&m.subst, &v).type_name().to_string(),
+            // Unreachable in the goal-slot checks (a non-ground map key
+            // inside the checked term would have failed materialize of the
+            // WHOLE term only if the term were itself a map); honest fallback.
+            None => "map".to_string(),
+        },
+        Term::Box { .. } => "box".to_string(),
+        Term::Map { .. } => "map".to_string(),
+        // Never thrown: the clause form is the success path.
+        Term::Clause { .. } => "clause".to_string(),
+    }
+}
+
+/// The shared goal-slot check for the collect builtins: `args[1]` must be a
+/// `Term::Clause` — the only callable *value* whose IR survives
+/// materialization (a clause value box cannot round-trip to goals; callable
+/// clause values wait for the future code-in-DB ADR). Anything else throws
+/// `type_mismatch("goal", received)`, which makes the comprehension
+/// desugaring (which always synthesizes a clause) the idiomatic form and
+/// keeps `list.collect(l, [x]:: ... end)` direct.
+fn collect_clause<'a>(m: &'a Machine, args: &'a [Term]) -> Result<(&'a [Term], &'a [Goal]), Value> {
+    match &args[1] {
+        Term::Clause { params, body } => Ok((params, body)),
+        t => Err(type_mismatch("goal", &term_shape_name(m, t))),
+    }
+}
+
+/// `list.collect/2` — `list.collect(list, goal)` (ADR-0014's collection
+/// mechanism, callable directly): enumerate the goal clause to exhaustion
+/// (input order = DFS order, language.md), collecting each solution's head
+/// materialization; unify the list into `out`. Always succeeds — zero
+/// solutions collect to `[]` — and re-collects under backtracking (the
+/// collect call sits in the outer deque; `for_each_solution` restores
+/// everything, so a choicepoint recorded before the collect re-runs it
+/// whole).
+///
+/// Per solution: the fresh elem var aliases the renamed head slot
+/// (ADR-0015(b)'s "the collect call's fresh argument unified against the
+/// head slot" — both fresh, so the unify always succeeds). The head
+/// materialization is SHALLOW: unbound heads stay var trails (a list may
+/// carry variables; there is **no filter on lists** — a solution whose head
+/// slot stays unbound contributes an unbound element). The one filter: a
+/// materialization returning `None` — the only route is a map-shaped head
+/// with a non-ground inner key (ADR-0004) — means the head cannot be
+/// produced: that solution contributes nothing (the ADR-0015(b) filter
+/// reading), never a whole-collect failure. A body throw propagates out of
+/// `for_each_solution` (the machine's throw-unwinds-the-stream contract);
+/// body `log` output keeps global evaluation order (`emitted` is not
+/// checkpointed). A clause head with any other arity than one parameter
+/// fails (`Flow::Fail` — unification-consistent: a one-slot fresh call
+/// against a k-slot head fails to unify).
+pub fn list_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let (params, body) = match collect_clause(m, args) {
+        Ok(ok) => ok,
+        Err(v) => return Flow::Throw(v),
+    };
+    if params.len() != 1 {
+        return Flow::Fail;
+    }
+    // Alpha-rename the whole clause tree with one map (call_clause's
+    // discipline): the elem alias and the enumerated body share fresh ids.
+    let mut renamed = HashMap::new();
+    let params: Vec<Term> = params
+        .iter()
+        .map(|p| rename_term(&mut renamed, p))
+        .collect();
+    let body: Vec<Goal> = body.iter().map(|g| rename_goal(&mut renamed, g)).collect();
+    let elem = Term::Var {
+        name: None,
+        id: VarId::fresh(),
+    };
+    {
+        // Establish the alias: fresh elem ↔ renamed head slot.
+        let (Some(ev), Some(hv)) = (
+            materialize(&m.subst, &elem),
+            materialize(&m.subst, &params[0]),
+        ) else {
+            // Only route: a map-shaped head whose materialization failed
+            // (non-ground inner key) — the head cannot be produced at all.
+            return Flow::Fail;
+        };
+        if !unify_values(&mut m.subst, &ev, &hv) {
+            return Flow::Fail; // unreachable (both fresh), kept total
+        }
+    }
+    let mut items = im::Vector::new();
+    let enumerated = m.for_each_solution(body, |mch| {
+        // Shallow materialize, deep-resolved: unbound heads stay var trails
+        // (no filter on lists); interiors bound after the head aliased show
+        // their final bindings (the solution-display semantics). None
+        // contributes nothing (the filter above).
+        if let Some(v) = materialize(&mch.subst, &elem) {
+            items.push_back(resolve_value(&mch.subst, &v));
+        }
+    });
+    if let Err(v) = enumerated {
+        return Flow::Throw(v);
+    }
+    let out = match materialize(&m.subst, &args[0]) {
+        Some(v) => v,
+        None => return Flow::Fail, // non-ground map key: goal failure
+    };
+    if unify_values(&mut m.subst, &out, &Value::list(items)) {
+        Flow::Proceed
+    } else {
+        Flow::Fail
+    }
+}
+
+/// `map.collect/2` — `map.collect(map, goal)` (ADR-0014's mechanism over
+/// ADR-0005's pair binding): same skeleton as `list.collect`, with one or
+/// two head parameters — one → key-only entries (the bare map / set form),
+/// two → `params[0]`/`params[1]` unify with fresh key/value elems (the pair
+/// form). Other arities → `Flow::Fail`. Per solution: the key
+/// materializes (`None` → skip), is ground (else the solution contributes
+/// nothing — ADR-0004's dynamic insertion failure, a realization of
+/// ADR-0015(b)'s filter reading), and the value materializes (`None` →
+/// skip; otherwise it may carry var trails — glossary `map`: values may
+/// contain variables); `OrdMap::insert` — duplicate keys: the LAST solution
+/// wins (map semantics; input order is meaningless for maps). Always
+/// succeeds, `{}` on zero solutions.
+pub fn map_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let (params, body) = match collect_clause(m, args) {
+        Ok(ok) => ok,
+        Err(v) => return Flow::Throw(v),
+    };
+    if params.len() != 1 && params.len() != 2 {
+        return Flow::Fail;
+    }
+    let pair_form = params.len() == 2;
+    let mut renamed = HashMap::new();
+    let params: Vec<Term> = params
+        .iter()
+        .map(|p| rename_term(&mut renamed, p))
+        .collect();
+    let body: Vec<Goal> = body.iter().map(|g| rename_goal(&mut renamed, g)).collect();
+    let key_elem = Term::Var {
+        name: None,
+        id: VarId::fresh(),
+    };
+    let value_elem = Term::Var {
+        name: None,
+        id: VarId::fresh(),
+    };
+    {
+        // Establish the aliases (both fresh → the unifies always succeed).
+        let (Some(kv), Some(khv)) = (
+            materialize(&m.subst, &key_elem),
+            materialize(&m.subst, &params[0]),
+        ) else {
+            return Flow::Fail; // map-shaped key head that cannot materialize
+        };
+        if !unify_values(&mut m.subst, &kv, &khv) {
+            return Flow::Fail;
+        }
+        if pair_form {
+            let (Some(vv), Some(vhv)) = (
+                materialize(&m.subst, &value_elem),
+                materialize(&m.subst, &params[1]),
+            ) else {
+                return Flow::Fail;
+            };
+            if !unify_values(&mut m.subst, &vv, &vhv) {
+                return Flow::Fail;
+            }
+        }
+    }
+    let mut map = im::OrdMap::new();
+    let enumerated = m.for_each_solution(body, |mch| {
+        // Key: materialize, deep-resolve (a var-bound key chases to its
+        // binding), then ground-check (non-ground → skip — ADR-0004; the
+        // skip is observable, not a whole-collect failure).
+        let Some(kv) = materialize(&mch.subst, &key_elem) else {
+            return;
+        };
+        let kv = resolve_value(&mch.subst, &kv);
+        if !resolved(&mch.subst, &kv) {
+            return;
+        }
+        // Value: materialize (None → skip); may carry var trails.
+        let vv = if pair_form {
+            match materialize(&mch.subst, &value_elem) {
+                Some(v) => Some(resolve_value(&mch.subst, &v)),
+                None => return,
+            }
+        } else {
+            None
+        };
+        // Duplicate keys: the last solution wins.
+        map.insert(kv, vv);
+    });
+    if let Err(v) = enumerated {
+        return Flow::Throw(v);
+    }
+    let out = match materialize(&m.subst, &args[0]) {
+        Some(v) => v,
+        None => return Flow::Fail,
+    };
+    if unify_values(&mut m.subst, &out, &Value::map(map)) {
+        Flow::Proceed
+    } else {
+        Flow::Fail
+    }
+}
+
+/// Re-embed a materialized `Value` as an IR `Term` — shared by `apply`'s
+/// dynamic paths (an args list carried in a var; a goal box carried in a
+/// var). Int/Str/Box/Map round-trip (box head uuids pass through; map
+/// entries keep their `Option` value shape); a var leaf carrying an id
+/// re-embeds as `Term::Var { id }` and stays LIVE against `subst` —
+/// materialize resolves it when the pushed call runs. `Bytes`/`Float`/
+/// id-less vars are unreachable in phase-1 IR — `debug_assert` plus the
+/// honest throw (`type_mismatch("term", received)`) instead of a panic.
+fn value_to_term(v: &Value) -> Result<Term, Value> {
+    match &*v.0 {
+        ValueData::Int(i) => Ok(Term::Int(*i)),
+        ValueData::String(s) => Ok(Term::Str(s.clone())),
+        ValueData::Box { id, items } => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(value_to_term(item)?);
+            }
+            Ok(Term::Box {
+                head: *id,
+                items: out,
+            })
+        }
+        ValueData::Map(m) => {
+            let mut entries = Vec::with_capacity(m.len());
+            for (k, val) in m.iter() {
+                let kt = value_to_term(k)?;
+                let vt = match val {
+                    Some(v) => Some(value_to_term(v)?),
+                    None => None,
+                };
+                entries.push((kt, vt));
+            }
+            Ok(Term::Map { entries })
+        }
+        ValueData::Var { name, id: Some(id) } => Ok(Term::Var {
+            name: Some(name.clone()),
+            id: id.clone(),
+        }),
+        ValueData::Float(_) | ValueData::Bytes(_) | ValueData::Var { id: None, .. } => {
+            debug_assert!(false, "value_to_term over unreachable phase-1 IR: {v:?}");
+            Err(type_mismatch("term", v.type_name()))
+        }
+    }
+}
+
+/// `apply/2` — `apply(args_list, goal)` (language.md § Application): the
+/// runtime dispatch — the goal argument may be a variable bound at run
+/// time, so this cannot be a lowering rewrite.
+///
+/// - **Clause form**: `goal` is a clause literal → the arguments are unified
+///   with the clause's parameter list (via `call_clause`: rename → unify →
+///   splice). The length check is EXPLICIT: `call_clause`'s zip truncates
+///   silently, and this is the only path that can hit a mismatch (store
+///   dispatch is keyed by (name, arity)) — without it, `apply([1],
+///   double(x, y):: y = x + x end)` would run the body with `y` unbound and
+///   succeed with `y = 2` instead of failing. Mismatch → `Flow::Fail` (the
+///   list-unification reading: `[a, b]` does not unify with a 3-slot
+///   parameter list), not a throw.
+/// - **Box form**: `goal` is another box (a call form) → the arguments are
+///   PREPENDED to the box's existing items and the rebuilt `Goal::Call` is
+///   pushed onto the front of the pending deque; it re-dispatches through
+///   the normal path, so generators compose (`apply([n], range.to(0, 3))`
+///   enumerates through apply). Operator heads compose per ADR-0006 with no
+///   special case.
+/// - A goal carried in a var derefs to a box *value* → box form over that
+///   value (items re-embedded with `value_to_term`, head recovered through
+///   the reverse-ident table — the reason apply needs it at all); a clause
+///   *value* box throws `type_mismatch("goal", "clause")` (a materialized
+///   clause value has no IR goals to call — callable clause values are the
+///   code-in-DB ADR's problem); unbound → `type_mismatch("goal", "var")`.
+///
+/// The args list dispatches at the term level too: a syntactic list's items
+/// are the arg `Term`s (a blanket materialize would strand them as values);
+/// a var deref'd to a list *value* re-embeds its items; anything else →
+/// `type_mismatch("list", received)`. In expression position `apply` stays
+/// an inert box; `@apply(...)` hoists a 3-arg call that throws `apply/3
+/// does not exist` at run time (pinned acceptable).
+pub fn apply2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    // 1. The args list → Vec<Term>.
+    let list_items: Vec<Term> = match &args[0] {
+        Term::Box { head, items } if *head == crate::idents::LIST => items.clone(),
+        Term::Var { .. } => {
+            let v = match materialize(&m.subst, &args[0]) {
+                Some(v) => v,
+                None => return Flow::Fail, // non-ground map key: goal failure
+            };
+            let d = deref_value(&m.subst, &v);
+            match &*d.0 {
+                ValueData::Box { id, items } if *id == crate::idents::LIST => {
+                    let mut out = Vec::with_capacity(items.len());
+                    for item in items {
+                        match value_to_term(item) {
+                            Ok(t) => out.push(t),
+                            Err(e) => return Flow::Throw(e),
+                        }
+                    }
+                    out
+                }
+                _ => return Flow::Throw(type_mismatch("list", d.type_name())),
+            }
+        }
+        t => return Flow::Throw(type_mismatch("list", &term_shape_name(m, t))),
+    };
+    // 2. The goal argument → clause form | box form.
+    match &args[1] {
+        Term::Clause { params, body } => {
+            // Clause form: explicit length check, THEN call_clause (its zip
+            // truncates silently — see the doc comment).
+            if list_items.len() != params.len() {
+                return Flow::Fail;
+            }
+            let clause = Term::Clause {
+                params: params.clone(),
+                body: body.clone(),
+            };
+            m.call_clause(&clause, &list_items)
+        }
+        Term::Box { head, items } => {
+            // Box form over the syntactic box: prepend the args, push the
+            // rebuilt call.
+            match m.idents.name(head) {
+                Some(name) => {
+                    let mut call_args = list_items;
+                    call_args.extend(items.iter().cloned());
+                    m.push_goal_front(Goal::Call {
+                        head: name.to_string(),
+                        args: call_args,
+                    });
+                    Flow::Proceed
+                }
+                None => {
+                    // Unreachable for every lowered head (lowering registers
+                    // them all; builtins seed theirs) — graceful fallback.
+                    debug_assert!(false, "apply box form: unnamed head {head}");
+                    Flow::Throw(does_not_exist(
+                        &format!("<box:{head}>"),
+                        list_items.len() + items.len(),
+                    ))
+                }
+            }
+        }
+        Term::Var { .. } => {
+            // Dynamic goal: deref one level; box value → box form, clause
+            // value → throw, unbound → throw.
+            let v = match materialize(&m.subst, &args[1]) {
+                Some(v) => v,
+                None => return Flow::Fail,
+            };
+            let d = deref_value(&m.subst, &v);
+            match &*d.0 {
+                ValueData::Box { id, items } => {
+                    if *id == crate::idents::CLAUSE {
+                        // A materialized clause value has no IR goals to
+                        // call (its IR is gone at materialization).
+                        return Flow::Throw(type_mismatch("goal", "clause"));
+                    }
+                    let name = match m.idents.name(id) {
+                        Some(n) => n.to_string(),
+                        None => {
+                            debug_assert!(false, "apply dynamic form: unnamed head {id}");
+                            return Flow::Throw(does_not_exist(
+                                &format!("<box:{id}>"),
+                                list_items.len() + items.len(),
+                            ));
+                        }
+                    };
+                    let mut call_args = list_items;
+                    for item in items {
+                        match value_to_term(item) {
+                            Ok(t) => call_args.push(t),
+                            Err(e) => return Flow::Throw(e),
+                        }
+                    }
+                    m.push_goal_front(Goal::Call {
+                        head: name,
+                        args: call_args,
+                    });
+                    Flow::Proceed
+                }
+                ValueData::Var { .. } => Flow::Throw(type_mismatch("goal", "var")),
+                _ => Flow::Throw(type_mismatch("goal", d.type_name())),
+            }
+        }
+        t => Flow::Throw(type_mismatch("goal", &term_shape_name(m, t))),
+    }
+}
+
+/// `string.concat/3` — `string.concat(out, a, b)`: concatenation (stdlib.md
+/// Strings: `+` is int/float only, so concatenation is a stdlib predicate).
+/// Pure `int_op` discipline: deref `a`, `b`; both must be ground strings,
+/// else `type_mismatch("string", received)`; unify `out` with the
+/// concatenation (binding it when unbound, checking it when bound). UTF-8
+/// closedness is free (Rust strings are UTF-8).
+pub fn string_concat(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let a = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::String(sa) = &*a.0 else {
+        return Flow::Throw(type_mismatch("string", a.type_name()));
+    };
+    let b = match materialize(&m.subst, &args[2]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::String(sb) = &*b.0 else {
+        return Flow::Throw(type_mismatch("string", b.type_name()));
+    };
+    let out = match materialize(&m.subst, &args[0]) {
+        Some(v) => v,
+        None => return Flow::Fail,
+    };
+    if unify_values(&mut m.subst, &out, &Value::string(format!("{sa}{sb}"))) {
+        Flow::Proceed
+    } else {
+        Flow::Fail
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::interp::lower::lower;
+    use crate::parser::parse_top;
+
+    /// Lower + run a source snippet, collecting (bindings | throw) per step.
+    fn run(src: &str) -> Vec<Result<Vec<(String, Value)>, Value>> {
+        let items = parse_top(src).expect("parse failed");
+        let mut machine = Machine::new();
+        let (goal, named) = lower(&items, &mut machine.idents).expect("lower failed");
+        machine
+            .ask(goal, named)
+            .map(|s| s.map(|sol| sol.bindings))
+            .collect()
+    }
+
+    #[test]
+    fn string_concat_binds_and_checks() {
+        // happy path (the transcript's entry)
+        let steps = run(r#"string.concat(out, "foo", "bar"), log(out)"#);
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(
+            b.iter().find(|(n, _)| n == "out").map(|(_, v)| v.clone()),
+            Some(Value::string("foobar".into()))
+        );
+        // bound-out check: ground out unifies or fails
+        assert_eq!(run(r#"string.concat("foobar", "foo", "bar")"#).len(), 1);
+        assert!(run(r#"string.concat("nope", "foo", "bar")"#).is_empty());
+        // non-string operand throws (deref'd var operand reports its binding)
+        let mismatch = |src: &str, received: &str| {
+            let steps = run(src);
+            let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+            assert_eq!(head, crate::idents::id("db.error.type_mismatch"), "{src}");
+            assert_eq!(items[0], Value::string("string".into()), "{src}");
+            assert_eq!(items[1], Value::string(received.into()), "{src}");
+        };
+        mismatch("string.concat(out, 1, \"b\")", "int");
+        mismatch(r#"string.concat(out, "a", [1])"#, "box");
+        mismatch("string.concat(out, u, \"b\")", "var");
+        // strictness is reached after deref: a var chain to a string works
+        let steps = run(r#"a = "x", b = a, string.concat(out, b, "y")"#);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(
+            b.iter().find(|(n, _)| n == "out").map(|(_, v)| v.clone()),
+            Some(Value::string("xy".into()))
+        );
     }
 }

@@ -27,6 +27,16 @@
 //! stream; a dispatch miss throws does-not-exist (ADR-0022(d) as amended
 //! 2026-11-05); a throw unwinds the entire stream (no `catch` yet — the
 //! root boundary is the REPL's job, ADR-0022(h)).
+//!
+//! Phase ③ additions (all over the same kernel; the splice/resume contracts
+//! and the generator discipline are untouched): `Goal::IfElse` —
+//! `try_then_else`, the soft cut — runs via a guard choicepoint plus a
+//! machine-synthesized, owner-tagged [`Goal::Witness`] marker: each IfElse
+//! execution allocates its own serial and the guard reads only its own
+//! serial on pop, so nested constructs cannot pollute each other's else
+//! decision; [`Machine::for_each_solution`] enumerates an embedded goal
+//! to exhaustion against checkpointed state, which is what the collect
+//! builtins (ADR-0014's collection mechanism) are built on.
 
 #[cfg(test)]
 use crate::interp::builtins::BuiltinFn;
@@ -53,7 +63,7 @@ pub struct Solution {
     pub bindings: Vec<(String, Value)>,
 }
 
-/// How to re-enter a generator builtin when its choicepoint is revisited.
+/// How to re-enter a suspended construct when its choicepoint is revisited.
 #[derive(Debug)]
 enum Resume {
     Builtin {
@@ -61,6 +71,17 @@ enum Resume {
         args: Vec<Term>,
         cont: Cont,
     },
+    /// try_then_else's guard (phase ③): pushed before the try block runs,
+    /// popped only after everything above it is exhausted. If the owner's
+    /// witness ran (its serial is in `witness_seen`), the try block produced
+    /// at least one candidate → the IfElse contributes nothing more (fail
+    /// outward; else is suppressed — even if the then block then failed for
+    /// every candidate). Otherwise splice the else block. The owner serial is
+    /// allocated per IfElse execution, so another construct's witnesses — a
+    /// nested IfElse, an embedded enumeration — can never reach this
+    /// decision: an inner IfElse that fails after its own try succeeded
+    /// leaves the outer else to the OUTER witness, which never ran.
+    IfElseGuard { else_goals: Vec<Goal>, owner: u32 },
 }
 
 /// A suspended alternative: the goals still to prove, the subst as of the
@@ -87,6 +108,25 @@ pub struct Machine {
     /// re-run the exhausted goal deque, which would spuriously re-solve).
     /// Reset by `ask`.
     resuming: bool,
+    /// The owner-tagged witness set (phase ③): the IfElse `step()` arm
+    /// allocates a fresh serial per execution (`next_witness`) and splices
+    /// `Goal::Witness { owner }` after the try goals; the Witness arm inserts
+    /// the serial here. The guard consults **only its own serial** on pop —
+    /// "did a candidate complete MY try conjunction" — so a nested IfElse's
+    /// witnesses (a different serial) can never suppress an outer else when
+    /// the inner construct itself failed. The witness runs at the try/then
+    /// boundary — not at `Step::Solution` time — because a try whose then
+    /// block always fails yields no solution yet must still suppress else
+    /// (language.md's sharp edge). Serials are monotonic within a query and
+    /// never reused; entries are consumed when their guard pops, and the set
+    /// is cleared by `ask`. Not checkpointed by `for_each_solution` — owner
+    /// scoping makes cross-construct pollution structurally impossible (see
+    /// that fn's doc).
+    witness_seen: std::collections::HashSet<u32>,
+    /// Allocator for `witness_seen` owner serials. Reset by `ask` along with
+    /// the set — choicepoints (guards included) do not survive an ask, so no
+    /// serial can be live across the reset.
+    next_witness: u32,
     /// `log/1` output pending drain. The machine buffers instead of writing
     /// straight to stdout so `run_session` can keep every byte going through
     /// one writer (tests capture it); the REPL drains at each yield point,
@@ -126,6 +166,8 @@ impl Machine {
             named: Vec::new(),
             clauses: std::collections::HashMap::new(),
             resuming: false,
+            witness_seen: std::collections::HashSet::new(),
+            next_witness: 0,
             emitted: VecDeque::new(),
             #[cfg(test)]
             registered: std::collections::HashMap::new(),
@@ -173,10 +215,19 @@ impl Machine {
         self.emitted.clear();
         self.named = named;
         self.resuming = false;
+        self.witness_seen.clear();
+        self.next_witness = 0;
         Solutions {
             machine: self,
             done: false,
         }
+    }
+
+    /// Push one goal onto the FRONT of the pending deque — used by `apply`'s
+    /// box form to queue the re-dispatched call (the pushed call re-runs the
+    /// normal dispatch path, so generators compose through apply).
+    pub(crate) fn push_goal_front(&mut self, g: Goal) {
+        self.goals.push_front(g);
     }
 
     /// Dispatch one call. Static builtin table first, then the session
@@ -203,6 +254,17 @@ impl Machine {
             ("range.to", 3) => builtins::range_to(self, args, cont),
             ("range.through", 3) => builtins::range_through(self, args, cont),
             ("range", 2) => builtins::range_member(self, args, cont),
+            // Phase ③: the collection mechanism (ADR-0014) and the runtime
+            // application/string heads. `try_then_else`/`try_and` have NO
+            // arms here — lowering rewrites their goal-position calls first
+            // (IfElse / Conj); a splat-hoisted `@try_then_else(...)` call
+            // dispatch-misses below, which is the pinned outcome (splat over
+            // a control construct is meaningless — control constructs are
+            // not value-producing).
+            ("list.collect", 2) => builtins::list_collect(self, args, cont),
+            ("map.collect", 2) => builtins::map_collect(self, args, cont),
+            ("apply", 2) => builtins::apply2(self, args, cont),
+            ("string.concat", 3) => builtins::string_concat(self, args, cont),
             _ => {
                 // Session clause store before the test-registered builtins
                 // (a clause can shadow a registered test builtin; it can
@@ -219,8 +281,9 @@ impl Machine {
         }
     }
 
-    /// Call a clause from the session store: **rename, unify, splice — no
-    /// choicepoint.** This is the phase-② load-bearing mechanism:
+    /// Call a clause from the session store (or through `apply`'s clause
+    /// form): **rename, unify, splice — no choicepoint.** This is the
+    /// phase-② load-bearing mechanism:
     ///
     /// 1. Alpha-rename the clause — one map covering every `VarId` in the
     ///    clause IR tree (params and body goals, which share the clause
@@ -233,8 +296,10 @@ impl Machine {
     ///    `unify2` discipline: a non-ground map key fails the goal).
     ///    Unification failure fails the call — a clause that doesn't accept
     ///    its arguments is control flow, not an error (fail/throw split).
-    /// 3. Splice the renamed body (param hoists already fused at the front by
-    ///    lowering) onto the **front** of the pending-goal deque and proceed.
+    /// 3. Splice the renamed body (param hoists fused at the END of the
+    ///    stored body by lowering — phase ③'s supersession of the phase-②
+    ///    front placement, which is what lets head expressions run in
+    ///    reverse) onto the **front** of the pending-goal deque and proceed.
     ///
     /// Because the body lands on the same deque, backtracking into a clause
     /// body works through the existing choicepoint machinery with zero
@@ -246,7 +311,7 @@ impl Machine {
     /// `Proceed` out of this function means only "params unified, body
     /// queued" — never "a candidate was just bound" (that contract belongs
     /// to generator builtins).
-    fn call_clause(&mut self, clause: &Term, args: &[Term]) -> Flow {
+    pub(crate) fn call_clause(&mut self, clause: &Term, args: &[Term]) -> Flow {
         let Term::Clause { params, body } = clause else {
             // Unreachable: the store only holds `Term::Clause` (debug-
             // asserted at `define`). Fail keeps the dispatch total.
@@ -299,6 +364,67 @@ impl Machine {
                         for g in gs.into_iter().rev() {
                             self.goals.push_front(g);
                         }
+                    }
+                    Goal::IfElse {
+                        try_goals,
+                        then_goals,
+                        else_goals,
+                    } => {
+                        // The soft cut (language.md): snapshot the state as
+                        // of the IfElse (O(1) im clone) — the guard rewinds
+                        // to it before deciding — push the guard
+                        // choicepoint, then splice `try ++ [Witness] ++
+                        // then`. The witness sits AFTER the try goals: it
+                        // runs iff the try conjunction succeeded for that
+                        // candidate, recording THIS execution's owner serial
+                        // before the then block runs (so suppression never
+                        // depends on the then block succeeding, and the
+                        // per-execution serial keeps nested IfElse witnesses
+                        // — other serials — from ever reaching this guard).
+                        // The try generator's
+                        // choicepoint records `[Witness, then…, rest…]` as
+                        // its pending goals, so the marker re-runs per
+                        // candidate on backtracking. Then-block generators
+                        // record ordinary choicepoints ABOVE the guard, so
+                        // DFS gives the soft-cut shape for free: every try
+                        // candidate drives a full DFS of the then block
+                        // before the next; when try's alternatives exhaust,
+                        // the guard pops. An empty try block is one trivial
+                        // candidate (`Conj([])` precedent): the witness runs
+                        // immediately, then runs, else suppressed.
+                        let owner = self.next_witness;
+                        self.next_witness += 1;
+                        let before = self.subst.clone();
+                        // The guard's CP snapshot is the pending goals as of
+                        // the IfElse; the ACTIVE deque KEEPS them — the
+                        // splice lands on the FRONT, so the run continues
+                        // through the goals after the IfElse once the
+                        // try/witness/then prefix completes (a solution
+                        // fires only after those ran too). On guard pop the
+                        // restore rewinds to exactly this deque, and the
+                        // else block splices in front of the same remaining
+                        // goals — else runs at the IfElse's position.
+                        let remaining = self.goals.clone();
+                        self.choicepoints.push(ChoicePoint {
+                            goals: remaining,
+                            subst: before,
+                            resume: Resume::IfElseGuard { else_goals, owner },
+                        });
+                        for g in then_goals.into_iter().rev() {
+                            self.goals.push_front(g);
+                        }
+                        self.goals.push_front(Goal::Witness { owner });
+                        for g in try_goals.into_iter().rev() {
+                            self.goals.push_front(g);
+                        }
+                    }
+                    Goal::Witness { owner } => {
+                        // Internal marker (never in stored IR): one
+                        // try-segment candidate reached the try/then
+                        // boundary of the IfElse execution that allocated
+                        // `owner`. Deterministic — no dispatch, no
+                        // choicepoint.
+                        self.witness_seen.insert(owner);
                     }
                     Goal::Define { name, clause } => {
                         // A definition registers into the session store and
@@ -358,7 +484,9 @@ impl Machine {
     }
 
     /// Pop choicepoints until a generator resumes, the stack empties, or a
-    /// throw surfaces. Restores subst + pending goals per choicepoint.
+    /// throw surfaces. Restores subst + pending goals per choicepoint. An
+    /// IfElseGuard decides on pop: its own owner's witness suppresses
+    /// else (keep popping outward); otherwise splice the else block.
     fn backtrack(&mut self) -> Backtrack {
         loop {
             let Some(cp) = self.choicepoints.pop() else {
@@ -366,31 +494,121 @@ impl Machine {
             };
             self.goals = cp.goals;
             self.subst = cp.subst;
-            let Resume::Builtin { head, args, cont } = cp.resume;
-            // Snapshot BEFORE the resume dispatch binds — the same invariant
-            // the run loop enforces with its `before` clone. A choicepoint
-            // recorded after the resume bound its Nth solution would make the
-            // N+1th revisit re-unify against the still-bound output var and
-            // silently drop every later solution.
-            let before = self.subst.clone();
-            match self.dispatch(&head, &args, Some(&cont)) {
-                Flow::Proceed => return Backtrack::Resumed, // exhausted cleanly
-                Flow::Fail => continue,                     // backtrack further out
-                Flow::Choice(next) => {
-                    self.choicepoints.push(ChoicePoint {
-                        goals: self.goals.clone(),
-                        subst: before,
-                        resume: Resume::Builtin {
-                            head,
-                            args,
-                            cont: next,
-                        },
-                    });
+            match cp.resume {
+                Resume::IfElseGuard { else_goals, owner } => {
+                    // Load-bearing guard invariant: the decision reads ONLY
+                    // this guard's own owner serial — inserted by witnesses
+                    // spliced by THIS IfElse execution (serials are
+                    // per-execution and never reused, so no other construct
+                    // — a nested IfElse, an embedded enumeration — can write
+                    // it). The guard pops only after all choicepoints above
+                    // it exhaust, goals after the IfElse cannot have run yet
+                    // (they sat behind it on the deque), else-block goals run
+                    // only after the guard has popped, and the witness set
+                    // needs no checkpointing around embedded enumeration (see
+                    // `for_each_solution`). Nested IfElse composes: an inner
+                    // IfElse is an outer try-block goal — when it SUCCEEDS,
+                    // the outer witness runs too and suppresses the outer
+                    // else; when it FAILS (its own then+else failed after its
+                    // try succeeded), only the INNER serial is marked and the
+                    // outer else correctly runs (the witness-leak regression).
+                    if self.witness_seen.remove(&owner) {
+                        // The try block produced at least one candidate:
+                        // else is suppressed — even if the then block then
+                        // failed for every candidate (the witness ran
+                        // before then did). The IfElse is spent; keep
+                        // popping outward. (The goals/subst restore above is
+                        // wasted work when suppressing — harmless; the
+                        // remove also consumes the entry.)
+                        continue;
+                    }
+                    // Zero try candidates: splice the else block onto the
+                    // restored deque (bindings as of the IfElse — no try
+                    // bindings exist). The guard re-pushes on every pass,
+                    // so else re-runs per outer solution when try is empty.
+                    for g in else_goals.into_iter().rev() {
+                        self.goals.push_front(g);
+                    }
                     return Backtrack::Resumed;
                 }
-                Flow::Throw(v) => return Backtrack::Thrown(v),
+                Resume::Builtin { head, args, cont } => {
+                    // Snapshot BEFORE the resume dispatch binds — the same invariant
+                    // the run loop enforces with its `before` clone. A choicepoint
+                    // recorded after the resume bound its Nth solution would make the
+                    // N+1th revisit re-unify against the still-bound output var and
+                    // silently drop every later solution.
+                    let before = self.subst.clone();
+                    match self.dispatch(&head, &args, Some(&cont)) {
+                        Flow::Proceed => return Backtrack::Resumed, // exhausted cleanly
+                        Flow::Fail => continue,                     // backtrack further out
+                        Flow::Choice(next) => {
+                            self.choicepoints.push(ChoicePoint {
+                                goals: self.goals.clone(),
+                                subst: before,
+                                resume: Resume::Builtin {
+                                    head,
+                                    args,
+                                    cont: next,
+                                },
+                            });
+                            return Backtrack::Resumed;
+                        }
+                        Flow::Throw(v) => return Backtrack::Thrown(v),
+                    }
+                }
             }
         }
+    }
+
+    /// Enumerate `goals` to exhaustion against checkpointed machine state,
+    /// invoking `f` once per solution with the machine as of that solution
+    /// (the caller materializes what it needs from `subst` before the next
+    /// step advances state). This is the phase-③ substrate for the collect
+    /// builtins — the first way an *embedded* goal enumerates to exhaustion
+    /// (`Solutions`/`step` are top-level only).
+    ///
+    /// An `ask`-equivalent reset: `resuming` is set to `false` at entry — a
+    /// plain save/restore would leave the inherited `true` in place, the
+    /// first `step()` would backtrack into the empty choicepoint stack, and
+    /// every collect would return `[]`. Restores goals, choicepoints, subst,
+    /// and `resuming` on every exit path; a throw inside propagates as `Err`
+    /// (after restore). `emitted` is intentionally NOT checkpointed — `log`
+    /// output stays in global evaluation order.
+    ///
+    /// The witness set needs no checkpointing: an IfElse executed inside the
+    /// enumeration allocates its own owner serial (per-execution, never
+    /// reused), so its witnesses land on entries no outer guard can read —
+    /// the pollution case (an embedded enumeration convincing an outer
+    /// else-guard that its try succeeded) is structurally impossible.
+    /// Guards popped inside the enumeration consume their entries normally;
+    /// a throw may leave an entry behind, which is harmless (the serial is
+    /// never reused) and cleared by the next `ask`. Nested collects recurse
+    /// `for_each_solution` on the native Rust stack — a documented prototype
+    /// limit (the clause-call path avoids native recursion via the deque;
+    /// embedded enumeration inherently nests). Depth = comprehension
+    /// nesting depth, fine for v1.
+    pub(crate) fn for_each_solution(
+        &mut self,
+        goals: Vec<Goal>,
+        mut f: impl FnMut(&Self),
+    ) -> Result<(), Value> {
+        let saved_goals = std::mem::replace(&mut self.goals, goals.into());
+        let saved_choicepoints = std::mem::take(&mut self.choicepoints);
+        let saved_subst = self.subst.clone();
+        let saved_resuming = self.resuming;
+        self.resuming = false;
+        let result = loop {
+            match self.step() {
+                Step::Solution(_) => f(self),
+                Step::Fail => break Ok(()),
+                Step::Thrown(v) => break Err(v),
+            }
+        };
+        self.goals = saved_goals;
+        self.choicepoints = saved_choicepoints;
+        self.subst = saved_subst;
+        self.resuming = saved_resuming;
+        result
     }
 
     fn collect_solution(&self) -> Solution {
@@ -415,11 +633,12 @@ impl Default for Machine {
     }
 }
 
-/// Alpha-rename an IR term for a clause call: every `VarId` in the tree maps
+/// Alpha-rename an IR term for a clause call (also the collect builtins'
+/// rename discipline): every `VarId` in the tree maps
 /// to a fresh id via the shared `map` (so co-references stay co-referential),
 /// names kept for display. Covers clause data nested anywhere — box items,
 /// map entries, nested `Term::Clause` literals.
-fn rename_term(map: &mut HashMap<VarId, VarId>, t: &Term) -> Term {
+pub(crate) fn rename_term(map: &mut HashMap<VarId, VarId>, t: &Term) -> Term {
     match t {
         Term::Int(i) => Term::Int(*i),
         Term::Str(s) => Term::Str(s.clone()),
@@ -447,7 +666,11 @@ fn rename_term(map: &mut HashMap<VarId, VarId>, t: &Term) -> Term {
 /// Alpha-rename an IR goal; nested `Goal::Define` clauses rename their
 /// clause term too, so a definition registered from inside a called clause
 /// carries only fresh per-call ids (idempotent under replace semantics).
-fn rename_goal(map: &mut HashMap<VarId, VarId>, g: &Goal) -> Goal {
+/// An `IfElse` alpha-renames all three block vectors with the shared map —
+/// clause calls rename it like anything else. `Witness` never appears in
+/// stored IR (it is machine-synthesized inside a running IfElse splice), so
+/// its arm is a trivial identity for match totality.
+pub(crate) fn rename_goal(map: &mut HashMap<VarId, VarId>, g: &Goal) -> Goal {
     match g {
         Goal::Call { head, args } => Goal::Call {
             head: head.clone(),
@@ -458,6 +681,16 @@ fn rename_goal(map: &mut HashMap<VarId, VarId>, g: &Goal) -> Goal {
             name: name.clone(),
             clause: rename_term(map, clause),
         },
+        Goal::IfElse {
+            try_goals,
+            then_goals,
+            else_goals,
+        } => Goal::IfElse {
+            try_goals: try_goals.iter().map(|g| rename_goal(map, g)).collect(),
+            then_goals: then_goals.iter().map(|g| rename_goal(map, g)).collect(),
+            else_goals: else_goals.iter().map(|g| rename_goal(map, g)).collect(),
+        },
+        Goal::Witness { owner } => Goal::Witness { owner: *owner },
     }
 }
 
@@ -972,13 +1205,16 @@ mod tests {
 
     #[test]
     fn param_hoists_run_at_call_time_after_unification() {
-        // `x + 1` in the head: the hoist +(t, x, 1) is fused to the front of
-        // the body and runs after the param unify — x and t are bound by the
+        // `x + 1` in the head: the hoist +(t, x, 1) is fused to the END of
+        // the body (phase ③'s supersession of the phase-② front pin) and
+        // still runs after the param unify — x and t are bound by the
         // unification (p(1, 2, y)), so the hoist verifies 2 = 1 + 1 and the
         // helper consumes x. (At definition time the hoist runs nothing;
-        // before unification it would throw on unbound operands; and phase-1
-        // arithmetic has no reverse mode — see the hand-off's head-expression
-        // limitation.)
+        // before unification it would throw on unbound operands.) This test
+        // passes under BOTH placements — analysis in the phase-③ plan: the
+        // caller-bound case computes identically, and the wrong-argument
+        // case below fails at the end-of-body hoist instead of the
+        // front-of-body hoist, same observable outcome.
         let steps = run("q(z, out):: out = z + z end\np(x, x + 1, y):: q(x, y) end\np(1, 2, y)");
         assert_eq!(int_binding(steps[0].as_ref().unwrap(), "y"), 2);
         // a wrong second argument fails at the hoist: control flow
@@ -1185,5 +1421,526 @@ mod tests {
         assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
         assert_eq!(items[0], Value::string("number".into()));
         assert_eq!(items[1], Value::string("var".into()));
+    }
+
+    // ---- Phase ③: comprehensions + collections (ADR-0014/0015) ----
+
+    fn str_binding(bindings: &[(String, Value)], name: &str) -> String {
+        bindings
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| match &*v.0 {
+                crate::value::ValueData::String(s) => s.clone(),
+                other => panic!("expected a string for {name}, got {other:?}"),
+            })
+            .unwrap_or_else(|| panic!("no binding for {name}"))
+    }
+
+    fn list_binding(bindings: &[(String, Value)], name: &str) -> Vec<Value> {
+        bindings
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| {
+                let (head, items) = v.resolve_box().expect("list box");
+                assert_eq!(head, crate::idents::LIST, "{name} is not a list");
+                items.iter().cloned().collect()
+            })
+            .unwrap_or_else(|| panic!("no binding for {name}"))
+    }
+
+    /// Every try_then_else / comprehension / apply test needs bindings by
+    /// name; this keeps the assertions readable.
+    fn get(bindings: &[(String, Value)], name: &str) -> Value {
+        bindings
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_else(|| panic!("no binding for {name}"))
+    }
+
+    fn int_map(entries: &[(i64, Option<i64>)]) -> Value {
+        let mut m = im::OrdMap::new();
+        for (k, v) in entries {
+            m.insert(Value::int(*k), v.map(Value::int));
+        }
+        Value::map(m)
+    }
+
+    #[test]
+    fn comprehensions_end_to_end() {
+        // The transcript's entries — the ADR-0014 semantic oracle
+        // (`n * n` ≡ @*(n, n) observed in results; range.to bounds are
+        // half-open, ADR-0017 §1).
+        let steps = run("squares = [n * n for range.to(n, 1, 4)]");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            list_binding(steps[0].as_ref().unwrap(), "squares"),
+            vec![Value::int(1), Value::int(4), Value::int(9)]
+        );
+        // a body filter
+        let steps = run("big = [x for range.to(x, 1, 10), x > 7]");
+        assert_eq!(
+            list_binding(steps[0].as_ref().unwrap(), "big"),
+            vec![Value::int(8), Value::int(9)]
+        );
+        // zero solutions → [] (ADR-0014: list.collect always succeeds)
+        let steps = run("none = [x for fail()]");
+        assert!(list_binding(steps[0].as_ref().unwrap(), "none").is_empty());
+        // two generators: DFS order
+        let steps = run("sums = [a + b for range.to(a, 1, 3), range.to(b, 1, 3)]");
+        assert_eq!(
+            list_binding(steps[0].as_ref().unwrap(), "sums"),
+            vec![Value::int(2), Value::int(3), Value::int(3), Value::int(4)]
+        );
+        // map pair form
+        let steps = run("m = {x => x * x for range.to(x, 1, 4)}");
+        assert_eq!(
+            get(steps[0].as_ref().unwrap(), "m"),
+            int_map(&[(1, Some(1)), (2, Some(4)), (3, Some(9))])
+        );
+        // bare map (set) form
+        let steps = run("s = {x for range.to(x, 1, 4)}");
+        assert_eq!(
+            get(steps[0].as_ref().unwrap(), "s"),
+            int_map(&[(1, None), (2, None), (3, None)])
+        );
+    }
+
+    #[test]
+    fn list_collect_explicit_forms() {
+        // direct call with an inline clause (the transcript's entry)
+        let mut machine = Machine::new();
+        let items = parse_top("list.collect(l, [x]:: range.through(x, 1, 3), log(x) end), log(l)")
+            .expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let mut sols = machine.ask(goal, named);
+        let steps: Vec<_> = sols.by_ref().collect();
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            list_binding(steps[0].as_ref().unwrap().bindings.as_slice(), "l"),
+            vec![Value::int(1), Value::int(2), Value::int(3)]
+        );
+        // input order = DFS order; body logs keep global evaluation order
+        // (emitted is not checkpointed): 1, 2 from the body, then the
+        // outer log(l) — all before the single solution line
+        assert_eq!(
+            sols.take_emitted(),
+            vec!["1\n", "2\n", "3\n", "[1, 2, 3]\n"]
+        );
+        // zero solutions → []
+        let steps = run("list.collect(l, [x]:: fail() end)");
+        assert!(list_binding(steps[0].as_ref().unwrap(), "l").is_empty());
+        // no filter on lists: an unbound head element contributes an
+        // unbound element (a var trail in the list)
+        let steps = run("list.collect(l, [x]:: ok() end)");
+        let l = list_binding(steps[0].as_ref().unwrap(), "l");
+        assert_eq!(l.len(), 1);
+        assert!(matches!(&*l[0].0, crate::value::ValueData::Var { .. }));
+        // wrong head arity → Fail (a one-slot fresh call against a 2-slot
+        // head fails to unify — control flow, not an error)
+        let steps = run("list.collect(l, [x, y]:: ok() end)");
+        assert!(steps.is_empty());
+        // body throw propagates out of for_each_solution
+        let steps = run("list.collect(l, [x]:: oops(x) end)");
+        assert_eq!(
+            thrown_string(steps[0].as_ref().unwrap_err()),
+            "oops/1 does not exist"
+        );
+        // collect-goal-shape error: a non-clause goal throws (the
+        // transcript's pinned last line)
+        let steps = run("list.collect(l, range.to(x, 1, 3))");
+        let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
+        assert_eq!(items[0], Value::string("goal".into()));
+        assert_eq!(items[1], Value::string("box".into()));
+    }
+
+    #[test]
+    fn map_collect_forms_and_filters() {
+        // pair form: keys ground-checked, values carried
+        let steps = run("map.collect(m, [k, v]:: range.to(k, 1, 4), v = k * k end)");
+        assert_eq!(
+            get(steps[0].as_ref().unwrap(), "m"),
+            int_map(&[(1, Some(1)), (2, Some(4)), (3, Some(9))])
+        );
+        // set form: one head param, key-only entries
+        let steps = run("map.collect(m, [k]:: range.through(k, 1, 3) end)");
+        assert_eq!(
+            get(steps[0].as_ref().unwrap(), "m"),
+            int_map(&[(1, None), (2, None), (3, None)])
+        );
+        // duplicate keys: the LAST solution wins (map semantics; n ∈ {1, 2})
+        let steps = run("map.collect(m, [k, v]:: range.to(n, 1, 3), k = 1, v = n end)");
+        assert_eq!(
+            get(steps[0].as_ref().unwrap(), "m"),
+            int_map(&[(1, Some(2))])
+        );
+        // wrong head arity → Fail (0 and 3 params)
+        assert!(run("map.collect(m, []:: ok() end)").is_empty());
+        assert!(run("map.collect(m, [a, b, c]:: ok() end)").is_empty());
+        // goal-slot shape error
+        let steps = run("map.collect(m, 42)");
+        let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
+        assert_eq!(items[0], Value::string("goal".into()));
+        assert_eq!(items[1], Value::string("int".into()));
+    }
+
+    #[test]
+    fn map_collect_non_ground_keys_are_skipped_observably() {
+        // the ADR-0015(b) filter reading, realized by map-key insertion
+        // failure: n = 1's solution leaves x unbound and contributes
+        // NOTHING; n = 2 inserts. If the skip misbehaved into a
+        // whole-collect failure this would be {}.
+        let steps = run(concat!(
+            "map.collect(m, [x]:: range.to(n, 1, 3), ",
+            "try_then_else([n > 1], [x = n], []) end)"
+        ));
+        assert_eq!(get(steps[0].as_ref().unwrap(), "m"), int_map(&[(2, None)]));
+        // the degenerate form: zero try solutions, the empty else leaves x
+        // unbound → {}
+        let steps = run("map.collect(m, [x]:: try_then_else([fail()], [x = 1], []) end)");
+        assert_eq!(get(steps[0].as_ref().unwrap(), "m"), int_map(&[]));
+        // a non-ground key (a box containing an unbound var) is skipped too
+        let steps = run("map.collect(m, [k]:: k = foo(never) end)");
+        assert_eq!(get(steps[0].as_ref().unwrap(), "m"), int_map(&[]));
+        // values may carry var trails (glossary `map`)
+        let steps = run("map.collect(m, [k, v]:: k = 1 end)");
+        let m = get(steps[0].as_ref().unwrap(), "m");
+        let mv = m.resolve_map().unwrap();
+        assert_eq!(mv.len(), 1);
+        let v = mv.get(&Value::int(1)).unwrap().clone().unwrap();
+        assert!(matches!(&*v.0, crate::value::ValueData::Var { .. }));
+    }
+
+    #[test]
+    fn collect_recollects_under_backtracking() {
+        // the collect call sits in the outer deque; for_each_solution
+        // restores everything, so each solution carries a fully
+        // re-collected l (the transcript's y/l entry)
+        let steps = run("range.to(y, 1, 3), l = [x for range.to(x, 1, 3)]");
+        assert_eq!(steps.len(), 2);
+        for (step, y) in steps.iter().zip([1, 2]) {
+            let b = step.as_ref().unwrap();
+            assert_eq!(int_binding(b, "y"), y);
+            assert_eq!(list_binding(b, "l"), vec![Value::int(1), Value::int(2)]);
+        }
+    }
+
+    #[test]
+    fn nested_collect_restores_outer_state() {
+        // an inner comprehension in an outer clause head: two outer
+        // solutions, each carrying a fully re-collected inner list — the
+        // inner for_each_solution's checkpoint/restore leaves the outer
+        // enumeration intact
+        let steps = run("l = [[y for range.to(y, 1, 3)] for range.to(i, 1, 3)]");
+        assert_eq!(steps.len(), 1);
+        let l = list_binding(steps[0].as_ref().unwrap(), "l");
+        assert_eq!(l.len(), 2);
+        for inner in &l {
+            assert_eq!(inner, &Value::list(vec![Value::int(1), Value::int(2)]));
+        }
+        // the explicit spelling: the inner collect runs INSIDE the outer
+        // for_each_solution (native recursion — the documented prototype
+        // limit)
+        let steps = run(concat!(
+            "list.collect(outer, [row]:: range.to(k, 1, 3), ",
+            "list.collect(row, [x]:: range.to(x, 1, 3) end) end)"
+        ));
+        assert_eq!(steps.len(), 1);
+        let outer = list_binding(steps[0].as_ref().unwrap(), "outer");
+        assert_eq!(outer.len(), 2);
+        for inner in &outer {
+            assert_eq!(inner, &Value::list(vec![Value::int(1), Value::int(2)]));
+        }
+    }
+
+    #[test]
+    fn embedded_collect_cannot_pollute_an_outer_else_guard() {
+        // the pollution regression: the inner collect's WITNESSES must not
+        // convince the outer guard that its try produced candidates —
+        // for_each_solution checkpoints the counter, so r = 2
+        let steps = run(concat!(
+            "q(out):: list.collect(out, [x]:: range.to(x, 1, 2) end) end\n",
+            "try_then_else([q(l), fail()], [r = 1], [r = 2])"
+        ));
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "r"), 2);
+    }
+
+    // ---- Phase ③: try_then_else (the soft cut) ----
+
+    #[test]
+    fn try_then_else_classify_then_and_else_fallthrough() {
+        let src = concat!(
+            "classify(x, out):: try_then_else([x > 0], [out = \"pos\"], ",
+            "[out = \"nonpos\"]) end\n",
+        );
+        let steps = run(&format!("{src}classify(5, r)"));
+        assert_eq!(str_binding(steps[0].as_ref().unwrap(), "r"), "pos");
+        let steps = run(&format!("{src}classify(-3, r)"));
+        assert_eq!(str_binding(steps[0].as_ref().unwrap(), "r"), "nonpos");
+        let steps = run(&format!("{src}classify(0, r)"));
+        assert_eq!(str_binding(steps[0].as_ref().unwrap(), "r"), "nonpos");
+    }
+
+    #[test]
+    fn try_then_else_every_try_solution_flows_through_then() {
+        // each try candidate drives the then block with that candidate's
+        // bindings; the else never runs (then succeeded, and even if it
+        // hadn't the witnesses would suppress it)
+        let steps = run(concat!(
+            "both(x, y):: try_then_else([range.to(x, 1, 3)], [y = x * 10], ",
+            "[y = 0]) end\n",
+            "both(x, y)"
+        ));
+        assert_eq!(steps.len(), 2);
+        for (step, (x, y)) in steps.iter().zip([(1, 10), (2, 20)]) {
+            let b = step.as_ref().unwrap();
+            assert_eq!((int_binding(b, "x"), int_binding(b, "y")), (x, y));
+        }
+    }
+
+    #[test]
+    fn then_block_generators_enumerate_under_each_try_solution() {
+        // x ∈ {1, 2} (half-open): x=1 → range.to(y, 1, 1) is empty → that
+        // try candidate contributes nothing; x=2 → y=1 — exactly [(2, 1)]
+        let steps = run("try_then_else([range.to(x, 1, 3)], [range.to(y, 1, x)], [])");
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!((int_binding(b, "x"), int_binding(b, "y")), (2, 1));
+    }
+
+    #[test]
+    fn else_reruns_per_outer_solution_when_try_is_empty() {
+        // the transcript's z/q entry: the guard re-pushes on every pass
+        let steps = run("range.to(z, 1, 3), try_then_else([fail()], [q = 1], [q = z])");
+        assert_eq!(steps.len(), 2);
+        for (step, (z, q)) in steps.iter().zip([(1, 1), (2, 2)]) {
+            let b = step.as_ref().unwrap();
+            assert_eq!((int_binding(b, "z"), int_binding(b, "q")), (z, q));
+        }
+    }
+
+    #[test]
+    fn try_solutions_suppress_else_even_when_then_fails() {
+        // the language.md sharp edge: the witness bumps at the try/then
+        // boundary, BEFORE the then block runs — so a try that yields
+        // candidates whose then always fails produces no top-level
+        // solution yet still suppresses else (x = 99 never binds)
+        let steps = run("try_then_else([range.to(x, 1, 3)], [fail()], [x = 99])");
+        assert!(steps.is_empty());
+    }
+
+    #[test]
+    fn empty_try_block_is_one_trivial_candidate() {
+        // an empty conjunction is one trivial candidate (Conj([])
+        // precedent): the witness runs immediately, then runs once, else
+        // suppressed
+        let steps = run("try_then_else([], [e = 1], [e = 2])");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "e"), 1);
+    }
+
+    #[test]
+    fn throw_in_try_unwinds() {
+        let steps = run("try_then_else([oops(1)], [x = 1], [x = 2])");
+        assert_eq!(
+            thrown_string(steps[0].as_ref().unwrap_err()),
+            "oops/1 does not exist"
+        );
+    }
+
+    #[test]
+    fn nested_if_else_composes() {
+        // inner IfElse in the then block: inner witnesses count toward the
+        // outer try/then segment (the inner IfElse IS an outer try-block
+        // goal); both guards suppress their else
+        let steps =
+            run("try_then_else([ok()], [try_then_else([ok()], [a = 1], [a = 2])], [a = 3])");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "a"), 1);
+        // inner IfElse in the try block
+        let steps = run(concat!(
+            "try_then_else([try_then_else([ok()], [x = 1], []), x = 1], ",
+            "[y = 1], [y = 2])"
+        ));
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!((int_binding(b, "x"), int_binding(b, "y")), (1, 1));
+    }
+
+    #[test]
+    fn failing_nested_if_else_does_not_leak_its_witness_to_the_outer_guard() {
+        // the witness-leak regression: the inner IfElse's try succeeds (its
+        // witness marks its owner serial) but its then+else fail, so the
+        // inner IfElse — the whole outer try block — has zero solutions.
+        // The outer else MUST run (language.md: else runs when the try
+        // block has no solutions); a shared counter would read the inner
+        // mark and wrongly suppress it. Owner scoping fixes this: the
+        // outer guard only ever sees its own serial.
+        let steps = run("try_then_else([try_then_else([x = 1], [fail()], [])], [y = 1], [y = 2])");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "y"), 2);
+        // same shape with the failing inner IfElse as a non-final try goal
+        let steps =
+            run("try_then_else([try_then_else([x = 1], [fail()], []), y = 1], [z = 1], [z = 2])");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "z"), 2);
+        // the succeeding sibling is unchanged: an inner IfElse that succeeds
+        // inside the outer try block still suppresses the outer else — via
+        // the OUTER witness (it runs once the inner goal succeeded), not
+        // the inner one
+        let steps =
+            run("try_then_else([try_then_else([ok()], [a = 1], [a = 2])], [b = 1], [b = 2])");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "b"), 1);
+    }
+
+    // ---- Phase ③: try_and ≡ sequential conjunction (ADR-0022(b)) ----
+
+    #[test]
+    fn try_and_is_ordinary_conjunction() {
+        // solution set AND order match the direct spelling
+        let lifted = run("try_and([range.to(a, 1, 3)], [b = a * a])");
+        let direct = run("range.to(a, 1, 3), b = a * a");
+        assert_eq!(lifted.len(), direct.len());
+        for (l, d) in lifted.iter().zip(direct.iter()) {
+            assert_eq!(l, d);
+        }
+        assert_eq!(lifted.len(), 2);
+    }
+
+    // ---- Phase ③: apply ----
+
+    #[test]
+    fn apply_box_form_enumerates() {
+        // syntactic box: the transcript's first apply entry
+        let steps = run("apply([n], range.to(0, 3))");
+        let ns: Vec<i64> = steps
+            .iter()
+            .map(|s| int_binding(s.as_ref().unwrap(), "n"))
+            .collect();
+        assert_eq!(ns, vec![0, 1, 2]);
+        // generators compose through apply: the pushed call re-dispatches
+        // through the normal path, so caller goals filter the enumeration
+        let steps = run("apply([n], range.to(0, 3)), n > 1");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "n"), 2);
+    }
+
+    #[test]
+    fn apply_dynamic_goal_over_a_carried_range_value() {
+        // the transcript's second apply entry: the goal is a variable
+        // bound at run time — the reason apply is a runtime builtin
+        let steps = run("r = range.to(0, 3), apply([n], r)");
+        assert_eq!(steps.len(), 3);
+        for (step, n) in steps.iter().zip([0, 1, 2]) {
+            let b = step.as_ref().unwrap();
+            assert_eq!(int_binding(b, "n"), n);
+            assert_eq!(
+                get(b, "r"),
+                Value::box_(
+                    crate::idents::id("range.to"),
+                    vec![Value::int(0), Value::int(3)]
+                )
+            );
+        }
+        // and over a var-carried SYNTACTIC list (args list re-embedded via
+        // value_to_term, box form)
+        let steps = run("l = [n], apply(l, range.to(0, 3))");
+        let ns: Vec<i64> = steps
+            .iter()
+            .map(|s| int_binding(s.as_ref().unwrap(), "n"))
+            .collect();
+        assert_eq!(ns, vec![0, 1, 2]);
+        // clause form with a var-carried args list
+        let steps = run("l = [choice, 1, 2], apply(l, [x, y, z]:: x = z end)");
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "choice"), 2);
+    }
+
+    #[test]
+    fn apply_clause_form_unifies_the_parameter_list() {
+        // the language.md example: choice = 2 and ONLY choice is named
+        // (clause-scoped x, y, z are not top-level vars)
+        let steps = run("apply([choice, 1, 2], [x, y, z]:: x = z end)");
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(int_binding(b, "choice"), 2);
+        assert_eq!(b.len(), 1, "only choice is named: {:?}", b);
+    }
+
+    #[test]
+    fn apply_length_mismatch_fails_without_running_the_body() {
+        // the explicit length check: call_clause's zip truncates silently,
+        // and this is the only path that can hit a mismatch. Without the
+        // check the body would run with y unbound and succeed. Fail, not
+        // throw (the list-unification reading).
+        let steps = run("apply([1], double(x, y):: y = x + x end)");
+        assert!(steps.is_empty());
+    }
+
+    #[test]
+    fn apply_type_errors() {
+        let mismatch = |src: &str, expected: &str, received: &str| {
+            let steps = run(src);
+            let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+            assert_eq!(head, crate::idents::id("db.error.type_mismatch"), "{src}");
+            assert_eq!(items[0], Value::string(expected.into()), "{src}");
+            assert_eq!(items[1], Value::string(received.into()), "{src}");
+        };
+        // non-list first arg (term shape + deref'd var cases)
+        mismatch("apply(1, ok())", "list", "int");
+        mismatch("apply(foo(1), ok())", "list", "box");
+        mismatch("apply(unbound, ok())", "list", "var");
+        // goal arg: term shapes
+        mismatch("apply([], 42)", "goal", "int");
+        mismatch(r#"apply([], "s")"#, "goal", "str");
+        mismatch("apply([], unbound)", "goal", "var");
+        // goal arg: a var bound to a non-box value
+        mismatch("s = \"str\", apply([], s)", "goal", "string");
+        // goal arg: a var bound to a clause VALUE box (no IR goals to call;
+        // callable clause values are the code-in-DB ADR's problem)
+        mismatch("c = [x]:: ok() end, apply([], c)", "goal", "clause");
+        // @apply in expression position hoists a 3-arg call → dispatch miss
+        let steps = run("x = @apply([1], ok())");
+        assert_eq!(
+            thrown_string(steps[0].as_ref().unwrap_err()),
+            "apply/3 does not exist"
+        );
+    }
+
+    // ---- Phase ③: clause-head expressions in reverse (item 1) ----
+
+    #[test]
+    fn clause_head_expressions_run_in_reverse() {
+        // end placement's new capability: the head expression computes per
+        // solution, after the body binds x
+        let steps = run("p(x, x + 1):: range.to(x, 1, 4) end, p(n, m)");
+        assert_eq!(steps.len(), 3);
+        for (step, (n, m)) in steps.iter().zip([(1, 2), (2, 3), (3, 4)]) {
+            let b = step.as_ref().unwrap();
+            assert_eq!((int_binding(b, "n"), int_binding(b, "m")), (n, m));
+        }
+    }
+
+    #[test]
+    fn head_hoist_effect_order_edge_is_accepted() {
+        // with caller-unbound args, body effects run BEFORE a
+        // head-expression hoist throws — the relational reading ADR-0015(b)
+        // already takes for comprehension heads, asserted deliberately
+        let mut machine = Machine::new();
+        let items = parse_top("p(x + 1):: log(\"side\") end, p(n)").expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let mut sols = machine.ask(goal, named);
+        let steps: Vec<_> = sols.by_ref().collect();
+        assert_eq!(steps.len(), 1);
+        let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
+        assert_eq!(items[0], Value::string("number".into()));
+        assert_eq!(items[1], Value::string("var".into()));
+        assert_eq!(sols.take_emitted(), vec!["side\n"]);
     }
 }

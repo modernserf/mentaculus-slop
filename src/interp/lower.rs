@@ -1,5 +1,7 @@
 //! Lowering: AST → IR desugaring (ADR-0022(i)), implementing the ADR-0012
-//! operator semantics and the ADR-0013 splat rewrite exactly.
+//! operator semantics, the ADR-0013 splat rewrite, and — as of phase ③ — the
+//! ADR-0014/0015 comprehension desugaring and the control constructs
+//! (ADR-0022(b)/(g)) exactly.
 //!
 //! Operators: comparisons lower to 2-arg goal calls; additive/multiplicative
 //! operators lower to splat-hoisted 3-arg calls with a compiler-fresh output
@@ -8,9 +10,19 @@
 //! enclosing goal, sibling splats left-to-right, nested splats
 //! innermost-first (ADR-0013 decision (a)).
 //!
+//! Phase ③ rewrites: comprehensions are pure sugar — `[x for goals]` ≡
+//! `@list.collect([x]:: goals end)`, the map forms over `map.collect` — a
+//! fresh output var, an inline clause whose parameter list IS the binding
+//! slot (ADR-0015), and a splat-hoisted collect call; no evaluation-time
+//! comprehension node exists. `try_then_else` lowers to `Goal::IfElse`;
+//! `try_and` lowers to plain sequential conjunction (the ADR-0022(b)
+//! documented simplification). `apply` is NOT lowered — it is a runtime
+//! builtin, because its goal argument may be a variable bound at run time.
+//!
 //! Deferred features raise [`LowerError::NotYetImplemented`] at lowering —
 //! reported as REPL errors, never silent failures (ADR-0022(c) amendment:
-//! floats and `//3` are cut from phase 1; comprehensions are phase 3).
+//! float literals are the one remaining deferral; comprehensions and the
+//! control constructs landed in phase ③).
 
 use crate::ast::{Ast, MapItem, Spanned};
 use crate::interp::builtins;
@@ -22,7 +34,7 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LowerError {
     /// The feature parses but is not evaluated yet (ADR-0022(c) amendment:
-    /// float literals; comprehensions are phase 3, ADR-0014/0015).
+    /// float literals are the only remaining deferral).
     NotYetImplemented(&'static str),
     /// `@` wrapped around something that is not a goal call. ADR-0013
     /// defines splat only over goal calls; the phase-1 plan does not specify
@@ -36,6 +48,11 @@ pub enum LowerError {
     /// `VALUE_HEAD_NAMES` (`clause`, error heads) are allowed: those names
     /// are value-box heads, not callables.
     BuiltinHeadCollision { head: String, arity: usize },
+    /// A goal-position control construct (`try_then_else`/`try_and`) with a
+    /// malformed block shape: the wrong number of arguments, or a block that
+    /// is not a list literal (`[...]`). Rendered as a REPL error like the
+    /// other lowering errors.
+    ControlBlockShape { head: String, blocks: usize },
 }
 
 impl std::fmt::Display for LowerError {
@@ -44,6 +61,9 @@ impl std::fmt::Display for LowerError {
             Self::NotYetImplemented(what) => write!(f, "not yet implemented: {what}"),
             Self::SplatNotACall => write!(f, "splat (@) must wrap a goal call"),
             Self::BuiltinHeadCollision { head, arity } => write!(f, "{head}/{arity} is a builtin"),
+            Self::ControlBlockShape { head, blocks } => {
+                write!(f, "{head} expects {blocks} list blocks")
+            }
         }
     }
 }
@@ -208,10 +228,19 @@ impl<'t> Lowerer<'t> {
             // legal data).
             Ast::ListClause(params, body) => self.lower_clause(params, body),
             Ast::BoxClause(_, params, body) => self.lower_clause(params, body),
-            // Phase 3 (ADR-0014/0015): comprehensions are `list.collect` /
-            // `map.collect` splat-desugarings; no builtin exists yet.
-            Ast::ListComp { .. } | Ast::SetComp { .. } | Ast::MapComp { .. } => {
-                Err(LowerError::NotYetImplemented("comprehensions (phase 3)"))
+            // Phase ③ (ADR-0014/0015): comprehensions are exact sugar — a
+            // fresh output var, an inline clause whose parameter list IS the
+            // binding slot, and a splat-hoisted collect call. Free variables
+            // are clause-local (see `lower_comprehension`).
+            Ast::ListComp { binding, goals } => {
+                self.lower_comprehension(std::slice::from_ref(binding), goals, "list.collect")
+            }
+            Ast::SetComp { binding, goals } => {
+                self.lower_comprehension(std::slice::from_ref(binding), goals, "map.collect")
+            }
+            Ast::MapComp { key, value, goals } => {
+                let params = [(**key).clone(), (**value).clone()];
+                self.lower_comprehension(&params, goals, "map.collect")
             }
             // Comparisons are 2-arg goals with no splat form; in *expression*
             // position the operator is an ordinary box (ADR-0012): inert data.
@@ -273,6 +302,13 @@ impl<'t> Lowerer<'t> {
     /// registers its variables (and its lowering errors still surface).
     fn lower_goal_item(&mut self, item: &Spanned<Ast>) -> Result<Vec<Goal>, LowerError> {
         match &item.node {
+            // Goal-position control constructs (ADR-0022(b)/(g), phase ③):
+            // recognized by head name BEFORE the generic box-call path.
+            // Expression position keeps them inert boxes (generic
+            // `lower_expr` path — legal data, never dispatched).
+            Ast::Box { head, items } if head == "try_and" || head == "try_then_else" => {
+                self.lower_control_construct(head, items)
+            }
             // Named clause literal in goal position: a *definition*
             // (ADR-0022(e) as amended). It lowers to `Goal::Define` — the
             // session clause store registers it when the machine runs the
@@ -365,16 +401,33 @@ impl<'t> Lowerer<'t> {
     /// Splat hoists from parameter expressions belong to the clause
     /// (ADR-0013's innermost-enclosing-goal rule applied to clause heads):
     /// they are captured locally — without disturbing hoists pending for the
-    /// enclosing goal — and fused to the **front of the stored body**, so the
-    /// machine runs them at call time, after parameter/argument unification.
-    /// This replaces the phase-1 behavior where placement depended on the
-    /// body's first item draining the pending hoists: an empty body drained
-    /// nothing and the hoists escaped to the definition site (`p(x + 1)::
-    /// end` alone ran `+(t, x, 1)` on an unbound `x` and threw at definition
-    /// time). Known limitation, handed to phase ③ with the comprehension
-    /// work: a head expression cannot run in reverse (`[n * n]::`-style
-    /// slots need `n` before the hoist) — ADR-0014/0015 desugaring must
-    /// account for it when `list.collect` lands.
+    /// enclosing goal — and fused to the **END of the stored body**, after
+    /// all body goals. Phase ③ supersedes the phase-② plan pin ("param-
+    /// hoists run at call time, at the front of the body") with this
+    /// placement; rationale:
+    ///
+    /// - **Subsumption.** For a normal call, params unify against
+    ///   caller-bound args before the body runs; if the body doesn't rebind
+    ///   the head-expression variables, the hoist computes the same thing at
+    ///   the end. Ordering relative to the body only matters when the body
+    ///   binds those variables (reverse mode) — and end placement is what
+    ///   makes that work.
+    /// - **New capability, relational reading.** `p(x + 1, y):: range.to(x,
+    ///   1, 4) end, p(n, m)` now enumerates `(1, 2), (2, 3), (3, 4)` — the
+    ///   head expression computes per solution after the body binds `x`.
+    ///   Under front placement this threw `type_mismatch` on every
+    ///   expression-head comprehension and every reverse-mode head.
+    /// - **Effect-order edge, accepted.** With caller-unbound args, body
+    ///   effects (logs, spliced definitions) now run *before* a head-
+    ///   expression hoist throws, and `p(x + 1):: fail() end` with unbound
+    ///   `x` now fails cleanly instead of throwing — the relational reading
+    ///   (the clause's solutions are what fail or succeed; a head that never
+    ///   computes throws only for solutions that reach it). This is the
+    ///   reading ADR-0015(b) already takes for comprehension heads.
+    ///
+    /// (ADR-0013's clause-head application was never ADR-pinned — the front
+    /// placement was a phase-② plan pin — so no ADR edit; this comment is
+    /// the supersession record.)
     fn lower_clause(
         &mut self,
         params: &[Spanned<Ast>],
@@ -388,16 +441,112 @@ impl<'t> Lowerer<'t> {
         }
         // Capture exactly the hoists the parameters produced; anything
         // pending below `hoist_base` belongs to an enclosing goal and stays
-        // pending.
-        let mut fused: Vec<Goal> = self.hoisted.drain(hoist_base..).collect();
+        // pending. The captured hoists fuse AFTER the body goals (end
+        // placement — see the doc comment above).
+        let param_hoists: Vec<Goal> = self.hoisted.drain(hoist_base..).collect();
+        let mut fused: Vec<Goal> = Vec::new();
         for item in body {
             fused.extend(self.lower_goal_item(item)?);
         }
+        fused.extend(param_hoists);
         self.scopes.pop();
         Ok(Term::Clause {
             params: pt,
             body: fused,
         })
+    }
+
+    /// ADR-0014/0015: comprehensions are exact sugar — `[x for goals]` ≡
+    /// `@list.collect([x]:: goals end)`: a fresh output var, an inline
+    /// clause whose parameter list IS the binding slot(s) (ADR-0015 —
+    /// clause-head slots, so expression heads work via `lower_clause`'s
+    /// end-placed param hoists), and a splat-hoisted collect call. The hoist
+    /// lands in `self.hoisted`, so the existing flush machinery gives the
+    /// ADR-0014 rewrite for free: the collect call hoists immediately before
+    /// the innermost enclosing goal, sibling splats left-to-right, nested
+    /// splats innermost-first, and a comprehension nested inside another
+    /// splat composes without new rules.
+    ///
+    /// **Free variables are clause-local** (plan pin): `lower_clause` lowers
+    /// the binding and the body goals in a fresh scope, and the collect's
+    /// alpha-rename at run time covers the whole clause tree — a body goal
+    /// cannot co-refer with an enclosing variable (`y = 5, l = [x for ok(),
+    /// x = y]` collects `[_]`, not `[5]` — the body's `y` is a fresh,
+    /// never-bound clause var). This matches the direct spelling
+    /// `list.collect(l, [x]:: … end)` exactly (inline clause literals have
+    /// their own scope — phase-② behavior) and is forced by the
+    /// architecture: whole-tree renaming would detach any outer alias.
+    /// ADR-0014's "the body goals see exactly the enclosing scope" reads as
+    /// "scope = the desugared clause literal's own scope at the point of
+    /// use" — flagged for the next doc pass.
+    fn lower_comprehension(
+        &mut self,
+        bindings: &[Spanned<Ast>],
+        goals: &[Spanned<Ast>],
+        collect_head: &'static str,
+    ) -> Result<Term, LowerError> {
+        let out = self.fresh_unnamed();
+        let clause = self.lower_clause(bindings, goals)?;
+        self.register(collect_head);
+        self.hoisted.push(Goal::Call {
+            head: collect_head.to_string(),
+            args: vec![out.clone(), clause],
+        });
+        Ok(out)
+    }
+
+    /// Goal-position `try_then_else([try...], [then...], [else...])` and
+    /// `try_and([a...], [b...])` (ADR-0022(b)/(g), language.md control-flow
+    /// vocabulary). Each block must be a list literal; its elements lower as
+    /// goal items in the CURRENT scope — blocks share the enclosing scope
+    /// (their variables co-refer with surrounding goals, unlike clause
+    /// bodies). `try_then_else` produces [`Goal::IfElse`]; `try_and` is
+    /// ordinary sequential conjunction (the ADR-0022(b) documented
+    /// simplification — the ADR-0011 concurrent version lands over the same
+    /// kernel later). Malformed forms (wrong arity, non-list block) are
+    /// [`LowerError::ControlBlockShape`].
+    fn lower_control_construct(
+        &mut self,
+        head: &str,
+        items: &[Spanned<Ast>],
+    ) -> Result<Vec<Goal>, LowerError> {
+        let expected = match head {
+            "try_and" => 2,
+            _ => 3, // try_then_else
+        };
+        let malformed = || LowerError::ControlBlockShape {
+            head: head.to_string(),
+            blocks: expected,
+        };
+        if items.len() != expected {
+            return Err(malformed());
+        }
+        let mut blocks: Vec<Vec<Goal>> = Vec::with_capacity(expected);
+        for item in items {
+            let Ast::List(goal_items) = &item.node else {
+                return Err(malformed());
+            };
+            let mut goals = Vec::with_capacity(goal_items.len());
+            for g in goal_items {
+                goals.extend(self.lower_goal_item(g)?);
+            }
+            blocks.push(goals);
+        }
+        if head == "try_and" {
+            // Sequential conjunction: concatenate in order (the machine's
+            // Conj arm splices elementwise; a flat vector is the same goal
+            // sequence a clause body would carry).
+            Ok(blocks.into_iter().flatten().collect())
+        } else {
+            let else_goals = blocks.pop().expect("3 blocks");
+            let then_goals = blocks.pop().expect("3 blocks");
+            let try_goals = blocks.pop().expect("3 blocks");
+            Ok(vec![Goal::IfElse {
+                try_goals,
+                then_goals,
+                else_goals,
+            }])
+        }
     }
 }
 
@@ -530,19 +679,265 @@ mod tests {
     }
 
     #[test]
-    fn comprehension_lowering_is_rejected() {
-        let err = lower_src("list = [x for goal(y)]").unwrap_err();
+    fn comprehension_lowers_to_the_collect_desugaring() {
+        // ADR-0014: `[x for goals]` ≡ @list.collect([x]:: goals end) — a
+        // fresh output var, the hoisted collect call, the binding as the
+        // clause's single param
+        let (goal, named) = lower_src("list = [x for goal(y), another(x, y)]").unwrap();
+        assert_eq!(
+            named.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+            vec!["list"],
+            "the comprehension's fresh output var is unnamed"
+        );
+        let goals = flat(&[goal]);
+        assert_eq!(goals.len(), 2);
+        let Goal::Call { head, args } = &goals[0] else {
+            panic!("expected the collect hoist, got {:?}", goals[0])
+        };
+        assert_eq!(head, "list.collect");
+        assert_eq!(args.len(), 2);
+        assert!(matches!(&args[0], Term::Var { name: None, .. }));
+        let Term::Clause { params, body } = &args[1] else {
+            panic!("expected the inline clause")
+        };
+        assert_eq!(params.len(), 1, "the binding IS the head slot (ADR-0015)");
+        assert!(matches!(&params[0], Term::Var { name: Some(n), .. } if n == "x"));
+        assert_eq!(body.len(), 2);
+        assert!(matches!(&body[0], Goal::Call { head, .. } if head == "goal"));
+        assert!(matches!(&body[1], Goal::Call { head, .. } if head == "another"));
+        assert!(matches!(&goals[1], Goal::Call { head, args } if head == "=" && args.len() == 2));
+        // set form: map.collect with a 1-param clause
+        let (goal, _) = lower_src("s = {x for goal(x)}").unwrap();
+        let goals = flat(&[goal]);
+        let Goal::Call { head, args } = &goals[0] else {
+            panic!("expected the collect hoist")
+        };
+        assert_eq!(head, "map.collect");
+        let Term::Clause { params, .. } = &args[1] else {
+            panic!("expected the inline clause")
+        };
+        assert_eq!(params.len(), 1);
+        // pair form: map.collect with a 2-param clause (ADR-0005's pair
+        // binding = the two-parameter inline clause)
+        let (goal, _) = lower_src("m = {k => v for goal(k)}").unwrap();
+        let goals = flat(&[goal]);
+        let Goal::Call { head, args } = &goals[0] else {
+            panic!("expected the collect hoist")
+        };
+        assert_eq!(head, "map.collect");
+        let Term::Clause { params, .. } = &args[1] else {
+            panic!("expected the inline clause")
+        };
+        assert_eq!(params.len(), 2);
+    }
+
+    #[test]
+    fn comprehension_free_variables_are_clause_local() {
+        // Plan pin: the binding and body goals lower in lower_clause's
+        // fresh scope, and the collect's alpha-rename covers the whole
+        // clause tree — a body goal cannot co-refer with an enclosing
+        // variable. `y = 5, l = [x for ok(), x = y]` collects [_], not [5].
+        let (goal, named) = lower_src("y = 5, l = [x for ok(), x = y]").unwrap();
+        let top_y = &named.iter().find(|(n, _)| n == "y").expect("top-level y").1;
+        let goals = flat(&[goal]);
+        let Goal::Call { args, .. } = &goals[1] else {
+            panic!("expected the collect hoist")
+        };
+        let Term::Clause { body, .. } = &args[1] else {
+            panic!("expected the inline clause")
+        };
+        let Goal::Call { args, .. } = &body[1] else {
+            panic!("expected =(x, y)")
+        };
+        let Term::Var { id: body_y, .. } = &args[1] else {
+            panic!("expected a var")
+        };
+        assert_ne!(body_y, top_y, "the body's y is a fresh clause var");
+    }
+
+    #[test]
+    fn head_expression_comprehension_has_the_range_goal_before_the_hoist() {
+        // `[n * n for range.to(n, 1, 4)]`: the binding is a clause-head
+        // slot; the head expression's splat hoist *(t, n, n) fuses AFTER
+        // the body goals (end placement) — the item-1 regression that makes
+        // expression heads computable in reverse
+        let (goal, _) = lower_src("l = [n * n for range.to(n, 1, 4)]").unwrap();
+        let goals = flat(&[goal]);
+        let Goal::Call { args, .. } = &goals[0] else {
+            panic!("expected the collect hoist")
+        };
+        let Term::Clause { params, body } = &args[1] else {
+            panic!("expected the inline clause")
+        };
+        assert_eq!(params.len(), 1);
+        let heads: Vec<&str> = body
+            .iter()
+            .map(|g| match g {
+                Goal::Call { head, .. } => head.as_str(),
+                other => panic!("unexpected goal {other:?}"),
+            })
+            .collect();
+        assert_eq!(heads, vec!["range.to", "*"]);
+    }
+
+    #[test]
+    fn clause_head_reverse_mode_stores_body_before_hoist() {
+        // item 1: `p(x + 1, y):: range.to(x, 1, 3) end` stores range.to
+        // AHEAD of the head-expression hoist +(t, x, 1)
+        let (goal, _) = lower_src("p(x + 1, y):: range.to(x, 1, 3) end").unwrap();
+        let goals = flat(&[goal]);
+        let Goal::Define { clause, .. } = &goals[0] else {
+            panic!("expected Define")
+        };
+        let Term::Clause { body, .. } = clause else {
+            panic!("Define carries Term::Clause")
+        };
+        let heads: Vec<&str> = body
+            .iter()
+            .map(|g| match g {
+                Goal::Call { head, .. } => head.as_str(),
+                other => panic!("unexpected goal {other:?}"),
+            })
+            .collect();
+        assert_eq!(heads, vec!["range.to", "+"]);
+    }
+
+    #[test]
+    fn control_constructs_lower_in_the_current_scope() {
+        // try_and ≡ sequential conjunction: the blocks' goals concatenate
+        // in order
+        let (goal, _) = lower_src("try_and([a = 1], [b = 2])").unwrap();
+        let goals = flat(&[goal]);
+        let heads: Vec<&str> = goals
+            .iter()
+            .map(|g| match g {
+                Goal::Call { head, .. } => head.as_str(),
+                other => panic!("unexpected goal {other:?}"),
+            })
+            .collect();
+        assert_eq!(heads, vec!["=", "="]);
+        // blocks share the enclosing scope: the x in the second block is
+        // the TOP-LEVEL x (one VarId across blocks and the enclosing goal)
+        let (goal, named) = lower_src("x = 0, try_and([x = 1], [y = x])").unwrap();
+        let top_x = &named.iter().find(|(n, _)| n == "x").expect("top x").1;
+        let goals = flat(&[goal]);
+        assert_eq!(goals.len(), 3);
+        let Goal::Call { args, .. } = &goals[2] else {
+            panic!("expected =(y, x)")
+        };
+        let Term::Var { id: block_x, .. } = &args[1] else {
+            panic!("expected a var")
+        };
+        assert_eq!(block_x, top_x);
+        // try_then_else → Goal::IfElse with three lowered blocks
+        let (goal, _) = lower_src("try_then_else([a = 1], [b = 2], [c = 3])").unwrap();
+        let goals = flat(&[goal]);
+        assert_eq!(goals.len(), 1);
+        let Goal::IfElse {
+            try_goals,
+            then_goals,
+            else_goals,
+        } = &goals[0]
+        else {
+            panic!("expected IfElse, got {:?}", goals[0])
+        };
+        assert_eq!(try_goals.len(), 1);
+        assert_eq!(then_goals.len(), 1);
+        assert_eq!(else_goals.len(), 1);
+    }
+
+    #[test]
+    fn malformed_control_construct_is_a_lowering_error() {
+        let err = lower_src("try_and(ok(), [b = 2])").unwrap_err();
         assert_eq!(
             err,
-            LowerError::NotYetImplemented("comprehensions (phase 3)")
+            LowerError::ControlBlockShape {
+                head: "try_and".into(),
+                blocks: 2
+            }
         );
-        let err = lower_src("{x for goal(x)}").unwrap_err();
-        assert!(matches!(err, LowerError::NotYetImplemented(_)));
-        let err = lower_src("{k => v for goal(x)}").unwrap_err();
-        assert!(matches!(err, LowerError::NotYetImplemented(_)));
-        // nested inside anything, too
-        let err = lower_src("foo([x for goal(x)])").unwrap_err();
-        assert!(matches!(err, LowerError::NotYetImplemented(_)));
+        assert_eq!(err.to_string(), "try_and expects 2 list blocks");
+        // wrong arity
+        assert!(matches!(
+            lower_src("try_and([ok()])").unwrap_err(),
+            LowerError::ControlBlockShape { .. }
+        ));
+        assert!(matches!(
+            lower_src("try_then_else([ok()], [ok()])").unwrap_err(),
+            LowerError::ControlBlockShape { .. }
+        ));
+        assert!(matches!(
+            lower_src("try_then_else([ok()], [ok()], [ok()], [ok()])").unwrap_err(),
+            LowerError::ControlBlockShape { .. }
+        ));
+        // non-list block
+        assert!(matches!(
+            lower_src("try_then_else(ok(), [ok()], [ok()])").unwrap_err(),
+            LowerError::ControlBlockShape { .. }
+        ));
+    }
+
+    #[test]
+    fn comprehension_nested_in_a_splat_hoists_before_the_enclosing_call() {
+        // ADR-0014 composition: foo([x for ok()]) → the collect hoists
+        // before foo's call (ADR-0013's textual, innermost-first order —
+        // no new lowering rules)
+        let (goal, _) = lower_src("foo([x for ok()])").unwrap();
+        let goals = flat(&[goal]);
+        assert_eq!(goals.len(), 2);
+        assert!(matches!(&goals[0], Goal::Call { head, .. } if head == "list.collect"));
+        assert!(matches!(&goals[1], Goal::Call { head, .. } if head == "foo"));
+    }
+
+    #[test]
+    fn expression_position_control_constructs_stay_inert_boxes() {
+        // apply, try_and, try_then_else in expression position are ordinary
+        // boxes (legal data, never dispatched — apply is a runtime builtin,
+        // so ITS expression-position form must stay a box too)
+        for src in [
+            "x = apply([1], ok())",
+            "x = try_and([ok()], [ok()])",
+            "x = try_then_else([ok()], [ok()], [ok()])",
+        ] {
+            let items = parse_top(src).unwrap();
+            let mut idents = Idents::new();
+            // the goal-position lowering of `x = ...` — the rhs goes through
+            // lower_expr; assert it produces an = call over a Box term
+            let (goal, _) = lower(&items, &mut idents).unwrap();
+            let goals = flat(&[goal]);
+            let Goal::Call { head, args } = &goals[goals.len() - 1] else {
+                panic!("expected = call")
+            };
+            assert_eq!(head, "=");
+            assert!(
+                matches!(&args[1], Term::Box { .. }),
+                "{src}: rhs must stay a Box term, got {:?}",
+                args[1]
+            );
+        }
+    }
+
+    #[test]
+    fn new_builtin_heads_reject_definitions() {
+        // every phase-③ head is in HEAD_NAMES → the collision check fires
+        for (src, head, arity) in [
+            ("try_and(x, y):: ok() end", "try_and", 2),
+            ("try_then_else(x, y, z):: ok() end", "try_then_else", 3),
+            ("apply(x, y):: ok() end", "apply", 2),
+            ("list.collect(x, y):: ok() end", "list.collect", 2),
+            ("map.collect(x, y):: ok() end", "map.collect", 2),
+            ("string.concat(x, y, z):: ok() end", "string.concat", 3),
+        ] {
+            let err = lower_src(src).unwrap_err();
+            assert_eq!(
+                err,
+                LowerError::BuiltinHeadCollision {
+                    head: head.into(),
+                    arity
+                },
+                "{src}"
+            );
+        }
     }
 
     #[test]
@@ -708,8 +1103,11 @@ mod tests {
         };
         assert_eq!(body.len(), 1);
         assert!(matches!(&body[0], Goal::Call { head, args } if head == "+" && args.len() == 3));
-        // non-empty body: the hoist is fused at the FRONT, before the body
-        // items (placement no longer depends on the first item's drain)
+        // non-empty body: the hoist is fused at the END, after the body
+        // items (phase ③'s supersession of the phase-② front placement —
+        // this is what lets head expressions run in reverse; the machine
+        // tests prove the observable behavior is unchanged for normal
+        // calls, since params unify before the body either way)
         let (goal, _) = lower_src("p(x + 1):: q(x) end").unwrap();
         let goals = flat(&[goal]);
         let Goal::Define { clause, .. } = &goals[0] else {
@@ -725,7 +1123,7 @@ mod tests {
                 other => panic!("unexpected goal {other:?}"),
             })
             .collect();
-        assert_eq!(heads, vec!["+", "q"]);
+        assert_eq!(heads, vec!["q", "+"]);
     }
 
     #[test]

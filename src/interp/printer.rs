@@ -301,6 +301,41 @@ mod tests {
     }
 
     #[test]
+    fn renders_collected_collections_and_round_trips() {
+        // the transcript's collected shapes: lists, pair maps, set maps
+        let mut idents = Idents::new();
+        let l = Value::list(vec![Value::int(1), Value::int(4), Value::int(9)]);
+        assert_eq!(render(&l, &idents), "[1, 4, 9]");
+        roundtrip(l, &mut idents);
+        let mut pair_map = im::OrdMap::new();
+        pair_map.insert(Value::int(1), Some(Value::int(1)));
+        pair_map.insert(Value::int(2), Some(Value::int(4)));
+        let m = Value::map(pair_map);
+        assert_eq!(render(&m, &idents), "{1 => 1, 2 => 4}");
+        roundtrip(m, &mut idents);
+        let mut set = im::OrdMap::new();
+        set.insert(Value::int(1), None);
+        set.insert(Value::int(2), None);
+        set.insert(Value::int(3), None);
+        let s = Value::map(set);
+        assert_eq!(render(&s, &idents), "{1, 2, 3}");
+        roundtrip(s, &mut idents);
+    }
+
+    #[test]
+    fn var_trail_map_value_renders_underscore() {
+        // glossary `map`: values may contain variables — an unbound leaf
+        // renders `_` (a collected value may carry var trails)
+        let idents = Idents::new();
+        let mut m = im::OrdMap::new();
+        m.insert(
+            Value::int(1),
+            Some(Value::var_trail("v".into(), crate::value::VarId::fresh())),
+        );
+        assert_eq!(render(&Value::map(m), &idents), "{1 => _}");
+    }
+
+    #[test]
     fn register_is_deterministic_and_reversible() {
         let mut idents = Idents::new();
         let a = idents.register("list");

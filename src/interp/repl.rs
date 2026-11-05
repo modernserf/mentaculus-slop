@@ -235,6 +235,140 @@ mod tests {
     }
 
     #[test]
+    fn phase3_acceptance_transcript() {
+        // The phase-3 plan's goal transcript, verbatim (`;` continues at the
+        // ` ? ` prompt; blank lines stop single-solution entries; the plan
+        // elides the prompts).
+        let input = concat!(
+            "squares = [n * n for range.to(n, 1, 4)]\n",
+            "\n",
+            "big = [x for range.to(x, 1, 10), x > 7]\n",
+            "\n",
+            "none = [x for fail()]\n",
+            "\n",
+            "sums = [a + b for range.to(a, 1, 3), range.to(b, 1, 3)]\n",
+            "\n",
+            "m = {x => x * x for range.to(x, 1, 4)}\n",
+            "\n",
+            "s = {x for range.to(x, 1, 4)}\n",
+            "\n",
+            "list.collect(l, [x]:: range.through(x, 1, 3) end), log(l)\n",
+            "\n",
+            "range.to(y, 1, 3), l = [x for range.to(x, 1, 3)]\n",
+            ";\n;\n",
+            "classify(x, out):: try_then_else([x > 0], [out = \"pos\"], [out = \"nonpos\"]) end\n",
+            "\n",
+            "classify(5, r)\n",
+            "\n",
+            "classify(-3, r)\n",
+            "\n",
+            "classify(0, r)\n",
+            "\n",
+            "both(x, y):: try_then_else([range.to(x, 1, 3)], [y = x * 10], [y = 0]) end\n",
+            "\n",
+            "both(x, y)\n",
+            ";\n;\n",
+            "range.to(z, 1, 3), try_then_else([fail()], [q = 1], [q = z])\n",
+            ";\n;\n",
+            "apply([n], range.to(0, 3))\n",
+            ";\n;\n;\n",
+            "r = range.to(0, 3), apply([n], r)\n",
+            ";\n;\n;\n",
+            "apply([choice, 1, 2], [x, y, z]:: x = z end)\n",
+            "\n",
+            "try_and([range.to(a, 1, 3)], [b = a * a])\n",
+            ";\n;\n",
+            "count(n):: try_then_else([n > 0], [log(n), count(n - 1)], [ok()]) end\n",
+            "\n",
+            "count(2)\n",
+            "\n",
+            "string.concat(out, \"foo\", \"bar\"), log(out)\n",
+            "\n",
+            "list.collect(l, range.to(x, 1, 3))\n",
+        );
+        let expected = concat!(
+            "> ",
+            "squares = [1, 4, 9]\n ? ",
+            "> ",
+            "big = [8, 9]\n ? ",
+            "> ",
+            "none = []\n ? ",
+            "> ",
+            "sums = [2, 3, 3, 4]\n ? ",
+            "> ",
+            "m = {1 => 1, 2 => 4, 3 => 9}\n ? ",
+            "> ",
+            "s = {1, 2, 3}\n ? ",
+            "> ",
+            "[1, 2, 3]\nl = [1, 2, 3]\n ? ",
+            "> ",
+            "y = 1\nl = [1, 2]\n ? ",
+            "y = 2\nl = [1, 2]\n ? ",
+            "fail()\n> ",
+            "ok()\n ? ",
+            "> ",
+            "r = \"pos\"\n ? ",
+            "> ",
+            "r = \"nonpos\"\n ? ",
+            "> ",
+            "r = \"nonpos\"\n ? ",
+            "> ",
+            "ok()\n ? ",
+            "> ",
+            "x = 1\ny = 10\n ? ",
+            "x = 2\ny = 20\n ? ",
+            "fail()\n> ",
+            "z = 1\nq = 1\n ? ",
+            "z = 2\nq = 2\n ? ",
+            "fail()\n> ",
+            "n = 0\n ? ",
+            "n = 1\n ? ",
+            "n = 2\n ? ",
+            "fail()\n> ",
+            "r = range.to(0, 3)\nn = 0\n ? ",
+            "r = range.to(0, 3)\nn = 1\n ? ",
+            "r = range.to(0, 3)\nn = 2\n ? ",
+            "fail()\n> ",
+            "choice = 2\n ? ",
+            "> ",
+            "a = 1\nb = 1\n ? ",
+            "a = 2\nb = 4\n ? ",
+            "fail()\n> ",
+            "ok()\n ? ",
+            "> ",
+            "2\n1\nok()\n ? ",
+            "> ",
+            // (bindings render with the writeq renderer, so the string
+            // quotes — the plan's transcript elides the quotes)
+            "foobar\nout = \"foobar\"\n ? ",
+            "> ",
+            "Error: db.error.type_mismatch(\"goal\", \"box\")\n",
+            "> ",
+        );
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
+    fn multi_line_comprehension_definition_via_continuation() {
+        // a named definition whose body uses a comprehension, typed across
+        // the continuation prompt (the `::`-without-`end` heuristic). The
+        // comprehension's free variables are clause-local (the plan pin):
+        // its bounds must be self-contained — a clause-parameter reference
+        // (`range.to(x, 1, n)`) would be a fresh, never-bound var in the
+        // desugared inner clause and enumerate forever.
+        let input = concat!(
+            "squares(out)::\n",
+            "out = [x * x for range.to(x, 1, 4)]\n",
+            "end\n",
+            "\n",
+            "squares(l)\n",
+            "\n",
+        );
+        let expected = "> | | ok()\n ? > l = [1, 4, 9]\n ? > ";
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
     fn phase2_acceptance_transcript() {
         // The phase-2 plan's goal transcript, verbatim. (History: the plan's
         // original drafting wrote the small-number enumeration examples as

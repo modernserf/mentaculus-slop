@@ -74,4 +74,28 @@ pub enum Goal {
         name: String,
         clause: Term,
     },
+    /// The soft-cut conditional (`try_then_else`, language.md): every try
+    /// solution flows through the then block with that solution's bindings;
+    /// zero try solutions run the else block once. Lowering produces this
+    /// from the `try_then_else([...], [...], [...])` goal form; the blocks
+    /// lower in the enclosing scope (their variables co-refer with
+    /// surrounding goals — unlike clause bodies).
+    IfElse {
+        try_goals: Vec<Goal>,
+        then_goals: Vec<Goal>,
+        else_goals: Vec<Goal>,
+    },
+    /// Internal only: synthesized by `step()`'s IfElse arm when it splices
+    /// `try ++ [Witness] ++ then`. Never appears in stored IR (lowering
+    /// never produces it; `rename_goal`/`goal_value` carry trivial
+    /// unreachable arms). The owner serial is allocated per IfElse
+    /// execution; running the marker records it in the machine's witness
+    /// set — once per try candidate, at the try/then boundary — and the
+    /// matching guard consults ONLY its own serial on pop, so nested
+    /// constructs' witnesses can never reach each other's else decision.
+    /// It sits after the try goals on the deque, so it runs iff the try
+    /// conjunction succeeded for that candidate.
+    Witness {
+        owner: u32,
+    },
 }
