@@ -125,6 +125,7 @@ Cross-cutting docs:
 - [0019 — Uuid values: a uuid is a 0-item box whose tag is the uuid, no `uuid` primitive type; `uuid.of`/`uuid.parse`/`uuid.format`/`uuid.now` generation vocabulary; question #44 (uuid portion) resolved](adr/0019-uuid-values.md)
 - [0020 — Schema requiredness: `db.schema.attr_required` enforced at commit — at least one value per required attr, transitive through `db.schema.extends`, batch-local checks with a declaration-time member scan](adr/0020-schema-attr-required.md)
 - [0021 — Query interface ownership: the database owns the planned datom-pattern interface (`db.datom`/`db.query`), per-pattern index selection and within-form permutation only; low-level index access engine-internal, high-level vocabulary user-space](adr/0021-query-interface-ownership.md)
+- [0022 — Prototype interpreter scope: tree-walking REPL over a desugared IR, DFS kernel (concurrency deferred), day-one unification/arithmetic pins, session store in place of code-in-DB, v1 builtin surface, phase plan](adr/0022-prototype-interpreter-scope.md)
 
 ## Open Questions
 
