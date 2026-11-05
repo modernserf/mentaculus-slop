@@ -235,6 +235,99 @@ mod tests {
     }
 
     #[test]
+    fn phase2_acceptance_transcript() {
+        // The phase-2 plan's goal transcript, verbatim. (History: the plan's
+        // original drafting wrote the small-number enumeration examples as
+        // if `range.to`'s ceiling were inclusive; ADR-0017 §1 pins it
+        // half-open — [min, max) — and the plan's own `range.to(3, 1, 3)` →
+        // fail() line and overflow example agree, so the plan was corrected
+        // to the sources below: upto(3, x) for 0, 1, 2; range.to(x, 1, 4)
+        // for 1, 2, 3; range.to(0, 11) for n = 9 then n = 10.)
+        let input = concat!(
+            "double(x, y):: y = x + x end\n",
+            "\n", // Enter at the ` ? ` prompt stops the single-solution entry
+            "double(3, y)\n",
+            "\n",
+            "double(3, 6)\n",
+            "\n",
+            "upto(n, out):: range.to(out, 0, n) end\n",
+            "\n",
+            "upto(3, x)\n;\n;\n;\n",
+            "range.to(x, 1, 4), log(x)\n;\n;\n;\n",
+            "r = range.to(0, 11), range(n, r), n > 8\n;\n;\n",
+            "range.to(3, 1, 3)\n",
+            "range.through(3, 1, 3)\n",
+            "\n",
+            "nope(1)\n",
+        );
+        let expected = concat!(
+            "> ",
+            "ok()\n ? ", // the double definition (blank line stops it)
+            "> ",
+            "y = 6\n ? ", // (blank stops)
+            "> ",
+            "ok()\n ? ", // (blank stops)
+            "> ",
+            "ok()\n ? ", // (blank stops)
+            "> ",
+            "x = 0\n ? ",
+            "x = 1\n ? ",
+            "x = 2\n ? ",
+            "fail()\n> ", // (reads range.to(x, 1, 4), log(x))
+            "1\nx = 1\n ? ",
+            "2\nx = 2\n ? ",
+            "3\nx = 3\n ? ",
+            "fail()\n> ", // (reads r = ...)
+            "r = range.to(0, 11)\nn = 9\n ? ",
+            "r = range.to(0, 11)\nn = 10\n ? ",
+            "fail()\n> ", // (reads range.to(3, 1, 3))
+            "fail()\n> ", // (reads range.through(3, 1, 3))
+            "ok()\n ? ",  // (blank stops)
+            "> ",
+            "Error: nope/1 does not exist\n",
+            "> ",
+        );
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
+    fn multi_line_named_definition_via_continuation() {
+        // the continuation heuristic keeps `::`-without-`end` buffers open;
+        // the body arrives on later lines
+        let input = "double(x, y)::\ny = x + x\nend\n\ndouble(3, y)\n";
+        let expected = "> | | ok()\n ? > y = 6\n ? > ";
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
+    fn redefinition_then_call_in_one_session() {
+        // replace semantics: the second definition wins (REPL reconsult)
+        let input = concat!(
+            "d(x, y):: y = x + x end\n",
+            "\n",
+            "d(3, y)\n",
+            "\n",
+            "d(x, y):: y = x * x end\n",
+            "\n",
+            "d(3, y)\n",
+        );
+        let expected = "> ok()\n ? > y = 6\n ? > ok()\n ? > y = 9\n ? > ";
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
+    fn builtin_headed_definition_is_a_lowering_error() {
+        let input = "log(x):: ok() end\n";
+        assert_eq!(session(input), "> Error: log/1 is a builtin\n> ");
+    }
+
+    #[test]
+    fn undefined_call_prints_the_does_not_exist_error() {
+        let input = "nope(1)\n";
+        assert_eq!(session(input), "> Error: nope/1 does not exist\n> ");
+    }
+
+    #[test]
     fn acceptance_transcript() {
         // The plan's goal transcript, verbatim (answers to the ` ? ` prompts
         // are blank lines; the plan's transcript elides the prompts).

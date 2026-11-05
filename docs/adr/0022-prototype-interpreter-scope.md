@@ -38,6 +38,18 @@ Several engine decisions must also be made on day one that no ADR or open questi
 
 **(e) The session store stands in for the database.** The REPL keeps (i) an ident→uuid table — box literal heads resolve through it, minting UUIDv7 (ADR-0007) on first use, so structurally identical literals share an entity and ADR-0004's box-key identity holds; and (ii) a named-clause store — `some.clause(p):: ... end` registers `clause(some.clause(p), [...])`, and calls resolve against it. This is a recorded fork from code-in-DB (database.md); both tables are the seeds of `db.idents` and DB-resident code, and migrate when the database wires in.
 
+> **Amendment (2026-11-05, phase-② planning):** the session store is
+> formalized. Ident ids come from `idents::id(name)` — deterministic UUIDv5
+> from a fixed namespace, not minted UUIDv7 — matching `idents.rs`'s
+> precedent and giving cross-session stability (the "minting UUIDv7" wording
+> above is superseded). Store semantics pinned for the prototype: one clause
+> per (name, arity); a definition *replaces* any prior definition of the same
+> (name, arity) (REPL reconsult reading); a definition whose head collides
+> with a builtin head is rejected at lowering; definitions register
+> left-to-right as entries evaluate. Multi-clause alternatives per (name,
+> arity) are not provided — that resolution question is owned by the future
+> code-in-DB ADR, where this store migrates.
+
 **(f) REPL interaction:** the top level is a goal. Solutions are enumerated interactively — print the top-level variables' bindings per solution, prompt for the next (`;`). A value printer renders values back to concrete syntax and must round-trip the parser (a standing test target).
 
 **(g) Builtin surface for v1** (target; lands in the phase order below): the operator boxes (the ADR-0012 set), `ok()`/`fail()`, `apply`, `try_then_else`, `list.collect`, `map.collect`, `range.to`/`range.through` (ADR-0017), `string.concat`, `catch`/`throw`, and `log(value)` — the one effect. `log` writes one rendered value to stdout and succeeds; the handler machinery it would ride on is deferred, so it ships as a native builtin marked as an effect for later migration.

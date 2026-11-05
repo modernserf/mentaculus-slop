@@ -13,6 +13,7 @@
 //! floats and `//3` are cut from phase 1; comprehensions are phase 3).
 
 use crate::ast::{Ast, MapItem, Spanned};
+use crate::interp::builtins;
 use crate::interp::ir::{Goal, Term};
 use crate::interp::printer::Idents;
 use crate::value::VarId;
@@ -28,6 +29,13 @@ pub enum LowerError {
     /// this case, so it errors at lowering (minimal ADR-consistent choice —
     /// reported, never silent).
     SplatNotACall,
+    /// A named clause definition whose head collides with a builtin head
+    /// (ADR-0022(e) as amended: rejected at lowering — dispatch checks the
+    /// builtin table first, so a registered clause under a builtin head would
+    /// be unreachable). Rendered as `log/1 is a builtin`. Collisions with
+    /// `VALUE_HEAD_NAMES` (`clause`, error heads) are allowed: those names
+    /// are value-box heads, not callables.
+    BuiltinHeadCollision { head: String, arity: usize },
 }
 
 impl std::fmt::Display for LowerError {
@@ -35,6 +43,7 @@ impl std::fmt::Display for LowerError {
         match self {
             Self::NotYetImplemented(what) => write!(f, "not yet implemented: {what}"),
             Self::SplatNotACall => write!(f, "splat (@) must wrap a goal call"),
+            Self::BuiltinHeadCollision { head, arity } => write!(f, "{head}/{arity} is a builtin"),
         }
     }
 }
@@ -46,7 +55,11 @@ impl std::fmt::Display for LowerError {
 /// occurrence — one top-level entry is one scope).
 ///
 /// Every lowered box head is registered in the session reverse-ident table
-/// so the printer can render heads back to names.
+/// so the printer can render heads back to names. A named clause literal in
+/// goal position lowers to a [`Goal::Define`]; the definition registers into
+/// the session clause store when the machine *runs* that goal, and `Define`
+/// goals carry their own scopes — clause variables never appear in the
+/// top-level named list (each clause literal is its own scope).
 pub fn lower(
     items: &[Spanned<Ast>],
     idents: &mut Idents,
@@ -188,6 +201,11 @@ impl<'t> Lowerer<'t> {
                     items: terms,
                 })
             }
+            // Clause literals stay inert `Term::Clause` data in expression
+            // position (a named clause passed as a value — e.g. toward
+            // phase ③'s `list.collect` — registers nothing and gets no
+            // builtin-collision check: a `log`-headed clause *value* is
+            // legal data).
             Ast::ListClause(params, body) => self.lower_clause(params, body),
             Ast::BoxClause(_, params, body) => self.lower_clause(params, body),
             // Phase 3 (ADR-0014/0015): comprehensions are `list.collect` /
@@ -255,6 +273,31 @@ impl<'t> Lowerer<'t> {
     /// registers its variables (and its lowering errors still surface).
     fn lower_goal_item(&mut self, item: &Spanned<Ast>) -> Result<Vec<Goal>, LowerError> {
         match &item.node {
+            // Named clause literal in goal position: a *definition*
+            // (ADR-0022(e) as amended). It lowers to `Goal::Define` — the
+            // session clause store registers it when the machine runs the
+            // goal. A builtin-headed definition is rejected here (dispatch
+            // checks builtins first, so it could never be reached);
+            // `VALUE_HEAD_NAMES` collisions stay legal (those are value-box
+            // heads, not callables). Expression-position named clauses keep
+            // the inert data path in `lower_expr` — no registration, no
+            // collision check there.
+            Ast::BoxClause(head, params, body) => {
+                if builtins::HEAD_NAMES.contains(&head.as_str()) {
+                    return Err(LowerError::BuiltinHeadCollision {
+                        head: head.clone(),
+                        arity: params.len(),
+                    });
+                }
+                let clause = self.lower_clause(params, body)?;
+                self.register(head);
+                let mut out: Vec<Goal> = self.hoisted.drain(..).collect();
+                out.push(Goal::Define {
+                    name: head.clone(),
+                    clause,
+                });
+                Ok(out)
+            }
             Ast::Box { head, items } => {
                 let mut args = Vec::with_capacity(items.len());
                 for arg in items {
@@ -315,29 +358,45 @@ impl<'t> Lowerer<'t> {
     }
 
     /// Clause literal: parameters and body lower in a fresh scope (the
-    /// clause's own variable namespace); the result is the inert
-    /// [`Term::Clause`]. Splat hoists from parameter expressions leak to the
-    /// enclosing goal per ADR-0013's innermost-*goal* rule — harmless in
-    /// phase 1 where clauses are never called; comprehension desugaring
-    /// (phase 3) is the real consumer of clause literals.
+    /// clause's own variable namespace); the result is the [`Term::Clause`]
+    /// data form (for a goal-position *named* clause the caller wraps it in
+    /// a [`Goal::Define`]).
+    ///
+    /// Splat hoists from parameter expressions belong to the clause
+    /// (ADR-0013's innermost-enclosing-goal rule applied to clause heads):
+    /// they are captured locally — without disturbing hoists pending for the
+    /// enclosing goal — and fused to the **front of the stored body**, so the
+    /// machine runs them at call time, after parameter/argument unification.
+    /// This replaces the phase-1 behavior where placement depended on the
+    /// body's first item draining the pending hoists: an empty body drained
+    /// nothing and the hoists escaped to the definition site (`p(x + 1)::
+    /// end` alone ran `+(t, x, 1)` on an unbound `x` and threw at definition
+    /// time). Known limitation, handed to phase ③ with the comprehension
+    /// work: a head expression cannot run in reverse (`[n * n]::`-style
+    /// slots need `n` before the hoist) — ADR-0014/0015 desugaring must
+    /// account for it when `list.collect` lands.
     fn lower_clause(
         &mut self,
         params: &[Spanned<Ast>],
         body: &[Spanned<Ast>],
     ) -> Result<Term, LowerError> {
         self.scopes.push(HashMap::new());
+        let hoist_base = self.hoisted.len();
         let mut pt = Vec::with_capacity(params.len());
         for p in params {
             pt.push(self.lower_expr(p)?);
         }
-        let mut body_goals = Vec::new();
+        // Capture exactly the hoists the parameters produced; anything
+        // pending below `hoist_base` belongs to an enclosing goal and stays
+        // pending.
+        let mut fused: Vec<Goal> = self.hoisted.drain(hoist_base..).collect();
         for item in body {
-            body_goals.extend(self.lower_goal_item(item)?);
+            fused.extend(self.lower_goal_item(item)?);
         }
         self.scopes.pop();
         Ok(Term::Clause {
             params: pt,
-            body: body_goals,
+            body: fused,
         })
     }
 }
@@ -552,5 +611,148 @@ mod tests {
         };
         assert_eq!(head, crate::idents::LIST);
         assert_eq!(items.len(), 2);
+    }
+
+    // ---- Phase ②: named clause definitions (ADR-0022(e) as amended) ----
+
+    #[test]
+    fn named_clause_lowers_to_define_in_goal_position() {
+        let (goal, named) = lower_src("double(x, y):: y = x + x end").unwrap();
+        // the definition contributes no named top-level vars (clause scope)
+        assert!(named.is_empty());
+        let goals = flat(&[goal]);
+        assert_eq!(goals.len(), 1);
+        let Goal::Define { name, clause } = &goals[0] else {
+            panic!("expected Define, got {:?}", goals[0])
+        };
+        assert_eq!(name, "double");
+        let Term::Clause { params, body } = clause else {
+            panic!("Define carries Term::Clause")
+        };
+        assert_eq!(params.len(), 2);
+        // `y = x + x` lowers with its splat hoist inside the body: +(t, x, x)
+        // then =(y, t)
+        assert_eq!(body.len(), 2);
+        assert!(matches!(&body[0], Goal::Call { head, args } if head == "+" && args.len() == 3));
+        assert!(matches!(&body[1], Goal::Call { head, args } if head == "=" && args.len() == 2));
+    }
+
+    #[test]
+    fn expression_position_named_clause_stays_inert_data() {
+        // `apply([1], double(x, y):: y = x + x end)`: the clause arg is a
+        // clause box — no Define in the goals, no registration, no collision
+        // check (a `log`-headed clause *value* stays legal data)
+        let (goal, named) = lower_src("apply([1], double(x, y):: y = x + x end)").unwrap();
+        assert!(named.is_empty());
+        let goals = flat(&[goal]);
+        assert_eq!(goals.len(), 1);
+        let Goal::Call { head, args } = &goals[0] else {
+            panic!("expected Call, got {:?}", goals[0])
+        };
+        assert_eq!(head, "apply");
+        assert_eq!(args.len(), 2);
+        assert!(matches!(&args[0], Term::Box { .. }));
+        assert!(matches!(&args[1], Term::Clause { .. }));
+    }
+
+    #[test]
+    fn builtin_head_definition_is_rejected() {
+        let err = lower_src("log(x):: ok() end").unwrap_err();
+        assert_eq!(
+            err,
+            LowerError::BuiltinHeadCollision {
+                head: "log".into(),
+                arity: 1
+            }
+        );
+        assert_eq!(err.to_string(), "log/1 is a builtin");
+        // the range heads are builtin heads too (they dispatch as goals)
+        let err = lower_src("range.to(x):: ok() end").unwrap_err();
+        assert!(matches!(err, LowerError::BuiltinHeadCollision { .. }));
+    }
+
+    #[test]
+    fn value_head_definition_is_allowed() {
+        // `VALUE_HEAD_NAMES` are value-box heads, not callables: no builtin
+        // dispatches them, so a definition there can't be shadowed
+        let (goal, _) = lower_src("clause(x):: ok() end").unwrap();
+        let goals = flat(&[goal]);
+        assert!(matches!(&goals[0], Goal::Define { name, .. } if name == "clause"));
+    }
+
+    #[test]
+    fn clause_head_registers_in_the_reverse_ident_table() {
+        // `clause(some.clause(...), ...)` values and error messages render
+        // by name
+        let mut idents = Idents::new();
+        let items = parse_top("some.clause(x):: ok() end").unwrap();
+        lower(&items, &mut idents).unwrap();
+        assert_eq!(
+            idents.name(&crate::idents::id("some.clause")),
+            Some("some.clause")
+        );
+    }
+
+    #[test]
+    fn param_hoists_fuse_into_the_stored_body() {
+        // empty body: the hoist belongs to the clause (the phase-1 leak ran
+        // it at definition time and threw on unbound x)
+        let (goal, named) = lower_src("p(x + 1):: end").unwrap();
+        assert!(named.is_empty());
+        let goals = flat(&[goal]);
+        let Goal::Define { clause, .. } = &goals[0] else {
+            panic!("expected Define, got {:?}", goals[0])
+        };
+        let Term::Clause { body, .. } = clause else {
+            panic!("Define carries Term::Clause")
+        };
+        assert_eq!(body.len(), 1);
+        assert!(matches!(&body[0], Goal::Call { head, args } if head == "+" && args.len() == 3));
+        // non-empty body: the hoist is fused at the FRONT, before the body
+        // items (placement no longer depends on the first item's drain)
+        let (goal, _) = lower_src("p(x + 1):: q(x) end").unwrap();
+        let goals = flat(&[goal]);
+        let Goal::Define { clause, .. } = &goals[0] else {
+            panic!("expected Define, got {:?}", goals[0])
+        };
+        let Term::Clause { body, .. } = clause else {
+            panic!("Define carries Term::Clause")
+        };
+        let heads: Vec<&str> = body
+            .iter()
+            .map(|g| match g {
+                Goal::Call { head, .. } => head.as_str(),
+                other => panic!("unexpected goal {other:?}"),
+            })
+            .collect();
+        assert_eq!(heads, vec!["+", "q"]);
+    }
+
+    #[test]
+    fn param_hoists_do_not_capture_pending_enclosing_hoists() {
+        // the index-based capture: a splat hoist pending for the ENCLOSING
+        // goal stays pending (it hoists before foo's call, per ADR-0013);
+        // only the clause's own param hoist moves into the clause
+        let (goal, _) = lower_src("foo(1 + 2, p(x + 1):: end)").unwrap();
+        let goals = flat(&[goal]);
+        assert_eq!(goals.len(), 2);
+        assert!(matches!(&goals[0], Goal::Call { head, .. } if head == "+"));
+        let Goal::Call { head, args } = &goals[1] else {
+            panic!("expected the foo call")
+        };
+        assert_eq!(head, "foo");
+        assert!(matches!(
+            &args[1],
+            Term::Clause { body, .. } if body.len() == 1
+        ));
+    }
+
+    #[test]
+    fn top_level_named_vars_exclude_definitions() {
+        let (_, named) = lower_src("p(x):: end, y = 1").unwrap();
+        assert_eq!(
+            named.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+            vec!["y"]
+        );
     }
 }

@@ -4,15 +4,28 @@
 //! State shape: `subst` is a persistent `im::HashMap` (O(1) snapshots for
 //! choicepoints and for `!=`'s throwaway probe); each choicepoint records the
 //! pending goals, a subst snapshot, and a `Resume` that re-enters the
-//! generator builtin with its private [`Cont`] on revisit. Phase-1 builtins
-//! are deterministic, so the resume hook is exercised only by the test-only
-//! generator — phase ②'s `range.to` slots in as the first real resume without
-//! a kernel rewrite (no eager `Vec<Solution>` collection).
+//! generator builtin with its private [`Cont`] on revisit. `range.to` /
+//! `range.through` / `range` are the real resumable builtins (ADR-0017);
+//! the test-only generators keep proving the snapshot/restore machinery
+//! (no eager `Vec<Solution>` collection).
+//!
+//! Session store (ADR-0022(e) as amended): `clauses` maps `(name, arity)` to
+//! the registered `Term::Clause` — one clause per (name, arity), a definition
+//! replacing any prior one. Clause calls are *deterministic in position*:
+//! rename, unify params, splice the body onto the pending-goal deque — no
+//! choicepoint at the call. Backtracking into a clause body needs zero kernel
+//! changes: a generator inside the body records its choicepoint with the
+//! pending goals *as of the choice*, which already include the remaining
+//! renamed body goals and the caller's remaining goals (they were spliced
+//! onto the same deque), so DFS resumes inside the clause and re-enters the
+//! caller naturally. The store is session state: it survives `ask` (like the
+//! ident table) and is not rolled back by backtracking (like `log`'s
+//! stdout).
 //!
 //! Behavior contract: first failure backtracks to the most recent choicepoint
 //! (restoring subst + pending goals); exhaustion of all choicepoints ends the
 //! stream; a dispatch miss throws does-not-exist (ADR-0022(d) as amended
-//! 2026-11-05); a throw unwinds the entire stream (no catch in phase 1 — the
+//! 2026-11-05); a throw unwinds the entire stream (no `catch` yet — the
 //! root boundary is the REPL's job, ADR-0022(h)).
 
 #[cfg(test)]
@@ -20,9 +33,9 @@ use crate::interp::builtins::BuiltinFn;
 use crate::interp::builtins::{self, Cont, Flow};
 use crate::interp::ir::{Goal, Term};
 use crate::interp::printer::Idents;
-use crate::interp::unify::{Subst, resolve_value};
+use crate::interp::unify::{Subst, materialize, resolve_value, unify_values};
 use crate::value::{Value, VarId};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 /// One enumeration step of the solution stream.
 #[derive(Debug)]
@@ -64,6 +77,12 @@ pub struct Machine {
     goals: VecDeque<Goal>,
     choicepoints: Vec<ChoicePoint>,
     named: Vec<(String, VarId)>,
+    /// The session clause store (ADR-0022(e) as amended): one clause per
+    /// (name, arity); a definition replaces any prior one. Values are always
+    /// `Term::Clause`. Session state — survives `ask`, not rolled back by
+    /// backtracking; migrates into the database with the ident table when
+    /// code-in-DB wires in.
+    clauses: std::collections::HashMap<(String, usize), Term>,
     /// True once a step has begun: the next step must *backtrack* (not
     /// re-run the exhausted goal deque, which would spuriously re-solve).
     /// Reset by `ask`.
@@ -105,6 +124,7 @@ impl Machine {
             goals: VecDeque::new(),
             choicepoints: Vec::new(),
             named: Vec::new(),
+            clauses: std::collections::HashMap::new(),
             resuming: false,
             emitted: VecDeque::new(),
             #[cfg(test)]
@@ -123,13 +143,29 @@ impl Machine {
         self.registered.insert((head.to_string(), arity), f);
     }
 
+    /// Register a named clause into the session store (ADR-0022(e) as
+    /// amended): replace semantics — one clause per (name, arity); a
+    /// redefinition of the same (name, arity) discards the prior body.
+    /// `clause` must be a `Term::Clause`.
+    pub fn define(&mut self, name: &str, arity: usize, clause: Term) {
+        debug_assert!(
+            matches!(clause, Term::Clause { .. }),
+            "Define carries Term::Clause"
+        );
+        self.clauses.insert((name.to_string(), arity), clause);
+    }
+
     pub(crate) fn emit(&mut self, line: String) {
         self.emitted.push_back(line);
     }
 
     /// Begin enumerating solutions of `goal`, reporting `named` variables
-    /// (display order) per solution. Resets all machine state: top-level
-    /// entries are independent — nothing persists between asks.
+    /// (display order) per solution. Resets the per-entry state: subst,
+    /// pending goals, choicepoints, `log` output, named variables — top-level
+    /// entries are independent. The *session* state persists across asks: the
+    /// reverse-ident table (lowering registers into it) and the clause store
+    /// (`Goal::Define` registers into it) — both are the seeds of `db.idents`
+    /// and DB-resident code (ADR-0022(e) as amended).
     pub fn ask(&mut self, goal: Goal, named: Vec<(String, VarId)>) -> Solutions<'_> {
         self.subst = Subst::default();
         self.goals = VecDeque::from([goal]);
@@ -143,9 +179,13 @@ impl Machine {
         }
     }
 
-    /// Dispatch one call. Unknown head or arity → the does-not-exist throw
-    /// (ADR-0022(d) as amended 2026-11-05). `cont` is `Some` only on
-    /// choicepoint revisit.
+    /// Dispatch one call. Static builtin table first, then the session
+    /// clause store by `(head, arity)`, then the test-registered builtins;
+    /// anything else is the does-not-exist throw (ADR-0022(d) as amended
+    /// 2026-11-05) — an arity miss on a defined name is the same throw (no
+    /// clause at that arity), identical to the builtin arity miss. `cont` is
+    /// `Some` only on choicepoint revisit; a clause call never carries one
+    /// (the call is deterministic in position and creates no choicepoint).
     fn dispatch(&mut self, head: &str, args: &[Term], cont: Option<&Cont>) -> Flow {
         match (head, args.len()) {
             ("=", 2) => builtins::unify2(self, args, cont),
@@ -160,7 +200,16 @@ impl Machine {
             ("ok", 0) => builtins::ok0(self, args, cont),
             ("fail", 0) => builtins::fail0(self, args, cont),
             ("log", 1) => builtins::log1(self, args, cont),
+            ("range.to", 3) => builtins::range_to(self, args, cont),
+            ("range.through", 3) => builtins::range_through(self, args, cont),
+            ("range", 2) => builtins::range_member(self, args, cont),
             _ => {
+                // Session clause store before the test-registered builtins
+                // (a clause can shadow a registered test builtin; it can
+                // never shadow a static one — lowering rejects the head).
+                if let Some(clause) = self.clauses.get(&(head.to_string(), args.len())).cloned() {
+                    return self.call_clause(&clause, args);
+                }
                 #[cfg(test)]
                 if let Some(&f) = self.registered.get(&(head.to_string(), args.len())) {
                     return f(self, args, cont);
@@ -168,6 +217,63 @@ impl Machine {
                 Flow::Throw(builtins::does_not_exist(head, args.len()))
             }
         }
+    }
+
+    /// Call a clause from the session store: **rename, unify, splice — no
+    /// choicepoint.** This is the phase-② load-bearing mechanism:
+    ///
+    /// 1. Alpha-rename the clause — one map covering every `VarId` in the
+    ///    clause IR tree (params and body goals, which share the clause
+    ///    scope; nested `Goal::Define` clauses; nested anonymous
+    ///    `Term::Clause` data anywhere) — to fresh ids, keeping var names for
+    ///    display. Recursion and repeated calls are therefore sound with the
+    ///    flat subst: caller and callee can never collide, and per-invocation
+    ///    locals are fresh.
+    /// 2. Unify the renamed params against the materialized call args (the
+    ///    `unify2` discipline: a non-ground map key fails the goal).
+    ///    Unification failure fails the call — a clause that doesn't accept
+    ///    its arguments is control flow, not an error (fail/throw split).
+    /// 3. Splice the renamed body (param hoists already fused at the front by
+    ///    lowering) onto the **front** of the pending-goal deque and proceed.
+    ///
+    /// Because the body lands on the same deque, backtracking into a clause
+    /// body works through the existing choicepoint machinery with zero
+    /// kernel changes: a generator inside the body records a choicepoint
+    /// whose pending goals are the remaining renamed body goals *and* the
+    /// caller's remaining goals; DFS resumes inside the clause and re-enters
+    /// the caller naturally. The call itself is deterministic in position
+    /// (≤ 1 clause per (name, arity)), so no `Resume` variant is needed.
+    /// `Proceed` out of this function means only "params unified, body
+    /// queued" — never "a candidate was just bound" (that contract belongs
+    /// to generator builtins).
+    fn call_clause(&mut self, clause: &Term, args: &[Term]) -> Flow {
+        let Term::Clause { params, body } = clause else {
+            // Unreachable: the store only holds `Term::Clause` (debug-
+            // asserted at `define`). Fail keeps the dispatch total.
+            return Flow::Fail;
+        };
+        // 1. Alpha-rename the whole clause tree with one map.
+        let mut renamed = HashMap::new();
+        let params: Vec<Term> = params
+            .iter()
+            .map(|p| rename_term(&mut renamed, p))
+            .collect();
+        let body: Vec<Goal> = body.iter().map(|g| rename_goal(&mut renamed, g)).collect();
+        // 2. Unify params against the materialized call args.
+        for (p, a) in params.iter().zip(args.iter()) {
+            let (Some(pv), Some(av)) = (materialize(&self.subst, p), materialize(&self.subst, a))
+            else {
+                return Flow::Fail; // non-ground map key: goal failure (ADR-0004)
+            };
+            if !unify_values(&mut self.subst, &pv, &av) {
+                return Flow::Fail;
+            }
+        }
+        // 3. Splice the renamed body onto the front of the pending deque.
+        for g in body.into_iter().rev() {
+            self.goals.push_front(g);
+        }
+        Flow::Proceed
     }
 
     /// Advance the stream by one step: run goals until a solution, a failure
@@ -193,6 +299,25 @@ impl Machine {
                         for g in gs.into_iter().rev() {
                             self.goals.push_front(g);
                         }
+                    }
+                    Goal::Define { name, clause } => {
+                        // A definition registers into the session store and
+                        // succeeds with exactly one solution. Deterministic,
+                        // so no choicepoint — and not rolled back by
+                        // backtracking: the store is session state, like
+                        // `log`'s stdout (ADR-0022(e) as amended). Replace
+                        // semantics make nested/repeated registration
+                        // idempotent. No subst snapshot either: registration
+                        // binds no variables (the clause carries its own
+                        // scope; calls alpha-rename it fresh).
+                        let Term::Clause { params, .. } = &clause else {
+                            // Unreachable via lowering (`define` debug-
+                            // asserts the same invariant); release skips
+                            // the registration rather than panicking.
+                            debug_assert!(false, "Define carries a non-clause term: {clause:?}");
+                            continue;
+                        };
+                        self.define(&name, params.len(), clause);
                     }
                     Goal::Call { head, args } => {
                         // Snapshot before the call (O(1) im clone): a
@@ -287,6 +412,52 @@ impl Machine {
 impl Default for Machine {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Alpha-rename an IR term for a clause call: every `VarId` in the tree maps
+/// to a fresh id via the shared `map` (so co-references stay co-referential),
+/// names kept for display. Covers clause data nested anywhere — box items,
+/// map entries, nested `Term::Clause` literals.
+fn rename_term(map: &mut HashMap<VarId, VarId>, t: &Term) -> Term {
+    match t {
+        Term::Int(i) => Term::Int(*i),
+        Term::Str(s) => Term::Str(s.clone()),
+        Term::Var { name, id } => Term::Var {
+            name: name.clone(),
+            id: map.entry(id.clone()).or_insert_with(VarId::fresh).clone(),
+        },
+        Term::Box { head, items } => Term::Box {
+            head: *head,
+            items: items.iter().map(|i| rename_term(map, i)).collect(),
+        },
+        Term::Map { entries } => Term::Map {
+            entries: entries
+                .iter()
+                .map(|(k, v)| (rename_term(map, k), v.as_ref().map(|v| rename_term(map, v))))
+                .collect(),
+        },
+        Term::Clause { params, body } => Term::Clause {
+            params: params.iter().map(|p| rename_term(map, p)).collect(),
+            body: body.iter().map(|g| rename_goal(map, g)).collect(),
+        },
+    }
+}
+
+/// Alpha-rename an IR goal; nested `Goal::Define` clauses rename their
+/// clause term too, so a definition registered from inside a called clause
+/// carries only fresh per-call ids (idempotent under replace semantics).
+fn rename_goal(map: &mut HashMap<VarId, VarId>, g: &Goal) -> Goal {
+    match g {
+        Goal::Call { head, args } => Goal::Call {
+            head: head.clone(),
+            args: args.iter().map(|a| rename_term(map, a)).collect(),
+        },
+        Goal::Conj(gs) => Goal::Conj(gs.iter().map(|g| rename_goal(map, g)).collect()),
+        Goal::Define { name, clause } => Goal::Define {
+            name: name.clone(),
+            clause: rename_term(map, clause),
+        },
     }
 }
 
@@ -629,5 +800,390 @@ mod tests {
             .map(|s| int_binding(&s.bindings, "x"))
             .collect();
         assert_eq!(values, vec![1, 2]);
+    }
+
+    // ---- Phase ②: the session clause store (ADR-0022(e) as amended) ----
+
+    #[test]
+    fn clause_define_and_call_both_directions() {
+        // output binding flows through the renamed param
+        let steps = run("double(x, y):: y = x + x end\ndouble(3, y)");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "y"), 6);
+        // ground args: the body recomputes and checks
+        let steps = run("double(x, y):: y = x + x end\ndouble(3, 6)");
+        assert_eq!(steps.len(), 1);
+        // a clause that doesn't accept its arguments fails — control flow,
+        // not an error (fail/throw split)
+        let steps = run("double(x, y):: y = x + x end\ndouble(3, 7)");
+        assert!(steps.is_empty());
+    }
+
+    #[test]
+    fn clause_store_survives_ask() {
+        // like the ident table, the store is session state: a definition in
+        // one entry is callable from a later ask
+        let mut machine = Machine::new();
+        let items = parse_top("double(x, y):: y = x + x end").expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let sols: Vec<_> = machine.ask(goal, named).collect();
+        assert_eq!(sols.len(), 1); // the definition entry: ok(), no named vars
+        assert!(sols[0].as_ref().unwrap().bindings.is_empty());
+        let items = parse_top("double(3, y)").expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let sols: Vec<_> = machine.ask(goal, named).collect();
+        assert_eq!(int_binding(&sols[0].as_ref().unwrap().bindings, "y"), 6);
+    }
+
+    #[test]
+    fn clause_dispatch_miss_throws_does_not_exist() {
+        // unknown name
+        let steps = run("nope(1)");
+        assert_eq!(
+            thrown_string(steps[0].as_ref().unwrap_err()),
+            "nope/1 does not exist"
+        );
+        // arity miss on a defined name: the same throw (no clause at that
+        // arity — identical to the builtin arity miss, ADR-0022(d) as amended)
+        let steps = run("double(x, y):: y = x + x end\ndouble(3)");
+        assert_eq!(
+            thrown_string(steps[0].as_ref().unwrap_err()),
+            "double/1 does not exist"
+        );
+    }
+
+    #[test]
+    fn redefinition_replaces_the_prior_clause() {
+        // replace semantics (REPL reconsult reading): the store holds one
+        // clause per (name, arity); a call sees only the latest body
+        let mut machine = Machine::new();
+        for src in ["d(x, y):: y = x + x end", "d(x, y):: y = x * x end"] {
+            let items = parse_top(src).expect("parse");
+            let (goal, named) =
+                crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+            let sols: Vec<_> = machine.ask(goal, named).collect();
+            assert_eq!(sols.len(), 1);
+        }
+        assert_eq!(machine.clauses.len(), 1, "replace, not accumulate");
+        let items = parse_top("d(3, y)").expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let sols: Vec<_> = machine.ask(goal, named).collect();
+        assert_eq!(int_binding(&sols[0].as_ref().unwrap().bindings, "y"), 9);
+    }
+
+    #[test]
+    fn nested_definition_registers_when_the_outer_clause_runs() {
+        // a Define spliced from a clause body registers the (renamed) clause
+        // when the outer clause is called...
+        let src = "outer(x):: inner(x, y):: y = x end ok() end\nouter(5)\ninner(5, z)";
+        let steps = run(src);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "z"), 5);
+        // ...and again on each call — idempotent under replace semantics
+        let src = "outer(x):: inner(x, y):: y = x end ok() end\nouter(5)\nouter(6)\ninner(6, w)";
+        let steps = run(src);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "w"), 6);
+    }
+
+    #[test]
+    fn backtracking_crosses_the_clause_call_boundary() {
+        // the phase's load-bearing test: the generator inside the clause body
+        // enumerates across the splice; the caller's remaining goals re-enter
+        // with the restored subst — zero kernel changes. (upto(2, x) covers
+        // [0, 2) = {0, 1} — half-open, ADR-0017 §1.)
+        let steps = run("upto(n, out):: range.to(out, 0, n) end, upto(2, x)");
+        let xs: Vec<i64> = steps
+            .iter()
+            .map(|s| int_binding(s.as_ref().unwrap(), "x"))
+            .collect();
+        assert_eq!(xs, vec![0, 1]);
+    }
+
+    #[test]
+    fn terminating_recursion_unwinds_cleanly() {
+        // single-clause recursion can never ground out (no base clause this
+        // phase — Pinned decisions), but alpha-renamed calls at depth must
+        // unwind cleanly: count(0)'s guard fails, the three nested splices
+        // pop, the stream ends with zero solutions — the logs still ran
+        let mut machine = Machine::new();
+        let items = parse_top(concat!(
+            "down(n, m):: m = n - 1 end\n",
+            "count(n):: n > 0, log(n), down(n, m), count(m) end\n",
+            "count(2)\n",
+        ))
+        .expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let mut sols = machine.ask(goal, named);
+        let steps: Vec<_> = sols.by_ref().collect();
+        assert!(steps.is_empty());
+        assert_eq!(sols.take_emitted(), vec!["2\n", "1\n"]);
+    }
+
+    #[test]
+    fn recursive_generators_re_enter_at_depth_and_unwind() {
+        // the guard preceded by range.to(k, 0, 1): the generator re-enters
+        // at two recursion depths (count(2) and count(1) both resume); still
+        // zero solutions — the point is clean unwinding, no throw
+        let mut machine = Machine::new();
+        let items = parse_top(concat!(
+            "down(n, m):: m = n - 1 end\n",
+            "count(n):: range.to(k, 0, 2), n > 0, log(n), down(n, m), count(m) end\n",
+            "count(2)\n",
+        ))
+        .expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let mut sols = machine.ask(goal, named);
+        let steps: Vec<_> = sols.by_ref().collect();
+        assert!(steps.is_empty());
+        // DFS: count(2) explores k = 0, 1; each k re-runs count(1) with its
+        // own k = 0, 1 — count(2) AND count(1) generators both re-enter
+        assert_eq!(
+            sols.take_emitted(),
+            vec!["2\n", "1\n", "1\n", "2\n", "1\n", "1\n"]
+        );
+    }
+
+    #[test]
+    fn throw_inside_a_clause_body_unwinds_and_skips_later_definitions() {
+        let mut machine = Machine::new();
+        let items = parse_top(concat!(
+            "boom(x):: oops(x) end\n",
+            "boom(1)\n",
+            "helper(y):: ok() end\n",
+        ))
+        .expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let steps: Vec<_> = machine.ask(goal, named).collect();
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            thrown_string(steps[0].as_ref().unwrap_err()),
+            "oops/1 does not exist"
+        );
+        // definitions register left-to-right as goals evaluate: the one
+        // after the throw is never reached
+        assert!(machine.clauses.contains_key(&("boom".to_string(), 1)));
+        assert!(!machine.clauses.contains_key(&("helper".to_string(), 1)));
+    }
+
+    #[test]
+    fn param_hoists_run_at_call_time_after_unification() {
+        // `x + 1` in the head: the hoist +(t, x, 1) is fused to the front of
+        // the body and runs after the param unify — x and t are bound by the
+        // unification (p(1, 2, y)), so the hoist verifies 2 = 1 + 1 and the
+        // helper consumes x. (At definition time the hoist runs nothing;
+        // before unification it would throw on unbound operands; and phase-1
+        // arithmetic has no reverse mode — see the hand-off's head-expression
+        // limitation.)
+        let steps = run("q(z, out):: out = z + z end\np(x, x + 1, y):: q(x, y) end\np(1, 2, y)");
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "y"), 2);
+        // a wrong second argument fails at the hoist: control flow
+        let steps = run("q(z, out):: out = z + z end\np(x, x + 1, y):: q(x, y) end\np(1, 3, y)");
+        assert!(steps.is_empty());
+    }
+
+    #[test]
+    fn empty_body_param_hoist_does_not_throw_at_definition_time() {
+        // the phase-1 leak: `p(x + 1):: end` alone ran +(t, x, 1) on an
+        // unbound x at definition time and threw type_mismatch; the hoist now
+        // belongs to the clause body and registration binds nothing
+        let steps = run("p(x + 1):: end");
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].as_ref().unwrap().is_empty());
+        // a non-empty body also absorbs the hoist (passed before and after)
+        let steps = run("p(x + 1):: q(x) end");
+        assert_eq!(steps.len(), 1);
+    }
+
+    // ---- Phase ②: range builtins (ADR-0017) ----
+
+    #[test]
+    fn range_to_enumerates_half_open() {
+        let steps = run("range.to(x, 1, 3)");
+        assert_eq!(
+            steps.len(),
+            2,
+            "exactly 1, 2 — [1, 3) is half-open (ADR-0017 §1); a resume-exhaustion\n         Proceed would duplicate the last candidate"
+        );
+        let xs: Vec<i64> = steps
+            .iter()
+            .map(|s| int_binding(s.as_ref().unwrap(), "x"))
+            .collect();
+        assert_eq!(xs, vec![1, 2]);
+        let steps = run("range.through(x, 1, 3)");
+        let xs: Vec<i64> = steps
+            .iter()
+            .map(|s| int_binding(s.as_ref().unwrap(), "x"))
+            .collect();
+        assert_eq!(xs, vec![1, 2, 3]);
+        // an empty range fails (control flow)
+        assert!(run("range.to(x, 3, 1)").is_empty());
+        // half-open: 3 ∉ [1, 3)
+        assert!(run("range.to(3, 1, 3)").is_empty());
+        // inclusive: 3 ∈ [1, 3]
+        assert_eq!(run("range.through(3, 1, 3)").len(), 1);
+    }
+
+    #[test]
+    fn ground_out_tests_by_membership() {
+        assert_eq!(run("range.to(2, 1, 3)").len(), 1);
+        assert!(run("range.to(5, 1, 3)").is_empty());
+    }
+
+    #[test]
+    fn generator_reenters_after_outer_failure() {
+        // real-builtin replay of the __test.gen3 snapshot regression: the
+        // generator re-enters after fail() and still yields 1, then 2
+        let mut machine = Machine::new();
+        let items = parse_top("range.to(x, 1, 3), log(x), fail()").expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let mut sols = machine.ask(goal, named);
+        let steps: Vec<_> = sols.by_ref().collect();
+        assert!(steps.is_empty());
+        assert_eq!(sols.take_emitted(), vec!["1\n", "2\n"]); // [1, 3) = {1, 2}
+    }
+
+    #[test]
+    fn unbounded_ceiling_enumerates_until_bounded() {
+        // ADR-0017 §5's interpreter-phase confirmation: an unbound ceiling
+        // enumerates forever; the caller (here: take) bounds it
+        let mut machine = Machine::new();
+        let items = parse_top("range.to(x, 0, _)").expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let mut sols = machine.ask(goal, named);
+        let taken: Vec<i64> = sols
+            .by_ref()
+            .take(3)
+            .filter_map(|s| s.ok())
+            .map(|s| int_binding(&s.bindings, "x"))
+            .collect();
+        assert_eq!(taken, vec![0, 1, 2]);
+        drop(sols); // dropping the unfinished stream is clean
+        // a ground non-member fails fast (would advance forever without the
+        // membership path)
+        assert!(run("range.to(-5, 0, _)").is_empty());
+    }
+
+    #[test]
+    fn overflow_ends_even_the_edge_cases() {
+        // half-open: [MAX-1, MAX) holds only MAX-1 — the final candidate
+        // proceeds with no choicepoint
+        let src = "range.to(x, 9223372036854775806, 9223372036854775807)";
+        let steps = run(src);
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "x"), i64::MAX - 1);
+        // inclusive: both members; yielding MAX then ends via checked_add →
+        // None → final-candidate Proceed
+        let src = "range.through(x, 9223372036854775806, 9223372036854775807)";
+        let steps = run(src);
+        assert_eq!(steps.len(), 2);
+    }
+
+    #[test]
+    fn range_bound_mismatches_throw() {
+        let mismatch = |src: &str, expected: &str, received: &str| {
+            let steps = run(src);
+            let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+            assert_eq!(head, crate::idents::id("db.error.type_mismatch"), "{src}");
+            assert_eq!(items[0], Value::string(expected.into()), "{src}");
+            assert_eq!(items[1], Value::string(received.into()), "{src}");
+        };
+        // unbound min: no enumeration start exists
+        mismatch("range.to(x, _, 3)", "number", "var");
+        // non-int min
+        mismatch("range.to(x, \"a\", 3)", "number", "string");
+        // non-int max
+        mismatch("range.to(x, 0, [1])", "number", "box");
+        // an unbound max is legal (infinite) — but a non-int max throws
+        mismatch("range.through(x, 0, \"s\")", "number", "string");
+    }
+
+    #[test]
+    fn goal_position_with_the_value_arity_is_a_dispatch_miss() {
+        // neither reading: not a 3-arg goal, not an inert data item — a
+        // 2-arg call → does-not-exist (ADR-0022(d) as amended)
+        let steps = run("range.to(0, 10)");
+        assert_eq!(
+            thrown_string(steps[0].as_ref().unwrap_err()),
+            "range.to/2 does not exist"
+        );
+    }
+
+    #[test]
+    fn range_member_enumerates_a_carried_range_value() {
+        // full enumeration of a range carried as a value
+        let steps = run("r = range.to(0, 10), range(n, r)");
+        let ns: Vec<i64> = steps
+            .iter()
+            .map(|s| int_binding(s.as_ref().unwrap(), "n"))
+            .collect();
+        assert_eq!(ns, (0..10).collect::<Vec<_>>());
+        // ground member tests by membership
+        assert_eq!(run("r = range.to(0, 10), range(5, r)").len(), 1);
+        // half-open at the value level: 10 ∉ [0, 10)
+        assert!(run("r = range.to(0, 10), range(10, r)").is_empty());
+        // a caller goal filters the enumeration (the range's own max bounds it)
+        let steps = run("r = range.to(0, 11), range(n, r), n > 8");
+        let ns: Vec<i64> = steps
+            .iter()
+            .map(|s| int_binding(s.as_ref().unwrap(), "n"))
+            .collect();
+        assert_eq!(ns, vec![9, 10]);
+        // and strictly: [0, 10) holds only 9 above 8
+        let steps = run("r = range.to(0, 10), range(n, r), n > 8");
+        let ns: Vec<i64> = steps
+            .iter()
+            .map(|s| int_binding(s.as_ref().unwrap(), "n"))
+            .collect();
+        assert_eq!(ns, vec![9]);
+    }
+
+    #[test]
+    fn range_member_mismatches_throw() {
+        let mismatch = |src: &str, received: &str| {
+            let steps = run(src);
+            let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+            assert_eq!(head, crate::idents::id("db.error.type_mismatch"), "{src}");
+            assert_eq!(items[0], Value::string("range".into()), "{src}");
+            assert_eq!(items[1], Value::string(received.into()), "{src}");
+        };
+        // a list is a box, but not a range value
+        mismatch("range(x, [1])", "box");
+        // an unbound value
+        mismatch("range(x, y)", "var");
+        // a range.through-headed value: goal-level only (§4) — a dispatch
+        // miss on the value form, not a reinterpretation
+        mismatch("r = range.through(0, 10), range(x, r)", "box");
+    }
+
+    #[test]
+    fn range_value_item_bounds_follow_the_value_stance() {
+        // unbound max item = infinite (ADR-0017 §5's partially-ground value):
+        // take-bounded enumeration
+        let mut machine = Machine::new();
+        let items = parse_top("r = range.to(0, _), range(x, r)").expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let mut sols = machine.ask(goal, named);
+        let taken: Vec<i64> = sols
+            .by_ref()
+            .take(3)
+            .filter_map(|s| s.ok())
+            .map(|s| int_binding(&s.bindings, "x"))
+            .collect();
+        assert_eq!(taken, vec![0, 1, 2]);
+        // unbound min item: no enumeration start — the same pinned stance as
+        // the goal form
+        let steps = run("r = range.to(_, 10), range(x, r)");
+        let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
+        assert_eq!(items[0], Value::string("number".into()));
+        assert_eq!(items[1], Value::string("var".into()));
     }
 }

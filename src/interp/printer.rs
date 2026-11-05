@@ -288,6 +288,19 @@ mod tests {
     }
 
     #[test]
+    fn round_trips_range_values() {
+        // range heads are seeded at machine startup (HEAD_NAMES), so a range
+        // carried as a value renders by name (ADR-0017 §3)
+        let mut idents = idents_with(&["range.to"]);
+        let v = Value::box_(
+            crate::idents::id("range.to"),
+            vec![Value::int(0), Value::int(10)],
+        );
+        assert_eq!(render(&v, &idents), "range.to(0, 10)");
+        roundtrip(v, &mut idents);
+    }
+
+    #[test]
     fn register_is_deterministic_and_reversible() {
         let mut idents = Idents::new();
         let a = idents.register("list");

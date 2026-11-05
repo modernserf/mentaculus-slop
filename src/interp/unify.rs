@@ -90,6 +90,31 @@ fn goal_value(subst: &Subst, g: &Goal) -> Option<Value> {
             }
             Some(Value::list(items))
         }
+        Goal::Define { name, clause } => {
+            // A definition inside a clause viewed as *data* materializes as
+            // its documented box (language.md § Clause literals — the named
+            // form desugars to `clause(name(params), [...goals...])`):
+            // parameters under a box headed by the clause name. Materializing
+            // never registers — registration happens only when the machine
+            // runs the goal.
+            let Term::Clause { params, body } = clause else {
+                // Unreachable: lowering guarantees `Term::Clause` (debug-
+                // asserted at the machine). None = goal failure.
+                return None;
+            };
+            let mut ps = im::Vector::new();
+            for p in params {
+                ps.push_back(materialize(subst, p)?);
+            }
+            let mut gs = im::Vector::new();
+            for g in body {
+                gs.push_back(goal_value(subst, g)?);
+            }
+            Some(Value::box_(
+                crate::idents::CLAUSE,
+                vec![Value::box_(crate::idents::id(name), ps), Value::list(gs)],
+            ))
+        }
     }
 }
 
@@ -514,5 +539,47 @@ mod tests {
         let (_, body) = items[1].resolve_box().unwrap();
         let (first_goal_head, _) = body[0].resolve_box().unwrap();
         assert_eq!(first_goal_head, crate::idents::id(">="));
+    }
+
+    #[test]
+    fn define_goal_materializes_as_the_named_clause_box() {
+        // a `Goal::Define` inside a clause viewed as *data* materializes to
+        // its documented box (language.md § Clause literals — the named form
+        // desugars to `clause(name(params), [...])`): the parameters under a
+        // box headed by the clause name. Materializing never registers —
+        // registration happens only when the machine runs the goal.
+        let subst = Subst::default();
+        let x = var("x");
+        let define = Goal::Define {
+            name: "inner".into(),
+            clause: Term::Clause {
+                params: vec![x.clone()],
+                body: vec![Goal::Call {
+                    head: "ok".into(),
+                    args: vec![],
+                }],
+            },
+        };
+        let outer = Term::Clause {
+            params: vec![x.clone()],
+            body: vec![define],
+        };
+        let v = materialize(&subst, &outer).unwrap();
+        let (id, items) = v.resolve_box().unwrap();
+        assert_eq!(id, crate::idents::CLAUSE);
+        // outer's params stay a plain list (anonymous clause literal form)
+        let (outer_params_head, _) = items[0].resolve_box().unwrap();
+        assert_eq!(outer_params_head, crate::idents::LIST);
+        // the Define goal in the body: clause(inner(x), [ok()])
+        let (_, body) = items[1].resolve_box().unwrap();
+        assert_eq!(body.len(), 1);
+        let (inner_head, inner_items) = body[0].resolve_box().unwrap();
+        assert_eq!(inner_head, crate::idents::CLAUSE);
+        let (named_head, named_params) = inner_items[0].resolve_box().unwrap();
+        assert_eq!(named_head, crate::idents::id("inner"));
+        assert_eq!(named_params.len(), 1);
+        let (_, inner_body) = inner_items[1].resolve_box().unwrap();
+        let (ok_head, _) = inner_body[0].resolve_box().unwrap();
+        assert_eq!(ok_head, crate::idents::id("ok"));
     }
 }

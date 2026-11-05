@@ -38,9 +38,12 @@ pub enum Term {
     Map {
         entries: Vec<(Term, Option<Term>)>,
     },
-    /// A clause literal (`[p, q]:: body end` / `h(p):: body end`). Inert in
-    /// phase 1 — never called; materializes to the documented
-    /// `clause(params, body)` box for data purposes (language.md § Clause).
+    /// A clause literal (`[p, q]:: body end` / `h(p):: body end`). Anonymous
+    /// clause literals are inert data — never called; they materialize to the
+    /// documented `clause(params, body)` box for data purposes (language.md
+    /// § Clause). A *named* clause literal in goal position lowers to
+    /// [`Goal::Define`] instead; only expression-position named clauses keep
+    /// this inert data form.
     Clause {
         params: Vec<Term>,
         body: Vec<Goal>,
@@ -59,4 +62,16 @@ pub enum Goal {
     /// trivially true (a lone data term at the top level contributes no
     /// goals but still registers its variables).
     Conj(Vec<Goal>),
+    /// A named clause literal (`name(params):: body end`): registers `name`
+    /// in the session clause store when evaluated, then succeeds (one
+    /// solution). Anonymous clause literals stay inert [`Term::Clause`]
+    /// data. Registration is a *goal*, not a lowering output, so definitions
+    /// register left-to-right with the goals around them (ADR-0022(e) as
+    /// amended): a definition textually after a throw is never reached, and
+    /// one spliced from a clause body re-registers on each enclosing call —
+    /// idempotent under replace semantics (one clause per (name, arity)).
+    Define {
+        name: String,
+        clause: Term,
+    },
 }
