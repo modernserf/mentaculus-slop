@@ -16,9 +16,14 @@
 //!   native message table (ADR-0016's computed-message stand-in), falling
 //!   back to plain data rendering for non-standard values.
 //!
+//! `:load <path>` bootstraps data: the file is parsed with the glossary
+//! loader and committed to the session database as one atomic transaction,
+//! its `db.ident` datoms synced into the ident table.
+//!
 //! `run_session` factors I/O so tests drive it; `main_loop` wires
 //! stdin/stdout.
 
+use crate::db::Datom;
 use crate::interp::machine::Machine;
 use crate::interp::{lower, printer};
 use crate::value::Value;
@@ -40,6 +45,14 @@ pub fn run_session(mut input: impl BufRead, out: &mut dyn Write) -> std::io::Res
             let trimmed = line.trim();
             if trimmed == ":quit" || trimmed == ":q" {
                 return Ok(());
+            }
+            if trimmed == ":load" || trimmed.starts_with(":load ") {
+                let path = trimmed.strip_prefix(":load").unwrap_or("").trim();
+                match load_file(&mut machine, path) {
+                    Ok(msg) => writeln!(out, "{msg}")?,
+                    Err(msg) => writeln!(out, "Error: {msg}")?,
+                }
+                continue;
             }
             if trimmed.is_empty() {
                 continue; // blank line → re-prompt
@@ -226,6 +239,46 @@ fn needs_continuation(buf: &str) -> bool {
 }
 
 /// Byte offset → 1-based (line, column), over the accumulated buffer.
+/// `:load <path>` — the session database's bootstrap path: parse the file
+/// with the glossary loader and commit the whole file as one atomic
+/// transaction (`glossary::load_glossary`), then sync the committed
+/// `db.ident` datoms into the session reverse-ident table — the same walk
+/// `Machine::new` does at boot, so loaded names render (`e = int()`, not
+/// `<box:…>`). Re-loading mints fresh entity ids for non-core names (the
+/// loader's v7 ids are not recomputable; there is no upsert) — the command
+/// is a bootstrap, not an import.
+fn load_file(machine: &mut Machine, path: &str) -> Result<String, String> {
+    if path.is_empty() {
+        return Err("usage: :load <path>".to_string());
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    // the session basis is the transaction's target: the loaded datoms land
+    // in machine.checkout directly, so subsequent reads see them
+    let summary =
+        match crate::glossary::load_glossary_into(&mut machine.db, &mut machine.checkout, &text) {
+            Ok(summary) => summary,
+            Err(crate::glossary::LoadError::Parse(errors)) => {
+                let first = &errors[0];
+                let (line, col) = line_col(&text, first.span.start);
+                return Err(format!("{} (line {line}, col {col})", first.message));
+            }
+            Err(e) => return Err(format!("{e:?}")),
+        };
+    let ident_datoms: Vec<Datom> = machine
+        .checkout
+        .datoms(None, Some(crate::idents::DB_IDENT), None)
+        .collect();
+    for d in ident_datoms {
+        if let Ok(name) = d.value.resolve_string() {
+            machine.idents.register_entity(d.entity, name);
+        }
+    }
+    Ok(format!(
+        "loaded {path}: {} entries, {} datoms, one transaction",
+        summary.entities_minted, summary.datoms_inserted
+    ))
+}
+
 fn line_col(src: &str, offset: usize) -> (usize, usize) {
     let off = offset.min(src.len());
     let before = &src[..off];
@@ -828,6 +881,87 @@ mod tests {
         assert_eq!(session(":quit\n"), "> ");
         assert_eq!(session(":q\n"), "> ");
         assert_eq!(session(""), "> ");
+    }
+
+    #[test]
+    fn load_command_populates_the_session_db_and_queries_it() {
+        // `:load` commits the real glossary as one transaction, syncs the
+        // minted db.ident datoms into the ident table, and the data is then
+        // queryable through the documented db.ident indirection: resolve a
+        // name to its entity first, then use that entity as an attr. (The
+        // loader mints fresh UUIDv7 ids, so a *written* name like `db.doc()`
+        // — lowered to the recomputed v5 id — never matches a loaded attr;
+        // the database's db.ident record is the only resolution path,
+        // matching glossary.rs's module doc.) The rendered solution —
+        // `doc => db.doc()`, `t => int()` — proves the ident sync: unsynced
+        // entities render `<box:…>`.
+        let input = format!(
+            ":load {}\n\
+             db.query(out, [db.datom(doc, db.ident(), \"db.doc\"), \
+             db.datom(t, db.ident(), \"int\"), db.datom(t, doc, v)])\n\
+             \n\
+             db.datom(e, db.ident(), \"int\")\n\
+             \n\
+             :quit\n",
+            crate::validator::GLOSSARY_PATH
+        );
+        let out = session(&input);
+        assert!(
+            out.starts_with(&format!("> loaded {}: ", crate::validator::GLOSSARY_PATH)),
+            "got: {out}"
+        );
+        // exact counts stay unpinned: the glossary is a living doc and the
+        // loader's summary line moves with it
+        assert!(
+            out.contains(&concat!(
+                "out = {doc => db.doc(), t => int(), v => \"a signed integer.\"}\n",
+                "doc = _\n",
+                "t = _\n",
+                "v = _\n",
+                " ? > e = int()\n ? > "
+            )),
+            "got: {out}"
+        );
+    }
+
+    #[test]
+    fn load_reports_read_and_parse_errors() {
+        let out = session(":load /nonexistent/data.mnt\n:quit\n");
+        assert!(
+            out.starts_with("> Error: cannot read /nonexistent/data.mnt: "),
+            "got: {out}"
+        );
+        // bare `:load` prints usage
+        let out = session(":load\n:quit\n");
+        assert_eq!(out, "> Error: usage: :load <path>\n> ");
+    }
+
+    #[test]
+    fn query_join_resumes_past_a_single_row_first_pattern() {
+        // Regression (found loading the glossary): the odometer used to
+        // re-enter at level 0 on resume, so once the first pattern's rows
+        // were consumed the join declared exhaustion even while deeper
+        // levels still had pending rows — one solution, then fail(). The
+        // planner ranks the one-row (attr, value) pattern first, so P1
+        // matches once while P2 matches three: all three must enumerate.
+        let input = concat!(
+            "db.transact([[x(), db.ident(), \"x\"], [x(), color.background(), 1], ",
+            "[x(), color.background(), 2]])\n",
+            "\n",
+            "db.query(out, [db.datom(e, db.ident(), \"x\"), db.datom(e, a, v)])\n",
+            ";\n;\n;\n",
+            ":quit\n",
+        );
+        let expected = concat!(
+            "> ok()\n ? > ",
+            // P2's rows stream in EAVT order: color.background's uuid sorts
+            // before db.ident's, the duplicate value adjacent
+            "out = {e => x(), a => color.background(), v => 1}\ne = _\na = _\nv = _\n ? ",
+            "out = {e => x(), a => color.background(), v => 2}\ne = _\na = _\nv = _\n ? ",
+            "out = {e => x(), a => db.ident(), v => \"x\"}\ne = _\na = _\nv = _\n ? ",
+            "fail()\n> ",
+        );
+        assert_eq!(session(input), expected);
     }
 
     #[test]

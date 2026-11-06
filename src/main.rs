@@ -13,10 +13,9 @@
 //! them in, hence the scoped dead-code allowances below.
 
 mod ast;
-#[cfg_attr(not(test), allow(dead_code))] // db/datom wiring is phase ⑤
 mod db;
-#[cfg_attr(not(test), allow(dead_code))] // glossary loading is doc-test-driven
-mod glossary;
+#[cfg_attr(not(test), allow(dead_code))] // db/datom wiring is phase ⑤
+mod glossary; // loaded via the REPL's `:load <path>` and the doc tests
 mod idents;
 mod interp;
 mod lexer;

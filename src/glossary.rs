@@ -53,6 +53,19 @@ pub struct LoadSummary {
 }
 
 pub fn load_glossary(db: &mut Db, text: &str) -> Result<LoadSummary, LoadError> {
+    let mut checkout = db.checkout();
+    load_glossary_into(db, &mut checkout, text)
+}
+
+/// [`load_glossary`] against a caller-owned checkout — the session path:
+/// the REPL's live basis (`machine.checkout`) is the transaction's target,
+/// so the loaded datoms are visible to the session's reads without a
+/// re-materialization.
+pub fn load_glossary_into(
+    db: &mut Db,
+    checkout: &mut crate::db::Checkout,
+    text: &str,
+) -> Result<LoadSummary, LoadError> {
     let entries = crate::validator::parse_entries(text).map_err(LoadError::Parse)?;
 
     let mut pending: HashMap<String, uuid::Uuid> = HashMap::new();
@@ -100,11 +113,10 @@ pub fn load_glossary(db: &mut Db, text: &str) -> Result<LoadSummary, LoadError> 
     }
 
     let inserted = datoms.len();
-    // one transaction over the default checkout: the whole glossary load
+    // one transaction over the caller's checkout: the whole glossary load
     // is atomic (constraint checks included; the loaded idents carry no
     // constraints)
-    let mut checkout = db.checkout();
-    db.transact(&mut checkout, uuid::Uuid::nil(), datoms)
+    db.transact(checkout, uuid::Uuid::nil(), datoms)
         .map_err(LoadError::Transact)?;
     Ok(LoadSummary {
         entities_minted: minted,

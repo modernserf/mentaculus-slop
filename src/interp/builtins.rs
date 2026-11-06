@@ -1349,10 +1349,38 @@ fn collect_pattern_vars(plans: &[PatternPlan]) -> Vec<(String, VarId)> {
 /// skipped. `None` = exhausted everywhere. Same plans + same indices + same
 /// base ⇒ the same sequence of combinations (planner-determinism holds by
 /// construction).
+///
+/// Resume contract: the first call enters at level 0 (indices all zero —
+/// no solution yet). A resume re-enters at the DEEPEST level, whose scan
+/// position persisted past the last solution's row, after replaying the
+/// prefix — each ancestor level re-unifies its matched row (`indices[j] -
+/// 1`) to rebuild the per-level entry states; the prefix is deterministic,
+/// so the replay cannot fail. Resuming at the top instead would declare
+/// exhaustion as soon as level 0's rows ran out, dropping every deeper
+/// combination after the first solution. Pops walk the same contract: an
+/// exhausted level rewinds to its entry state and the parent continues
+/// from its own persisted position; a fresh descent (a parent matched a
+/// NEW row) resets the child's scan.
 fn join_next_solution(plans: &[PatternPlan], indices: &mut [usize], base: &Subst) -> Option<Subst> {
     let mut scratch = base.clone();
     let mut bases: Vec<Subst> = Vec::new();
-    let mut level = 0usize;
+    let first_call = indices.iter().all(|&i| i == 0);
+    let mut level = if first_call { 0 } else { plans.len() - 1 };
+    if !first_call {
+        for j in 0..plans.len() - 1 {
+            bases.push(scratch.clone());
+            let k = indices[j] - 1; // the row that produced the last solution
+            if !unify_slots(
+                &mut scratch,
+                [&plans[j].slots[0], &plans[j].slots[1], &plans[j].slots[2]],
+                &plans[j].rows[k],
+            ) {
+                // Unreachable: the prefix replays deterministically.
+                return None;
+            }
+        }
+        bases.push(scratch.clone()); // the deepest level's entry state
+    }
     loop {
         if level == plans.len() {
             return Some(scratch); // full combination bound; indices hold the resume points
