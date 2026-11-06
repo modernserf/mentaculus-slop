@@ -417,8 +417,12 @@ impl Parser {
         }
     }
 
-    /// After an `Ident`: either a `Box`, a `BoxClause` (`h(args):: body end`),
-    /// or a bare variable reference.
+    /// After an `Ident`: either a `Box`, a `BoxClause` (`h(args):: body
+    /// end`), a `VarClause` (`err:: body end` — the bare-head form), or a
+    /// bare variable reference. `::` after a bare ident is legal only as the
+    /// bare-head clause form (previously a parse error — legalizing it
+    /// accepts exactly what ADR-0016/stdlib.md's catch-all handler form
+    /// already shows in the decided docs).
     fn finish_ident(&mut self, head_tok: Tok) -> Option<Spanned<Ast>> {
         if matches!(self.peek_nosep().map(|t| t.ty), Some(TokType::OpenParen)) {
             let params = self.parse_paren_items()?;
@@ -439,6 +443,17 @@ impl Parser {
                     head: head_tok.text,
                     items: params,
                 },
+                span: Span {
+                    start: head_tok.span.start,
+                    end,
+                },
+            });
+        }
+        if self.eat_after_separators(TokType::ColonColon) {
+            let body = self.parse_clause_body();
+            let end = self.last_span_end();
+            return Some(Spanned {
+                node: Ast::VarClause(head_tok.text, body),
                 span: Span {
                     start: head_tok.span.start,
                     end,
@@ -711,6 +726,7 @@ impl Ast {
             Ast::Map(_) => "Map",
             Ast::ListClause(_, _) => "ListClause",
             Ast::BoxClause(_, _, _) => "BoxClause",
+            Ast::VarClause(_, _) => "VarClause",
             Ast::ListComp { .. } => "ListComp",
             Ast::SetComp { .. } => "SetComp",
             Ast::MapComp { .. } => "MapComp",
@@ -786,6 +802,36 @@ mod tests {
         assert!(fmt("[a, b]:: g(a, b) end").contains("ListClause"));
         assert!(fmt("test():: ok() end").contains("BoxClause"));
         assert!(fmt("some.clause(p):: g(p) end").contains("BoxClause"));
+    }
+
+    #[test]
+    fn parses_bare_head_clause_literals() {
+        // phase ④: `err:: body end` — the bare-head clause literal (the
+        // ADR-0016/stdlib.md catch-all handler form). `::` after a bare
+        // ident was previously a parse error; this legalizes exactly that.
+        let ast = ok("err:: log(err) end");
+        assert_eq!(ast[0].node.kind(), "VarClause");
+        let Ast::VarClause(name, body) = &ast[0].node else {
+            panic!("expected VarClause, got {:?}", ast[0].node)
+        };
+        assert_eq!(name, "err");
+        assert_eq!(body.len(), 1);
+        // formats back (Debug round-trip shape)
+        assert!(fmt("err:: ok() end").contains("VarClause"));
+        // as data in expression position
+        assert_eq!(ok("x = err:: ok() end")[0].node.kind(), "BinaryOp");
+        // `_::` is the anonymous catch-all spelling
+        let ast = ok("_:: ok() end");
+        let Ast::VarClause(name, _) = &ast[0].node else {
+            panic!("expected VarClause")
+        };
+        assert_eq!(name, "_");
+        // nested as a call argument (the catch handler position)
+        let ast = ok("catch(err:: ok() end, [ok()])");
+        assert_eq!(ast.len(), 1);
+        assert!(fmt("catch(err:: ok() end, [ok()])").contains("VarClause"));
+        // a headful handler is unchanged
+        assert!(fmt("catch(bar(m):: ok() end, [ok()])").contains("BoxClause"));
     }
 
     #[test]

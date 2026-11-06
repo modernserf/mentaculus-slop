@@ -2,9 +2,14 @@
 //! — the one effect, shipped as a native builtin marked for later migration
 //! onto the ADR-0011 handler machinery — the range goals
 //! `range.to`/`range.through` (ADR-0017) and the membership/iteration form
-//! `range` (phase ②), and, as of phase ③, the collection mechanism
-//! `list.collect`/`map.collect` (ADR-0014), the runtime application head
-//! `apply`, and `string.concat`.
+//! `range` (phase ②), the collection mechanism `list.collect`/`map.collect`
+//! (ADR-0014), the runtime application head `apply`, and `string.concat`
+//! (phase ③), and — phase ④ — `throw/1` (ADR-0011 decision 6: the payload
+//! may be computed or variable-bound at run time, so this is a runtime
+//! builtin, not a lowering rewrite; `catch` has NO arm here — lowering
+//! rewrites its goal-position calls first, and a splat-hoisted `@catch(...)`
+//! dispatch-misses, pinned acceptable: control constructs are not
+//! value-producing).
 //!
 //! Division (`//3` — head `/`, arity 3) has no builtin: any lowered `/`
 //! dispatch-misses into the does-not-exist throw. Unary `-` likewise
@@ -14,9 +19,11 @@
 //! control construct is meaningless).
 //!
 //! Error values keep their ADR-0016 shape: `db.error.type_mismatch` is a box
-//! `db.error.type_mismatch(expected, received)`. Throws are plain strings
-//! only for overflow and does-not-exist; standard error rendering
-//! (`db.error.unhandled` root wrap) is phase ④ (ADR-0022(h)).
+//! `db.error.type_mismatch(expected, received)`, and as of phase ④ the
+//! dispatch miss throws the standard `db.error.does_not_exist(name, arity)`
+//! box. Only overflow remains a plain-string throw (no arithmetic case in
+//! the ADR-0016 enum — need-driven extension); the REPL's `db.error.unhandled`
+//! root wrap renders it bare (ADR-0022(h), phase ④).
 
 use crate::interp::ir::{Goal, Term};
 use crate::interp::machine::{Machine, rename_goal, rename_term};
@@ -38,7 +45,9 @@ pub enum Flow {
     Choice(Cont),
     /// Zero solutions — backtrack normally (the fail/throw split, ADR-0011).
     Fail,
-    /// Abortive escape; unwinds the entire stream (no `catch` yet).
+    /// Abortive escape; unwinds choicepoint-by-choicepoint to the nearest
+    /// matching `catch` handler (phase ④), or surfaces at the root if no
+    /// handler matches.
     Throw(Value),
 }
 
@@ -96,27 +105,50 @@ pub const HEAD_NAMES: &[&str] = &[
     // six feed the lowering collision check (a user clause may not define
     // these heads) and seed the printer. `try_then_else`/`try_and` never
     // dispatch (lowering rewrites their goal-position calls first — see the
-    // module comment).
+    // module comment). Phase ④ joins `catch`/`throw`: `throw` dispatches
+    // (a runtime builtin — the payload may be bound at run time); `catch`
+    // never does (lowering rewrites its goal-position calls first — the
+    // try_then_else precedent). Both feed the collision check and seed the
+    // printer (`catch` heads the clause-viewed-as-data box, `goal_value`'s
+    // Catch arm).
     "list.collect",
     "map.collect",
     "apply",
     "try_then_else",
     "try_and",
     "string.concat",
+    "catch",
+    "throw",
 ];
 
 /// Extra head names constructed by the engine as values (not callables):
-/// the standard error box, and the clause box clause literals materialize to.
-pub const VALUE_HEAD_NAMES: &[&str] = &["db.error.type_mismatch", "clause"];
+/// the clause box clause literals materialize to, and the standard error
+/// cases (ADR-0016) — seeded so error *values* render by name (the printer's
+/// message table dispatches on these head ids; the REPL boundary constructs
+/// `db.error.unhandled` over any uncaught throw).
+pub const VALUE_HEAD_NAMES: &[&str] = &[
+    "clause",
+    "db.error.type_mismatch",
+    "db.error.does_not_exist",
+    "db.error.not_found",
+    "db.error.unhandled",
+    "db.error.wrapped",
+    "db.error.parse",
+];
 
-/// The dispatch-miss throw: `"<head>/<arity> does not exist"` (ADR-0022(d) as
-/// amended 2026-11-05 — unknown head and arity miss are the same error, for
-/// builtins and session-store clauses alike: an arity miss on a defined name
-/// has no clause at that arity and throws identically). For division this
-/// renders as `//3 does not exist`: the head is `/` and the arity separator
-/// adds the second slash.
+/// The dispatch-miss throw: the standard `db.error.does_not_exist(name,
+/// arity)` box (ADR-0022(d) as amended 2026-11-05 — unknown head and arity
+/// miss are the same error, for builtins and session-store clauses alike: an
+/// arity miss on a defined name has no clause at that arity and throws
+/// identically; phase ④ joins the ADR-0016 enum case — "more join when
+/// concrete need appears", and the need was this throw). For division this
+/// is `db.error.does_not_exist("/", 3)`, rendering as `//3 does not exist`:
+/// the head is `/` and the arity separator adds the second slash.
 pub fn does_not_exist(head: &str, arity: usize) -> Value {
-    Value::string(format!("{head}/{arity} does not exist"))
+    Value::box_(
+        crate::idents::id("db.error.does_not_exist"),
+        vec![Value::string(head.to_string()), Value::int(arity as i64)],
+    )
 }
 
 /// ADR-0016 shape: `db.error.type_mismatch(expected, received)` — expected
@@ -281,6 +313,29 @@ pub fn log1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let line = printer::render_display(&v, &m.idents);
     m.emit(format!("{line}\n"));
     Flow::Proceed
+}
+
+/// `throw/1` — `throw(value)` (ADR-0011 decision 6: the payload is an
+/// arbitrary value; phase ④). A runtime builtin, not a lowering rewrite —
+/// the payload may be computed or variable-bound at run time. Deref +
+/// materialize the argument against `subst`:
+///
+/// - `Some(v)` → `Flow::Throw(v)` — done. The value may be anything: a box
+///   (the `bar("error")` idiom — goal-shaped *data*, never dispatched), a
+///   string, an int, a standard error box, or a value carrying trail vars
+///   (pinned: legal; trail-var identity is preserved across the throw — an
+///   unbound argument materializes to a trail var, and a catch-all pattern
+///   var later unifies with it by aliasing, so binding one binds the other).
+/// - `None` (a map-shaped payload with a non-ground key — the only
+///   materialization failure) → `Flow::Fail`. ADR-0004's dynamic rule: the
+///   value cannot be produced, and a failing throw is the minimal
+///   ADR-consistent reading (the same stance `unify2` takes). Pinned
+///   acceptable oddity — flagged in the phase-④ hand-off.
+pub fn throw1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    match materialize(&m.subst, &args[0]) {
+        Some(v) => Flow::Throw(v),
+        None => Flow::Fail, // non-ground map key: goal failure (ADR-0004)
+    }
 }
 
 /// The test-only two-solution generator (`__test.gen/1`): yields 1 then 2 on
@@ -581,7 +636,7 @@ fn term_shape_name(m: &Machine, t: &Term) -> String {
 /// keeps `list.collect(l, [x]:: ... end)` direct.
 fn collect_clause<'a>(m: &'a Machine, args: &'a [Term]) -> Result<(&'a [Term], &'a [Goal]), Value> {
     match &args[1] {
-        Term::Clause { params, body } => Ok((params, body)),
+        Term::Clause { params, body, .. } => Ok((params, body)),
         t => Err(type_mismatch("goal", &term_shape_name(m, t))),
     }
 }
@@ -869,13 +924,14 @@ pub fn apply2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     };
     // 2. The goal argument → clause form | box form.
     match &args[1] {
-        Term::Clause { params, body } => {
+        Term::Clause { head, params, body } => {
             // Clause form: explicit length check, THEN call_clause (its zip
             // truncates silently — see the doc comment).
             if list_items.len() != params.len() {
                 return Flow::Fail;
             }
             let clause = Term::Clause {
+                head: head.clone(),
                 params: params.clone(),
                 body: body.clone(),
             };
@@ -1031,5 +1087,58 @@ mod tests {
             b.iter().find(|(n, _)| n == "out").map(|(_, v)| v.clone()),
             Some(Value::string("xy".into()))
         );
+    }
+
+    // ---- Phase ④: throw/1 + the does_not_exist box ----
+
+    #[test]
+    fn throw_carries_any_value() {
+        // a box (the bar("error") idiom — goal-shaped data, never dispatched)
+        let steps = run("throw(bar(\"error\"))");
+        assert_eq!(
+            steps[0].as_ref().unwrap_err(),
+            &Value::box_(
+                crate::idents::id("bar"),
+                vec![Value::string("error".into())]
+            )
+        );
+        // a plain int
+        let steps = run("throw(42)");
+        assert_eq!(steps[0].as_ref().unwrap_err(), &Value::int(42));
+        // a standard error box
+        let steps = run("throw(db.error.type_mismatch(\"int\", \"string\"))");
+        let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
+        assert_eq!(items[0], Value::string("int".into()));
+        // computed payload: a var bound at run time (ADR-0011 decision 6)
+        let steps = run("p = \"boom\", throw(p)");
+        assert_eq!(
+            steps[0].as_ref().unwrap_err(),
+            &Value::string("boom".into())
+        );
+    }
+
+    #[test]
+    fn non_ground_map_payload_fails_the_throw() {
+        // the None-materialization pin: a map-shaped payload with a
+        // non-ground key cannot be produced — the throw FAILS (ADR-0004's
+        // dynamic rule), it does not throw
+        assert!(run("throw({_, 1})").is_empty());
+    }
+
+    #[test]
+    fn does_not_exist_builds_the_standard_box() {
+        // phase ④: the dispatch-miss throw joins the ADR-0016 enum —
+        // db.error.does_not_exist(name, arity), db.shape([string(), int()])
+        let v = does_not_exist("oops", 1);
+        let (head, items) = v.resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.does_not_exist"));
+        assert_eq!(items[0], Value::string("oops".into()));
+        assert_eq!(items[1], Value::int(1));
+        // division keeps its doubled-slash name as the slot
+        let v = does_not_exist("/", 3);
+        let (_, items) = v.resolve_box().unwrap();
+        assert_eq!(items[0], Value::string("/".into()));
+        assert_eq!(items[1], Value::int(3));
     }
 }

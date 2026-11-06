@@ -55,21 +55,32 @@ pub fn materialize(subst: &Subst, t: &Term) -> Option<Value> {
             }
             Some(Value::map(m))
         }
-        Term::Clause { params, body } => {
-            // language.md § Clause: a clause is a `clause` box of two list
-            // boxes — parameters, then body goals (each call as its box).
-            let mut ps = im::Vector::new();
-            for p in params {
-                ps.push_back(materialize(subst, p)?);
-            }
+        Term::Clause { head, params, body } => {
+            // language.md § Clause: a clause is a `clause` box of two boxes.
+            // Headful forms (`h(p):: body end` / `err:: body end`) materialize
+            // to `clause(head, [goals])` — the documented named shape, the
+            // head box folding its params. Anonymous forms stay
+            // `clause([params], [goals])`.
             let mut gs = im::Vector::new();
             for g in body {
                 gs.push_back(goal_value(subst, g)?);
             }
-            Some(Value::box_(
-                crate::idents::CLAUSE,
-                vec![Value::list(ps), Value::list(gs)],
-            ))
+            match head {
+                Some(h) => Some(Value::box_(
+                    crate::idents::CLAUSE,
+                    vec![materialize(subst, h)?, Value::list(gs)],
+                )),
+                None => {
+                    let mut ps = im::Vector::new();
+                    for p in params {
+                        ps.push_back(materialize(subst, p)?);
+                    }
+                    Some(Value::box_(
+                        crate::idents::CLAUSE,
+                        vec![Value::list(ps), Value::list(gs)],
+                    ))
+                }
+            }
         }
     }
 }
@@ -117,14 +128,43 @@ fn goal_value(subst: &Subst, g: &Goal) -> Option<Value> {
             debug_assert!(false, "Witness in clause data");
             None
         }
+        Goal::Catch {
+            pattern,
+            handler_body,
+            body,
+        } => {
+            // A Catch inside a clause viewed as *data* materializes as its
+            // call box — `catch(clause(patternValue, [handler goal values]),
+            // [body goal values])` (the documented handler-as-clause value
+            // shape, hand-constructed the way the Define arm is; the
+            // IfElse precedent). It never *runs* from a value.
+            let pv = materialize(subst, pattern)?;
+            let mut hb = im::Vector::new();
+            for g in handler_body {
+                hb.push_back(goal_value(subst, g)?);
+            }
+            let mut bs = im::Vector::new();
+            for g in body {
+                bs.push_back(goal_value(subst, g)?);
+            }
+            Some(Value::box_(
+                crate::idents::id("catch"),
+                vec![
+                    Value::box_(crate::idents::CLAUSE, vec![pv, Value::list(hb)]),
+                    Value::list(bs),
+                ],
+            ))
+        }
         Goal::Define { name, clause } => {
             // A definition inside a clause viewed as *data* materializes as
             // its documented box (language.md § Clause literals — the named
             // form desugars to `clause(name(params), [...goals...])`):
             // parameters under a box headed by the clause name. Materializing
             // never registers — registration happens only when the machine
-            // runs the goal.
-            let Term::Clause { params, body } = clause else {
+            // runs the goal. (The stored clause now carries the same head box
+            // in its `head` field, so materializing the stored term and this
+            // hand-construction agree.)
+            let Term::Clause { params, body, .. } = clause else {
                 // Unreachable: lowering guarantees `Term::Clause` (debug-
                 // asserted at the machine). None = goal failure.
                 return None;
@@ -297,6 +337,28 @@ pub fn unify_values(subst: &mut Subst, a: &Value, b: &Value) -> bool {
         // Map vs non-map, box vs non-box, strict numerics across types: fail.
         _ => false,
     }
+}
+
+/// Unify a pattern `Term` against a materialized `Value` (the catch
+/// handler's head against a thrown payload, phase ④). Materialize the
+/// pattern against `subst` (bound vars resolve; unbound ones become
+/// trail-var leaves — the same discipline as `call_clause`'s param unify)
+/// and hand both sides to [`unify_values`], which binds through the shared
+/// occurs check. `None` (a map-shaped pattern whose key is non-ground)
+/// fails per ADR-0004 — the same reading `unify2` takes. Thrown payloads
+/// may carry trail vars; because there is no renaming, a pattern var and a
+/// same-id payload var **alias** (variable identity is preserved across a
+/// throw — the phase-④ pin: Prolog's ball reading). Never stretch
+/// `value_to_term` here — it `debug_assert`s id-less var leaves and is the
+/// Value→Term direction this wrapper doesn't need. Patterns are never
+/// clause-shaped (lowering accepts only a box head or a bare variable), so
+/// no `Term::Clause` arm is needed; a thrown clause *value* unifies as the
+/// ordinary box it is.
+pub(crate) fn unify_term_value(subst: &mut Subst, term: &Term, value: &Value) -> bool {
+    let Some(v) = materialize(subst, term) else {
+        return false;
+    };
+    unify_values(subst, &v, value)
 }
 
 /// Occurs check (ADR-0022(c): on): does `target` occur anywhere inside `v`,
@@ -542,10 +604,187 @@ mod tests {
     }
 
     #[test]
+    fn unify_term_value_matrix() {
+        // phase ④: the catch handler's head pattern against a thrown payload
+        let mut subst = Subst::default();
+        // pattern var ← ground payload
+        let pat = var("m");
+        assert!(unify_term_value(&mut subst, &pat, &Value::int(42)));
+        assert_eq!(materialize(&subst, &pat), Some(Value::int(42)));
+        // bound pattern term ← payload (the box folding its bound param)
+        let bar_m = tbox("bar", vec![pat.clone()]);
+        assert!(unify_term_value(
+            &mut subst,
+            &bar_m,
+            &Value::box_(crate::idents::id("bar"), vec![Value::int(42)])
+        ));
+        // shape mismatch bubbles (no match)
+        let mut s2 = Subst::default();
+        assert!(!unify_term_value(
+            &mut s2,
+            &tbox("bar", vec![var("m")]),
+            &Value::int(1)
+        ));
+        // arity mismatch bubbles
+        assert!(!unify_term_value(
+            &mut s2,
+            &tbox("bar", vec![var("m")]),
+            &Value::box_(crate::idents::id("bar"), vec![Value::int(1), Value::int(2)])
+        ));
+        // head mismatch bubbles
+        assert!(!unify_term_value(
+            &mut s2,
+            &tbox("bar", vec![var("m")]),
+            &Value::box_(crate::idents::id("baz"), vec![Value::int(1)])
+        ));
+        // nested boxes and maps unify structurally
+        let mut s3 = Subst::default();
+        let inner = var("v");
+        let pat_map = Term::Map {
+            entries: vec![(Term::Int(1), Some(inner.clone()))],
+        };
+        let payload = Value::box_(
+            crate::idents::id("wrap"),
+            vec![Value::map({
+                let mut m = im::OrdMap::new();
+                m.insert(Value::int(1), Some(Value::string("x".into())));
+                m
+            })],
+        );
+        assert!(unify_term_value(
+            &mut s3,
+            &tbox("wrap", vec![pat_map.clone()]),
+            &payload
+        ));
+        assert_eq!(
+            materialize(&s3, &inner),
+            Some(Value::string("x".into())),
+            "nested pattern var bound through box + map"
+        );
+        // a non-ground map key fails per ADR-0004 (materialization None)
+        let mut s4 = Subst::default();
+        let bad_key = Term::Map {
+            entries: vec![(var("k"), Some(Term::Int(1)))],
+        };
+        assert!(!unify_term_value(&mut s4, &bad_key, &Value::int(1)));
+        // occurs check: pattern var inside its own payload fails, binds nothing
+        let mut s5 = Subst::default();
+        let x = var("x");
+        let xv = materialize(&s5, &x).unwrap();
+        assert!(!unify_term_value(
+            &mut s5,
+            &x,
+            &Value::box_(crate::idents::id("foo"), vec![xv])
+        ));
+        assert!(s5.is_empty());
+        // the identity pin: a payload carrying a trail var ALIASES the
+        // pattern var (no rename, no copy — binding one binds the other)
+        let mut s6 = Subst::default();
+        let err = var("err");
+        let what = Value::var_trail("what".into(), VarId::fresh());
+        assert!(unify_term_value(&mut s6, &err, &what));
+        // err is now the same slot as what: binding err binds what
+        let err_v = materialize(&s6, &err).unwrap();
+        assert!(unify_values(&mut s6, &err_v, &Value::int(7)));
+        assert_eq!(deref_value(&s6, &what), Value::int(7));
+    }
+
+    #[test]
+    fn catch_goal_materializes_as_the_catch_call_box_and_renames_whole() {
+        // phase ④: a Catch inside a clause viewed as *data* materializes as
+        // its call box — catch(clause(bar(m), [goal values]), [body goal
+        // values]) — and a clause call alpha-renames a Catch like anything
+        // else: the pattern and both goal vectors rename with the shared
+        // map, so enclosing-scope co-reference survives the call
+        let subst = Subst::default();
+        let m = var("m");
+        let catch = Goal::Catch {
+            pattern: tbox("bar", vec![m.clone()]),
+            handler_body: vec![Goal::Call {
+                head: "=".into(),
+                args: vec![var("x"), m.clone()],
+            }],
+            body: vec![Goal::Call {
+                head: "throw".into(),
+                args: vec![m.clone()],
+            }],
+        };
+        let clause = Term::Clause {
+            head: None,
+            params: vec![var("out")],
+            body: vec![catch],
+        };
+        // materialize: the catch call box with the handler-as-clause shape
+        let v = materialize(&subst, &clause).unwrap();
+        let (id, items) = v.resolve_box().unwrap();
+        assert_eq!(id, crate::idents::CLAUSE);
+        let (_, body) = items[1].resolve_box().unwrap();
+        assert_eq!(body.len(), 1);
+        let (catch_head, catch_items) = body[0].resolve_box().unwrap();
+        assert_eq!(catch_head, crate::idents::id("catch"));
+        assert_eq!(catch_items.len(), 2);
+        let (h0, i0) = catch_items[0].resolve_box().unwrap();
+        assert_eq!(h0, crate::idents::CLAUSE, "the handler is a clause box");
+        let (pat_head, _) = i0[0].resolve_box().unwrap();
+        assert_eq!(pat_head, crate::idents::id("bar"));
+        let (h1, i1) = catch_items[1].resolve_box().unwrap();
+        assert_eq!(h1, crate::idents::LIST);
+        assert_eq!(i1.len(), 1, "one body goal value");
+        // rename: one shared map covers pattern + handler body + body — the
+        // co-referential m stays co-referential (one fresh id everywhere)
+        let mut map = std::collections::HashMap::new();
+        let renamed = crate::interp::machine::rename_term(&mut map, &clause);
+        let Term::Clause { body: rb, .. } = &renamed else {
+            panic!("expected a clause term")
+        };
+        let Goal::Catch {
+            pattern,
+            handler_body,
+            body,
+        } = &rb[0]
+        else {
+            panic!("expected Catch")
+        };
+        let Term::Box {
+            items: pat_items, ..
+        } = pattern
+        else {
+            panic!("expected a box pattern")
+        };
+        let Term::Var { id: pat_id, .. } = &pat_items[0] else {
+            panic!("expected a var")
+        };
+        let Goal::Call { args, .. } = &handler_body[0] else {
+            panic!("expected a call")
+        };
+        let Term::Var { id: hb_id, .. } = &args[1] else {
+            panic!("expected a var")
+        };
+        let Goal::Call { args, .. } = &body[0] else {
+            panic!("expected a call")
+        };
+        let Term::Var { id: body_id, .. } = &args[0] else {
+            panic!("expected a var")
+        };
+        assert_eq!(pat_id, hb_id);
+        assert_eq!(pat_id, body_id, "one shared fresh id across all three");
+        assert_ne!(pat_id, &m_id_of(&m), "renamed away from the original");
+    }
+
+    /// The VarId of a term-level var (test helper).
+    fn m_id_of(t: &Term) -> crate::value::VarId {
+        match t {
+            Term::Var { id, .. } => id.clone(),
+            other => panic!("expected a var term, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn clause_materializes_to_the_documented_box() {
         let subst = Subst::default();
         let p = var("out");
         let clause = Term::Clause {
+            head: None,
             params: vec![p.clone()],
             body: vec![
                 Goal::Call {
@@ -590,6 +829,7 @@ mod tests {
             else_goals: vec![],
         };
         let clause = Term::Clause {
+            head: None,
             params: vec![a.clone()],
             body: vec![if_else],
         };
@@ -625,6 +865,7 @@ mod tests {
         let define = Goal::Define {
             name: "inner".into(),
             clause: Term::Clause {
+                head: None,
                 params: vec![x.clone()],
                 body: vec![Goal::Call {
                     head: "ok".into(),
@@ -633,6 +874,7 @@ mod tests {
             },
         };
         let outer = Term::Clause {
+            head: None,
             params: vec![x.clone()],
             body: vec![define],
         };

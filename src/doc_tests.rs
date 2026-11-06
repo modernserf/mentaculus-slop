@@ -845,10 +845,11 @@ fn glossary_entry_count() {
     // family (db.error.parse, span, span.of, diagnostic, parser, parse.run,
     // parser.succeed/fail/literal/map/seq/alt/many — stdlib.md "Parsing");
     // 2 more for the query interface (db.datom, db.query — database.md
-    // "Queries", ADR-0021).
+    // "Queries", ADR-0021); 1 more for db.error.does_not_exist (phase ④ —
+    // the dispatch-miss throw joined the enum, ADR-0022(d) as amended).
     assert_eq!(
         entries.len(),
-        151,
+        152,
         "glossary entry count changed; update this test deliberately"
     );
 }

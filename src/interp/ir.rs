@@ -38,13 +38,29 @@ pub enum Term {
     Map {
         entries: Vec<(Term, Option<Term>)>,
     },
-    /// A clause literal (`[p, q]:: body end` / `h(p):: body end`). Anonymous
-    /// clause literals are inert data — never called; they materialize to the
-    /// documented `clause(params, body)` box for data purposes (language.md
-    /// § Clause). A *named* clause literal in goal position lowers to
-    /// [`Goal::Define`] instead; only expression-position named clauses keep
-    /// this inert data form.
+    /// A clause literal (`[p, q]:: body end` / `h(p):: body end` / `err::
+    /// body end`). Anonymous clause literals are inert data — never called;
+    /// they materialize to the documented `clause(params, body)` box for
+    /// data purposes (language.md § Clause). A *named* clause literal in
+    /// goal position lowers to [`Goal::Define`] instead; only
+    /// expression-position named clauses keep this inert data form.
     Clause {
+        /// The head *pattern* for headful data forms: `Some` for
+        /// expression-position `name(params):: body end` — the documented
+        /// value shape `clause(head, goals)` (language.md § Clause) — and
+        /// for bare variable heads (`err::` → `Some(var(err))`). `None` for
+        /// anonymous `[params]:: body end` clause literals, whose value form
+        /// stays `clause(params, goals)`. Goal-position named definitions
+        /// ([`Goal::Define`]) also carry `head: Some(box(name, params))`, so
+        /// the store's clause, its materialized value, and `goal_value`'s
+        /// Define arm all agree on the documented shape. `params` is kept
+        /// alongside the head box because clause *calls* unify against it
+        /// (the store contract, ADR-0022(e)) — the head is inert for
+        /// dispatch. The `catch` handler lowers as [`Goal::Catch`]'s
+        /// pattern + handler body in the enclosing scope, never as this
+        /// data form. (Boxed for indirection: `Option<Term>` inline would
+        /// make `Term` infinitely sized.)
+        head: Option<Box<Term>>,
         params: Vec<Term>,
         body: Vec<Goal>,
     },
@@ -97,5 +113,26 @@ pub enum Goal {
     /// conjunction succeeded for that candidate.
     Witness {
         owner: u32,
+    },
+    /// The dynamic-scope handler (`catch(handler, [body])`, language.md §
+    /// Dynamic Scope & Nonlocal Flow): `pattern` is the handler's head
+    /// pattern — a head box folding its params (`bar(m)` → `box(bar, [m])`)
+    /// or a bare variable (`err::` → `var(err)`, the ADR-0016 catch-all).
+    /// `handler_body` and `body` lower in the **enclosing scope** (they
+    /// co-refer with surrounding goals — the IfElse-blocks precedent, not
+    /// the clause-body precedent; the phase-④ handler-scope pin). Running
+    /// it pushes a `Resume::Catch` choicepoint snapshot of the catch-entry
+    /// state, then executes `body`; a throw unwinds to the nearest handler
+    /// whose pattern unifies with the thrown value, restores that snapshot,
+    /// unifies — the bindings land in the live subst, so the handler body
+    /// *and* the goals after the catch block see them — and splices the
+    /// handler body; control resumes after the catch block. No fresh
+    /// rename at unwind: pattern vars are the enclosing scope's own ids
+    /// (per-call-renamed when the enclosing clause was called), and the
+    /// restore + one-event-per-catch make freshness unnecessary.
+    Catch {
+        pattern: Term,
+        handler_body: Vec<Goal>,
+        body: Vec<Goal>,
     },
 }

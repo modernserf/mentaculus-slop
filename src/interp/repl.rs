@@ -8,16 +8,20 @@
 //!   no named vars;
 //! - failure prints `fail()` alone (bindings from a failed conjunction are
 //!   discarded — each ask starts from an empty subst);
-//! - a dispatch miss throws and prints `Error: <head>/<arity> does not exist`
-//!   (ADR-0022(d) as amended 2026-11-05), with no wrapper — the
-//!   `db.error.unhandled` boundary wrap lands with standard error rendering
-//!   in phase ④ (ADR-0022(h)).
+//! - a dispatch miss throws the standard `db.error.does_not_exist` box and
+//!   prints `Error: <head>/<arity> does not exist` (ADR-0022(d) as amended
+//!   2026-11-05); every throw reaching the root is wrapped in
+//!   `db.error.unhandled` first (ADR-0022(h) — the boundary wrap; the
+//!   kernel returns the raw payload), then rendered through the printer's
+//!   native message table (ADR-0016's computed-message stand-in), falling
+//!   back to plain data rendering for non-standard values.
 //!
 //! `run_session` factors I/O so tests drive it; `main_loop` wires
 //! stdin/stdout.
 
 use crate::interp::machine::Machine;
 use crate::interp::{lower, printer};
+use crate::value::Value;
 use std::io::{BufRead, Write};
 
 /// Run a REPL session over `input`, writing every byte (prompts, `log`
@@ -116,7 +120,18 @@ fn evaluate(
                 for line in sols.take_emitted() {
                     out.write_all(line.as_bytes())?;
                 }
-                writeln!(out, "Error: {}", printer::render_display(&v, sols.idents()))?;
+                // The root boundary wrap (ADR-0022(h)): the thrown value
+                // becomes db.error.unhandled(payload), then renders through
+                // the native message table — a standard error's own message,
+                // a non-standard payload bare. The wrap is a boundary
+                // concern: the kernel returns the raw payload (a future
+                // programmatic boundary does the same wrap). Emitted-log
+                // drain stays ahead of the Error line (global evaluation
+                // order).
+                let wrapped = Value::box_(crate::idents::id("db.error.unhandled"), vec![v]);
+                let msg = printer::error_message(&wrapped, sols.idents())
+                    .unwrap_or_else(|| printer::render_display(&wrapped, sols.idents()));
+                writeln!(out, "Error: {msg}")?;
                 return Ok(());
             }
             None => {
@@ -235,6 +250,111 @@ mod tests {
     }
 
     #[test]
+    fn phase4_acceptance_transcript() {
+        // The phase-4 plan's goal transcript, verbatim (`;` continues at the
+        // ` ? ` prompt; blank lines stop single-solution entries; the plan
+        // elides the prompts).
+        let input = concat!(
+            "catch(bar(message):: log(\"B\") end, [log(\"A\"), throw(bar(\"error\")), ",
+            "log(\"unreachable\")]), log(\"C\")\n",
+            "\n",
+            "catch(err:: log(err) end, [throw(42)])\n",
+            "\n",
+            "catch(bar(a, b):: log([a, b]) end, [catch(bar(m):: log(m) end, ",
+            "[throw(bar(1, 2)), log(\"no\")]), log(\"mid\")]), log(\"outer\")\n",
+            "\n",
+            "catch(bar(m):: fail() end, [throw(bar(1))]), log(\"after\")\n",
+            "catch(bar(m):: range.to(k, 1, m), log(k) end, [throw(bar(3))]), log(\"after\")\n",
+            ";\n;\n",
+            "catch(bar(m):: x = m end, [try_then_else([throw(bar(9))], [x = 1], ",
+            "[x = 2]), log(\"never\")]), log(x)\n",
+            "\n",
+            "q(l):: l = [x for range.to(x, 1, 3), throw(bar(x))] end\n",
+            "\n",
+            "catch(bar(m):: log(m) end, [q(l)])\n",
+            "\n",
+            "l = [x for catch(err:: x = 99 end, [throw(\"no\")])]\n",
+            "\n",
+            "catch(db.error.type_mismatch(e, r):: log(r) end, [z = 1 + y(), fail()])\n",
+            "\n",
+            "throw(\"boom\")\n",
+            "throw(db.error.not_found(foo()))\n",
+            "throw(db.error.wrapped(\"ctx\", db.error.type_mismatch(\"int\", \"string\")))\n",
+            "x = 1 + foo()\n",
+            "nope(1)\n",
+            "x = 3037000500 * 3037000500\n",
+        );
+        let expected = concat!(
+            "> ",
+            // entry 1: language.md's A, B, C — handler runs with the thrown
+            // bindings, control resumes after the catch block
+            "A\nB\nC\nmessage = \"error\"\n ? ",
+            "> ",
+            // entry 2: the ADR-0016 catch-all
+            "42\nerr = 42\n ? ",
+            "> ",
+            // entry 3: bubbling past the arity-mismatched inner handler;
+            // the inner pattern stays unbound (m = _)
+            "[1, 2]\nouter\na = 1\nb = 2\nm = _\n ? ",
+            "> ",
+            // entry 4: handler failure — no solution line, fail()
+            "fail()\n> ",
+            // entry 5: handler backtracking; post-catch goals re-run per
+            // solution; range.to(k, 1, 3) is half-open → k = 1, 2
+            "1\nafter\nm = 3\nk = 1\n ? ",
+            "2\nafter\nm = 3\nk = 2\n ? ",
+            "fail()\n> ",
+            // entry 6: throw over try_then_else — else suppressed; the
+            // handler body writes the enclosing x
+            "9\nm = 9\nx = 9\n ? ",
+            "> ",
+            // entries 7–9: throws crossing collect boundaries
+            "ok()\n ? ",
+            "> ",
+            "1\nm = 1\nl = _\n ? ",
+            "> ",
+            "l = [99]\n ? ",
+            "> ",
+            // entry 10: exact-case matching on a standard error value
+            "box\ne = \"number\"\nr = \"box\"\nz = _\n ? ",
+            "> ",
+            // the error entries: the new rendering — unhandled/boom, the
+            // not_found payload, wrapped's inner message, type mismatch's
+            // message (changed from the data rendering), does-not-exist and
+            // overflow UNCHANGED
+            "Error: boom\n> ",
+            "Error: not found: foo()\n> ",
+            "Error: type mismatch: expected int, received string\n> ",
+            "Error: type mismatch: expected number, received box\n> ",
+            "Error: nope/1 does not exist\n> ",
+            "Error: integer overflow in *\n> ",
+        );
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
+    fn multi_line_catch_handler_via_continuation() {
+        // the `::`-without-`end` heuristic covers multi-line handlers
+        let input = concat!(
+            "catch(bar(m)::\n",
+            "log(m)\n",
+            "end, [throw(bar(\"hi\"))])\n",
+            "\n",
+        );
+        let expected = "> | | hi\nm = \"hi\"\n ? > ";
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
+    fn caught_throw_yields_a_solution_never_an_error_line() {
+        // emitted logs drain before the solution line; a caught throw is a
+        // solution, not an Error line
+        let input = "catch(err:: log(err) end, [log(\"before\"), throw(7)])\n\n";
+        let expected = "> before\n7\nerr = 7\n ? > ";
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
     fn phase3_acceptance_transcript() {
         // The phase-3 plan's goal transcript, verbatim (`;` continues at the
         // ` ? ` prompt; blank lines stop single-solution entries; the plan
@@ -342,7 +462,10 @@ mod tests {
             // quotes — the plan's transcript elides the quotes)
             "foobar\nout = \"foobar\"\n ? ",
             "> ",
-            "Error: db.error.type_mismatch(\"goal\", \"box\")\n",
+            // phase ④: standard errors render through the native message
+            // table (the data rendering was pinned "until standard error
+            // rendering lands in ④")
+            "Error: type mismatch: expected goal, received box\n",
             "> ",
         );
         assert_eq!(session(input), expected);
@@ -534,10 +657,11 @@ mod tests {
 
     #[test]
     fn type_mismatch_throw_renders_the_error_box() {
+        // phase ④: the standard case's message, not the data rendering
         let input = "x = 1, x < [2]\n";
         assert_eq!(
             session(input),
-            "> Error: db.error.type_mismatch(\"number\", \"box\")\n> "
+            "> Error: type mismatch: expected number, received box\n> "
         );
     }
 

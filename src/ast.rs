@@ -44,6 +44,14 @@ pub enum Ast {
     ListClause(Vec<Spanned<Ast>>, Vec<Spanned<Ast>>),
     /// `some.clause(p):: body end`
     BoxClause(String, Vec<Spanned<Ast>>, Vec<Spanned<Ast>>),
+    /// `err:: body end` — a clause literal whose head is a bare variable
+    /// (the catch-all handler form; ADR-0016 — as the `catch` handler it
+    /// supplies the bare-variable pattern). The head is a variable pattern,
+    /// not a name: goal position is rejected at lowering (a bare head has no
+    /// (name, arity) store key — ADR-0022(e)); expression position lowers to
+    /// a headful clause with the variable as its head (`_::` lowers the head
+    /// as a fresh unnamed var — the `_` placeholder precedent).
+    VarClause(String, Vec<Spanned<Ast>>),
     BinaryOp {
         op: String,
         lhs: Box<Spanned<Ast>>,

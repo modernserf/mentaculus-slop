@@ -1,7 +1,8 @@
 //! Lowering: AST → IR desugaring (ADR-0022(i)), implementing the ADR-0012
-//! operator semantics, the ADR-0013 splat rewrite, and — as of phase ③ — the
-//! ADR-0014/0015 comprehension desugaring and the control constructs
-//! (ADR-0022(b)/(g)) exactly.
+//! operator semantics, the ADR-0013 splat rewrite, the ADR-0014/0015
+//! comprehension desugaring, the phase-③ control constructs (ADR-0022(b)/(g)),
+//! and — phase ④ — the `catch` handler construct and the headful clause
+//! literal value shapes exactly.
 //!
 //! Operators: comparisons lower to 2-arg goal calls; additive/multiplicative
 //! operators lower to splat-hoisted 3-arg calls with a compiler-fresh output
@@ -19,10 +20,21 @@
 //! documented simplification). `apply` is NOT lowered — it is a runtime
 //! builtin, because its goal argument may be a variable bound at run time.
 //!
+//! Phase ④ rewrites: goal-position `catch(handler, [body...])` lowers to
+//! `Goal::Catch` — handler head pattern, handler body, and catch body all in
+//! the **current scope** (the pinned v1 handler-scope stance: pattern
+//! variables are ordinary enclosing-scope variables). Clause literals carry
+//! their heads: named forms lower to `head: Some(box(name, params))` (goal
+//! position's `Goal::Define` included), bare-variable forms (`err:: body
+//! end`) to `head: Some(var)`, anonymous forms stay `head: None` — the
+//! language.md-documented value shapes. Goal-position `err::` is rejected
+//! (no (name, arity) store key). `throw` is NOT lowered — a runtime builtin
+//! (its payload may be bound at run time).
+//!
 //! Deferred features raise [`LowerError::NotYetImplemented`] at lowering —
 //! reported as REPL errors, never silent failures (ADR-0022(c) amendment:
 //! float literals are the one remaining deferral; comprehensions and the
-//! control constructs landed in phase ③).
+//! control constructs landed in phase ③, catch in phase ④).
 
 use crate::ast::{Ast, MapItem, Spanned};
 use crate::interp::builtins;
@@ -53,6 +65,16 @@ pub enum LowerError {
     /// is not a list literal (`[...]`). Rendered as a REPL error like the
     /// other lowering errors.
     ControlBlockShape { head: String, blocks: usize },
+    /// A malformed `catch(handler, [body...])` goal (phase ④): the wrong
+    /// argument count, a body that is not a list literal, a handler that is
+    /// not a clause literal, or a headless (anonymous `[params]::`) handler —
+    /// matching is unification on the thrown value, and a param list is not
+    /// a pattern. Rendered like [`LowerError::ControlBlockShape`].
+    CatchShape(&'static str),
+    /// A goal-position bare-head clause literal (`err:: body end`): a bare
+    /// head has no (name, arity) store key (ADR-0022(e)), so it cannot
+    /// define. Expression position is fine (inert headful data).
+    BareHeadDefinition,
 }
 
 impl std::fmt::Display for LowerError {
@@ -63,6 +85,10 @@ impl std::fmt::Display for LowerError {
             Self::BuiltinHeadCollision { head, arity } => write!(f, "{head}/{arity} is a builtin"),
             Self::ControlBlockShape { head, blocks } => {
                 write!(f, "{head} expects {blocks} list blocks")
+            }
+            Self::CatchShape(reason) => write!(f, "malformed catch: {reason}"),
+            Self::BareHeadDefinition => {
+                write!(f, "bare-headed clause literal cannot be defined")
             }
         }
     }
@@ -110,6 +136,21 @@ struct Lowerer<'t> {
     named: Vec<(String, VarId)>,
     /// Splat hoists pending for the innermost enclosing goal (ADR-0013).
     hoisted: Vec<Goal>,
+}
+
+/// The head shape of a clause literal being lowered (phase ④).
+enum ClauseHead {
+    /// Anonymous `[params]:: body end` — value form `clause(params,
+    /// goals)` (unchanged).
+    Anonymous,
+    /// Named `name(params):: body end` — value form `clause(name(params),
+    /// goals)` (language.md § Clause's documented named desugaring);
+    /// goal position defines under (name, arity).
+    Named(String),
+    /// Bare-variable head `err:: body end` — value form `clause(err,
+    /// goals)`. Goal position is rejected (no store key); the catch
+    /// handler consumes the same source form as its pattern.
+    Var(String),
 }
 
 impl<'t> Lowerer<'t> {
@@ -225,9 +266,15 @@ impl<'t> Lowerer<'t> {
             // position (a named clause passed as a value — e.g. toward
             // phase ③'s `list.collect` — registers nothing and gets no
             // builtin-collision check: a `log`-headed clause *value* is
-            // legal data).
-            Ast::ListClause(params, body) => self.lower_clause(params, body),
-            Ast::BoxClause(_, params, body) => self.lower_clause(params, body),
+            // legal data). Named forms keep their heads (the documented
+            // `clause(name(params), goals)` value shape, phase ④).
+            Ast::ListClause(params, body) => self.lower_clause(ClauseHead::Anonymous, params, body),
+            Ast::BoxClause(head, params, body) => {
+                self.lower_clause(ClauseHead::Named(head.clone()), params, body)
+            }
+            Ast::VarClause(name, body) => {
+                self.lower_clause(ClauseHead::Var(name.clone()), &[], body)
+            }
             // Phase ③ (ADR-0014/0015): comprehensions are exact sugar — a
             // fresh output var, an inline clause whose parameter list IS the
             // binding slot, and a splat-hoisted collect call. Free variables
@@ -302,11 +349,13 @@ impl<'t> Lowerer<'t> {
     /// registers its variables (and its lowering errors still surface).
     fn lower_goal_item(&mut self, item: &Spanned<Ast>) -> Result<Vec<Goal>, LowerError> {
         match &item.node {
-            // Goal-position control constructs (ADR-0022(b)/(g), phase ③):
+            // Goal-position control constructs (ADR-0022(b)/(g), phases ③/④):
             // recognized by head name BEFORE the generic box-call path.
             // Expression position keeps them inert boxes (generic
             // `lower_expr` path — legal data, never dispatched).
-            Ast::Box { head, items } if head == "try_and" || head == "try_then_else" => {
+            Ast::Box { head, items }
+                if head == "try_and" || head == "try_then_else" || head == "catch" =>
+            {
                 self.lower_control_construct(head, items)
             }
             // Named clause literal in goal position: a *definition*
@@ -317,7 +366,10 @@ impl<'t> Lowerer<'t> {
             // `VALUE_HEAD_NAMES` collisions stay legal (those are value-box
             // heads, not callables). Expression-position named clauses keep
             // the inert data path in `lower_expr` — no registration, no
-            // collision check there.
+            // collision check there. The stored clause carries its head
+            // (`head: Some(box(name, params))`, phase ④) so the store's
+            // clause, its materialized value, and `goal_value`'s Define arm
+            // agree on the documented named shape.
             Ast::BoxClause(head, params, body) => {
                 if builtins::HEAD_NAMES.contains(&head.as_str()) {
                     return Err(LowerError::BuiltinHeadCollision {
@@ -325,7 +377,7 @@ impl<'t> Lowerer<'t> {
                         arity: params.len(),
                     });
                 }
-                let clause = self.lower_clause(params, body)?;
+                let clause = self.lower_clause(ClauseHead::Named(head.clone()), params, body)?;
                 self.register(head);
                 let mut out: Vec<Goal> = self.hoisted.drain(..).collect();
                 out.push(Goal::Define {
@@ -334,6 +386,10 @@ impl<'t> Lowerer<'t> {
                 });
                 Ok(out)
             }
+            // Bare-head clause literal in goal position: rejected — a bare
+            // head has no (name, arity) store key (ADR-0022(e)); only the
+            // catch handler consumes `err::` (as `Goal::Catch`'s pattern).
+            Ast::VarClause(_, _) => Err(LowerError::BareHeadDefinition),
             Ast::Box { head, items } => {
                 let mut args = Vec::with_capacity(items.len());
                 for arg in items {
@@ -395,8 +451,8 @@ impl<'t> Lowerer<'t> {
 
     /// Clause literal: parameters and body lower in a fresh scope (the
     /// clause's own variable namespace); the result is the [`Term::Clause`]
-    /// data form (for a goal-position *named* clause the caller wraps it in
-    /// a [`Goal::Define`]).
+    /// data form with the head shape `head` asks for (for a goal-position
+    /// *named* clause the caller wraps it in a [`Goal::Define`]).
     ///
     /// Splat hoists from parameter expressions belong to the clause
     /// (ADR-0013's innermost-enclosing-goal rule applied to clause heads):
@@ -430,6 +486,7 @@ impl<'t> Lowerer<'t> {
     /// the supersession record.)
     fn lower_clause(
         &mut self,
+        head: ClauseHead,
         params: &[Spanned<Ast>],
         body: &[Spanned<Ast>],
     ) -> Result<Term, LowerError> {
@@ -450,7 +507,23 @@ impl<'t> Lowerer<'t> {
         }
         fused.extend(param_hoists);
         self.scopes.pop();
+        // The head term: `Some(box(name, params))` for named forms (the
+        // documented `clause(name(params), goals)` value shape), `Some(var)`
+        // for bare-variable heads, `None` for anonymous forms.
+        let head_term = match &head {
+            ClauseHead::Named(name) => Some(Term::Box {
+                head: self.register(name),
+                items: pt.clone(),
+            }),
+            ClauseHead::Var(name) => Some(if name == "_" {
+                self.fresh_unnamed()
+            } else {
+                self.named_var(name)
+            }),
+            ClauseHead::Anonymous => None,
+        };
         Ok(Term::Clause {
+            head: head_term.map(Box::new),
             params: pt,
             body: fused,
         })
@@ -486,7 +559,7 @@ impl<'t> Lowerer<'t> {
         collect_head: &'static str,
     ) -> Result<Term, LowerError> {
         let out = self.fresh_unnamed();
-        let clause = self.lower_clause(bindings, goals)?;
+        let clause = self.lower_clause(ClauseHead::Anonymous, bindings, goals)?;
         self.register(collect_head);
         self.hoisted.push(Goal::Call {
             head: collect_head.to_string(),
@@ -495,21 +568,26 @@ impl<'t> Lowerer<'t> {
         Ok(out)
     }
 
-    /// Goal-position `try_then_else([try...], [then...], [else...])` and
-    /// `try_and([a...], [b...])` (ADR-0022(b)/(g), language.md control-flow
-    /// vocabulary). Each block must be a list literal; its elements lower as
-    /// goal items in the CURRENT scope — blocks share the enclosing scope
-    /// (their variables co-refer with surrounding goals, unlike clause
-    /// bodies). `try_then_else` produces [`Goal::IfElse`]; `try_and` is
-    /// ordinary sequential conjunction (the ADR-0022(b) documented
-    /// simplification — the ADR-0011 concurrent version lands over the same
-    /// kernel later). Malformed forms (wrong arity, non-list block) are
-    /// [`LowerError::ControlBlockShape`].
+    /// Goal-position `try_then_else([try...], [then...], [else...])`,
+    /// `try_and([a...], [b...])` (ADR-0022(b)/(g)), and — phase ④ —
+    /// `catch(handler, [body...])` (language.md § Dynamic Scope). The block
+    /// arguments must be list literals; their elements lower as goal items
+    /// in the CURRENT scope — blocks share the enclosing scope (their
+    /// variables co-refer with surrounding goals, unlike clause bodies).
+    /// `try_then_else` produces [`Goal::IfElse`]; `try_and` is ordinary
+    /// sequential conjunction (the ADR-0022(b) documented simplification —
+    /// the ADR-0011 concurrent version lands over the same kernel later);
+    /// `catch` produces [`Goal::Catch`] via [`Lowerer::lower_catch`].
+    /// Malformed forms (wrong arity, non-list block) are
+    /// [`LowerError::ControlBlockShape`] / [`LowerError::CatchShape`].
     fn lower_control_construct(
         &mut self,
         head: &str,
         items: &[Spanned<Ast>],
     ) -> Result<Vec<Goal>, LowerError> {
+        if head == "catch" {
+            return self.lower_catch(items);
+        }
         let expected = match head {
             "try_and" => 2,
             _ => 3, // try_then_else
@@ -547,6 +625,90 @@ impl<'t> Lowerer<'t> {
                 else_goals,
             }])
         }
+    }
+
+    /// Goal-position `catch(handler, [body...])` (language.md § Dynamic
+    /// Scope & Nonlocal Flow, ADR-0022(g)/(h)): the handler is a headful
+    /// clause literal (`bar(message):: ... end`) or a bare variable (`err::
+    /// ... end` — the ADR-0016 catch-all); the body is a list literal.
+    /// **Nothing pushes a scope**: the head pattern, the handler body, and
+    /// the catch body all lower in the CURRENT scope (the IfElse-blocks
+    /// precedent, not the clause-body precedent — the pinned v1
+    /// handler-scope stance). One scope across handler head, handler body,
+    /// catch body, and the enclosing goals: pattern variables are ordinary
+    /// enclosing-scope variables, visible to the handler body, to the goals
+    /// after the catch block, and to the REPL solution line. A headless
+    /// (anonymous `[params]::`) handler is a [`LowerError::CatchShape`] —
+    /// there is no head pattern to unify against (matching is unification
+    /// on the thrown value, ADR-0016 §7; a param list is not a pattern).
+    /// Malformed forms (wrong arity, non-list body, non-clause handler) are
+    /// likewise [`LowerError::CatchShape`]. A splat hoist raised while
+    /// lowering the head pattern flushes before the catch goal (the
+    /// ordinary goal-item flush).
+    fn lower_catch(&mut self, items: &[Spanned<Ast>]) -> Result<Vec<Goal>, LowerError> {
+        let malformed = || LowerError::CatchShape("catch expects catch(handler, [body...])");
+        if items.len() != 2 {
+            return Err(malformed());
+        }
+        // Item 0: the handler — head pattern + handler body, current scope.
+        let (pattern, handler_body) = match &items[0].node {
+            Ast::BoxClause(head, params, body) => {
+                let head_id = self.register(head);
+                debug_assert_eq!(head_id, crate::idents::id(head));
+                let mut pat_items = Vec::with_capacity(params.len());
+                for p in params {
+                    pat_items.push(self.lower_expr(p)?);
+                }
+                let mut hb = Vec::new();
+                for item in body {
+                    hb.extend(self.lower_goal_item(item)?);
+                }
+                (
+                    Term::Box {
+                        head: head_id,
+                        items: pat_items,
+                    },
+                    hb,
+                )
+            }
+            Ast::VarClause(name, body) => {
+                let pattern = if name == "_" {
+                    self.fresh_unnamed()
+                } else {
+                    self.named_var(name)
+                };
+                let mut hb = Vec::new();
+                for item in body {
+                    hb.extend(self.lower_goal_item(item)?);
+                }
+                (pattern, hb)
+            }
+            Ast::ListClause(_, _) => {
+                return Err(LowerError::CatchShape(
+                    "catch handler needs a head pattern (headful clause or bare variable)",
+                ));
+            }
+            _ => return Err(malformed()),
+        };
+        // Item 1: the catch body — a list literal, elements lower as goal
+        // items in the current scope.
+        let Ast::List(body_items) = &items[1].node else {
+            return Err(LowerError::CatchShape("catch body must be a list literal"));
+        };
+        let mut body = Vec::with_capacity(body_items.len());
+        for g in body_items {
+            body.extend(self.lower_goal_item(g)?);
+        }
+        // Flush any hoists the head pattern raised before the catch goal
+        // (lower_goal_item drains per item everywhere else; the pattern is
+        // the one term-shaped lowering here).
+        let mut out: Vec<Goal> = self.hoisted.drain(..).collect();
+        out.push(Goal::Catch {
+            pattern,
+            handler_body,
+            body,
+        });
+        Ok(out)
     }
 }
 
@@ -697,7 +859,7 @@ mod tests {
         assert_eq!(head, "list.collect");
         assert_eq!(args.len(), 2);
         assert!(matches!(&args[0], Term::Var { name: None, .. }));
-        let Term::Clause { params, body } = &args[1] else {
+        let Term::Clause { params, body, .. } = &args[1] else {
             panic!("expected the inline clause")
         };
         assert_eq!(params.len(), 1, "the binding IS the head slot (ADR-0015)");
@@ -766,7 +928,7 @@ mod tests {
         let Goal::Call { args, .. } = &goals[0] else {
             panic!("expected the collect hoist")
         };
-        let Term::Clause { params, body } = &args[1] else {
+        let Term::Clause { params, body, .. } = &args[1] else {
             panic!("expected the inline clause")
         };
         assert_eq!(params.len(), 1);
@@ -968,9 +1130,10 @@ mod tests {
         let items = parse_top("[out, min, max]:: out >= min end").unwrap();
         let mut idents = Idents::new();
         let t = lower_term(&items[0], &mut idents).unwrap();
-        let Term::Clause { params, body } = t else {
+        let Term::Clause { head, params, body } = t else {
             panic!("expected a clause term")
         };
+        assert_eq!(head, None, "anonymous clause literals stay headless");
         assert_eq!(params.len(), 3);
         assert_eq!(body.len(), 1);
         match &body[0] {
@@ -1021,9 +1184,21 @@ mod tests {
             panic!("expected Define, got {:?}", goals[0])
         };
         assert_eq!(name, "double");
-        let Term::Clause { params, body } = clause else {
+        let Term::Clause { head, params, body } = clause else {
             panic!("Define carries Term::Clause")
         };
+        // phase ④: the stored definition carries its head
+        // (Some(box(double, [x, y]))) — the documented named value shape.
+        let Some(h) = head else {
+            panic!("Define clause carries a head")
+        };
+        assert_eq!(
+            *h,
+            Box::new(Term::Box {
+                head: crate::idents::id("double"),
+                items: params.clone(),
+            })
+        );
         assert_eq!(params.len(), 2);
         // `y = x + x` lowers with its splat hoist inside the body: +(t, x, x)
         // then =(y, t)
@@ -1152,5 +1327,196 @@ mod tests {
             named.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
             vec!["y"]
         );
+    }
+
+    // ---- Phase ④: catch lowering + headful clause values ----
+
+    #[test]
+    fn catch_lowers_to_the_catch_goal_in_the_current_scope() {
+        // the handler head pattern is the folded box; handler body + catch
+        // body + enclosing goal share the enclosing scope (the pinned
+        // handler-scope stance — a shared var has ONE VarId across all of
+        // them)
+        let (goal, named) = lower_src("catch(bar(m):: y = m end, [x = m, log(m)])").unwrap();
+        let top_m = &named
+            .iter()
+            .find(|(n, _)| n == "m")
+            .expect("m is named (top-level scope)")
+            .1;
+        let goals = flat(&[goal]);
+        assert_eq!(goals.len(), 1);
+        let Goal::Catch {
+            pattern,
+            handler_body,
+            body,
+        } = &goals[0]
+        else {
+            panic!("expected Goal::Catch, got {:?}", goals[0])
+        };
+        assert_eq!(
+            pattern,
+            &Term::Box {
+                head: crate::idents::id("bar"),
+                items: vec![Term::Var {
+                    name: Some("m".into()),
+                    id: top_m.clone()
+                }]
+            },
+            "the head pattern is box(bar, [m]) with the TOP-LEVEL m"
+        );
+        // handler body: the y = m call's m is the same var
+        let Goal::Call { args, .. } = &handler_body[0] else {
+            panic!("expected the = call")
+        };
+        assert!(matches!(&args[1], Term::Var { id, .. } if id == top_m));
+        // catch body likewise
+        let Goal::Call { args, .. } = &body[0] else {
+            panic!("expected the = call")
+        };
+        assert!(matches!(&args[1], Term::Var { id, .. } if id == top_m));
+    }
+
+    #[test]
+    fn catch_all_lowers_to_a_bare_variable_pattern() {
+        let (goal, named) = lower_src("catch(err:: log(err) end, [throw(42)])").unwrap();
+        let top_err = &named
+            .iter()
+            .find(|(n, _)| n == "err")
+            .expect("err is named")
+            .1;
+        let goals = flat(&[goal]);
+        let Goal::Catch { pattern, .. } = &goals[0] else {
+            panic!("expected Goal::Catch")
+        };
+        assert_eq!(
+            pattern,
+            &Term::Var {
+                name: Some("err".into()),
+                id: top_err.clone()
+            }
+        );
+        // `_::` lowers a fresh unnamed pattern var
+        let (goal, named) = lower_src("catch(_:: ok() end, [ok()])").unwrap();
+        assert!(named.is_empty(), "a `_` pattern is never a named var");
+        let goals = flat(&[goal]);
+        let Goal::Catch { pattern, .. } = &goals[0] else {
+            panic!("expected Goal::Catch")
+        };
+        assert!(matches!(pattern, Term::Var { name: None, .. }));
+    }
+
+    #[test]
+    fn malformed_catch_is_a_lowering_error() {
+        // headless handler: a param list is not a pattern
+        let err = lower_src("catch([x]:: ok() end, [ok()])").unwrap_err();
+        assert!(matches!(err, LowerError::CatchShape(_)));
+        assert_eq!(
+            err.to_string(),
+            "malformed catch: catch handler needs a head pattern (headful clause or bare variable)"
+        );
+        // wrong arity
+        assert!(matches!(
+            lower_src("catch(bar(m):: ok() end)").unwrap_err(),
+            LowerError::CatchShape(_)
+        ));
+        assert!(matches!(
+            lower_src("catch(bar(m):: ok() end, [ok()], [ok()])").unwrap_err(),
+            LowerError::CatchShape(_)
+        ));
+        // non-list body
+        assert!(matches!(
+            lower_src("catch(bar(m):: ok() end, ok())").unwrap_err(),
+            LowerError::CatchShape(_)
+        ));
+        // non-clause handler
+        assert!(matches!(
+            lower_src("catch(bar(m), [ok()])").unwrap_err(),
+            LowerError::CatchShape(_)
+        ));
+        // goal-position bare-head clause literal: no (name, arity) store key
+        let err = lower_src("err:: ok() end").unwrap_err();
+        assert_eq!(err, LowerError::BareHeadDefinition);
+        assert_eq!(
+            err.to_string(),
+            "bare-headed clause literal cannot be defined"
+        );
+    }
+
+    #[test]
+    fn expression_position_clauses_keep_their_heads() {
+        // headful: head Some(box(bar, [m])), params retained (the documented
+        // `clause(bar(m), [goals])` value shape)
+        let items = parse_top("x = bar(m):: ok() end").unwrap();
+        let mut idents = Idents::new();
+        let (goal, _) = lower(&items, &mut idents).unwrap();
+        let goals = flat(&[goal]);
+        let Goal::Call { args, .. } = &goals[goals.len() - 1] else {
+            panic!("expected the = call")
+        };
+        let Term::Clause { head, params, .. } = &args[1] else {
+            panic!("expected the clause term")
+        };
+        let Some(h) = head else {
+            panic!("headful clause literals keep their heads")
+        };
+        assert_eq!(
+            **h,
+            Term::Box {
+                head: crate::idents::id("bar"),
+                items: params.clone(),
+            }
+        );
+        assert_eq!(params.len(), 1);
+        // anonymous stays headless (backward compatible)
+        let t = lower_term(&parse_top("[x]:: ok() end").unwrap()[0], &mut Idents::new()).unwrap();
+        let Term::Clause { head, .. } = t else {
+            panic!("expected a clause term")
+        };
+        assert_eq!(head, None);
+        // bare-head as data: head Some(var(err)), no params
+        let t = lower_term(&parse_top("err:: ok() end").unwrap()[0], &mut Idents::new()).unwrap();
+        let Term::Clause { head, params, .. } = t else {
+            panic!("expected a clause term")
+        };
+        assert!(matches!(head.as_deref(), Some(Term::Var { name: Some(n), .. }) if n == "err"));
+        assert!(params.is_empty());
+    }
+
+    #[test]
+    fn catch_and_throw_heads_reject_definitions() {
+        for (src, head, arity) in [
+            ("catch(x, y):: ok() end", "catch", 2),
+            ("throw(x):: ok() end", "throw", 1),
+        ] {
+            let err = lower_src(src).unwrap_err();
+            assert_eq!(
+                err,
+                LowerError::BuiltinHeadCollision {
+                    head: head.into(),
+                    arity
+                },
+                "{src}"
+            );
+            assert_eq!(err.to_string(), format!("{head}/{arity} is a builtin"));
+        }
+    }
+
+    #[test]
+    fn expression_position_catch_and_throw_stay_inert_boxes() {
+        // recognition is goal-position-only (the try_then_else precedent)
+        for src in ["x = catch(ok(), [ok()])", "x = throw(1)"] {
+            let items = parse_top(src).unwrap();
+            let mut idents = Idents::new();
+            let (goal, _) = lower(&items, &mut idents).unwrap();
+            let goals = flat(&[goal]);
+            let Goal::Call { head, args } = &goals[goals.len() - 1] else {
+                panic!("expected = call")
+            };
+            assert_eq!(head, "=");
+            assert!(
+                matches!(&args[1], Term::Box { .. }),
+                "{src}: rhs must stay a Box term"
+            );
+        }
     }
 }

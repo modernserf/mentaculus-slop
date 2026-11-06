@@ -25,8 +25,12 @@
 //! Behavior contract: first failure backtracks to the most recent choicepoint
 //! (restoring subst + pending goals); exhaustion of all choicepoints ends the
 //! stream; a dispatch miss throws does-not-exist (ADR-0022(d) as amended
-//! 2026-11-05); a throw unwinds the entire stream (no `catch` yet — the
-//! root boundary is the REPL's job, ADR-0022(h)).
+//! 2026-11-05); a throw unwinds one choicepoint at a time via
+//! `unwind_throw` — the nearest `Resume::Catch` whose pattern unifies with
+//! the thrown value handles it (restoring that catch's entry state and
+//! splicing its handler body); an uncaught throw surfaces as `Step::Thrown`
+//! and ends the stream — the root boundary (the REPL's `db.error.unhandled`
+//! wrap) is the caller's job, ADR-0022(h).
 //!
 //! Phase ③ additions (all over the same kernel; the splice/resume contracts
 //! and the generator discipline are untouched): `Goal::IfElse` —
@@ -43,7 +47,7 @@ use crate::interp::builtins::BuiltinFn;
 use crate::interp::builtins::{self, Cont, Flow};
 use crate::interp::ir::{Goal, Term};
 use crate::interp::printer::Idents;
-use crate::interp::unify::{Subst, materialize, resolve_value, unify_values};
+use crate::interp::unify::{Subst, materialize, resolve_value, unify_term_value, unify_values};
 use crate::value::{Value, VarId};
 use std::collections::{HashMap, VecDeque};
 
@@ -82,6 +86,18 @@ enum Resume {
     /// decision: an inner IfElse that fails after its own try succeeded
     /// leaves the outer else to the OUTER witness, which never ran.
     IfElseGuard { else_goals: Vec<Goal>, owner: u32 },
+    /// The dynamic-scope handler (phase ④): pushed by `step()`'s `Goal::Catch`
+    /// arm — a snapshot of the catch-entry state (goals + subst) plus the
+    /// pattern to unify against and the handler body to splice. Consumed at
+    /// unwind (`unwind_throw` pops it when its handler is consulted — one
+    /// event per catch); ordinary backtracking past an exhausted body
+    /// restores and keeps popping (the catch is not a generator — it
+    /// contributes nothing further). A discarded guard means else never runs
+    /// for a thrown-over try: a throw is abortive, not a failure.
+    Catch {
+        pattern: Term,
+        handler_body: Vec<Goal>,
+    },
 }
 
 /// A suspended alternative: the goals still to prove, the subst as of the
@@ -260,11 +276,16 @@ impl Machine {
             // (IfElse / Conj); a splat-hoisted `@try_then_else(...)` call
             // dispatch-misses below, which is the pinned outcome (splat over
             // a control construct is meaningless — control constructs are
-            // not value-producing).
+            // not value-producing). Phase ④: `throw` dispatches (runtime
+            // builtin — ADR-0011 decision 6); `catch` has NO arm for the
+            // same reason as try_then_else (lowering rewrites it first; the
+            // splat-hoisted `@catch(h, [g])` → `catch(out, h, [g])`
+            // dispatch-misses below, pinned acceptable).
             ("list.collect", 2) => builtins::list_collect(self, args, cont),
             ("map.collect", 2) => builtins::map_collect(self, args, cont),
             ("apply", 2) => builtins::apply2(self, args, cont),
             ("string.concat", 3) => builtins::string_concat(self, args, cont),
+            ("throw", 1) => builtins::throw1(self, args, cont),
             _ => {
                 // Session clause store before the test-registered builtins
                 // (a clause can shadow a registered test builtin; it can
@@ -312,7 +333,7 @@ impl Machine {
     /// queued" — never "a candidate was just bound" (that contract belongs
     /// to generator builtins).
     pub(crate) fn call_clause(&mut self, clause: &Term, args: &[Term]) -> Flow {
-        let Term::Clause { params, body } = clause else {
+        let Term::Clause { params, body, .. } = clause else {
             // Unreachable: the store only holds `Term::Clause` (debug-
             // asserted at `define`). Fail keeps the dispatch total.
             return Flow::Fail;
@@ -426,6 +447,43 @@ impl Machine {
                         // choicepoint.
                         self.witness_seen.insert(owner);
                     }
+                    Goal::Catch {
+                        pattern,
+                        handler_body,
+                        body,
+                    } => {
+                        // The dynamic-scope handler (language.md § Dynamic
+                        // Scope): snapshot the catch-entry state (O(1) im
+                        // clone), push the Catch choicepoint, then splice
+                        // the body onto the front (the IfElse arm's splice,
+                        // minus the witness). The CP is consumed at unwind —
+                        // one event per catch: a throw in the goals AFTER the
+                        // catch is out of its dynamic scope (bubbles outward);
+                        // an outer generator re-running the body re-pushes a
+                        // fresh CP. The unwind restores this snapshot before
+                        // unifying, so body-side bindings made before the
+                        // throw are discarded (ISO catch/3's reading) and the
+                        // handler runs in the catch-entry state; the pattern's
+                        // vars are the enclosing scope's own live ids (no
+                        // fresh rename — sound because every event runs
+                        // through a fresh catch execution whose entry subst
+                        // has the pattern vars unbound again). Ordinary
+                        // backtracking past an exhausted body restores and
+                        // keeps popping: the catch contributes nothing further
+                        // (it is not a generator). Deterministic at entry —
+                        // no dispatch.
+                        self.choicepoints.push(ChoicePoint {
+                            goals: self.goals.clone(),
+                            subst: self.subst.clone(),
+                            resume: Resume::Catch {
+                                pattern,
+                                handler_body,
+                            },
+                        });
+                        for g in body.into_iter().rev() {
+                            self.goals.push_front(g);
+                        }
+                    }
                     Goal::Define { name, clause } => {
                         // A definition registers into the session store and
                         // succeeds with exactly one solution. Deterministic,
@@ -465,7 +523,17 @@ impl Machine {
                                     resume: Resume::Builtin { head, args, cont },
                                 });
                             }
-                            Flow::Throw(v) => return Step::Thrown(v),
+                            Flow::Throw(v) => match self.unwind_throw(v) {
+                                // Caught: the handler body is spliced onto the
+                                // restored deque — fall back into the run loop
+                                // and execute it (the goals after the catch sit
+                                // behind it).
+                                Backtrack::Resumed => {}
+                                Backtrack::Thrown(v) => return Step::Thrown(v),
+                                Backtrack::Exhausted => {
+                                    unreachable!("unwind_throw never returns Exhausted")
+                                }
+                            },
                         }
                     }
                 }
@@ -486,7 +554,9 @@ impl Machine {
     /// Pop choicepoints until a generator resumes, the stack empties, or a
     /// throw surfaces. Restores subst + pending goals per choicepoint. An
     /// IfElseGuard decides on pop: its own owner's witness suppresses
-    /// else (keep popping outward); otherwise splice the else block.
+    /// else (keep popping outward); otherwise splice the else block. A
+    /// resumed generator's throw routes through `unwind_throw` (the second
+    /// unwind entry point — the same handler search as a builtin throw).
     fn backtrack(&mut self) -> Backtrack {
         loop {
             let Some(cp) = self.choicepoints.pop() else {
@@ -495,6 +565,14 @@ impl Machine {
             self.goals = cp.goals;
             self.subst = cp.subst;
             match cp.resume {
+                Resume::Catch { .. } => {
+                    // Ordinary backtracking past an exhausted catch body: the
+                    // CP was never consumed by an unwind (a caught throw pops
+                    // it during unwind, so a caught throw never reaches this
+                    // arm). The catch is not a generator — it contributes
+                    // nothing further; keep popping outward.
+                    continue;
+                }
                 Resume::IfElseGuard { else_goals, owner } => {
                     // Load-bearing guard invariant: the decision reads ONLY
                     // this guard's own owner serial — inserted by witnesses
@@ -553,9 +631,67 @@ impl Machine {
                             });
                             return Backtrack::Resumed;
                         }
-                        Flow::Throw(v) => return Backtrack::Thrown(v),
+                        Flow::Throw(v) => return self.unwind_throw(v),
                     }
                 }
+            }
+        }
+    }
+
+    /// The single unwind path for a throw (phase ④), called from both throw
+    /// sites: `step()`'s Call arm (a builtin threw) and `backtrack()`'s
+    /// resumed-generator throw. Pop choicepoints one at a time, restoring
+    /// each one's goals + subst BEFORE consulting it:
+    ///
+    /// - `Resume::Catch` → unify the pattern against the thrown value via
+    ///   `unify_term_value` — directly, no renaming: the pattern's VarIds are
+    ///   the enclosing scope's live ids, so a successful unify's bindings are
+    ///   visible to the handler body AND to the goals after the catch block.
+    ///   Unify succeeds → splice the handler body onto the restored deque and
+    ///   return `Resumed` (the run loop continues; control resumes after the
+    ///   catch block). Unify fails → keep popping (shape/arity mismatch is
+    ///   "no match" — the unification reading, ADR-0016 §7; bubble up).
+    ///   The CP is popped either way — one event per catch.
+    /// - Anything else (`Builtin`, `IfElseGuard`) → keep popping: unwinding
+    ///   discards ordinary CPs and IfElseGuards alike — else blocks never run
+    ///   for a thrown-over try (a throw is abortive, not a failure).
+    ///
+    /// Stack exhausted → root throw: the caller returns `Step::Thrown(v)` /
+    /// `Backtrack::Thrown(v)` exactly as before phase ④ (the REPL is the
+    /// boundary — it wraps in `db.error.unhandled`, ADR-0022(h)). Restoration
+    /// order note: each pop restores before consulting, so a caught throw
+    /// leaves the machine in the matching catch's entry state — inner
+    /// continuations between an unmatched inner catch and the matching outer
+    /// one are discarded (the ISO continuation reading) — and a non-caught
+    /// throw leaves the outermost restored state. The witness set needs no
+    /// attention: serials are per-execution, never reused; leftover entries
+    /// from caught throws are harmless and cleared by the next `ask`.
+    fn unwind_throw(&mut self, v: Value) -> Backtrack {
+        loop {
+            let Some(cp) = self.choicepoints.pop() else {
+                return Backtrack::Thrown(v);
+            };
+            self.goals = cp.goals;
+            self.subst = cp.subst;
+            match cp.resume {
+                Resume::Catch {
+                    pattern,
+                    handler_body,
+                } => {
+                    if unify_term_value(&mut self.subst, &pattern, &v) {
+                        // Caught: splice the handler body onto the FRONT of
+                        // the restored deque — the goals after the catch sit
+                        // behind it, so control resumes after the catch block
+                        // (language.md's resume-point contract).
+                        for g in handler_body.into_iter().rev() {
+                            self.goals.push_front(g);
+                        }
+                        return Backtrack::Resumed;
+                    }
+                    // No match: keep popping (the CP is consumed — one event
+                    // per catch).
+                }
+                Resume::Builtin { .. } | Resume::IfElseGuard { .. } => {}
             }
         }
     }
@@ -656,7 +792,8 @@ pub(crate) fn rename_term(map: &mut HashMap<VarId, VarId>, t: &Term) -> Term {
                 .map(|(k, v)| (rename_term(map, k), v.as_ref().map(|v| rename_term(map, v))))
                 .collect(),
         },
-        Term::Clause { params, body } => Term::Clause {
+        Term::Clause { head, params, body } => Term::Clause {
+            head: head.as_ref().map(|h| Box::new(rename_term(map, h))),
             params: params.iter().map(|p| rename_term(map, p)).collect(),
             body: body.iter().map(|g| rename_goal(map, g)).collect(),
         },
@@ -667,7 +804,11 @@ pub(crate) fn rename_term(map: &mut HashMap<VarId, VarId>, t: &Term) -> Term {
 /// clause term too, so a definition registered from inside a called clause
 /// carries only fresh per-call ids (idempotent under replace semantics).
 /// An `IfElse` alpha-renames all three block vectors with the shared map —
-/// clause calls rename it like anything else. `Witness` never appears in
+/// clause calls rename it like anything else. A `Catch` renames its pattern
+/// and both goal vectors with the shared map: enclosing-scope co-reference
+/// is exactly what the shared map preserves (the handler's pattern and body
+/// co-refer with the catch's body and the goals after it — one call-level
+/// renaming keeps them co-referential). `Witness` never appears in
 /// stored IR (it is machine-synthesized inside a running IfElse splice), so
 /// its arm is a trivial identity for match totality.
 pub(crate) fn rename_goal(map: &mut HashMap<VarId, VarId>, g: &Goal) -> Goal {
@@ -691,12 +832,22 @@ pub(crate) fn rename_goal(map: &mut HashMap<VarId, VarId>, g: &Goal) -> Goal {
             else_goals: else_goals.iter().map(|g| rename_goal(map, g)).collect(),
         },
         Goal::Witness { owner } => Goal::Witness { owner: *owner },
+        Goal::Catch {
+            pattern,
+            handler_body,
+            body,
+        } => Goal::Catch {
+            pattern: rename_term(map, pattern),
+            handler_body: handler_body.iter().map(|g| rename_goal(map, g)).collect(),
+            body: body.iter().map(|g| rename_goal(map, g)).collect(),
+        },
     }
 }
 
 /// The solution stream returned by [`Machine::ask`]: an iterator over
-/// solutions, ending after a `Thrown` is yielded once (throw unwinds the
-/// stream; no catch in phase 1).
+/// solutions, ending after a `Thrown` is yielded once (an *uncaught* throw
+/// unwinds the stream — a throw caught inside the goal never surfaces, so
+/// multi-solution streams continue naturally).
 pub struct Solutions<'m> {
     machine: &'m mut Machine,
     done: bool,
@@ -765,6 +916,16 @@ mod tests {
             crate::value::ValueData::String(s) => s.clone(),
             other => panic!("expected a string throw, got {other:?}"),
         }
+    }
+
+    /// The message a thrown value renders with at the REPL boundary (the
+    /// phase-④ native message table; `error_message` needs an ident table
+    /// only for the non-standard fallback rendering, and plain strings — the
+    /// overflow throws — need no table at all). Standard cases assert via
+    /// this: the dispatch-miss throw is now the `db.error.does_not_exist`
+    /// box, and its message text is unchanged from the string era.
+    fn thrown_message(v: &Value) -> String {
+        crate::interp::printer::error_message(v, &Idents::new()).unwrap_or_else(|| thrown_string(v))
     }
 
     #[test]
@@ -887,7 +1048,7 @@ mod tests {
         assert_eq!(steps.len(), 1);
         assert!(steps[0].is_err());
         assert_eq!(
-            thrown_string(steps[0].as_ref().unwrap_err()),
+            thrown_message(steps[0].as_ref().unwrap_err()),
             "oops/1 does not exist"
         );
     }
@@ -896,33 +1057,40 @@ mod tests {
     fn dispatch_miss_throws_does_not_exist() {
         let steps = run("oops(1)");
         assert_eq!(
-            thrown_string(steps[0].as_ref().unwrap_err()),
+            thrown_message(steps[0].as_ref().unwrap_err()),
             "oops/1 does not exist"
         );
         // arity miss on a known head is the same throw
         let steps = run("log(1, 2)");
         assert_eq!(
-            thrown_string(steps[0].as_ref().unwrap_err()),
+            thrown_message(steps[0].as_ref().unwrap_err()),
             "log/2 does not exist"
         );
         // division: head / arity 3 renders as //3
         let steps = run("x = 1 / 2");
         assert_eq!(
-            thrown_string(steps[0].as_ref().unwrap_err()),
+            thrown_message(steps[0].as_ref().unwrap_err()),
             "//3 does not exist"
         );
         // unary minus at goal position: -/1 has no builtin
         let steps = run("-y");
         assert_eq!(
-            thrown_string(steps[0].as_ref().unwrap_err()),
+            thrown_message(steps[0].as_ref().unwrap_err()),
             "-/1 does not exist"
         );
         // the @(x) box form likewise
         let steps = run("@(x)");
         assert_eq!(
-            thrown_string(steps[0].as_ref().unwrap_err()),
+            thrown_message(steps[0].as_ref().unwrap_err()),
             "@/1 does not exist"
         );
+        // the throw is now the standard db.error.does_not_exist box (phase
+        // ④): head + arity slots
+        let steps = run("oops(1)");
+        let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.does_not_exist"));
+        assert_eq!(items[0], Value::string("oops".into()));
+        assert_eq!(items[1], Value::int(1));
     }
 
     #[test]
@@ -1075,14 +1243,14 @@ mod tests {
         // unknown name
         let steps = run("nope(1)");
         assert_eq!(
-            thrown_string(steps[0].as_ref().unwrap_err()),
+            thrown_message(steps[0].as_ref().unwrap_err()),
             "nope/1 does not exist"
         );
         // arity miss on a defined name: the same throw (no clause at that
         // arity — identical to the builtin arity miss, ADR-0022(d) as amended)
         let steps = run("double(x, y):: y = x + x end\ndouble(3)");
         assert_eq!(
-            thrown_string(steps[0].as_ref().unwrap_err()),
+            thrown_message(steps[0].as_ref().unwrap_err()),
             "double/1 does not exist"
         );
     }
@@ -1194,7 +1362,7 @@ mod tests {
         let steps: Vec<_> = machine.ask(goal, named).collect();
         assert_eq!(steps.len(), 1);
         assert_eq!(
-            thrown_string(steps[0].as_ref().unwrap_err()),
+            thrown_message(steps[0].as_ref().unwrap_err()),
             "oops/1 does not exist"
         );
         // definitions register left-to-right as goals evaluate: the one
@@ -1346,7 +1514,7 @@ mod tests {
         // 2-arg call → does-not-exist (ADR-0022(d) as amended)
         let steps = run("range.to(0, 10)");
         assert_eq!(
-            thrown_string(steps[0].as_ref().unwrap_err()),
+            thrown_message(steps[0].as_ref().unwrap_err()),
             "range.to/2 does not exist"
         );
     }
@@ -1544,7 +1712,7 @@ mod tests {
         // body throw propagates out of for_each_solution
         let steps = run("list.collect(l, [x]:: oops(x) end)");
         assert_eq!(
-            thrown_string(steps[0].as_ref().unwrap_err()),
+            thrown_message(steps[0].as_ref().unwrap_err()),
             "oops/1 does not exist"
         );
         // collect-goal-shape error: a non-clause goal throws (the
@@ -1747,7 +1915,7 @@ mod tests {
     fn throw_in_try_unwinds() {
         let steps = run("try_then_else([oops(1)], [x = 1], [x = 2])");
         assert_eq!(
-            thrown_string(steps[0].as_ref().unwrap_err()),
+            thrown_message(steps[0].as_ref().unwrap_err()),
             "oops/1 does not exist"
         );
     }
@@ -1906,7 +2074,7 @@ mod tests {
         // @apply in expression position hoists a 3-arg call → dispatch miss
         let steps = run("x = @apply([1], ok())");
         assert_eq!(
-            thrown_string(steps[0].as_ref().unwrap_err()),
+            thrown_message(steps[0].as_ref().unwrap_err()),
             "apply/3 does not exist"
         );
     }
@@ -1942,5 +2110,355 @@ mod tests {
         assert_eq!(items[0], Value::string("number".into()));
         assert_eq!(items[1], Value::string("var".into()));
         assert_eq!(sols.take_emitted(), vec!["side\n"]);
+    }
+
+    // ---- Phase ④: catch/throw + the handler choicepoint ----
+
+    fn str_of(v: &Value) -> String {
+        match &*v.0 {
+            crate::value::ValueData::String(s) => s.clone(),
+            other => panic!("expected a string, got {other:?}"),
+        }
+    }
+
+    /// The machine-level rendering of a thrown value at the root boundary
+    /// (the REPL wraps; the kernel returns the raw payload).
+    fn err_of(steps: &[Result<Vec<(String, Value)>, Value>]) -> &Value {
+        steps[0].as_ref().expect_err("expected a throw")
+    }
+
+    #[test]
+    fn catch_runs_the_handler_and_resumes_after_the_catch_block() {
+        // language.md's A, B, C example: the thrown bindings arrive through
+        // the pattern; goals after the throw are unreachable; control
+        // resumes AFTER the catch block
+        let mut machine = Machine::new();
+        let items = parse_top(concat!(
+            "catch(bar(message):: log(\"B\") end, ",
+            "[log(\"A\"), throw(bar(\"error\")), log(\"unreachable\")]), log(\"C\")"
+        ))
+        .expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let mut sols = machine.ask(goal, named);
+        let steps: Vec<_> = sols.by_ref().collect();
+        assert_eq!(steps.len(), 1);
+        let b = &steps[0].as_ref().unwrap().bindings;
+        assert_eq!(str_binding(b, "message"), "error");
+        assert_eq!(b.len(), 1, "only the pattern var is named");
+        assert_eq!(sols.take_emitted(), vec!["A\n", "B\n", "C\n"]);
+    }
+
+    #[test]
+    fn catch_all_binds_any_payload() {
+        // ADR-0016's bare-variable catch-all: `err = 42`
+        let steps = run("catch(err:: log(err) end, [throw(42)])");
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(int_binding(b, "err"), 42);
+    }
+
+    #[test]
+    fn bubbling_skips_mismatched_handlers_and_their_continuations() {
+        // bar(1, 2) fails to unify with the inner bar(m) (arity mismatch),
+        // pops past it, and is caught by the outer bar(a, b) handler; each
+        // pop restores its own catch-entry state, so the inner catch's
+        // trailing log(\"mid\") is DISCARDED (the ISO continuation reading)
+        // and the inner pattern m stays unbound
+        let mut machine = Machine::new();
+        let items = parse_top(concat!(
+            "catch(bar(a, b):: log([a, b]) end, ",
+            "[catch(bar(m):: log(m) end, [throw(bar(1, 2)), log(\"no\")]), log(\"mid\")]), ",
+            "log(\"outer\")"
+        ))
+        .expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let mut sols = machine.ask(goal, named);
+        let steps: Vec<_> = sols.by_ref().collect();
+        assert_eq!(steps.len(), 1);
+        let b = &steps[0].as_ref().unwrap().bindings;
+        assert_eq!(int_binding(b, "a"), 1);
+        assert_eq!(int_binding(b, "b"), 2);
+        // the inner pattern never bound: m renders as an unbound var leaf
+        let m = &b.iter().find(|(n, _)| n == "m").unwrap().1;
+        assert!(
+            matches!(&*m.0, crate::value::ValueData::Var { .. }),
+            "m = _"
+        );
+        // mid and no never ran; the outer handler and outer continuation did
+        assert_eq!(sols.take_emitted(), vec!["[1, 2]\n", "outer\n"]);
+        // display order: first occurrence (a, b from the outer head, m inner)
+        let names: Vec<&str> = b.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, vec!["a", "b", "m"]);
+    }
+
+    #[test]
+    fn non_matching_handler_bubbles_to_the_root() {
+        // no enclosing handler matches bar("error"): the stream ends and the
+        // RAW payload is returned — the unhandled wrap is the REPL's, not the
+        // kernel's
+        let steps = run("catch(foo(x):: ok() end, [throw(bar(\"error\"))])");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            err_of(&steps),
+            &Value::box_(
+                crate::idents::id("bar"),
+                vec![Value::string("error".into())]
+            )
+        );
+    }
+
+    #[test]
+    fn handler_failure_fails_the_whole_catch() {
+        // the v1 stance under open question #21: the catch contributes zero
+        // solutions; goals after it do not run; the solution line is fail()
+        let mut machine = Machine::new();
+        let items = parse_top("catch(bar(m):: fail() end, [throw(bar(1))]), log(\"after\")")
+            .expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let steps: Vec<_> = machine.ask(goal, named).collect();
+        assert!(steps.is_empty(), "a failed catch leaves no solution line");
+    }
+
+    #[test]
+    fn handler_backtracks_and_post_catch_goals_rerun_per_solution() {
+        // two handler solutions (range.to(k, 1, 3) is half-open: 1, 2), each
+        // flowing into the goals after the catch; the pattern binding m = 3
+        // is visible in every solution (first fix, then the re-run)
+        let mut machine = Machine::new();
+        let items = parse_top(concat!(
+            "catch(bar(m):: range.to(k, 1, m), log(k) end, [throw(bar(3))]), ",
+            "log(\"after\")"
+        ))
+        .expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let mut sols = machine.ask(goal, named);
+        let steps: Vec<_> = sols.by_ref().collect();
+        assert_eq!(steps.len(), 2);
+        for (step, (m, k)) in steps.iter().zip([(3, 1), (3, 2)]) {
+            let b = &step.as_ref().unwrap().bindings;
+            assert_eq!((int_binding(b, "m"), int_binding(b, "k")), (m, k));
+        }
+        assert_eq!(
+            sols.take_emitted(),
+            vec!["1\n", "after\n", "2\n", "after\n"]
+        );
+    }
+
+    #[test]
+    fn throw_over_an_if_else_suppresses_else() {
+        // a throw is abortive, not a failure: unwinding discards the
+        // IfElseGuard — else never runs; the handler body's x = m writes the
+        // ENCLOSING x, which the goal after the catch reads (the
+        // handler-scope pin's discriminating behavior); witness leftovers
+        // are harmless
+        let mut machine = Machine::new();
+        let items = parse_top(concat!(
+            "catch(bar(m):: x = m end, ",
+            "[try_then_else([throw(bar(9))], [x = 1], [x = 2]), log(\"never\")]), ",
+            "log(x)"
+        ))
+        .expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let mut sols = machine.ask(goal, named);
+        let steps: Vec<_> = sols.by_ref().collect();
+        assert_eq!(steps.len(), 1);
+        let b = &steps[0].as_ref().unwrap().bindings;
+        assert_eq!((int_binding(b, "m"), int_binding(b, "x")), (9, 9));
+        assert_eq!(sols.take_emitted(), vec!["9\n"]);
+    }
+
+    #[test]
+    fn throw_with_a_computed_payload() {
+        // the payload may be bound at run time (ADR-0011 decision 6 — the
+        // reason throw is a runtime builtin)
+        let steps = run("x = 5, throw(bar(x))");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            err_of(&steps),
+            &Value::box_(crate::idents::id("bar"), vec![Value::int(5)])
+        );
+    }
+
+    #[test]
+    fn handler_body_writes_are_visible_after_the_catch() {
+        // the stdlib.md result/2 sketch's handler shape — out = fail(err)
+        // must bind the CALLER's out (the only reading under which the
+        // sketch works; the handler-scope pin)
+        let steps = run(concat!(
+            "catch(error(err):: out = fail(err) end, [throw(error(7))]), ",
+            "log(out)"
+        ));
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(int_binding(b, "err"), 7);
+        assert_eq!(
+            b.iter().find(|(n, _)| n == "out").unwrap().1,
+            Value::box_(crate::idents::id("fail"), vec![Value::int(7)]),
+            "fail(err) in expression position is the fail VALUE carrying err"
+        );
+    }
+
+    #[test]
+    fn handler_rerun_under_an_outer_generator_rebinds_cleanly() {
+        // the no-rename soundness argument, exercised: an outer generator
+        // re-runs the catch body, which re-establishes a FRESH Catch CP whose
+        // entry subst has the pattern vars unbound again — the second event
+        // re-binds m cleanly (no stale binding from the first event)
+        let mut machine = Machine::new();
+        let items = parse_top(concat!(
+            "range.to(i, 1, 4), catch(bar(m):: log(m) end, [throw(bar(i))])"
+        ))
+        .expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let mut sols = machine.ask(goal, named);
+        let steps: Vec<_> = sols.by_ref().collect();
+        assert_eq!(steps.len(), 3);
+        for (step, (i, m)) in steps.iter().zip([(1, 1), (2, 2), (3, 3)]) {
+            let b = &step.as_ref().unwrap().bindings;
+            assert_eq!((int_binding(b, "i"), int_binding(b, "m")), (i, m));
+        }
+        assert_eq!(sols.take_emitted(), vec!["1\n", "2\n", "3\n"]);
+    }
+
+    #[test]
+    fn catch_inside_a_collect_body_feeds_the_head_slot() {
+        // the phase-③ hand-off item, inward direction: the handler CP is
+        // pushed inside the enumeration and pops inside it; the handler
+        // body's x IS the comprehension's head slot (only possible because
+        // the handler lowers in the enclosing scope) — collects [99]
+        let steps = run("l = [x for catch(err:: x = 99 end, [throw(\"no\")])]");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            list_binding(steps[0].as_ref().unwrap(), "l"),
+            vec![Value::int(99)]
+        );
+    }
+
+    #[test]
+    fn throw_crosses_the_collect_boundary_outward() {
+        // the outward direction: the body's throw restores the enumeration's
+        // state, then unwinds OUTSIDE the collect to the enclosing catch
+        let mut machine = Machine::new();
+        let items = parse_top(concat!(
+            "q(l):: l = [x for range.to(x, 1, 3), throw(bar(x))] end\n",
+            "catch(bar(m):: log(m) end, [q(l)])"
+        ))
+        .expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let mut sols = machine.ask(goal, named);
+        let steps: Vec<_> = sols.by_ref().collect();
+        assert_eq!(steps.len(), 1);
+        let b = &steps[0].as_ref().unwrap().bindings;
+        assert_eq!(int_binding(b, "m"), 1);
+        let l = &b.iter().find(|(n, _)| n == "l").unwrap().1;
+        assert!(
+            matches!(&*l.0, crate::value::ValueData::Var { .. }),
+            "l = _"
+        );
+        assert_eq!(sols.take_emitted(), vec!["1\n"]);
+    }
+
+    #[test]
+    fn collect_inside_catch_inside_collect_nests() {
+        // the catch CP pushed BELOW the outer enumeration's checkpoint
+        // (enclosing the collect call) survives the restore intact — the
+        // unwind from the inner collect's body reaches it normally. Only
+        // `outer` is named (the comprehension's m and the catch body's m2
+        // are clause-local to the desugared collect clause).
+        let steps = run(concat!(
+            "outer = [m for catch(bar(m):: ok() end, ",
+            "[list.collect(m2, [x]:: range.to(x, 1, 2), throw(bar(x)) end)])]"
+        ));
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(
+            list_binding(b, "outer"),
+            vec![Value::int(1)],
+            "one catch event: the throw popped the outer collect's enumeration too"
+        );
+    }
+
+    #[test]
+    fn standard_error_throws_match_by_exact_case() {
+        // entry 10: exact-case matching on a standard error value; y() in
+        // argument position is inert box DATA, so the throw is
+        // type_mismatch("number", "box") and the handler matches; z is left
+        // unbound (the hoisted +(t, 1, y()) threw before z = ran)
+        let steps = run(concat!(
+            "catch(db.error.type_mismatch(e, r):: log(r) end, ",
+            "[z = 1 + y(), fail()])"
+        ));
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(
+            str_of(&b.iter().find(|(n, _)| n == "e").unwrap().1),
+            "number"
+        );
+        assert_eq!(str_of(&b.iter().find(|(n, _)| n == "r").unwrap().1), "box");
+        let z = &b.iter().find(|(n, _)| n == "z").unwrap().1;
+        assert!(
+            matches!(&*z.0, crate::value::ValueData::Var { .. }),
+            "z = _"
+        );
+        // a standard error crossing the root comes back raw (the REPL wraps)
+        let steps = run("throw(db.error.not_found(foo()))");
+        let (head, items) = err_of(&steps).resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.not_found"));
+        assert_eq!(items[0], Value::box_(crate::idents::id("foo"), vec![]));
+    }
+
+    #[test]
+    fn unbound_payload_throws_and_aliases_the_catch_all() {
+        // pinned: an unbound argument materializes to a trail var and is
+        // thrown; the catch-all pattern var unifies with it by ALIASING —
+        // one variable, no rename, no copy. The solution carries the shared
+        // unbound slot (rendering `_`), exactly the Prolog ball reading.
+        let steps = run("catch(err:: ok() end, [throw(what)])");
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        let err = &b.iter().find(|(n, _)| n == "err").unwrap().1;
+        assert!(
+            matches!(&*err.0, crate::value::ValueData::Var { .. }),
+            "err = _ — the aliased unbound slot"
+        );
+        // and the alias is live: with a handler body goal binding through
+        // the pattern, the thrown var's binding shows through
+        let steps = run("catch(err:: x = err end, [throw(what), what = 41])");
+        assert_eq!(steps.len(), 1);
+        // goals after the throw are unreachable (what = 41 never runs); the
+        // handler binds x = err (still unbound). Assert all three stay _:
+        let b = steps[0].as_ref().unwrap();
+        for name in ["err", "x", "what"] {
+            let v = &b.iter().find(|(n, _)| n == name).unwrap().1;
+            assert!(
+                matches!(&*v.0, crate::value::ValueData::Var { .. }),
+                "{name} = _"
+            );
+        }
+    }
+
+    #[test]
+    fn non_ground_map_payload_fails_the_throw() {
+        // the None-payload pin: a map-shaped payload with a non-ground key
+        // cannot be produced — the throw fails (ADR-0004's dynamic rule),
+        // so the catch body contributes nothing and the entry fails
+        let steps = run("catch(err:: ok() end, [throw({_, 1})])");
+        assert!(steps.is_empty());
+    }
+
+    #[test]
+    fn splat_hoisted_catch_dispatch_misses() {
+        // `@catch(h, [g])` hoists catch(out, h, [g]) — control constructs
+        // are not value-producing; the pinned outcome is a does-not-exist
+        // throw at run time (the @apply → apply/3 precedent)
+        let steps = run("x = @catch(err:: ok() end, [ok()])");
+        assert_eq!(thrown_message(err_of(&steps)), "catch/3 does not exist");
     }
 }

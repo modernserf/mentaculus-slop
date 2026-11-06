@@ -638,6 +638,13 @@ db.error.message(
     db.constraint(db.constraint.one())
 )
 
+db.error.does_not_exist(
+    db.doc("Standard error case: a goal was called that has no builtin and no stored clause at its (name, arity) — unknown head and arity miss are the same case (ADR-0022(d) as amended). db.shape([string(), int()]): slot 0 the head name, slot 1 the arity. A db.schema(db.error()) case extending db.error via db.schema.extends, so a does_not_exist value is a db.error for type checking; implements db.error.message. See stdlib.md 'Errors'.")
+    db.schema(db.error())
+    db.schema.extends(db.error())
+    db.shape([string(), int()])
+)
+
 db.error.not_found(
     db.doc("Standard error case: a lookup expected to find something found nothing and the zero-solution result was treated as exceptional — the stdlib's fail() convention covers the normal zero-solutions case; this case is for the exceptional reading. db.shape([value()]): slot 0 is the sought value. A db.schema(db.error()) case extending db.error via db.schema.extends, so a not_found value is a db.error for type checking; implements db.error.message. See stdlib.md 'Errors'.")
     db.schema(db.error())
