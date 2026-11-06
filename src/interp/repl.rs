@@ -250,6 +250,139 @@ mod tests {
     }
 
     #[test]
+    fn phase5_acceptance_transcript() {
+        // The phase-5 plan's goal transcript, run against one session: state
+        // persists across entries (each entry after the first reads state
+        // written by earlier ones). One recorded deviation from the plan's
+        // text, at the catch entry: the plan expects the re-assert of sea's
+        // own `2` to violate `db.constraint.unique` and be caught — but db.rs
+        // pins the opposite (its test: "the pre-declaration holder re-
+        // asserting its own value is not a collision"; the TxError doc:
+        // unique requires the pair go "unclaimed by any OTHER entity post-
+        // tx"). db.rs is this phase's pinned, untouched substrate, so the
+        // entry's transact succeeds and the handler never runs; the solution
+        // reports the handler head's (enclosing-scope) vars unbound. The
+        // caught-throw behavior itself is pinned by the machine-level
+        // unique_constraint test (a NEW claimant is rejected and caught).
+        // A second presentational deviation: the plan's transcript shows only
+        // the `out = ...` line per db.query solution, but the pattern's named
+        // variables are also named top-level vars (lowering names every ident
+        // in an entry) and, being pattern-local (decision 6: they flow out
+        // only through out), report unbound — the REPL's standing named-var
+        // reporting prints them as `_` lines after the out line.
+        let input = concat!(
+            "db.transact([[sky(), db.ident(), \"sky\"], [sea(), db.ident(), \"sea\"], ",
+            "[sky(), color.background(), 1], [sea(), color.background(), 2], ",
+            "[sky(), color.foreground(), 10], [sea(), color.foreground(), 20]])\n",
+            "\n",
+            "db.datom(e, color.background(), 1)\n",
+            "\n",
+            "db.datom(sky(), color.background(), 1)\n",
+            "\n",
+            "db.datom(sky(), color.background(), 2)\n",
+            "db.datom(e, color.background(), v)\n",
+            ";\n;\n",
+            "db.query(out, [db.datom(e, color.background(), v), db.datom(e, color.foreground(), 10)])\n",
+            "\n",
+            "db.query(out, [db.datom(e, color.background(), v), db.datom(e, color.foreground(), f)])\n",
+            ";\n;\n",
+            "db.query(out, [db.datom(_, color.background(), v)])\n",
+            ";\n;\n",
+            "ident(out, name):: db.datom(id, db.ident(), name), out = id end\n",
+            "\n",
+            "ident(e, \"sky\")\n",
+            "\n",
+            "db.datom(e, db.ident(), \"sea\")\n",
+            "\n",
+            "db.transact([[color.background(), db.constraint(), db.constraint.unique()], ",
+            "[color.background(), db.index(), db.index.avet()]])\n",
+            "\n",
+            "db.datom(e, color.background(), 1)\n",
+            "db.datom(e, color.background(), v)\n",
+            ";\n;\n",
+            "db.transact([[magenta(), db.ident(), \"magenta\"], [magenta(), color.background(), 2]])\n",
+            "catch(db.error.constraint(en, at, c):: log(c) end, [db.transact([[sea(), color.background(), 2]])])\n",
+            "\n",
+            "db.retract([[sea(), color.background(), 2]])\n",
+            "\n",
+            "db.transact([[magenta(), db.ident(), \"magenta\"], [magenta(), color.background(), 2]])\n",
+            "\n",
+            "db.datom(e, color.background(), 2)\n",
+            "\n",
+            "x = 5, db.transact([[sea(), color.background(), y]])\n",
+        );
+        let expected = concat!(
+            "> ",
+            // entry 1: one transaction, six triples (ok(): no named vars)
+            "ok()\n ? ",
+            "> ",
+            // entry 2: (attr, value) before any AVET declaration — AEVT
+            // range + value filter
+            "e = sky()\n ? ",
+            "> ",
+            "ok()\n ? ",
+            "> ",
+            "fail()\n> ",
+            // entry 5: attr-only shape, AEVT range streaming in entity order
+            // (sky's uuid sorts before sea's)
+            "e = sky()\nv = 1\n ? ",
+            "e = sea()\nv = 2\n ? ",
+            "fail()\n> ",
+            // entry 6: the planner's only permutation — the (attr, value)
+            // pattern (fg, literal 10) plans ahead of the attr-only pattern.
+            // The pattern vars are top-level named but pattern-local: the
+            // reported `_` lines (see the deviation note above)
+            "out = {e => sky(), v => 1}\ne = _\nv = _\n ? ",
+            "> ",
+            // entry 7: the join with three pattern-local variables;
+            // first-occurrence key order
+            "out = {e => sky(), v => 1, f => 10}\ne = _\nv = _\nf = _\n ? ",
+            "out = {e => sea(), v => 2, f => 20}\ne = _\nv = _\nf = _\n ? ",
+            "fail()\n> ",
+            // entry 8: placeholders excluded from out (v is reported unbound)
+            "out = {v => 1}\nv = _\n ? ",
+            "out = {v => 2}\nv = _\n ? ",
+            "fail()\n> ",
+            // entry 9: the resolution vocabulary as a user clause (no
+            // db.ident builtin — the high layer is user space, ADR-0021)
+            "ok()\n ? ",
+            "> ",
+            "e = sky()\n ? ",
+            "> ",
+            "e = sea()\n ? ",
+            "> ",
+            // entry 11: AVET + unique declared on color.background in one tx
+            "ok()\n ? ",
+            "> ",
+            // entry 12: the documented AVET non-retro-indexing gap (#55):
+            // sky's pre-declaration 1 is invisible to the (attr, value) shape
+            "fail()\n> ",
+            // entry 13: attr-only still sees both rows
+            "e = sky()\nv = 1\n ? ",
+            "e = sea()\nv = 2\n ? ",
+            "fail()\n> ",
+            // entry 14: the unique-constraint throw — the lookup backstop
+            // (AVET ∪ scan) sees sea's pre-declaration 2
+            "Error: constraint violation: db.constraint.unique() on color.background()\n> ",
+            // entry 15, with the recorded deviation above: succeeds, so the
+            // handler never runs and the pattern's vars stay unbound
+            "en = _\nat = _\nc = _\n ? ",
+            "> ",
+            // entries 16–18: the retract-retry cycle
+            "ok()\n ? ",
+            "> ",
+            "ok()\n ? ",
+            "> ",
+            // magenta's 2 was asserted after the AVET declaration: visible
+            "e = magenta()\n ? ",
+            "> ",
+            // the non-ground throw: assert never binds
+            "Error: type mismatch: expected ground, received var\n> ",
+        );
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
     fn phase4_acceptance_transcript() {
         // The phase-4 plan's goal transcript, verbatim (`;` continues at the
         // ` ? ` prompt; blank lines stop single-solution entries; the plan

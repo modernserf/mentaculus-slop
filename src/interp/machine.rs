@@ -41,7 +41,16 @@
 //! decision; [`Machine::for_each_solution`] enumerates an embedded goal
 //! to exhaustion against checkpointed state, which is what the collect
 //! builtins (ADR-0014's collection mechanism) are built on.
+//!
+//! Phase ⑤ additions: the session database — the machine owns a `Db` plus
+//! one live `Checkout` (the session basis, persisted across asks, ADR-0022(g)
+//! as amended). `db.datom`/`db.query` read it through call-time row snapshots
+//! (a transaction committed mid-enumeration never affects in-flight reads —
+//! the reads are pure); `db.transact`/`db.retract` commit to it through
+//! `Db::transact` — effects, never checkpointed by `for_each_solution` and
+//! never rolled back by backtracking.
 
+use crate::db::{Checkout, Datom, Db, Op, TxError, TxId};
 #[cfg(test)]
 use crate::interp::builtins::BuiltinFn;
 use crate::interp::builtins::{self, Cont, Flow};
@@ -120,6 +129,20 @@ pub struct Machine {
     /// backtracking; migrates into the database with the ident table when
     /// code-in-DB wires in.
     clauses: std::collections::HashMap<(String, usize), Term>,
+    /// The session database (phase ⑤, ADR-0022(g) as amended): the log plus
+    /// one live `Checkout` — the session basis, booted through `Db::new()`'s
+    /// core-ident seeding and persisted across REPL entries. This is the log's
+    /// default checkout in `Db::transact`'s sense, and NOTHING checkpoints it:
+    /// transactions are effects (ADR-0011's model) — backtracking never rolls
+    /// a transaction back, and `for_each_solution`'s checkpointing (goals/
+    /// choicepoints/subst/resuming only) deliberately does not save or restore
+    /// it. A `db.transact` inside a `collect` body or a clause body mutates
+    /// per goal order, observably. The datom READS are pure against a call-time
+    /// snapshot (builtins materialize rows when the call executes — language.md's
+    /// "a task holds a basis checkout as a fixed snapshot"); multi-basis
+    /// (branches, as-of) is ADR-0008 territory, untouched.
+    pub(crate) db: Db,
+    pub(crate) checkout: Checkout,
     /// True once a step has begun: the next step must *backtrack* (not
     /// re-run the exhausted goal deque, which would spuriously re-solve).
     /// Reset by `ask`.
@@ -163,7 +186,11 @@ enum Backtrack {
 
 impl Machine {
     /// A fresh machine: empty subst, builtin heads seeded into the session
-    /// reverse-ident table (ADR-0022(e)).
+    /// reverse-ident table (ADR-0022(e)), then the session database booted:
+    /// every core ident registered by name (so `db.ident()`,
+    /// `db.constraint.unique()`, `db.index.avet()` … render by name) and any
+    /// `db.ident` datom already in the log synced into the table (the
+    /// read-side migration's second half — committed user idents render too).
     pub fn new() -> Self {
         let mut idents = Idents::new();
         for name in builtins::HEAD_NAMES {
@@ -172,8 +199,11 @@ impl Machine {
         for name in builtins::VALUE_HEAD_NAMES {
             idents.register(name);
         }
-        // `mut` only matters for the test-only registration below.
-        #[cfg_attr(not(test), allow(unused_mut))]
+        for (name, _) in crate::idents::ALL {
+            idents.register(name);
+        }
+        let db = Db::new();
+        let checkout = db.checkout();
         let mut machine = Self {
             subst: Subst::default(),
             idents,
@@ -181,6 +211,8 @@ impl Machine {
             choicepoints: Vec::new(),
             named: Vec::new(),
             clauses: std::collections::HashMap::new(),
+            db,
+            checkout,
             resuming: false,
             witness_seen: std::collections::HashSet::new(),
             next_witness: 0,
@@ -188,11 +220,72 @@ impl Machine {
             #[cfg(test)]
             registered: std::collections::HashMap::new(),
         };
+        // Sync committed `db.ident` datoms (one walk of the planned lookup's
+        // attr shape): the database's db.ident record wins over any
+        // lowering-registered literal name (renames are metadata edits), and
+        // the sync is best-effort presentation, not semantics.
+        let ident_datoms: Vec<Datom> = machine
+            .checkout
+            .datoms(None, Some(crate::idents::DB_IDENT), None)
+            .collect();
+        for d in ident_datoms {
+            if let Ok(name) = d.value.resolve_string() {
+                machine.idents.register_entity(d.entity, name);
+            }
+        }
         #[cfg(test)]
         machine.register_builtin("__test.gen", 1, builtins::test_gen);
         #[cfg(test)]
         machine.register_builtin("__test.gen3", 1, builtins::test_gen3);
         machine
+    }
+
+    /// Apply one transaction against the session basis (phase ⑤, the write
+    /// stand-ins' engine side): build the batch's `Datom`s with the given op,
+    /// split-borrow `db`/`checkout` into `Db::transact` (ground check, fresh
+    /// UUIDv7 tx, command datom, constraint checks, apply-or-nothing), with
+    /// `cmd_id = uuid::Uuid::now_v7()` — the stand-in's self-approval (the
+    /// command/approval flow, open question #9, is undecided; this stand-in
+    /// migrates when that ADR lands).
+    ///
+    /// On success, sync idents: every `Op::Assert` triple whose attr is
+    /// `db.ident` registers `(entity → name)` into the session reverse-ident
+    /// table (value must be a string; others skip silently — the sync is
+    /// best-effort presentation, not semantics; the database's db.ident
+    /// record wins over literal-derived names, matching `register_entity`).
+    pub(crate) fn transact(
+        &mut self,
+        op: Op,
+        triples: Vec<(uuid::Uuid, uuid::Uuid, Value)>,
+    ) -> Result<TxId, TxError> {
+        let ident_pairs: Vec<(uuid::Uuid, String)> = if op == Op::Assert {
+            triples
+                .iter()
+                .filter(|(_, a, _)| *a == crate::idents::DB_IDENT)
+                .filter_map(|(e, _, v)| v.resolve_string().ok().map(|s| (*e, s.to_string())))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let cmd_id = uuid::Uuid::now_v7();
+        let datoms: Vec<Datom> = triples
+            .into_iter()
+            .map(|(entity, attribute, value)| Datom {
+                entity,
+                attribute,
+                op,
+                value,
+                // overwritten by transact's tx stamping; kept for construction
+                tx: uuid::Uuid::nil(),
+            })
+            .collect();
+        let result = self.db.transact(&mut self.checkout, cmd_id, datoms);
+        if result.is_ok() {
+            for (id, name) in ident_pairs {
+                self.idents.register_entity(id, &name);
+            }
+        }
+        result
     }
 
     /// Register a builtin under `(head, arity)` (test-only in phase 1).
@@ -286,6 +379,15 @@ impl Machine {
             ("apply", 2) => builtins::apply2(self, args, cont),
             ("string.concat", 3) => builtins::string_concat(self, args, cont),
             ("throw", 1) => builtins::throw1(self, args, cont),
+            // Phase ⑤: the database surface (ADR-0021's middle layer + the
+            // write stand-ins). `db.datom` is a row-walking generator;
+            // `db.query` the planned unit (data-in/data-out); `db.transact`/
+            // `db.retract` deterministic writes — one transaction per call,
+            // self-approved (ADR-0022(g) as amended).
+            ("db.datom", 3) => builtins::db_datom(self, args, cont),
+            ("db.query", 2) => builtins::db_query(self, args, cont),
+            ("db.transact", 1) => builtins::db_write(self, args, cont, Op::Assert),
+            ("db.retract", 1) => builtins::db_write(self, args, cont, Op::Retract),
             _ => {
                 // Session clause store before the test-registered builtins
                 // (a clause can shadow a registered test builtin; it can
@@ -2460,5 +2562,661 @@ mod tests {
         // throw at run time (the @apply → apply/3 precedent)
         let steps = run("x = @catch(err:: ok() end, [ok()])");
         assert_eq!(thrown_message(err_of(&steps)), "catch/3 does not exist");
+    }
+
+    // ---- Phase ⑤: the session database (ADR-0022(g) as amended) ----
+
+    /// Lower + run one top-level entry against ONE machine — the session:
+    /// db, checkout, ident table, and clause store persist across entries;
+    /// transactions are effects and are never rolled back.
+    fn run_entry(machine: &mut Machine, src: &str) -> Vec<Result<Vec<(String, Value)>, Value>> {
+        let items = parse_top(src).expect("parse failed");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");
+        machine
+            .ask(goal, named)
+            .map(|s| s.map(|sol| sol.bindings))
+            .collect()
+    }
+
+    /// Run a sequence of entries against one machine (the session).
+    fn run_entries(srcs: &[&str]) -> Vec<Vec<Result<Vec<(String, Value)>, Value>>> {
+        let mut machine = Machine::new();
+        srcs.iter()
+            .map(|src| run_entry(&mut machine, src))
+            .collect()
+    }
+
+    /// All solutions' binding for `name`, sorted (for set/multiset asserts
+    /// that must not predict uuid order).
+    fn sorted_values(runs: &[Result<Vec<(String, Value)>, Value>], name: &str) -> Vec<Value> {
+        let mut vs: Vec<Value> = runs
+            .iter()
+            .filter_map(|r| r.as_ref().ok())
+            .map(|b| get(b, name))
+            .collect();
+        vs.sort();
+        vs
+    }
+
+    /// One `out` map entry: the value bound to variable `var_name` inside
+    /// the out map of binding `out_name`.
+    fn out_field(b: &[(String, Value)], out_name: &str, var_name: &str) -> Value {
+        let out = get(b, out_name);
+        let m = out.resolve_map().expect("out is a map");
+        for (k, v) in m.iter() {
+            let (name, id) = k.resolve_var().expect("varref key");
+            assert!(id.is_some(), "out keys are id-carrying varrefs");
+            if name == var_name {
+                return v.clone().expect("bound");
+            }
+        }
+        panic!("no {var_name} key in out");
+    }
+
+    fn err_box_of(r: &Result<Vec<(String, Value)>, Value>) -> (uuid::Uuid, im::Vector<Value>) {
+        r.as_ref()
+            .expect_err("expected a throw")
+            .resolve_box()
+            .unwrap()
+    }
+
+    #[test]
+    fn writes_round_trip_and_probes_match() {
+        let runs = run_entries(&[
+            "db.transact([[thing.one(), attr.color(), 1], [thing.two(), attr.color(), 2]])",
+            // all-bound probe (EavtProbe): ground slots test membership
+            "db.datom(thing.one(), attr.color(), 1)",
+            "db.datom(thing.one(), attr.color(), 2)",
+            // (attr, value) before any AVET declaration: AEVT range + filter
+            "db.datom(e, attr.color(), 1)",
+        ]);
+        assert_eq!(runs[0].len(), 1);
+        assert!(
+            runs[0][0].as_ref().unwrap().is_empty(),
+            "ok(): no named vars"
+        );
+        assert_eq!(runs[1].len(), 1, "probe hit");
+        assert!(runs[2].is_empty(), "probe miss: fail-never-error");
+        let b = runs[3][0].as_ref().unwrap();
+        assert_eq!(
+            get(b, "e"),
+            Value::box_(crate::idents::id("thing.one"), vec![])
+        );
+    }
+
+    #[test]
+    fn datom_shapes_end_to_end() {
+        let runs = run_entries(&[
+            "db.transact([[thing.a(), attr.x(), 1], [thing.b(), attr.x(), 2], [thing.a(), attr.y(), 3]])",
+            // entity+attr (EAVT range on the (e,a) prefix)
+            "db.datom(thing.a(), at, v)",
+            // attr-only (AEVT range)
+            "db.datom(e, attr.x(), v)",
+            // entity-only (EAVT range on the entity prefix)
+            "db.datom(thing.a(), a, v)",
+            // value-only (scan + value filter)
+            "db.datom(e, a, 2)",
+            // scan (nothing bound): every datom — 14 seed idents + the seeding
+            // tx's own command datom + 3 data + this tx's command datom
+            "n = [1 for db.datom(e, a, v)]",
+        ]);
+        // entity+attr: thing.a's datoms (attr.x@1, attr.y@3) in attr-uuid
+        // order — assert the multiset, not the sequence
+        let ats: Vec<Value> = runs[1]
+            .iter()
+            .filter_map(|r| r.as_ref().ok())
+            .map(|b| get(b, "at"))
+            .collect();
+        assert_eq!(ats.len(), 2);
+        assert!(ats.contains(&Value::box_(crate::idents::id("attr.x"), vec![])));
+        assert!(ats.contains(&Value::box_(crate::idents::id("attr.y"), vec![])));
+        assert_eq!(
+            sorted_values(&runs[1], "v"),
+            vec![Value::int(1), Value::int(3)]
+        );
+        // attr-only over attr.x: both entities, values 1 and 2
+        assert_eq!(runs[2].len(), 2);
+        assert_eq!(
+            sorted_values(&runs[2], "v"),
+            vec![Value::int(1), Value::int(2)]
+        );
+        // entity-only on thing.a: 2 datoms
+        assert_eq!(runs[3].len(), 2);
+        // value-only: value 2 lives on thing.b/attr.x
+        assert_eq!(runs[4].len(), 1);
+        let b = runs[4][0].as_ref().unwrap();
+        assert_eq!(
+            get(b, "e"),
+            Value::box_(crate::idents::id("thing.b"), vec![])
+        );
+        // scan: 14 + 1 + 3 + 1
+        let n = list_binding(runs[5][0].as_ref().unwrap(), "n");
+        assert_eq!(n.len(), 19);
+    }
+
+    #[test]
+    fn datom_non_ref_slots_fail_never_error() {
+        let runs = run_entries(&[
+            "db.transact([[thing.e(), attr.k(), 1]])",
+            // entity/attr slots hold uuid values: a ground non-ref slot can
+            // never match — fail, never an error (pinned decision 4)
+            "db.datom(5, attr.k(), v)",
+            "db.datom(\"e\", attr.k(), v)",
+            "db.datom(foo(1), attr.k(), v)",
+            // a partially-ground entity slot: also never-match (unification
+            // against a stored 0-item box cannot succeed — id or arity)
+            "db.datom(foo(u), attr.k(), v)",
+            // ground non-ref attr slot
+            "db.datom(thing.e(), 7, v)",
+            // an unknown attr (a ref naming no datoms): plain miss
+            "db.datom(thing.e(), attr.nope(), v)",
+        ]);
+        for (i, r) in runs[1..].iter().enumerate() {
+            assert!(r.is_empty(), "entry {} must fail", i + 1);
+        }
+    }
+
+    #[test]
+    fn index_order_composes_and_duplicates_match_twice() {
+        let runs = run_entries(&[
+            // one entity, values asserted in separate txs: the AEVT order
+            // within (attr, entity) is value-ascending — deterministic
+            // without predicting uuid order
+            "db.transact([[thing.e(), attr.k(), 3]])",
+            "db.transact([[thing.e(), attr.k(), 1]])",
+            "db.transact([[thing.e(), attr.k(), 2]])",
+            // db.datom feeding list.collect preserves index order
+            "l = [v for db.datom(thing.e(), attr.k(), v)]",
+            // duplicate assert (same value, new tx, no retract): matches
+            // twice, adjacent (tx is the final key component)
+            "db.transact([[thing.e(), attr.k(), 2]])",
+            "l2 = [v for db.datom(thing.e(), attr.k(), v)]",
+        ]);
+        let l = list_binding(runs[3][0].as_ref().unwrap(), "l");
+        assert_eq!(l, vec![Value::int(1), Value::int(2), Value::int(3)]);
+        let l2 = list_binding(runs[5][0].as_ref().unwrap(), "l2");
+        assert_eq!(
+            l2,
+            vec![Value::int(1), Value::int(2), Value::int(2), Value::int(3)]
+        );
+    }
+
+    #[test]
+    fn retracted_datoms_absent_from_every_shape() {
+        let runs = run_entries(&[
+            "db.transact([[thing.e(), attr.k(), 7]])",
+            "db.datom(thing.e(), attr.k(), 7)",
+            "db.retract([[thing.e(), attr.k(), 7]])",
+            "db.datom(thing.e(), attr.k(), 7)",
+            "db.datom(e, attr.k(), v)",
+            // re-assert visible again
+            "db.transact([[thing.e(), attr.k(), 7]])",
+            "db.datom(thing.e(), attr.k(), 7)",
+        ]);
+        assert_eq!(runs[1].len(), 1);
+        assert!(runs[3].is_empty());
+        assert!(runs[4].is_empty(), "absent from the attr-only shape too");
+        assert_eq!(runs[6].len(), 1);
+    }
+
+    #[test]
+    fn snapshot_at_call_holds_across_a_transact() {
+        // Pin 2's discriminating test: the choicepoint-holding clause's
+        // db.datom enumerated its rows BEFORE any write; each candidate
+        // drives a transact, then fails. With live reads the resumed
+        // enumeration would see the new rows and loop forever; with
+        // snapshot-at-call it exhausts.
+        let runs = run_entries(&[
+            "db.transact([[thing.one(), attr.s(), 1], [thing.two(), attr.s(), 2]])",
+            "snap(x):: db.datom(e, attr.s(), x), db.transact([[thing.extra(), attr.s(), 99]]), fail() end",
+            "snap(x)",
+            // a FRESH enumeration sees the writes made while the
+            // choicepoint was live: one 99 per held candidate (2)
+            "l = [v for db.datom(e, attr.s(), v)]",
+        ]);
+        assert!(runs[2].is_empty(), "the held enumeration exhausts");
+        let mut l = list_binding(runs[3][0].as_ref().unwrap(), "l");
+        l.sort();
+        assert_eq!(
+            l,
+            vec![Value::int(1), Value::int(2), Value::int(99), Value::int(99)]
+        );
+    }
+
+    #[test]
+    fn avet_gating_and_the_non_retro_indexing_gap() {
+        let runs = run_entries(&[
+            "db.transact([[thing.one(), attr.u(), 1], [thing.two(), attr.u(), 2]])",
+            // (attr, value) before declaration: AEVT range + value filter
+            "db.datom(e, attr.u(), 1)",
+            // declare AVET (metadata datoms take effect before data datoms
+            // within a tx — here there are none)
+            "db.transact([[attr.u(), db.index(), db.index.avet()]])",
+            // question #55, observed end-to-end: sky's-style pre-declaration
+            // value is invisible to the (attr, value) shape now
+            "db.datom(e, attr.u(), 1)",
+            // attr-only still sees both rows (AEVT is unconditional)
+            "l = [v for db.datom(e, attr.u(), v)]",
+            // metadata-then-data in ONE tx: the data datom lands in AVET
+            "db.transact([[thing.three(), attr.v(), 9], [attr.v(), db.index(), db.index.avet()]])",
+            "db.datom(e, attr.v(), 9)",
+        ]);
+        assert_eq!(runs[1].len(), 1, "pre-declaration: visible via AEVT filter");
+        assert!(
+            runs[3].is_empty(),
+            "#55: AVET holds only post-declaration datoms"
+        );
+        let mut l = list_binding(runs[4][0].as_ref().unwrap(), "l");
+        l.sort();
+        assert_eq!(l, vec![Value::int(1), Value::int(2)]);
+        assert_eq!(
+            runs[6].len(),
+            1,
+            "asserted after the in-tx declaration: AVET finds it"
+        );
+    }
+
+    #[test]
+    fn unique_constraint_throw_including_the_pre_declaration_backstop() {
+        let runs = run_entries(&[
+            "db.transact([[thing.holder(), attr.un(), 7]])",
+            // declare unique: the declaration-time state has holder@7
+            "db.transact([[attr.un(), db.constraint(), db.constraint.unique()]])",
+            // a NEW entity claiming 7: rejected via the lookup backstop
+            // (AVET ∪ scan), so the pre-declaration holder is still seen
+            "db.transact([[other.claimant(), attr.un(), 7]])",
+            // and the rejection is the standard error value, catchable as data
+            "catch(db.error.constraint(en, at, c):: log(c) end, [db.transact([[other.claimant(), attr.un(), 7]])])",
+        ]);
+        let (head, items) = err_box_of(&runs[2][0]);
+        assert_eq!(head, crate::idents::id("db.error.constraint"));
+        assert_eq!(
+            items[0],
+            Value::box_(crate::idents::id("other.claimant"), vec![])
+        );
+        assert_eq!(items[1], Value::box_(crate::idents::id("attr.un"), vec![]));
+        assert_eq!(
+            items[2],
+            Value::box_(crate::idents::DB_CONSTRAINT_UNIQUE, vec![])
+        );
+        assert_eq!(runs[3].len(), 1, "caught as data");
+        let b = runs[3][0].as_ref().unwrap();
+        assert_eq!(
+            get(b, "c"),
+            Value::box_(crate::idents::DB_CONSTRAINT_UNIQUE, vec![])
+        );
+        assert_eq!(
+            get(b, "at"),
+            Value::box_(crate::idents::id("attr.un"), vec![])
+        );
+        assert_eq!(
+            get(b, "en"),
+            Value::box_(crate::idents::id("other.claimant"), vec![])
+        );
+        // the pre-declaration holder re-asserting its own value is NOT a
+        // collision (db.rs's pinned unique semantics — TxError doc: the pair
+        // must go unclaimed by any OTHER entity post-tx)
+        let runs = run_entries(&[
+            "db.transact([[thing.holder(), attr.un(), 7]])",
+            "db.transact([[attr.un(), db.constraint(), db.constraint.unique()]])",
+            "db.transact([[thing.holder(), attr.un(), 7]])",
+        ]);
+        assert_eq!(runs[2].len(), 1, "same-entity re-assert succeeds");
+    }
+
+    #[test]
+    fn one_constraint_rejects_retraction_of_an_unasserted_value() {
+        let runs = run_entries(&[
+            "db.transact([[thing.e(), attr.one(), 1], [attr.one(), db.constraint(), db.constraint.one()]])",
+            // one: enforced by explicit retraction (ADR-0009) — a retract of
+            // a never-asserted value is rejected at commit
+            "db.retract([[thing.e(), attr.one(), 99]])",
+        ]);
+        let (head, items) = err_box_of(&runs[1][0]);
+        assert_eq!(head, crate::idents::id("db.error.constraint"));
+        assert_eq!(
+            items[2],
+            Value::box_(crate::idents::DB_CONSTRAINT_ONE, vec![])
+        );
+    }
+
+    #[test]
+    fn required_declaration_stranding_surfaces_through_the_throw() {
+        let runs = run_entries(&[
+            // member belongs to schema sch and carries no value of attr.rr
+            "db.transact([[thing.member(), db.schema(), thing.sch()]])",
+            // declaring the requirement scans every current member: the
+            // stranded member fails the declaration at commit
+            "db.transact([[thing.sch(), db.schema.attr_required(), attr.rr()]])",
+        ]);
+        let (head, items) = err_box_of(&runs[1][0]);
+        assert_eq!(head, crate::idents::id("db.error.constraint"));
+        assert_eq!(
+            items[0],
+            Value::box_(crate::idents::id("thing.member"), vec![])
+        );
+        assert_eq!(items[1], Value::box_(crate::idents::id("attr.rr"), vec![]));
+        // Required maps to the declaring attr's ident: requiredness rides
+        // the schema machinery — there is no db.constraint.required value
+        // (and note: it CAN surface through db.transact — db.rs runs the
+        // requiredness check inside Db::transact's check_constraints)
+        assert_eq!(
+            items[2],
+            Value::box_(crate::idents::DB_SCHEMA_ATTR_REQUIRED, vec![])
+        );
+    }
+
+    #[test]
+    fn write_decode_errors_and_the_non_ground_throw() {
+        let mismatch = |src: &str, expected: &str, received: &str| {
+            let steps = run(src);
+            let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+            assert_eq!(head, crate::idents::id("db.error.type_mismatch"), "{src}");
+            assert_eq!(items[0], Value::string(expected.into()), "{src}");
+            assert_eq!(items[1], Value::string(received.into()), "{src}");
+        };
+        // assert never binds: the unbound value slot is the NonGroundValue
+        // rejection, thrown as the stand-in type mismatch
+        mismatch(
+            "x = 5, db.transact([[thing.e(), attr.k(), y]])",
+            "ground",
+            "var",
+        );
+        // decode errors (wrong shapes are type mismatches, not misses)
+        mismatch("db.transact(42)", "[entity, attr, value]", "int");
+        mismatch("db.transact(\"no\")", "[entity, attr, value]", "string");
+        mismatch("db.transact(unbound)", "[entity, attr, value]", "var");
+        mismatch("db.transact({1 => 2})", "[entity, attr, value]", "map");
+        mismatch("db.transact([thing.e()])", "[entity, attr, value]", "box");
+        mismatch(
+            "db.transact([[thing.e(), attr.k()]])",
+            "[entity, attr, value]",
+            "box",
+        );
+        mismatch(
+            "db.transact([[thing.e(), attr.k(), 1, 2]])",
+            "[entity, attr, value]",
+            "box",
+        );
+        mismatch(
+            "db.transact([[5, attr.k(), 1]])",
+            "[entity, attr, value]",
+            "int",
+        );
+        mismatch(
+            "db.transact([[thing.e(), \"str\", 1]])",
+            "[entity, attr, value]",
+            "string",
+        );
+        // an unbound entity slot is not a ref value either (its trail var is
+        // not a 0-item box)
+        mismatch(
+            "db.transact([[e, attr.k(), 1]])",
+            "[entity, attr, value]",
+            "var",
+        );
+        // retract decodes identically
+        mismatch("db.retract(42)", "[entity, attr, value]", "int");
+    }
+
+    #[test]
+    fn transact_in_a_loop_mutates_per_iteration() {
+        let runs = run_entries(&[
+            "range.to(x, 1, 4), db.transact([[thing.t(), attr.k(), x]])",
+            "l = [v for db.datom(thing.t(), attr.k(), v)]",
+        ]);
+        // one solution per iteration; the effects persist (never rolled back)
+        assert_eq!(runs[0].len(), 3);
+        let l = list_binding(runs[1][0].as_ref().unwrap(), "l");
+        assert_eq!(l, vec![Value::int(1), Value::int(2), Value::int(3)]);
+    }
+
+    #[test]
+    fn datom_partially_ground_value_slot_unifies_per_solution() {
+        let runs = run_entries(&[
+            "db.transact([[thing.one(), attr.k(), wrapper(9)], [thing.two(), attr.k(), wrapper(11)]])",
+            // plans as a free slot, unifies per solution (database.md)
+            "vs = [w for db.datom(thing.one(), attr.k(), wrapper(w))]",
+            "ws = [w for db.datom(e, attr.k(), wrapper(w))]",
+        ]);
+        let vs = list_binding(runs[1][0].as_ref().unwrap(), "vs");
+        assert_eq!(vs, vec![Value::int(9)]);
+        let mut ws = list_binding(runs[2][0].as_ref().unwrap(), "ws");
+        ws.sort();
+        assert_eq!(ws, vec![Value::int(9), Value::int(11)]);
+    }
+
+    #[test]
+    fn query_join_permutation_and_the_out_map() {
+        let runs = run_entries(&[
+            "db.transact([[thing.one(), attr.bg(), 1], [thing.two(), attr.bg(), 2], [thing.one(), attr.fg(), 10], [thing.two(), attr.fg(), 20]])",
+            // the transcript's entry 6: the (attr, value) pattern plans
+            // ahead of the attr-only pattern; the literal 10 enters as a
+            // bound constant
+            "db.query(out, [db.datom(e, attr.bg(), v), db.datom(e, attr.fg(), 10)])",
+            // the join with three pattern-local variables
+            "db.query(out, [db.datom(e, attr.bg(), v), db.datom(e, attr.fg(), f)])",
+            // placeholder exclusion from out
+            "db.query(out, [db.datom(_, attr.bg(), v)])",
+            // empty pattern list: one solution, out = {}
+            "db.query(out, [])",
+            // constants entering from the enclosing scope
+            "x = 20, db.query(out, [db.datom(e, attr.fg(), x)])",
+            // out is unified, not assigned: a non-map out fails the goal
+            "db.query(5, [db.datom(e, attr.bg(), v)])",
+        ]);
+        // entry 2: one solution
+        assert_eq!(runs[1].len(), 1);
+        let b = runs[1][0].as_ref().unwrap();
+        let out = get(b, "out");
+        let m = out.resolve_map().unwrap();
+        assert_eq!(m.len(), 2, "exactly the named pattern variables");
+        assert_eq!(
+            out_field(b, "out", "e"),
+            Value::box_(crate::idents::id("thing.one"), vec![])
+        );
+        assert_eq!(out_field(b, "out", "v"), Value::int(1));
+        // entry 3: the two join solutions in planner order (attr.bg's AEVT
+        // rows stream in entity order — thing.two's uuid sorts before
+        // thing.one's)
+        assert_eq!(runs[2].len(), 2);
+        let b0 = runs[2][0].as_ref().unwrap();
+        let m0 = get(b0, "out").resolve_map().unwrap();
+        assert_eq!(m0.len(), 3, "one key per distinct variable (e is shared)");
+        assert_eq!(
+            out_field(b0, "out", "e"),
+            Value::box_(crate::idents::id("thing.two"), vec![])
+        );
+        assert_eq!(out_field(b0, "out", "v"), Value::int(2));
+        assert_eq!(out_field(b0, "out", "f"), Value::int(20));
+        let b1 = runs[2][1].as_ref().unwrap();
+        assert_eq!(
+            out_field(b1, "out", "e"),
+            Value::box_(crate::idents::id("thing.one"), vec![])
+        );
+        assert_eq!(out_field(b1, "out", "v"), Value::int(1));
+        assert_eq!(out_field(b1, "out", "f"), Value::int(10));
+        // entry 4: placeholders excluded (same entity order)
+        assert_eq!(runs[3].len(), 2);
+        for r in &runs[3] {
+            let m = get(r.as_ref().unwrap(), "out").resolve_map().unwrap();
+            assert_eq!(m.len(), 1);
+        }
+        assert_eq!(
+            out_field(runs[3][0].as_ref().unwrap(), "out", "v"),
+            Value::int(2)
+        );
+        assert_eq!(
+            out_field(runs[3][1].as_ref().unwrap(), "out", "v"),
+            Value::int(1)
+        );
+        // entry 5: out = {}
+        assert_eq!(runs[4].len(), 1);
+        assert!(
+            get(runs[4][0].as_ref().unwrap(), "out")
+                .resolve_map()
+                .unwrap()
+                .is_empty()
+        );
+        // entry 6: the enclosing constant filtered to thing.two
+        assert_eq!(runs[5].len(), 1);
+        assert_eq!(
+            out_field(runs[5][0].as_ref().unwrap(), "out", "e"),
+            Value::box_(crate::idents::id("thing.two"), vec![])
+        );
+        // entry 7: zero solutions
+        assert!(runs[6].is_empty());
+    }
+
+    #[test]
+    fn query_join_pops_rewind_the_outer_scan() {
+        // regression: when the inner pattern exhausts and the join pops, the
+        // outer level's next candidate row must be tried against the OUTER
+        // level's entry state (the popped level's bindings discarded) — the
+        // outer pattern is multi-row, and only its second row's entity has
+        // the inner pattern's datom
+        let runs = run_entries(&[
+            "db.transact([[thing.mx(), attr.p(), 1], [thing.my(), attr.p(), 2], [thing.my(), attr.q(), 5]])",
+            "db.query(out, [db.datom(e, attr.p(), v), db.datom(e, attr.q(), w)])",
+        ]);
+        assert_eq!(runs[1].len(), 1, "exactly the (my, 2, 5) combination");
+        let b = runs[1][0].as_ref().unwrap();
+        assert_eq!(
+            out_field(b, "out", "e"),
+            Value::box_(crate::idents::id("thing.my"), vec![])
+        );
+        assert_eq!(out_field(b, "out", "v"), Value::int(2));
+        assert_eq!(out_field(b, "out", "w"), Value::int(5));
+    }
+
+    #[test]
+    fn query_permutation_safety_and_planner_determinism() {
+        let seed = "db.transact([[thing.one(), attr.k(), 1], [thing.two(), attr.k(), 1], [thing.three(), attr.k(), 2]])";
+        // a query whose written order is pessimal (the selective pattern
+        // written last) yields the same solution set as its hand-ordered
+        // equivalent (the planner permutes within the unit)
+        let runs = run_entries(&[
+            seed,
+            "db.query(out, [db.datom(e, attr.k(), v), db.datom(e, attr.k(), 1)])",
+            "db.query(out, [db.datom(e, attr.k(), 1), db.datom(e, attr.k(), v)])",
+            // determinism: the identical entry twice → identical sequences
+            "db.query(out, [db.datom(e, attr.k(), v), db.datom(e, attr.k(), 2)])",
+            "db.query(out, [db.datom(e, attr.k(), v), db.datom(e, attr.k(), 2)])",
+        ]);
+        let pessimal: Vec<Value> = runs[1]
+            .iter()
+            .filter_map(|r| r.as_ref().ok())
+            .map(|b| out_field(b, "out", "e"))
+            .collect();
+        let ordered: Vec<Value> = runs[2]
+            .iter()
+            .filter_map(|r| r.as_ref().ok())
+            .map(|b| out_field(b, "out", "e"))
+            .collect();
+        assert_eq!(pessimal, ordered);
+        assert_eq!(pessimal.len(), 2); // both 1-holders
+        // determinism: identical entries → identical output. Compare the
+        // resolved field values (each entry's lowering allocates fresh
+        // VarIds, so the maps' varref keys differ in id, not in content).
+        let fields = |runs: &Vec<Result<Vec<(String, Value)>, Value>>| -> Vec<(Value, Value)> {
+            runs.iter()
+                .filter_map(|r| r.as_ref().ok())
+                .map(|b| (out_field(b, "out", "e"), out_field(b, "out", "v")))
+                .collect()
+        };
+        assert_eq!(fields(&runs[3]), fields(&runs[4]));
+        assert_eq!(fields(&runs[4]).len(), 1); // value 2's single holder
+    }
+
+    #[test]
+    fn query_pattern_validation_errors() {
+        let throws = |src: &str| -> (uuid::Uuid, im::Vector<Value>) {
+            let steps = run(src);
+            let v = steps[0].as_ref().expect_err("expected a throw");
+            v.resolve_box().unwrap()
+        };
+        // a foreign pattern head: the pattern IS the call — a dispatch miss
+        let (head, items) = throws("db.query(out, [foo(x)])");
+        assert_eq!(head, crate::idents::id("db.error.does_not_exist"));
+        assert_eq!(items[0], Value::string("foo".into()));
+        assert_eq!(items[1], Value::int(1));
+        // wrong arity on the known head
+        let (head, items) = throws("db.query(out, [db.datom(e, attr.k())])");
+        assert_eq!(head, crate::idents::id("db.error.does_not_exist"));
+        assert_eq!(items[0], Value::string("db.datom".into()));
+        assert_eq!(items[1], Value::int(2));
+        // a non-box item
+        let (head, items) = throws("db.query(out, [42])");
+        assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
+        assert_eq!(items[0], Value::string("pattern box".into()));
+        assert_eq!(items[1], Value::string("int".into()));
+        // a non-list pattern argument
+        let (head, items) = throws("db.query(out, foo(1))");
+        assert_eq!(items[0], Value::string("list".into()));
+        assert_eq!(items[1], Value::string("box".into()));
+        let (head, items) = throws("db.query(out, p)");
+        assert_eq!(items[0], Value::string("list".into()));
+        assert_eq!(items[1], Value::string("var".into()));
+    }
+
+    #[test]
+    fn log_interleaves_with_datom_solutions() {
+        // the phase-⑤ REPL verification: log output keeps global evaluation
+        // order against multi-solution db.datom entries
+        let mut machine = Machine::new();
+        run_entry(
+            &mut machine,
+            "db.transact([[thing.e(), attr.k(), 1], [thing.e(), attr.k(), 2]])",
+        );
+        let items = parse_top("db.datom(thing.e(), attr.k(), v), log(v)").expect("parse");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let mut sols = machine.ask(goal, named);
+        let steps: Vec<_> = sols.by_ref().collect();
+        assert_eq!(steps.len(), 2);
+        assert_eq!(sols.take_emitted(), vec!["1\n", "2\n"]);
+    }
+
+    #[test]
+    fn ident_sync_and_boot_seeding_render_by_name() {
+        let mut machine = Machine::new();
+        // a committed user ident whose name NEVER appears as a box literal:
+        // rendering it by name is possible only through the sync
+        run_entry(
+            &mut machine,
+            "db.transact([[thing.e(), db.ident(), \"fresh.name\"]])",
+        );
+        // resolution-as-goal: a user clause over the pattern goal — there is
+        // no db.ident builtin (the high layer is user space, ADR-0021)
+        run_entry(
+            &mut machine,
+            "ident(out, name):: db.datom(id, db.ident(), name), out = id end",
+        );
+        let sols = run_entry(&mut machine, "ident(e, \"fresh.name\")");
+        assert_eq!(sols.len(), 1);
+        let b = sols[0].as_ref().unwrap();
+        assert_eq!(
+            crate::interp::printer::render(&get(b, "e"), &machine.idents),
+            "fresh.name()"
+        );
+        // boot seeding: core idents render by name
+        let sols = run_entry(&mut machine, "db.datom(e, db.ident(), \"db.ident\")");
+        let b = sols[0].as_ref().unwrap();
+        assert_eq!(
+            crate::interp::printer::render(&get(b, "e"), &machine.idents),
+            "db.ident()"
+        );
+        assert_eq!(
+            crate::interp::printer::render(
+                &Value::box_(crate::idents::DB_CONSTRAINT_UNIQUE, vec![]),
+                &machine.idents
+            ),
+            "db.constraint.unique()"
+        );
+        // the session database persists across entries (the ident datom
+        // written in entry 1 is still readable through the session basis)
+        let sols = run_entry(&mut machine, "db.datom(e, db.ident(), \"fresh.name\")");
+        assert_eq!(sols.len(), 1);
     }
 }

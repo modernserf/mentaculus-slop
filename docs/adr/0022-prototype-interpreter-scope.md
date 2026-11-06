@@ -49,10 +49,37 @@ Several engine decisions must also be made on day one that no ADR or open questi
 > left-to-right as entries evaluate. Multi-clause alternatives per (name,
 > arity) are not provided — that resolution question is owned by the future
 > code-in-DB ADR, where this store migrates.
+>
+> **Amendment (2026-11-05, phase-⑤ planning):** the ident table's read-side
+> migration begins: the machine owns a real session database (`Db` plus one
+> live `Checkout` — the session basis, persisted across REPL entries),
+> seeded with `db.ident` datoms for every core ident through `Db::new()`,
+> and committed user idents sync into the printer's reverse-ident table, so
+> entity uuids render by name. The clause store and the phase-④ native
+> message table stay put — code-in-DB is deferred with its owning ADR, and
+> they migrate together with the ident table's write side.
 
 **(f) REPL interaction:** the top level is a goal. Solutions are enumerated interactively — print the top-level variables' bindings per solution, prompt for the next (`;`). A value printer renders values back to concrete syntax and must round-trip the parser (a standing test target).
 
 **(g) Builtin surface for v1** (target; lands in the phase order below): the operator boxes (the ADR-0012 set), `ok()`/`fail()`, `apply`, `try_then_else`, `list.collect`, `map.collect`, `range.to`/`range.through` (ADR-0017), `string.concat`, `catch`/`throw`, and `log(value)` — the one effect. `log` writes one rendered value to stdout and succeeds; the handler machinery it would ride on is deferred, so it ships as a native builtin marked as an effect for later migration.
+
+> **Amendment (2026-11-05, phase-⑤ planning):** the surface gains
+> ADR-0021's middle layer — `db.datom/3` (the pattern goal: binding-shape
+> dispatch through `Checkout::datoms`, all eight shapes, reads are
+> snapshot-at-call) and `db.query/2` (the planned unit: data-in/data-out,
+> `out` unified with the variable bindings as a map keyed by id-carrying
+> variable references; the v1 planner ranks shape classes with no
+> statistics — the placeholder stance for #52; #55's AVET non-retro-indexing
+> is observed end-to-end and unchanged) — plus the **write stand-ins**
+> `db.transact/1` and `db.retract/1`: native builtins, one transaction per
+> call, auto-minted UUIDv7 command id (the stand-in approves itself — the
+> placeholder stance for #9 until the command/approval ADR lands). The
+> write stand-ins are the **fourth prototype stand-in** (after the ident
+> table, the clause store, and the phase-④ message table); they migrate when
+> the command/approval and code-in-DB ADRs land, and this amendment decides
+> nothing about the real transaction surface. Id-carrying variable
+> references render by name, exempt from the round-trip guarantee exactly
+> like the printer's `<box:id>` placeholder (notation owned by #2/#5).
 
 **(h) Errors keep their decided shape.** `throw` is native; a throw reaching the root boundary becomes `db.error.unhandled` (ADR-0016) and the REPL prints it. `catch`/`throw` stay in v1 — dynamic-scope matching by unification is cheap and an early engine test. Only `provide`/`use` (ADR-0011) is cut.
 

@@ -846,10 +846,12 @@ fn glossary_entry_count() {
     // parser.succeed/fail/literal/map/seq/alt/many — stdlib.md "Parsing");
     // 2 more for the query interface (db.datom, db.query — database.md
     // "Queries", ADR-0021); 1 more for db.error.does_not_exist (phase ④ —
-    // the dispatch-miss throw joined the enum, ADR-0022(d) as amended).
+    // the dispatch-miss throw joined the enum, ADR-0022(d) as amended);
+    // 1 more for db.error.constraint (phase ⑤ — the write stand-ins'
+    // constraint throw joined the enum, ADR-0022(g) as amended).
     assert_eq!(
         entries.len(),
-        152,
+        153,
         "glossary entry count changed; update this test deliberately"
     );
 }

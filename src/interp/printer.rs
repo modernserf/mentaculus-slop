@@ -44,6 +44,17 @@ impl Idents {
         id
     }
 
+    /// Record the reverse mapping for an already-minted entity id (phase ⑤:
+    /// the session database's `db.ident` sync — committed user idents render
+    /// by name). The database's `db.ident` record WINS over a name registered
+    /// through a box literal (renames are metadata edits — database.md §
+    /// Ident); literal-derived names are the fallback for entities never
+    /// given an ident, and those register first and are only overwritten by
+    /// an explicit ident.
+    pub fn register_entity(&mut self, id: uuid::Uuid, name: &str) {
+        self.names.insert(id, name.to_string());
+    }
+
     pub fn name(&self, id: &uuid::Uuid) -> Option<&str> {
         self.names.get(id).map(|s| s.as_str())
     }
@@ -111,11 +122,21 @@ fn render_value(v: &Value, idents: &Idents, display_top: bool) -> String {
                 .collect();
             format!("{{{}}}", inner.join(", "))
         }
-        // Unbound vars render `_`. Id-carrying var references (unresolved
-        // materializations) render the same: phase 1 has no syntax that
-        // denotes a specific variable slot, and only ground values owe a
-        // round-trip.
-        ValueData::Var { .. } => "_".into(),
+        // Id-carrying variable references (engine-constructed data — `out`'s
+        // keys in `db.query`) render by name. Round-trip exemption, same
+        // standing as the `<box:id>` placeholder above: a varref cannot be
+        // written in source (a source variable re-parses to a fresh id; the
+        // notation question #2/#5 owns that), the name is presentation only,
+        // and value equality/ordering is by id — so these renderings are
+        // display-convenient, not round-trippable. Id-less vars (never-bound
+        // slots) keep rendering `_`.
+        ValueData::Var { name, id } => {
+            if id.is_some() && name != "_" {
+                name.clone()
+            } else {
+                "_".into()
+            }
+        }
     }
 }
 
@@ -140,6 +161,10 @@ fn render_value(v: &Value, idents: &Idents, display_top: bool) -> String {
 ///   back to rendering `err` as data when it is not standard
 /// - `unhandled(v)` → `v` standard → its message (the root wrap must not
 ///   bury the real error); else the payload rendered bare
+/// - `constraint(entity, attr, constraint)` → `constraint violation:
+///   <constraint> on <attr>` (phase ⑤ — the write stand-ins' constraint
+///   throw; both slots render as values, e.g. `constraint violation:
+///   db.constraint.unique() on color.background()`)
 pub(crate) fn error_message(v: &Value, idents: &Idents) -> Option<String> {
     let (id, items) = v.resolve_box().ok()?;
     let slot = |i: usize| items.get(i);
@@ -162,6 +187,15 @@ pub(crate) fn error_message(v: &Value, idents: &Idents) -> Option<String> {
         }
         x if x == crate::idents::id("db.error.parse") && items.len() == 2 => {
             Some(format!("parse error: expected {}", rendered(1)?))
+        }
+        x if x == crate::idents::id("db.error.constraint") && items.len() == 3 => {
+            // Slots render as values (uuid values render by name when the
+            // session table knows them): the constraint first, then the attr.
+            Some(format!(
+                "constraint violation: {} on {}",
+                rendered(2)?,
+                rendered(1)?
+            ))
         }
         x if x == crate::idents::id("db.error.wrapped") && items.len() == 2 => {
             // The inner error's message; a non-standard inner renders as
@@ -383,16 +417,37 @@ mod tests {
     }
 
     #[test]
-    fn var_trail_map_value_renders_underscore() {
-        // glossary `map`: values may contain variables — an unbound leaf
-        // renders `_` (a collected value may carry var trails)
-        let idents = Idents::new();
+    fn varrefs_render_by_name_and_idless_vars_stay_underscore() {
+        // Phase ⑤ (ADR-0022(g) as amended): id-carrying variable references
+        // render as their name — `out`'s keys in db.query. Round-trip exempt
+        // like the `<box:id>` placeholder: a source variable re-parses to a
+        // fresh id; name is presentation only, equality/ordering is by id.
+        let mut idents = idents_with(&["sky"]);
         let mut m = im::OrdMap::new();
         m.insert(
+            Value::var_trail("e".into(), crate::value::VarId::fresh()),
+            Some(Value::box_(core_idents::id("sky"), vec![])),
+        );
+        // the out-map shape: {e => sky()}
+        assert_eq!(render(&Value::map(m), &idents), "{e => sky()}");
+        // a varref nested in a collected value renders by name too
+        let mut m2 = im::OrdMap::new();
+        m2.insert(
             Value::int(1),
             Some(Value::var_trail("v".into(), crate::value::VarId::fresh())),
         );
-        assert_eq!(render(&Value::map(m), &idents), "{1 => _}");
+        assert_eq!(render(&Value::map(m2), &idents), "{1 => v}");
+        // a materialized placeholder (display name "_") stays `_`
+        let mut m3 = im::OrdMap::new();
+        m3.insert(
+            Value::int(1),
+            Some(Value::var_trail("_".into(), crate::value::VarId::fresh())),
+        );
+        assert_eq!(render(&Value::map(m3), &idents), "{1 => _}");
+        // id-less vars (never-bindable, never stored) keep rendering `_`
+        let mut m4 = im::OrdMap::new();
+        m4.insert(Value::int(1), Some(Value::var("v".into())));
+        assert_eq!(render(&Value::map(m4), &idents), "{1 => _}");
     }
 
     #[test]
@@ -522,6 +577,50 @@ mod tests {
             error_message(&unhandled_str, &idents).unwrap(),
             "integer overflow in *",
             "the overflow string keeps today's text"
+        );
+    }
+
+    #[test]
+    fn error_message_renders_the_constraint_case() {
+        // phase ⑤: the write stand-ins' constraint throw, rendered with the
+        // constraint and attr slots as values
+        let idents = idents_with(&[
+            "db.error.constraint",
+            "sea",
+            "color.background",
+            "db.constraint.unique",
+        ]);
+        let err = err_box(
+            "db.error.constraint",
+            vec![
+                Value::box_(core_idents::id("sea"), vec![]),
+                Value::box_(core_idents::id("color.background"), vec![]),
+                Value::box_(core_idents::DB_CONSTRAINT_UNIQUE, vec![]),
+            ],
+        );
+        assert_eq!(
+            error_message(&err, &idents).unwrap(),
+            "constraint violation: db.constraint.unique() on color.background()"
+        );
+        // unknown names render as the <box:id> placeholder (same standing as
+        // the round-trip exemption — presentation, not notation). The message
+        // renders the constraint slot first, then the attr.
+        let plain = Idents::new();
+        let attr = uuid::Uuid::now_v7();
+        let err2 = err_box(
+            "db.error.constraint",
+            vec![
+                Value::box_(uuid::Uuid::now_v7(), vec![]),
+                Value::box_(attr, vec![]),
+                Value::box_(core_idents::DB_CONSTRAINT_ONE, vec![]),
+            ],
+        );
+        assert_eq!(
+            error_message(&err2, &plain).unwrap(),
+            format!(
+                "constraint violation: <box:{}>() on <box:{attr}>()",
+                core_idents::DB_CONSTRAINT_ONE
+            )
         );
     }
 

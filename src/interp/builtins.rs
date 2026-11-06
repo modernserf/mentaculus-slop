@@ -24,11 +24,29 @@
 //! box. Only overflow remains a plain-string throw (no arithmetic case in
 //! the ADR-0016 enum — need-driven extension); the REPL's `db.error.unhandled`
 //! root wrap renders it bare (ADR-0022(h), phase ④).
+//!
+//! Phase ⑤ wires the database (ADR-0021's middle layer, ADR-0022(g) as
+//! amended): `db.datom/3` — the pattern goal, a row-walking generator shaped
+//! like `range.to` whose rows are the **snapshot-at-call** materialization of
+//! `Checkout::datoms` (pin 2: reads are pure; a transaction committed later in
+//! the same entry never affects an in-flight enumeration); `db.query/2` — the
+//! planned unit, data-in/data-out, evaluated as one nested-loop join over
+//! entry-time row snapshots with the v1 shape-class planner (the placeholder
+//! stance for #52); and the **write stand-ins** `db.transact/1`/`db.retract/1`
+//! — native builtins, one transaction per call, auto-minted UUIDv7 command id
+//! (the stand-in approves itself; #9 open). Like `log`, they ride no handler
+//! machinery and migrate onto ADR-0011 / the command ADR with the real
+//! transaction surface. `db.error.constraint` joins the ADR-0016 enum for the
+//! constraint rejection throw (ADR-0022(g) as amended: the fourth prototype
+//! stand-in).
 
+use crate::db::{ConstraintKind, Datom, Op, TxError};
 use crate::interp::ir::{Goal, Term};
 use crate::interp::machine::{Machine, rename_goal, rename_term};
 use crate::interp::printer;
-use crate::interp::unify::{deref_value, materialize, resolve_value, resolved, unify_values};
+use crate::interp::unify::{
+    Subst, deref_value, materialize, resolve_value, resolved, unify_term_value, unify_values,
+};
 use crate::value::{Value, ValueData, VarId};
 use std::collections::HashMap;
 
@@ -73,6 +91,47 @@ pub enum Cont {
     /// and 2 pass through even a choicepoint recorded post-binding.
     #[cfg(test)]
     TestGen3(i64),
+    /// `db.datom/3` row-walking state (phase ⑤): the **snapshot-at-call** row
+    /// materialization plus the index of the next unyielded row. The slot
+    /// terms ride along so each resume re-binds against the restored subst
+    /// without re-deriving anything from the dispatch args. Note: rows are a
+    /// fixed snapshot by the pin — a transaction committed while this
+    /// choicepoint is live never contributes rows to it (the discriminating
+    /// behavior is pinned by test).
+    DatomRows {
+        rows: Vec<Datom>,
+        next: usize,
+        e: Term,
+        a: Term,
+        v: Term,
+    },
+    /// `db.query/2` join state (phase ⑤): the planned patterns (each with its
+    /// entry-time row snapshot), the odometer position per pattern (each
+    /// level's index is the next untried row there), the entry subst the join
+    /// restarts from, the `out` term, and the named pattern variables in
+    /// written-order first occurrence (placeholders excluded) — the `out`
+    /// map's keys. The join is pure: pattern bindings live in a scratch subst
+    /// and flow out only through `out`'s unification in the machine subst.
+    QueryJoin {
+        patterns: Vec<PatternPlan>,
+        indices: Vec<usize>,
+        base: Subst,
+        out: Term,
+        vars: Vec<(String, VarId)>,
+    },
+}
+
+/// One planned `db.datom` pattern inside a `db.query` unit (phase ⑤): the
+/// three slot terms plus the pattern's **entry-time row snapshot**. Rows are
+/// materialized when the unit first executes (pin 2 — the unit is pure, no
+/// write goal can run inside it, so entry-time snapshots are the one-checkout
+/// contract); slot dereference at row-evaluation time is dynamic against the
+/// join scratch, so an outer pattern's bindings tighten an inner pattern's
+/// filtering automatically.
+#[derive(Debug, Clone)]
+pub struct PatternPlan {
+    pub rows: Vec<Datom>,
+    pub slots: [Term; 3],
 }
 
 /// Signature of a dynamically-registered builtin (test-only in phase 1;
@@ -119,6 +178,16 @@ pub const HEAD_NAMES: &[&str] = &[
     "string.concat",
     "catch",
     "throw",
+    // Phase ⑤ (ADR-0022(g) as amended): the database surface. `db.datom`
+    // dispatches as a row-walking generator (the Cont::DatomRows state);
+    // `db.query` as the planned unit (Cont::QueryJoin); `db.transact`/
+    // `db.retract` as the write stand-ins (deterministic, one transaction per
+    // call, self-approved). All four feed the lowering collision check and
+    // seed the printer.
+    "db.datom",
+    "db.query",
+    "db.transact",
+    "db.retract",
 ];
 
 /// Extra head names constructed by the engine as values (not callables):
@@ -134,6 +203,9 @@ pub const VALUE_HEAD_NAMES: &[&str] = &[
     "db.error.unhandled",
     "db.error.wrapped",
     "db.error.parse",
+    // Phase ⑤: the constraint-rejection case (an error *value*, never
+    // callable — thrown by the write stand-ins over `TxError::ConstraintViolation`).
+    "db.error.constraint",
 ];
 
 /// The dispatch-miss throw: the standard `db.error.does_not_exist(name,
@@ -159,6 +231,28 @@ pub fn type_mismatch(expected: &str, received: &str) -> Value {
         vec![
             Value::string(expected.to_string()),
             Value::string(received.to_string()),
+        ],
+    )
+}
+
+/// ADR-0016 shape (phase ⑤): `db.error.constraint(entity, attr, constraint)`
+/// — three `value()` slots (uuid values all) mirroring
+/// `TxError::ConstraintViolation`'s fields. Thrown by the write stand-ins
+/// (`db.transact`/`db.retract`) when a constraint carried on the attribute
+/// rejects the transaction; the message table renders the constraint and
+/// attr slots as values (`constraint violation: db.constraint.unique() on
+/// color.background()`).
+pub fn constraint_violation(
+    entity: uuid::Uuid,
+    attribute: uuid::Uuid,
+    constraint: uuid::Uuid,
+) -> Value {
+    Value::box_(
+        crate::idents::id("db.error.constraint"),
+        vec![
+            Value::box_(entity, Vec::new()),
+            Value::box_(attribute, Vec::new()),
+            Value::box_(constraint, Vec::new()),
         ],
     )
 }
@@ -349,6 +443,9 @@ pub fn test_gen(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
         Some(Cont::TestGen(n)) => *n,
         // a gen choicepoint can never carry a gen3 or range continuation
         Some(Cont::TestGen3(_)) | Some(Cont::Range { .. }) => return Flow::Fail,
+        // Conts never cross builtins; the database generators' conts are
+        // unreachable here (kept total).
+        Some(Cont::DatomRows { .. }) | Some(Cont::QueryJoin { .. }) => return Flow::Fail,
     };
     let out = match materialize(&m.subst, &args[0]) {
         Some(v) => v,
@@ -376,6 +473,7 @@ pub fn test_gen3(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
         Some(Cont::TestGen3(n)) => *n,
         // a gen3 choicepoint can never carry a gen or range continuation
         Some(Cont::TestGen(_)) | Some(Cont::Range { .. }) => return Flow::Fail,
+        Some(Cont::DatomRows { .. }) | Some(Cont::QueryJoin { .. }) => return Flow::Fail,
     };
     let out = match materialize(&m.subst, &args[0]) {
         Some(v) => v,
@@ -1036,6 +1134,556 @@ pub fn string_concat(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Fl
         Flow::Proceed
     } else {
         Flow::Fail
+    }
+}
+
+// ---- Phase ⑤: the database surface (ADR-0021's middle layer + the write
+//      stand-ins; ADR-0022(g) as amended) ----
+
+/// One `db.datom` slot's binding shape (the classifier shared by `db.datom`
+/// and `db.query`'s planner). Slot readings are fail-never-error: a bound
+/// entity/attr slot that is not a ref value can never match a stored uuid
+/// value and fails the goal; an unknown attr and a plain miss fail; only the
+/// write stand-ins' decode errors and `TxError`s throw.
+#[derive(Debug, Clone)]
+enum SlotClass {
+    /// An id-less var or unbound after deref: probe `None`, unify per row.
+    Free,
+    /// A ref value (0-item box — the ADR-0019 uuid-value convention): probe
+    /// by uuid.
+    Ref(uuid::Uuid),
+    /// A ground non-ref value: a filter probe in the value slot; in the
+    /// entity/attr slots it can never match a stored uuid value (int,
+    /// string, non-empty box, map — database.md's fully-ground-or-free
+    /// reading).
+    Ground(Value),
+    /// A value containing id-less vars (only reachable in the value slot):
+    /// database.md — "plans as a free slot and unifies per solution". The
+    /// value itself is not carried — per-row unification re-materializes the
+    /// slot term, so only the classification matters here.
+    Partial,
+}
+
+/// Classify one slot term: materialize + deref against the machine subst
+/// (the `int_op` discipline — a clause call aliases its renamed params to
+/// the caller's args, so a slot can be a var chain). `None` = the term cannot
+/// materialize (a map-shaped slot with a non-ground inner key) — goal
+/// failure, the standard ADR-0004 reading. A value with any unresolved var
+/// leaf classifies as `Partial` — an id-carrying trail is NOT a filter (it
+/// is an unmaterialized goal variable here, not a storable varref datum),
+/// so it plans free and unifies per solution.
+fn classify_slot(m: &Machine, t: &Term) -> Option<SlotClass> {
+    let v = deref_value(&m.subst, &materialize(&m.subst, t)?);
+    match &*v.0 {
+        ValueData::Var { .. } => Some(SlotClass::Free),
+        _ => {
+            let rv = resolve_value(&m.subst, &v);
+            if !resolved(&m.subst, &rv) {
+                return Some(SlotClass::Partial);
+            }
+            if rv.is_ref() {
+                Some(SlotClass::Ref(rv.ref_id()?))
+            } else {
+                Some(SlotClass::Ground(rv))
+            }
+        }
+    }
+}
+
+/// Probe for an entity/attr slot: `Err(())` = the slot can never match a
+/// stored uuid value (the goal fails — never an error); `Ok(None)` = free;
+/// `Ok(Some(u))` = the uuid probe.
+fn ea_probe(c: SlotClass) -> Result<Option<uuid::Uuid>, ()> {
+    match c {
+        SlotClass::Free => Ok(None),
+        SlotClass::Ref(u) => Ok(Some(u)),
+        SlotClass::Ground(_) | SlotClass::Partial => Err(()),
+    }
+}
+
+/// Probe for the value slot: a ground value (refs included) filters; free
+/// and partially-ground slots plan free and unify per row.
+fn v_probe(c: SlotClass) -> Option<Value> {
+    match c {
+        SlotClass::Free | SlotClass::Partial => None,
+        SlotClass::Ref(u) => Some(Value::box_(u, Vec::new())),
+        SlotClass::Ground(v) => Some(v),
+    }
+}
+
+/// Unify one pattern's three slot terms against a datom's components (entity
+/// and attribute as ref values, the stored value as-is). A bound slot's
+/// materialization is its bound value, so the unify is a check (skip the row
+/// on failure); a free or partially-ground slot binds per row — the dynamic
+/// dereference that lets an outer join level tighten an inner one.
+fn unify_slots(subst: &mut Subst, slots: [&Term; 3], row: &Datom) -> bool {
+    let comps = [
+        Value::box_(row.entity, Vec::new()),
+        Value::box_(row.attribute, Vec::new()),
+        row.value.clone(),
+    ];
+    for (slot, comp) in slots.into_iter().zip(comps.iter()) {
+        if !unify_term_value(subst, slot, comp) {
+            return false;
+        }
+    }
+    true
+}
+
+/// `db.datom/3` — the ADR-0021 pattern goal. Binding-shape dispatch through
+/// `Checkout::datoms` (all eight shapes, AVET gating included — the engine's
+/// `plan_datom` owns index choice); solutions stream in the serving index's
+/// order, one per stored datom (duplicate asserts match twice, adjacent;
+/// retracted datoms absent; unknown attrs and plain misses fail — never an
+/// error). Attribute and entity slots are attr/entity uuids: box literals
+/// resolve at the caller through the ident table (database.md's "idents
+/// resolve at the caller" — there is no `db.ident` builtin; resolution is a
+/// user clause over this goal).
+///
+/// A row-walking generator shaped like `range_to`: rows are the
+/// **snapshot-at-call** materialization (pin 2 — reads are pure; a
+/// transaction committed later in the same entry never affects an in-flight
+/// enumeration, and a choicepoint held across a `db.transact` never sees the
+/// new rows on resume). Per row, the three slots bind via
+/// `unify_term_value`; a later row whose partially-ground value slot fails
+/// to unify is skipped (continue advancing), not the whole goal. The final
+/// candidate proceeds without a choicepoint (the `range_yield` resume
+/// contract: `Proceed` ⇔ a candidate was just bound, no further candidate).
+pub fn db_datom(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
+    let (rows, next, e, a, v) = match cont {
+        None => {
+            let (Some(ec), Some(ac), Some(vc)) = (
+                classify_slot(m, &args[0]),
+                classify_slot(m, &args[1]),
+                classify_slot(m, &args[2]),
+            ) else {
+                return Flow::Fail; // non-ground map key in a slot: goal failure
+            };
+            let (Ok(ep), Ok(ap)) = (ea_probe(ec), ea_probe(ac)) else {
+                // An entity/attr slot holding a non-ref value can never match
+                // a stored uuid value: fail-never-error (pinned decision 4).
+                return Flow::Fail;
+            };
+            let vp = v_probe(vc);
+            let rows: Vec<Datom> = m.checkout.datoms(ep, ap, vp.as_ref()).collect();
+            (
+                rows,
+                0usize,
+                args[0].clone(),
+                args[1].clone(),
+                args[2].clone(),
+            )
+        }
+        Some(Cont::DatomRows {
+            rows,
+            next,
+            e,
+            a,
+            v,
+        }) => (rows.clone(), *next, e.clone(), a.clone(), v.clone()),
+        // Conts never cross builtins (Resume::Builtin re-dispatches the same
+        // head); kept total like the test generators' arms.
+        Some(_) => return Flow::Fail,
+    };
+    for k in next..rows.len() {
+        let snapshot = m.subst.clone();
+        if unify_slots(&mut m.subst, [&e, &a, &v], &rows[k]) {
+            return if k + 1 < rows.len() {
+                Flow::Choice(Cont::DatomRows {
+                    rows,
+                    next: k + 1,
+                    e,
+                    a,
+                    v,
+                })
+            } else {
+                Flow::Proceed // final candidate: no choicepoint follows
+            };
+        }
+        m.subst = snapshot;
+    }
+    Flow::Fail
+}
+
+/// The named pattern variables of a `db.query` unit, written-order first
+/// occurrence, deduplicated by `VarId` — the `out` map's keys. Placeholders
+/// (`name: None`) are excluded; a materialized placeholder re-embeds with the
+/// display name `"_"`, and `_` cannot be written as a variable name in source
+/// (it lowers to a fresh unnamed var), so skipping that name excludes exactly
+/// the placeholders.
+fn collect_pattern_vars(plans: &[PatternPlan]) -> Vec<(String, VarId)> {
+    fn walk(t: &Term, out: &mut Vec<(String, VarId)>, seen: &mut std::collections::HashSet<VarId>) {
+        match t {
+            Term::Var { name: Some(n), id } if n != "_" => {
+                if seen.insert(id.clone()) {
+                    out.push((n.clone(), id.clone()));
+                }
+            }
+            Term::Box { items, .. } => items.iter().for_each(|i| walk(i, out, seen)),
+            Term::Map { entries } => entries.iter().for_each(|(k, v)| {
+                walk(k, out, seen);
+                if let Some(v) = v {
+                    walk(v, out, seen);
+                }
+            }),
+            // Int/Str/Clause: no variable leaves (and value_to_term never
+            // produces a Clause term — clause values are plain boxes).
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for p in plans {
+        for s in &p.slots {
+            walk(s, &mut out, &mut seen);
+        }
+    }
+    out
+}
+
+/// Advance the `db.query` join odometer to the next full combination.
+/// `indices[level]` is the next untried row at that level; `bases[level]`
+/// is the scratch subst as of entering the level (restored when a deeper
+/// level pops). Per row, each slot derefs against the scratch (outer levels'
+/// bindings tighten inner filtering); a row whose bound slots don't match is
+/// skipped. `None` = exhausted everywhere. Same plans + same indices + same
+/// base ⇒ the same sequence of combinations (planner-determinism holds by
+/// construction).
+fn join_next_solution(plans: &[PatternPlan], indices: &mut [usize], base: &Subst) -> Option<Subst> {
+    let mut scratch = base.clone();
+    let mut bases: Vec<Subst> = Vec::new();
+    let mut level = 0usize;
+    loop {
+        if level == plans.len() {
+            return Some(scratch); // full combination bound; indices hold the resume points
+        }
+        if bases.len() <= level {
+            // Fresh descent: remember the level's entry state; deeper levels
+            // restart their scan. Level 0's scan position persists across
+            // CALLS (it rides in the Cont's indices — a fresh call continues
+            // where the last solution left off); its entry state is exactly
+            // base, pushed here from the untouched call-start scratch.
+            bases.push(scratch.clone());
+            if level != 0 {
+                indices[level] = 0;
+            }
+        } else {
+            // Re-entry after a pop (deeper level exhausted): rewind to this
+            // level's entry state — discarding the popped level's bindings —
+            // and continue from where the scan left off.
+            scratch = bases[level].clone();
+        }
+        let mut matched = false;
+        while indices[level] < plans[level].rows.len() {
+            let k = indices[level];
+            indices[level] += 1;
+            let row_base = scratch.clone();
+            if unify_slots(
+                &mut scratch,
+                [
+                    &plans[level].slots[0],
+                    &plans[level].slots[1],
+                    &plans[level].slots[2],
+                ],
+                &plans[level].rows[k],
+            ) {
+                matched = true;
+                break;
+            }
+            scratch = row_base;
+        }
+        if matched {
+            bases.truncate(level + 1); // deeper bases are stale
+            level += 1;
+        } else if level == 0 {
+            return None;
+        } else {
+            level -= 1; // exhausted here; pop and continue the outer scan
+        }
+    }
+}
+
+/// `db.query/2` — the planned unit (ADR-0021), data-in/data-out. Patterns
+/// are ordinary `db.datom(e, a, v)` boxes in a list. The unit is evaluated
+/// against one checkout: the pattern list materializes at call time
+/// (enclosing bindings enter as constants), each pattern's rows are
+/// materialized at entry (the unit is pure — no write goal can run inside it
+/// — so entry-time snapshots are the one-checkout contract), the planner
+/// permutes patterns for selectivity (the only reordering anywhere), and the
+/// join runs over a scratch subst.
+///
+/// `out` binds to the variable bindings: a map with one item per *named*
+/// pattern variable (placeholders excluded; distinct `VarId`s deduped;
+/// written-order first occurrence), keyed by the id-carrying variable
+/// reference (ground by definition — database.md "an id-carrying variable
+/// reference is a ground, storable value") and mapped to the variable's
+/// scratch-resolved value. Patterns are pattern-local: free variables bind
+/// inside the unit and flow out only through `out`; the machine subst only
+/// ever sees `out`'s unification. `out` is unified, not assigned — an `out`
+/// term that fails to unify with the bindings map fails the goal (ordinary
+/// unification).
+///
+/// The v1 planner is a fixed shape-class ranking with no statistics — the
+/// placeholder stance for #52: rank + stable sort at unit entry, fixed plan,
+/// dynamic slot deref at row-evaluation time. Planner-determinism holds by
+/// construction: same query + same checkout ⇒ same plan ⇒ same order.
+/// Wrong pattern heads and arities throw `db.error.does_not_exist` (the
+/// pattern *is* the call — a dispatch miss); a non-box item throws
+/// `db.error.type_mismatch("pattern box", received)`; a non-list pattern
+/// argument throws `db.error.type_mismatch("list", received)`; an empty
+/// pattern list yields one solution, `out` = the empty map.
+pub fn db_query(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
+    let (patterns, mut indices, base, vars, out) = match cont {
+        None => {
+            // 1. Evaluate the pattern list (data-in).
+            let Some(v) = materialize(&m.subst, &args[1]) else {
+                return Flow::Fail; // non-ground map key: goal failure
+            };
+            let d = deref_value(&m.subst, &v);
+            let ValueData::Box { id: list_id, items } = &*d.0 else {
+                return Flow::Throw(type_mismatch("list", d.type_name()));
+            };
+            if *list_id != crate::idents::LIST {
+                return Flow::Throw(type_mismatch("list", d.type_name()));
+            }
+            // 2. Validate patterns: each a `db.datom`-headed 3-item box (the
+            //    pattern IS the call — a wrong head or arity is a dispatch
+            //    miss, rendered by ident name when the session table knows
+            //    it, `<box:…>` otherwise, matching the does-not-exist
+            //    convention).
+            let mut written: Vec<PatternPlan> = Vec::with_capacity(items.len());
+            for item in items {
+                let ValueData::Box {
+                    id: head,
+                    items: slots,
+                } = &*item.0
+                else {
+                    return Flow::Throw(type_mismatch("pattern box", item.type_name()));
+                };
+                if *head != crate::idents::id("db.datom") {
+                    let name = m
+                        .idents
+                        .name(head)
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| format!("<box:{head}>"));
+                    return Flow::Throw(does_not_exist(&name, slots.len()));
+                }
+                if slots.len() != 3 {
+                    return Flow::Throw(does_not_exist("db.datom", slots.len()));
+                }
+                // Re-embed the slot values as live terms: enclosing bindings
+                // entered as constants above; free slots keep their variable
+                // identity and stay live against the subst.
+                let mut st = Vec::with_capacity(3);
+                for s in slots {
+                    match value_to_term(s) {
+                        Ok(t) => st.push(t),
+                        Err(e) => return Flow::Throw(e),
+                    }
+                }
+                written.push(PatternPlan {
+                    rows: Vec::new(),
+                    slots: [st.remove(0), st.remove(0), st.remove(0)],
+                });
+            }
+            if written.is_empty() {
+                // One solution, out = the empty map; nothing to plan.
+                if unify_term_value(&mut m.subst, &args[0], &Value::map(im::OrdMap::new())) {
+                    return Flow::Proceed;
+                }
+                return Flow::Fail;
+            }
+            // 3. Plan (v1 placeholder for #52): classify each pattern's
+            //    three slots at unit entry, rank by shape class, stable-sort
+            //    (written order preserved within a class). Shape classes:
+            //    3 bound = 0; attr+value = 1; entity+attr = 2; attr only = 3;
+            //    entity only = 4 (the entity+value shape ranks here too —
+            //    db.rs serves both as an EAVT range on the entity prefix);
+            //    value-only/nothing = 5.
+            let mut ranked: Vec<(usize, PatternPlan)> = Vec::with_capacity(written.len());
+            for plan in written {
+                let (Some(ec), Some(ac), Some(vc)) = (
+                    classify_slot(m, &plan.slots[0]),
+                    classify_slot(m, &plan.slots[1]),
+                    classify_slot(m, &plan.slots[2]),
+                ) else {
+                    return Flow::Fail;
+                };
+                let e_bound = matches!(ec, SlotClass::Ref(_));
+                let a_bound = matches!(ac, SlotClass::Ref(_));
+                let v_bound = matches!(vc, SlotClass::Ref(_) | SlotClass::Ground(_));
+                // Rows: the entry-time snapshot. Entity/attr slots holding
+                // non-ref values can never match a stored uuid value — empty
+                // rows, fail-never-error.
+                let rows: Vec<Datom> = match (ea_probe(ec), ea_probe(ac)) {
+                    (Ok(ep), Ok(ap)) => {
+                        let vp = v_probe(vc);
+                        m.checkout.datoms(ep, ap, vp.as_ref()).collect()
+                    }
+                    _ => Vec::new(),
+                };
+                let rank = match (e_bound, a_bound, v_bound) {
+                    (true, true, true) => 0,
+                    (false, true, true) => 1,
+                    (true, true, false) => 2,
+                    (false, true, false) => 3,
+                    (true, false, _) => 4,
+                    _ => 5,
+                };
+                ranked.push((
+                    rank,
+                    PatternPlan {
+                        rows,
+                        slots: plan.slots,
+                    },
+                ));
+            }
+            ranked.sort_by_key(|(r, _)| *r);
+            // 4. Vars in written order — collected before the sort.
+            let patterns: Vec<PatternPlan> = ranked.into_iter().map(|(_, p)| p).collect();
+            let vars = collect_pattern_vars(&patterns);
+            let indices = vec![0; patterns.len()];
+            (patterns, indices, m.subst.clone(), vars, args[0].clone())
+        }
+        Some(Cont::QueryJoin {
+            patterns,
+            indices,
+            base,
+            out,
+            vars,
+        }) => (
+            patterns.clone(),
+            indices.clone(),
+            base.clone(),
+            vars.clone(),
+            out.clone(),
+        ),
+        Some(_) => return Flow::Fail, // conts never cross builtins
+    };
+    match join_next_solution(&patterns, &mut indices, &base) {
+        None => Flow::Fail,
+        Some(scratch) => {
+            // `out`: one item per named pattern variable, keyed by the
+            // id-carrying varref (the first real consumer of the decided
+            // groundness machinery), mapped to its scratch-resolved value.
+            let mut map = im::OrdMap::new();
+            for (name, id) in &vars {
+                let key = Value::var_trail(name.clone(), id.clone());
+                let val = resolve_value(&scratch, &key);
+                map.insert(key, Some(val));
+            }
+            if unify_term_value(&mut m.subst, &out, &Value::map(map)) {
+                Flow::Choice(Cont::QueryJoin {
+                    patterns,
+                    indices,
+                    base,
+                    out,
+                    vars,
+                })
+            } else {
+                Flow::Fail // out is unified, not assigned
+            }
+        }
+    }
+}
+
+/// `ConstraintKind` → its ident value, for the `db.error.constraint` slot.
+/// `Required` maps to `db.schema.attr_required()` for totality: requiredness
+/// rides the schema machinery (there is no `db.constraint.required` value).
+/// Note the phase-⑤ plan expected `Required` to be unreachable through the
+/// write stand-ins, but `db.rs` runs the requiredness check inside
+/// `Db::transact`'s `check_constraints` — a declaration that strands an
+/// existing member surfaces here (exercised by test).
+fn constraint_ident(kind: ConstraintKind) -> uuid::Uuid {
+    match kind {
+        ConstraintKind::One => crate::idents::DB_CONSTRAINT_ONE,
+        ConstraintKind::Unique => crate::idents::DB_CONSTRAINT_UNIQUE,
+        ConstraintKind::Required => crate::idents::DB_SCHEMA_ATTR_REQUIRED,
+    }
+}
+
+/// `db.transact/1` / `db.retract/1` — the write stand-ins (ADR-0022(g) as
+/// amended, the fourth prototype stand-in): each call is one transaction —
+/// a list of `[entity, attr, value]` triples (3-item list boxes; the
+/// DB-notation triples of database.md have no concrete-syntax reading yet —
+/// #2 territory — so the list form is the v1 stand-in notation) — asserted
+/// or retracted against the session basis, stamped with an auto-minted
+/// UUIDv7 command id (the approval flow, #9, is open — the stand-in approves
+/// itself). Like `log`, this rides no handler machinery; it migrates onto
+/// ADR-0011 / the command ADR with the real transaction surface.
+///
+/// Deterministic, single-solution: `Flow::Proceed` on success. Entity and
+/// attr slots must be ref values (`ref_id()`); the value slot is any value
+/// (groundness is `Db::transact`'s check — assert never binds). Wrong shapes
+/// anywhere throw `db.error.type_mismatch("[entity, attr, value]", received)`
+/// (a decode problem, not a miss — pinned decision 4); the received name is
+/// the offending value's type (a k-item list is a box: the arity detail
+/// lives in the expected notation). `TxError`s surface as standard throws:
+/// `NonGroundValue` → `db.error.type_mismatch("ground", "var")` ("ground" is
+/// the expected store-shape name — a stand-in choice, revisited with the
+/// transaction ADR); `ConstraintViolation` → the new
+/// `db.error.constraint(entity, attr, constraint)`. A rejected transaction
+/// writes nothing; transactions are effects and are never rolled back by
+/// backtracking.
+pub fn db_write(m: &mut Machine, args: &[Term], _cont: Option<&Cont>, op: Op) -> Flow {
+    let Some(v) = materialize(&m.subst, &args[0]) else {
+        return Flow::Fail; // non-ground map key: goal failure (ADR-0004)
+    };
+    let d = deref_value(&m.subst, &v);
+    let bad = |received: &str| type_mismatch("[entity, attr, value]", received);
+    let ValueData::Box { id: list_id, items } = &*d.0 else {
+        return Flow::Throw(bad(d.type_name()));
+    };
+    if *list_id != crate::idents::LIST {
+        return Flow::Throw(bad(d.type_name()));
+    }
+    let mut triples = Vec::with_capacity(items.len());
+    for item in items {
+        let ValueData::Box {
+            id: t_id,
+            items: triple_items,
+        } = &*item.0
+        else {
+            return Flow::Throw(bad(item.type_name()));
+        };
+        if *t_id != crate::idents::LIST || triple_items.len() != 3 {
+            return Flow::Throw(bad(item.type_name()));
+        }
+        let (Some(e), Some(a)) = (triple_items[0].ref_id(), triple_items[1].ref_id()) else {
+            let offending = if triple_items[0].ref_id().is_none() {
+                &triple_items[0]
+            } else {
+                &triple_items[1]
+            };
+            return Flow::Throw(bad(offending.type_name()));
+        };
+        // Ground-before-assert at the goal layer (database.md: "a transaction
+        // never contains an unbound var; every variable must materialize
+        // before assert"): fully resolve the value slot and reject any
+        // remaining var leaf. `Value::ground()` alone cannot do this — an
+        // unbound goal variable materializes to an id-carrying trail, which
+        // the value model counts as ground (a storable varref) — but in v1
+        // varrefs-as-data have no producer, so any surviving leaf is an
+        // unmaterialized variable and the write is rejected (assert never
+        // binds). The stored value is the fully resolved one.
+        let rv = resolve_value(&m.subst, &triple_items[2]);
+        if !resolved(&m.subst, &rv) {
+            return Flow::Throw(type_mismatch("ground", "var"));
+        }
+        triples.push((e, a, rv));
+    }
+    match m.transact(op, triples) {
+        Ok(_) => Flow::Proceed,
+        Err(TxError::NonGroundValue { .. }) => Flow::Throw(type_mismatch("ground", "var")),
+        Err(TxError::ConstraintViolation {
+            entity,
+            attribute,
+            constraint,
+        }) => Flow::Throw(constraint_violation(
+            entity,
+            attribute,
+            constraint_ident(constraint),
+        )),
     }
 }
 

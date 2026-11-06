@@ -73,7 +73,7 @@ Standard error values are ordinary box values, not stored entities: `db.error.ty
 
 **The enum schema.** `db.error` extends `db.type()` via `db.schema.extends`, so standard errors are type-checkable: `type.check(db.error(), err)` accepts any of them. It declares exactly one requirement, `db.error.message` — a goal-typed attr. Each case implements it as a goal `[msg, err]::` (error box in, human-facing message out): the message is **computed, never stored** — nothing about an error value is persisted, and rendering is dispatch on the case entity.
 
-**The cases** (all cases to date; more join when concrete need appears — the first four are the initial set at ADR-0016 time, `db.error.parse` joined via #43, and `db.error.does_not_exist` joined when the interpreter's dispatch miss became a throw, ADR-0022(d) as amended):
+**The cases** (all cases to date; more join when concrete need appears — the first four are the initial set at ADR-0016 time, `db.error.parse` joined via #43, `db.error.does_not_exist` joined when the interpreter's dispatch miss became a throw, ADR-0022(d) as amended, and `db.error.constraint` joined when the database write stand-ins (`db.transact`/`db.retract`, phase ⑤) needed a throw for the engine's constraint rejections):
 
 - `db.error.does_not_exist` — `db.shape([string(), int()])`, the head name and the arity: a goal was called that has no builtin and no stored clause at its (name, arity) — unknown head and arity miss are the same case. The interpreter's dispatch-miss throw.
 - `db.error.not_found` — `db.shape([value()])`, slot 0 the sought value: a lookup expected to find something found nothing and the zero-solution result was treated as exceptional (the stdlib's `fail()` convention covers the normal zero-solutions case; this case is for the exceptional reading, e.g. a required record).
@@ -81,6 +81,7 @@ Standard error values are ordinary box values, not stored entities: `db.error.ty
 - `db.error.unhandled` — `db.shape([value()])`, slot 0 the original thrown value: what a top-level error boundary raises when an unhandled throw reaches the root (ADR-0011's error-boundary motivation).
 - `db.error.wrapped` — `db.shape([value(), value()])`: the cause-chaining case, below.
 - `db.error.parse` — `db.shape([span(), string()])`, the failure span and the expected description: the parse-failure case, riding the ok/fail result reading of parser combinators — see [Parsing](#parsing).
+- `db.error.constraint` — `db.shape([value(), value(), value()])`, slots 0–2 the offending entity, the attribute, and the constraint value (`db.constraint.one()` / `db.constraint.unique()`): a transaction was rejected by a constraint carried on the attribute — the write stand-ins' constraint throw, mirroring the engine's `TxError::ConstraintViolation` fields as value slots. The message renders constraint and attr as values (`constraint violation: db.constraint.unique() on color.background()`).
 
 Cases declare `db.schema(db.error())` (case-of) and `db.schema.extends(db.error())` (a case's values are thereby enum values).
 

@@ -659,6 +659,13 @@ db.error.type_mismatch(
     db.shape([string(), string()])
 )
 
+db.error.constraint(
+    db.doc("Standard error case: a transaction was rejected by a constraint carried on the attribute — the database write stand-ins' constraint throw (db.transact/db.retract, ADR-0022(g) as amended), mirroring the engine's TxError::ConstraintViolation fields as value slots. db.shape([value(), value(), value()]): slot 0 the offending entity, slot 1 the attribute, slot 2 the constraint value (db.constraint.one() / db.constraint.unique()). A db.schema(db.error()) case extending db.error via db.schema.extends, so a constraint value is a db.error for type checking; implements db.error.message. See stdlib.md 'Errors'.")
+    db.schema(db.error())
+    db.schema.extends(db.error())
+    db.shape([value(), value(), value()])
+)
+
 db.error.unhandled(
     db.doc("Standard error case, the top-level boundary: what an error boundary raises when an unhandled throw reaches the root (ADR-0011's error-boundary motivation). db.shape([value()]): slot 0 is the original thrown value, which may be any value at all. A db.schema(db.error()) case extending db.error via db.schema.extends, so an unhandled value is a db.error for type checking; implements db.error.message. See stdlib.md 'Errors'.")
     db.schema(db.error())
