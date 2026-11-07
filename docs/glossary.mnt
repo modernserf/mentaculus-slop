@@ -756,6 +756,16 @@ range.to(
     db.doc("Half-open range member. Value form: range.to(min, max) is the range [min, max). Goal form: range.to(out, min, max) — out ∈ [min, max); with out unbound it enumerates, with out ground it tests, both by construction of the primitive's definition. A _ bound is permitted in goal position and as a partially-ground value, but iteration over it must be bounded by collect_while or cancellation (ADR-0011). See stdlib.md 'Ranges' and ADR-0017.")
     db.schema(range())
     db.shape([int(), int()])
+
+    [out, min, max]::
+        out >= min
+        out < max
+    end
+
+    test()::
+        test.ok(range.to(5, 0, 10))
+        test.fail(range.to(20, 0, 10))
+    end
 )
 
 range.through(
