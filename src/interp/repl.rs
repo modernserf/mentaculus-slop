@@ -238,20 +238,14 @@ fn needs_continuation(buf: &str) -> bool {
     depth > 0 || in_string || colon_colons > ends || ends_with_coloncolon
 }
 
-/// Byte offset → 1-based (line, column), over the accumulated buffer.
 /// `:load <path>` — the session database's bootstrap path: parse the file
 /// with the glossary loader and commit the whole file as one atomic
-/// transaction (`glossary::load_glossary`), then sync the committed
-/// `db.ident` datoms into the session reverse-ident table — the same walk
-/// `Machine::new` does at boot, so loaded names render (`e = int()`, not
-/// `<box:…>`). Re-loading mints fresh entity ids for non-core names (the
-/// loader's v7 ids are not recomputable; there is no upsert) — the command
-/// is a bootstrap, not an import.
-/// Commit a glossary file into the session database as one atomic
-/// transaction, then sync the committed `db.ident` datoms into the session
-/// ident table — which is what lets names *written* after the load resolve
-/// to the loaded entities (ADR-0023(a)'s third sync point; resolution and
-/// rendering both flow from the same records).
+/// transaction (`glossary::load_glossary_into`), then sync the committed
+/// `db.ident` datoms into the session ident table — the same walk
+/// `Machine::new` does at boot. That sync is what lets names *written*
+/// after the load resolve to the loaded entities (ADR-0023(a)'s third sync
+/// point; resolution and rendering both flow from the same records), and
+/// loaded names render by name (`e = int()`, not `<box:…>`).
 ///
 /// Re-loading mints fresh ids (the loader's `id_existing` resolves records
 /// first — pending map → core idents → stored `db.ident` datoms — so
@@ -294,6 +288,7 @@ fn load_file(machine: &mut Machine, path: &str) -> Result<String, String> {
     ))
 }
 
+/// Byte offset → 1-based (line, column), over the accumulated buffer.
 fn line_col(src: &str, offset: usize) -> (usize, usize) {
     let off = offset.min(src.len());
     let before = &src[..off];

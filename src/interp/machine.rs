@@ -227,10 +227,11 @@ impl Machine {
             #[cfg(test)]
             registered: std::collections::HashMap::new(),
         };
-        // Sync committed `db.ident` datoms (one walk of the planned lookup's
-        // attr shape): the database's db.ident record wins over any
-        // lowering-registered literal name (renames are metadata edits), and
-        // the sync is best-effort presentation, not semantics.
+        // Sync committed `db.ident` datoms into both maps (one walk of the
+        // planned lookup's attr shape): the database's db.ident record wins
+        // over any lowering-registered literal name (renames are metadata
+        // edits); non-string values skip silently, everything else is
+        // authoritative (ADR-0023(a)).
         let ident_datoms: Vec<Datom> = machine
             .checkout
             .datoms(None, Some(crate::idents::DB_IDENT), None)
@@ -263,9 +264,9 @@ impl Machine {
     /// so a stale retract cannot undo a later re-point. Asserts are
     /// last-writer-wins per name (renames are metadata edits; the database
     /// layer does not enforce `db.ident` name uniqueness today). Value must
-    /// be a string; others skip silently — the sync is best-effort
-    /// presentation, not semantics. Reserved names render but never drive
-    /// resolution (ADR-0023(c), guarded in `register_entity`).
+    /// be a string; non-string values skip silently — the table projects
+    /// only genuine `db.ident` records. Reserved names render but never
+    /// drive resolution (ADR-0023(c), guarded in `register_entity`).
     pub(crate) fn transact(
         &mut self,
         op: Op,
