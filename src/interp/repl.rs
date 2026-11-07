@@ -247,6 +247,21 @@ fn needs_continuation(buf: &str) -> bool {
 /// `<box:…>`). Re-loading mints fresh entity ids for non-core names (the
 /// loader's v7 ids are not recomputable; there is no upsert) — the command
 /// is a bootstrap, not an import.
+/// Commit a glossary file into the session database as one atomic
+/// transaction, then sync the committed `db.ident` datoms into the session
+/// ident table — which is what lets names *written* after the load resolve
+/// to the loaded entities (ADR-0023(a)'s third sync point; resolution and
+/// rendering both flow from the same records).
+///
+/// Re-loading mints fresh ids (the loader's `id_existing` resolves records
+/// first — pending map → core idents → stored `db.ident` datoms — so
+/// re-loads re-mint only names the database has never seen); the fresh ids
+/// gain their denotations through this same sync walk.
+///
+/// Known corner, accepted (ADR-0023(d)): like the boot walk, this walk reads
+/// EAVT order (entity, then tx), so a name fork's post-load winner is
+/// last-*by-entity-order*, which can differ from the in-session
+/// last-*writer* — a fork's winner may flip across a `:load`.
 fn load_file(machine: &mut Machine, path: &str) -> Result<String, String> {
     if path.is_empty() {
         return Err("usage: :load <path>".to_string());
@@ -960,6 +975,202 @@ mod tests {
             "out = {e => x(), a => color.background(), v => 2}\ne = _\na = _\nv = _\n ? ",
             "out = {e => x(), a => db.ident(), v => \"x\"}\ne = _\na = _\nv = _\n ? ",
             "fail()\n> ",
+        );
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
+    fn phase6_goal_transcript_resolves_through_the_table() {
+        // The phase-6 plan's goal transcript: after `:load`, a written name
+        // denotes what the database says it denotes — `db.datom(int(),
+        // db.doc(), v)` resolves BOTH slots through the session ident
+        // table's forward map (pre-phase-6 this query found zero rows: the
+        // written names recomputed UUIDv5 ids matching nothing stored). The
+        // manual `db.ident` indirection stays working (it is user space,
+        // ADR-0021) but stops being the only path: the round-trip probe
+        // `db.datom(int(), db.ident(), "int")` succeeds on the same
+        // resolution. The `loaded …` line is asserted by prefix only — the
+        // counts stay unpinned (the glossary is a living doc; the phase-⑤
+        // test's deliberate stance).
+        let input = format!(
+            ":load {}\n\
+             db.query(out, [db.datom(int(), db.doc(), v)])\n\
+             ;\n\
+             db.datom(int(), db.ident(), \"int\")\n\
+             \n\
+             :quit\n",
+            crate::validator::GLOSSARY_PATH
+        );
+        let out = session(&input);
+        assert!(
+            out.starts_with(&format!("> loaded {}: ", crate::validator::GLOSSARY_PATH)),
+            "got: {out}"
+        );
+        assert!(
+            out.ends_with(&concat!(
+                "> out = {v => \"a signed integer.\"}\n",
+                "v = _\n",
+                " ? fail()\n",
+                "> ok()\n",
+                " ? > "
+            )),
+            "got: {out}"
+        );
+    }
+
+    #[test]
+    fn create_by_writing_then_post_record_resolution() {
+        // ADR-0023(b)'s fallback in its pre-record form stays intact (the
+        // phase-⑤ canary): the literal `x()` lowers BEFORE any record
+        // exists — UUIDv5 derivation — and the record in the same
+        // transaction names that same entity, so everything already working
+        // is unchanged. New pin, the post-record form: a later
+        // `db.datom(x(), db.ident(), "x")` succeeds — the forward map now
+        // carries the record, and it points at the entity the derivation
+        // already denoted.
+        let input = concat!(
+            "db.transact([[x(), db.ident(), \"x\"], [x(), color.background(), 1]])\n",
+            "\n",
+            "db.datom(x(), a, v)\n",
+            ";\n;\n",
+            "db.datom(x(), db.ident(), \"x\")\n",
+            "\n",
+            ":quit\n",
+        );
+        let expected = concat!(
+            "> ok()\n ? > ",
+            // entity-bound shape, EAVT order: color.background's uuid sorts
+            // before db.ident's
+            "a = color.background()\nv = 1\n ? ",
+            "a = db.ident()\nv = \"x\"\n ? ",
+            "fail()\n> ",
+            "ok()\n ? > ",
+        );
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
+    fn database_wins_the_fork_orphans_pre_record_datoms() {
+        // ADR-0023(d), the behavior flip this phase exists for: write
+        // `foo()` first (datoms land on the derivation), then record
+        // "foo" on a fresh entity — the name re-points (last-writer-wins;
+        // renames are metadata edits) and `foo()` resolves to the NEW
+        // entity. The pre-record datoms are orphaned: reachable by explicit
+        // id, not by the name (under the old rule the last probe
+        // succeeded). The query's `e` binds the record holder, which
+        // renders `foo()` — the database's record wins rendering too.
+        let input = concat!(
+            "db.transact([[foo(), color.background(), 1]])\n",
+            "\n",
+            "db.datom(foo(), color.background(), 1)\n",
+            "\n",
+            "db.transact([[bar(), db.ident(), \"foo\"]])\n",
+            "\n",
+            "db.datom(foo(), color.background(), 1)\n",
+            "\n",
+            "db.query(out, [db.datom(e, db.ident(), \"foo\")])\n",
+            "\n",
+            ":quit\n",
+        );
+        let expected = concat!(
+            "> ok()\n ? > ",
+            // pre-record: the derivation still resolves and holds the datom
+            "ok()\n ? > ",
+            // the record lands
+            "ok()\n ? > ",
+            // the flip: foo() now denotes the fresh entity, which has no
+            // color.background datom — the derivation's datom is orphaned
+            // (exhaustion returns to the main prompt, which then consumes
+            // the blank line: two prompts before the next entry)
+            "fail()\n> > ",
+            // the name resolves to the record holder
+            "out = {e => foo()}\ne = _\n ? > ",
+        );
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
+    fn retract_and_re_point_follow_the_record() {
+        // ADR-0023(d) retract sync: retraction of `(e, db.ident, name)`
+        // drops the mapping (mutual guard — the maps must still map to each
+        // other) and the name falls back to its derivation. No data datoms
+        // are ever written under "n" pre-record: the fallback re-reaches any
+        // such pre-record datoms, so the probes below stay clean. Sequence:
+        // record "n" on its own derivation, retract (probe fails — no
+        // record → v5 derivation, which no longer carries an ident datom),
+        // re-assert "n" on a fresh entity (n() follows it: sees its data),
+        // retract-only (n() falls back and yields no rows), while the
+        // holder entity keeps its data under its own name.
+        let input = concat!(
+            "db.transact([[n(), db.ident(), \"n\"]])\n",
+            "\n",
+            "db.datom(n(), db.ident(), \"n\")\n",
+            "\n",
+            "db.retract([[n(), db.ident(), \"n\"]])\n",
+            "\n",
+            "db.datom(n(), db.ident(), \"n\")\n",
+            "\n",
+            "db.transact([[m(), db.ident(), \"n\"], [m(), color.background(), 7]])\n",
+            "\n",
+            "db.datom(n(), color.background(), v)\n",
+            "\n",
+            "db.retract([[m(), db.ident(), \"n\"]])\n",
+            "\n",
+            "db.datom(n(), color.background(), v)\n",
+            "\n",
+            "db.datom(m(), color.background(), 7)\n",
+            "\n",
+            ":quit\n",
+        );
+        let expected = concat!(
+            "> ok()\n ? > ",
+            // the record names the derivation itself
+            "ok()\n ? > ",
+            // retract drops the mutual mapping…
+            "ok()\n ? > ",
+            // …so the probe falls back to the derivation, whose ident datom
+            // is gone (fail() + the consumed blank line → two prompts)
+            "fail()\n> > ",
+            // re-point: "n" now names m's entity…
+            "ok()\n ? > ",
+            // …and n() follows it
+            "v = 7\n ? > ",
+            // retract-only: n() falls back again, no rows (no data was ever
+            // written under the derivation)
+            "ok()\n ? > ",
+            "fail()\n> > ",
+            // the holder keeps its data under its own name
+            "ok()\n ? > ",
+        );
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
+    fn reserved_name_record_renders_but_never_hijacks() {
+        // ADR-0023(c): a `db.ident` record claiming a reserved name stores
+        // and renders (reverse map keeps its database-wins semantics — the
+        // `e = db.datom()` rendering below is the ADR's cosmetic confusion,
+        // pinned here) but never drives resolution: `db.datom(…)` still
+        // dispatches the builtin (the probe below IS a db.datom dispatch),
+        // and db.query's pattern-head check still sees the pinned UUIDv5
+        // derivation — `db.datom(e, db.datom(), v)` plans as a pattern and
+        // fails with zero rows, never a does-not-exist throw (which a
+        // hijacked head would have produced).
+        let input = concat!(
+            "db.transact([[imposter(), db.ident(), \"db.datom\"]])\n",
+            "\n",
+            "db.datom(e, db.ident(), \"db.datom\")\n",
+            "\n",
+            "db.query(out, [db.datom(e, db.datom(), v)])\n",
+            "\n",
+            ":quit\n",
+        );
+        let expected = concat!(
+            "> ok()\n ? > ",
+            // stored and rendered — by the shadow record's name
+            "e = db.datom()\n ? > ",
+            // zero rows, never a throw: the pattern head is still the v5 pin
+            "fail()\n> > ",
         );
         assert_eq!(session(input), expected);
     }

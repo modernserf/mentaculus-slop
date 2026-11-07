@@ -1,6 +1,6 @@
-//! Value rendering back to concrete syntax, plus the session reverse-ident
-//! table (ADR-0022(f): the printer must round-trip the parser — a standing
-//! test target).
+//! Value rendering back to concrete syntax, plus the session ident table
+//! (ADR-0022(f): the printer must round-trip the parser — a standing test
+//! target; ADR-0023: the table is bidirectional and drives resolution).
 //!
 //! Two renderers, distinguished exactly where the phase-1 acceptance
 //! transcript requires it:
@@ -17,16 +17,39 @@
 //!   keeping error boxes readable and re-parseable.
 
 use crate::idents as core_idents;
+use crate::interp::builtins;
 use crate::value::{Value, ValueData};
 use std::collections::HashMap;
 
-/// Session reverse-ident table: uuid → name. Lowering registers every head
-/// name it resolves; builtins register theirs at machine startup. Unknown
-/// uuids render as `<box:id>` — a placeholder that should not occur in
-/// phase 1, since every minted id goes through [`Idents::register`].
+/// Session ident table (ADR-0023): the bidirectional projection of the
+/// session database's committed `db.ident` datoms. Two maps:
+///
+/// - `ids` (name → id) drives **resolution** — which entity a written name
+///   denotes (ADR-0023(b): forward hit, else the UUIDv5 derivation as
+///   fallback). Maintained only through the sync points (machine boot,
+///   `Machine::transact`, REPL `:load`) — never populated independently.
+/// - `names` (id → name) drives **rendering** (ADR-0022(f)); unknown uuids
+///   render as `<box:id>` — a placeholder that should not occur, since every
+///   minted id goes through [`Idents::register`] or the sync.
+///
+/// Lowering registers every head name it resolves; builtins register theirs
+/// at machine startup. The reserved vocabulary (core idents ∪ builtin heads,
+/// ADR-0023(c)) always resolves to its UUIDv5 derivation: a `db.ident`
+/// record claiming a reserved name renders but never drives resolution.
 #[derive(Debug, Default)]
 pub struct Idents {
+    ids: HashMap<String, uuid::Uuid>,
     names: HashMap<uuid::Uuid, String>,
+}
+
+/// The reserved vocabulary of ADR-0023(c): the core idents (`idents::ALL`)
+/// plus the builtin heads (`HEAD_NAMES`, `VALUE_HEAD_NAMES`). Reserved names
+/// are pinned to the UUIDv5 derivation — the machinery compares those v5
+/// constants, and a shadow `db.ident` record must not hijack them.
+fn is_reserved(name: &str) -> bool {
+    core_idents::ALL.iter().any(|(n, _)| *n == name)
+        || builtins::HEAD_NAMES.contains(&name)
+        || builtins::VALUE_HEAD_NAMES.contains(&name)
 }
 
 impl Idents {
@@ -34,25 +57,56 @@ impl Idents {
         Self::default()
     }
 
-    /// Resolve `name` to its database id (UUIDv5, deterministic — this
-    /// refines ADR-0022(e)'s "mint UUIDv7" wording to match `idents.rs`'s
-    /// precedent: stable-across-sessions ids are exactly what the
-    /// `db.ident` seeding comment wants) and record the reverse mapping.
+    /// Resolve `name` to its database id — the resolution rule of ADR-0023(b):
+    /// the forward map's id wins (the database's `db.ident` record, or a
+    /// prior derivation); an unrecorded name falls back to its UUIDv5
+    /// derivation (deterministic, cross-session stable — the phase-② stance,
+    /// demoted to fallback). Deriving inserts both maps; a later `db.ident`
+    /// record for the same name re-points resolution at the next sync.
+    ///
+    /// Reserved names (ADR-0023(c)) are seeded with their derivation at boot
+    /// and guarded by [`is_reserved`] in [`Idents::register_entity`], so the
+    /// forward hit for one is always its own derivation.
     pub fn register(&mut self, name: &str) -> uuid::Uuid {
+        if let Some(&id) = self.ids.get(name) {
+            return id;
+        }
         let id = core_idents::id(name);
+        self.ids.insert(name.to_string(), id);
         self.names.entry(id).or_insert_with(|| name.to_string());
         id
     }
 
-    /// Record the reverse mapping for an already-minted entity id (phase ⑤:
-    /// the session database's `db.ident` sync — committed user idents render
-    /// by name). The database's `db.ident` record WINS over a name registered
-    /// through a box literal (renames are metadata edits — database.md §
-    /// Ident); literal-derived names are the fallback for entities never
-    /// given an ident, and those register first and are only overwritten by
-    /// an explicit ident.
+    /// Record an already-minted entity id under `name` — the sync points'
+    /// write (phases ⑤/⑥: committed `db.ident` datoms drive both maps).
+    /// Both directions are database-wins (ADR-0023(d); renames are metadata
+    /// edits — database.md § Ident): the reverse insert overwrites any
+    /// literal-derived rendering, and the forward insert re-points the name's
+    /// resolution — last-writer-wins per name. Except: a **reserved** name
+    /// (ADR-0023(c)) updates rendering only — its resolution stays pinned to
+    /// the UUIDv5 derivation, so a shadow record never hijacks builtin
+    /// dispatch or the pattern-head check.
     pub fn register_entity(&mut self, id: uuid::Uuid, name: &str) {
         self.names.insert(id, name.to_string());
+        if !is_reserved(name) {
+            self.ids.insert(name.to_string(), id);
+        }
+    }
+
+    /// Drop the mapping for a retracted `(e, db.ident, name)` record — the
+    /// retract sync's write (ADR-0023(d): the name falls back to its
+    /// derivation). Mutual-guard semantics: both maps are dropped only when
+    /// they still map to each other (`names[e] == name` **and**
+    /// `ids[name] == e`), so a stale retract cannot undo a later re-point,
+    /// and a re-pointed-away entity's stale reverse entry does not erase the
+    /// new holder's mapping.
+    pub fn retract_entity(&mut self, id: uuid::Uuid, name: &str) {
+        if self.names.get(&id).map(String::as_str) == Some(name)
+            && self.ids.get(name).copied() == Some(id)
+        {
+            self.names.remove(&id);
+            self.ids.remove(name);
+        }
     }
 
     pub fn name(&self, id: &uuid::Uuid) -> Option<&str> {

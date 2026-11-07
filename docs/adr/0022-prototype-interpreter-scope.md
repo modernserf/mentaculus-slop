@@ -58,6 +58,15 @@ Several engine decisions must also be made on day one that no ADR or open questi
 > entity uuids render by name. The clause store and the phase-④ native
 > message table stay put — code-in-DB is deferred with its owning ADR, and
 > they migrate together with the ident table's write side.
+>
+> **Amendment (2026-11-06, phase-⑥ planning):** the ident table's write side
+> migrates for *resolution*: written names resolve through the session ident
+> table's forward map (name → id), a projection of the committed `db.ident`
+> datoms per ADR-0023, demoting the phase-② stance "ident ids come from
+> `idents::id(name)`" to the fallback for unrecorded names (and pinned to the
+> derivation for the reserved vocabulary — ADR-0023(c)). The clause store and
+> message table stay put with their owning ADRs (ADR-0023(e) records the
+> clause-staleness edge this leaves; code-in-DB subsumes it).
 
 **(f) REPL interaction:** the top level is a goal. Solutions are enumerated interactively — print the top-level variables' bindings per solution, prompt for the next (`;`). A value printer renders values back to concrete syntax and must round-trip the parser (a standing test target).
 

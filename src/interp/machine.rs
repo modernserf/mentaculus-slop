@@ -186,11 +186,18 @@ enum Backtrack {
 
 impl Machine {
     /// A fresh machine: empty subst, builtin heads seeded into the session
-    /// reverse-ident table (ADR-0022(e)), then the session database booted:
+    /// ident table (ADR-0022(e)), then the session database booted:
     /// every core ident registered by name (so `db.ident()`,
     /// `db.constraint.unique()`, `db.index.avet()` … render by name) and any
-    /// `db.ident` datom already in the log synced into the table (the
-    /// read-side migration's second half — committed user idents render too).
+    /// `db.ident` datom already in the log synced into the table (phase ⑤
+    /// rendered them; phase ⑥ — ADR-0023 — also lets them drive resolution).
+    ///
+    /// Known corner, accepted (ADR-0023(d)): the boot walk reads EAVT order
+    /// (entity, then tx), so a name fork's boot-time winner is
+    /// last-*by-entity-order*, which can differ from the in-session
+    /// last-*writer* — a fork's winner may flip across a restart. Forks are
+    /// an accepted consequence; the database layer does not enforce
+    /// `db.ident` name uniqueness today.
     pub fn new() -> Self {
         let mut idents = Idents::new();
         for name in builtins::HEAD_NAMES {
@@ -248,24 +255,46 @@ impl Machine {
     /// command/approval flow, open question #9, is undecided; this stand-in
     /// migrates when that ADR lands).
     ///
-    /// On success, sync idents: every `Op::Assert` triple whose attr is
-    /// `db.ident` registers `(entity → name)` into the session reverse-ident
-    /// table (value must be a string; others skip silently — the sync is
-    /// best-effort presentation, not semantics; the database's db.ident
-    /// record wins over literal-derived names, matching `register_entity`).
+    /// On success, sync idents — both directions (ADR-0023(a)/(d)): every
+    /// `Op::Assert` triple whose attr is `db.ident` registers
+    /// `(entity → name)` into both maps of the session ident table, and
+    /// every `Op::Retract` ident triple drops the mapping — only while the
+    /// two maps still map to each other (`retract_entity`'s mutual guard),
+    /// so a stale retract cannot undo a later re-point. Asserts are
+    /// last-writer-wins per name (renames are metadata edits; the database
+    /// layer does not enforce `db.ident` name uniqueness today). Value must
+    /// be a string; others skip silently — the sync is best-effort
+    /// presentation, not semantics. Reserved names render but never drive
+    /// resolution (ADR-0023(c), guarded in `register_entity`).
     pub(crate) fn transact(
         &mut self,
         op: Op,
         triples: Vec<(uuid::Uuid, uuid::Uuid, Value)>,
     ) -> Result<TxId, TxError> {
-        let ident_pairs: Vec<(uuid::Uuid, String)> = if op == Op::Assert {
-            triples
-                .iter()
-                .filter(|(_, a, _)| *a == crate::idents::DB_IDENT)
-                .filter_map(|(e, _, v)| v.resolve_string().ok().map(|s| (*e, s.to_string())))
-                .collect()
-        } else {
-            Vec::new()
+        let is_ident = |(_, a, _): &(uuid::Uuid, uuid::Uuid, Value)| *a == crate::idents::DB_IDENT;
+        let to_pair = |t: &(uuid::Uuid, uuid::Uuid, Value)| {
+            t.2.resolve_string().ok().map(|s| (t.0, s.to_string()))
+        };
+        let (assert_idents, retract_idents): (
+            Vec<(uuid::Uuid, String)>,
+            Vec<(uuid::Uuid, String)>,
+        ) = match op {
+            Op::Assert => (
+                triples
+                    .iter()
+                    .filter(|t| is_ident(t))
+                    .filter_map(to_pair)
+                    .collect(),
+                Vec::new(),
+            ),
+            Op::Retract => (
+                Vec::new(),
+                triples
+                    .iter()
+                    .filter(|t| is_ident(t))
+                    .filter_map(to_pair)
+                    .collect(),
+            ),
         };
         let cmd_id = uuid::Uuid::now_v7();
         let datoms: Vec<Datom> = triples
@@ -281,8 +310,11 @@ impl Machine {
             .collect();
         let result = self.db.transact(&mut self.checkout, cmd_id, datoms);
         if result.is_ok() {
-            for (id, name) in ident_pairs {
+            for (id, name) in assert_idents {
                 self.idents.register_entity(id, &name);
+            }
+            for (id, name) in retract_idents {
+                self.idents.retract_entity(id, &name);
             }
         }
         result
@@ -298,6 +330,12 @@ impl Machine {
     /// amended): replace semantics — one clause per (name, arity); a
     /// redefinition of the same (name, arity) discards the prior body.
     /// `clause` must be a `Term::Clause`.
+    ///
+    /// Clause-staleness edge, accepted (ADR-0023(e)): the body lowered at
+    /// definition time and baked the head ids resolved *then* — a definition
+    /// written before a `:load` or a `db.ident` re-point keeps the old
+    /// resolution until redefined. Code-in-DB (store source and re-lower)
+    /// subsumes this; nothing is built for it here.
     pub fn define(&mut self, name: &str, arity: usize, clause: Term) {
         debug_assert!(
             matches!(clause, Term::Clause { .. }),

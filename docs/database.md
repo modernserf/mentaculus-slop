@@ -77,6 +77,7 @@ Membership is evaluated **per transaction**: a transaction's own `db.index` / `d
 - `db.ident` is an attribute that maps **human-readable names to database ids**.
 - When writing a box in a code editor, you write the `db.ident`; it is stored as the id.
 - Implication for refactoring: renames are metadata edits (repoint the ident), not code rewrites.
+- **Prototype realization** ([ADR-0023](adr/0023-ident-resolution.md)): the session ident table is a bidirectional projection of the committed `db.ident` datoms — written names resolve through its forward map (an unrecorded name falls back to its UUIDv5 derivation), the reserved vocabulary stays pinned to its derivation, and re-points/retractions re-sync at each session mutation point (last-writer-wins per name).
 
 ### Types
 

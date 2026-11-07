@@ -100,8 +100,9 @@ impl std::fmt::Display for LowerError {
 /// placeholders excluded, repeated names deduplicated to their first
 /// occurrence — one top-level entry is one scope).
 ///
-/// Every lowered box head is registered in the session reverse-ident table
-/// so the printer can render heads back to names. A named clause literal in
+/// Every lowered box head is resolved through the session ident table
+/// (forward hit, else UUIDv5 derivation — ADR-0023); the same records render
+/// heads back to names. A named clause literal in
 /// goal position lowers to a [`Goal::Define`]; the definition registers into
 /// the session clause store when the machine *runs* that goal, and `Define`
 /// goals carry their own scopes — clause variables never appear in the
@@ -205,8 +206,7 @@ impl<'t> Lowerer<'t> {
         for item in items {
             args.push(self.lower_expr(item)?);
         }
-        let head_id = self.register(head);
-        debug_assert_eq!(head_id, crate::idents::id(head));
+        self.register(head);
         self.hoisted.push(Goal::Call {
             head: head.to_string(),
             args,
@@ -256,7 +256,6 @@ impl<'t> Lowerer<'t> {
                     terms.push(self.lower_expr(item)?);
                 }
                 let head_id = self.register(head);
-                debug_assert_eq!(head_id, crate::idents::id(head));
                 Ok(Term::Box {
                     head: head_id,
                     items: terms,
@@ -307,8 +306,7 @@ impl<'t> Lowerer<'t> {
                 let l = self.lower_expr(lhs)?;
                 let r = self.lower_expr(rhs)?;
                 let out = self.fresh_unnamed();
-                let head_id = self.register(op);
-                debug_assert_eq!(head_id, crate::idents::id(op));
+                self.register(op);
                 self.hoisted.push(Goal::Call {
                     head: op.to_string(),
                     args: vec![out.clone(), l, r],
@@ -334,7 +332,6 @@ impl<'t> Lowerer<'t> {
             Ast::PrefixOp { op, operand } => {
                 let t = self.lower_expr(operand)?;
                 let head_id = self.register(op);
-                debug_assert_eq!(head_id, crate::idents::id(op));
                 Ok(Term::Box {
                     head: head_id,
                     items: vec![t],
@@ -395,8 +392,7 @@ impl<'t> Lowerer<'t> {
                 for arg in items {
                     args.push(self.lower_expr(arg)?);
                 }
-                let head_id = self.register(head);
-                debug_assert_eq!(head_id, crate::idents::id(head));
+                self.register(head);
                 let mut out: Vec<Goal> = self.hoisted.drain(..).collect();
                 out.push(Goal::Call {
                     head: head.to_string(),
@@ -407,8 +403,7 @@ impl<'t> Lowerer<'t> {
             Ast::BinaryOp { op, lhs, rhs } if is_comparison(op) => {
                 let l = self.lower_expr(lhs)?;
                 let r = self.lower_expr(rhs)?;
-                let head_id = self.register(op);
-                debug_assert_eq!(head_id, crate::idents::id(op));
+                self.register(op);
                 let mut out: Vec<Goal> = self.hoisted.drain(..).collect();
                 out.push(Goal::Call {
                     head: op.to_string(),
@@ -431,8 +426,7 @@ impl<'t> Lowerer<'t> {
             // rejects operator boxes that don't exist (language.md).
             Ast::PrefixOp { op, operand } => {
                 let t = self.lower_expr(operand)?;
-                let head_id = self.register(op);
-                debug_assert_eq!(head_id, crate::idents::id(op));
+                self.register(op);
                 let mut out: Vec<Goal> = self.hoisted.drain(..).collect();
                 out.push(Goal::Call {
                     head: op.to_string(),
@@ -654,7 +648,6 @@ impl<'t> Lowerer<'t> {
         let (pattern, handler_body) = match &items[0].node {
             Ast::BoxClause(head, params, body) => {
                 let head_id = self.register(head);
-                debug_assert_eq!(head_id, crate::idents::id(head));
                 let mut pat_items = Vec::with_capacity(params.len());
                 for p in params {
                     pat_items.push(self.lower_expr(p)?);

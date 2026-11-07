@@ -8,9 +8,11 @@
 //!
 //! Entity ids minted here are fresh `uuid::Uuid::now_v7()` values — they are
 //! NOT recomputable from the name (unlike the core idents' UUIDv5 scheme), so
-//! reloading the glossary into a fresh `Db` mints different ids. Name→id
-//! resolution must therefore always go through the stored `db.ident` datoms,
-//! never through recomputation.
+//! reloading the glossary into a fresh `Db` mints different ids. Resolution
+//! therefore always goes through the stored `db.ident` datoms, never through
+//! recomputation: the loader itself resolves via `id_existing` below, and the
+//! session resolves through the ident table synced from those same datoms
+//! (ADR-0023).
 //!
 //! Validation (schema conformance, lint) is out of scope for this slice; the
 //! existing `validator` checks run separately in tests.
