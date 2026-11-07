@@ -418,6 +418,14 @@ impl Machine {
             ("apply", 2) => builtins::apply2(self, args, cont),
             ("string.concat", 3) => builtins::string_concat(self, args, cont),
             ("throw", 1) => builtins::throw1(self, args, cont),
+            // The test surface (stdlib.md "Runtime vs. test assertions"): the
+            // wrapped goal enumerates to quiescence inside the call (the
+            // collect mechanism's `for_each_solution`); assertion failure
+            // throws a report value the glossary test runner renders. A
+            // throw inside the wrapped goal propagates as-is.
+            ("test.ok", 1) => builtins::test_ok(self, args, cont),
+            ("test.fail", 1) => builtins::test_fail(self, args, cont),
+            ("test.eq", 2) => builtins::test_eq(self, args, cont),
             // Phase ⑤: the database surface (ADR-0021's middle layer + the
             // write stand-ins). `db.datom` is a row-walking generator;
             // `db.query` the planned unit (data-in/data-out); `db.transact`/
@@ -2217,6 +2225,115 @@ mod tests {
         assert_eq!(
             thrown_message(steps[0].as_ref().unwrap_err()),
             "apply/3 does not exist"
+        );
+    }
+
+    // ---- The test surface (stdlib.md "Runtime vs. test assertions") ----
+
+    /// The message slot of a thrown report value (the test surface's
+    /// failure diagnostic).
+    fn report_message(v: &Value) -> String {
+        let (head, items) = v.resolve_box().unwrap();
+        assert_eq!(
+            head,
+            crate::idents::id("report"),
+            "expected a report: {v:?}"
+        );
+        items[0].resolve_string().unwrap().to_string()
+    }
+
+    #[test]
+    fn test_ok_enumerates_the_wrapped_goal() {
+        // call form: exactly one solution of test.ok itself, no bindings leak
+        let steps = run("test.ok(range.to(2, 0, 10))");
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].as_ref().unwrap().is_empty());
+        // multi-solution wrapped goal: solutions beyond the first are
+        // consumed (__test.gen yields two) — test.ok succeeds exactly once
+        let steps = run("test.ok(__test.gen(x))");
+        assert_eq!(steps.len(), 1);
+        // clause form: free parameter slots enumerate as fresh variables
+        let steps = run("test.ok([x]:: range.to(x, 0, 3) end)");
+        assert_eq!(steps.len(), 1);
+        // dynamic form: a call box carried in a variable
+        let steps = run("g = range.to(2, 0, 3), test.ok(g)");
+        assert_eq!(steps.len(), 1);
+        // dynamic form: an anonymous clause literal materializes to the
+        // loader's stored shape and reconstructs (the value→IR read path)
+        let steps = run("c = [x]:: range.to(x, 0, 3) end, test.ok(c)");
+        assert_eq!(steps.len(), 1);
+    }
+
+    #[test]
+    fn test_ok_throws_the_report_on_zero_solutions() {
+        let steps = run("test.ok(fail())");
+        assert_eq!(steps.len(), 1);
+        let v = steps[0].as_ref().unwrap_err();
+        let (head, items) = v.resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("report"));
+        assert_eq!(
+            items[0],
+            Value::string("test.ok: fail() had no solutions".into())
+        );
+        // the span slot is the zero span (offset, line, column)
+        let (span_head, span_items) = items[1].resolve_box().unwrap();
+        assert_eq!(span_head, crate::idents::id("span"));
+        assert_eq!(span_items.len(), 3);
+        for s in span_items.iter() {
+            assert_eq!(s.resolve_int().unwrap(), 0);
+        }
+    }
+
+    #[test]
+    fn test_ok_propagates_a_wrapped_throw_as_is() {
+        // an error inside the wrapped goal is an error, not an assertion
+        // failure: the dispatch-miss throw surfaces unchanged
+        let steps = run("test.ok(foo.bar(1))");
+        assert_eq!(
+            thrown_message(steps[0].as_ref().unwrap_err()),
+            "foo.bar/1 does not exist"
+        );
+    }
+
+    #[test]
+    fn test_fail_is_the_zero_solutions_mirror() {
+        let steps = run("test.fail(fail())");
+        assert_eq!(steps.len(), 1);
+        let steps = run("test.fail(ok())");
+        assert_eq!(
+            report_message(steps[0].as_ref().unwrap_err()),
+            "test.fail: ok() had 1 solution"
+        );
+        let steps = run("test.fail(__test.gen(x))");
+        assert_eq!(
+            report_message(steps[0].as_ref().unwrap_err()),
+            "test.fail: __test.gen(x) had 2 solutions"
+        );
+    }
+
+    #[test]
+    fn test_eq_unifies_or_throws_the_report() {
+        // unification binds expected-side variables as any goal would
+        let steps = run("test.eq(x, 42), x = 42");
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "x"), 42);
+        let steps = run("test.eq(1, 2)");
+        assert_eq!(
+            report_message(steps[0].as_ref().unwrap_err()),
+            "test.eq: expected 1, received 2"
+        );
+    }
+
+    #[test]
+    fn test_heads_reject_wrong_arities() {
+        let steps = run("test.ok(1, 2)");
+        assert_eq!(
+            thrown_message(steps[0].as_ref().unwrap_err()),
+            "test.ok/2 does not exist"
+        );
+        let steps = run("test.eq(1)");
+        assert_eq!(
+            thrown_message(steps[0].as_ref().unwrap_err()),
+            "test.eq/1 does not exist"
         );
     }
 

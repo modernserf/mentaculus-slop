@@ -1082,6 +1082,10 @@ mod tests {
             ("list.collect(x, y):: ok() end", "list.collect", 2),
             ("map.collect(x, y):: ok() end", "map.collect", 2),
             ("string.concat(x, y, z):: ok() end", "string.concat", 3),
+            // the test surface (stdlib.md "Runtime vs. test assertions")
+            ("test.ok(x):: ok() end", "test.ok", 1),
+            ("test.fail(x):: ok() end", "test.fail", 1),
+            ("test.eq(x, y):: ok() end", "test.eq", 2),
         ] {
             let err = lower_src(src).unwrap_err();
             assert_eq!(

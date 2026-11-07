@@ -39,6 +39,15 @@
 //! transaction surface. `db.error.constraint` joins the ADR-0016 enum for the
 //! constraint rejection throw (ADR-0022(g) as amended: the fourth prototype
 //! stand-in).
+//!
+//! The test surface (stdlib.md "Runtime vs. test assertions") joins here:
+//! `test.ok/1`/`test.fail/1` enumerate their wrapped goal to quiescence (the
+//! same `for_each_solution` mechanism the collect builtins use) and throw a
+//! `report(message, span(0, 0, 0))` value on assertion failure — the
+//! glossary test runner (the `test_runner` module in `src/glossary.rs`)
+//! catches throws and renders the message slot; a throw *inside* the wrapped
+//! goal propagates as-is (an error, not an assertion failure). `test.eq/2`
+//! unifies expected against received and throws the same report on mismatch.
 
 use crate::db::{ConstraintKind, Datom, Op, TxError};
 use crate::interp::ir::{Goal, Term};
@@ -188,6 +197,13 @@ pub const HEAD_NAMES: &[&str] = &[
     "db.query",
     "db.transact",
     "db.retract",
+    // The test surface (stdlib.md "Runtime vs. test assertions"): the
+    // `test()`-attr assertions glossary entries carry (language.md § Glossary
+    // entry format). They feed the lowering collision check (a user clause
+    // may not define these heads) and seed the printer.
+    "test.ok",
+    "test.fail",
+    "test.eq",
 ];
 
 /// Extra head names constructed by the engine as values (not callables):
@@ -206,6 +222,13 @@ pub const VALUE_HEAD_NAMES: &[&str] = &[
     // Phase ⑤: the constraint-rejection case (an error *value*, never
     // callable — thrown by the write stand-ins over `TxError::ConstraintViolation`).
     "db.error.constraint",
+    // The test surface's diagnostic value, constructed by the test builtins
+    // (never callable): `report(message, span())` — glossary `report`,
+    // `db.shape([string(), span()])`. `span` rides along because the test
+    // builtins construct one (the zero span) as the report's second slot;
+    // both seeded so a thrown report renders by name at the REPL boundary too.
+    "report",
+    "span",
 ];
 
 /// The dispatch-miss throw: the standard `db.error.does_not_exist(name,
@@ -1105,6 +1128,225 @@ pub fn apply2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     }
 }
 
+// ---- The test surface (stdlib.md "Runtime vs. test assertions") ----
+
+/// The report value a failed test assertion throws: `report(message,
+/// span(0, 0, 0))` — glossary `report`, `db.shape([string(), span()])`. The
+/// zero span is the runtime's no-position: builtins carry no source spans,
+/// and richer diagnostics ride open question #43.
+fn test_report(message: String) -> Value {
+    Value::box_(
+        crate::idents::id("report"),
+        vec![
+            Value::string(message),
+            Value::box_(
+                crate::idents::id("span"),
+                vec![Value::int(0), Value::int(0), Value::int(0)],
+            ),
+        ],
+    )
+}
+
+/// Reconstruct runnable IR from a *stored clause value* — the loader's
+/// `box(clause, [params-list, goals-list])` shape (language.md § Glossary
+/// entry format) — as `(params, body)`. This is the read side of the
+/// loader's compile: each body goal must be a plain call box
+/// `box(head-id, items)` (the only goal shape the loader produces) and
+/// becomes `Goal::Call`; params re-embed via `value_to_term`. Head ids
+/// resolve by name through the session ident table — a machine that has
+/// synced the loaded `db.ident` datoms (the `:load` walk) resolves
+/// glossary-minted v7 heads; builtin-registered heads resolve through the
+/// startup seeds. Variables in the value re-embed LIVE (`Term::Var` with
+/// the stored `VarId`) — safe against caller state because stored values
+/// carry allocator-fresh ids (the loader mints them; the transaction layer
+/// alpha-renames per write).
+///
+/// v1 limit, honest throw: the loader compiles only call-form goals (plain
+/// boxes; operators compile to operator boxes), so other goal values —
+/// lists (conjunctions), `try_then_else`/`catch` boxes, nested clauses —
+/// throw `type_mismatch` here rather than reconstruct half-understood IR.
+pub(crate) fn stored_clause_body(m: &Machine, v: &Value) -> Result<(Vec<Term>, Vec<Goal>), Value> {
+    let (id, items) = v
+        .resolve_box()
+        .map_err(|_| type_mismatch("clause", v.type_name()))?;
+    if id != crate::idents::CLAUSE || items.len() != 2 {
+        return Err(type_mismatch("clause", v.type_name()));
+    }
+    let params = match &*items[0].0 {
+        ValueData::Box { id, items } if *id == crate::idents::LIST => items,
+        _ => return Err(type_mismatch("list", items[0].type_name())),
+    };
+    let goals = match &*items[1].0 {
+        ValueData::Box { id, items } if *id == crate::idents::LIST => items,
+        _ => return Err(type_mismatch("list", items[1].type_name())),
+    };
+    let mut params_t = Vec::with_capacity(params.len());
+    for p in params {
+        params_t.push(value_to_term(p)?);
+    }
+    let mut body = Vec::with_capacity(goals.len());
+    for g in goals {
+        let (head_id, goal_items) = g
+            .resolve_box()
+            .map_err(|_| type_mismatch("goal value", g.type_name()))?;
+        let name = match m.idents.name(&head_id) {
+            Some(n) => n.to_string(),
+            None => {
+                return Err(does_not_exist(
+                    &format!("<box:{head_id}>"),
+                    goal_items.len(),
+                ));
+            }
+        };
+        let mut args = Vec::with_capacity(goal_items.len());
+        for item in goal_items.iter() {
+            args.push(value_to_term(item)?);
+        }
+        body.push(Goal::Call { head: name, args });
+    }
+    Ok((params_t, body))
+}
+
+/// A `test.*` wrapped-goal argument → the body goals to enumerate, over the
+/// three goal forms `apply` accepts:
+///
+/// - **Call form** (the glossary examples: `test.ok(range.to(5, 0, 10))`):
+///   the argument box's head resolves by name and its items ARE the call
+///   arguments — the caller's variables inside stay live (the call-form
+///   semantics; `for_each_solution` restores the subst afterwards, so a
+///   successful `test.ok` leaves no bindings behind).
+/// - **Clause form** (an inline `[x]:: … end`): the body enumerates with
+///   the clause's own variables — fresh at lowering (each clause literal
+///   scopes its own), so no alpha-rename is needed here; free parameter
+///   slots enumerate as fresh variables.
+/// - **Dynamic form** (a variable): dereferences to a call box → call form,
+///   or to a stored clause value → [`stored_clause_body`] (where `apply`
+///   throws, the test surface can run the loaded shape). Unbound → the
+///   `apply` precedent's throw.
+fn wrapped_goal_body(m: &mut Machine, arg: &Term) -> Result<Vec<Goal>, Value> {
+    match arg {
+        Term::Box { head, items } => {
+            let name = match m.idents.name(head) {
+                Some(n) => n.to_string(),
+                None => return Err(does_not_exist(&format!("<box:{head}>"), items.len())),
+            };
+            Ok(vec![Goal::Call {
+                head: name,
+                args: items.clone(),
+            }])
+        }
+        Term::Clause { body, .. } => {
+            // Fresh-at-lowering scope: enumerate the body as-is. Parameter
+            // slots are not unified against anything (no call arguments) —
+            // free slots behave as fresh variables.
+            Ok(body.clone())
+        }
+        Term::Var { .. } => {
+            let v = match materialize(&m.subst, arg) {
+                Some(v) => v,
+                None => return Err(type_mismatch("goal", "var")),
+            };
+            let d = deref_value(&m.subst, &v);
+            match &*d.0 {
+                ValueData::Box { id, .. } if *id == crate::idents::CLAUSE => {
+                    Ok(stored_clause_body(m, &d)?.1)
+                }
+                ValueData::Box { id, items } => {
+                    let name = match m.idents.name(id) {
+                        Some(n) => n.to_string(),
+                        None => return Err(does_not_exist(&format!("<box:{id}>"), items.len())),
+                    };
+                    let mut args = Vec::with_capacity(items.len());
+                    for item in items.iter() {
+                        args.push(value_to_term(item)?);
+                    }
+                    Ok(vec![Goal::Call { head: name, args }])
+                }
+                _ => Err(type_mismatch("goal", d.type_name())),
+            }
+        }
+        t => Err(type_mismatch("goal", &term_shape_name(m, t))),
+    }
+}
+
+/// Render a `test.*` argument for a failure message: display-style over the
+/// materialized value (the `log` precedent); materialization failure falls
+/// back to the term shape name.
+fn wrapped_goal_label(m: &Machine, arg: &Term) -> String {
+    match materialize(&m.subst, arg) {
+        Some(v) => printer::render_display(&v, &m.idents),
+        None => term_shape_name(m, arg).to_string(),
+    }
+}
+
+/// `test.ok/1` — the wrapped goal must have at least one solution
+/// (stdlib.md "Runtime vs. test assertions"). Enumerates the goal to
+/// quiescence (`for_each_solution` — the collect mechanism): ≥ 1 solution →
+/// exactly one solution of `test.ok` itself (solutions beyond the first are
+/// consumed, not propagated); 0 solutions → throw the report. A throw
+/// inside the wrapped goal propagates as-is — an error, not an assertion
+/// failure.
+pub fn test_ok(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let body = match wrapped_goal_body(m, &args[0]) {
+        Ok(body) => body,
+        Err(v) => return Flow::Throw(v),
+    };
+    let label = wrapped_goal_label(m, &args[0]);
+    let mut solutions = 0usize;
+    match m.for_each_solution(body, |_| solutions += 1) {
+        Err(v) => Flow::Throw(v),
+        Ok(()) if solutions >= 1 => Flow::Proceed,
+        Ok(()) => Flow::Throw(test_report(format!("test.ok: {label} had no solutions"))),
+    }
+}
+
+/// `test.fail/1` — the wrapped goal must have zero solutions. The mirror of
+/// [`test_ok`]: enumeration to quiescence, any solution throws the report
+/// (with the solution count), zero solutions proceed.
+pub fn test_fail(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let body = match wrapped_goal_body(m, &args[0]) {
+        Ok(body) => body,
+        Err(v) => return Flow::Throw(v),
+    };
+    let label = wrapped_goal_label(m, &args[0]);
+    let mut solutions = 0usize;
+    match m.for_each_solution(body, |_| solutions += 1) {
+        Err(v) => Flow::Throw(v),
+        Ok(()) if solutions == 0 => Flow::Proceed,
+        Ok(()) => {
+            let s = if solutions == 1 {
+                "solution"
+            } else {
+                "solutions"
+            };
+            Flow::Throw(test_report(format!(
+                "test.fail: {label} had {solutions} {s}"
+            )))
+        }
+    }
+}
+
+/// `test.eq/2` — expected and received must unify (the `expect.eq` check,
+/// test-time: mismatch throws the report instead of a caller-supplied
+/// error). Unification binds expected-side variables as any goal would.
+pub fn test_eq(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let expected = match materialize(&m.subst, &args[0]) {
+        Some(v) => v,
+        None => return Flow::Fail,
+    };
+    let received = match materialize(&m.subst, &args[1]) {
+        Some(v) => v,
+        None => return Flow::Fail,
+    };
+    if unify_values(&mut m.subst, &expected, &received) {
+        Flow::Proceed
+    } else {
+        let e = printer::render_display(&expected, &m.idents);
+        let r = printer::render_display(&received, &m.idents);
+        Flow::Throw(test_report(format!("test.eq: expected {e}, received {r}")))
+    }
+}
+
 /// `string.concat/3` — `string.concat(out, a, b)`: concatenation (stdlib.md
 /// Strings: `+` is int/float only, so concatenation is a stdlib predicate).
 /// Pure `int_op` discipline: deref `a`, `b`; both must be ground strings,
@@ -1816,5 +2058,85 @@ mod tests {
         let (_, items) = v.resolve_box().unwrap();
         assert_eq!(items[0], Value::string("/".into()));
         assert_eq!(items[1], Value::int(3));
+    }
+
+    #[test]
+    fn stored_clause_body_reconstructs_the_loader_shape() {
+        // the loader's compile output: box(clause, [params-list, goals-list])
+        // — the read side rebuilds Goal::Call forms; builtin heads resolve
+        // through Machine::new's seeds, vars re-embed live
+        let m = Machine::new();
+        let x = VarId::fresh();
+        let min = VarId::fresh();
+        let v = Value::box_(
+            crate::idents::CLAUSE,
+            vec![
+                Value::list(vec![
+                    Value::var_trail("x".into(), x.clone()),
+                    Value::var_trail("min".into(), min.clone()),
+                ]),
+                Value::list(vec![
+                    Value::box_(
+                        crate::idents::id(">="),
+                        vec![
+                            Value::var_trail("x".into(), x.clone()),
+                            Value::var_trail("min".into(), min.clone()),
+                        ],
+                    ),
+                    Value::box_(
+                        crate::idents::id("range.to"),
+                        vec![Value::int(2), Value::int(0), Value::int(3)],
+                    ),
+                ]),
+            ],
+        );
+        let (params, body) = stored_clause_body(&m, &v).unwrap();
+        assert_eq!(params.len(), 2);
+        assert_eq!(body.len(), 2);
+        let Goal::Call { head, args } = &body[0] else {
+            panic!("expected a call, got {:?}", body[0])
+        };
+        assert_eq!(head, ">=");
+        // vars re-embed LIVE: co-references keep the stored VarId
+        assert!(
+            matches!(&args[0], Term::Var { id, .. } if *id == x),
+            "{args:?}"
+        );
+        let Goal::Call { head, args } = &body[1] else {
+            panic!("expected a call, got {:?}", body[1])
+        };
+        assert_eq!(head, "range.to");
+        assert_eq!(args[0], Term::Int(2));
+
+        // unknown head id → the does_not_exist throw (the apply precedent)
+        let ghost = uuid::Uuid::now_v7();
+        let v = Value::box_(
+            crate::idents::CLAUSE,
+            vec![
+                Value::list(vec![]),
+                Value::list(vec![Value::box_(ghost, vec![])]),
+            ],
+        );
+        let (head, _) = stored_clause_body(&m, &v)
+            .unwrap_err()
+            .resolve_box()
+            .unwrap();
+        assert_eq!(head, crate::idents::id("db.error.does_not_exist"));
+
+        // a non-call goal value (the loader produces only call boxes) —
+        // honest type_mismatch, not half-understood IR
+        let v = Value::box_(
+            crate::idents::CLAUSE,
+            vec![Value::list(vec![]), Value::list(vec![Value::int(42)])],
+        );
+        let err = stored_clause_body(&m, &v).unwrap_err();
+        let (head, items) = err.resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
+        assert_eq!(items[0], Value::string("goal value".into()));
+
+        // not a clause box at all
+        let err = stored_clause_body(&m, &Value::int(1)).unwrap_err();
+        let (head, _) = err.resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
     }
 }

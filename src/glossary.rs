@@ -388,6 +388,131 @@ fn resolve_clause_head(
     Ok(id_existing(db, pending, name).unwrap_or_else(|| crate::idents::id(name)))
 }
 
+// ---- The glossary test runner (test-only) ----
+//
+// The executable-test-suite harness: the `test()` attr clauses glossary
+// entries carry (language.md § Glossary entry format) are *the* unit tests
+// of the entities they document. The runner loads glossary text through the
+// normal loader into a fresh session machine, syncs the `db.ident` datoms
+// into the session ident table (the REPL's `:load` walk — this is what lets
+// the stored clause values' glossary-minted v7 head ids resolve by name),
+// then runs every `test`-attr clause through the machine.
+//
+// Per test: ≥ 1 solution without a throw → pass; a thrown `report` value
+// (the test builtins' assertion failure) fails with its message slot; any
+// other throw fails with its rendered error; zero solutions fail plainly.
+//
+// Effects: the current glossary tests are pure (`range.to` enumeration), so
+// the machine's base environment suffices. When effectful assertions land
+// (`random`/`uuid.now` — glossary: "tests provide deterministic handlers
+// via provide"), the runner must establish that deterministic environment
+// first.
+#[cfg(test)]
+pub(crate) mod test_runner {
+    use crate::interp::machine::Machine;
+    use crate::interp::printer;
+
+    /// One glossary test's outcome. `entity` is the tested entry's
+    /// `db.ident` name; `clause` the test clause rendered as data.
+    #[derive(Debug)]
+    pub(crate) struct TestOutcome {
+        pub entity: String,
+        pub clause: String,
+        pub passed: bool,
+        pub detail: Option<String>,
+    }
+
+    /// The failure detail for a thrown value: a `report` renders its message
+    /// slot (the test builtins' shape); a standard error its message-table
+    /// text; anything else display-style.
+    fn throw_detail(m: &Machine, v: &crate::value::Value) -> String {
+        if let Ok((head, items)) = v.resolve_box() {
+            if head == crate::idents::id("report") && items.len() == 2 {
+                if let Ok(msg) = items[0].resolve_string() {
+                    return msg.to_string();
+                }
+            }
+        }
+        printer::error_message(v, &m.idents)
+            .unwrap_or_else(|| printer::render_display(v, &m.idents))
+    }
+
+    /// Load `text` and run every `test` attr clause, in EAVT datom order.
+    /// Panics on a load failure (the harness's input is known-good; load
+    /// errors are the loader's own tests' business).
+    pub(crate) fn run_glossary_tests(text: &str) -> Vec<TestOutcome> {
+        let mut m = Machine::new();
+        crate::glossary::load_glossary_into(&mut m.db, &mut m.checkout, text)
+            .unwrap_or_else(|e| panic!("glossary load failed: {e:?}"));
+        // the `:load` walk: sync every db.ident datom into the session
+        // ident table so stored clause values' v7 head ids resolve by name
+        for d in m
+            .checkout
+            .datoms(None, Some(crate::idents::DB_IDENT), None)
+            .collect::<Vec<_>>()
+        {
+            if let Ok(name) = d.value.resolve_string() {
+                m.idents.register_entity(d.entity, name);
+            }
+        }
+        // the `test` attr entity: resolve through the loaded db.ident datoms
+        let test_attr = m
+            .checkout
+            .entities_by_value(
+                crate::idents::DB_IDENT,
+                &crate::value::Value::string("test".into()),
+            )
+            .first()
+            .copied()
+            .unwrap_or_else(|| panic!("glossary defines no `test` attr"));
+        let datoms: Vec<_> = m.checkout.datoms(None, Some(test_attr), None).collect();
+        datoms
+            .into_iter()
+            .map(|d| {
+                let entity = m
+                    .idents
+                    .name(&d.entity)
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| format!("<entity {}>", d.entity));
+                let clause = printer::render_display(&d.value, &m.idents);
+                // The verdict: a reason string on failure, None on pass.
+                let verdict = match crate::interp::builtins::stored_clause_body(&m, &d.value) {
+                    Err(v) => Some(format!(
+                        "test clause is not runnable: {}",
+                        throw_detail(&m, &v)
+                    )),
+                    Ok((params, _body)) if !params.is_empty() => {
+                        // the loader's `test()` form compiles to
+                        // `clause([], …)`; a parameterized test clause has
+                        // no call arguments to unify, so it is not runnable
+                        // as written
+                        Some(format!(
+                            "test clause has {} parameters (expected none)",
+                            params.len()
+                        ))
+                    }
+                    Ok((_, body)) => {
+                        let mut solutions = 0usize;
+                        match m.for_each_solution(body, |_| solutions += 1) {
+                            Err(v) => Some(throw_detail(&m, &v)),
+                            Ok(()) if solutions == 0 => {
+                                Some("test clause had no solutions".to_string())
+                            }
+                            Ok(()) => None,
+                        }
+                    }
+                };
+                TestOutcome {
+                    entity,
+                    clause,
+                    passed: verdict.is_none(),
+                    detail: verdict,
+                }
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -603,5 +728,131 @@ mod tests {
             LoadError::UnknownIdent { name, .. } => assert_eq!(name, "ghost"),
             other => panic!("expected UnknownIdent, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn clause_items_load_as_clause_values() {
+        // the language.md § Glossary entry format example: the anonymous
+        // clause is the `goal` attr, the named one the `test` attr; both
+        // compile to the documented clause(params, goals) box
+        let text = concat!(
+            "db.doc(db.doc(\"doc\"))\n",
+            "goal(db.doc(\"g\"))\n",
+            "test(db.doc(\"t\"))\n",
+            "range.to(\n",
+            "    db.doc(\"half-open range\")\n",
+            "    [out, min, max]::\n",
+            "        out >= min\n",
+            "        out < max\n",
+            "    end\n",
+            "    test()::\n",
+            "        test.ok(range.to(5, 0, 10))\n",
+            "        test.fail(range.to(20, 0, 10))\n",
+            "    end\n",
+            ")\n",
+        );
+        let mut db = Db::new();
+        load(&mut db, &text);
+        let range = id_of(&db, "range.to");
+        let goal = id_of(&db, "goal");
+        let test = id_of(&db, "test");
+        let clause = id_of(&db, "clause");
+        let list = crate::idents::LIST;
+
+        // the goal attr: clause([out, min, max], [>=(out, min), <(out, max)])
+        let goals = db.attr_values(range, goal);
+        assert_eq!(goals.len(), 1);
+        let (head, items) = goals[0].resolve_box().unwrap();
+        assert_eq!(head, clause);
+        assert_eq!(items.len(), 2);
+        let (ph, pitems) = items[0].resolve_box().unwrap();
+        assert_eq!(ph, list);
+        assert_eq!(pitems.len(), 3, "three parameter vars");
+        let (gh, gitems) = items[1].resolve_box().unwrap();
+        assert_eq!(gh, list);
+        assert_eq!(gitems.len(), 2, "two body goals");
+
+        // the test attr: clause([], [test.ok(...), test.fail(...)]) — and the
+        // test.ok/range.to box heads match the same ids (one entity per name,
+        // whether minted v7 or UUIDv5 fallback for builtin heads)
+        let tests = db.attr_values(range, test);
+        assert_eq!(tests.len(), 1);
+        let (_, titems) = tests[0].resolve_box().unwrap();
+        let (_, tbody) = titems[1].resolve_box().unwrap();
+        assert_eq!(tbody.len(), 2);
+        let (okh, _) = tbody[0].resolve_box().unwrap();
+        // `test.ok` is not an entry of this synthetic glossary — the head id
+        // is the UUIDv5 fallback (which is what the builtin dispatches by)
+        assert_eq!(okh, crate::idents::id("test.ok"));
+        let (rth, rargs) = {
+            let (_, ok_args) = tbody[0].resolve_box().unwrap();
+            ok_args[0].resolve_box().unwrap()
+        };
+        assert_eq!(rth, id_of(&db, "range.to"));
+        assert_eq!(rargs.len(), 3);
+    }
+
+    #[test]
+    fn glossary_test_attrs_pass() {
+        // the executable-test-suite pin: every `test()` attr in the real
+        // glossary passes, and range.to's documented clause is among them
+        let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let outcomes = test_runner::run_glossary_tests(&text);
+        assert!(!outcomes.is_empty(), "the glossary carries no test attrs");
+        for o in &outcomes {
+            assert!(
+                o.passed,
+                "{}: {} → {}",
+                o.entity,
+                o.clause,
+                o.detail.as_deref().unwrap_or("")
+            );
+        }
+        assert!(
+            outcomes.iter().any(|o| o.entity == "range.to"),
+            "range.to's documented test clause must run: {outcomes:?}"
+        );
+    }
+
+    #[test]
+    fn runner_reports_failures_with_details() {
+        // synthetic glossary: one passing test, one assertion failure of each
+        // polarity, one zero-solution clause (unrecorded `fail` head → the
+        // UUIDv5 fallback → the builtin)
+        let text = concat!(
+            "db.doc(db.doc(\"doc\"))\n",
+            "test(db.doc(\"t\"))\n",
+            "passing(db.doc(\"p\") test():: test.ok(ok()) end)\n",
+            "failing(db.doc(\"f\")\n",
+            "    test():: test.ok(fail()) end\n",
+            "    test():: test.fail(ok()) end\n",
+            ")\n",
+            "zero(db.doc(\"z\") test():: fail() end)\n",
+        );
+        let outcomes = test_runner::run_glossary_tests(&text);
+        assert_eq!(outcomes.len(), 4, "{outcomes:?}");
+        let by_entity = |name: &str| -> Vec<&test_runner::TestOutcome> {
+            outcomes.iter().filter(|o| o.entity == name).collect()
+        };
+        assert_eq!(by_entity("passing")[0].passed, true);
+        // EAVT datom order is by value, not by appearance — pick the two
+        // `failing` outcomes by their report messages, not by position
+        let failed: Vec<_> = by_entity("failing")
+            .into_iter()
+            .map(|o| o.detail.as_deref().unwrap())
+            .collect();
+        assert!(
+            failed.contains(&"test.ok: fail() had no solutions"),
+            "{failed:?}"
+        );
+        assert!(
+            failed.contains(&"test.fail: ok() had 1 solution"),
+            "{failed:?}"
+        );
+        for o in by_entity("failing") {
+            assert!(!o.passed);
+        }
+        let zero = &by_entity("zero")[0];
+        assert_eq!(zero.detail.as_deref(), Some("test clause had no solutions"));
     }
 }
