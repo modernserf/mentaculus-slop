@@ -271,7 +271,15 @@ fn load_file(machine: &mut Machine, path: &str) -> Result<String, String> {
                 let (line, col) = line_col(&text, first.span.start);
                 return Err(format!("{} (line {line}, col {col})", first.message));
             }
-            Err(e) => return Err(format!("{e:?}")),
+            Err(e) => {
+                return match e.position() {
+                    Some(span) => {
+                        let (line, col) = line_col(&text, span.start);
+                        Err(format!("{} (line {line}, col {col})", e.message()))
+                    }
+                    None => Err(e.message()),
+                };
+            }
         };
     let ident_datoms: Vec<Datom> = machine
         .checkout

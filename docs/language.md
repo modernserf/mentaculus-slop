@@ -330,6 +330,8 @@ Produces
 
 (The clause-valued attr is the point of the example — an attr whose value is a clause. Here the clause body *is* the enumeration primitive: with `out` unbound, `range.to` enumerates; with `out` ground, it tests. See [ADR-0017](adr/0017-range-values-and-goals.md).)
 
+Comprehensions inside clause items compile per their desugaring ([ADR-0014](adr/0014-comprehension-desugaring.md)): the collected call hoists as a stored goal immediately before the enclosing goal, with a fresh unnamed output var spliced into the argument slot — `test.eq([0, 1, 2], [x for range.to(x, 0, 3)])` stores as the body `list.collect(_, [x]:: range.to(x, 0, 3) end)` then `test.eq([0, 1, 2], _)`, the inline clause a `clause` value and `_` a fresh var shared by both slots. Binding slots are comprehension-local (their own clause scope), so a comprehension's `x` never co-refers with an outer `x`.
+
 ## Invariants
 
 - Values never mutate; all observable state change goes through the database.

@@ -764,6 +764,7 @@ range.to(
 
     test()::
         test.ok(range.to(5, 0, 10))
+        test.eq([0, 1, 2], [x for range.to(x, 0, 3)])
         test.fail(range.to(20, 0, 10))
     end
 )

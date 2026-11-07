@@ -11,7 +11,10 @@
 //! (`test():: body end`) is the attr named by its head, the paren items
 //! being the clause's params (language.md § Glossary entry format). Clause
 //! literals compile to the documented `clause(params, goals)` box value
-//! with clause-scoped fresh variables — see [`compile_clause`].
+//! with clause-scoped fresh variables — see [`compile_clause`] — and
+//! comprehensions inside them compile per their desugaring (ADR-0014): the
+//! collect call hoists as a preceding stored goal, a fresh unnamed output
+//! var spliced into the argument slot.
 //!
 //! Entity ids minted here are fresh `uuid::Uuid::now_v7()` values — they are
 //! NOT recomputable from the name (unlike the core idents' UUIDv5 scheme), so
@@ -59,6 +62,44 @@ pub enum LoadError {
         span: Span,
     },
     Transact(TxError),
+}
+
+impl LoadError {
+    /// A one-line message (position, when known, is [`LoadError::position`] —
+    /// the caller formats both together).
+    pub fn message(&self) -> String {
+        match self {
+            LoadError::Parse(_) => "could not parse".to_string(),
+            LoadError::NotAnAttrBox { .. } => {
+                "entry item is not an attr: expected `attr(value)` or a clause literal".to_string()
+            }
+            LoadError::UnknownIdent { name, .. } => format!("undefined ident {name}"),
+            LoadError::UnsupportedExpr { .. } => {
+                "unsupported expression (comprehensions compile only inside clause literals; \
+                 brace maps and nested clause literals do not compile as clause terms yet)"
+                    .to_string()
+            }
+            LoadError::BareHeadItem { .. } => {
+                "bare-head clause literal (`err:: … end`) is not an entry item — \
+                 it is the catch handler form (ADR-0016)"
+                    .to_string()
+            }
+            LoadError::Transact(e) => format!("transaction rejected: {e:?}"),
+        }
+    }
+
+    /// The source position the error points at, when it has one (parse
+    /// errors carry their own list; the caller renders those separately).
+    pub fn position(&self) -> Option<Span> {
+        match self {
+            LoadError::Parse(_) => None,
+            LoadError::NotAnAttrBox { span }
+            | LoadError::UnknownIdent { span, .. }
+            | LoadError::UnsupportedExpr { span }
+            | LoadError::BareHeadItem { span } => Some(*span),
+            LoadError::Transact(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -277,15 +318,37 @@ fn compile_clause(
     let mut scope: HashMap<String, crate::value::VarId> = HashMap::new();
     let mut params_v = im::Vector::new();
     for p in params {
+        // Parameter slots have no goal sequence to splice comprehension
+        // hoists into (the interpreter fuses such hoists at the body's end
+        // — no stored-goal equivalent here), so a comprehension in a param
+        // is rejected.
+        let mut scratch = Vec::new();
         params_v.push_back(compile_clause_term(
-            db, pending, &mut scope, &p.node, p.span,
+            db,
+            pending,
+            &mut scope,
+            &mut scratch,
+            &p.node,
+            p.span,
         )?);
+        if !scratch.is_empty() {
+            return Err(LoadError::UnsupportedExpr { span: p.span });
+        }
     }
     let mut goals_v = im::Vector::new();
     for g in body {
-        goals_v.push_back(compile_clause_term(
-            db, pending, &mut scope, &g.node, g.span,
-        )?);
+        // ADR-0013/0014 splice discipline: comprehension/splat hoists land
+        // immediately before the enclosing goal — the item's hoists push
+        // first, then the goal itself. Siblings accumulate left-to-right;
+        // a comprehension nested inside this item's own clause bodies
+        // splices innermost-first (its compile_clause call applies the same
+        // rule recursively).
+        let mut hoisted = Vec::new();
+        let goal = compile_clause_term(db, pending, &mut scope, &mut hoisted, &g.node, g.span)?;
+        for h in hoisted {
+            goals_v.push_back(h);
+        }
+        goals_v.push_back(goal);
     }
     Ok(Value::box_(
         crate::idents::CLAUSE,
@@ -299,6 +362,7 @@ fn compile_clause_term(
     db: &Db,
     pending: &HashMap<String, uuid::Uuid>,
     scope: &mut HashMap<String, crate::value::VarId>,
+    hoisted: &mut Vec<Value>,
     node: &Ast,
     span: Span,
 ) -> Result<Value, LoadError> {
@@ -325,7 +389,7 @@ fn compile_clause_term(
             let mut compiled = im::Vector::new();
             for item in items {
                 compiled.push_back(compile_clause_term(
-                    db, pending, scope, &item.node, item.span,
+                    db, pending, scope, hoisted, &item.node, item.span,
                 )?);
             }
             Ok(Value::box_(id, compiled))
@@ -334,7 +398,7 @@ fn compile_clause_term(
             let mut compiled = im::Vector::new();
             for item in items {
                 compiled.push_back(compile_clause_term(
-                    db, pending, scope, &item.node, item.span,
+                    db, pending, scope, hoisted, &item.node, item.span,
                 )?);
             }
             Ok(Value::list(compiled))
@@ -346,8 +410,8 @@ fn compile_clause_term(
             Ok(Value::box_(
                 id,
                 vec![
-                    compile_clause_term(db, pending, scope, &lhs.node, lhs.span)?,
-                    compile_clause_term(db, pending, scope, &rhs.node, rhs.span)?,
+                    compile_clause_term(db, pending, scope, hoisted, &lhs.node, lhs.span)?,
+                    compile_clause_term(db, pending, scope, hoisted, &rhs.node, rhs.span)?,
                 ],
             ))
         }
@@ -359,14 +423,57 @@ fn compile_clause_term(
                     db,
                     pending,
                     scope,
+                    hoisted,
                     &operand.node,
                     operand.span,
                 )?],
             ))
         }
-        // Brace maps, nested clause literals, comprehensions: not yet
-        // compiled in clause terms (none appear in the current glossary;
-        // extend here when one is needed).
+        // ADR-0014 comprehension desugaring, in stored-goal form:
+        // `[x for goals]` is exactly `@list.collect([x]:: goals end)` — a
+        // fresh output var (this clause's scope, unnamed: the splat's
+        // `fresh_unnamed` precedent) spliced into the argument slot, with
+        // the collect call pushed onto `hoisted` for the caller to splice
+        // immediately before the enclosing goal. The inline clause compiles
+        // through `compile_clause` — its own fresh scope, so binding slots
+        // are comprehension-local (the interpreter's per-clause-literal
+        // scope rule); its body goals splice their own hoists innermost-
+        // first. Map/set forms go over `map.collect` — a one-parameter
+        // clause is the key-only (set) form, two parameters the pair form
+        // (ADR-0005).
+        Ast::ListComp { binding, goals } => {
+            let out = Value::var_trail("_".into(), crate::value::VarId::fresh());
+            let clause = compile_clause(db, pending, std::slice::from_ref(&**binding), goals)?;
+            hoisted.push(Value::box_(
+                resolve_clause_head(db, pending, "list.collect")?,
+                vec![out.clone(), clause],
+            ));
+            Ok(out)
+        }
+        Ast::SetComp { binding, goals } => {
+            let out = Value::var_trail("_".into(), crate::value::VarId::fresh());
+            let clause = compile_clause(db, pending, std::slice::from_ref(&**binding), goals)?;
+            hoisted.push(Value::box_(
+                resolve_clause_head(db, pending, "map.collect")?,
+                vec![out.clone(), clause],
+            ));
+            Ok(out)
+        }
+        Ast::MapComp { key, value, goals } => {
+            let out = Value::var_trail("_".into(), crate::value::VarId::fresh());
+            // the pair sides are two clause-head parameter slots (ADR-0015);
+            // cloned here only to fit compile_clause's slice-of-nodes shape
+            let params = vec![(**key).clone(), (**value).clone()];
+            let clause = compile_clause(db, pending, &params, goals)?;
+            hoisted.push(Value::box_(
+                resolve_clause_head(db, pending, "map.collect")?,
+                vec![out.clone(), clause],
+            ));
+            Ok(out)
+        }
+        // Brace maps and nested clause literals: not yet compiled in clause
+        // terms (none appear in the current glossary; extend here when one
+        // is needed).
         _ => Err(LoadError::UnsupportedExpr { span }),
     }
 }
@@ -790,6 +897,71 @@ mod tests {
         };
         assert_eq!(rth, id_of(&db, "range.to"));
         assert_eq!(rargs.len(), 3);
+    }
+
+    #[test]
+    fn comprehensions_compile_to_hoisted_collects() {
+        // ADR-0014's desugaring in stored-goal form: `[x for goals]` inside
+        // a clause item splices a list.collect call (fresh output var, the
+        // inline clause as a value) immediately before the enclosing goal,
+        // with the same var in the argument slot. The binding slot is
+        // comprehension-local: it never shares a VarId with an outer `x`.
+        let text = concat!(
+            "db.doc(db.doc(\"doc\"))\n",
+            "list.collect(db.doc(\"lc\"))\n",
+            "goal(db.doc(\"g\"))\n",
+            "ok(db.doc(\"o\"))\n",
+            "foo(db.doc(\"f\")\n",
+            "    [x]::\n",
+            "        test.eq(x, [x for ok()])\n",
+            "    end\n",
+            ")\n",
+        );
+        let mut db = Db::new();
+        load(&mut db, &text);
+        let foo = id_of(&db, "foo");
+        let goal = id_of(&db, "goal");
+        let lc = id_of(&db, "list.collect");
+
+        let clauses = db.attr_values(foo, goal);
+        assert_eq!(clauses.len(), 1);
+        let (_, items) = clauses[0].resolve_box().unwrap();
+        let (_, body) = items[1].resolve_box().unwrap();
+        // hoist first, enclosing goal second (the ADR-0013/0014 splice)
+        assert_eq!(body.len(), 2, "{body:?}");
+        let (collect_head, collect_args) = body[0].resolve_box().unwrap();
+        assert_eq!(collect_head, lc);
+        let (_, inner_clause) = collect_args[1].resolve_box().unwrap();
+        let (_, inner_params) = inner_clause[0].resolve_box().unwrap();
+        assert_eq!(inner_params.len(), 1);
+        let (_, inner_body) = inner_clause[1].resolve_box().unwrap();
+        assert_eq!(inner_body.len(), 1, "ok() enumerates the comprehension");
+        let (eqh, eq_args) = body[1].resolve_box().unwrap();
+        assert_eq!(eqh, crate::idents::id("test.eq"));
+        let x_outer = match &*eq_args[0].0 {
+            crate::value::ValueData::Var { id: Some(id), .. } => id.clone(),
+            other => panic!("expected a var, got {other:?}"),
+        };
+        let x_inner = match &*inner_params[0].0 {
+            crate::value::ValueData::Var { id: Some(id), .. } => id.clone(),
+            other => panic!("expected a var, got {other:?}"),
+        };
+        assert_ne!(x_outer, x_inner, "binding slots are comprehension-local");
+        // the collect's output var is the same value in both spliced slots
+        let out_slot = match &*collect_args[0].0 {
+            crate::value::ValueData::Var { id: Some(id), .. } => id.clone(),
+            other => panic!("expected a var, got {other:?}"),
+        };
+        let eq_slot = match &*eq_args[1].0 {
+            crate::value::ValueData::Var { id: Some(id), .. } => id.clone(),
+            other => panic!("expected a var, got {other:?}"),
+        };
+        assert_eq!(out_slot, eq_slot);
+        assert_eq!(
+            collect_args[0],
+            Value::var_trail("_".into(), out_slot.clone()),
+            "the output var is unnamed (the fresh_unnamed precedent)"
+        );
     }
 
     #[test]

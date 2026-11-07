@@ -1874,6 +1874,30 @@ mod tests {
     }
 
     #[test]
+    fn collect_accepts_a_clause_value() {
+        // the stored-goal form: a clause VALUE as the goal argument — here a
+        // var carrying an expression-position clause literal (which
+        // materializes to the loader's box(clause, [params, goals]) shape);
+        // reconstructs via stored_clause_body and enumerates. This is the
+        // path the glossary runner exercises: the comprehension desugaring
+        // stores `list.collect(out, clause_value)` as a plain call box.
+        let steps = run("c = [x]:: range.to(x, 0, 3) end, list.collect(l, c)");
+        assert_eq!(steps.len(), 1);
+        let l = list_binding(steps[0].as_ref().unwrap(), "l");
+        assert_eq!(l, vec![Value::int(0), Value::int(1), Value::int(2)]);
+        // map.collect takes the same forms (pair clause, two params)
+        let steps = run("c = [k, v]:: range.to(k, 0, 2), v = k + 10 end, map.collect(m, c)");
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        let (_, m) = b.iter().find(|(n, _)| n == "m").unwrap();
+        let map_str = crate::interp::printer::render(m, &Idents::new());
+        assert!(
+            map_str.contains("10") && map_str.contains("11"),
+            "{map_str}"
+        );
+    }
+
+    #[test]
     fn map_collect_forms_and_filters() {
         // pair form: keys ground-checked, values carried
         let steps = run("map.collect(m, [k, v]:: range.to(k, 1, 4), v = k * k end)");

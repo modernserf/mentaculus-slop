@@ -755,10 +755,34 @@ fn term_shape_name(m: &Machine, t: &Term) -> String {
 /// `type_mismatch("goal", received)`, which makes the comprehension
 /// desugaring (which always synthesizes a clause) the idiomatic form and
 /// keeps `list.collect(l, [x]:: ... end)` direct.
-fn collect_clause<'a>(m: &'a Machine, args: &'a [Term]) -> Result<(&'a [Term], &'a [Goal]), Value> {
+/// The goal argument of the collect builtins, as `(params, body)` — owned,
+/// since the dynamic path reconstructs. Two accepted forms:
+///
+/// - a lowered inline clause (`Term::Clause`) — the source-syntax form;
+/// - a **clause value** (`box(clause, [params, goals])`, possibly var-
+///   carried) — the stored-goal form: the glossary loader's comprehension
+///   desugaring compiles an inline clause to a value, and a stored goal's
+///   arguments are values, so stored collects carry the clause as data.
+///   Reconstructed via [`stored_clause_body`]; its var ids are allocator-
+///   fresh (loader-minted, alpha-renamed per write), and the collect
+///   renames the result anyway (the call_clause discipline).
+fn collect_clause(m: &Machine, args: &[Term]) -> Result<(Vec<Term>, Vec<Goal>), Value> {
     match &args[1] {
-        Term::Clause { params, body, .. } => Ok((params, body)),
-        t => Err(type_mismatch("goal", &term_shape_name(m, t))),
+        Term::Clause { params, body, .. } => Ok((params.clone(), body.clone())),
+        _ => {
+            let Some(v) = materialize(&m.subst, &args[1]) else {
+                // the only None route: a map-shaped arg with a non-ground
+                // inner key cannot be produced — goal failure
+                return Err(type_mismatch("goal", "var"));
+            };
+            let d = deref_value(&m.subst, &v);
+            match &*d.0 {
+                ValueData::Box { id, .. } if *id == crate::idents::CLAUSE => {
+                    stored_clause_body(m, &d)
+                }
+                _ => Err(type_mismatch("goal", d.type_name())),
+            }
+        }
     }
 }
 
