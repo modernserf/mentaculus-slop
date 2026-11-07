@@ -428,21 +428,37 @@ test(
 ok(
     db.doc("Overloaded by arity. As a goal, ok() always succeeds with exactly one solution. As a value: ok() is the boolean true; ok(value) is an option holding value (Some); ok(value) paired with fail(error) is a result (Ok/Err). See stdlib.md.")
     db.schema(goal())
+
+    test()::
+        test.ok(ok())
+    end
 )
 
 fail(
     db.doc("Overloaded by arity. As a goal, fail() always fails (zero solutions). As a value: fail() is the boolean false, the empty option (None), or the error result. Values fail via unification; thrown errors are reified via expect.eq. See stdlib.md.")
     db.schema(goal())
+
+    test()::
+        test.fail(fail())
+    end
 )
 
 test.ok(
     db.doc("Test-only assertion that the wrapped goal succeeds (has at least one solution), producing a unit-test-suitable error on failure. See test().")
     db.schema(goal())
+
+    test()::
+        test.ok(ok())
+    end
 )
 
 test.fail(
     db.doc("Test-only assertion that the wrapped goal fails (has zero solutions), producing a unit-test-suitable error on failure. See test().")
     db.schema(goal())
+
+    test()::
+        test.fail(fail())
+    end
 )
 
 expect.eq(
@@ -453,6 +469,12 @@ expect.eq(
 test.eq(
     db.doc("Test-only assertion that expected and received unify, producing a unit-test-suitable error on mismatch. Runtime counterpart: expect.eq.")
     db.schema(goal())
+
+    test()::
+        *(prod, 2, 3)
+        test.eq(prod, 6)
+        test.eq(1, 1)
+    end
 )
 
 boolean(
@@ -473,26 +495,53 @@ result(
 apply(
     db.doc("Calls a goal with additional arguments. When the goal is a clause, the arguments are unified with the clause's parameter list; when the goal is another box (call form), the arguments are prepended to the box's existing items — apply([n], range.to(0, 10)) ≡ range.to(n, 0, 10).")
     db.schema(goal())
+
+    test()::
+        apply([sum], string.concat("foo", "bar"))
+        test.eq(sum, "foobar")
+    end
 )
 
 try_then_else(
     db.doc("Soft-cut-style conditional: try_then_else([try...], [then...], [else...]) evaluates the try block; for every try solution the then block proceeds with that solution's bindings; if the try block has no solutions, the else block runs.")
     db.schema(goal())
+
+    test()::
+        try_then_else([x = 1], [test.eq(x, 1)], [fail()])
+        try_then_else([fail()], [fail()], [ok()])
+    end
 )
 
 try_and(
     db.doc("Concurrent conjunction: try_and([try...], [and...]) evaluates both blocks concurrently, allowing multiple solutions; both sides' solution streams are joined at collection.")
     db.schema(goal())
+
+    test()::
+        try_and([x = 1], [y = 2])
+        test.eq(x, 1)
+        test.eq(y, 2)
+        test.fail(try_and([x = 1], [x = 2]))
+    end
 )
 
 list.collect(
     db.doc("Collects all solutions to a goal into a list, in input order (deterministically, not completion order); collection is the join point for the goal's concurrent tasks. The comprehension [x for ...goals...] is this call written in expression position — strict desugaring: [x for ...goals...] ≡ @list.collect([x]:: ... end), hoisted by the splat (ADR-0013; ADR-0014).")
     db.schema(goal())
+
+    test()::
+        list.collect(nums, [x]:: range.to(x, 0, 3) end)
+        test.eq(nums, [0, 1, 2])
+    end
 )
 
 map.collect(
     db.doc("Collects all solutions to a goal into a map. Maps are sorted, not ordered, so input-order preservation does not apply. The comprehension {x for ...goals...} is this call written in expression position, with the goals wrapped in an inline clause; the pair form {k => v for ...goals...} is this call with a two-parameter [k, v] inline clause — a clause head whose two slots are the collected key and value, each accepting whatever a clause head accepts (ADR-0005; ADR-0015). Strict desugaring: {x for ...goals...} ≡ @map.collect([x]:: ... end) and {k => v for ...goals...} ≡ @map.collect([k, v]:: ... end), hoisted by the splat (ADR-0013; ADR-0014).")
     db.schema(goal())
+
+    test()::
+        map.collect(pairs, [k, v]:: range.to(k, 0, 3), v = k end)
+        test.eq(pairs, {0 => 0, 1 => 1, 2 => 2})
+    end
 )
 
 collect_while(
@@ -513,11 +562,19 @@ use(
 catch(
     db.doc("Defines a dynamically scoped handler for the scope of its body: catch(clause, [body...]). Values thrown with throw from within the body are matched against the clause, the handler runs, and control resumes after the catch block.")
     db.schema(goal())
+
+    test()::
+        catch(err:: test.eq(err, "boom") end, [throw("boom")])
+    end
 )
 
 throw(
     db.doc("Sends a goal (typically an error value) up the dynamic scope to a matching catch handler: throw(goal). Goals after the throw in the sending context are unreachable. The throw bubbles toward a matching catch handler — receiver-selection order among nested receivers is question #21 — cancelling sibling tasks as it goes; an uncaught throw reaches the root and fails the whole computation (ADR-0011).")
     db.schema(goal())
+
+    test()::
+        catch(_:: test.ok(ok()) end, [throw("boom")])
+    end
 )
 
 @(
@@ -603,6 +660,12 @@ ui.size.of(
 string.concat(
     db.doc("String concatenation: string.concat(out, a, b) binds out to the concatenation of a and b. The language has no string operator: + is int/float only (ADR-0012), so concatenation is a stdlib predicate. UTF-8 is closed under concatenation — the concatenation of valid strings is always valid UTF-8, no re-validation. See stdlib.md 'Strings'.")
     db.schema(goal())
+
+    test()::
+        string.concat(greeting, "hello, ", "world")
+        test.eq(greeting, "hello, world")
+        test.fail(string.concat("nope", "hello, ", "world"))
+    end
 )
 
 string.length(
@@ -750,6 +813,10 @@ parser.many(
 range(
     db.doc("The range type. A range value is a two-item box [min, max]; range members are range.to and range.through. One entity, two readings — goal in call position, value in box position — disambiguated by arity. See stdlib.md 'Ranges' and ADR-0017.")
     db.schema(db.schema())
+
+    test()::
+        test.eq([x for range(x, range.to(0, 3))], [0, 1, 2])
+    end
 )
 
 range.to(
@@ -773,6 +840,11 @@ range.through(
     db.doc("Inclusive range member. Goal form: range.through(out, min, max) — out ∈ [min, max], goal-level convenience (≈ range.to(out, min, max+1)). See stdlib.md 'Ranges' and ADR-0017.")
     db.schema(range())
     db.shape([int(), int()])
+
+    test()::
+        test.ok(range.through(10, 0, 10))
+        test.fail(range.through(11, 0, 10))
+    end
 )
 
 random(

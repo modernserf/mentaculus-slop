@@ -364,7 +364,9 @@ fn compile_clause_term(
     scope: &mut HashMap<String, crate::value::VarId>,
     hoisted: &mut Vec<Value>,
     node: &Ast,
-    span: Span,
+    // retained in the signature for future arms (and the recursive call
+    // shape); current arms take their spans from the nodes they inspect
+    _span: Span,
 ) -> Result<Value, LoadError> {
     match node {
         Ast::Int(i) => Ok(Value::int(*i)),
@@ -471,10 +473,113 @@ fn compile_clause_term(
             ));
             Ok(out)
         }
-        // Brace maps and nested clause literals: not yet compiled in clause
-        // terms (none appear in the current glossary; extend here when one
-        // is needed).
-        _ => Err(LoadError::UnsupportedExpr { span }),
+        // Brace maps in value position: the compile_value arm, clause-scoped
+        // — keys and values are terms (variables allowed in values; keys
+        // ground at insertion is the runtime rule, ADR-0004, not a load-time
+        // check, mirroring compile_value). Nested comprehension hoists splice
+        // into the enclosing goal via the threaded `hoisted`.
+        Ast::Map(items) => {
+            let mut map = im::OrdMap::new();
+            for item in items {
+                match &item.node {
+                    crate::ast::MapItem::Bare(key) => {
+                        map.insert(
+                            compile_clause_term(db, pending, scope, hoisted, &key.node, key.span)?,
+                            None,
+                        );
+                    }
+                    crate::ast::MapItem::Pair { key, value } => {
+                        map.insert(
+                            compile_clause_term(db, pending, scope, hoisted, &key.node, key.span)?,
+                            Some(compile_clause_term(
+                                db,
+                                pending,
+                                scope,
+                                hoisted,
+                                &value.node,
+                                value.span,
+                            )?),
+                        );
+                    }
+                }
+            }
+            Ok(Value::map(map))
+        }
+        // Clause literals in value position: the three headful/anonymous
+        // forms compile to their documented value shapes — the same shapes
+        // `materialize` produces for lowered clause literals (interp/unify.rs),
+        // so a stored literal and a machine-materialized one are identical.
+        // The body compiles through `compile_clause` — its own fresh scope
+        // (the per-clause-literal rule), hoists spliced into the literal's
+        // own body.
+        Ast::ListClause(params, body) => compile_clause(db, pending, params, body),
+        Ast::BoxClause(name, params, body) => {
+            // named form: the head box folds its params
+            // (`some.clause(x):: … end` → clause(some.clause(x), [goals]))
+            let mut scope2 = HashMap::new();
+            let mut head_items = im::Vector::new();
+            for p in params {
+                let mut scratch = Vec::new();
+                head_items.push_back(compile_clause_term(
+                    db,
+                    pending,
+                    &mut scope2,
+                    &mut scratch,
+                    &p.node,
+                    p.span,
+                )?);
+                if !scratch.is_empty() {
+                    return Err(LoadError::UnsupportedExpr { span: p.span });
+                }
+            }
+            let head = Value::box_(resolve_clause_head(db, pending, name)?, head_items);
+            let mut body_v = im::Vector::new();
+            for g in body {
+                let mut hoisted2 = Vec::new();
+                let goal =
+                    compile_clause_term(db, pending, &mut scope2, &mut hoisted2, &g.node, g.span)?;
+                for h in hoisted2 {
+                    body_v.push_back(h);
+                }
+                body_v.push_back(goal);
+            }
+            Ok(Value::box_(
+                crate::idents::CLAUSE,
+                vec![head, Value::list(body_v)],
+            ))
+        }
+        Ast::VarClause(name, body) => {
+            // bare-variable head (`err:: … end` — the ADR-0016 catch-all
+            // handler form): the head slot is the pattern var itself; the
+            // handler body co-refers with it (one scope, like the
+            // interpreter's handler-scope pin)
+            let mut scope2 = HashMap::new();
+            let head_var = if name == "_" {
+                Value::var_trail("_".into(), crate::value::VarId::fresh())
+            } else {
+                let id = crate::value::VarId::fresh();
+                scope2.insert(name.clone(), id.clone());
+                Value::var_trail(name.clone(), id)
+            };
+            let mut body_v = im::Vector::new();
+            for g in body {
+                let mut hoisted2 = Vec::new();
+                let goal =
+                    compile_clause_term(db, pending, &mut scope2, &mut hoisted2, &g.node, g.span)?;
+                for h in hoisted2 {
+                    body_v.push_back(h);
+                }
+                body_v.push_back(goal);
+            }
+            Ok(Value::box_(
+                crate::idents::CLAUSE,
+                vec![head_var, Value::list(body_v)],
+            ))
+        } // The match above is now exhaustive over the Ast: every concrete-
+          // syntax node compiles in clause terms except splat (`@goal(...)` —
+          // the operator-as-box-head parse gives a plain box whose head has no
+          // dispatchable builtin). A new Ast variant fails compilation here,
+          // forcing an explicit compile_clause_term decision.
     }
 }
 
@@ -509,11 +614,13 @@ fn resolve_clause_head(
 // (the test builtins' assertion failure) fails with its message slot; any
 // other throw fails with its rendered error; zero solutions fail plainly.
 //
-// Effects: the current glossary tests are pure (`range.to` enumeration), so
-// the machine's base environment suffices. When effectful assertions land
-// (`random`/`uuid.now` — glossary: "tests provide deterministic handlers
-// via provide"), the runner must establish that deterministic environment
-// first.
+// Effects: every current glossary test is pure (range enumeration, string
+// concatenation, control flow), so the machine's base environment suffices.
+// When effectful assertions land (`random`/`uuid.now` — glossary: "tests
+// provide deterministic handlers via provide"), the runner must establish
+// that deterministic environment first; database goals would couple tests
+// to the loaded glossary's own datoms (the session basis IS the loaded
+// file), so write-side assertions want their own fixture story first.
 #[cfg(test)]
 pub(crate) mod test_runner {
     use crate::interp::machine::Machine;

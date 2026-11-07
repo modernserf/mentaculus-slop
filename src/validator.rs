@@ -46,6 +46,14 @@ pub const TYPE_CAPABLE: &[&str] = &[
 /// this pass; exact structural conformance is the follow-up.
 pub const MUST_HAVE_SHAPE: &[&str] = &["color.rgba", "ui.position"];
 
+/// The fixed operator set (ADR-0012). Operators are builtin boxes, not
+/// glossary entities — they cannot even parse as entry heads (an entry head
+/// must be an ident) — so the ident-resolution check exempts them: an
+/// operator-as-box-head goal (`*(prod, 2, 3)`, language.md's box-head form)
+/// is a reference to the fixed builtin surface, resolved by the loader's
+/// UUIDv5 fallback, not an undefined ident.
+pub const OPERATORS: &[&str] = &["=", "!=", "<", ">", "<=", ">=", "+", "-", "*", "/"];
+
 /// A parsed top-level entry box: its head ident and its items.
 #[derive(Debug, Clone)]
 pub struct Entry {
@@ -188,8 +196,9 @@ pub fn validate(entries: &[Entry]) -> Result<(), String> {
             }
         }
         // 3. ident resolution: every referenced box head is a defined entry
+        // (or a fixed operator — builtin boxes, never entries)
         for ident in box_heads_in(&entry.items) {
-            if !heads.contains(&ident.as_str()) {
+            if !heads.contains(&ident.as_str()) && !OPERATORS.contains(&ident.as_str()) {
                 errors.push(format!(
                     "entry {} references undefined ident {}()",
                     entry.head, ident
@@ -417,6 +426,18 @@ mod tests {
                 .unwrap_err()
                 .contains("undefined ident ghost")
         );
+
+        // fault 3b: operator box heads are exempt (builtin boxes, never
+        // entries — ADR-0012's fixed set resolves via the loader's UUIDv5
+        // fallback), while a non-operator unknown head still reports
+        let text = concat!(
+            "db.doc(db.doc(\"doc\"))\n",
+            "test(db.doc(\"t\"))\n",
+            "foo(db.doc(\"x\") test():: *(p, 2, 3), ghost() end)\n",
+        );
+        let errs = validate(&entries(text)).unwrap_err();
+        assert!(errs.contains("undefined ident ghost"), "{errs}");
+        assert!(!errs.contains("undefined ident *"), "{errs}");
 
         // fault 4: type-capable entity not a member of db.type
         let text = "value(db.doc(\"v\"))\nint(db.doc(\"i\") db.schema(value()))\n";

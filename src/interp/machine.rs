@@ -2361,6 +2361,25 @@ mod tests {
         );
     }
 
+    #[test]
+    fn stored_control_flow_reconstructs_from_materialized_values() {
+        // the machine's own materialization of control flow round-trips
+        // through the stored-goal reader: a clause literal whose body lowers
+        // to IfElse/Catch materializes to the documented boxes
+        // (try_then_else(3 goal lists), catch(handlerClause, [body])), and
+        // stored_goals rebuilds runnable IR from them — the same shapes the
+        // glossary loader compiles. Both control-flow provenances (loader-
+        // minted v7 heads, machine-materialized UUIDv5 heads) resolve by
+        // name and run identically.
+        let steps =
+            run("c = [x]:: try_then_else([x = 1], [test.eq(x, 1)], [fail()]) end, test.ok(c)");
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].is_ok());
+        let steps = run("c = [e]:: catch(err:: test.eq(err, 1) end, [throw(1)]) end, test.ok(c)");
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].is_ok());
+    }
+
     // ---- Phase ③: clause-head expressions in reverse (item 1) ----
 
     #[test]

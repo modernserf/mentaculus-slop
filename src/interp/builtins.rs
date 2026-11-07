@@ -573,11 +573,16 @@ pub fn range_member(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow
         Some(v) => deref_value(&m.subst, &v),
         None => return Flow::Fail,
     };
-    // Match the box head **by uuid** (`idents::id("range.to")`), not by
-    // round-tripping through the session name table.
-    let range_to_head = crate::idents::id("range.to");
+    // Match the box head **by name** through the session ident table. Both
+    // range-value provenances resolve: machine-materialized values bake the
+    // UUIDv5 derivation (goal_value, interp/unify.rs) while glossary-stored
+    // values carry the loader's minted v7 id (`range.to` is a recorded
+    // entry) — both sync to the same name, so both are range values. A pure
+    // uuid match would silently reject every stored one.
     let (min, max) = match &*rv.0 {
-        ValueData::Box { id, items } if *id == range_to_head && items.len() == 2 => {
+        ValueData::Box { id, items }
+            if m.idents.name(id) == Some("range.to") && items.len() == 2 =>
+        {
             let min_v = deref_value(&m.subst, &items[0]);
             let min = match &*min_v.0 {
                 ValueData::Int(x) => *x,
@@ -1174,21 +1179,18 @@ fn test_report(message: String) -> Value {
 /// Reconstruct runnable IR from a *stored clause value* — the loader's
 /// `box(clause, [params-list, goals-list])` shape (language.md § Glossary
 /// entry format) — as `(params, body)`. This is the read side of the
-/// loader's compile: each body goal must be a plain call box
-/// `box(head-id, items)` (the only goal shape the loader produces) and
-/// becomes `Goal::Call`; params re-embed via `value_to_term`. Head ids
-/// resolve by name through the session ident table — a machine that has
-/// synced the loaded `db.ident` datoms (the `:load` walk) resolves
-/// glossary-minted v7 heads; builtin-registered heads resolve through the
-/// startup seeds. Variables in the value re-embed LIVE (`Term::Var` with
-/// the stored `VarId`) — safe against caller state because stored values
-/// carry allocator-fresh ids (the loader mints them; the transaction layer
-/// alpha-renames per write).
+/// loader's compile: each body goal reconstructs through [`stored_goal`];
+/// params re-embed via `value_to_term`. Head ids resolve by name through
+/// the session ident table — a machine that has synced the loaded
+/// `db.ident` datoms (the `:load` walk) resolves glossary-minted v7 heads;
+/// builtin-registered heads resolve through the startup seeds. Variables in
+/// the value re-embed LIVE (`Term::Var` with the stored `VarId`) — safe
+/// against caller state because stored values carry allocator-fresh ids
+/// (the loader mints them; the transaction layer alpha-renames per write).
 ///
-/// v1 limit, honest throw: the loader compiles only call-form goals (plain
-/// boxes; operators compile to operator boxes), so other goal values —
-/// lists (conjunctions), `try_then_else`/`catch` boxes, nested clauses —
-/// throw `type_mismatch` here rather than reconstruct half-understood IR.
+/// v1 limit, honest throw: a clause value in *goal* position (registration —
+/// `Goal::Define`) stays unsupported; goal-position `clause` boxes throw
+/// `type_mismatch` rather than reconstruct half-understood IR.
 pub(crate) fn stored_clause_body(m: &Machine, v: &Value) -> Result<(Vec<Term>, Vec<Goal>), Value> {
     let (id, items) = v
         .resolve_box()
@@ -1210,54 +1212,148 @@ pub(crate) fn stored_clause_body(m: &Machine, v: &Value) -> Result<(Vec<Term>, V
     }
     let mut body = Vec::with_capacity(goals.len());
     for g in goals {
-        let (head_id, goal_items) = g
-            .resolve_box()
-            .map_err(|_| type_mismatch("goal value", g.type_name()))?;
-        let name = match m.idents.name(&head_id) {
-            Some(n) => n.to_string(),
-            None => {
-                return Err(does_not_exist(
-                    &format!("<box:{head_id}>"),
-                    goal_items.len(),
-                ));
-            }
-        };
-        let mut args = Vec::with_capacity(goal_items.len());
-        for item in goal_items.iter() {
-            args.push(value_to_term(item)?);
-        }
-        body.push(Goal::Call { head: name, args });
+        body.extend(stored_goals(m, g)?);
     }
     Ok((params_t, body))
+}
+
+/// The items of a stored list value, or an honest type_mismatch.
+fn stored_list(v: &Value) -> Result<&im::Vector<Value>, Value> {
+    match &*v.0 {
+        ValueData::Box { id, items } if *id == crate::idents::LIST => Ok(items),
+        _ => Err(type_mismatch("list", v.type_name())),
+    }
+}
+
+/// Reconstruct the runnable IR for one stored *goal value* — the materialized
+/// form of a goal (goal_value, interp/unify.rs), which is what the loader
+/// compiles clause bodies to. Returns a goal SEQUENCE (the
+/// `lower_goal_item` contract): plain call boxes become one `Goal::Call`;
+/// the control constructs reconstruct to their IR shapes, matched **by
+/// name** (both value provenances resolve through the session ident table:
+/// machine-materialized control boxes bake the UUIDv5 derivation, loader-
+/// stored ones carry the glossary entry's minted v7 id — without the
+/// reconstruction they would dispatch-miss, since `try_then_else`/`try_and`/
+/// `catch` have no builtin arms — lowering rewrites their goal-position
+/// calls). Materialized shapes, per goal_value:
+///
+/// - `try_then_else(tryBlock, thenBlock, elseBlock)` — three goal lists →
+///   `Goal::IfElse`;
+/// - `try_and(aBlock, bBlock)` — two goal lists → their FLAT concatenation
+///   (exactly what lowering produces — the machine's Conj arm splices
+///   elementwise, so a flat vector is the same goal sequence);
+/// - `catch(handlerClause, [body...])` — the handler a clause value whose
+///   head slot is the pattern (a bare var for the catch-all `err::` form, a
+///   head box folding its params otherwise) → `Goal::Catch`.
+fn stored_goals(m: &Machine, v: &Value) -> Result<Vec<Goal>, Value> {
+    if let ValueData::Box { id, .. } = &*v.0 {
+        if *id == crate::idents::CLAUSE {
+            // A clause value in goal position would be a registration
+            // (`Goal::Define`) — out of scope for stored goals.
+            return Err(type_mismatch("goal value", "clause"));
+        }
+    }
+    let (head_id, items) = v
+        .resolve_box()
+        .map_err(|_| type_mismatch("goal value", v.type_name()))?;
+    let name = match m.idents.name(&head_id) {
+        Some(n) => n.to_string(),
+        None => return Err(does_not_exist(&format!("<box:{head_id}>"), items.len())),
+    };
+    let block = |i: usize| -> Result<Vec<Goal>, Value> {
+        let list = stored_list(&items[i])?;
+        let mut out = Vec::with_capacity(list.len());
+        for g in list.iter() {
+            out.extend(stored_goals(m, g)?);
+        }
+        Ok(out)
+    };
+    match name.as_str() {
+        "try_then_else" => {
+            if items.len() != 3 {
+                return Err(type_mismatch(
+                    "try_then_else blocks",
+                    &items.len().to_string(),
+                ));
+            }
+            Ok(vec![Goal::IfElse {
+                try_goals: block(0)?,
+                then_goals: block(1)?,
+                else_goals: block(2)?,
+            }])
+        }
+        "try_and" => {
+            if items.len() != 2 {
+                return Err(type_mismatch("try_and blocks", &items.len().to_string()));
+            }
+            let mut out = block(0)?;
+            out.extend(block(1)?);
+            Ok(out)
+        }
+        "catch" => {
+            if items.len() != 2 {
+                return Err(type_mismatch(
+                    "catch handler and body",
+                    &items.len().to_string(),
+                ));
+            }
+            // the handler is a clause value: box(clause, [pattern, goals])
+            let (cid, citems) = items[0]
+                .resolve_box()
+                .map_err(|_| type_mismatch("clause", items[0].type_name()))?;
+            if cid != crate::idents::CLAUSE || citems.len() != 2 {
+                return Err(type_mismatch("clause", items[0].type_name()));
+            }
+            let list = stored_list(&citems[1])?;
+            let mut handler_body = Vec::with_capacity(list.len());
+            for g in list.iter() {
+                handler_body.extend(stored_goals(m, g)?);
+            }
+            Ok(vec![Goal::Catch {
+                pattern: value_to_term(&citems[0])?,
+                handler_body,
+                body: block(1)?,
+            }])
+        }
+        _ => {
+            let mut args = Vec::with_capacity(items.len());
+            for item in items.iter() {
+                args.push(value_to_term(item)?);
+            }
+            Ok(vec![Goal::Call { head: name, args }])
+        }
+    }
 }
 
 /// A `test.*` wrapped-goal argument → the body goals to enumerate, over the
 /// three goal forms `apply` accepts:
 ///
 /// - **Call form** (the glossary examples: `test.ok(range.to(5, 0, 10))`):
-///   the argument box's head resolves by name and its items ARE the call
-///   arguments — the caller's variables inside stay live (the call-form
-///   semantics; `for_each_solution` restores the subst afterwards, so a
-///   successful `test.ok` leaves no bindings behind).
+///   the argument box reconstructs through [`stored_goal`] — a plain call
+///   box's items ARE the call arguments (the caller's variables inside stay
+///   live; `for_each_solution` restores the subst afterwards, so a
+///   successful `test.ok` leaves no bindings behind), and a control
+///   construct's box reconstructs to its IR shape.
 /// - **Clause form** (an inline `[x]:: … end`): the body enumerates with
 ///   the clause's own variables — fresh at lowering (each clause literal
 ///   scopes its own), so no alpha-rename is needed here; free parameter
 ///   slots enumerate as fresh variables.
-/// - **Dynamic form** (a variable): dereferences to a call box → call form,
-///   or to a stored clause value → [`stored_clause_body`] (where `apply`
-///   throws, the test surface can run the loaded shape). Unbound → the
-///   `apply` precedent's throw.
+/// - **Dynamic form** (a variable): dereferences to a call box →
+///   [`stored_goal`], or to a stored clause value → [`stored_clause_body`]
+///   (where `apply` throws, the test surface can run the loaded shape).
+///   Unbound → the `apply` precedent's throw.
 fn wrapped_goal_body(m: &mut Machine, arg: &Term) -> Result<Vec<Goal>, Value> {
     match arg {
-        Term::Box { head, items } => {
-            let name = match m.idents.name(head) {
-                Some(n) => n.to_string(),
-                None => return Err(does_not_exist(&format!("<box:{head}>"), items.len())),
+        Term::Box { .. } => {
+            let v = match materialize(&m.subst, arg) {
+                Some(v) => v,
+                None => {
+                    // the only None route: a map-shaped item with a
+                    // non-ground inner key cannot be produced (ADR-0004)
+                    return Err(type_mismatch("goal", "unproducible map key"));
+                }
             };
-            Ok(vec![Goal::Call {
-                head: name,
-                args: items.clone(),
-            }])
+            Ok(stored_goals(m, &v)?)
         }
         Term::Clause { body, .. } => {
             // Fresh-at-lowering scope: enumerate the body as-is. Parameter
@@ -1275,17 +1371,7 @@ fn wrapped_goal_body(m: &mut Machine, arg: &Term) -> Result<Vec<Goal>, Value> {
                 ValueData::Box { id, .. } if *id == crate::idents::CLAUSE => {
                     Ok(stored_clause_body(m, &d)?.1)
                 }
-                ValueData::Box { id, items } => {
-                    let name = match m.idents.name(id) {
-                        Some(n) => n.to_string(),
-                        None => return Err(does_not_exist(&format!("<box:{id}>"), items.len())),
-                    };
-                    let mut args = Vec::with_capacity(items.len());
-                    for item in items.iter() {
-                        args.push(value_to_term(item)?);
-                    }
-                    Ok(vec![Goal::Call { head: name, args }])
-                }
+                ValueData::Box { .. } => stored_goals(m, &d),
                 _ => Err(type_mismatch("goal", d.type_name())),
             }
         }
