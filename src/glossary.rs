@@ -105,9 +105,12 @@ impl LoadError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoadSummary {
     pub entities_minted: usize,
-    /// Datoms handed to the transaction (attr datoms + `db.ident` datoms for
-    /// minted entities; the per-tx `db.tx.command` datom is added by
-    /// `Db::transact` itself).
+    /// Datoms handed to the transaction: `db.ident` datoms for minted
+    /// entities, attr datoms after the ADR-0025 idempotence filter (an
+    /// (entity, attr) already holding the value contributes nothing; a
+    /// differing prior value contributes its Retract plus the new Assert —
+    /// so a re-load of unchanged text carries zero data datoms). The per-tx
+    /// `db.tx.command` datom is added by `Db::transact` itself.
     pub datoms_inserted: usize,
 }
 
@@ -142,7 +145,9 @@ pub fn load_glossary_into(
         }
     }
 
-    // Pass 2: compile each attr item into a data datom.
+    // Pass 2: compile each attr item into a staged (entity, attr, value)
+    // triple; the idempotence diff below turns the staged set into datoms.
+    let mut staged: Vec<(uuid::Uuid, uuid::Uuid, Value)> = Vec::new();
     for entry in &entries {
         let entity = pending
             .get(&entry.head)
@@ -183,13 +188,70 @@ pub fn load_glossary_into(
                     name: head.clone(),
                     span: item.span,
                 })?;
-            datoms.push(Datom {
-                entity,
-                attribute,
-                op: Op::Assert,
-                value,
-                tx: uuid::Uuid::nil(),
-            });
+            staged.push((entity, attribute, value));
+        }
+    }
+
+    // ADR-0025, idempotent load — per-(entity, attr) set diff. The staged
+    // items group by key (first-seen order preserved); against the current
+    // basis: values the file carries but the basis lacks are asserted, values
+    // the basis holds but the file doesn't are retracted (ADR-0009's
+    // carry-the-retract discipline, all in this one transaction), and
+    // values present on both sides are untouched — re-asserting one would
+    // make db.datom match it twice (database.md: "asserted in two
+    // transactions ... matches twice"), and a same-(e,a,v) retract +
+    // re-assert in one tx is impossible by construction anyway (TEAV orders
+    // Assert before Retract as the final tiebreak, so replay would end
+    // retracted). The diff is per KEY, not per item: repeated attrs
+    // (`db.index`, `db.schema`, `db.schema.attr_required`, …) hold several
+    // values on one (entity, attr), so a per-item pass would retract each
+    // earlier value as the next one arrives. Re-loading an edited file
+    // therefore replaces exactly the changed attrs — the development loop,
+    // and what keeps one goal() clause per (entity, arity) for the dispatch
+    // fallback (ADR-0025). Duplicate values within one file dedupe silently
+    // (a repeated identical datom carries no information); renamed-away
+    // entities are out of scope: a head name change is a new entity, the
+    // old one lingers (append-only log; no tombstone story in this slice).
+    let mut order: Vec<(uuid::Uuid, uuid::Uuid)> = Vec::new();
+    let mut grouped: HashMap<(uuid::Uuid, uuid::Uuid), Vec<Value>> = HashMap::new();
+    for (entity, attribute, value) in staged {
+        match grouped.entry((entity, attribute)) {
+            std::collections::hash_map::Entry::Occupied(mut slot) => {
+                let values = slot.get_mut();
+                if !values.contains(&value) {
+                    values.push(value);
+                }
+            }
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(vec![value]);
+                order.push((entity, attribute));
+            }
+        }
+    }
+    for (entity, attribute) in order {
+        let news = &grouped[&(entity, attribute)];
+        let prior = checkout.attr_values(entity, attribute);
+        for p in &prior {
+            if !news.contains(p) {
+                datoms.push(Datom {
+                    entity,
+                    attribute,
+                    op: Op::Retract,
+                    value: p.clone(),
+                    tx: uuid::Uuid::nil(),
+                });
+            }
+        }
+        for v in news {
+            if !prior.contains(v) {
+                datoms.push(Datom {
+                    entity,
+                    attribute,
+                    op: Op::Assert,
+                    value: v.clone(),
+                    tx: uuid::Uuid::nil(),
+                });
+            }
         }
     }
 
@@ -303,11 +365,14 @@ fn compile_value(
 /// attr form `test():: … end` → `clause([], [test.ok(…), …])`, the paren
 /// items being the clause's params).
 ///
-/// Variables are fresh per clause, in one scope, exactly as the interpreter's
-/// lowering scopes a clause literal (`lower_clause`): each name mints one
-/// `VarId` on first occurrence (params lower first) and every later
-/// occurrence of the name — in the params or the body — reuses it; `_` is a
-/// fresh unnamed var per occurrence. Head resolution inside the clause
+/// Variables are scoped per clause, exactly as the interpreter's lowering
+/// scopes a clause literal (`lower_clause`): each name mints one `VarId` on
+/// first occurrence and every later occurrence of the name — in the params
+/// or the body — reuses it; `_` is a fresh unnamed var per occurrence. The
+/// ids come from a per-clause-compile counter (ADR-0025), so identical text
+/// compiles to identical stored values across loads; every runtime consumer
+/// alpha-renames before unification, so scope-local numbers are safe to
+/// store. Head resolution inside the clause
 /// follows the session rule of ADR-0023(b) — see [`resolve_clause_head`].
 fn compile_clause(
     db: &Db,
@@ -315,6 +380,13 @@ fn compile_clause(
     params: &[Spanned<Ast>],
     body: &[Spanned<Ast>],
 ) -> Result<Value, LoadError> {
+    // The clause scope's var-id counter (ADR-0025): per-clause-compile
+    // numbering, so identical clause text compiles to identical stored
+    // values across loads — the idempotence filter's skip-if-present rule
+    // depends on it. Nested clause literals (value position) and
+    // comprehension binding clauses get their own counters, matching the
+    // interpreter's per-clause-literal scope rule.
+    let mut counter = 0u64;
     let mut scope: HashMap<String, crate::value::VarId> = HashMap::new();
     let mut params_v = im::Vector::new();
     for p in params {
@@ -327,6 +399,7 @@ fn compile_clause(
             db,
             pending,
             &mut scope,
+            &mut counter,
             &mut scratch,
             &p.node,
             p.span,
@@ -344,7 +417,15 @@ fn compile_clause(
         // splices innermost-first (its compile_clause call applies the same
         // rule recursively).
         let mut hoisted = Vec::new();
-        let goal = compile_clause_term(db, pending, &mut scope, &mut hoisted, &g.node, g.span)?;
+        let goal = compile_clause_term(
+            db,
+            pending,
+            &mut scope,
+            &mut counter,
+            &mut hoisted,
+            &g.node,
+            g.span,
+        )?;
         for h in hoisted {
             goals_v.push_back(h);
         }
@@ -362,12 +443,19 @@ fn compile_clause_term(
     db: &Db,
     pending: &HashMap<String, uuid::Uuid>,
     scope: &mut HashMap<String, crate::value::VarId>,
+    counter: &mut u64,
     hoisted: &mut Vec<Value>,
     node: &Ast,
     // retained in the signature for future arms (and the recursive call
     // shape); current arms take their spans from the nodes they inspect
     _span: Span,
 ) -> Result<Value, LoadError> {
+    // the clause scope's reproducible var-id allocation (ADR-0025)
+    let next_var = |counter: &mut u64| {
+        let id = crate::value::VarId::scoped(*counter);
+        *counter += 1;
+        id
+    };
     match node {
         Ast::Int(i) => Ok(Value::int(*i)),
         Ast::Float(f) => Ok(Value::float(*f)),
@@ -375,12 +463,10 @@ fn compile_clause_term(
         // `_` is a fresh unnamed var per occurrence — the placeholder
         // precedent (`fresh_unnamed`); unnamed vars render as `_`
         // (materialize's convention).
-        Ast::Ident(name) if name == "_" => {
-            Ok(Value::var_trail("_".into(), crate::value::VarId::fresh()))
-        }
+        Ast::Ident(name) if name == "_" => Ok(Value::var_trail("_".into(), next_var(counter))),
         Ast::Ident(name) => {
             let id = scope.get(name).cloned().unwrap_or_else(|| {
-                let id = crate::value::VarId::fresh();
+                let id = next_var(counter);
                 scope.insert(name.clone(), id.clone());
                 id
             });
@@ -391,7 +477,7 @@ fn compile_clause_term(
             let mut compiled = im::Vector::new();
             for item in items {
                 compiled.push_back(compile_clause_term(
-                    db, pending, scope, hoisted, &item.node, item.span,
+                    db, pending, scope, counter, hoisted, &item.node, item.span,
                 )?);
             }
             Ok(Value::box_(id, compiled))
@@ -400,7 +486,7 @@ fn compile_clause_term(
             let mut compiled = im::Vector::new();
             for item in items {
                 compiled.push_back(compile_clause_term(
-                    db, pending, scope, hoisted, &item.node, item.span,
+                    db, pending, scope, counter, hoisted, &item.node, item.span,
                 )?);
             }
             Ok(Value::list(compiled))
@@ -416,12 +502,12 @@ fn compile_clause_term(
         // rhs compiles before the outer hoist pushes.
         Ast::BinaryOp { op, lhs, rhs } => {
             let id = resolve_clause_head(db, pending, op)?;
-            let l = compile_clause_term(db, pending, scope, hoisted, &lhs.node, lhs.span)?;
-            let r = compile_clause_term(db, pending, scope, hoisted, &rhs.node, rhs.span)?;
+            let l = compile_clause_term(db, pending, scope, counter, hoisted, &lhs.node, lhs.span)?;
+            let r = compile_clause_term(db, pending, scope, counter, hoisted, &rhs.node, rhs.span)?;
             if matches!(op.as_str(), "=" | "!=" | "<" | ">" | "<=" | ">=") {
                 Ok(Value::box_(id, vec![l, r]))
             } else {
-                let out = Value::var_trail("_".into(), crate::value::VarId::fresh());
+                let out = Value::var_trail("_".into(), next_var(counter));
                 hoisted.push(Value::box_(id, vec![out.clone(), l, r]));
                 Ok(out)
             }
@@ -434,6 +520,7 @@ fn compile_clause_term(
                     db,
                     pending,
                     scope,
+                    counter,
                     hoisted,
                     &operand.node,
                     operand.span,
@@ -453,7 +540,7 @@ fn compile_clause_term(
         // clause is the key-only (set) form, two parameters the pair form
         // (ADR-0005).
         Ast::ListComp { binding, goals } => {
-            let out = Value::var_trail("_".into(), crate::value::VarId::fresh());
+            let out = Value::var_trail("_".into(), next_var(counter));
             let clause = compile_clause(db, pending, std::slice::from_ref(&**binding), goals)?;
             hoisted.push(Value::box_(
                 resolve_clause_head(db, pending, "list.collect")?,
@@ -462,7 +549,7 @@ fn compile_clause_term(
             Ok(out)
         }
         Ast::SetComp { binding, goals } => {
-            let out = Value::var_trail("_".into(), crate::value::VarId::fresh());
+            let out = Value::var_trail("_".into(), next_var(counter));
             let clause = compile_clause(db, pending, std::slice::from_ref(&**binding), goals)?;
             hoisted.push(Value::box_(
                 resolve_clause_head(db, pending, "map.collect")?,
@@ -471,7 +558,7 @@ fn compile_clause_term(
             Ok(out)
         }
         Ast::MapComp { key, value, goals } => {
-            let out = Value::var_trail("_".into(), crate::value::VarId::fresh());
+            let out = Value::var_trail("_".into(), next_var(counter));
             // the pair sides are two clause-head parameter slots (ADR-0015);
             // cloned here only to fit compile_clause's slice-of-nodes shape
             let params = vec![(**key).clone(), (**value).clone()];
@@ -493,17 +580,22 @@ fn compile_clause_term(
                 match &item.node {
                     crate::ast::MapItem::Bare(key) => {
                         map.insert(
-                            compile_clause_term(db, pending, scope, hoisted, &key.node, key.span)?,
+                            compile_clause_term(
+                                db, pending, scope, counter, hoisted, &key.node, key.span,
+                            )?,
                             None,
                         );
                     }
                     crate::ast::MapItem::Pair { key, value } => {
                         map.insert(
-                            compile_clause_term(db, pending, scope, hoisted, &key.node, key.span)?,
+                            compile_clause_term(
+                                db, pending, scope, counter, hoisted, &key.node, key.span,
+                            )?,
                             Some(compile_clause_term(
                                 db,
                                 pending,
                                 scope,
+                                counter,
                                 hoisted,
                                 &value.node,
                                 value.span,
@@ -525,7 +617,9 @@ fn compile_clause_term(
         Ast::BoxClause(name, params, body) => {
             // named form: the head box folds its params
             // (`some.clause(x):: … end` → clause(some.clause(x), [goals]))
+            // — its own scope and counter (the per-clause-literal rule)
             let mut scope2 = HashMap::new();
+            let mut counter2 = 0u64;
             let mut head_items = im::Vector::new();
             for p in params {
                 let mut scratch = Vec::new();
@@ -533,6 +627,7 @@ fn compile_clause_term(
                     db,
                     pending,
                     &mut scope2,
+                    &mut counter2,
                     &mut scratch,
                     &p.node,
                     p.span,
@@ -545,8 +640,15 @@ fn compile_clause_term(
             let mut body_v = im::Vector::new();
             for g in body {
                 let mut hoisted2 = Vec::new();
-                let goal =
-                    compile_clause_term(db, pending, &mut scope2, &mut hoisted2, &g.node, g.span)?;
+                let goal = compile_clause_term(
+                    db,
+                    pending,
+                    &mut scope2,
+                    &mut counter2,
+                    &mut hoisted2,
+                    &g.node,
+                    g.span,
+                )?;
                 for h in hoisted2 {
                     body_v.push_back(h);
                 }
@@ -561,20 +663,33 @@ fn compile_clause_term(
             // bare-variable head (`err:: … end` — the ADR-0016 catch-all
             // handler form): the head slot is the pattern var itself; the
             // handler body co-refers with it (one scope, like the
-            // interpreter's handler-scope pin)
+            // interpreter's handler-scope pin) — its own scope and counter
             let mut scope2 = HashMap::new();
+            let mut counter2 = 0u64;
+            let next_var2 = |counter: &mut u64| {
+                let id = crate::value::VarId::scoped(*counter);
+                *counter += 1;
+                id
+            };
             let head_var = if name == "_" {
-                Value::var_trail("_".into(), crate::value::VarId::fresh())
+                Value::var_trail("_".into(), next_var2(&mut counter2))
             } else {
-                let id = crate::value::VarId::fresh();
+                let id = next_var2(&mut counter2);
                 scope2.insert(name.clone(), id.clone());
                 Value::var_trail(name.clone(), id)
             };
             let mut body_v = im::Vector::new();
             for g in body {
                 let mut hoisted2 = Vec::new();
-                let goal =
-                    compile_clause_term(db, pending, &mut scope2, &mut hoisted2, &g.node, g.span)?;
+                let goal = compile_clause_term(
+                    db,
+                    pending,
+                    &mut scope2,
+                    &mut counter2,
+                    &mut hoisted2,
+                    &g.node,
+                    g.span,
+                )?;
                 for h in hoisted2 {
                     body_v.push_back(h);
                 }
@@ -749,6 +864,121 @@ mod tests {
             .first()
             .copied()
             .unwrap_or_else(|| panic!("no ident {name}"))
+    }
+
+    const RELOAD_FIXTURE_V1: &str = r#"
+goal(db.doc("the goal attr"))
+db.doc(db.doc("the doc attr"))
+db.attr(db.doc("attr schema"))
+dbl(
+    db.doc("version one: doubling")
+    [out, n]::
+        out = n + n
+    end
+)
+"#;
+
+    const RELOAD_FIXTURE_V2: &str = r#"
+goal(db.doc("the goal attr"))
+db.doc(db.doc("the doc attr"))
+db.attr(db.doc("attr schema"))
+dbl(
+    db.doc("version two: squaring")
+    [out, n]::
+        out = n * n
+    end
+)
+"#;
+
+    #[test]
+    fn reload_of_unchanged_text_carries_no_datoms() {
+        // ADR-0025 idempotent load: every (entity, attr) already holds the
+        // value the second load would assert, so the second transaction is a
+        // no-op — no duplicate datoms for db.datom to match twice
+        let mut db = Db::new();
+        let first = load(&mut db, RELOAD_FIXTURE_V1);
+        assert!(first.datoms_inserted > 0);
+        let second = load(&mut db, RELOAD_FIXTURE_V1);
+        assert_eq!(second.datoms_inserted, 0);
+        assert_eq!(second.entities_minted, 0);
+        // and the entity holds exactly one goal() datom
+        let e = id_of(&db, "dbl");
+        let goal_attr = id_of(&db, "goal");
+        assert_eq!(db.attr_values(e, goal_attr).len(), 1);
+    }
+
+    #[test]
+    fn reload_replaces_an_edited_clause() {
+        // the development loop: load, edit the file, re-load — the edited
+        // goal() attr replaces (the retract carried in the same transaction,
+        // ADR-0009's discipline), it does not stack
+        let mut db = Db::new();
+        load(&mut db, RELOAD_FIXTURE_V1);
+        let e = id_of(&db, "dbl");
+        let goal_attr = id_of(&db, "goal");
+        let second = load(&mut db, RELOAD_FIXTURE_V2);
+        // two retracts (doc + goal) + two asserts
+        assert_eq!(second.datoms_inserted, 4);
+        let goals = db.attr_values(e, goal_attr);
+        assert_eq!(goals.len(), 1, "the edited clause replaced, not stacked");
+        // the surviving clause is version two: both versions store the same
+        // two-goal splat-hoisted shape (hoisted op, then =(out, fresh)), so
+        // distinguish by the hoisted goal's head — `*`'s derivation, not `+`'s
+        let (_, items) = goals[0].resolve_box().unwrap();
+        let crate::value::ValueData::Box { items: body, .. } = &*items[1].0 else {
+            panic!("clause body not a list")
+        };
+        assert_eq!(body.len(), 2);
+        let crate::value::ValueData::Box {
+            id: hoisted_head, ..
+        } = &*body[0].0
+        else {
+            panic!("body goal not a box")
+        };
+        assert_eq!(*hoisted_head, crate::idents::id("*"));
+    }
+
+    #[test]
+    fn reload_preserves_repeated_attrs() {
+        // the diff is per (entity, attr), not per item: a repeated attr
+        // (several values on one entity — the db.index / db.schema shape)
+        // must survive a re-load intact, and drop exactly the values the
+        // edited file no longer carries
+        let text_v1 = concat!(
+            "goal(db.doc(\"g\"))\n",
+            "db.doc(db.doc(\"d\"))\n",
+            "idx.v(db.doc(\"a repeated attr\"))\n",
+            "one(db.doc(\"1\"))\n",
+            "two(db.doc(\"2\"))\n",
+            "idx(\n",
+            "    db.doc(\"multi-valued\")\n",
+            "    idx.v(one())\n",
+            "    idx.v(two())\n",
+            ")\n",
+        );
+        let text_v2 = concat!(
+            "goal(db.doc(\"g\"))\n",
+            "db.doc(db.doc(\"d\"))\n",
+            "idx.v(db.doc(\"a repeated attr\"))\n",
+            "one(db.doc(\"1\"))\n",
+            "two(db.doc(\"2\"))\n",
+            "idx(\n",
+            "    db.doc(\"multi-valued\")\n",
+            "    idx.v(one())\n",
+            ")\n",
+        );
+        let mut db = Db::new();
+        load(&mut db, text_v1);
+        let idx = id_of(&db, "idx");
+        let attr = id_of(&db, "idx.v");
+        // unchanged re-load: the repeated attr survives untouched, 0 datoms
+        let second = load(&mut db, text_v1);
+        assert_eq!(second.datoms_inserted, 0);
+        assert_eq!(db.attr_values(idx, attr).len(), 2);
+        // edited re-load: one value gone — exactly one retract, no assert
+        let third = load(&mut db, text_v2);
+        assert_eq!(third.datoms_inserted, 1);
+        assert_eq!(db.attr_values(idx, attr).len(), 1);
     }
 
     #[test]
@@ -1021,7 +1251,7 @@ mod tests {
         // a clause item splices a list.collect call (fresh output var, the
         // inline clause as a value) immediately before the enclosing goal,
         // with the same var in the argument slot. The binding slot is
-        // comprehension-local: it never shares a VarId with an outer `x`.
+        // comprehension-local — its own clause scope, alpha-renamed at call.
         let text = concat!(
             "db.doc(db.doc(\"doc\"))\n",
             "list.collect(db.doc(\"lc\"))\n",
@@ -1062,7 +1292,15 @@ mod tests {
             crate::value::ValueData::Var { id: Some(id), .. } => id.clone(),
             other => panic!("expected a var, got {other:?}"),
         };
-        assert_ne!(x_outer, x_inner, "binding slots are comprehension-local");
+        // Binding slots are comprehension-local *scopes* (ADR-0015): the
+        // embedded clause compiled with its own counter and alpha-renames at
+        // call, so it never co-refers with the outer x — even though the
+        // loader's var ids are now scope-local numbers (ADR-0025) and the two
+        // scopes' first vars share the number. What must hold instead is
+        // reproducibility: identical clause text compiles to identical ids,
+        // which the loader's idempotence filter (skip-if-present) relies on.
+        assert_eq!(x_outer.as_u64(), 0);
+        assert_eq!(x_inner.as_u64(), 0);
         // the collect's output var is the same value in both spliced slots
         let out_slot = match &*collect_args[0].0 {
             crate::value::ValueData::Var { id: Some(id), .. } => id.clone(),

@@ -162,7 +162,7 @@ No named shape items are needed: the purely positional grammar suffices — `[t,
 ### Code as Data
 
 - **Source code lives in the database.**
-- Code can be loaded from the database and **interpreted**. Compiled code is **cached as derived data in the database** — not as an index. Cache entries are ordinary entities:
+- Code can be loaded from the database and **interpreted** — landed in the prototype (ADR-0025, stage 1): a loaded entity's `goal()` attr dispatches as a user-defined predicate through the ordinary goal machinery (builtins, then session defines, then DB-resident clauses, then the does-not-exist throw; `db.error.ambiguous_clause` on more than one arity-matching clause until clause choicepoints land), and `:load` is idempotent — the loader's transaction carries the retracts of the attr values it replaces (ADR-0009's discipline). Compiled code is **cached as derived data in the database** — not as an index. Cache entries are ordinary entities:
 
 ```
 my_function.bytecode(

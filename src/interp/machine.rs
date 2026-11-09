@@ -442,6 +442,15 @@ impl Machine {
                 if let Some(clause) = self.clauses.get(&(head.to_string(), args.len())).cloned() {
                     return self.call_clause(&clause, args);
                 }
+                // DB-resident clauses (ADR-0025, stage 1): the store's miss
+                // falls back to the session checkout before the registered
+                // stand-ins and the throw. Precedence is pinned: static
+                // builtins, then session defines, then loaded code.
+                match self.db_clause(head, args.len()) {
+                    Ok(Some(clause)) => return self.call_clause(&clause, args),
+                    Ok(None) => {}
+                    Err(v) => return Flow::Throw(v),
+                }
                 #[cfg(test)]
                 if let Some(&f) = self.registered.get(&(head.to_string(), args.len())) {
                     return f(self, args, cont);
@@ -509,6 +518,66 @@ impl Machine {
             self.goals.push_front(g);
         }
         Flow::Proceed
+    }
+
+    /// The dispatch fallback to DB-resident clauses (ADR-0025, stage 1) —
+    /// code-in-DB's execution half. Runs after the session store misses:
+    ///
+    /// 1. Resolve the head name through the session ident table's forward
+    ///    map (read-only — an unrecorded name has no entity, so no stored
+    ///    clauses; derivation would mint a phantom). Reserved names resolve
+    ///    to their pinned derivation, which no loader-minted entity carries —
+    ///    so builtin-headed entries' `goal()` attrs are doubly inert: the
+    ///    builtins dispatch first anyway, and this lookup never even reaches
+    ///    their stored entity.
+    /// 2. Read the entity's `goal()` attr values from the session checkout
+    ///    (EAVT order — deterministic). Zero values → `Ok(None)`, the miss
+    ///    proceeds unchanged.
+    /// 3. Keep the clauses whose stored param count equals the call arity;
+    ///    none → miss (the (name, arity) convention — a value-arity call on
+    ///    a goal entity misses exactly like a builtin's). One → reconstruct
+    ///    runnable IR (`stored_clause_body` — the read side of the loader's
+    ///    compile, control constructs included) and hand the clause to
+    ///    `call_clause`: rename, unify, splice. Recursion is free — the
+    ///    spliced body's calls dispatch again through here.
+    /// 4. More than one arity match → throw `db.error.ambiguous_clause` —
+    ///    no silent pick. The data model admits repeated `goal()` attrs (the
+    ///    multi-clause predicate shape) but the kernel has no clause
+    ///    choicepoint yet; stage 2 replaces this throw with ordered
+    ///    multi-clause semantics. The idempotent loader (also ADR-0025)
+    ///    keeps honest files at one clause per (entity, arity), so the
+    ///    throw only fires on hand-written multi-clause entities.
+    ///
+    /// No caching in this slice: reconstruction is deterministic, and the
+    /// bytecode cache (ADR-0007, source-hash keyed) is a later layer. The
+    /// `test()` attr is dispatch-inert — it stays the test runner's domain.
+    fn db_clause(&mut self, head: &str, arity: usize) -> Result<Option<Term>, Value> {
+        let Some(entity) = self.idents.resolve(head) else {
+            return Ok(None);
+        };
+        // The `goal` attr id: loader-minted (not a core ident), so it only
+        // resolves once a glossary load has synced the ident table. Before
+        // any load there is nothing to find — the miss proceeds.
+        let Some(goal_attr) = self.idents.resolve("goal") else {
+            return Ok(None);
+        };
+        let stored = self.checkout.attr_values(entity, goal_attr);
+        let matching: Vec<&Value> = stored
+            .iter()
+            .filter(|v| builtins::stored_clause_arity(v) == Some(arity))
+            .collect();
+        match matching.as_slice() {
+            [] => Ok(None),
+            [only] => {
+                let (params, body) = builtins::stored_clause_body(self, only)?;
+                Ok(Some(Term::Clause {
+                    head: None,
+                    params,
+                    body,
+                }))
+            }
+            _ => Err(builtins::ambiguous_clause(head, arity)),
+        }
     }
 
     /// Advance the stream by one step: run goals until a solution, a failure
@@ -1240,6 +1309,162 @@ mod tests {
         assert_eq!(head, crate::idents::id("db.error.does_not_exist"));
         assert_eq!(items[0], Value::string("oops".into()));
         assert_eq!(items[1], Value::int(1));
+    }
+
+    // ---- DB-resident clause dispatch (ADR-0025, stage 1) ----
+
+    /// Minimal loadable glossary fixture: the attr entities a clause-bearing
+    /// entry needs (`goal` is loader-minted, not a core ident), plus two
+    /// clause entities. `=`, `+`, and `range.to` are builtin heads — clause
+    /// bodies compile them to their UUIDv5 derivations, which the boot-seeded
+    /// ident table resolves by name at reconstruction.
+    const DISPATCH_FIXTURE: &str = r#"
+goal(db.doc("the goal attr") db.schema(db.attr()))
+test(db.doc("the test attr") db.schema(db.attr()))
+db.attr(db.doc("attr schema"))
+db.doc(db.doc("the doc attr"))
+double.it(
+    db.doc("doubles its second argument")
+    [out, n]::
+        out = n + n
+    end
+)
+threes(
+    db.doc("enumerates 0, 1, 2")
+    [x]::
+        range.to(x, 0, 3)
+    end
+)
+chain.a(
+    db.doc("delegates to another DB-resident clause")
+    [x]::
+        chain.b(x)
+    end
+)
+chain.b(
+    db.doc("the delegate — a generator body")
+    [x]::
+        range.to(x, 0, 2)
+    end
+)
+twice.over(
+    db.doc("a second 2-param clause — the ambiguous-clause test's donor")
+    [out, n]::
+        out = n * n
+    end
+)
+"#;
+
+    /// A machine with `text` loaded and the ident table synced (the `:load`
+    /// walk — the same harness the glossary test runner uses).
+    fn machine_loaded(text: &str) -> Machine {
+        let mut m = Machine::new();
+        crate::glossary::load_glossary_into(&mut m.db, &mut m.checkout, text)
+            .expect("fixture load failed");
+        for d in m
+            .checkout
+            .datoms(None, Some(crate::idents::DB_IDENT), None)
+            .collect::<Vec<_>>()
+        {
+            if let Ok(name) = d.value.resolve_string() {
+                m.idents.register_entity(d.entity, name);
+            }
+        }
+        m
+    }
+
+    /// Parse, lower against the machine's (synced) ident table, and ask —
+    /// the ask lands on the same machine whose DB holds the clauses.
+    fn ask_on(m: &mut Machine, src: &str) -> Vec<Result<Vec<(String, Value)>, Value>> {
+        let items = parse_top(src).expect("parse failed");
+        let (goal, named) =
+            crate::interp::lower::lower(&items, &mut m.idents).expect("lower failed");
+        m.ask(goal, named)
+            .map(|s| s.map(|sol| sol.bindings))
+            .collect()
+    }
+
+    #[test]
+    fn db_resident_clause_dispatches() {
+        let mut m = machine_loaded(DISPATCH_FIXTURE);
+        // the stored goal() attr runs as a user-defined predicate
+        let steps = ask_on(&mut m, "double.it(out, 21)");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "out"), 42);
+        // a generator body composes through the splice: the DB clause's
+        // solutions stream to the caller like any builtin's
+        let steps = ask_on(&mut m, "threes(x)");
+        assert_eq!(steps.len(), 3);
+        let xs: Vec<i64> = steps
+            .iter()
+            .map(|s| int_binding(s.as_ref().unwrap(), "x"))
+            .collect();
+        assert_eq!(xs, [0, 1, 2]);
+        // chained dispatch: a DB clause body calling another DB clause
+        let steps = ask_on(&mut m, "chain.a(x)");
+        assert_eq!(steps.len(), 2);
+        let xs: Vec<i64> = steps
+            .iter()
+            .map(|s| int_binding(s.as_ref().unwrap(), "x"))
+            .collect();
+        assert_eq!(xs, [0, 1]);
+    }
+
+    #[test]
+    fn session_store_shadows_the_db_clause() {
+        let mut m = machine_loaded(DISPATCH_FIXTURE);
+        // the Define registers the session clause; the call that follows
+        // dispatches against the store, not the loaded goal() attr
+        let steps = ask_on(
+            &mut m,
+            "double.it(n, out):: out = n end, double.it(out, 21)",
+        );
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "out"), 21);
+    }
+
+    #[test]
+    fn db_clause_arity_miss_is_the_does_not_exist_throw() {
+        let mut m = machine_loaded(DISPATCH_FIXTURE);
+        // a defined name with no clause at that arity misses like a builtin's
+        let steps = ask_on(&mut m, "double.it(out)");
+        assert_eq!(
+            thrown_message(steps[0].as_ref().unwrap_err()),
+            "double.it/1 does not exist"
+        );
+        // and an unknown name is unchanged
+        let steps = ask_on(&mut m, "never.loaded(x)");
+        assert_eq!(
+            thrown_message(steps[0].as_ref().unwrap_err()),
+            "never.loaded/1 does not exist"
+        );
+    }
+
+    #[test]
+    fn ambiguous_goal_attrs_throw_the_standard_error() {
+        // two goal() attrs of the same arity on one entity: stage 1 throws
+        // rather than silently picking one (the loader keeps honest files at
+        // one clause per (entity, arity), so this shape is hand-written —
+        // transacted directly, as stage 2's clause choicepoints will make
+        // legal)
+        let mut m = machine_loaded(DISPATCH_FIXTURE);
+        let target = m.idents.resolve("double.it").unwrap();
+        let donor = m.idents.resolve("twice.over").unwrap();
+        let goal_attr = m.idents.resolve("goal").unwrap();
+        let donor_clause = m.checkout.attr_values(donor, goal_attr).pop().unwrap();
+        m.transact(Op::Assert, vec![(target, goal_attr, donor_clause)])
+            .expect("transact failed");
+        // both clauses are 2-param; the call matches both
+        let steps = ask_on(&mut m, "double.it(out, 1)");
+        let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.ambiguous_clause"));
+        assert_eq!(items[0], Value::string("double.it".into()));
+        assert_eq!(items[1], Value::int(2));
+        // and the message table renders it
+        assert_eq!(
+            thrown_message(steps[0].as_ref().unwrap_err()),
+            "double.it/2 is ambiguous: multiple clauses"
+        );
     }
 
     #[test]

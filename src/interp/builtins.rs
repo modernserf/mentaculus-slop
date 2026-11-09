@@ -222,6 +222,11 @@ pub const VALUE_HEAD_NAMES: &[&str] = &[
     // Phase ⑤: the constraint-rejection case (an error *value*, never
     // callable — thrown by the write stand-ins over `TxError::ConstraintViolation`).
     "db.error.constraint",
+    // ADR-0025 (stage 1): the DB-resident-clause dispatch fallback resolved a
+    // (name, arity) to more than one stored `goal()` clause — an error *value*,
+    // never callable (stage 2's clause choicepoints replace the throw with
+    // ordered multi-clause semantics; until then there is no silent pick).
+    "db.error.ambiguous_clause",
     // The test surface's diagnostic value, constructed by the test builtins
     // (never callable): `report(message, span())` — glossary `report`,
     // `db.shape([string(), span()])`. `span` rides along because the test
@@ -242,6 +247,17 @@ pub const VALUE_HEAD_NAMES: &[&str] = &[
 pub fn does_not_exist(head: &str, arity: usize) -> Value {
     Value::box_(
         crate::idents::id("db.error.does_not_exist"),
+        vec![Value::string(head.to_string()), Value::int(arity as i64)],
+    )
+}
+
+/// ADR-0025 (stage 1): the dispatch fallback to DB-resident clauses found
+/// more than one `goal()` attr whose param count matches the call — thrown
+/// rather than silently picking one. Same slot shape as
+/// [`does_not_exist`]: `db.error.ambiguous_clause(name, arity)`.
+pub fn ambiguous_clause(head: &str, arity: usize) -> Value {
+    Value::box_(
+        crate::idents::id("db.error.ambiguous_clause"),
         vec![Value::string(head.to_string()), Value::int(arity as i64)],
     )
 }
@@ -1186,6 +1202,21 @@ fn test_report(message: String) -> Value {
             ),
         ],
     )
+}
+
+/// The stored clause value's param count, or `None` if it is not a
+/// well-formed clause box — the cheap peek that lets the DB-resident
+/// dispatch fallback (ADR-0025) filter candidate clauses by call arity
+/// before paying for the full [`stored_clause_body`] reconstruction.
+pub(crate) fn stored_clause_arity(v: &Value) -> Option<usize> {
+    let (_, items) = v.resolve_box().ok()?;
+    if items.len() != 2 {
+        return None;
+    }
+    match &*items[0].0 {
+        ValueData::Box { id, items } if *id == crate::idents::LIST => Some(items.len()),
+        _ => None,
+    }
 }
 
 /// Reconstruct runnable IR from a *stored clause value* — the loader's

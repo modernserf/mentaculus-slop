@@ -112,6 +112,16 @@ impl Idents {
     pub fn name(&self, id: &uuid::Uuid) -> Option<&str> {
         self.names.get(id).map(|s| s.as_str())
     }
+
+    /// Read-only forward lookup: the recorded id for `name`, or `None` if
+    /// the name is unknown to the session table. Unlike [`Idents::register`]
+    /// this never derives — DB-resident dispatch (ADR-0025) resolves call
+    /// heads through it, and a miss means no entity (hence no stored
+    /// clauses) exists; deriving would mint a phantom id and pollute the
+    /// reverse map's rendering.
+    pub fn resolve(&self, name: &str) -> Option<uuid::Uuid> {
+        self.ids.get(name).copied()
+    }
 }
 
 /// Round-trip renderer (writeq-style): strings quoted, ready for
@@ -207,6 +217,9 @@ fn render_value(v: &Value, idents: &Idents, display_top: bool) -> String {
 ///
 /// - `type_mismatch(e, r)` → `type mismatch: expected <e>, received <r>`
 /// - `does_not_exist(n, a)` → `<n>/<a> does not exist`
+/// - `ambiguous_clause(n, a)` → `<n>/<a> is ambiguous: multiple clauses`
+///   (ADR-0025, stage 1 — the DB-clause dispatch fallback's no-silent-pick
+///   throw; stage 2's clause choicepoints retire the case's only thrower)
 /// - `not_found(v)` → `not found: <v>`
 /// - `parse(span, expected)` → `parse error: expected <expected>` (the span
 ///   slot is not rendered — diagnostics ride open question #43)
@@ -235,6 +248,18 @@ pub(crate) fn error_message(v: &Value, idents: &Idents) -> Option<String> {
                 _ => render_display(slot(1)?, idents),
             };
             Some(format!("{}/{} does not exist", rendered(0)?, arity))
+        }
+        x if x == crate::idents::id("db.error.ambiguous_clause") && items.len() == 2 => {
+            // Same slots as does_not_exist (ADR-0025, stage 1): name, arity.
+            let arity = match &*slot(1)?.0 {
+                ValueData::Int(a) => a.to_string(),
+                _ => render_display(slot(1)?, idents),
+            };
+            Some(format!(
+                "{}/{} is ambiguous: multiple clauses",
+                rendered(0)?,
+                arity
+            ))
         }
         x if x == crate::idents::id("db.error.not_found") && items.len() == 1 => {
             Some(format!("not found: {}", rendered(0)?))

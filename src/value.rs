@@ -33,6 +33,17 @@ impl VarId {
         Self(NEXT.fetch_add(1, AtomicOrdering::Relaxed))
     }
 
+    /// Reconstruct an id from an explicit scope-local counter — the glossary
+    /// loader's per-clause-compile numbering (ADR-0025): identical clause
+    /// text compiles to identical stored values across loads, which the
+    /// loader's idempotence filter (skip-if-present) relies on. Scope-local
+    /// ids are safe to store: every consumer of a stored clause alpha-renames
+    /// it before unification (`call_clause`), so stored ids never touch
+    /// caller state.
+    pub fn scoped(n: u64) -> Self {
+        Self(n)
+    }
+
     #[cfg_attr(not(test), allow(dead_code))] // consumed by tests for now
     pub fn as_u64(&self) -> u64 {
         self.0

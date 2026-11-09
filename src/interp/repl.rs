@@ -955,6 +955,29 @@ mod tests {
     }
 
     #[test]
+    fn loaded_clause_dispatches_end_to_end() {
+        // ADR-0025 acceptance: the glossary's example.double — a plain
+        // DB-notation entity whose goal() attr is a clause — loads, then
+        // dispatches as a user-defined predicate; and the idempotent loader
+        // means a re-load leaves the call working (the edited-clause replace
+        // path keeps exactly one goal() datom on the entity)
+        let input = format!(
+            ":load {}\n\
+             example.double(out, 21)\n\
+             \n\
+             :load {}\n\
+             \n\
+             example.double(out, 21)\n\
+             \n\
+             :quit\n",
+            crate::validator::GLOSSARY_PATH,
+            crate::validator::GLOSSARY_PATH
+        );
+        let out = session(&input);
+        assert_eq!(out.matches("out = 42\n").count(), 2, "got: {out}");
+    }
+
+    #[test]
     fn query_join_resumes_past_a_single_row_first_pattern() {
         // Regression (found loading the glossary): the odometer used to
         // re-enter at level 0 on resume, so once the first pattern's rows

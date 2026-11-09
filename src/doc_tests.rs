@@ -851,9 +851,12 @@ fn glossary_entry_count() {
     // constraint throw joined the enum, ADR-0022(g) as amended).
     // 10 more for the operator entities (ADR-0024) — the fixed set as
     // symbol-headed entries: = != < > <= >= + - * /
+    // 2 more for ADR-0025: db.error.ambiguous_clause (the stage-1
+    // multiple-clause throw) and example.double (the load-and-dispatch
+    // specimen — not stdlib vocabulary, deliberately present)
     assert_eq!(
         entries.len(),
-        163,
+        165,
         "glossary entry count changed; update this test deliberately"
     );
 }

@@ -1,0 +1,217 @@
+# ADR-0025: DB-resident clauses — dispatch fallback, idempotent load, and the builtin migration tiers
+
+- **Status**: Accepted
+- **Date**: 2026-11-09
+
+## Context
+
+ADR-0022(e) recorded a deliberate fork: the prototype interpreter keeps a
+session clause store in place of code-in-DB — "`some.clause(p):: ... end`
+registers `clause(some.clause(p), [...])`, and calls resolve against it …
+both tables are the seeds of `db.idents` and DB-resident code, and migrate
+when the database wires in." ADR-0023(e) added a sharp edge with the same
+forward note: clause bodies bake head ids at definition time, and
+"code-in-DB's store-source-and-re-lower subsumes the edge."
+
+The storage half of code-in-DB now exists end-to-end:
+
+- The glossary loader compiles clause items to `clause(params, goals)` box
+  values — an anonymous `[params]:: … end` item asserts the `goal` attr, a
+  named `test():: … end` item asserts the attr named by its head
+  (language.md § Glossary entry format) — and `:load` commits the datoms in
+  one transaction, syncing the ident table.
+- The value→IR read side already exists: `stored_clause_body` /
+  `stored_goals` (`src/interp/builtins.rs`) reconstruct runnable IR from a
+  stored clause value, including the control constructs (matched by name
+  through the ident table, exactly to survive the loader's minted v7 ids).
+  Today its only consumer is the glossary test runner (`#[cfg(test)]`).
+
+What is missing is the dispatch bridge: `Machine::dispatch` consults the
+static builtins, then the session store (`HashMap<(name, arity), Term>` —
+one clause per key, replace semantics), then throws does-not-exist. The
+database is never consulted; a loaded `goal()` attr is inert data, so
+`upto(3, x)` after `:load` still throws even though the entity, its doc,
+its clause, and its test all sit in the basis.
+
+Three forces shape the fix:
+
+- **ADR-0021's boundary holds.** Binding-shape dispatch is engine
+  information, and `db.datom`/`db.query` remain the database's language
+  surface — but dispatch is *engine code*, not language surface, so it may
+  use the engine-internal `Checkout` lookups directly. "No Datalog
+  evaluator: joins and recursion across user clauses come from the existing
+  goal machinery" is honored exactly: the engine consults stored clause
+  *data*; the goal machinery (rename/unify/splice) runs it.
+- **The data model already admits multi-clause predicates.** Repeated
+  `goal()` attrs on one entity are just repeated field occurrences
+  (database.md), and the loader accepts them today. The machine cannot run
+  them: the store holds one clause per `(name, arity)` and `call_clause` is
+  explicitly no-choicepoint. Dispatch fallback surfaces this immediately.
+- **`:load` is assert-only.** Re-loading an edited file reuses the entity
+  id (`id_existing`) and asserts a *second* `goal()` datom — alongside the
+  stale one. Benign for inert data (a wart), fatal for dispatch semantics.
+  ADR-0009's discipline — "a transaction asserting a new value carries the
+  retract of the old" — is the fix shape.
+
+## Decision
+
+Landed (stage 1): the dispatch fallback, the idempotent loader, the
+`db.error.ambiguous_clause` case, and the `example.double` glossary entry
+as the load-and-dispatch specimen — `:load docs/glossary.mnt`, then
+`example.double(out, 21)` binds `out` to 42, and the entry's `test()` attr
+runs through the glossary test runner over the same dispatch path.
+
+### 1. Dispatch fallback (the bridge)
+
+Dispatch order becomes: **static builtins → session store → DB clauses →
+does-not-exist miss.** The DB arm, on store miss:
+
+1. Resolve the head name → entity id via the session ident table
+   (ADR-0023 forward map). Unknown name → the unchanged does-not-exist
+   throw.
+2. Read the entity's `goal()` attr values from the checkout
+   (`attr_values`, index order — EAVT, so deterministic).
+3. Keep the clauses whose param count equals the call arity. None →
+   dispatch miss (the same convention as `range.to`'s value-arity miss).
+4. Exactly one → reconstruct via `stored_clause_body` and run through
+   `call_clause` (alpha-rename, unify, splice — no new semantics).
+5. More than one arity-matching clause → Stage 1 throws a multiple-clauses
+   error rather than silently picking one. Honest, and it flags the
+   re-load-stacking case Stage 2 replaces.
+
+Recursion works for free: a DB clause's body calls dispatch again
+(store → DB), so DB-resident predicates recurse exactly as session-defined
+ones do. No memoization in this slice — reconstruction is deterministic,
+and the bytecode cache (ADR-0007, source-hash keyed) is a later, different
+layer.
+
+`test()` attrs stay dispatch-inert — they remain the test runner's domain.
+
+### 2. Idempotent `:load`
+
+The load diff is per `(entity, attr)`, against the current basis: values the
+file carries but the basis lacks are asserted; values the basis holds but the
+file no longer carries are retracted in the same transaction (ADR-0009's
+carry-the-retract discipline); values on both sides are untouched (re-asserting
+one would make `db.datom` match it twice, and a same-`(e, a, v)` retract +
+re-assert in one tx is impossible by construction — TEAV orders Assert before
+Retract as the final tiebreak, so replay would end retracted). The diff being
+per key, not per item, is load-bearing for repeated attrs (`db.index`,
+`db.schema`, …): a per-item pass would retract each earlier value as the next
+arrives. This fixes the duplicate-attr wart for inert data too, and is what
+makes "edit the file, re-load" a working development loop. ADR-0023(e)'s
+staleness edge closes for loaded code as a side effect: a re-load re-resolves
+every baked head id. Renamed-away entities linger (a head change mints a new
+entity; the append-only log has no tombstone story in this slice).
+
+Supporting change: the loader's clause compiler numbers variable ids from a
+per-clause-compile counter (`VarId::scoped`) instead of the process-global
+allocator, so identical clause text compiles to identical stored values across
+loads — the untouched-side rule depends on value equality, which the global
+counter broke for every clause. Var ids are scope-local (nested clause
+literals and comprehension binding clauses get their own counters, matching
+ADR-0015's scoping); storing them is safe because every runtime consumer of a
+stored clause alpha-renames it before unification (`call_clause`).
+
+### 3. Precedence and collisions
+
+- The session store shadows DB clauses: a REPL definition wins over a
+  loaded one for the session. (The store is the seed, the DB the
+  destination — ADR-0022(e); the long-term inversion — defines transact,
+  the store becomes a cache — is Stage 3, not this slice.)
+- Static builtins are never shadowed by DB clauses, unchanged. A
+  `goal()` attr on a builtin-headed entity is legal *data* that never
+  dispatches; the validator lint may note it.
+- `Goal::Define` keeps writing to the session store. The lowering collision
+  check (no definitions headed by builtin names) is unchanged.
+
+### 4. Stage 2 — clause choicepoints
+
+Add a clause choicepoint (`Resume::Clause`) over the entity's
+arity-matching `goal()` clauses in index order: try clause k, and on
+backtrack advance to k+1. This is the Prolog clause-database moment — user
+predicates become genuinely multi-clause and multi-solution (today the only
+multi-solution source is a generator inside the body). It also makes the
+traditional derivations expressible (`<=(A, B)` as two clauses). The
+session store keeps its replace semantics (ADR-0022(e) as amended); store
+and DB are documented to differ in multiplicity until Stage 3 unifies them.
+
+### 5. Stage 3 (optional, later) — defines transact
+
+`Goal::Define` becomes a transaction asserting the `goal()` attr; the
+session store becomes a write-through cache of DB-resident code;
+`db.retract` removes a clause live. This completes the ADR-0022(e)
+migration ("migrate when the database wires in") and retires the fork.
+
+## The builtin audit — what could stop being built-in
+
+Criterion for "needs to be native": the goal either *is* a primitive
+concept (unification, enumeration, collection, effects, the raw index,
+writes), *needs engine introspection* (binding shapes, quiescence),
+*performs byte/numeric-level work with no goal-level derivation*, or is a
+special form (its arguments are unevaluated goals — lowering owns it, not
+dispatch). Everything else is policy over primitives and belongs in the
+glossary once the bridge lands.
+
+**Tier K — kernel; keep native regardless of derivability** (the user's
+"`<` in terms of `>`" class lives here: derivable, but the derivation buys
+nothing and costs hot-path indirection plus error-message drift):
+
+| Surface | Why native |
+|---|---|
+| `=`/2 | Unification is the kernel everything else derives from. |
+| `!=`/2 | Negation-as-failure. *Fully derivable* (`try_then_else([=(A,B)], [fail()], [ok()])` — equivalent semantics, backtracking erases partial `=` bindings), but it is *the* negation primitive; one arm. |
+| `< > <= >=` | Numeric total-ordering kernel (ADR-0024: infix comparisons are numeric). One shared helper. `<=(A,B)` ≡ `try_then_else([<(A,B)], [ok()], [=(A,B)])` is equivalent but pointless. |
+| `+ - *` | Numeric kernel over the value model; no goal-level derivation exists. |
+| `ok`/0 `fail`/0 | Control atoms; `ok`'s value readings (boolean/option/result, question #45) are pinned by arity. |
+| `range.to`/3 `range.through`/3 | The enumeration primitive itself (ADR-0017); the membership-test termination guard is engine-internal. |
+| `list.collect`/2 `map.collect`/2 | The collect mechanism (concurrency, input-order join). `map.collect` is additionally the sorted-map-construction primitive in goal form — maps build at insertion; there is no other way to build one from variables. |
+| `apply`/2 | The meta-call — dispatch through values (clause form, box form, dynamic). |
+| `throw`/1 `log`/1 | Effects (ADR-0011); `catch`/`provide`/`use` stay lowering-level special forms. |
+| `db.datom`/3 | The raw index surface (ADR-0021: "this goal and db.query are its language surface"). |
+| `db.transact`/1 `db.retract`/1 | Writes; the op is a datom component (EAVT), not value data, so `db.retract` is not derivable over `db.transact` without inventing an op-tagged value form. |
+| `string.concat`/3 | Byte-level primitive; the string family rides the engine-pinned `unicode-segmentation` (#49). |
+
+**Tier M — migratable to glossary clauses once this ADR lands**, with the
+derivation and what full parity needs:
+
+| Surface | Derivation | Gap to full parity |
+|---|---|---|
+| `test.eq`/2 | `try_then_else([=(E,R)], [ok()], [throw(report("…"))])` | The mismatch message embeds rendered values; needs a display-into-string goal. Essential semantics derivable today. |
+| `test.ok`/1 | Enumerate wrapped goal to quiescence; succeed iff ≥ 1 solution | Needs solution counting: `list.collect` + a `list.len` goal (small addition), and the report carries the count. |
+| `test.fail`/1 | Mirror: any solution throws | Same counting gap; report carries the count. |
+| `range`/2 | `range.to(out, min, max)` after projecting the stored range value | Needs `range.min`/`range.max` projection goals (nearly free — `range_member` already projects by name + items natively) or box-pattern params (open question #5). |
+| `db.query`/2 | Semantically a join over `db.datom` walks | **Stays native by decision** (ADR-0021): planning needs binding shapes the language cannot observe. A user-space naive join is a legitimate reference clause once brace maps compile as clause terms; question #54 (self-hosted planner) is the eventual inversion, not a v1 goal. |
+
+Migration mechanics per entry: remove the dispatch arm, remove the name
+from `HEAD_NAMES` (un-reserving it for definitions), add the glossary
+`goal()` attr + `test()` assertions. The test runner self-hosts from there
+— the clauses live in the glossary text it already loads. Bootstrapping is
+benign: the runner loads the whole file before running any entry.
+
+## Consequences
+
+- **What becomes easier**: `upto`-style entities become live definitions —
+  the storage example in language.md finally executes; the glossary
+  becomes incrementally executable stdlib (Tier M entries migrate without
+  touching the engine); `:load` becomes a real development loop (edit,
+  re-load, call) instead of accumulating duplicate attrs; ADR-0023(e)'s
+  staleness edge closes for loaded code; Stage 2 delivers multi-clause
+  predicates with a determinism story (index order).
+- **What becomes harder or newly pinned**: the DB sits on the
+  dispatch-miss path (engine-internal read; builtin/store hits unchanged);
+  stored clause bodies inherit the loader's grammar limits (no brace maps
+  or nested clause literals as terms yet — comprehensions inside clause
+  bodies already compile); store and DB differ in clause multiplicity until
+  Stage 3; Stage 1's multiple-matching-clause throw is a visible, temporary
+  semantic (Stage 2 replaces it).
+- **Follow-up work this creates**: Stage 2's `Resume::Clause`; the Tier M
+  migrations + `list.len` + `range.min`/`range.max`; a validator lint for
+  `goal()` attrs on builtin-headed entities; eventually Stage 3 (defines
+  transact) and the bytecode cache's relationship to reconstruction
+  (ADR-0007) — the reconstruction step is where a future cache would hang.
+- **Doc updates on acceptance**: DESIGN.md ADR index + question table;
+  language.md's call/dispatch section and the DB-notation example (now
+  executable — its `upto`-style form defines and dispatches); database.md's
+  code-in-DB section (first slice landed); ADR-0022(e)/0023(e) stay
+  historically accurate (the fork and its closure are both recorded).

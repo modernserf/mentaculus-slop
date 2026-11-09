@@ -852,6 +852,13 @@ db.error.parse(
     db.shape([span(), string()])
 )
 
+db.error.ambiguous_clause(
+    db.doc("Standard error case: the dispatch fallback to DB-resident clauses (ADR-0025, stage 1) resolved a (name, arity) to more than one goal() clause on the entity — there are no clause choicepoints yet, so more than one arity-matching clause is thrown as this error rather than silently picking one (the loader's idempotent loads keep honest files at one clause per (entity, arity); hand-written multi-clause entities are the case this catches, and ADR-0025 stage 2's clause choicepoints retire the throw). db.shape([string(), int()]): slot 0 the head name, slot 1 the call arity. A db.schema(db.error()) case extending db.error via db.schema.extends, so an ambiguous_clause value is a db.error for type checking; implements db.error.message. See stdlib.md 'Errors' and ADR-0025.")
+    db.schema(db.error())
+    db.schema.extends(db.error())
+    db.shape([string(), int()])
+)
+
 span(
     db.doc("A position in a string: db.shape([int(), int(), int()]) — byte offset (0-based) into the UTF-8 string, line (1-based), column (1-based, counted in bytes). A point, not a range: ranges are two spans and deferred. Conventions: LF is the line separator; no normalization (a CR before LF counts as a column byte); a tab counts one byte — expansion is a rendering concern. The engine's own front end tracks positions internally and converts at the edge; the stdlib span is the interchange value. See stdlib.md 'Parsing'.")
     db.shape([int(), int(), int()])
@@ -926,11 +933,6 @@ range.to(
     db.schema(range())
     db.shape([int(), int()])
 
-    [out, min, max]::
-        out >= min
-        out < max
-    end
-
     test()::
         test.ok(range.to(5, 0, 10))
         test.eq([0, 1, 2], [x for range.to(x, 0, 3)])
@@ -977,4 +979,15 @@ uuid.format(
 uuid.now(
     db.doc("Use-effect goal: use(uuid.now(id)) binds id to a fresh UUIDv7 (uuid::Uuid::now_v7, the same primitive transaction ids use). Nullary — the id argument is the binding destination. Wall-clock access is environment-provided nondeterminism: the root handler is clock-backed, tests provide deterministic handlers via provide. See stdlib.md 'Uuids' and ADR-0019.")
     db.schema(goal())
+)
+
+example.double(
+    db.doc("Working example of DB-resident code: example.double(doubled, original) holds when doubled = original + original. Not stdlib vocabulary — this entry is the load-and-dispatch specimen for ADR-0025: :load the glossary and the goal() attr below dispatches as a user-defined predicate (example.double(d, 21) binds d to 42), while the test() attr runs through the glossary test runner, exercising the same dispatch path.")
+    [doubled, original]::
+        doubled = original + original
+    end
+    test()::
+        example.double(d, 21)
+        test.eq(42, d)
+    end
 )
