@@ -47,6 +47,18 @@
 //! (the label/message rendering), `string.concat`, and native `throw`. The
 //! glossary test runner (`test_runner` in `src/glossary.rs`) loads the
 //! clauses like any entry and dispatches them through the DB-resident path.
+//!
+//! The list and map operation vocabulary (stdlib.md "Lists"/"Maps") is
+//! native too, and for a structural reason: comprehension and inline-clause
+//! bodies are wholly clause-local (free names mint fresh variables — the
+//! pinned plan in `lower.rs`'s `lower_comprehension`), so the derived
+//! spellings (`map.values` as `[v for map.item(k, v, m)]` in a glossary
+//! clause) cannot see the outer clause's arguments. The clause-layer
+//! vocabulary waits on the capture question (open question 57,
+//! language.md); until then everything here is engine-side — including
+//! `list.map`/`list.filter`, whose function arguments ride the same
+//! machinery as `list.collect`'s ([`collect_clause`]: inline clause literal
+//! or a variable bound to a stored clause value).
 
 use crate::db::{ConstraintKind, Datom, Op, TxError};
 use crate::interp::ir::{Goal, Term};
@@ -120,12 +132,38 @@ pub enum Cont {
     /// written-order first occurrence (placeholders excluded) — the `out`
     /// map's keys. The join is pure: pattern bindings live in a scratch subst
     /// and flow out only through `out`'s unification in the machine subst.
+    /// (The slot terms ride in the Cont because the join replays prefix rows
+    /// per resume; the list/map generators below don't need that — the
+    /// machine re-dispatches with the same call args, so the probe terms are
+    /// always at hand.)
+    ///
+    /// `list.member/2` enumeration state (stdlib.md "Lists"): the
+    /// call-time item snapshot plus the index of the next unyielded item.
+    /// Lists are immutable values, so the snapshot needs no pin — it can
+    /// never go stale. The probe term is NOT carried: resume dispatch re-derives
+    /// it from the call args against the restored subst (unbound again), the
+    /// same re-materialization the range generators do.
     QueryJoin {
         patterns: Vec<PatternPlan>,
         indices: Vec<usize>,
         base: Subst,
         out: Term,
         vars: Vec<(String, VarId)>,
+    },
+    /// `list.member/2` enumeration state: the call-time item snapshot (an
+    /// immutable value — never stale) plus the index of the next unyielded
+    /// item. The probe term rides in the dispatch args (the machine passes
+    /// the same call args on resume).
+    ListItems {
+        items: im::Vector<Value>,
+        next: usize,
+    },
+    /// `map.item/3` enumeration state: the call-time pair snapshot (key order
+    /// = the map's sorted order; set members excluded — they have no value)
+    /// plus the index of the next unyielded pair.
+    MapItems {
+        items: im::Vector<(Value, Value)>,
+        next: usize,
     },
 }
 
@@ -198,6 +236,31 @@ pub const HEAD_NAMES: &[&str] = &[
     "db.query",
     "db.transact",
     "db.retract",
+    // The list and map operation vocabulary (stdlib.md "Lists"/"Maps"):
+    // deterministic accessors plus the two generators `list.member`/`map.item`
+    // (Cont::ListItems/MapItems — the range/db.datom resume contract). All
+    // feed the lowering collision check and seed the printer.
+    "list.length",
+    "list.first",
+    "list.rest",
+    "list.append",
+    "list.at",
+    "list.index",
+    "list.member",
+    "list.reverse",
+    "list.sort",
+    "list.concat",
+    "list.map",
+    "list.filter",
+    "map.length",
+    "map.member",
+    "map.get",
+    "map.put",
+    "map.remove",
+    "map.item",
+    "map.keys",
+    "map.values",
+    "map.items",
 ];
 
 /// Extra head names constructed by the engine as values (not callables):
@@ -488,9 +551,12 @@ pub fn test_gen(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
         Some(Cont::TestGen(n)) => *n,
         // a gen choicepoint can never carry a gen3 or range continuation
         Some(Cont::TestGen3(_)) | Some(Cont::Range { .. }) => return Flow::Fail,
-        // Conts never cross builtins; the database generators' conts are
-        // unreachable here (kept total).
-        Some(Cont::DatomRows { .. }) | Some(Cont::QueryJoin { .. }) => return Flow::Fail,
+        // Conts never cross builtins; the database and collection generators'
+        // conts are unreachable here (kept total).
+        Some(Cont::DatomRows { .. })
+        | Some(Cont::QueryJoin { .. })
+        | Some(Cont::ListItems { .. })
+        | Some(Cont::MapItems { .. }) => return Flow::Fail,
     };
     let out = match materialize(&m.subst, &args[0]) {
         Some(v) => v,
@@ -518,7 +584,10 @@ pub fn test_gen3(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
         Some(Cont::TestGen3(n)) => *n,
         // a gen3 choicepoint can never carry a gen or range continuation
         Some(Cont::TestGen(_)) | Some(Cont::Range { .. }) => return Flow::Fail,
-        Some(Cont::DatomRows { .. }) | Some(Cont::QueryJoin { .. }) => return Flow::Fail,
+        Some(Cont::DatomRows { .. })
+        | Some(Cont::QueryJoin { .. })
+        | Some(Cont::ListItems { .. })
+        | Some(Cont::MapItems { .. }) => return Flow::Fail,
     };
     let out = match materialize(&m.subst, &args[0]) {
         Some(v) => v,
@@ -793,11 +862,11 @@ fn term_shape_name(m: &Machine, t: &Term) -> String {
 ///   Reconstructed via [`stored_clause_body`]; its var ids are allocator-
 ///   fresh (loader-minted, alpha-renamed per write), and the collect
 ///   renames the result anyway (the call_clause discipline).
-fn collect_clause(m: &Machine, args: &[Term]) -> Result<(Vec<Term>, Vec<Goal>), Value> {
-    match &args[1] {
+fn collect_clause(m: &Machine, t: &Term) -> Result<(Vec<Term>, Vec<Goal>), Value> {
+    match t {
         Term::Clause { params, body, .. } => Ok((params.clone(), body.clone())),
         _ => {
-            let Some(v) = materialize(&m.subst, &args[1]) else {
+            let Some(v) = materialize(&m.subst, t) else {
                 // the only None route: a map-shaped arg with a non-ground
                 // inner key cannot be produced — goal failure
                 return Err(type_mismatch("goal", "var"));
@@ -838,7 +907,7 @@ fn collect_clause(m: &Machine, args: &[Term]) -> Result<(Vec<Term>, Vec<Goal>), 
 /// fails (`Flow::Fail` — unification-consistent: a one-slot fresh call
 /// against a k-slot head fails to unify).
 pub fn list_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let (params, body) = match collect_clause(m, args) {
+    let (params, body) = match collect_clause(m, &args[1]) {
         Ok(ok) => ok,
         Err(v) => return Flow::Throw(v),
     };
@@ -908,7 +977,7 @@ pub fn list_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flo
 /// wins (map semantics; input order is meaningless for maps). Always
 /// succeeds, `{}` on zero solutions.
 pub fn map_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let (params, body) = match collect_clause(m, args) {
+    let (params, body) = match collect_clause(m, &args[1]) {
         Ok(ok) => ok,
         Err(v) => return Flow::Throw(v),
     };
@@ -1508,6 +1577,636 @@ pub fn string_concat(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Fl
     } else {
         Flow::Fail
     }
+}
+
+// ---- The list and map operation vocabulary (stdlib.md "Lists"/"Maps") ----
+//
+// One failure convention across the whole family (documented in stdlib.md):
+// out slots unify (binding when unbound, checking when bound — the `int_op`
+// discipline); input slots are strict — a wrong type throws
+// `db.error.type_mismatch(expected, received)` (`string.concat`'s
+// discipline, a deref'd unbound var reporting `"var"`); absence, emptiness,
+// and out-of-bounds fail the goal — zero solutions, never a throw. The
+// generators `list.member`/`map.item` additionally enumerate when their
+// probe slots are unresolved (the range-goal precedent: unbound out
+// enumerates, ground out tests).
+
+/// A ground probe value (`map.get`/`map.remove`'s key, `list.index`'s
+/// sought element): materialize + deref + deep-resolve; any surviving var
+/// leaf is a strictness error — `db.error.type_mismatch("ground", "var")`,
+/// the `db_write` ground discipline ("ground" is the store-shape name; an
+/// unmaterialized variable is the only way a probe fails to resolve).
+fn ground_probe(m: &Machine, t: &Term) -> Result<Value, Flow> {
+    let Some(v) = materialize(&m.subst, t) else {
+        return Err(Flow::Fail); // non-ground map key: goal failure (ADR-0004)
+    };
+    let d = deref_value(&m.subst, &v);
+    let rv = resolve_value(&m.subst, &d);
+    if !resolved(&m.subst, &rv) {
+        return Err(Flow::Throw(type_mismatch("ground", "var")));
+    }
+    Ok(rv)
+}
+
+/// Materialize + deref an input slot and require a list value (head ident
+/// `list` — the `[a, b]` sugar's box); `Err` carries the goal outcome.
+fn list_items(m: &Machine, t: &Term) -> Result<im::Vector<Value>, Flow> {
+    let Some(v) = materialize(&m.subst, t) else {
+        return Err(Flow::Fail); // non-ground map key: goal failure (ADR-0004)
+    };
+    let d = deref_value(&m.subst, &v);
+    match &*d.0 {
+        ValueData::Box { id, items } if *id == crate::idents::LIST => Ok(items.clone()),
+        _ => Err(Flow::Throw(type_mismatch("list", d.type_name()))),
+    }
+}
+
+/// Materialize + deref an input slot and require a map value.
+fn map_entries(m: &Machine, t: &Term) -> Result<im::OrdMap<Value, Option<Value>>, Flow> {
+    let Some(v) = materialize(&m.subst, t) else {
+        return Err(Flow::Fail); // non-ground map key: goal failure (ADR-0004)
+    };
+    let d = deref_value(&m.subst, &v);
+    match &*d.0 {
+        ValueData::Map(entries) => Ok(entries.clone()),
+        _ => Err(Flow::Throw(type_mismatch("map", d.type_name()))),
+    }
+}
+
+/// A mode slot against a candidate value (the generators' probe discipline,
+/// `db.query`'s `unify_slots` reading): a resolved slot checks by equality;
+/// an unresolved slot unifies, binding per candidate. `false` = the
+/// candidate is rejected — the caller restores its subst snapshot and skips.
+fn slot_bind(m: &mut Machine, t: &Term, v: &Value) -> bool {
+    let Some(sv) = materialize(&m.subst, t) else {
+        return false; // the slot term cannot materialize: reject
+    };
+    let d = deref_value(&m.subst, &sv);
+    if resolved(&m.subst, &d) {
+        d == *v
+    } else {
+        unify_term_value(&mut m.subst, t, v)
+    }
+}
+
+/// Unify an out slot with a computed value (bind unbound, check bound).
+fn unify_out(m: &mut Machine, t: &Term, v: Value) -> Flow {
+    if unify_term_value(&mut m.subst, t, &v) {
+        Flow::Proceed
+    } else {
+        Flow::Fail
+    }
+}
+
+/// `ok`/`fail` value boxes (the ok/fail value triple, stdlib.md "Booleans,
+/// options, and results") — head idents are the core `idents::OK`/`FAIL`
+/// derivations, so constructed values and stored literals (glossary tests,
+/// loaded data) share one id and compare equal.
+fn ok_value(v: Value) -> Value {
+    Value::box_(crate::idents::OK, vec![v])
+}
+
+fn fail_value() -> Value {
+    Value::box_(crate::idents::FAIL, vec![])
+}
+
+/// `list.length/2` — the item count, O(1).
+pub fn list_length(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let items = match list_items(m, &args[1]) {
+        Ok(items) => items,
+        Err(f) => return f,
+    };
+    unify_out(m, &args[0], Value::int(items.len() as i64))
+}
+
+/// `list.first/2` — the first item; empty list → goal failure (zero
+/// solutions — the ordinary signal; lift via `option` when a value is
+/// wanted).
+pub fn list_first(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let items = match list_items(m, &args[1]) {
+        Ok(items) => items,
+        Err(f) => return f,
+    };
+    match items.front() {
+        Some(v) => unify_out(m, &args[0], v.clone()),
+        None => Flow::Fail,
+    }
+}
+
+/// `list.rest/2` — all but the first item; empty list → goal failure.
+pub fn list_rest(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let items = match list_items(m, &args[1]) {
+        Ok(items) => items,
+        Err(f) => return f,
+    };
+    if items.is_empty() {
+        return Flow::Fail;
+    }
+    unify_out(
+        m,
+        &args[0],
+        Value::list(items.iter().skip(1).cloned().collect::<im::Vector<_>>()),
+    )
+}
+
+/// `list.append/3` — `out` is `a` followed by `b`.
+pub fn list_append(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let a = match list_items(m, &args[1]) {
+        Ok(items) => items,
+        Err(f) => return f,
+    };
+    let b = match list_items(m, &args[2]) {
+        Ok(items) => items,
+        Err(f) => return f,
+    };
+    unify_out(
+        m,
+        &args[0],
+        Value::list(a.iter().chain(b.iter()).cloned().collect::<im::Vector<_>>()),
+    )
+}
+
+/// `list.at/3` — the 0-based item; out of bounds or negative → goal
+/// failure; a non-int index throws `type_mismatch("number", received)` (the
+/// range-goal bound discipline).
+pub fn list_at(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let items = match list_items(m, &args[1]) {
+        Ok(items) => items,
+        Err(f) => return f,
+    };
+    let iv = match materialize(&m.subst, &args[2]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::Int(i) = &*iv.0 else {
+        return Flow::Throw(type_mismatch("number", iv.type_name()));
+    };
+    match usize::try_from(*i) {
+        Ok(k) if k < items.len() => unify_out(m, &args[0], items[k].clone()),
+        _ => Flow::Fail,
+    }
+}
+
+/// `list.index/3` — the 0-based position of the FIRST item equal to `x`
+/// (exact value equality, var-trail ids included); absent → goal failure.
+/// The reverse mode of `list.at`; deterministic, no choicepoint.
+pub fn list_index(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let items = match list_items(m, &args[2]) {
+        Ok(items) => items,
+        Err(f) => return f,
+    };
+    let x = match ground_probe(m, &args[1]) {
+        Ok(x) => x,
+        Err(f) => return f,
+    };
+    for (k, item) in items.iter().enumerate() {
+        if *item == x {
+            return unify_out(m, &args[0], Value::int(k as i64));
+        }
+    }
+    Flow::Fail
+}
+
+/// `list.member/2` — membership, one predicate two readings (the
+/// range-goal precedent): a RESOLVED `x` tests (exactly one solution or
+/// none, no choicepoint — exact equality scan); an unresolved `x`
+/// enumerates the items in order, one solution per unifying item
+/// (duplicates preserved; a partially-ground probe binds its vars per
+/// candidate, failing candidates skipped internally).
+///
+/// Resume contract (`range_yield`'s): `Proceed` ⇔ a candidate was just
+/// bound and no further candidate exists; exhaustion at entry or on resume
+/// returns `Fail`. The item snapshot rides the Cont (an immutable value —
+/// never stale); the probe term re-derives from the dispatch args against
+/// the restored subst.
+pub fn list_member(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
+    let (items, next) = match cont {
+        None => (
+            match list_items(m, &args[1]) {
+                Ok(items) => items,
+                Err(f) => return f,
+            },
+            0usize,
+        ),
+        Some(Cont::ListItems { items, next }) => (items.clone(), *next),
+        // Conts never cross builtins; kept total like the test generators.
+        Some(_) => return Flow::Fail,
+    };
+    let Some(ev) = materialize(&m.subst, &args[0]) else {
+        return Flow::Fail; // non-ground map key: goal failure (ADR-0004)
+    };
+    let ev = deref_value(&m.subst, &ev);
+    if resolved(&m.subst, &ev) {
+        // Test reading: exact equality scan, no choicepoint.
+        return if items.iter().any(|it| *it == ev) {
+            Flow::Proceed
+        } else {
+            Flow::Fail
+        };
+    }
+    for k in next..items.len() {
+        let snapshot = m.subst.clone();
+        if unify_term_value(&mut m.subst, &args[0], &items[k]) {
+            return if k + 1 < items.len() {
+                Flow::Choice(Cont::ListItems { items, next: k + 1 })
+            } else {
+                Flow::Proceed // final candidate: no choicepoint follows
+            };
+        }
+        m.subst = snapshot;
+    }
+    Flow::Fail
+}
+
+/// `list.reverse/2`.
+pub fn list_reverse(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let items = match list_items(m, &args[1]) {
+        Ok(items) => items,
+        Err(f) => return f,
+    };
+    unify_out(
+        m,
+        &args[0],
+        Value::list(items.iter().rev().cloned().collect::<im::Vector<_>>()),
+    )
+}
+
+/// `list.sort/2` — stable sort by the STANDARD value ordering (the
+/// type-tag-first total order that sorts map keys and indexes — NOT the
+/// numeric infix comparisons, ADR-0024; the `ord.*` goal family of
+/// question 56 is a separate, still-open vocabulary this builtin does not
+/// need).
+pub fn list_sort(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let items = match list_items(m, &args[1]) {
+        Ok(items) => items,
+        Err(f) => return f,
+    };
+    let mut sorted: Vec<Value> = items.iter().cloned().collect();
+    sorted.sort();
+    unify_out(m, &args[0], Value::list(sorted))
+}
+
+/// `list.concat/2` — flatten one level: `out` is the elements of every
+/// item of `lists`, in order. Every element of `lists` must itself be a
+/// list (a non-list element throws `type_mismatch("list", received)`).
+pub fn list_concat(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let lists = match list_items(m, &args[1]) {
+        Ok(items) => items,
+        Err(f) => return f,
+    };
+    let mut out = im::Vector::new();
+    for l in lists.iter() {
+        let d = deref_value(&m.subst, l);
+        match &*d.0 {
+            ValueData::Box { id, items } if *id == crate::idents::LIST => {
+                out.extend(items.iter().cloned());
+            }
+            _ => return Flow::Throw(type_mismatch("list", d.type_name())),
+        }
+    }
+    unify_out(m, &args[0], Value::list(out))
+}
+
+/// `list.map/3` — `list.map(out, l, f)`: apply the function clause `f` to
+/// each item in order, collecting its outputs. `f` is a two-parameter
+/// `[out, x]::` clause — the `parser.map` convention (stdlib.md
+/// "Parsing"), output first: `x` receives the item, every solution's `out`
+/// is collected (a multi-solution `f` contributes all its outputs, in
+/// order; an item for which `f` has zero solutions contributes nothing —
+/// the collect filter reading). The arity-unification reading: any other
+/// parameter count fails the goal (the `apply` explicit-length-check
+/// precedent). Function arguments ride [`collect_clause`] — inline clause
+/// literal or a variable bound to a stored clause value — the same forms
+/// `list.collect` accepts.
+///
+/// Per element: bind the input alias, enumerate `f`'s body via
+/// `for_each_solution` (a body throw propagates as-is), collect the
+/// resolved head materializations, then rewind the subst — the element's
+/// bindings must not leak into the next element's enumeration.
+pub fn list_map(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let items = match list_items(m, &args[1]) {
+        Ok(items) => items,
+        Err(f) => return f,
+    };
+    let (params, body) = match collect_clause(m, &args[2]) {
+        Ok(ok) => ok,
+        Err(v) => return Flow::Throw(v),
+    };
+    if params.len() != 2 {
+        return Flow::Fail; // the [out, x]:: function shape
+    }
+    // Alpha-rename with one map (call_clause's discipline), then establish
+    // the two aliases (both fresh → the unifies always succeed).
+    let mut renamed = HashMap::new();
+    let params: Vec<Term> = params
+        .iter()
+        .map(|p| rename_term(&mut renamed, p))
+        .collect();
+    let body: Vec<Goal> = body.iter().map(|g| rename_goal(&mut renamed, g)).collect();
+    let out_elem = Term::Var {
+        name: None,
+        id: VarId::fresh(),
+    };
+    let in_elem = Term::Var {
+        name: None,
+        id: VarId::fresh(),
+    };
+    {
+        let (Some(ov), Some(pv)) = (
+            materialize(&m.subst, &out_elem),
+            materialize(&m.subst, &params[0]),
+        ) else {
+            return Flow::Fail;
+        };
+        if !unify_values(&mut m.subst, &ov, &pv) {
+            return Flow::Fail; // unreachable (both fresh), kept total
+        }
+        let (Some(iv), Some(pv)) = (
+            materialize(&m.subst, &in_elem),
+            materialize(&m.subst, &params[1]),
+        ) else {
+            return Flow::Fail;
+        };
+        if !unify_values(&mut m.subst, &iv, &pv) {
+            return Flow::Fail;
+        }
+    }
+    let mut collected = im::Vector::new();
+    for item in items.iter() {
+        // `snap` clones AFTER the aliases: rewinding restores them too.
+        let snap = m.subst.clone();
+        if !unify_term_value(&mut m.subst, &in_elem, item) {
+            m.subst = snap;
+            continue; // unreachable (fresh var vs stored value), kept total
+        }
+        let enumerated = m.for_each_solution(body.clone(), |mch| {
+            if let Some(v) = materialize(&mch.subst, &out_elem) {
+                collected.push_back(resolve_value(&mch.subst, &v));
+            }
+        });
+        if let Err(v) = enumerated {
+            return Flow::Throw(v);
+        }
+        m.subst = snap;
+    }
+    unify_out(m, &args[0], Value::list(collected))
+}
+
+/// `list.filter/3` — `list.filter(out, l, p)`: keep the items for which
+/// the predicate clause `p` succeeds. `p` is a ONE-parameter goal clause
+/// `[x]::` — `x` receives the item; the item is kept iff `p` has at least
+/// one solution for it (solutions beyond the first are consumed, not
+/// propagated — the `test.ok` counting semantics). Other parameter counts
+/// fail the goal (the arity-unification reading).
+pub fn list_filter(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let items = match list_items(m, &args[1]) {
+        Ok(items) => items,
+        Err(f) => return f,
+    };
+    let (params, body) = match collect_clause(m, &args[2]) {
+        Ok(ok) => ok,
+        Err(v) => return Flow::Throw(v),
+    };
+    if params.len() != 1 {
+        return Flow::Fail; // the [x]:: predicate shape
+    }
+    let mut renamed = HashMap::new();
+    let params: Vec<Term> = params
+        .iter()
+        .map(|p| rename_term(&mut renamed, p))
+        .collect();
+    let body: Vec<Goal> = body.iter().map(|g| rename_goal(&mut renamed, g)).collect();
+    let elem = Term::Var {
+        name: None,
+        id: VarId::fresh(),
+    };
+    {
+        let (Some(ev), Some(pv)) = (
+            materialize(&m.subst, &elem),
+            materialize(&m.subst, &params[0]),
+        ) else {
+            return Flow::Fail;
+        };
+        if !unify_values(&mut m.subst, &ev, &pv) {
+            return Flow::Fail;
+        }
+    }
+    let mut kept = im::Vector::new();
+    for item in items.iter() {
+        let snap = m.subst.clone();
+        if !unify_term_value(&mut m.subst, &elem, item) {
+            m.subst = snap;
+            continue;
+        }
+        let mut solutions = 0usize;
+        let enumerated = m.for_each_solution(body.clone(), |_| solutions += 1);
+        if let Err(v) = enumerated {
+            return Flow::Throw(v);
+        }
+        m.subst = snap;
+        if solutions >= 1 {
+            kept.push_back(item.clone());
+        }
+    }
+    unify_out(m, &args[0], Value::list(kept))
+}
+
+/// `map.length/2` — the entry count (set members included).
+pub fn map_length(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let entries = match map_entries(m, &args[1]) {
+        Ok(entries) => entries,
+        Err(f) => return f,
+    };
+    unify_out(m, &args[0], Value::int(entries.len() as i64))
+}
+
+/// `map.member/2` — presence test (set members included). A RESOLVED key
+/// tests by exact equality (deterministic — keys are unique). An UNRESOLVED
+/// key reads existentially: succeeds iff the map has at least one entry,
+/// binding nothing (the unification-consistent generalization — any value
+/// unifies with an unbound key) — which makes `map.member(_, m)` the
+/// non-empty test.
+pub fn map_member(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let entries = match map_entries(m, &args[1]) {
+        Ok(entries) => entries,
+        Err(f) => return f,
+    };
+    let Some(kv) = materialize(&m.subst, &args[0]) else {
+        return Flow::Fail; // non-ground map key: goal failure (ADR-0004)
+    };
+    let k = deref_value(&m.subst, &kv);
+    if resolved(&m.subst, &k) {
+        return if entries.get(&k).is_some() {
+            Flow::Proceed
+        } else {
+            Flow::Fail
+        };
+    }
+    if entries.is_empty() {
+        Flow::Fail
+    } else {
+        Flow::Proceed
+    }
+}
+
+/// `map.get/3` — the option reading (the ok/fail value triple; the
+/// `string.utf8.decode` precedent — the outcome is a VALUE, so callers
+/// branch on it instead of losing the solution): `out` is `ok(v)` for a
+/// pair entry, `fail()` when the key is absent OR a key-only set member
+/// (nothing is stored under it). Always exactly one solution; distinguish
+/// absence from set-membership via `map.member`. The key must be ground
+/// (`ground_probe`).
+pub fn map_get(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let entries = match map_entries(m, &args[1]) {
+        Ok(entries) => entries,
+        Err(f) => return f,
+    };
+    let k = match ground_probe(m, &args[2]) {
+        Ok(k) => k,
+        Err(f) => return f,
+    };
+    let out = match entries.get(&k) {
+        Some(Some(v)) => ok_value(v.clone()),
+        _ => fail_value(),
+    };
+    unify_out(m, &args[0], out)
+}
+
+/// `map.put/4` — insert or replace (the `map.collect` last-wins rule);
+/// the value may carry var trails (values may contain variables). A
+/// non-ground key FAILS the goal — ADR-0004's decided insertion rule, not
+/// a throw (insertion failure is goal failure).
+pub fn map_put(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let entries = match map_entries(m, &args[1]) {
+        Ok(entries) => entries,
+        Err(f) => return f,
+    };
+    let k = match materialize(&m.subst, &args[2]) {
+        Some(v) => resolve_value(&m.subst, &deref_value(&m.subst, &v)),
+        None => return Flow::Fail,
+    };
+    if !resolved(&m.subst, &k) {
+        return Flow::Fail; // ADR-0004: insertion failure is goal failure
+    }
+    let v = match materialize(&m.subst, &args[3]) {
+        Some(v) => resolve_value(&m.subst, &deref_value(&m.subst, &v)),
+        None => return Flow::Fail,
+    };
+    let entries = entries.update(k, Some(v));
+    unify_out(m, &args[0], Value::map(entries))
+}
+
+/// `map.remove/3` — the key removed entirely (pair OR set member); an
+/// absent key is a no-op (success — `OrdMap::without` semantics). The key
+/// must be ground (`ground_probe`).
+pub fn map_remove(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let entries = match map_entries(m, &args[1]) {
+        Ok(entries) => entries,
+        Err(f) => return f,
+    };
+    let k = match ground_probe(m, &args[2]) {
+        Ok(k) => k,
+        Err(f) => return f,
+    };
+    unify_out(m, &args[0], Value::map(entries.without(&k)))
+}
+
+/// `map.item/3` — the pair generator, in key order (the sorted map's
+/// order), one predicate two readings (the range-goal precedent):
+/// a RESOLVED key is deterministic — at most one solution (the entry's
+/// value, unified; an absent key OR a key-only set member fails — `item`
+/// enumerates PAIRS only, they have no value; enumerate all keys with
+/// `map.keys`); an unresolved key enumerates pairs whose key unifies
+/// (a resolved value slot checks by equality per candidate, an unresolved
+/// one unifies).
+///
+/// Resume contract (`list.member`'s): `Proceed` ⇔ a candidate was just
+/// bound and no further candidate exists; exhaustion at entry or on resume
+/// returns `Fail`. The pair snapshot rides the Cont; the probe terms
+/// re-derive from the dispatch args against the restored subst.
+pub fn map_item(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
+    let (pairs, next) = match cont {
+        None => {
+            let entries = match map_entries(m, &args[2]) {
+                Ok(entries) => entries,
+                Err(f) => return f,
+            };
+            let pairs: im::Vector<(Value, Value)> = entries
+                .iter()
+                .filter_map(|(k, v)| v.as_ref().map(|v| (k.clone(), v.clone())))
+                .collect();
+            (pairs, 0usize)
+        }
+        Some(Cont::MapItems { items, next }) => (items.clone(), *next),
+        Some(_) => return Flow::Fail,
+    };
+    let Some(kv) = materialize(&m.subst, &args[0]) else {
+        return Flow::Fail; // non-ground map key: goal failure (ADR-0004)
+    };
+    let k = deref_value(&m.subst, &kv);
+    if resolved(&m.subst, &k) {
+        // Deterministic reading: at most the one entry under k.
+        let Some((_, pv)) = pairs.iter().find(|(pk, _)| pk == &k) else {
+            return Flow::Fail;
+        };
+        return if slot_bind(m, &args[1], pv) {
+            Flow::Proceed
+        } else {
+            Flow::Fail
+        };
+    }
+    for idx in next..pairs.len() {
+        let snapshot = m.subst.clone();
+        if slot_bind(m, &args[0], &pairs[idx].0) && slot_bind(m, &args[1], &pairs[idx].1) {
+            return if idx + 1 < pairs.len() {
+                Flow::Choice(Cont::MapItems {
+                    items: pairs,
+                    next: idx + 1,
+                })
+            } else {
+                Flow::Proceed // final candidate: no choicepoint follows
+            };
+        }
+        m.subst = snapshot;
+    }
+    Flow::Fail
+}
+
+/// `map.keys/2` — all keys (set members INCLUDED) in key order.
+pub fn map_keys(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let entries = match map_entries(m, &args[1]) {
+        Ok(entries) => entries,
+        Err(f) => return f,
+    };
+    let keys: im::Vector<Value> = entries.keys().cloned().collect();
+    unify_out(m, &args[0], Value::list(keys))
+}
+
+/// `map.values/2` — the pair values in key order (set members excluded —
+/// they have no value).
+pub fn map_values(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let entries = match map_entries(m, &args[1]) {
+        Ok(entries) => entries,
+        Err(f) => return f,
+    };
+    let values: im::Vector<Value> = entries.values().flatten().cloned().collect();
+    unify_out(m, &args[0], Value::list(values))
+}
+
+/// `map.items/2` — EVERY entry as a `[k, v]` list in key order, lossless:
+/// a key-only set member's item is `[k, fail()]` (the option reading of its
+/// absent value — the same `fail()` `map.get` returns). `map.item`
+/// enumerates pairs only; `map.keys` enumerates all keys.
+pub fn map_items(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let entries = match map_entries(m, &args[1]) {
+        Ok(entries) => entries,
+        Err(f) => return f,
+    };
+    let items: im::Vector<Value> = entries
+        .iter()
+        .map(|(k, v)| Value::list(vec![k.clone(), v.clone().unwrap_or_else(fail_value)]))
+        .collect();
+    unify_out(m, &args[0], Value::list(items))
 }
 
 // ---- Phase ⑤: the database surface (ADR-0021's middle layer + the write
@@ -2286,5 +2985,356 @@ mod tests {
         let err = stored_clause_body(&m, &Value::int(1)).unwrap_err();
         let (head, _) = err.resolve_box().unwrap();
         assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
+    }
+
+    // ---- The list and map operation vocabulary ----
+
+    /// The named binding of the first solution, or panic.
+    fn bound(steps: &[Result<Vec<(String, Value)>, Value>], name: &str) -> Value {
+        steps[0]
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_else(|| panic!("no binding {name:?}"))
+    }
+
+    /// Every solution's named binding, in solution order (generators).
+    fn all_bound(steps: &[Result<Vec<(String, Value)>, Value>], name: &str) -> Vec<Value> {
+        steps
+            .iter()
+            .map(|s| {
+                s.as_ref()
+                    .unwrap()
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_else(|| panic!("no binding {name:?}"))
+            })
+            .collect()
+    }
+
+    /// The first solution throws `db.error.type_mismatch(expected, received)`.
+    fn type_error(src: &str, expected: &str, received: &str) {
+        let steps = run(src);
+        let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.type_mismatch"), "{src}");
+        assert_eq!(items[0], Value::string(expected.into()), "{src}");
+        assert_eq!(items[1], Value::string(received.into()), "{src}");
+    }
+
+    fn listv(xs: Vec<Value>) -> Value {
+        Value::list(xs)
+    }
+
+    #[test]
+    fn list_length_first_rest_append() {
+        assert_eq!(bound(&run("list.length(n, [1, 2, 3])"), "n"), Value::int(3));
+        assert_eq!(run("list.length(2, [1, 2])").len(), 1); // bound-out check
+        assert!(run("list.length(3, [1, 2])").is_empty());
+        assert_eq!(bound(&run("list.first(x, [10, 20])"), "x"), Value::int(10));
+        assert!(run("list.first(x, [])").is_empty()); // empty → zero solutions
+        assert_eq!(
+            bound(&run("list.rest(r, [1, 2, 3])"), "r"),
+            listv(vec![Value::int(2), Value::int(3)])
+        );
+        assert_eq!(bound(&run("list.rest(r, [1])"), "r"), listv(Vec::new()));
+        assert!(run("list.rest(r, [])").is_empty());
+        assert_eq!(
+            bound(&run("list.append(out, [1], [2, 3])"), "out"),
+            listv(vec![Value::int(1), Value::int(2), Value::int(3)])
+        );
+        assert_eq!(
+            bound(&run("list.append(out, [], [])"), "out"),
+            listv(Vec::new())
+        );
+        // strict input slots: non-list throws type_mismatch("list", received)
+        type_error("list.length(n, \"s\")", "list", "string");
+        type_error("list.length(n, foo(1))", "list", "box");
+        type_error("list.length(n, u)", "list", "var");
+        type_error("list.first(x, {})", "list", "map");
+        type_error("list.rest(r, 1)", "list", "int");
+    }
+
+    #[test]
+    fn list_at_index_reverse_sort() {
+        assert_eq!(
+            bound(&run("list.at(x, [10, 20, 30], 1)"), "x"),
+            Value::int(20)
+        );
+        assert_eq!(run("list.at(30, [10, 20, 30], 2)").len(), 1);
+        assert!(run("list.at(x, [10], 1)").is_empty()); // out of bounds
+        // negative index — bound via the fold (`n = -1`); a `-1` written
+        // directly in argument position currently parses as binary minus on
+        // the previous argument (the infix ladders peek across separators —
+        // pre-existing parser quirk, not this pass's)
+        assert!(run("n = -1, list.at(x, [10], n)").is_empty()); // negative
+        type_error("list.at(x, [10], \"0\")", "number", "string");
+        type_error("list.at(x, [10], u)", "number", "var");
+        // index: FIRST match, exact equality
+        assert_eq!(
+            bound(&run("list.index(i, 20, [10, 20, 20])"), "i"),
+            Value::int(1)
+        );
+        assert!(run("list.index(i, 99, [10, 20])").is_empty());
+        assert_eq!(run("list.index(1, 20, [10, 20, 20])").len(), 1);
+        assert_eq!(
+            bound(&run("list.reverse(r, [1, 2, 3])"), "r"),
+            listv(vec![Value::int(3), Value::int(2), Value::int(1)])
+        );
+        // sort rides the STANDARD order (type-tag-first): ints before strings
+        assert_eq!(
+            bound(&run("list.sort(s, [\"b\", 1, \"a\", 2])"), "s"),
+            listv(vec![
+                Value::int(1),
+                Value::int(2),
+                Value::string("a".into()),
+                Value::string("b".into()),
+            ])
+        );
+        assert_eq!(run("list.sort([1, 2], [2, 1])").len(), 1);
+    }
+
+    #[test]
+    fn list_member_tests_and_enumerates() {
+        // ground probe: the test reading, no choicepoint
+        assert_eq!(run("list.member(2, [1, 2, 1])").len(), 1);
+        assert!(run("list.member(3, [1, 2, 1])").is_empty());
+        // unbound probe: enumerate in order, duplicates preserved
+        assert_eq!(
+            all_bound(&run("list.member(x, [1, 2, 1])"), "x"),
+            vec![Value::int(1), Value::int(2), Value::int(1)]
+        );
+        // partially-ground probe: binds per candidate, skips non-matching
+        assert_eq!(
+            all_bound(&run("list.member([a, 2], [[1, 2], [3, 4], [5, 2]])"), "a"),
+            vec![Value::int(1), Value::int(5)]
+        );
+        // enumeration composes with the collect mechanism
+        assert_eq!(
+            bound(
+                &run("list.collect(out, [x]:: list.member(x, [1, 2]) end)"),
+                "out"
+            ),
+            listv(vec![Value::int(1), Value::int(2)])
+        );
+        type_error("list.member(1, \"s\")", "list", "string");
+    }
+
+    #[test]
+    fn list_concat_flattens_one_level() {
+        assert_eq!(
+            bound(&run("list.concat(out, [[1], [2, 3], []])"), "out"),
+            listv(vec![Value::int(1), Value::int(2), Value::int(3)])
+        );
+        assert_eq!(
+            bound(&run("list.concat(out, [])"), "out"),
+            listv(Vec::new())
+        );
+        // every element must be a list
+        type_error("list.concat(out, [[1], 2])", "list", "int");
+    }
+
+    #[test]
+    fn list_map_applies_the_function_clause() {
+        let sq = "[y, x]:: y = x * x end";
+        assert_eq!(
+            bound(
+                &run(format!("list.map(out, [1, 2, 3], {sq})").as_str()),
+                "out"
+            ),
+            listv(vec![Value::int(1), Value::int(4), Value::int(9)])
+        );
+        // multi-solution function: every output collected, in order
+        let multi = "[y, x]:: range.to(y, 0, x) end";
+        assert_eq!(
+            bound(
+                &run(format!("list.map(out, [1, 2], {multi})").as_str()),
+                "out"
+            ),
+            listv(vec![Value::int(0), Value::int(0), Value::int(1)])
+        );
+        // zero-solution element contributes nothing (the collect filter reading)
+        let partial = "[y, x]:: >(x, 1), y = x end";
+        assert_eq!(
+            bound(
+                &run(format!("list.map(out, [1, 2, 3], {partial})").as_str()),
+                "out"
+            ),
+            listv(vec![Value::int(2), Value::int(3)])
+        );
+        // the stored-clause-value form: a var bound to a clause value via =
+        assert_eq!(
+            bound(
+                &run("f = [y, x]:: y = x + x end, list.map(out, [1, 2], f)"),
+                "out"
+            ),
+            listv(vec![Value::int(2), Value::int(4)])
+        );
+        // wrong parameter count fails the goal (the [out, x]:: shape)
+        assert!(run("list.map(out, [1], [x]:: x = 1 end)").is_empty());
+        // a body throw propagates as-is
+        let steps = run("list.map(out, [7], [y, x]:: throw(x) end)");
+        assert_eq!(steps[0].as_ref().unwrap_err(), &Value::int(7));
+        type_error("list.map(out, \"s\", [y, x]:: y = x end)", "list", "string");
+    }
+
+    #[test]
+    fn list_filter_keeps_the_survivors() {
+        assert_eq!(
+            bound(
+                &run("list.filter(out, [1, 2, 3, 4], [x]:: >(x, 2) end)"),
+                "out"
+            ),
+            listv(vec![Value::int(3), Value::int(4)])
+        );
+        assert_eq!(
+            bound(&run("list.filter(out, [1, 2], [x]:: >(x, 9) end)"), "out"),
+            listv(Vec::new())
+        );
+        // multi-solution pred: the item is kept ONCE (solutions consumed,
+        // not propagated — the test.ok counting semantics)
+        assert_eq!(
+            bound(
+                &run("list.filter(out, [1, 2], [x]:: range.to(y, 0, x) end)"),
+                "out"
+            ),
+            listv(vec![Value::int(1), Value::int(2)])
+        );
+        assert!(run("list.filter(out, [1], [x, y]:: x = y end)").is_empty());
+    }
+
+    #[test]
+    fn map_length_member_get() {
+        assert_eq!(
+            bound(&run("map.length(n, {1 => 10, 2})"), "n"),
+            Value::int(2)
+        );
+        assert_eq!(bound(&run("map.length(n, {})"), "n"), Value::int(0));
+        type_error("map.length(n, [1])", "map", "box");
+        type_error("map.length(n, \"s\")", "map", "string");
+        // member: ground key tests (set members included)
+        assert_eq!(run("map.member(1, {1 => 10, 2})").len(), 1);
+        assert!(run("map.member(9, {1 => 10})").is_empty());
+        assert_eq!(run("map.member(2, {1 => 10, 2})").len(), 1);
+        // non-ground key: the existential reading — the non-empty test
+        assert_eq!(run("map.member(k, {1 => 10})").len(), 1);
+        assert!(run("map.member(k, {})").is_empty());
+        assert_eq!(run("map.member(_, {1 => 10})").len(), 1);
+        assert!(run("map.member(_, {})").is_empty());
+        // get: the ok/fail option reading (absent and set-member both fail())
+        assert_eq!(
+            bound(&run("map.get(out, {1 => 10, 2}, 1)"), "out"),
+            Value::box_(crate::idents::OK, vec![Value::int(10)])
+        );
+        assert_eq!(
+            bound(&run("map.get(out, {1 => 10, 2}, 2)"), "out"),
+            Value::box_(crate::idents::FAIL, Vec::new())
+        );
+        assert_eq!(
+            bound(&run("map.get(out, {1 => 10}, 9)"), "out"),
+            Value::box_(crate::idents::FAIL, Vec::new())
+        );
+        assert_eq!(run("map.get(ok(10), {1 => 10}, 1)").len(), 1);
+        assert!(run("map.get(ok(11), {1 => 10}, 1)").is_empty());
+        assert!(run("map.get(fail(), {1 => 10}, 2)").len() == 1);
+        // the key must be ground
+        type_error("map.get(out, {1 => 10}, k)", "ground", "var");
+        type_error("map.get(out, \"s\", 1)", "map", "string");
+    }
+
+    #[test]
+    fn map_put_remove() {
+        // insert; the input map is untouched (immutable values)
+        let steps = run("m = {1 => 10}, map.put(out, m, 2, 20)");
+        assert_eq!(
+            bound(&steps, "m"),
+            Value::map(im::ordmap! {Value::int(1) => Some(Value::int(10))})
+        );
+        assert_eq!(
+            bound(&steps, "out"),
+            Value::map(im::ordmap! {
+                Value::int(1) => Some(Value::int(10)),
+                Value::int(2) => Some(Value::int(20))
+            })
+        );
+        // replace (the map.collect last-wins rule)
+        assert_eq!(
+            bound(&run("map.put(out, {1 => 10}, 1, 99)"), "out"),
+            Value::map(im::ordmap! {Value::int(1) => Some(Value::int(99))})
+        );
+        // putting over a set member gives it a value
+        assert_eq!(
+            bound(&run("map.put(out, {1}, 1, 5)"), "out"),
+            Value::map(im::ordmap! {Value::int(1) => Some(Value::int(5))})
+        );
+        // non-ground key: insertion failure is GOAL failure (ADR-0004)
+        assert!(run("map.put(out, {}, k, 1)").is_empty());
+        // remove: pair and set member keys; absent key is a no-op
+        assert_eq!(
+            bound(&run("map.remove(out, {1 => 10, 2 => 20}, 1)"), "out"),
+            Value::map(im::ordmap! {Value::int(2) => Some(Value::int(20))})
+        );
+        assert_eq!(
+            bound(&run("map.remove(out, {1 => 10, 2}, 2)"), "out"),
+            Value::map(im::ordmap! {Value::int(1) => Some(Value::int(10))})
+        );
+        assert_eq!(
+            bound(&run("map.remove(out, {1 => 10}, 9)"), "out"),
+            Value::map(im::ordmap! {Value::int(1) => Some(Value::int(10))})
+        );
+        type_error("map.remove(out, {1 => 10}, k)", "ground", "var");
+    }
+
+    #[test]
+    fn map_item_enumerates_pairs_in_key_order() {
+        // both probes unbound: every pair, in key order
+        let steps = run("map.item(k, v, {2 => 20, 1 => 10})");
+        assert_eq!(all_bound(&steps, "k"), vec![Value::int(1), Value::int(2)]);
+        assert_eq!(all_bound(&steps, "v"), vec![Value::int(10), Value::int(20)]);
+        // ground key: deterministic — at most the one entry
+        assert_eq!(
+            bound(&run("map.item(2, v, {1 => 10, 2 => 20})"), "v"),
+            Value::int(20)
+        );
+        assert_eq!(run("map.item(2, 20, {1 => 10, 2 => 20})").len(), 1);
+        assert!(run("map.item(9, v, {1 => 10, 2 => 20})").is_empty());
+        // set members have no value: item is pairs only
+        assert!(run("map.item(2, v, {1 => 10, 2})").is_empty());
+        // ground value, unbound key: the matching entry
+        assert_eq!(
+            bound(&run("map.item(k, 20, {1 => 10, 2 => 20})"), "k"),
+            Value::int(2)
+        );
+        // partially-ground key: binds per candidate
+        let steps = run("map.item([1, x], v, {[1, 2] => 10, [3, 4] => 20})");
+        assert_eq!(all_bound(&steps, "x"), vec![Value::int(2)]);
+        assert_eq!(all_bound(&steps, "v"), vec![Value::int(10)]);
+        type_error("map.item(k, v, [1])", "map", "box");
+    }
+
+    #[test]
+    fn map_keys_values_items() {
+        assert_eq!(
+            bound(&run("map.keys(out, {2, 1 => 10})"), "out"),
+            listv(vec![Value::int(1), Value::int(2)]) // set members included
+        );
+        assert_eq!(bound(&run("map.keys(out, {})"), "out"), listv(Vec::new()));
+        assert_eq!(
+            bound(&run("map.values(out, {2, 1 => 10})"), "out"),
+            listv(vec![Value::int(10)]) // pairs only
+        );
+        // items: EVERY entry, lossless — a set member's value is fail()
+        assert_eq!(
+            bound(&run("map.items(out, {2, 1 => 10})"), "out"),
+            listv(vec![
+                listv(vec![Value::int(1), Value::int(10)]),
+                listv(vec![
+                    Value::int(2),
+                    Value::box_(crate::idents::FAIL, Vec::new())
+                ]),
+            ])
+        );
     }
 }

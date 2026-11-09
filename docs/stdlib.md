@@ -1,7 +1,7 @@
 # Mentaculus Standard Library Types
 
 ## Purpose
-Define the standard value types every Mentaculus program can rely on: time, structured text, errors, parsing, and the smaller types everything else leans on (spans, geometry, optionality) — plus the operation vocabulary over the language's primitive values (int, float, string, bytes, ids). This doc enumerates the families and tracks their design; authoritative definitions land in the glossary ([glossary.mnt](glossary.mnt)) as each type is decided.
+Define the standard value types every Mentaculus program can rely on: time, structured text, errors, parsing, and the smaller types everything else leans on (spans, geometry, optionality) — plus the operation vocabulary over the language's primitive values (int, float, string, bytes, ids) and over the collection values (lists, maps). This doc enumerates the families and tracks their design; authoritative definitions land in the glossary ([glossary.mnt](glossary.mnt)) as each type is decided.
 
 ## Core Concepts
 Skeleton — one subsection per family, each to be filled in with its types, schemas, and operations.
@@ -227,6 +227,46 @@ The range family is the generation/membership primitive for bounded integer doma
 
 **Infinite ranges.** `_` bounds are valid in goal position and as a partially-ground value, but iteration over them must be bounded by `collect_while` or cancellation (ADR-0011); interpreter-phase confirmation is flagged in the ADR.
 
+### Lists
+
+`list` is a core value — `[a, b]` is sugar for the `list` box ([language.md](language.md) "Values"), ordered and immutable; the stdlib's role is the operation vocabulary over it. One failure convention governs the family: **out slots unify** — binding when unbound, checking when bound (the arithmetic-goal discipline); **input slots are strict** — a non-list operand throws `db.error.type_mismatch("list", received)` (`string.concat`'s discipline; a deref'd unbound variable reports `var`); **absence, emptiness, and out-of-bounds fail the goal** — zero solutions, the ordinary signal, never a throw (lift via `option` when a value is wanted).
+
+**Operations** (output first, ADR-0006):
+
+- `list.length(out, l)` — the item count.
+- `list.first(out, l)`, `list.rest(out, l)` — the first item and the rest; an empty list fails the goal.
+- `list.append(out, a, b)` — `a` followed by `b`.
+- `list.at(out, l, i)` — the 0-based item; out of bounds or negative fails the goal; a non-int index throws `type_mismatch("number", received)` (the range-goal bound discipline).
+- `list.index(out, x, l)` — the 0-based position of the first item equal to `x` (exact value equality); absent fails the goal — the reverse mode of `list.at`, deterministic, no choicepoint.
+- `list.member(x, l)` — membership, **one predicate two readings** (the range-goal precedent): a resolved `x` tests (one solution or none, no choicepoint); an unresolved `x` enumerates the items in order, one solution per unifying item — duplicates preserved, a partially-ground probe binding its variables per candidate.
+- `list.reverse(out, l)`.
+- `list.sort(out, l)` — stable sort by the **standard value ordering** — the type-tag-first total order that sorts map keys and indexes (glossary `value`), not the numeric infix comparisons (ADR-0024). The `ord.*` goal family (question 56) is a separate, still-open vocabulary this operation does not need.
+- `list.concat(out, lists)` — flatten one level; every element of `lists` must itself be a list (a non-list element throws).
+- `list.map(out, l, f)` — apply the function clause `f` to each item in order, collecting its outputs. `f` is a two-parameter `[out, x]::` clause — the `parser.map` convention ([Parsing](#parsing)), output first: `x` receives the item, and every solution's `out` is collected (a multi-solution `f` contributes all its outputs; an item for which `f` has zero solutions contributes nothing — the collect filter reading). Any other parameter count fails the goal (the `apply` length-check reading).
+- `list.filter(out, l, p)` — keep the items for which the one-parameter goal clause `p` succeeds — at least one solution; solutions beyond the first are consumed, the `test.ok` counting semantics.
+
+**Function arguments ride the collect machinery.** `list.map`/`list.filter` accept the same two forms `list.collect` does (ADR-0014's collect-clause contract): an inline clause literal, or a variable bound to a stored clause value. The derived spellings — `[apply([y, x], f) for list.member(x, l)]` and friends — compose at the top level, but **not inside stored clauses**: comprehension and inline-clause bodies are wholly clause-local (free names mint fresh variables — question 57), so a stored clause cannot carry these definitions over its own arguments, and the clause-layer vocabulary waits on that capture question. Until it is decided the family is engine-side. Each operation carries a glossary entry — `db.doc` + executable tests, the operator precedent (ADR-0024); no `goal()` clause, the native is the definition.
+
+Deferred (not decided against): slicing/take/drop, `list.last`, zip, index enumeration (every matching index), group-by — add on concrete need.
+
+### Maps
+
+A brace collection is a sorted map that doubles as a set (ADR-0004/0005): keys ground at insertion, values may carry variables, a key-only item is a set member, and entries order by the standard value ordering of their keys. The operation vocabulary follows the lists convention — strict input slots (`type_mismatch("map", received)`), unifying out slots, absence fails the goal — with two decided exceptions noted below.
+
+**Operations** (output first, ADR-0006):
+
+- `map.length(out, m)` — the entry count (set members included).
+- `map.member(k, m)` — presence test, set members included. A resolved key tests by exact equality (deterministic — keys are unique); an unresolved key reads **existentially** — succeeds iff the map has at least one entry, binding nothing (`map.member(_, m)` is the non-empty test).
+- `map.get(out, m, k)` — the **option reading** (the ok/fail value triple; the `string.utf8.decode` precedent — the outcome is a value, so callers branch on it without losing the solution): `ok(v)` for a pair entry, `fail()` when `k` is absent or a key-only set member. Always exactly one solution; distinguish absence from set-membership via `map.member`.
+- `map.put(out, m, k, v)` — insert or replace (the `map.collect` last-wins rule); the value may carry variables. A non-ground key **fails the goal** — ADR-0004's decided insertion rule, not a throw.
+- `map.remove(out, m, k)` — the key removed entirely (pair or set member); an absent key is a no-op. The key must be **ground**: `map.get` and `map.remove` throw `type_mismatch("ground", "var")` on a non-ground key (the `db.transact` ground discipline — lookups are pure functions of their inputs).
+- `map.item(k, v, m)` — the **pair generator** in key order, one predicate two readings (the range-goal precedent): a resolved `k` is deterministic — at most one solution, the entry's value unified; an absent key or a key-only set member yields nothing (`item` enumerates pairs only — they have no value); an unresolved `k` enumerates pairs whose key unifies, the value slot checking (resolved) or unifying (unresolved) per candidate.
+- `map.keys(out, m)` — all keys, set members included, in key order.
+- `map.values(out, m)` — the pair values in key order (set members have no value).
+- `map.items(out, m)` — every entry as a `[k, v]` list in key order, **lossless**: a set member's item is `[k, fail()]` (the option reading of its absent value).
+
+Deferred (not decided against): `map.merge`, function-valued update, set algebra (union/intersection/difference — today the set reading is served by `map.member`/`map.keys`); map unification stays open (question 31). Like the lists family, the vocabulary is engine-side until the capture question resolves (question 57), and each operation carries a glossary entry — `db.doc` + executable tests, no `goal()` clause.
+
 ### Explicitly out of scope 
 JSON/interchange formats (values are already data), regex (combinators cover it), units/quantities, filesystem paths (the database is the world).
 
@@ -237,6 +277,7 @@ JSON/interchange formats (values are already data), regex (combinators cover it)
 - Spans are defined once here and reused, never redefined per subsystem;   primitives live in the language core, and their operation vocabulary is   defined once here for the same reason.
 - Geometry values (`point`, `size`, `rect`) are immutable, admit the total   value ordering (as boxes), and share the coordinate orientation with   `ui.position` (top-left origin, y-down) — no conversion flips axes.
 - String operations are deterministic under the pinned Unicode version   (17.0.0); string equality is byte-exact (no normalization).
+- List and map operations follow one failure convention: out slots unify (binding when unbound, checking when bound); input slots are strict — a wrong type throws `db.error.type_mismatch`, and a lookup key must be ground; absence, emptiness, and out-of-bounds fail the goal — zero solutions, never a throw. `map.get` is the one lookup carrying its outcome as a value (the ok/fail option reading), and `map.put`'s non-ground key fails the goal (ADR-0004). The generators `list.member`/`map.item` enumerate when their probe slots are unresolved (the range-goal precedent).
 - Error values are ordinary box values admitting the total value ordering;   `db.error` is an enum-type schema whose cases are schema entities   (ADR-0016); throw accepts any value, and the standard error vocabulary is   convention and convenience, never enforced by the engine.
 - Spans count bytes of the UTF-8 string (0-based offset; 1-based line and   byte column; LF separator, no normalization, tabs one byte). Parsers are   deterministic — at most one solution per input — and parse failures are   values: `fail(db.error.parse(...))`, never a throw inside combinator flow.
 

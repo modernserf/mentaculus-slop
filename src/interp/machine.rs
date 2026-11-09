@@ -429,6 +429,33 @@ impl Machine {
             ("db.query", 2) => builtins::db_query(self, args, cont),
             ("db.transact", 1) => builtins::db_write(self, args, cont, Op::Assert),
             ("db.retract", 1) => builtins::db_write(self, args, cont, Op::Retract),
+            // The list and map operation vocabulary (stdlib.md
+            // "Lists"/"Maps"). `list.member`/`map.item` are generators (the
+            // Cont::ListItems/MapItems state, the range/db.datom resume
+            // contract); the rest are deterministic. Failure convention:
+            // strict input slots throw type_mismatch, absence/empty fail the
+            // goal, out slots unify.
+            ("list.length", 2) => builtins::list_length(self, args, cont),
+            ("list.first", 2) => builtins::list_first(self, args, cont),
+            ("list.rest", 2) => builtins::list_rest(self, args, cont),
+            ("list.append", 3) => builtins::list_append(self, args, cont),
+            ("list.at", 3) => builtins::list_at(self, args, cont),
+            ("list.index", 3) => builtins::list_index(self, args, cont),
+            ("list.member", 2) => builtins::list_member(self, args, cont),
+            ("list.reverse", 2) => builtins::list_reverse(self, args, cont),
+            ("list.sort", 2) => builtins::list_sort(self, args, cont),
+            ("list.concat", 2) => builtins::list_concat(self, args, cont),
+            ("list.map", 3) => builtins::list_map(self, args, cont),
+            ("list.filter", 3) => builtins::list_filter(self, args, cont),
+            ("map.length", 2) => builtins::map_length(self, args, cont),
+            ("map.member", 2) => builtins::map_member(self, args, cont),
+            ("map.get", 3) => builtins::map_get(self, args, cont),
+            ("map.put", 4) => builtins::map_put(self, args, cont),
+            ("map.remove", 3) => builtins::map_remove(self, args, cont),
+            ("map.item", 3) => builtins::map_item(self, args, cont),
+            ("map.keys", 2) => builtins::map_keys(self, args, cont),
+            ("map.values", 2) => builtins::map_values(self, args, cont),
+            ("map.items", 2) => builtins::map_items(self, args, cont),
             _ => {
                 // Session clause store before the test-registered builtins
                 // (a clause can shadow a registered test builtin; it can
@@ -3146,9 +3173,9 @@ twice.over(
             get(b, "e"),
             Value::box_(crate::idents::id("thing.b"), vec![])
         );
-        // scan: 14 + 1 + 3 + 1
+        // scan: 16 (core idents, ok/fail included) + 1 + 3 + 1
         let n = list_binding(runs[5][0].as_ref().unwrap(), "n");
-        assert_eq!(n.len(), 19);
+        assert_eq!(n.len(), 21);
     }
 
     #[test]

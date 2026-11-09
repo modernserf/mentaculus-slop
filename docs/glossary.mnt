@@ -708,6 +708,154 @@ list.count(
     end
 )
 
+list.length(
+    db.doc("The item count of a list: list.length(out, l) unifies out with the number of items (output first, ADR-0006). Input slots are strict — a non-list operand throws db.error.type_mismatch(\"list\", received); out slots unify, binding when unbound and checking when bound. Failure convention for the list/map family: absence, emptiness, and out-of-bounds fail the goal — zero solutions, the ordinary signal, never a throw (stdlib.md 'Lists').")
+    db.schema(goal())
+
+    test()::
+        list.length(n, [1, 2, 3])
+        test.eq(n, 3)
+        list.length(2, [1, 2])
+        test.fail(list.length(3, [1, 2]))
+    end
+)
+
+list.first(
+    db.doc("The first item of a list: list.first(out, l). The empty list fails the goal — zero solutions, the ordinary signal; lift via option when a value is wanted.")
+    db.schema(goal())
+
+    test()::
+        list.first(x, [10, 20])
+        test.eq(x, 10)
+        test.fail(list.first(x, []))
+    end
+)
+
+list.rest(
+    db.doc("All but the first item of a list: list.rest(out, l). The empty list fails the goal; the rest of a one-item list is the empty list [].")
+    db.schema(goal())
+
+    test()::
+        list.rest(r23, [1, 2, 3])
+        test.eq(r23, [2, 3])
+        list.rest(r_empty, [1])
+        test.eq(r_empty, [])
+        test.fail(list.rest(any_r, []))
+    end
+)
+
+list.append(
+    db.doc("Concatenation: list.append(out, a, b) unifies out with the items of a followed by the items of b. Both list slots are strict (db.error.type_mismatch on a non-list).")
+    db.schema(goal())
+
+    test()::
+        list.append(ab, [1], [2, 3])
+        test.eq(ab, [1, 2, 3])
+        list.append(none, [], [])
+        test.eq(none, [])
+    end
+)
+
+list.at(
+    db.doc("The 0-based item: list.at(out, l, i). Out of bounds or a negative index fails the goal; a non-int index throws db.error.type_mismatch(\"number\", received) (the range-goal bound discipline). The reverse lookup by value is list.index.")
+    db.schema(goal())
+
+    test()::
+        list.at(x, [10, 20, 30], 1)
+        test.eq(x, 20)
+        list.at(30, [10, 20, 30], 2)
+        test.fail(list.at(any_x, [10], 1))
+        n = -1
+        test.fail(list.at(neg_x, [10], n))
+    end
+)
+
+list.index(
+    db.doc("The 0-based position of the FIRST item equal to the sought value — exact value equality: list.index(out, x, l). Absent fails the goal. The reverse mode of list.at; deterministic, no choicepoint.")
+    db.schema(goal())
+
+    test()::
+        list.index(i, 20, [10, 20, 20])
+        test.eq(i, 1)
+        test.fail(list.index(i, 99, [10, 20]))
+        list.index(1, 20, [10, 20, 20])
+    end
+)
+
+list.member(
+    db.doc("Membership, one predicate two readings (the range-goal precedent): list.member(x, l). A resolved x tests (one solution or none, no choicepoint); an unresolved x enumerates the items in order, one solution per unifying item — duplicates preserved, a partially-ground probe binding its variables per candidate. Composes with the collection mechanism: [x for list.member(x, l)].")
+    db.schema(goal())
+
+    test()::
+        test.ok(list.member(2, [1, 2, 1]))
+        test.fail(list.member(3, [1, 2, 1]))
+        test.eq([1, 2, 1], [x for list.member(x, [1, 2, 1])])
+        test.eq([1, 5], [a for list.member([a, 2], [[1, 2], [3, 4], [5, 2]])])
+    end
+)
+
+list.reverse(
+    db.doc("The items in reverse order: list.reverse(out, l).")
+    db.schema(goal())
+
+    test()::
+        list.reverse(r, [1, 2, 3])
+        test.eq(r, [3, 2, 1])
+        list.reverse(none, [])
+        test.eq(none, [])
+    end
+)
+
+list.sort(
+    db.doc("Stable sort by the standard value ordering — the type-tag-first total order that sorts map keys and indexes (glossary value), not the numeric infix comparisons (ADR-0024): list.sort(out, l). The ord.* goal family (question 56) is a separate, still-open vocabulary this operation does not need.")
+    db.schema(goal())
+
+    test()::
+        list.sort(s, [3, 1, 2])
+        test.eq(s, [1, 2, 3])
+        list.sort(mixed, ["b", 1, "a", 2])
+        test.eq(mixed, [1, 2, "a", "b"])
+    end
+)
+
+list.concat(
+    db.doc("Flatten one level: list.concat(out, lists) is the items of every item of lists, in order. Every element of lists must itself be a list — a non-list element throws db.error.type_mismatch(\"list\", received).")
+    db.schema(goal())
+
+    test()::
+        list.concat(flat, [[1], [2, 3], []])
+        test.eq(flat, [1, 2, 3])
+        list.concat(none, [])
+        test.eq(none, [])
+    end
+)
+
+list.map(
+    db.doc("Apply the function clause f to each item in order, collecting its outputs: list.map(out, l, f). f is a two-parameter [out, x]:: clause — the parser.map convention (stdlib.md 'Parsing'), output first: x receives the item, and every solution's out is collected (a multi-solution f contributes all its outputs; an item for which f has zero solutions contributes nothing — the collect filter reading). Any other parameter count fails the goal (the apply length-check reading). f may be an inline clause literal or a variable bound to a stored clause value (the list.collect contract, ADR-0014).")
+    db.schema(goal())
+
+    test()::
+        list.map(squares, [1, 2, 3], [y, x]:: y = x * x end)
+        test.eq(squares, [1, 4, 9])
+        list.map(both, [1, 2], [y, x]:: range.to(y, 0, x) end)
+        test.eq(both, [0, 0, 1])
+        list.map(kept, [1, 2, 3], [y, x]:: x > 1, y = x end)
+        test.eq(kept, [2, 3])
+    end
+)
+
+list.filter(
+    db.doc("Keep the items for which the predicate clause p succeeds: list.filter(out, l, p). p is a one-parameter goal clause [x]:: — x receives the item; the item is kept iff p has at least one solution for it (solutions beyond the first are consumed, the test.ok counting semantics). Any other parameter count fails the goal.")
+    db.schema(goal())
+
+    test()::
+        list.filter(big, [1, 2, 3, 4], [x]:: x > 2 end)
+        test.eq(big, [3, 4])
+        list.filter(none, [1, 2], [x]:: x > 9 end)
+        test.eq(none, [])
+    end
+)
+
 map.collect(
     db.doc("Collects all solutions to a goal into a map. Maps are sorted, not ordered, so input-order preservation does not apply. The comprehension {x for ...goals...} is this call written in expression position, with the goals wrapped in an inline clause; the pair form {k => v for ...goals...} is this call with a two-parameter [k, v] inline clause — a clause head whose two slots are the collected key and value, each accepting whatever a clause head accepts (ADR-0005; ADR-0015). Strict desugaring: {x for ...goals...} ≡ @map.collect([x]:: ... end) and {k => v for ...goals...} ≡ @map.collect([k, v]:: ... end), hoisted by the splat (ADR-0013; ADR-0014).")
     db.schema(goal())
@@ -715,6 +863,124 @@ map.collect(
     test()::
         map.collect(pairs, [k, v]:: range.to(k, 0, 3), v = k end)
         test.eq(pairs, {0 => 0, 1 => 1, 2 => 2})
+    end
+)
+
+map.length(
+    db.doc("The entry count of a map, set members included: map.length(out, m). The map slot is strict — a non-map operand throws db.error.type_mismatch(\"map\", received). Failure convention for the list/map family: absence and emptiness fail the goal — zero solutions, the ordinary signal, never a throw (stdlib.md 'Maps').")
+    db.schema(goal())
+
+    test()::
+        map.length(n, {1 => 10, 2})
+        test.eq(n, 2)
+        map.length(zero, {})
+        test.eq(zero, 0)
+    end
+)
+
+map.member(
+    db.doc("Presence test, set members included: map.member(k, m). A resolved key tests by exact equality (deterministic — keys are unique); an unresolved key reads existentially — succeeds iff the map has at least one entry, binding nothing (map.member(_, m) is the non-empty test).")
+    db.schema(goal())
+
+    test()::
+        test.ok(map.member(1, {1 => 10, 2}))
+        test.ok(map.member(2, {1 => 10, 2}))
+        test.fail(map.member(9, {1 => 10}))
+        test.ok(map.member(_, {1 => 10}))
+        test.fail(map.member(_, {}))
+    end
+)
+
+map.get(
+    db.doc("The option reading of lookup (the ok/fail value triple; the string.utf8.decode precedent — the outcome is a value, so callers branch on it without losing the solution): map.get(out, m, k) unifies out with ok(v) for a pair entry, fail() when k is absent or a key-only set member. Always exactly one solution; distinguish absence from set-membership via map.member. The key must be ground — a non-ground key throws db.error.type_mismatch(\"ground\", \"var\") (the db.transact ground discipline: lookups are pure functions of their inputs).")
+    db.schema(goal())
+
+    test()::
+        map.get(found, {1 => 10, 2}, 1)
+        test.eq(found, ok(10))
+        map.get(set_member, {1 => 10, 2}, 2)
+        test.eq(set_member, fail())
+        map.get(absent, {1 => 10}, 9)
+        test.eq(absent, fail())
+        map.get(ok(10), {1 => 10}, 1)
+    end
+)
+
+map.put(
+    db.doc("Insert or replace: map.put(out, m, k, v) — the map.collect last-wins rule; the value may carry variables. A non-ground key FAILS the goal — ADR-0004's decided insertion rule, not a throw. Maps are immutable: the input map is untouched.")
+    db.schema(goal())
+
+    test()::
+        m = {1 => 10}
+        map.put(added, m, 2, 20)
+        test.eq(added, {1 => 10, 2 => 20})
+        test.eq(m, {1 => 10})
+        map.put(replaced, {1 => 10}, 1, 99)
+        test.eq(replaced, {1 => 99})
+        map.put(gave_value, {1}, 1, 5)
+        test.eq(gave_value, {1 => 5})
+        test.fail(map.put(never, {}, k, 1))
+    end
+)
+
+map.remove(
+    db.doc("The key removed entirely — pair or set member: map.remove(out, m, k). An absent key is a no-op (the input map is returned unchanged). The key must be ground — a non-ground key throws db.error.type_mismatch(\"ground\", \"var\") (the db.transact ground discipline).")
+    db.schema(goal())
+
+    test()::
+        map.remove(without_pair, {1 => 10, 2 => 20}, 1)
+        test.eq(without_pair, {2 => 20})
+        map.remove(without_set, {1 => 10, 2}, 2)
+        test.eq(without_set, {1 => 10})
+        map.remove(absent_key, {1 => 10}, 9)
+        test.eq(absent_key, {1 => 10})
+    end
+)
+
+map.item(
+    db.doc("The pair generator in key order, one predicate two readings (the range-goal precedent): map.item(k, v, m). A resolved k is deterministic — at most one solution, the entry's value unified; an absent key or a key-only set member yields nothing (item enumerates pairs only — they have no value; enumerate all keys with map.keys); an unresolved k enumerates pairs whose key unifies, the value slot checking (resolved) or unifying (unresolved) per candidate.")
+    db.schema(goal())
+
+    test()::
+        test.eq([1, 2], [k for map.item(k, v, {2 => 20, 1 => 10})])
+        test.eq([10, 20], [v for map.item(k, v, {2 => 20, 1 => 10})])
+        map.item(2, found, {1 => 10, 2 => 20})
+        test.eq(found, 20)
+        test.fail(map.item(2, any_v, {1 => 10, 2}))
+        map.item(key, 20, {1 => 10, 2 => 20})
+        test.eq(key, 2)
+    end
+)
+
+map.keys(
+    db.doc("All keys, set members included, in key order (the standard value ordering of the keys): map.keys(out, m).")
+    db.schema(goal())
+
+    test()::
+        map.keys(all, {2, 1 => 10})
+        test.eq(all, [1, 2])
+        map.keys(none, {})
+        test.eq(none, [])
+    end
+)
+
+map.values(
+    db.doc("The pair values in key order: map.values(out, m). Set members have no value and contribute nothing (enumerate all keys with map.keys).")
+    db.schema(goal())
+
+    test()::
+        map.values(vs, {2, 1 => 10})
+        test.eq(vs, [10])
+    end
+)
+
+map.items(
+    db.doc("Every entry as a [k, v] list in key order, lossless: map.items(out, m). A key-only set member's item is [k, fail()] — the option reading of its absent value, the same fail() map.get returns.")
+    db.schema(goal())
+
+    test()::
+        map.items(items, {2, 1 => 10})
+        test.eq(items, [[1, 10], [2, fail()]])
     end
 )
 

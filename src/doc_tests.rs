@@ -858,9 +858,15 @@ fn glossary_entry_count() {
     // (the primitives the test.* clauses assert over) and report (the
     // diagnostic value the test clauses construct — previously native-only,
     // never an entry)
+    // 21 more for the list and map operation vocabulary (stdlib.md
+    // "Lists"/"Maps"): list.length/first/rest/append/at/index/member/reverse/
+    // sort/concat/map/filter and map.length/member/get/put/remove/item/keys/
+    // values/items — native builtins documented executably (the operator
+    // precedent: engine vocabulary carries db.doc + db.schema(goal()) +
+    // executable tests; no goal() clause — the native is the definition)
     assert_eq!(
         entries.len(),
-        168,
+        189,
         "glossary entry count changed; update this test deliberately"
     );
 }

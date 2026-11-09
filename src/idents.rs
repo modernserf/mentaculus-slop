@@ -61,10 +61,17 @@ pub const DB_SCHEMA_EXTENDS: uuid::Uuid = uuid::uuid!("5522fd1d-0e24-57e8-91ad-3
 /// schema entity: `db.schema.attr_required(color.background())` requires
 /// every member of the schema to carry at least one value of the attr.
 pub const DB_SCHEMA_ATTR_REQUIRED: uuid::Uuid = uuid::uuid!("bfdcab86-eea1-5c07-b5a3-c7e69460a6d8");
+/// `ok` — the ok/fail value triple's success box head (stdlib.md "Booleans,
+/// options, and results"). A core ident so stored literals (glossary tests,
+/// loaded data) and machine-constructed values share one id — a fork would
+/// make `test.eq(v, ok(10))` fail against a constructed `ok(10)`.
+pub const OK: uuid::Uuid = uuid::uuid!("78d328a4-b6af-5124-b84f-51e506ac5c99");
+/// `fail` — the ok/fail value triple's failure/empty box head; see [`OK`].
+pub const FAIL: uuid::Uuid = uuid::uuid!("b0bd6219-d853-5884-a4b1-4c82ce5e9beb");
 
 /// Every core ident as (name, id) pairs — the single source the seeding
 /// loop and tests iterate. Adding an ident later is one const plus one row.
-pub const ALL: [(&str, uuid::Uuid); 14] = [
+pub const ALL: [(&str, uuid::Uuid); 16] = [
     ("db.ident", DB_IDENT),
     ("list", LIST),
     ("clause", CLAUSE),
@@ -79,6 +86,8 @@ pub const ALL: [(&str, uuid::Uuid); 14] = [
     ("db.schema", DB_SCHEMA),
     ("db.schema.extends", DB_SCHEMA_EXTENDS),
     ("db.schema.attr_required", DB_SCHEMA_ATTR_REQUIRED),
+    ("ok", OK),
+    ("fail", FAIL),
 ];
 
 #[cfg(test)]
