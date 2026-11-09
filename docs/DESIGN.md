@@ -127,6 +127,7 @@ Cross-cutting docs:
 - [0021 — Query interface ownership: the database owns the planned datom-pattern interface (`db.datom`/`db.query`), per-pattern index selection and within-form permutation only; low-level index access engine-internal, high-level vocabulary user-space](adr/0021-query-interface-ownership.md)
 - [0022 — Prototype interpreter scope: tree-walking REPL over a desugared IR, DFS kernel (concurrency deferred), day-one unification/arithmetic pins, session store in place of code-in-DB, v1 builtin surface, phase plan](adr/0022-prototype-interpreter-scope.md)
 - [0023 — Ident resolution: the session ident table resolves written names — the database's `db.ident` record drives resolution, the reserved vocabulary keeps its UUIDv5 ids](adr/0023-ident-resolution.md)
+- [0024 — Operator entities: operator symbols are db.idents, glossary entries carry docs and executable tests, comparisons are numeric order](adr/0024-operator-entities.md)
 
 ## Open Questions
 
@@ -135,7 +136,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | # | Question | Owning doc | Suggested decision path |
 |---|---|---|---|
 | 1 | Name for "box" — needs an abstract term not already claimed | language.md | discuss |
-| 2 | Concrete syntax/notation for the language — a working front end now exists (`src/lexer.rs`, `src/parser.rs`) and is enforced by tests; the enforced subset is documented in language.md ("Concrete Syntax"), and the operator set is partially decided (ADR-0012) — fixed and enumerated, no user-definable infix; the question stays open for the unimplemented remainder | language.md | operator set decided (ADR-0012); remainder discuss |
+| 2 | Concrete syntax/notation for the language — a working front end now exists (`src/lexer.rs`, `src/parser.rs`) and is enforced by tests; the enforced subset is documented in language.md ("Concrete Syntax"), and the operator set is partially decided (ADR-0012) — fixed and enumerated, no user-definable infix; the operators are database entities whose idents are their symbols, with docs and executable tests (ADR-0024); the question stays open for the unimplemented remainder | language.md | operator set decided (ADR-0012, ADR-0024); remainder discuss |
 | 3 | Module/namespace story | language.md | ADR |
 | 4 | **Resolved** (ADR-0011): minimal taxonomy — fail (zero solutions, consumed by control flow) vs. throw (abortive escape carrying an arbitrary goal value, dispatched by `catch` via unification); throw propagation is cancellation; unhandled throw bubbles to the root. Standard error-value schemas since decided in ADR-0016 (stdlib.md "Errors"); classes and stack traces still deferred. Row kept for numbering stability | language.md | resolved (ADR-0011) |
 | 5 | How pattern-matching grammar interacts with db.idents | language.md | discuss |
@@ -189,6 +190,7 @@ Consolidated from all subsystem docs. This table is the agenda for deep-dive pas
 | 53 | Pattern vocabulary scope for the planned query interface: which predicate goals over bindings join the vocabulary (comparisons, `type.check`); whether negation and aggregation exist as patterns or are left to goal composition and user clauses (ADR-0021) | database.md | discuss, then ADR if negation/aggregation land |
 | 54 | Self-hosted planner: the planner as an in-language goal the engine calls with (patterns, exposed statistics), shipping an engine-default planner — planning as code-as-data without changing the ADR-0021 contract | database.md | discuss; not needed for v1 |
 | 55 | AVET non-retro-indexing and the (·,a,v) shape: the attribute+value pattern answers from AVET when declared, but AVET holds datoms only from the attr's declaration on — pre-declaration values are invisible to that shape (the gap the `db.constraint.unique` lookup-backstop union covers); accept as documented (Datomic-style), retro-index on declaration, or serve the shape from AEVT+filter always (ADR-0021) | database.md | discuss |
+| 56 | Ordering vocabulary beyond numeric comparison: the standard-order goal family (`ord.cmp(compare, a, b)`, `ord.min(min, a, b)`, …) over the type-tag-first value ordering used for map keys, indexes, and collections, and string-comparison predicates following collation rules rather than code-point order — the infix comparison operators are numeric by decision (ADR-0024) | stdlib.md | discuss |
 
 ## Architecture Decision Summary
 

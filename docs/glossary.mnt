@@ -471,7 +471,7 @@ test.eq(
     db.schema(goal())
 
     test()::
-        *(prod, 2, 3)
+        prod = 2 * 3
         test.eq(prod, 6)
         test.eq(1, 1)
     end
@@ -489,6 +489,108 @@ option(
 
 result(
     db.doc("Higher-order converter (lift): result(out, goal) succeeds with out bound to ok(value) when goal succeeds with exactly one solution, or fail(error) when goal throws error (via catch); zero solutions yields fail() with no error component. Multiple solutions are an error. Current working name.")
+    db.schema(goal())
+)
+
+=(
+    db.doc("Unification: =(a, b) unifies two values — binds variables, checks equality. Exact value equality: int 1 and float 1.0 are distinct values (numeric comparison sees them equal — see <=). Infix a = b is sugar for the box (ADR-0012). Box unification is head-identity with pairwise item unification; map unification is open (question 31).")
+    db.schema(goal())
+
+    test()::
+        test.ok(1 = 1)
+        x = 3
+        test.eq(3, x)
+        test.fail(1 = 2)
+    end
+)
+
+!=(
+    db.doc("Unification negation: !=(a, b) succeeds iff =(a, b) would fail; binds nothing. Infix a != b is sugar for the box (ADR-0012).")
+    db.schema(goal())
+
+    test()::
+        test.ok(1 != 2)
+        test.fail(1 != 1)
+    end
+)
+
+<(
+    db.doc("Numeric comparison: <(a, b) succeeds iff a < b — ints and floats compared numerically, mixed int/float allowed; a non-numeric operand throws db.error.type_mismatch; a NaN operand fails. Numeric ordering, deliberately not the standard value ordering that sorts map keys and indexes (question 56: the ord.* family covers standard order; string comparison follows its own rules). Infix a < b is sugar for the box (ADR-0012); comparisons are mutually non-associative — a < b < c is a parse error.")
+    db.schema(goal())
+
+    test()::
+        test.ok(1 < 2)
+        test.fail(2 < 1)
+    end
+)
+
+>(
+    db.doc("Numeric comparison: >(a, b) succeeds iff a > b — ints and floats compared numerically; a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (question 56; see <). Infix a > b is sugar for the box (ADR-0012).")
+    db.schema(goal())
+
+    test()::
+        test.ok(2 > 1)
+        test.fail(1 > 2)
+    end
+)
+
+<=(
+    db.doc("Numeric comparison: <=(a, b) succeeds iff a <= b — ints and floats compared numerically (so 1 <= 1.0); a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (question 56; see <). Infix a <= b is sugar for the box (ADR-0012).")
+    db.schema(goal())
+
+    test()::
+        test.ok(1 <= 1)
+        test.fail(2 <= 1)
+    end
+)
+
+>=(
+    db.doc("Numeric comparison: >=(a, b) succeeds iff a >= b — ints and floats compared numerically; a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (question 56; see <). Infix a >= b is sugar for the box (ADR-0012).")
+    db.schema(goal())
+
+    test()::
+        test.ok(2 >= 2)
+        test.fail(1 >= 2)
+    end
+)
+
++(
+    db.doc("Addition: +(sum, a, b) binds sum to a + b (output first, ADR-0006). Operands are numbers — the prototype computes int arithmetic (ADR-0022(c) amendment), and integer overflow throws. Infix a + b is sugar for the splat-hoisted goal call @+(a, b) (ADR-0013). Left-associative; binds below * /, above comparisons. + is int/float only — string concatenation is string.concat (ADR-0012). The bare box +() is the operator as a value: apply([sum, 2, 3], +()) ≡ +(sum, 2, 3) (ADR-0024).")
+    db.schema(goal())
+
+    test()::
+        test.eq(3, 1 + 2)
+        test.eq(6, 1 + 2 + 3)
+        test.fail(1 + 2 = 4)
+        apply([sum, 2, 3], +())
+        test.eq(5, sum)
+    end
+)
+
+-(
+    db.doc("Subtraction, overloaded by arity (one entity, like ok/fail). Binary: -(difference, a, b) binds difference to a - b (output first, ADR-0006); infix a - b is sugar (ADR-0013); left-associative; prototype computes int arithmetic, overflow throws (ADR-0022(c) amendment). Unary: negative literals fold at parse (-2 is a literal); prefix -(x) over a non-literal is ordinary box data — inert in expression position, and calling it dispatch-misses (ADR-0022).")
+    db.schema(goal())
+
+    test()::
+        test.eq(2, 5 - 3)
+        test.eq(0, 1 - 2 + 1)
+        test.eq(3, 1 - -2)
+    end
+)
+
+*(
+    db.doc("Multiplication: *(product, a, b) binds product to a * b (output first, ADR-0006). Infix a * b is sugar for the splat-hoisted goal call (ADR-0013); left-associative; binds above + -. Prototype computes int arithmetic, overflow throws (ADR-0022(c) amendment).")
+    db.schema(goal())
+
+    test()::
+        test.eq(6, 2 * 3)
+        test.eq(7, 1 + 2 * 3)
+        test.eq(8, 2 * 2 * 2)
+    end
+)
+
+/(
+    db.doc("Division: deferred. The prototype has no / builtin (ADR-0022 phase 1) — the call dispatch-misses and throws db.error.does_not_exist. The semantics (int division mode, float division, zero divisor) are undecided. The entry exists so that every fixed-set operator symbol is a resolvable db.ident, like the rest of the set (ADR-0024).")
     db.schema(goal())
 )
 

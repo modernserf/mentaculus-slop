@@ -10,7 +10,7 @@ The Mentaculus language is the medium in which all code in the environment is wr
 
 - All values are **immutable**. State and mutability are handled via the database, never in-language.
 - Primitive types: **int**, **float**, **string**, **bytes**.
-- **Total ordering**: all values are comparable and follow a standard (consistent) ordering across types.
+- **Total ordering**: all values are comparable and follow a standard (consistent) ordering across types. This standard order is what sorts map keys, indexes, and collections; the infix comparison operators are deliberately a *different*, **numeric** ordering ([ADR-0024](adr/0024-operator-entities.md)).
 - **Uuid values are 0-item boxes** ([ADR-0019](adr/0019-uuid-values.md)): there is no `uuid` primitive — a uuid value is a box whose tag is the uuid itself. Box-literal syntax cannot denote one (a box head comes from `db.ident`, an existing entity); uuid boxes are built by the stdlib generation goals `uuid.of`/`uuid.parse`/`uuid.now` (`uuid.format` only renders the canonical string form of an existing uuid — see [stdlib.md](stdlib.md) "Uuids").
 
 ### Box
@@ -166,7 +166,7 @@ foo.bar(123, "hello", baz.quux())
 
 **Operators as boxes.** Operators are ordinary boxes in prefix position: `a = b` ≡ `=(a, b)`. The set is **fixed and enumerated** ([ADR-0012](adr/0012-fixed-operator-set.md)); authors cannot define infix operators.
 
-Comparison (mutually non-associative, lowest precedence): `=` (unification), `!=`, `<`, `>`, `<=`, `>=`. Additive (left-associative): `+`, `-`. Multiplicative (left-associative): `*`, `/`. Unary `-` folds into numeric literals and otherwise parses as a prefix operator. Comparison forms are two-argument goals (`x < y` ≡ `<(x, y)`); the additive and multiplicative boxes compute, taking an output argument first (ADR-0006) — `+(sum, a, b)` — so infix arithmetic in expression position is sugar for a splat-hoisted goal call (`a + b` ≡ `@+(a, b)`; splat-before is pure desugaring per [ADR-0013](adr/0013-splat-desugaring.md)). Precedence, from loosest to tightest: comparisons below additive below multiplicative:
+Comparison (mutually non-associative, lowest precedence): `=` (unification), `!=`, `<`, `>`, `<=`, `>=`. Additive (left-associative): `+`, `-`. Multiplicative (left-associative): `*`, `/`. Unary `-` folds into numeric literals and otherwise parses as a prefix operator. Comparison forms are two-argument **numeric-order** goals (`x < y` ≡ `<(x, y)` — ints and floats compared numerically; a non-numeric operand throws); the additive and multiplicative boxes compute, taking an output argument first (ADR-0006) — `+(sum, a, b)` — so infix arithmetic in expression position is sugar for a splat-hoisted goal call (`a + b` ≡ `@+(a, b)`; splat-before is pure desugaring per [ADR-0013](adr/0013-splat-desugaring.md)). Precedence, from loosest to tightest: comparisons below additive below multiplicative:
 
 ```
 a = b + c * d    // ≡ =(a, @+(b, @*(c, d)))
@@ -174,13 +174,15 @@ x < y            // ≡ <(x, y)
 +(sum, 1, 2)     // the box-head form; infix is sugar for it
 ```
 
+**Operators are entities** ([ADR-0024](adr/0024-operator-entities.md)). Each fixed operator is a database entity whose `db.ident` is its symbol — the glossary carries the ten entries (plus `@`), each with a `db.doc` and executable `test()` assertions written in infix form, and the glossary's drift checks resolve every operator occurrence against them. Symbols are valid `db.ident` values but are **not writable as bare source identifiers** — an operator token outside box-head position is an operator, so using an operator and referring to one never collide. The bare-id box is the operator-as-value: `+()` is the `+` entity as a value, so `apply([sum, 2, 3], +())` ≡ `+(sum, 2, 3)`, and database lookup by the symbol string works too. Comparisons being numeric is deliberate: the standard value ordering (type-tag-first) sorts maps and indexes, and gets its own goal family — `ord.cmp`, `ord.min`, … (question 56) — as will string-comparison predicates following collation rules. `/` is seeded but deferred (ADR-0022): its call dispatch-misses until division semantics are decided.
+
 Comparisons being mutually non-associative means a chain like `a = b = c` is a parse error — write it as a conjunction of goals instead. `+` is int/float only; string concatenation is a stdlib predicate ([ADR-0012](adr/0012-fixed-operator-set.md)):
 
 ```
 string.concat(greeting, "hello, ", name)
 ```
 
-The front end stays permissive in prefix position: any operator before an operand parses (as `PrefixOp` for infix-only symbols), and the evaluator rejects operator boxes that don't exist. `=>` is map-pair syntax (ADR-0005), not an operator; `@` is the splat prefix ([ADR-0013](adr/0013-splat-desugaring.md)), not part of this set.
+The front end stays permissive in prefix position: any operator before an operand parses (as `PrefixOp` for infix-only symbols), and the evaluator rejects operator boxes that don't exist. The box-head carve-out is uniform: an operator followed (across separators) by `(` is always the operator-as-box-head form — including after a complete expression, where the infix ladders end the previous item rather than continuing (`x = 1` then `+(sum, 2, 3)` is two goals; [ADR-0024](adr/0024-operator-entities.md) makes this load-bearing, since operator-headed entries and goal calls are ordinary sequence items). `=>` is map-pair syntax (ADR-0005), not an operator; `@` is the splat prefix ([ADR-0013](adr/0013-splat-desugaring.md)), not part of this set.
 
 **Splat operator.** `@` parses as a prefix operator over a goal call (`@bar(3, 4)`). It is pure desugaring ([ADR-0013](adr/0013-splat-desugaring.md)): `foo(1, 2, @bar(3, 4))` is exactly `bar(out, 3, 4)` — with `out` a compiler-fresh variable, distinct per hoist site — then `foo(1, 2, out)`. The rewrite is freely backtracking (multiple solutions of the lifted goal yield multiple solutions of the enclosing call); failure propagation is identical to the desugared form; sibling splats hoist left-to-right, nested splats innermost-first. Whitespace does not disambiguate: an operator followed (across separators) by `(` is always the operator-as-box-head form, so `@ (x)` is a box, not a splat.
 
@@ -344,7 +346,7 @@ Comprehensions inside clause items compile per their desugaring ([ADR-0014](adr/
 ## Open Questions
 
 - **Name for "box"**: the term needs to be abstract enough to cover both data and call roles, and unclaimed; alternatives are under consideration (tracked in [DESIGN.md](DESIGN.md) as question 1).
-- **Concrete syntax/notation**: a working concrete-syntax front end now exists (`src/lexer.rs`, `src/parser.rs`) and is enforced by tests (see [Concrete Syntax](#concrete-syntax-sketch) for the enforced subset); the operator set: decided in [ADR-0012](adr/0012-fixed-operator-set.md) — fixed and enumerated, no user-definable infix; the question stays open for the unimplemented remainder (tracked in [DESIGN.md](DESIGN.md) as question 2).
+- **Concrete syntax/notation**: a working concrete-syntax front end now exists (`src/lexer.rs`, `src/parser.rs`) and is enforced by tests (see [Concrete Syntax](#concrete-syntax-sketch) for the enforced subset); the operator set: decided in [ADR-0012](adr/0012-fixed-operator-set.md) — fixed and enumerated, no user-definable infix; the operators are database entities whose idents are their symbols, with docs and executable tests in the glossary (decided in [ADR-0024](adr/0024-operator-entities.md)); the question stays open for the unimplemented remainder (tracked in [DESIGN.md](DESIGN.md) as question 2).
 - **`bytes` literal syntax**: how byte data (e.g. `pattern` bit masks — see [ADR-0002](adr/0002-color-and-patterns.md)) is written in concrete syntax. A concrete-syntax concern like the notation question above (tracked in [DESIGN.md](DESIGN.md) as question 29).
 - **Module/namespace story**: how code is organized and namespaced.
 - **Error taxonomy**: minimally decided in [ADR-0011](adr/0011-effects-and-cancellation.md): **fail** (zero solutions, consumed by control flow) vs. **throw** (abortive escape carrying an arbitrary goal value, dispatched by `catch`). The standard error-value schemas are decided in [ADR-0016](adr/0016-error-value-model.md); classes and stack traces remain deferred to the prototype (tracked in [DESIGN.md](DESIGN.md) as question 4).

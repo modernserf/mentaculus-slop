@@ -46,14 +46,6 @@ pub const TYPE_CAPABLE: &[&str] = &[
 /// this pass; exact structural conformance is the follow-up.
 pub const MUST_HAVE_SHAPE: &[&str] = &["color.rgba", "ui.position"];
 
-/// The fixed operator set (ADR-0012). Operators are builtin boxes, not
-/// glossary entities — they cannot even parse as entry heads (an entry head
-/// must be an ident) — so the ident-resolution check exempts them: an
-/// operator-as-box-head goal (`*(prod, 2, 3)`, language.md's box-head form)
-/// is a reference to the fixed builtin surface, resolved by the loader's
-/// UUIDv5 fallback, not an undefined ident.
-pub const OPERATORS: &[&str] = &["=", "!=", "<", ">", "<=", ">=", "+", "-", "*", "/"];
-
 /// A parsed top-level entry box: its head ident and its items.
 #[derive(Debug, Clone)]
 pub struct Entry {
@@ -143,11 +135,17 @@ fn collect_box_heads(ast: &Ast, out: &mut Vec<String>) {
                 collect_box_heads(&i.node, out);
             }
         }
-        Ast::BinaryOp { lhs, rhs, .. } => {
+        Ast::BinaryOp { op, lhs, rhs } => {
+            out.push(op.clone());
             collect_box_heads(&lhs.node, out);
             collect_box_heads(&rhs.node, out);
         }
-        Ast::PrefixOp { operand, .. } => collect_box_heads(&operand.node, out),
+        // Prefix ops (`@`, unary `-`) are operator-entity references too
+        // (ADR-0024).
+        Ast::PrefixOp { op, operand } => {
+            out.push(op.clone());
+            collect_box_heads(&operand.node, out);
+        }
         Ast::ListComp { goals, .. } | Ast::SetComp { goals, .. } | Ast::MapComp { goals, .. } => {
             for g in goals {
                 collect_box_heads(&g.node, out);
@@ -195,10 +193,12 @@ pub fn validate(entries: &[Entry]) -> Result<(), String> {
                 )),
             }
         }
-        // 3. ident resolution: every referenced box head is a defined entry
-        // (or a fixed operator — builtin boxes, never entries)
+        // 3. ident resolution: every referenced box head is a defined entry.
+        // Operators are entries like any other (ADR-0024) — symbol heads
+        // (`+(a, b)`) resolve against the glossary's operator entities, no
+        // exemption, so dropping an entry fails the lint.
         for ident in box_heads_in(&entry.items) {
-            if !heads.contains(&ident.as_str()) && !OPERATORS.contains(&ident.as_str()) {
+            if !heads.contains(&ident.as_str()) {
                 errors.push(format!(
                     "entry {} references undefined ident {}()",
                     entry.head, ident
@@ -427,15 +427,22 @@ mod tests {
                 .contains("undefined ident ghost")
         );
 
-        // fault 3b: operator box heads are exempt (builtin boxes, never
-        // entries — ADR-0012's fixed set resolves via the loader's UUIDv5
-        // fallback), while a non-operator unknown head still reports
+        // fault 3b: operator heads are entries like any other (ADR-0024) —
+        // the old builtin exemption is gone, so an operator reference without
+        // its entry is an undefined ident, and defining the entry resolves it
         let text = concat!(
             "db.doc(db.doc(\"doc\"))\n",
             "test(db.doc(\"t\"))\n",
             "foo(db.doc(\"x\") test():: *(p, 2, 3), ghost() end)\n",
         );
         let errs = validate(&entries(text)).unwrap_err();
+        assert!(errs.contains("undefined ident ghost"), "{errs}");
+        assert!(errs.contains("undefined ident *"), "{errs}");
+        let mut es = entries(text);
+        es.extend(entries(
+            "*(\n    db.doc(\"multiplication\")\n    db.schema(goal())\n)\n",
+        ));
+        let errs = validate(&es).unwrap_err();
         assert!(errs.contains("undefined ident ghost"), "{errs}");
         assert!(!errs.contains("undefined ident *"), "{errs}");
 
@@ -468,6 +475,10 @@ mod tests {
             "union(db.doc(\"u\") db.schema(db.type()))\n",
             "list.of(db.doc(\"lo\") db.schema(db.type()))\n",
             "map.of(db.doc(\"mo\") db.schema(db.type()))\n",
+            // operator entities are entries like any other (ADR-0024); the
+            // range.to stub below references < and >= in its clause
+            "<(db.doc(\"lt\"))\n",
+            ">=(db.doc(\"ge\"))\n",
             "color.rgba(db.doc(\"rgba\") db.schema(color()) db.shape([int(), int(), int(), float()]))\n",
             "ui.position(db.doc(\"pos\") db.shape([float(), float()]))\n",
             "db.doc(db.doc(\"doc\") db.schema(db.attr()))\n",
@@ -488,6 +499,8 @@ mod tests {
             "test(db.doc(\"a test\") db.schema(db.attr()))\n",
             "ok(db.doc(\"ok\") db.schema(goal()))\n",
             "test.ok(db.doc(\"assert ok\") db.schema(db.attr()))\n",
+            "<(db.doc(\"lt\"))\n",
+            ">=(db.doc(\"ge\"))\n",
             "range.to(\n",
             "    db.doc(\"half-open range\")\n",
             "    [out, min, max]:: out >= min out < max end\n",

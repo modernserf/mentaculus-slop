@@ -149,11 +149,36 @@ impl Parser {
         matches!(self.peek_nosep(), Some(t) if t.ty == TokType::Operator && t.text == text)
     }
 
+    /// The documented box-head carve-out (language.md, splat note), made
+    /// load-bearing by the operator entities (ADR-0024): an operator followed
+    /// (across separators) by `(` is always the operator-as-box-head form —
+    /// never an infix continuation. The infix ladders consult this so a
+    /// complete expression ends before an operator-headed item
+    /// (`x = 1` then `+(sum, 2, 3)` is two goals, not `x = 1 + (...)`).
+    fn peek_op_then_paren(&self) -> bool {
+        let mut i = self.pos;
+        while matches!(self.toks.get(i).map(|t| t.ty), Some(TokType::Separator)) {
+            i += 1;
+        }
+        if !matches!(self.toks.get(i).map(|t| t.ty), Some(TokType::Operator)) {
+            return false;
+        }
+        i += 1;
+        while matches!(self.toks.get(i).map(|t| t.ty), Some(TokType::Separator)) {
+            i += 1;
+        }
+        matches!(self.toks.get(i).map(|t| t.ty), Some(TokType::OpenParen))
+    }
+
     fn parse_cmp(&mut self) -> Option<Spanned<Ast>> {
         let lhs = self.parse_add()?;
         let comp = ["=", "<", ">", "<=", ">=", "!="];
         let has_op = matches!(self.peek_nosep(), Some(t) if t.ty == TokType::Operator && comp.contains(&t.text.as_str()));
         if !has_op {
+            return Some(lhs);
+        }
+        // `=(`, `<(`, ... — the operator heads the next item; end this one
+        if self.peek_op_then_paren() {
             return Some(lhs);
         }
         let op = match self.peek_nosep() {
@@ -192,6 +217,10 @@ impl Parser {
             } else {
                 break;
             };
+            // `+(`, `-(` — box-head form, not infix continuation
+            if self.peek_op_then_paren() {
+                break;
+            }
             self.bump();
             let rhs = self.parse_mul()?;
             let span = Span {
@@ -220,6 +249,10 @@ impl Parser {
             } else {
                 break;
             };
+            // `*(`, `/(` — box-head form, not infix continuation
+            if self.peek_op_then_paren() {
+                break;
+            }
             self.bump();
             let rhs = self.parse_unary()?;
             let span = Span {
@@ -239,6 +272,12 @@ impl Parser {
     }
 
     fn parse_unary(&mut self) -> Option<Spanned<Ast>> {
+        // `-(` is the box-head form (ADR-0024 entries, `-(x)` data boxes),
+        // not unary minus — the carve-out outranks the minus fold; the
+        // generic prefix branch below falls through to parse_primary.
+        if self.is_op("-") && self.peek_op_then_paren() {
+            return self.parse_primary();
+        }
         if self.is_op("-") {
             let minus = self.bump()?;
             // fold `-1` / `-1.5` into the literal
@@ -1081,5 +1120,77 @@ mod tests {
                 .iter()
                 .any(|e| e.message.contains("unexpected token"))
         );
+    }
+}
+
+#[cfg(test)]
+mod operator_item_tests {
+    use super::*;
+
+    fn fmt(src: &str) -> String {
+        parse_top(src)
+            .unwrap_or_else(|e| panic!("unexpected parse errors: {e:?}"))
+            .iter()
+            .map(|a| a.node.kind())
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
+    fn count(src: &str) -> usize {
+        parse_top(src)
+            .unwrap_or_else(|e| panic!("unexpected parse errors: {e:?}"))
+            .len()
+    }
+
+    /// ADR-0024: every operator symbol heads an entry-shaped item
+    /// (glossary entries are such items).
+    #[test]
+    fn operator_heads_parse_as_items() {
+        for (src, head) in [
+            ("=(db.doc(\"u\"))", "="),
+            ("!=(db.doc(\"n\"))", "!="),
+            ("<(db.doc(\"lt\"))", "<"),
+            (">(db.doc(\"gt\"))", ">"),
+            ("<=(db.doc(\"le\"))", "<="),
+            (">=(db.doc(\"ge\"))", ">="),
+            ("+(db.doc(\"add\"))", "+"),
+            ("-(db.doc(\"sub\"))", "-"),
+            ("*(db.doc(\"mul\"))", "*"),
+            ("/(db.doc(\"div\"))", "/"),
+        ] {
+            let ast = parse_top(src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+            assert_eq!(ast.len(), 1, "{src}");
+            match &ast[0].node {
+                Ast::Box { head: h, .. } => assert_eq!(h, head, "{src}"),
+                other => panic!("{src}: expected Box, got {other:?}"),
+            }
+        }
+    }
+
+    /// The carve-out is uniform: a complete expression ends before an
+    /// operator-headed item, across separators (the infix ladders used to
+    /// swallow the item's head as infix continuation).
+    #[test]
+    fn complete_expression_ends_before_operator_head() {
+        // two goal items: `x = 1` then the box `+(sum, 2, 3)`
+        assert_eq!(count("x = 1\n+(sum, 2, 3)"), 2);
+        assert_eq!(count("foo(a)\n=(b, c)"), 2);
+        assert_eq!(count("foo(a), +(b, c)"), 2);
+        let out = fmt("x = 1\n-(x)");
+        assert!(out.contains("PrefixOp") || out.contains("Box"), "{out}");
+        // without a paren, infix continuation across the newline wins —
+        // `foo() - x` as one expression, consistent with `a +\nb`
+        let out = fmt("foo()\n-x");
+        assert_eq!(out, "BinaryOp");
+        // a fresh unary prefix expression still parses
+        let out = fmt("-x");
+        assert_eq!(out, "PrefixOp");
+        // infix across a newline WITHOUT a following paren is still infix
+        let out = fmt("a +\nb");
+        assert!(out.contains("BinaryOp") && !out.contains(";"), "{out}");
+        // infix `=` across the newline is one comparison; the chained form
+        // `a =\nb = c` is the documented parse error (pinned in mod tests)
+        let out = fmt("a =\nb");
+        assert_eq!(out, "BinaryOp");
     }
 }

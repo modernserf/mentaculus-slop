@@ -849,9 +849,11 @@ fn glossary_entry_count() {
     // the dispatch-miss throw joined the enum, ADR-0022(d) as amended);
     // 1 more for db.error.constraint (phase ⑤ — the write stand-ins'
     // constraint throw joined the enum, ADR-0022(g) as amended).
+    // 10 more for the operator entities (ADR-0024) — the fixed set as
+    // symbol-headed entries: = != < > <= >= + - * /
     assert_eq!(
         entries.len(),
-        153,
+        163,
         "glossary entry count changed; update this test deliberately"
     );
 }
@@ -1140,8 +1142,8 @@ fn stdlib_question_numbers() {
     nums.sort_unstable();
     assert_eq!(
         nums,
-        (40..=49).collect::<Vec<_>>(),
-        "stdlib.md open questions must be exactly #40–#49, no gaps or duplicates"
+        (40..=49).chain(std::iter::once(56)).collect::<Vec<_>>(),
+        "stdlib.md owns open questions #40–#49 and #56 (50–51 are language.md's, 52–55 database.md's); no gaps or duplicates within stdlib's set"
     );
     // no other doc (language.md, database.md, browser.md) may claim #40+
     for doc in ["docs/language.md", "docs/database.md", "docs/browser.md"] {

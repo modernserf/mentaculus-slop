@@ -87,3 +87,11 @@ the concrete-syntax layer's job.
   alongside the text API).
 - Question #2 narrows: the operator-breadth sub-question is resolved by this
   ADR; the notation question itself stays open for the unimplemented remainder.
+
+> **Extended by [ADR-0024](0024-operator-entities.md):** each fixed operator is a database
+> entity — the symbol is its `db.ident`, and glossary entries carry the docs
+> and executable tests; comparisons are numeric-order goals (ints and floats,
+> deliberately not the standard value ordering); and the box-head carve-out
+> applies uniformly, so a complete expression ends before an operator-headed
+> item. The evaluator still owns call resolution; the entries never become
+> the execution path.

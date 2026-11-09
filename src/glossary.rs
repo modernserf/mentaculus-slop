@@ -407,15 +407,24 @@ fn compile_clause_term(
         }
         // Operator goals compile to operator boxes — `out >= min` is
         // `>=(out, min)` (language.md: infix is sugar over the box; ADR-0012).
+        // Comparisons are 2-arg goals: the box IS the goal. Additive and
+        // multiplicative ops in expression position are sugar for the
+        // splat-hoisted output-first call (ADR-0012/0013): `prod = 2 * 3`
+        // stores as hoisted *(out, 2, 3) then =(prod, out), out a fresh
+        // unnamed var in this clause's scope (the comprehension arm's
+        // fresh-var precedent). Nested splats land innermost-first — the
+        // rhs compiles before the outer hoist pushes.
         Ast::BinaryOp { op, lhs, rhs } => {
             let id = resolve_clause_head(db, pending, op)?;
-            Ok(Value::box_(
-                id,
-                vec![
-                    compile_clause_term(db, pending, scope, hoisted, &lhs.node, lhs.span)?,
-                    compile_clause_term(db, pending, scope, hoisted, &rhs.node, rhs.span)?,
-                ],
-            ))
+            let l = compile_clause_term(db, pending, scope, hoisted, &lhs.node, lhs.span)?;
+            let r = compile_clause_term(db, pending, scope, hoisted, &rhs.node, rhs.span)?;
+            if matches!(op.as_str(), "=" | "!=" | "<" | ">" | "<=" | ">=") {
+                Ok(Value::box_(id, vec![l, r]))
+            } else {
+                let out = Value::var_trail("_".into(), crate::value::VarId::fresh());
+                hoisted.push(Value::box_(id, vec![out.clone(), l, r]));
+                Ok(out)
+            }
         }
         Ast::PrefixOp { op, operand } => {
             let id = resolve_clause_head(db, pending, op)?;

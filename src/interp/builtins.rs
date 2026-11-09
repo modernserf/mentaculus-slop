@@ -324,18 +324,30 @@ fn compare(m: &mut Machine, args: &[Term], holds: impl FnOnce(std::cmp::Ordering
         Some(v) => deref_value(&m.subst, &v),
         None => return Flow::Fail,
     };
-    // Strict numerics: both operands must be ints (phase 1); anything else
-    // throws the ADR-0016 type-mismatch box naming the offending type.
-    let ValueData::Int(x) = &*a.0 else {
-        return Flow::Throw(type_mismatch("number", a.type_name()));
+    // Numeric comparison (ADR-0024): ints compare exactly; any float in the
+    // mix compares as f64 (IEEE partial ordering — a NaN operand fails the
+    // goal; the mixed paths are unexercisable until float literals lower,
+    // ADR-0022). A non-numeric operand throws the ADR-0016 type-mismatch box
+    // naming the offending type. Deliberately not ValueData::cmp's standard
+    // ordering (type-tag-first) — question 56 tracks the standard-order goal
+    // family (ord.*).
+    let ord = match (&*a.0, &*b.0) {
+        (ValueData::Int(x), ValueData::Int(y)) => Some(x.cmp(y)),
+        (ValueData::Int(x), ValueData::Float(y)) => (*x as f64).partial_cmp(y),
+        (ValueData::Float(x), ValueData::Int(y)) => x.partial_cmp(&(*y as f64)),
+        (ValueData::Float(x), ValueData::Float(y)) => x.partial_cmp(y),
+        // Left-to-right discipline (int_op's): name the first non-numeric
+        // operand's received type.
+        (ValueData::Int(_) | ValueData::Float(_), _) => {
+            return Flow::Throw(type_mismatch("number", b.type_name()));
+        }
+        _ => return Flow::Throw(type_mismatch("number", a.type_name())),
     };
-    let ValueData::Int(y) = &*b.0 else {
-        return Flow::Throw(type_mismatch("number", b.type_name()));
-    };
-    if holds(x.cmp(y)) {
-        Flow::Proceed
-    } else {
-        Flow::Fail
+    match ord {
+        Some(o) if holds(o) => Flow::Proceed,
+        // A NaN operand gives no ordering (partial_cmp None) — the goal fails
+        None => Flow::Fail,
+        Some(_) => Flow::Fail,
     }
 }
 
