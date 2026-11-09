@@ -69,6 +69,17 @@ impl Idents {
     /// forward hit for one is always its own derivation.
     pub fn register(&mut self, name: &str) -> uuid::Uuid {
         if let Some(&id) = self.ids.get(name) {
+            // Forward-known (a db.ident record re-pointed the name, or a
+            // prior derivation): still seed the derivation's REVERSE entry —
+            // goal_value bakes derivation ids into machine-materialized
+            // clause data regardless of forward resolution, and those boxes
+            // render/reconstruct by name. Without this, a loaded name's
+            // derivation-baked boxes resolve to nothing (the ADR-0025
+            // Tier-M migration hit this for the migrated test.* names, but
+            // any :load'ed name materialized into clause data had it).
+            self.names
+                .entry(core_idents::id(name))
+                .or_insert_with(|| name.to_string());
             return id;
         }
         let id = core_idents::id(name);

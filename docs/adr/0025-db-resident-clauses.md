@@ -189,6 +189,62 @@ from `HEAD_NAMES` (un-reserving it for definitions), add the glossary
 — the clauses live in the glossary text it already loads. Bootstrapping is
 benign: the runner loads the whole file before running any entry.
 
+## Landed: the Tier-M migration (the test.* clauses)
+
+`test.ok`/`test.fail`/`test.eq` are now glossary clauses; the dispatch arms
+and `HEAD_NAMES` entries are gone (the heads un-reserve — a session define of
+`test.eq` is legal and shadows the glossary clause per the precedence).
+Message parity is exact: `test.ok: <goal> had no solutions`, `test.fail:
+<goal> had <n> solution(s)` (pluralization via `=` on the count), `test.eq:
+expected <e>, received <r>`.
+
+Two deviations from the audit table's sketch, both discovered in the
+implementation:
+
+- **`list.count(n, goal)` instead of `list.collect` + `list.len`.**
+  `list.collect`'s second argument is pinned by ADR-0014's desugaring to a
+  clause-as-one-slot-callable (the comprehension's element slot) — it cannot
+  also host the wrapped-goal body-run semantics (`test.ok`'s contract: call
+  forms run their call; clause values run their body with params free)
+  without breaking comprehension semantics. The honest primitive is the
+  wrapped-goal enumerate-and-count: same `for_each_solution` mechanism, no
+  materialized list. `list.len` is NOT added — nothing in this slice needs
+  it; it remains future stdlib.
+- **`string.display(out, value)`** fills the message-formatting gap exactly
+  as the audit anticipated (it is the old `wrapped_goal_label`): display
+  rendering into a string, always succeeds.
+
+Infrastructure the migration surfaced, all general:
+
+- **`Idents::register` seeds the derivation's reverse entry even when the
+  name is forward-known.** `goal_value` bakes derivation ids into
+  machine-materialized clause data regardless of forward resolution; for a
+  `:load`'ed name the forward map holds the minted v7, so the derivation-baked
+  boxes resolved to nothing (broken for ANY loaded name materialized into
+  clause data, not just test.* — stage 1 never exercised it).
+- **The loader's var-id counter threads through nesting.** Nested clause
+  literals and comprehension binding clauses continued their own counters,
+  colliding with the enclosing clause's ids; `value_to_term` re-embeds stored
+  ids live, so two scopes sharing a number merged two distinct variables at
+  reconstruction. One deterministic sequence per top-level clause (identical
+  text still compiles to identical values — the idempotence filter is
+  unaffected), distinct ids across nesting levels.
+- **`stored_clause_body` alpha-renames at re-embed** (call_clause's
+  discipline). Its old safety argument — stored ids are allocator-fresh —
+  died with the global counter; the property that actually holds is that
+  every re-embed renames, making stored ids safe to store and to splice.
+- **Reports match by name, and `report` is a glossary entry.**
+  Clause-constructed reports carry the glossary's minted v7 id; the runner's
+  detail path (and the tests) resolve the report head through the ident
+  table instead of comparing the uuid5 constant. The entry makes stdlib.md's
+  `report` db.shape claim true in the data file for the first time.
+
+The entry `test()` attrs self-host (positive paths only — a nested
+`test.fail(test.ok(fail()))` would propagate test.ok's *throw* through
+test.fail, since a throw inside a wrapped goal is an error, not a failure;
+the negative paths are pinned by machine-level tests over `run_loaded`, a
+harness that loads the real glossary before asking).
+
 ## Consequences
 
 - **What becomes easier**: `upto`-style entities become live definitions —
@@ -205,9 +261,11 @@ benign: the runner loads the whole file before running any entry.
   bodies already compile); store and DB differ in clause multiplicity until
   Stage 3; Stage 1's multiple-matching-clause throw is a visible, temporary
   semantic (Stage 2 replaces it).
-- **Follow-up work this creates**: Stage 2's `Resume::Clause`; the Tier M
-  migrations + `list.len` + `range.min`/`range.max`; a validator lint for
-  `goal()` attrs on builtin-headed entities; eventually Stage 3 (defines
+- **Follow-up work this creates**: Stage 2's `Resume::Clause` (which also
+  retires `db.error.ambiguous_clause`'s only thrower); the remaining Tier M
+  candidates — `range`/2 over `range.min`/`range.max` projections; a
+  validator lint for `goal()` attrs on builtin-headed entities; `list.len`
+  as future stdlib (nothing needs it yet); eventually Stage 3 (defines
   transact) and the bytecode cache's relationship to reconstruction
   (ADR-0007) — the reconstruction step is where a future cache would hang.
 - **Doc updates on acceptance**: DESIGN.md ADR index + question table;

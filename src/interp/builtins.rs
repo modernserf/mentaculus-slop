@@ -40,14 +40,13 @@
 //! constraint rejection throw (ADR-0022(g) as amended: the fourth prototype
 //! stand-in).
 //!
-//! The test surface (stdlib.md "Runtime vs. test assertions") joins here:
-//! `test.ok/1`/`test.fail/1` enumerate their wrapped goal to quiescence (the
-//! same `for_each_solution` mechanism the collect builtins use) and throw a
-//! `report(message, span(0, 0, 0))` value on assertion failure — the
-//! glossary test runner (the `test_runner` module in `src/glossary.rs`)
-//! catches throws and renders the message slot; a throw *inside* the wrapped
-//! goal propagates as-is (an error, not an assertion failure). `test.eq/2`
-//! unifies expected against received and throws the same report on mismatch.
+//! The test surface (stdlib.md "Runtime vs. test assertions") is DB-resident
+//! since ADR-0025's Tier-M migration: `test.ok`/`test.fail`/`test.eq` are
+//! glossary clauses over the primitives that live here — `list.count` (the
+//! wrapped-goal enumerate-and-count core the assertions were), `string.display`
+//! (the label/message rendering), `string.concat`, and native `throw`. The
+//! glossary test runner (`test_runner` in `src/glossary.rs`) loads the
+//! clauses like any entry and dispatches them through the DB-resident path.
 
 use crate::db::{ConstraintKind, Datom, Op, TxError};
 use crate::interp::ir::{Goal, Term};
@@ -180,11 +179,13 @@ pub const HEAD_NAMES: &[&str] = &[
     // printer (`catch` heads the clause-viewed-as-data box, `goal_value`'s
     // Catch arm).
     "list.collect",
+    "list.count",
     "map.collect",
     "apply",
     "try_then_else",
     "try_and",
     "string.concat",
+    "string.display",
     "catch",
     "throw",
     // Phase ⑤ (ADR-0022(g) as amended): the database surface. `db.datom`
@@ -197,13 +198,6 @@ pub const HEAD_NAMES: &[&str] = &[
     "db.query",
     "db.transact",
     "db.retract",
-    // The test surface (stdlib.md "Runtime vs. test assertions"): the
-    // `test()`-attr assertions glossary entries carry (language.md § Glossary
-    // entry format). They feed the lowering collision check (a user clause
-    // may not define these heads) and seed the printer.
-    "test.ok",
-    "test.fail",
-    "test.eq",
 ];
 
 /// Extra head names constructed by the engine as values (not callables):
@@ -1187,23 +1181,6 @@ pub fn apply2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 
 // ---- The test surface (stdlib.md "Runtime vs. test assertions") ----
 
-/// The report value a failed test assertion throws: `report(message,
-/// span(0, 0, 0))` — glossary `report`, `db.shape([string(), span()])`. The
-/// zero span is the runtime's no-position: builtins carry no source spans,
-/// and richer diagnostics ride open question #43.
-fn test_report(message: String) -> Value {
-    Value::box_(
-        crate::idents::id("report"),
-        vec![
-            Value::string(message),
-            Value::box_(
-                crate::idents::id("span"),
-                vec![Value::int(0), Value::int(0), Value::int(0)],
-            ),
-        ],
-    )
-}
-
 /// The stored clause value's param count, or `None` if it is not a
 /// well-formed clause box — the cheap peek that lets the DB-resident
 /// dispatch fallback (ADR-0025) filter candidate clauses by call arity
@@ -1226,10 +1203,16 @@ pub(crate) fn stored_clause_arity(v: &Value) -> Option<usize> {
 /// params re-embed via `value_to_term`. Head ids resolve by name through
 /// the session ident table — a machine that has synced the loaded
 /// `db.ident` datoms (the `:load` walk) resolves glossary-minted v7 heads;
-/// builtin-registered heads resolve through the startup seeds. Variables in
-/// the value re-embed LIVE (`Term::Var` with the stored `VarId`) — safe
-/// against caller state because stored values carry allocator-fresh ids
-/// (the loader mints them; the transaction layer alpha-renames per write).
+/// builtin-registered heads resolve through the startup seeds.
+///
+/// The reconstruction **alpha-renames params and body to fresh ids with one
+/// map** (call_clause's discipline). Stored ids are loader-scoped per clause
+/// (ADR-0025's idempotent load: identical clause text compiles to identical
+/// stored values), so they routinely collide with the consuming goal's live
+/// variables — every re-embed renames, which makes the stored ids safe to
+/// store *and* to splice. Consumers splice the body directly into a running
+/// goal (`list.count`'s wrapped-goal enumeration, the glossary test runner)
+/// or hand it to `call_clause` (which renames again — harmless).
 ///
 /// v1 limit, honest throw: a clause value in *goal* position (registration —
 /// `Goal::Define`) stays unsupported; goal-position `clause` boxes throw
@@ -1257,6 +1240,15 @@ pub(crate) fn stored_clause_body(m: &Machine, v: &Value) -> Result<(Vec<Term>, V
     for g in goals {
         body.extend(stored_goals(m, g)?);
     }
+    // Alpha-rename to fresh ids with one map — params and body share the
+    // clause scope, so one map preserves every internal co-reference (the
+    // call_clause discipline; see the doc comment above).
+    let mut renamed = HashMap::new();
+    let params_t: Vec<Term> = params_t
+        .iter()
+        .map(|p| rename_term(&mut renamed, p))
+        .collect();
+    let body: Vec<Goal> = body.iter().map(|g| rename_goal(&mut renamed, g)).collect();
     Ok((params_t, body))
 }
 
@@ -1396,6 +1388,16 @@ fn wrapped_goal_body(m: &mut Machine, arg: &Term) -> Result<Vec<Goal>, Value> {
                     return Err(type_mismatch("goal", "unproducible map key"));
                 }
             };
+            // A clause value re-embedded from a stored body arrives as a
+            // plain box (head = the clause ident) — value_to_term has no
+            // Term::Clause arm — so route it to the clause reader like the
+            // dynamic arm does; only non-clause boxes are goal-value
+            // reconstructions.
+            if let ValueData::Box { id, .. } = &*v.0 {
+                if *id == crate::idents::CLAUSE {
+                    return Ok(stored_clause_body(m, &v)?.1);
+                }
+            }
             Ok(stored_goals(m, &v)?)
         }
         Term::Clause { body, .. } => {
@@ -1422,81 +1424,57 @@ fn wrapped_goal_body(m: &mut Machine, arg: &Term) -> Result<Vec<Goal>, Value> {
     }
 }
 
-/// Render a `test.*` argument for a failure message: display-style over the
-/// materialized value (the `log` precedent); materialization failure falls
-/// back to the term shape name.
-fn wrapped_goal_label(m: &Machine, arg: &Term) -> String {
-    match materialize(&m.subst, arg) {
-        Some(v) => printer::render_display(&v, &m.idents),
-        None => term_shape_name(m, arg).to_string(),
-    }
-}
-
-/// `test.ok/1` — the wrapped goal must have at least one solution
-/// (stdlib.md "Runtime vs. test assertions"). Enumerates the goal to
-/// quiescence (`for_each_solution` — the collect mechanism): ≥ 1 solution →
-/// exactly one solution of `test.ok` itself (solutions beyond the first are
-/// consumed, not propagated); 0 solutions → throw the report. A throw
-/// inside the wrapped goal propagates as-is — an error, not an assertion
-/// failure.
-pub fn test_ok(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let body = match wrapped_goal_body(m, &args[0]) {
+/// `list.count/2` — `list.count(count, goal)`: enumerate the wrapped goal to
+/// quiescence (the collect mechanism's `for_each_solution`), unify `count`
+/// with the number of solutions. The counting sibling of `list.collect` —
+/// same enumeration, no materialized list. The wrapped goal may be a call
+/// form, an inline clause literal (free parameter slots enumerate as fresh
+/// variables), or a variable carrying either (the `wrapped_goal_body`
+/// contract, stdlib.md "Runtime vs. test assertions"); a throw inside the
+/// wrapped goal propagates as-is. Deterministic: one solution, and it
+/// re-runs whole under backtracking (the collect precedent). This is the
+/// primitive the glossary's `test.ok`/`test.fail` clauses assert over
+/// (ADR-0025 Tier-M migration): succeed-iff-≥1 and the zero-solutions mirror
+/// are `try_then_else` over the count.
+pub fn list_count(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let body = match wrapped_goal_body(m, &args[1]) {
         Ok(body) => body,
         Err(v) => return Flow::Throw(v),
     };
-    let label = wrapped_goal_label(m, &args[0]);
     let mut solutions = 0usize;
     match m.for_each_solution(body, |_| solutions += 1) {
         Err(v) => Flow::Throw(v),
-        Ok(()) if solutions >= 1 => Flow::Proceed,
-        Ok(()) => Flow::Throw(test_report(format!("test.ok: {label} had no solutions"))),
-    }
-}
-
-/// `test.fail/1` — the wrapped goal must have zero solutions. The mirror of
-/// [`test_ok`]: enumeration to quiescence, any solution throws the report
-/// (with the solution count), zero solutions proceed.
-pub fn test_fail(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let body = match wrapped_goal_body(m, &args[0]) {
-        Ok(body) => body,
-        Err(v) => return Flow::Throw(v),
-    };
-    let label = wrapped_goal_label(m, &args[0]);
-    let mut solutions = 0usize;
-    match m.for_each_solution(body, |_| solutions += 1) {
-        Err(v) => Flow::Throw(v),
-        Ok(()) if solutions == 0 => Flow::Proceed,
         Ok(()) => {
-            let s = if solutions == 1 {
-                "solution"
-            } else {
-                "solutions"
+            let out = match materialize(&m.subst, &args[0]) {
+                Some(v) => v,
+                None => return Flow::Fail,
             };
-            Flow::Throw(test_report(format!(
-                "test.fail: {label} had {solutions} {s}"
-            )))
+            if unify_term_value(&mut m.subst, &args[0], &Value::int(solutions as i64)) {
+                Flow::Proceed
+            } else {
+                let _ = out;
+                Flow::Fail
+            }
         }
     }
 }
 
-/// `test.eq/2` — expected and received must unify (the `expect.eq` check,
-/// test-time: mismatch throws the report instead of a caller-supplied
-/// error). Unification binds expected-side variables as any goal would.
-pub fn test_eq(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let expected = match materialize(&m.subst, &args[0]) {
+/// `string.display/2` — `string.display(out, value)`: render `value`
+/// display-style (the `log` precedent — names over ids, `_` for unnamed
+/// vars) and unify the string into `out`. Always succeeds: any value renders,
+/// including unbound variables (their display form). This is the clause-side
+/// message builder the test assertions label their reports with
+/// (`string.display(goal)` is exactly the old `wrapped_goal_label`).
+pub fn string_display(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let v = match materialize(&m.subst, &args[1]) {
         Some(v) => v,
-        None => return Flow::Fail,
+        None => return Flow::Fail, // non-ground map key: goal failure
     };
-    let received = match materialize(&m.subst, &args[1]) {
-        Some(v) => v,
-        None => return Flow::Fail,
-    };
-    if unify_values(&mut m.subst, &expected, &received) {
+    let rendered = Value::string(printer::render_display(&v, &m.idents));
+    if unify_term_value(&mut m.subst, &args[0], &rendered) {
         Flow::Proceed
     } else {
-        let e = printer::render_display(&expected, &m.idents);
-        let r = printer::render_display(&received, &m.idents);
-        Flow::Throw(test_report(format!("test.eq: expected {e}, received {r}")))
+        Flow::Fail
     }
 }
 
@@ -2217,10 +2195,13 @@ mod tests {
     fn stored_clause_body_reconstructs_the_loader_shape() {
         // the loader's compile output: box(clause, [params-list, goals-list])
         // — the read side rebuilds Goal::Call forms; builtin heads resolve
-        // through Machine::new's seeds, vars re-embed live
+        // through Machine::new's seeds, and the whole clause alpha-renames to
+        // fresh ids with one map (stored ids are loader-scoped per clause —
+        // ADR-0025's idempotent load — so they routinely collide with the
+        // consuming goal's live variables; re-embed renames)
         let m = Machine::new();
-        let x = VarId::fresh();
-        let min = VarId::fresh();
+        let x = VarId::scoped(0);
+        let min = VarId::scoped(1);
         let v = Value::box_(
             crate::idents::CLAUSE,
             vec![
@@ -2250,11 +2231,25 @@ mod tests {
             panic!("expected a call, got {:?}", body[0])
         };
         assert_eq!(head, ">=");
-        // vars re-embed LIVE: co-references keep the stored VarId
-        assert!(
-            matches!(&args[0], Term::Var { id, .. } if *id == x),
-            "{args:?}"
-        );
+        // the rename preserves co-references with ONE fresh id per stored id:
+        // the body's x is the params' x, and both are fresh (distinct from the
+        // stored 0/1 and from each other)
+        let Term::Var { id: renamed_x, .. } = &args[0] else {
+            panic!("expected a var, got {:?}", args[0])
+        };
+        assert_ne!(*renamed_x, x);
+        assert_ne!(*renamed_x, min);
+        let Term::Var {
+            id: renamed_min, ..
+        } = &args[1]
+        else {
+            panic!("expected a var, got {:?}", args[1])
+        };
+        assert_ne!(renamed_min, renamed_x);
+        let Term::Var { id: param_x, .. } = &params[0] else {
+            panic!("expected a var, got {:?}", params[0])
+        };
+        assert_eq!(param_x, renamed_x, "params and body share one scope");
         let Goal::Call { head, args } = &body[1] else {
             panic!("expected a call, got {:?}", body[1])
         };

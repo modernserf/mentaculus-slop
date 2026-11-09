@@ -168,12 +168,19 @@ pub fn load_glossary_into(
                     let value = compile_value(db, &pending, &only.node, only.span)?;
                     (head.clone(), value)
                 }
-                Ast::ListClause(params, body) => (
-                    "goal".to_string(),
-                    compile_clause(db, &pending, params, body)?,
-                ),
+                Ast::ListClause(params, body) => {
+                    let mut counter = 0u64;
+                    (
+                        "goal".to_string(),
+                        compile_clause(db, &pending, params, body, &mut counter)?,
+                    )
+                }
                 Ast::BoxClause(name, params, body) => {
-                    (name.clone(), compile_clause(db, &pending, params, body)?)
+                    let mut counter = 0u64;
+                    (
+                        name.clone(),
+                        compile_clause(db, &pending, params, body, &mut counter)?,
+                    )
                 }
                 // `err:: body end` — the head is a variable pattern, not a
                 // name: there is no attr for it (ADR-0016's form is the
@@ -379,14 +386,18 @@ fn compile_clause(
     pending: &HashMap<String, uuid::Uuid>,
     params: &[Spanned<Ast>],
     body: &[Spanned<Ast>],
+    counter: &mut u64,
 ) -> Result<Value, LoadError> {
-    // The clause scope's var-id counter (ADR-0025): per-clause-compile
+    // The var-id counter (ADR-0025): deterministic per-clause-compile
     // numbering, so identical clause text compiles to identical stored
     // values across loads — the idempotence filter's skip-if-present rule
-    // depends on it. Nested clause literals (value position) and
-    // comprehension binding clauses get their own counters, matching the
-    // interpreter's per-clause-literal scope rule.
-    let mut counter = 0u64;
+    // depends on it. The counter is THREADed through nested clause
+    // literals and comprehension binding clauses: their variables are
+    // distinct values (their scope maps stay nested, per the
+    // interpreter's per-clause-literal rule), and value_to_term re-embeds
+    // stored ids live, so two scopes sharing a number would merge two
+    // distinct variables at reconstruction. One counter per top-level
+    // clause compile, continuing through every nesting level.
     let mut scope: HashMap<String, crate::value::VarId> = HashMap::new();
     let mut params_v = im::Vector::new();
     for p in params {
@@ -399,7 +410,7 @@ fn compile_clause(
             db,
             pending,
             &mut scope,
-            &mut counter,
+            counter,
             &mut scratch,
             &p.node,
             p.span,
@@ -421,7 +432,7 @@ fn compile_clause(
             db,
             pending,
             &mut scope,
-            &mut counter,
+            counter,
             &mut hoisted,
             &g.node,
             g.span,
@@ -541,7 +552,13 @@ fn compile_clause_term(
         // (ADR-0005).
         Ast::ListComp { binding, goals } => {
             let out = Value::var_trail("_".into(), next_var(counter));
-            let clause = compile_clause(db, pending, std::slice::from_ref(&**binding), goals)?;
+            let clause = compile_clause(
+                db,
+                pending,
+                std::slice::from_ref(&**binding),
+                goals,
+                counter,
+            )?;
             hoisted.push(Value::box_(
                 resolve_clause_head(db, pending, "list.collect")?,
                 vec![out.clone(), clause],
@@ -550,7 +567,13 @@ fn compile_clause_term(
         }
         Ast::SetComp { binding, goals } => {
             let out = Value::var_trail("_".into(), next_var(counter));
-            let clause = compile_clause(db, pending, std::slice::from_ref(&**binding), goals)?;
+            let clause = compile_clause(
+                db,
+                pending,
+                std::slice::from_ref(&**binding),
+                goals,
+                counter,
+            )?;
             hoisted.push(Value::box_(
                 resolve_clause_head(db, pending, "map.collect")?,
                 vec![out.clone(), clause],
@@ -562,7 +585,7 @@ fn compile_clause_term(
             // the pair sides are two clause-head parameter slots (ADR-0015);
             // cloned here only to fit compile_clause's slice-of-nodes shape
             let params = vec![(**key).clone(), (**value).clone()];
-            let clause = compile_clause(db, pending, &params, goals)?;
+            let clause = compile_clause(db, pending, &params, goals, counter)?;
             hoisted.push(Value::box_(
                 resolve_clause_head(db, pending, "map.collect")?,
                 vec![out.clone(), clause],
@@ -613,13 +636,13 @@ fn compile_clause_term(
         // The body compiles through `compile_clause` — its own fresh scope
         // (the per-clause-literal rule), hoists spliced into the literal's
         // own body.
-        Ast::ListClause(params, body) => compile_clause(db, pending, params, body),
+        Ast::ListClause(params, body) => compile_clause(db, pending, params, body, counter),
         Ast::BoxClause(name, params, body) => {
             // named form: the head box folds its params
             // (`some.clause(x):: … end` → clause(some.clause(x), [goals]))
-            // — its own scope and counter (the per-clause-literal rule)
+            // — its own scope map; the counter threads (distinct ids across
+            // nesting levels, one deterministic sequence per top-level clause)
             let mut scope2 = HashMap::new();
-            let mut counter2 = 0u64;
             let mut head_items = im::Vector::new();
             for p in params {
                 let mut scratch = Vec::new();
@@ -627,7 +650,7 @@ fn compile_clause_term(
                     db,
                     pending,
                     &mut scope2,
-                    &mut counter2,
+                    counter,
                     &mut scratch,
                     &p.node,
                     p.span,
@@ -644,7 +667,7 @@ fn compile_clause_term(
                     db,
                     pending,
                     &mut scope2,
-                    &mut counter2,
+                    counter,
                     &mut hoisted2,
                     &g.node,
                     g.span,
@@ -663,18 +686,13 @@ fn compile_clause_term(
             // bare-variable head (`err:: … end` — the ADR-0016 catch-all
             // handler form): the head slot is the pattern var itself; the
             // handler body co-refers with it (one scope, like the
-            // interpreter's handler-scope pin) — its own scope and counter
+            // interpreter's handler-scope pin) — its own scope map; the
+            // counter threads
             let mut scope2 = HashMap::new();
-            let mut counter2 = 0u64;
-            let next_var2 = |counter: &mut u64| {
-                let id = crate::value::VarId::scoped(*counter);
-                *counter += 1;
-                id
-            };
             let head_var = if name == "_" {
-                Value::var_trail("_".into(), next_var2(&mut counter2))
+                Value::var_trail("_".into(), next_var(counter))
             } else {
-                let id = next_var2(&mut counter2);
+                let id = next_var(counter);
                 scope2.insert(name.clone(), id.clone());
                 Value::var_trail(name.clone(), id)
             };
@@ -685,7 +703,7 @@ fn compile_clause_term(
                     db,
                     pending,
                     &mut scope2,
-                    &mut counter2,
+                    counter,
                     &mut hoisted2,
                     &g.node,
                     g.span,
@@ -761,11 +779,15 @@ pub(crate) mod test_runner {
     }
 
     /// The failure detail for a thrown value: a `report` renders its message
-    /// slot (the test builtins' shape); a standard error its message-table
-    /// text; anything else display-style.
+    /// slot (the test clauses' shape); a standard error its message-table
+    /// text; anything else display-style. The report is matched **by name**
+    /// through the ident table: clause-constructed reports carry the
+    /// glossary's minted v7 id, machine-materialized ones the uuid5
+    /// derivation — both resolve to the name (ADR-0025's Tier-M migration
+    /// moved report construction into the test clauses).
     fn throw_detail(m: &Machine, v: &crate::value::Value) -> String {
         if let Ok((head, items)) = v.resolve_box() {
-            if head == crate::idents::id("report") && items.len() == 2 {
+            if m.idents.name(&head) == Some("report") && items.len() == 2 {
                 if let Ok(msg) = items[0].resolve_string() {
                     return msg.to_string();
                 }
@@ -1293,14 +1315,16 @@ dbl(
             other => panic!("expected a var, got {other:?}"),
         };
         // Binding slots are comprehension-local *scopes* (ADR-0015): the
-        // embedded clause compiled with its own counter and alpha-renames at
-        // call, so it never co-refers with the outer x — even though the
-        // loader's var ids are now scope-local numbers (ADR-0025) and the two
-        // scopes' first vars share the number. What must hold instead is
-        // reproducibility: identical clause text compiles to identical ids,
-        // which the loader's idempotence filter (skip-if-present) relies on.
+        // embedded clause compiled with its own scope map and alpha-renames
+        // at call, so it never co-refers with the outer x. The loader's var
+        // ids are one deterministic sequence per top-level clause (ADR-0025),
+        // continuing through nesting — allocation order: outer x = 0, the
+        // collect's output var = 1, the comprehension's binding x = 2 — which
+        // is what makes identical text compile to identical stored values
+        // (the idempotence filter's untouched-side rule) while keeping
+        // distinct variables distinct.
         assert_eq!(x_outer.as_u64(), 0);
-        assert_eq!(x_inner.as_u64(), 0);
+        assert_eq!(x_inner.as_u64(), 2);
         // the collect's output var is the same value in both spliced slots
         let out_slot = match &*collect_args[0].0 {
             crate::value::ValueData::Var { id: Some(id), .. } => id.clone(),
@@ -1342,24 +1366,29 @@ dbl(
 
     #[test]
     fn runner_reports_failures_with_details() {
-        // synthetic glossary: one passing test, one assertion failure of each
-        // polarity, one zero-solution clause (unrecorded `fail` head → the
-        // UUIDv5 fallback → the builtin)
-        let text = concat!(
-            "db.doc(db.doc(\"doc\"))\n",
-            "test(db.doc(\"t\"))\n",
-            "passing(db.doc(\"p\") test():: test.ok(ok()) end)\n",
-            "failing(db.doc(\"f\")\n",
-            "    test():: test.ok(fail()) end\n",
-            "    test():: test.fail(ok()) end\n",
-            ")\n",
-            "zero(db.doc(\"z\") test():: fail() end)\n",
-        );
+        // the real glossary (the test.* clauses are DB-resident and must be
+        // loadable for the synthetic failures to dispatch) plus a synthetic
+        // appendix: one passing test, one assertion failure of each polarity,
+        // one zero-solution clause (unrecorded `fail` head → the UUIDv5
+        // fallback → the builtin)
+        let real = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let text = real
+            + "\npassing(db.doc(\"p\") test():: test.ok(ok()) end)\n"
+            + "failing(db.doc(\"f\")\n"
+            + "    test():: test.ok(fail()) end\n"
+            + "    test():: test.fail(ok()) end\n"
+            + ")\n"
+            + "zero(db.doc(\"z\") test():: fail() end)\n";
         let outcomes = test_runner::run_glossary_tests(&text);
-        assert_eq!(outcomes.len(), 4, "{outcomes:?}");
         let by_entity = |name: &str| -> Vec<&test_runner::TestOutcome> {
             outcomes.iter().filter(|o| o.entity == name).collect()
         };
+        let by_entity_len = |name: &str| outcomes.iter().filter(|o| o.entity == name).count();
+        // the appendix rides on the real glossary (the test.* clauses are
+        // DB-resident there), so the run covers every entry — the synthetic
+        // entities must each appear exactly once
+        assert_eq!(by_entity_len("passing"), 1);
+        assert_eq!(by_entity_len("zero"), 1);
         assert_eq!(by_entity("passing")[0].passed, true);
         // EAVT datom order is by value, not by appearance — pick the two
         // `failing` outcomes by their report messages, not by position

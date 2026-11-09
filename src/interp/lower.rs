@@ -1074,18 +1074,16 @@ mod tests {
 
     #[test]
     fn new_builtin_heads_reject_definitions() {
-        // every phase-③ head is in HEAD_NAMES → the collision check fires
+        // every builtin head is in HEAD_NAMES → the collision check fires
         for (src, head, arity) in [
             ("try_and(x, y):: ok() end", "try_and", 2),
             ("try_then_else(x, y, z):: ok() end", "try_then_else", 3),
             ("apply(x, y):: ok() end", "apply", 2),
             ("list.collect(x, y):: ok() end", "list.collect", 2),
+            ("list.count(x, y):: ok() end", "list.count", 2),
             ("map.collect(x, y):: ok() end", "map.collect", 2),
             ("string.concat(x, y, z):: ok() end", "string.concat", 3),
-            // the test surface (stdlib.md "Runtime vs. test assertions")
-            ("test.ok(x):: ok() end", "test.ok", 1),
-            ("test.fail(x):: ok() end", "test.fail", 1),
-            ("test.eq(x, y):: ok() end", "test.eq", 2),
+            ("string.display(x, y):: ok() end", "string.display", 2),
         ] {
             let err = lower_src(src).unwrap_err();
             assert_eq!(
@@ -1097,6 +1095,11 @@ mod tests {
                 "{src}"
             );
         }
+        // the migrated test.* heads are un-reserved (ADR-0025's Tier-M
+        // migration): a session definition lowers to Goal::Define and
+        // shadows the glossary clause per the dispatch precedence
+        let (goal, _) = lower_src("test.ok(x):: ok() end").unwrap();
+        assert!(matches!(goal, Goal::Conj(_)));
     }
 
     #[test]

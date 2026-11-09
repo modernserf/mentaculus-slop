@@ -444,20 +444,63 @@ fail(
 )
 
 test.ok(
-    db.doc("Test-only assertion that the wrapped goal succeeds (has at least one solution), producing a unit-test-suitable error on failure. See test().")
+    db.doc("Test-only assertion that the wrapped goal succeeds (has at least one solution), producing a unit-test-suitable error on failure — a report(message, span(0, 0, 0)) value. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped goal, try_then_else over the count. See test().")
     db.schema(goal())
+
+    [goal]::
+        list.count(n, goal)
+        try_then_else(
+            [>(n, 0)]
+            [ok()]
+            [
+                string.display(lbl, goal)
+                string.concat(m1, "test.ok: ", lbl)
+                string.concat(m2, m1, " had no solutions")
+                throw(report(m2, span(0, 0, 0)))
+            ]
+        )
+    end
 
     test()::
         test.ok(ok())
+        test.ok(range.to(1, 0, 2))
     end
 )
 
 test.fail(
-    db.doc("Test-only assertion that the wrapped goal fails (has zero solutions), producing a unit-test-suitable error on failure. See test().")
+    db.doc("Test-only assertion that the wrapped goal fails (has zero solutions), producing a unit-test-suitable error on failure — a report(message, span(0, 0, 0)) value carrying the solution count. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped goal, try_then_else over the count. See test().")
     db.schema(goal())
+
+    [goal]::
+        list.count(n, goal)
+        try_then_else(
+            [>(n, 0)]
+            [
+                string.display(lbl, goal)
+                string.display(ns, n)
+                string.concat(m1, "test.fail: ", lbl)
+                string.concat(m2, m1, " had ")
+                string.concat(m3, m2, ns)
+                string.concat(m4, m3, " ")
+                try_then_else(
+                    [=(n, 1)]
+                    [
+                        string.concat(m5, m4, "solution")
+                        throw(report(m5, span(0, 0, 0)))
+                    ]
+                    [
+                        string.concat(m5, m4, "solutions")
+                        throw(report(m5, span(0, 0, 0)))
+                    ]
+                )
+            ]
+            [ok()]
+        )
+    end
 
     test()::
         test.fail(fail())
+        test.fail(>(1, 2))
     end
 )
 
@@ -467,8 +510,23 @@ expect.eq(
 )
 
 test.eq(
-    db.doc("Test-only assertion that expected and received unify, producing a unit-test-suitable error on mismatch. Runtime counterpart: expect.eq.")
+    db.doc("Test-only assertion that expected and received unify, producing a unit-test-suitable error on mismatch — a report(message, span(0, 0, 0)) value rendering both sides. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): try_then_else over =, the report thrown from the else block. Runtime counterpart: expect.eq.")
     db.schema(goal())
+
+    [expected, received]::
+        try_then_else(
+            [=(expected, received)]
+            [ok()]
+            [
+                string.display(e, expected)
+                string.display(r, received)
+                string.concat(m1, "test.eq: expected ", e)
+                string.concat(m2, m1, ", received ")
+                string.concat(m3, m2, r)
+                throw(report(m3, span(0, 0, 0)))
+            ]
+        )
+    end
 
     test()::
         prod = 2 * 3
@@ -636,6 +694,20 @@ list.collect(
     end
 )
 
+list.count(
+    db.doc("Counts all solutions to a wrapped goal: list.count(count, goal) enumerates the goal to quiescence (the collect mechanism) and unifies count with the number of solutions — the counting sibling of list.collect: same enumeration, no materialized list. The wrapped goal may be a call form, an inline clause literal (free parameter slots enumerate as fresh variables), or a variable carrying either; a throw inside the wrapped goal propagates as-is. Deterministic — one solution, re-run whole under backtracking. This is the primitive the test.ok/test.fail clauses assert over (ADR-0025's Tier-M migration: succeed-iff-at-least-one and its mirror are try_then_else over the count).")
+    db.schema(goal())
+
+    test()::
+        list.count(n, range.to(x, 0, 3))
+        test.eq(n, 3)
+        list.count(zero, fail())
+        test.eq(zero, 0)
+        list.count(one, [p]:: range.to(p, 0, 2) end)
+        test.eq(one, 2)
+    end
+)
+
 map.collect(
     db.doc("Collects all solutions to a goal into a map. Maps are sorted, not ordered, so input-order preservation does not apply. The comprehension {x for ...goals...} is this call written in expression position, with the goals wrapped in an inline clause; the pair form {k => v for ...goals...} is this call with a two-parameter [k, v] inline clause — a clause head whose two slots are the collected key and value, each accepting whatever a clause head accepts (ADR-0005; ADR-0015). Strict desugaring: {x for ...goals...} ≡ @map.collect([x]:: ... end) and {k => v for ...goals...} ≡ @map.collect([k, v]:: ... end), hoisted by the splat (ADR-0013; ADR-0014).")
     db.schema(goal())
@@ -770,6 +842,18 @@ string.concat(
     end
 )
 
+string.display(
+    db.doc("Display rendering into a string: string.display(out, value) binds out to value rendered display-style — the log precedent: names over ids, _ for unnamed vars, strings bare. Any value renders, including unbound variables (their display form), so the goal always succeeds. This is the clause-side message builder: the test.ok/test.fail/test.eq clauses label their reports with string.display over the wrapped goal and the mismatched sides (ADR-0025's Tier-M migration).")
+    db.schema(goal())
+
+    test()::
+        string.display(s, 42)
+        test.eq(s, "42")
+        string.display(t, [1, 2])
+        test.eq(t, "[1, 2]")
+    end
+)
+
 string.length(
     db.doc("Grapheme count: string.length(out, s) binds out to the number of grapheme clusters in s — what a user perceives as one character. Segmentation is per UAX #29 as of Unicode 17.0.0 (the accepted version is part of the language contract). Not the codepoint count. See stdlib.md 'Strings'.")
     db.schema(goal())
@@ -862,6 +946,11 @@ db.error.ambiguous_clause(
 span(
     db.doc("A position in a string: db.shape([int(), int(), int()]) — byte offset (0-based) into the UTF-8 string, line (1-based), column (1-based, counted in bytes). A point, not a range: ranges are two spans and deferred. Conventions: LF is the line separator; no normalization (a CR before LF counts as a column byte); a tab counts one byte — expansion is a rendering concern. The engine's own front end tracks positions internally and converts at the edge; the stdlib span is the interchange value. See stdlib.md 'Parsing'.")
     db.shape([int(), int(), int()])
+)
+
+report(
+    db.doc("A unit-test-suitable diagnostic: db.shape([string(), span()]) — message plus position. Thrown by the test.ok/test.fail/test.eq assertions on failure (the zero span is the no-position), rendered by the glossary test runner's failure detail. Not an error: a plain report value, distinct from the db.error enum — a test failure is not an abortive escape. Constructed by the test clauses themselves (ADR-0025's Tier-M migration). See stdlib.md 'Runtime vs. test assertions'.")
+    db.shape([string(), span()])
 )
 
 span.of(
