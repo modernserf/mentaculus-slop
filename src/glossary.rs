@@ -458,9 +458,7 @@ fn compile_clause_term(
     counter: &mut u64,
     hoisted: &mut Vec<Value>,
     node: &Ast,
-    // retained in the signature for future arms (and the recursive call
-    // shape); current arms take their spans from the nodes they inspect
-    _span: Span,
+    span: Span,
 ) -> Result<Value, LoadError> {
     // the clause scope's reproducible var-id allocation (ADR-0025)
     let next_var = |counter: &mut u64| {
@@ -484,6 +482,83 @@ fn compile_clause_term(
                 id
             });
             Ok(Value::var_trail(name.clone(), id))
+        }
+        // The catch special form (ADR-0016 §7): goal-position
+        // `catch(handler, [body...])` stores as its call box with the
+        // handler-as-clause-value shape — and the handler and the body
+        // compile in the CURRENT scope, mirroring `lower_catch` ("nothing
+        // pushes a scope"): the handler body must co-refer with the
+        // enclosing clause's variables (`err:: out = fail(err) end` binds
+        // the clause's `out`), and the machine's materialized catch box
+        // serializes handler goals with the enclosing clause's var ids
+        // (unify.rs's Catch arm — "a stored literal and a
+        // machine-materialized one are identical"). The generic box path
+        // would hand the handler to the clause-literal arms (fresh scope —
+        // the clause-literal precedent), breaking both. Pattern hoists
+        // flush to the caller's `hoisted` (before the catch goal —
+        // lower_catch's flush); handler-body and catch-body hoists stay
+        // inside their own goal lists (the interpreter's hb/body splice).
+        Ast::Box { head, items } if head == "catch" => {
+            if items.len() != 2 {
+                return Err(LoadError::UnsupportedExpr { span });
+            }
+            let id = resolve_clause_head(db, pending, head)?;
+            let handler = match &items[0].node {
+                Ast::BoxClause(name, params, body) => {
+                    let head_id = resolve_clause_head(db, pending, name)?;
+                    let mut pat_items = im::Vector::new();
+                    for p in params {
+                        pat_items.push_back(compile_clause_term(
+                            db, pending, scope, counter, hoisted, &p.node, p.span,
+                        )?);
+                    }
+                    Value::box_(
+                        crate::idents::CLAUSE,
+                        vec![
+                            Value::box_(head_id, pat_items),
+                            compile_goal_list(db, pending, scope, counter, body)?,
+                        ],
+                    )
+                }
+                Ast::VarClause(name, body) => {
+                    // the bare-variable head pins into the current scope
+                    // (named_var's reuse-if-recorded rule), so the handler
+                    // body co-refers with it and with the enclosing clause
+                    let head_var = if name == "_" {
+                        Value::var_trail("_".into(), next_var(counter))
+                    } else if let Some(id) = scope.get(name) {
+                        Value::var_trail(name.clone(), id.clone())
+                    } else {
+                        let id = next_var(counter);
+                        scope.insert(name.clone(), id.clone());
+                        Value::var_trail(name.clone(), id)
+                    };
+                    Value::box_(
+                        crate::idents::CLAUSE,
+                        vec![
+                            head_var,
+                            compile_goal_list(db, pending, scope, counter, body)?,
+                        ],
+                    )
+                }
+                _ => {
+                    return Err(LoadError::UnsupportedExpr {
+                        span: items[0].span,
+                    });
+                }
+            };
+            let Ast::List(body_goals) = &items[1].node else {
+                return Err(LoadError::UnsupportedExpr {
+                    span: items[1].span,
+                });
+            };
+            Ok(Value::box_(
+                id,
+                vec![
+                    handler,
+                    compile_goal_list(db, pending, scope, counter, body_goals)?,
+                ],
+            ))
         }
         Ast::Box { head, items } => {
             let id = resolve_clause_head(db, pending, head)?;
@@ -733,6 +808,30 @@ fn compile_clause_term(
           // dispatchable builtin). A new Ast variant fails compilation here,
           // forcing an explicit compile_clause_term decision.
     }
+}
+
+/// A goal list compiled in the given scope — the catch special form's
+/// handler-body and body lists: each goal's own hoists splice immediately
+/// before it (the enclosing-goal splice discipline), the goals themselves
+/// in order. `compile_clause_term` per element; the caller's `hoisted`
+/// stays untouched (pattern hoists flush there, never body hoists).
+fn compile_goal_list(
+    db: &Db,
+    pending: &HashMap<String, uuid::Uuid>,
+    scope: &mut HashMap<String, crate::value::VarId>,
+    counter: &mut u64,
+    body: &[Spanned<Ast>],
+) -> Result<Value, LoadError> {
+    let mut body_v = im::Vector::new();
+    for g in body {
+        let mut inner = Vec::new();
+        let goal = compile_clause_term(db, pending, scope, counter, &mut inner, &g.node, g.span)?;
+        for h in inner {
+            body_v.push_back(h);
+        }
+        body_v.push_back(goal);
+    }
+    Ok(Value::list(body_v))
 }
 
 /// Head resolution inside a clause literal: the ADR-0023(b) session rule —
@@ -1014,6 +1113,19 @@ dbl(
     }
 
     #[test]
+    fn probe_real_result_clause() {
+        let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let mut db = Db::new();
+        load(&mut db, &text);
+        let result = id_of(&db, "result");
+        let goal = id_of(&db, "goal");
+        let goals = db.attr_values(result, goal);
+        for g in &goals {
+            eprintln!("raw: {g:?}");
+        }
+    }
+
+    #[test]
     fn load_real_glossary() {
         let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
         let mut db = Db::new();
@@ -1204,6 +1316,90 @@ dbl(
         assert!(!new.is_empty());
         let txs: std::collections::BTreeSet<uuid::Uuid> = new.iter().map(|d| d.tx).collect();
         assert_eq!(txs.len(), 1, "load spanned multiple transactions");
+    }
+
+    #[test]
+    fn catch_handler_compiles_in_the_enclosing_scope() {
+        // The catch special form (ADR-0016 §7; lower_catch's "nothing pushes
+        // a scope" stance): the handler clause and the catch body compile in
+        // the CURRENT clause scope — the handler body co-refers with the
+        // enclosing clause's variables (`err:: out = fail(err) end` binds
+        // the clause's `out`) and with its own head pattern var — so the
+        // stored shape matches the machine's materialized catch box, which
+        // serializes handler goals with the enclosing clause's var ids
+        // (unify.rs's Catch arm: "enclosing-scope co-reference survives").
+        // The generic clause-literal arms keep their fresh scopes (the
+        // clause-literal precedent) — only the catch handler is pinned.
+        let text = concat!(
+            "db.doc(db.doc(\"doc\"))\n",
+            "goal(db.doc(\"g\"))\n",
+            "fail(db.doc(\"f\"))\n",
+            "result(\n",
+            "    db.doc(\"lift\")\n",
+            "    [out, goal]::\n",
+            "        catch(err:: out = fail(err) end, [out = ok()])\n",
+            "    end\n",
+            ")\n",
+        );
+        let mut db = Db::new();
+        load(&mut db, &text);
+        let result = id_of(&db, "result");
+        let goal = id_of(&db, "goal");
+        let clause = crate::idents::CLAUSE;
+        let goals = db.attr_values(result, goal);
+        assert_eq!(goals.len(), 1);
+        let (_, items) = goals[0].resolve_box().unwrap();
+        // params list: [out, goal] — two clause-scope vars
+        let (_, params) = items[0].resolve_box().unwrap();
+        assert_eq!(params.len(), 2);
+        let out_id = match &*params[0].0 {
+            crate::value::ValueData::Var { id: Some(id), .. } => id.clone(),
+            other => panic!("expected a var param, got {other:?}"),
+        };
+        // body: [catch(handlerClause, [body goals])]
+        let (_, body) = items[1].resolve_box().unwrap();
+        assert_eq!(body.len(), 1);
+        let (catch_head, catch_items) = body[0].resolve_box().unwrap();
+        assert_eq!(catch_head, crate::idents::id("catch"));
+        assert_eq!(catch_items.len(), 2);
+        // the handler: clause(errVar, [=(out_id, fail(errVar))]) — the
+        // handler body's `out` IS the enclosing clause's param var, and the
+        // handler head var co-refers with its body's `err`
+        let (h, hitems) = catch_items[0].resolve_box().unwrap();
+        assert_eq!(h, clause);
+        let err_id = match &*hitems[0].0 {
+            crate::value::ValueData::Var { id: Some(id), .. } => id.clone(),
+            other => panic!("expected a var pattern, got {other:?}"),
+        };
+        let (_, handler_goals) = hitems[1].resolve_box().unwrap();
+        assert_eq!(handler_goals.len(), 1);
+        let (eq_head, eq_args) = handler_goals[0].resolve_box().unwrap();
+        assert_eq!(
+            eq_head,
+            crate::idents::id("="),
+            "=(out, fail(err)) — re-embedded by name"
+        );
+        assert_eq!(
+            &*eq_args[0].0,
+            &crate::value::ValueData::Var {
+                name: "out".into(),
+                id: Some(out_id),
+            },
+            "the handler body binds the ENCLOSING clause's out"
+        );
+        let (fail_head, fail_items) = eq_args[1].resolve_box().unwrap();
+        assert_eq!(fail_head, id_of(&db, "fail"));
+        assert_eq!(
+            &*fail_items[0].0,
+            &crate::value::ValueData::Var {
+                name: "err".into(),
+                id: Some(err_id),
+            },
+            "the handler body co-refers with its own head pattern var"
+        );
+        // the catch body compiled in the same scope too
+        let (_, catch_body) = catch_items[1].resolve_box().unwrap();
+        assert_eq!(catch_body.len(), 1);
     }
 
     #[test]

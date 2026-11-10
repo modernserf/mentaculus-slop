@@ -245,6 +245,41 @@ test.fail, since a throw inside a wrapped goal is an error, not a failure;
 the negative paths are pinned by machine-level tests over `run_loaded`, a
 harness that loads the real glossary before asking).
 
+### Landed: the lift converters (boolean/option/result)
+
+The lift vocabulary went straight to DB-resident clauses — not a migration
+(they were never builtins; the audit criterion is the point: policy over
+primitives belongs in the glossary once the bridge lands). stdlib.md "Booleans,
+options, and results" owns the semantics; the record here covers the
+engine-side supports the landing surfaced, both general:
+
+- **The loader's catch handler compiles in the enclosing clause's scope.**
+  `lower_catch` pushes no scope — handler head, handler body, and catch body
+  lower in the current scope (the pinned v1 handler-scope stance) — and the
+  machine's materialized catch box serializes handler goals with the
+  enclosing clause's var ids (unify.rs's Catch arm, "enclosing-scope
+  co-reference survives"). The loader's bare-variable handler arm compiled
+  the handler clause in a fresh scope, breaking both (`err:: out = fail(err)
+  end` inside a stored clause could not bind the clause's `out` — the exact
+  shape `result` needs). The loader now special-cases `catch` in clause
+  terms: handler and body compile in the current scope, matching the
+  interpreter and the machine's stored shape; ordinary clause literals keep
+  their fresh scopes (the clause-literal precedent, pinned by test).
+- **`apply` rejects clause values at the box form too.** A wrapped-goal
+  reconstruction that materializes its argument box resolves the goal var
+  inside it, so `value_to_term` re-embeds a clause value as a plain
+  clause-headed box term — apply's box form would dispatch the miss
+  `clause/<n+2> does not exist` where the dynamic arm gives the honest
+  `type_mismatch("goal", "clause")`. The box form now gives the same throw:
+  a clause value is not callable at any apply form (calling stored clauses
+  is dispatch's job, ADR-0025; apply's clause-value arm upgrade remains a
+  possible follow-up).
+
+The determinism assertion needed a concrete error value: `db.error.multiple_solutions`
+joined the enum (stdlib.md "Errors"; the "joins when concrete need appears"
+path, as `db.error.constraint` did). `result` reifies it into its fail slot —
+it always yields exactly one solution; `boolean`/`option` throw it.
+
 ## Consequences
 
 - **What becomes easier**: `upto`-style entities become live definitions —

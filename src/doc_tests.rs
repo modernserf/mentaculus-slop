@@ -878,9 +878,15 @@ fn glossary_entry_count() {
     // bytes.length/concat/at/slice and bytes.hex.encode/decode and
     // bytes.base64.encode/decode — native builtins documented executably
     // (the list/map precedent: db.doc + goal.builtin marker + tests)
+    // 1 more for the lift converters landing (stdlib.md "Booleans, options,
+    // and results"): db.error.multiple_solutions — the enum case the
+    // converters' determinism assertion throws (the enum's "joins when
+    // concrete need appears" extension path, as db.error.constraint did);
+    // boolean/option/result already had doc-only entries and gain their
+    // DB-resident clauses in place
     assert_eq!(
         entries.len(),
-        202,
+        203,
         "glossary entry count changed; update this test deliberately"
     );
 }
@@ -891,10 +897,11 @@ fn glossary_entry_count() {
 /// only builtin heads carry the marker. The marker is documentation, not
 /// semantics; this test is the only thing keeping the two in sync, both
 /// directions. Vocabulary documented ahead of its engine (parser.*, uuid.*,
-/// string.length, the lift converters, …) stays a plain `db.schema(goal())`
-/// member until it ships native, at which point this test forces the
-/// marking; `/` was the long-standing never-marked case until ADR-0026
-/// landed its builtin.
+/// string.length, …) stays a plain `db.schema(goal())` member until it ships
+/// native, at which point this test forces the marking; `/` was the
+/// long-standing never-marked case until ADR-0026 landed its builtin. (The
+/// lift converters shipped as DB-resident glossary clauses instead — the
+/// other landing path the ADR-0025 audit names — so they stay unmarked.)
 #[test]
 fn glossary_builtin_goal_marker_tracks_builtins() {
     let data = std::fs::read_to_string(GLOSSARY_PATH).expect("can read docs/glossary.mnt");

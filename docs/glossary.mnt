@@ -618,18 +618,79 @@ test.eq(
 )
 
 boolean(
-    db.doc("Higher-order converter (lift): boolean(out, goal) succeeds with out bound to ok() or fail() according to whether goal succeeds — exactly one solution; a goal yielding multiple solutions is an error, zero solutions yields fail(). Built on try_then_else. Current working name.")
+    db.doc("Higher-order converter (lift): boolean(out, goal) succeeds with out bound to ok() or fail() according to whether goal succeeds — exactly one solution; a goal yielding multiple solutions throws db.error.multiple_solutions(count), zero solutions yields fail(); a throw inside goal propagates (lifting throws is result's job). The wrapped goal is a plain goal under the test.ok convention — call form, inline clause literal, or a variable carrying either (no value slot: value-producing goals are option/result's). Implemented as a DB-resident clause (ADR-0025's Tier-M shape): list.count over the wrapped goal, try_then_else over the count — the soft cut's per-solution then-flow would otherwise leak the goal's multiplicity into the converter. Current working name.")
     db.schema(goal())
+
+    [out, goal]::
+        list.count(n, goal)
+        try_then_else(
+            [>(n, 1)]
+            [throw(db.error.multiple_solutions(n))]
+            [try_then_else([=(n, 1)], [out = ok()], [out = fail()])]
+        )
+    end
+
+    test()::
+        boolean(b, ok())
+        test.eq(b, ok())
+        boolean(f, fail())
+        test.eq(f, fail())
+        boolean(t, int(5))
+        test.eq(t, ok())
+        boolean(e, int("hello"))
+        test.eq(e, fail())
+    end
 )
 
 option(
-    db.doc("Higher-order converter (lift): option(out, goal) succeeds with out bound to ok(value) when goal succeeds with exactly one solution binding value, or fail() when goal has zero solutions; multiple solutions are an error. Built on try_then_else. Current working name.")
+    db.doc("Higher-order converter (lift): option(out, goal) succeeds with out bound to ok(value) when goal succeeds with exactly one solution binding the value slot, or fail() when goal has zero solutions; multiple solutions throw db.error.multiple_solutions(count); a throw inside goal propagates (result is the reifying lift). The value slot is apply's prepend convention — option runs apply([value], goal): a partial call binds out-first (map.get(m, k) reads map.get(value, m, k), list.first(l) reads list.first(value, l) — ADR-0006's out-first payoff), a 0-item box calls a named clause with the slot (five() reads five(value)); a goal with no open slot misses at the prepended arity — valueless goals are boolean's. Implemented as a DB-resident clause: list.count over the applied goal, try_then_else over the count; the success branch re-runs the applied goal once to bind value (the count enumeration checkpoints state — the collect discipline — so the binding arrives from the re-run; goals must be pure under re-execution). Current working name.")
     db.schema(goal())
+
+    [out, goal]::
+        list.count(n, apply([value], goal))
+        try_then_else(
+            [>(n, 1)]
+            [throw(db.error.multiple_solutions(n))]
+            [try_then_else([=(n, 1)], [apply([value], goal), out = ok(value)], [out = fail()])]
+        )
+    end
+
+    test()::
+        option(o, list.first([10, 20]))
+        test.eq(o, ok(10))
+        option(z, list.first([]))
+        test.eq(z, fail())
+        option(r, list.rest([9, 8]))
+        test.eq(r, ok([8]))
+    end
 )
 
 result(
-    db.doc("Higher-order converter (lift): result(out, goal) succeeds with out bound to ok(value) when goal succeeds with exactly one solution, or fail(error) when goal throws error (via catch); zero solutions yields fail() with no error component. Multiple solutions are an error. Current working name.")
+    db.doc("Higher-order converter (lift): result(out, goal) succeeds with out bound to ok(value) when goal succeeds with exactly one solution binding the value slot, or fail(error) when goal throws — any thrown value reifies through the catch-all handler, the determinism assertion included (a multi-solution goal reifies as fail(db.error.multiple_solutions(count))); zero solutions yields fail() with no error component. Result always yields exactly one solution. Same structure as option (apply's prepend convention, count then branch) under catch(err:: out = fail(err) end, [...]). Current working name.")
     db.schema(goal())
+
+    [out, goal]::
+        catch(err:: out = fail(err) end, [
+            list.count(n, apply([value], goal))
+            try_then_else(
+                [>(n, 1)]
+                [throw(db.error.multiple_solutions(n))]
+                [try_then_else([=(n, 1)], [apply([value], goal), out = ok(value)], [out = fail()])]
+            )
+        ])
+    end
+
+    test()::
+        result(r, list.first([7]))
+        test.eq(r, ok(7))
+        result(z, list.first([]))
+        test.eq(z, fail())
+        result(t, +(1, "x"))
+        box(t, _, [err])
+        box(err, _, [expected_ty, received_ty])
+        test.eq(expected_ty, "number")
+        test.eq(received_ty, "string")
+    end
 )
 
 =(
@@ -1470,6 +1531,13 @@ db.error.ambiguous_clause(
     db.schema(db.error())
     db.schema.extends(db.error())
     db.shape([string(), int()])
+)
+
+db.error.multiple_solutions(
+    db.doc("Standard error case: a lift converter (boolean/option) asserted its wrapped goal's determinism and the goal yielded more than one solution — lifting asserts the goal is deterministic, so the multiplicity throws rather than silently truncating to the first solution or leaking into the converter's own solution count (stdlib.md 'Booleans, options, and results'; question #45's resolution made it an error, this case gives the error a value). db.shape([int()]): slot 0 the solution count. result reifies the throw into its fail slot (fail(db.error.multiple_solutions(count))) — it always yields exactly one solution. A db.schema(db.error()) case extending db.error via db.schema.extends, so a multiple_solutions value is a db.error for type checking; implements db.error.message. See stdlib.md 'Errors'.")
+    db.schema(db.error())
+    db.schema.extends(db.error())
+    db.shape([int()])
 )
 
 span(

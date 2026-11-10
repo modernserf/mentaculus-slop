@@ -1367,6 +1367,15 @@ pub fn apply2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
         Term::Box { head, items } => {
             // Box form over the syntactic box: prepend the args, push the
             // rebuilt call.
+            // A clause-headed box is a clause VALUE (the materialized shape,
+            // e.g. re-embedded by a wrapped-goal reconstruction that resolved
+            // the goal var inside its argument box) — the same rejection the
+            // dynamic arm gives: no IR goals to call. Without this, the box
+            // form would dispatch the miss `clause/<n+2> does not exist`
+            // instead of the honest type_mismatch.
+            if *head == crate::idents::CLAUSE {
+                return Flow::Throw(type_mismatch("goal", "clause"));
+            }
             match m.idents.name(head) {
                 Some(name) => {
                     let mut call_args = list_items;

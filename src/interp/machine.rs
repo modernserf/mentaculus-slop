@@ -56,7 +56,9 @@ use crate::interp::builtins::BuiltinFn;
 use crate::interp::builtins::{self, Cont, Flow};
 use crate::interp::ir::{Goal, Term};
 use crate::interp::printer::Idents;
-use crate::interp::unify::{Subst, materialize, resolve_value, unify_term_value, unify_values};
+use crate::interp::unify::{
+    Subst, deref_value, materialize, resolve_value, unify_term_value, unify_values,
+};
 use crate::value::{Value, VarId};
 use std::collections::{HashMap, VecDeque};
 
@@ -2706,6 +2708,174 @@ twice.over(
             run_loaded("c = [e]:: catch(err:: test.eq(err, 1) end, [throw(1)]) end, test.ok(c)");
         assert_eq!(steps.len(), 1);
         assert!(steps[0].is_ok());
+    }
+
+    // ---- The lift converters (stdlib.md "Booleans, options, and results") ----
+    //
+    // boolean/option/result are DB-resident glossary clauses (the Tier-M
+    // shape over list.count + try_then_else; option/result additionally
+    // apply the goal with a prepended value slot and result wraps the
+    // whole structure in a catch-all), so their semantics tests ask against
+    // a machine whose basis holds the loaded glossary — same harness as the
+    // test.* surface above. The positive paths also self-host in the
+    // entries' test() attrs; these tests pin the negative paths and the
+    // thrown/reified value shapes.
+
+    /// The head name of a thrown or bound error-shaped box, resolved by name
+    /// through the loaded ident table (clause-constructed values carry the
+    /// glossary's minted v7 ids; engine-constructed ones the uuid5
+    /// derivations — only the NAME is comparable across provenances).
+    fn box_head_name(m: &Machine, v: &Value) -> String {
+        let (head, _) = v.resolve_box().unwrap();
+        m.idents.name(&head).unwrap().to_string()
+    }
+
+    #[test]
+    fn boolean_lifts_success_and_failure() {
+        // call forms (the test.ok wrapped-goal convention) — the test.eq
+        // conjunction yields the SOLUTION (a mismatch would throw the
+        // report, also one step, so is_ok is the load-bearing half)
+        let (steps, _) = run_loaded("boolean(b, ok()), test.eq(b, ok())");
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].is_ok());
+        let (steps, _) = run_loaded("boolean(b, fail()), test.eq(b, fail())");
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].is_ok());
+        // zero solutions of the wrapped goal → fail(); exactly one → ok()
+        let (steps, _) = run_loaded("boolean(b, int(\"no\")), test.eq(b, fail())");
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].is_ok());
+        // clause-form and dynamic wrapped goals work (no value slot needed)
+        let (steps, _) = run_loaded("boolean(b, [v]:: v = 5 end), test.eq(b, ok())");
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].is_ok());
+        let (steps, _) = run_loaded("c = [v]:: v = 5 end, boolean(b, c), test.eq(b, ok())");
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].is_ok());
+        // multi-solution wrapped goal throws the determinism assertion
+        let (steps, m) = run_loaded("boolean(b, range.to(x, 1, 3))");
+        assert_eq!(steps.len(), 1);
+        let v = steps[0].as_ref().unwrap_err();
+        assert_eq!(box_head_name(&m, v), "db.error.multiple_solutions");
+        let (_, items) = v.resolve_box().unwrap();
+        assert_eq!(items[0], Value::int(2), "half-open range: 1, 2");
+        // a throw inside the wrapped goal propagates (lifting throws is
+        // result's job, not boolean's)
+        let (steps, _) = run_loaded("boolean(b, foo.bar(1))");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            thrown_message(steps[0].as_ref().unwrap_err()),
+            "foo.bar/1 does not exist"
+        );
+    }
+
+    #[test]
+    fn option_binds_the_value_slot() {
+        // partial calls under apply's prepend convention (out-first, so the
+        // prepended slot IS the goal's output slot) — is_ok guards against
+        // the vacuous one-step report throw (see boolean above)
+        let (steps, _) = run_loaded("option(o, list.first([10, 20])), test.eq(o, ok(10))");
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].is_ok());
+        // zero-solution goals yield fail() with no error component
+        let (steps, _) = run_loaded("option(o, list.first([])), test.eq(o, fail())");
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].is_ok());
+        // a named clause called with the BARE box (zero items) takes the
+        // slot as its parameter — five() reads five(value) (the code-in-DB
+        // route for arbitrary bodies); arity must stay at the clause's
+        let (steps, _) = run_loaded(concat!(
+            "five(v):: v = 5 end, ",
+            "option(o, five()), test.eq(o, ok(5))"
+        ));
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].is_ok());
+        // multi-solution goals throw the determinism assertion
+        let (steps, m) = run_loaded("two(v):: range.to(v, 0, 2) end, option(o, two())");
+        assert_eq!(steps.len(), 1);
+        let v = steps[0].as_ref().unwrap_err();
+        assert_eq!(box_head_name(&m, v), "db.error.multiple_solutions");
+        let (_, items) = v.resolve_box().unwrap();
+        assert_eq!(items[0], Value::int(2), "half-open range: 0, 1");
+        // clause VALUES (not forms) do not apply — apply's documented throw
+        // surfaces as-is (named clauses are the callable-clause route)
+        let (steps, _) = run_loaded("c = [v]:: v = 5 end, option(o, c)");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            thrown_message(steps[0].as_ref().unwrap_err()),
+            "type mismatch: expected goal, received clause"
+        );
+    }
+
+    #[test]
+    fn result_reifies_throws_and_yields_exactly_one_solution() {
+        // success and zero-solution paths mirror option (is_ok guards the
+        // test.eq conjunctions — see boolean above)
+        let (steps, _) = run_loaded("result(r, list.first([7])), test.eq(r, ok(7))");
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].is_ok());
+        let (steps, _) = run_loaded("result(r, list.first([])), test.eq(r, fail())");
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].is_ok());
+        // a thrown value reifies as fail(error) — any value, via the
+        // catch-all handler. The session-defined thrower is called with the
+        // BARE box (thrower() reads thrower(value) under the prepend
+        // convention — a partial call would miss at the shifted arity) and
+        // BINDS its param before throwing (the param aliases the slot var;
+        // throwing an unbound var would throw the var itself, materialize's
+        // one-level resolution). The binding is captured through list.collect
+        // (deep-resolved at solution time): a plain test.eq against an
+        // unbound out would unify and pass vacuously, and post-backtracking
+        // subst state no longer reflects the solution — the collected list
+        // is the ground truth for the handler binding the clause's out, i.e.
+        // the loader's handler-scope property this pins
+        let (steps, _) = run_loaded(concat!(
+            "thrower(v):: v = \"boom\", throw(v) end, ",
+            "list.collect(rs, [x]:: result(x, thrower()) end), ",
+            "test.eq(rs, [fail(\"boom\")])"
+        ));
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].is_ok());
+        // the multi-solution assertion reifies too — result always yields
+        // exactly one solution
+        let (steps, m) = run_loaded("two(v):: range.to(v, 0, 2) end, result(r, two())");
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        let r = b.iter().find(|(n, _)| n == "r").unwrap().1.clone();
+        let (head, items) = r.resolve_box().unwrap();
+        assert_eq!(m.idents.name(&head), Some("fail"), "r is a fail box: {r:?}");
+        let (err_head, err_items) = items[0].resolve_box().unwrap();
+        assert_eq!(
+            m.idents.name(&err_head),
+            Some("db.error.multiple_solutions")
+        );
+        assert_eq!(err_items[0], Value::int(2), "half-open range: 0, 1");
+        // engine throws reify with their payload intact (the arithmetic
+        // family's type_mismatch, thrown from inside the applied call)
+        let (steps, m) = run_loaded("result(r, +(1, \"x\"))");
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        let r = b.iter().find(|(n, _)| n == "r").unwrap().1.clone();
+        let (head, items) = r.resolve_box().unwrap();
+        assert_eq!(m.idents.name(&head), Some("fail"));
+        assert_eq!(box_head_name(&m, &items[0]), "db.error.type_mismatch");
+        let (_, err_items) = items[0].resolve_box().unwrap();
+        assert_eq!(
+            err_items,
+            im::Vector::from(vec![
+                Value::string("number".into()),
+                Value::string("string".into())
+            ])
+        );
+        // the goal slot missing entirely (an unbound var) throws apply's
+        // type_mismatch — reified like any throw
+        let (steps, m) = run_loaded("result(r, g)");
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        let r = b.iter().find(|(n, _)| n == "r").unwrap().1.clone();
+        let (head, items) = r.resolve_box().unwrap();
+        assert_eq!(m.idents.name(&head), Some("fail"));
+        assert_eq!(box_head_name(&m, &items[0]), "db.error.type_mismatch");
     }
 
     // ---- Phase ③: clause-head expressions in reverse (item 1) ----
