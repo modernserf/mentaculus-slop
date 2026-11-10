@@ -129,7 +129,7 @@ The three concepts are distinct and deliberately so:
 
 Two distinct activities share the type-expression grammar:
 
-- **Value conformity** is dynamic, implemented as an ordinary goal: `type.check(expr, value)` walks the declarative grammar and succeeds when `value` conforms to `expr`. Checking stays callable in-language, composable with backtracking, and uniform with the rest of the goal vocabulary.
+- **Value conformity** is dynamic, implemented as an ordinary goal: `type.check(expr, value)` walks the declarative grammar and succeeds when `value` conforms to `expr`. Checking stays callable in-language, composable with backtracking, and uniform with the rest of the goal vocabulary. (The primitive refs already ship as direct unary goals — `int(x)`, `string(x)`, `map(x)`, `box(x)` — the goal-form spellings of `type.check(int(), x)` and friends; see stdlib.md "Primitives".)
 - **Static analysis of goal bodies** is a separate, best-effort pass: it compares *type expressions with type expressions* over bindings that have no values yet — e.g. inferring that a variable bound to `color.rgba(...)` on one side and passed where `color()` is expected on the other are compatible. This is only possible because types are comparable data; goals-as-types would make it impossible or undecidable. The flavor is Hindley-Milner: unconstrained variables are `value()`, and a variable constrained on both sides must have compatible inferred types.
 
 This keeps the existing stance true with sharper terms: a full, mandatory typechecker is still deferred — primitives and schemas get us quite far — but the static pass is now well-defined best-effort analysis over data, not an open question about what types even are.

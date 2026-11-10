@@ -456,6 +456,14 @@ impl Machine {
             ("map.keys", 2) => builtins::map_keys(self, args, cont),
             ("map.values", 2) => builtins::map_values(self, args, cont),
             ("map.items", 2) => builtins::map_items(self, args, cont),
+            // The runtime type-check predicates (stdlib.md "Primitives"):
+            // the goal-form mirror of the declarative primitive type
+            // expressions (database.md § Types). Never throws — another
+            // type and an unresolved argument both fail the goal.
+            ("int", 1) => builtins::type_check("int", self, args),
+            ("string", 1) => builtins::type_check("string", self, args),
+            ("map", 1) => builtins::type_check("map", self, args),
+            ("box", 1) => builtins::type_check("box", self, args),
             _ => {
                 // Session clause store before the test-registered builtins
                 // (a clause can shadow a registered test builtin; it can

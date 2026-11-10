@@ -59,6 +59,13 @@
 //! `list.map`/`list.filter`, whose function arguments ride the same
 //! machinery as `list.collect`'s ([`collect_clause`]: inline clause literal
 //! or a variable bound to a stored clause value).
+//!
+//! The runtime type-check predicates (stdlib.md "Primitives") — `int/1`,
+//! `string/1`, `map/1`, `box/1` — are native as well: the goal-form mirror
+//! of the declarative primitive type expressions (database.md § Types; the
+//! range/ok one-entity-two-readings overload precedent). `float/1` and
+//! `bytes/1` join when the front end can produce their values (ADR-0022(c)
+//! amendment: no float literals; bytes has no literal syntax, #29).
 
 use crate::db::{ConstraintKind, Datom, Op, TxError};
 use crate::interp::ir::{Goal, Term};
@@ -265,6 +272,17 @@ pub const HEAD_NAMES: &[&str] = &[
     "map.keys",
     "map.values",
     "map.items",
+    // The runtime type-check predicates (stdlib.md "Primitives"): the
+    // goal-form mirror of the declarative primitive type expressions
+    // (database.md § Types). `float` and `bytes` join when their value
+    // forms exist (ADR-0022(c) amendment defers float literals; bytes has
+    // no literal syntax, #29) — marking them now would document ahead of
+    // the engine, which the drift test forbids. All feed the lowering
+    // collision check and seed the printer.
+    "int",
+    "string",
+    "map",
+    "box",
 ];
 
 /// Extra head names constructed by the engine as values (not callables):
@@ -1583,6 +1601,39 @@ pub fn string_concat(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Fl
     }
 }
 
+// ---- The runtime type-check predicates (stdlib.md "Primitives") ----
+//
+// `int/1`, `string/1`, `map/1`, `box/1` — the goal-form mirror of the
+// declarative type expressions (database.md § Types): one entity, two
+// readings (the range/ok overload precedent). `int(x)` succeeds iff x
+// derefs to an int value; `box(x)` accepts any box regardless of shape,
+// lists included (they are boxes — 0-item boxes too, uuid ambiguity and
+// all, ADR-0019); `map(x)` accepts only map values, so lists fail it.
+//
+// Family convention (the `!=` precedent — a check that cannot decide is
+// silent): never throws. A value of another type fails the goal — these
+// predicates are themselves the type checks the operation families throw
+// `type_mismatch` with, so mismatch is the no answer, not an error — and
+// an unresolved argument fails too: an unbound variable has no type to
+// check yet, which makes the predicates order-sensitive (`int(x), x = 1`
+// fails; `x = 1, int(x)` proceeds).
+//
+// `float/1` and `bytes/1` await their value forms (ADR-0022(c) amendment
+// defers float literals; bytes has no literal syntax, #29). The general
+// walker over compound type expressions — schema refs, shapes, unions —
+// stays with the planned `type.check(expr, value)` (database.md §
+// Conformity); these predicates are its primitive-ref spellings.
+pub fn type_check(expected: &'static str, m: &mut Machine, args: &[Term]) -> Flow {
+    let Some(v) = materialize(&m.subst, &args[0]) else {
+        return Flow::Fail; // non-ground map key: goal failure (ADR-0004)
+    };
+    if deref_value(&m.subst, &v).type_name() == expected {
+        Flow::Proceed
+    } else {
+        Flow::Fail
+    }
+}
+
 // ---- The list and map operation vocabulary (stdlib.md "Lists"/"Maps") ----
 //
 // One failure convention across the whole family (documented in stdlib.md):
@@ -2839,6 +2890,52 @@ mod tests {
             b.iter().find(|(n, _)| n == "out").map(|(_, v)| v.clone()),
             Some(Value::string("xy".into()))
         );
+    }
+
+    // ---- The runtime type-check predicates (int/string/map/box) ----
+
+    #[test]
+    fn type_checks_accept_their_type_and_fail_others() {
+        // accept: the named type proceeds — one solution, no throw. Lists
+        // are boxes (box/1 accepts them, any shape, empty included); maps
+        // take pairs and set members alike.
+        for src in [
+            "int(1)",
+            r#"string("hello")"#,
+            "map({1, 2, 3})",
+            "map({1 => 10})",
+            "map({})",
+            "box([1, 2, 3])",
+            "box([])",
+            "box(foo(1))",
+            // checks read through bindings (the deref discipline)
+            "x = 1, int(x)",
+            r#"a = s, s = "hi", string(a)"#,
+        ] {
+            assert_eq!(run(src).len(), 1, "{src}");
+        }
+        // fail: another type, another collection's sugar, an unresolved
+        // argument. `is_empty` pins the whole convention at once — a throw
+        // would surface as one Err step, so these assert zero solutions
+        // without a throw (mismatch is the no answer, never an error).
+        for src in [
+            r#"int("hello")"#,
+            "int([1])", // a list is a box, not an int
+            "string(1)",
+            "map([1, 2, 3])", // a list is a box, not a map
+            "box(1)",
+            "box({1, 2})",   // a map is not a box
+            "int(x)",        // unresolved: nothing to check → fail
+            "int(x), x = 1", // order-sensitive: the check sees the var
+        ] {
+            assert!(run(src).is_empty(), "{src}");
+        }
+        // arity miss is the ordinary dispatch-miss throw
+        let steps = run("int(1, 2)");
+        let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.does_not_exist"));
+        assert_eq!(items[0], Value::string("int".into()));
+        assert_eq!(items[1], Value::int(2));
     }
 
     // ---- Phase ④: throw/1 + the does_not_exist box ----

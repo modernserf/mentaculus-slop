@@ -929,10 +929,20 @@ mod tests {
             "got: {out}"
         );
         // exact counts stay unpinned: the glossary is a living doc and the
-        // loader's summary line moves with it
+        // loader's summary line moves with it. Same stance for the doc
+        // value's prose (it is the glossary's business): the pin carries
+        // its head and tail, the solution's structure carries the ident-sync
+        // proof (`doc => db.doc()`, `t => int()` — unsynced entities render
+        // `<box:…>`).
         assert!(
             out.contains(&concat!(
-                "out = {doc => db.doc(), t => int(), v => \"a signed integer.\"}\n",
+                "out = {doc => db.doc(), t => int(), v => \"a signed integer. Overloaded by arity"
+            )),
+            "got: {out}"
+        );
+        assert!(
+            out.contains(&concat!(
+                "Primitives\\\".\"}\n",
                 "doc = _\n",
                 "t = _\n",
                 "v = _\n",
@@ -1008,21 +1018,26 @@ mod tests {
     #[test]
     fn phase6_goal_transcript_resolves_through_the_table() {
         // The phase-6 plan's goal transcript: after `:load`, a written name
-        // denotes what the database says it denotes — `db.datom(int(),
+        // denotes what the database says it denotes — `db.datom(value(),
         // db.doc(), v)` resolves BOTH slots through the session ident
         // table's forward map (pre-phase-6 this query found zero rows: the
         // written names recomputed UUIDv5 ids matching nothing stored). The
         // manual `db.ident` indirection stays working (it is user space,
         // ADR-0021) but stops being the only path: the round-trip probe
-        // `db.datom(int(), db.ident(), "int")` succeeds on the same
-        // resolution. The `loaded …` line is asserted by prefix only — the
-        // counts stay unpinned (the glossary is a living doc; the phase-⑤
-        // test's deliberate stance).
+        // `db.datom(value(), db.ident(), "value")` succeeds on the same
+        // resolution. The probe entity is `value`, not `int`: the runtime
+        // type-check predicates made int/string/map/box reserved heads
+        // (ADR-0023(c)) — their written forms pin to the UUIDv5 derivation
+        // and a loaded db.ident record cannot re-point them, so the
+        // database-says story only holds for unreserved names. The `loaded
+        // …` line is asserted by prefix only — the counts stay unpinned
+        // (the glossary is a living doc; the phase-⑤ test's deliberate
+        // stance).
         let input = format!(
             ":load {}\n\
-             db.query(out, [db.datom(int(), db.doc(), v)])\n\
+             db.query(out, [db.datom(value(), db.doc(), v)])\n\
              ;\n\
-             db.datom(int(), db.ident(), \"int\")\n\
+             db.datom(value(), db.ident(), \"value\")\n\
              \n\
              :quit\n",
             crate::validator::GLOSSARY_PATH
@@ -1032,9 +1047,15 @@ mod tests {
             out.starts_with(&format!("> loaded {}: ", crate::validator::GLOSSARY_PATH)),
             "got: {out}"
         );
+        // the doc value's prose is the living glossary's business — head and
+        // tail pinned, middle unpinned (the same stance as the counts)
+        assert!(
+            out.contains("> out = {v => \"An immutable datum"),
+            "got: {out}"
+        );
         assert!(
             out.ends_with(&concat!(
-                "> out = {v => \"a signed integer.\"}\n",
+                "conforms to value().\"}\n",
                 "v = _\n",
                 " ? fail()\n",
                 "> ok()\n",

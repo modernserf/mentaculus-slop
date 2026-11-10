@@ -4,28 +4,54 @@ value(
     db.schema.extends(db.type())
 )
 int(
-    db.doc("a signed integer.")
+    db.doc("a signed integer. Overloaded by arity: as a type expression, int() matches every int value (database.md § Types); as a goal, int(x) is the runtime check — succeeds iff x derefs to an int value. Never throws: another type fails the goal, as does an unresolved argument — an unbound variable has no type to check yet, so the check is order-sensitive. See stdlib.md \"Primitives\".")
     db.schema(value())
+    db.schema(goal.builtin())
+
+    test()::
+        test.ok(int(1))
+        test.fail(int("hello"))
+    end
 )
 float(
-    db.doc("a double precision floating point number.")
+    db.doc("a double precision floating point number. As a type expression, float() matches every float value (database.md § Types). No goal form yet: the front end cannot produce a float value (ADR-0022(c) amendment — no float literals), so float/1 does not exist; it joins int/string/map/box's runtime-check family when the value form lands.")
     db.schema(value())
 )
 string(
-    db.doc("a string.")
+    db.doc("a string. Overloaded by arity: as a type expression, string() matches every string value (database.md § Types); as a goal, string(x) is the runtime check — succeeds iff x derefs to a string value. Never throws: another type fails the goal, as does an unresolved argument (see int). See stdlib.md \"Primitives\".")
     db.schema(value())
+    db.schema(goal.builtin())
+
+    test()::
+        test.ok(string("hello"))
+        test.fail(string(1))
+    end
 )
 bytes(
-    db.doc("a block of binary data.")
+    db.doc("a block of binary data. As a type expression, bytes() matches every bytes value (database.md § Types). No goal form yet: there is no bytes literal syntax (#29), so the engine cannot produce a bytes value and bytes/1 does not exist; it joins int/string/map/box's runtime-check family when the literal lands.")
     db.schema(value())
 )
 map(
-    db.doc("Immutable sorted map (and set) data structure existing alongside lists and boxes; goals with multiple solutions can be collected into maps. A brace collection holds keys with optional values: an item written with the pair arrow (key => value) carries a value; a bare key-only item is a set member, and mixed forms are allowed. Keys are ground at insertion — a key may contain no bindable (unbound) variables, and inserting one fails the insertion; values may contain variables. The _ placeholder is allowed as a key and each occurrence is fresh and distinct ({_, _} has two items). Box keys compare by database-entity identity: box literals reference existing entities and do not create them, so structurally identical box literals denote the same key ({foo(1), foo(1)} is a one-item set). See ADR-0004.")
+    db.doc("Immutable sorted map (and set) data structure existing alongside lists and boxes; goals with multiple solutions can be collected into maps. A brace collection holds keys with optional values: an item written with the pair arrow (key => value) carries a value; a bare key-only item is a set member, and mixed forms are allowed. Keys are ground at insertion — a key may contain no bindable (unbound) variables, and inserting one fails the insertion; values may contain variables. The _ placeholder is allowed as a key and each occurrence is fresh and distinct ({_, _} has two items). Box keys compare by database-entity identity: box literals reference existing entities and do not create them, so structurally identical box literals denote the same key ({foo(1), foo(1)} is a one-item set). See ADR-0004. Overloaded by arity: as a type expression, map() matches every map value (database.md § Types); as a goal, map(x) is the runtime check — succeeds iff x derefs to a map value; lists are boxes, not maps, so they fail it. Never throws (see int).")
     db.schema(value())
+    db.schema(goal.builtin())
+
+    test()::
+        test.ok(map({1, 2, 3}))
+        test.fail(map([1, 2, 3]))
+    end
 )
 box(
-    db.doc("Basic compound data structure: an id (database id) plus a list of values. Used for both data and calls. Contested name — see open questions. As a type expression, box() matches any box regardless of shape.")
+    db.doc("Basic compound data structure: an id (database id) plus a list of values. Used for both data and calls. Contested name — see open questions. Overloaded by arity: as a type expression, box() matches any box regardless of shape; as a goal, box(x) is the runtime check with the same reading — succeeds iff x derefs to a box value, any shape, lists included; primitives and maps fail it. Never throws (see int).")
     db.schema(value())
+    db.schema(goal.builtin())
+
+    test()::
+        test.ok(box([1,2,3]))
+        test.ok(box(range.to(0, 10)))
+        test.fail(box(1))
+        test.fail(box({1, 2, 3}))
+    end
 )
 
 db.shape(

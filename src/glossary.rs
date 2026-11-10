@@ -1058,11 +1058,28 @@ dbl(
         let value = id_of(&db, "value");
 
         let docs = db.attr_values(int, db_doc);
-        assert_eq!(docs, vec![Value::string("a signed integer.".to_string())]);
+        assert_eq!(
+            docs,
+            vec![Value::string(concat!(
+            "a signed integer. Overloaded by arity: as a type expression, int() matches every ",
+            "int value (database.md § Types); as a goal, int(x) is the runtime check — succeeds ",
+            "iff x derefs to an int value. Never throws: another type fails the goal, as does an ",
+            "unresolved argument — an unbound variable has no type to check yet, so the check is ",
+            "order-sensitive. See stdlib.md \"Primitives\"."
+        ).to_string())]
+        );
 
-        // db.schema(value()) stores the item value: box(value, [])
+        // db.schema items store their item values: box(value, []) — plus the
+        // goal.builtin marker (int is a builtin goal: the runtime check)
+        let goal_builtin = id_of(&db, "goal.builtin");
         let schemas = db.attr_values(int, db_schema);
-        assert_eq!(schemas, vec![Value::box_(value, vec![])]);
+        assert_eq!(
+            schemas,
+            vec![
+                Value::box_(value, vec![]),
+                Value::box_(goal_builtin, vec![])
+            ]
+        );
     }
 
     #[test]
