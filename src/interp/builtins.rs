@@ -189,7 +189,11 @@ pub type BuiltinFn = fn(&mut Machine, &[Term], Option<&Cont>) -> Flow;
 /// Head names the machine seeds into the session reverse-ident table at
 /// startup ("builtins register theirs at startup", ADR-0022(e)) — the printer
 /// needs them to render operator, error, and range boxes; lowering consults
-/// the list to reject builtin-headed clause definitions.
+/// the list to reject builtin-headed clause definitions. This array is the
+/// source of truth for what is a builtin goal: docs/glossary.mnt marks every
+/// name here with `db.schema(goal.builtin())` (a documentation-only schema
+/// marker), and an exact-set drift test in doc_tests.rs keeps the two in
+/// sync in both directions.
 pub const HEAD_NAMES: &[&str] = &[
     "=",
     "!=",

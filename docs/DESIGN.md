@@ -68,6 +68,7 @@ The three subsystems relate as follows:
 | map | Immutable sorted map/set, a box sibling (list is a box with `list` head ident, `[a, b]` sugar); keys ground at insertion (no bindable vars); `=>` pairs, bare items are set members (ADR-0004). |
 | string | A language primitive with a stdlib operation vocabulary: graphemes are the user-facing unit (`string.length` counts grapheme clusters, `string.graphemes` enumerates them), segmentation pinned to UAX #29 / Unicode 17.0.0; UTF-8 is the canonical bytes↔text encoding (`string.utf8.encode`/`string.utf8.decode`); equality is byte-exact (no normalization); concatenation is `string.concat` (no `+` string overload, ADR-0012). |
 | goal | An element of a clause's body; may have multiple solutions, evaluated with backtracking and concurrency. |
+| `goal.builtin` | Schema marker for builtin goals: engine-dispatched, not DB-resident clauses (ADR-0025). Documentation only — the engine's builtin table is the source of truth, kept in exact-set sync by a drift test; extends `goal()`, so members are goals transitively. |
 | entity | The unit of stored state in the EAVT log. |
 | transaction | The unit of database mutation; records its triggering command (the basis for undo). |
 | commit | A node in the branching transaction log: a set of transactions plus metadata and parent references; commits form the DAG (ADR-0008). |
@@ -77,6 +78,8 @@ The three subsystems relate as follows:
 | index | One of EAVT / AEVT / AVET / VAET — the same datoms keyed in different orders. Membership per attr is declared via `db.index`; AVET is opt-in (auto-enabled by `db.constraint.unique()`). Constraints are not indexes (ADR-0007). |
 | `db.datom` | Planned pattern goal over the checkout's basis view: `db.datom(e, a, v)`; the engine picks the index per call from the binding shape (EAVT probe / AVET / AEVT range / scan); solutions stream in index order. The low-level index API stays engine-internal; this is its language surface (ADR-0021). |
 | `db.query` | Planned query unit: `db.query(out, [pattern, ...])` — conjunction of patterns solved against one checkout; the unit is pure, so the planner may permute patterns within it (the only reordering allowed); solution order is planner-deterministic (ADR-0021). |
+| `db.transact` | Write stand-in: one transaction of asserted `[entity, attr, value]` triples per call, auto-minted UUIDv7 command id; ground discipline (assert never binds), standard error throws, effect semantics — never rolled back by backtracking (ADR-0021, ADR-0022(g)). |
+| `db.retract` | Retraction stand-in: the mirror of `db.transact` — exact-value triple retraction, one transaction per call, same notation and error surface (ADR-0021, ADR-0022(g)). |
 | value | An immutable datum: primitives, boxes, lists, maps, and database entities. Stored values are always ground and admit a total ordering (type-tag-first, fixed NaN placement). The top type expression (`value()` = "any"). |
 | type expression | Declarative type grammar (data, not programs): primitive refs, schema refs, fixed-length lists, `list.of`/`map.of`, `union(...)`, type variables (ADR-0003). |
 | `db.shape` | Attr holding a box-valued entity's positional type shape — one datom, a list of type expressions; carrying it makes the entity's instances box values (ADR-0003). |

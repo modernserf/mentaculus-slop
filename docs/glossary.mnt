@@ -45,6 +45,10 @@ goal(
     db.schema(db.attr())
     db.attr.type(goal())
 )
+goal.builtin(
+    db.doc("Schema marker for builtin goals: members are implemented natively by the engine — dispatched by the builtins table — not DB-resident clauses (ADR-0025; the test.* assertions are the reverse precedent). Purely documentation, not semantics: nothing consults membership at runtime. The engine's builtin table is the source of truth — a drift test pins exact set equality in both directions, so every builtin is marked and only builtins are; vocabulary documented ahead of its engine is a plain goal() member and takes the marker when it ships native. Name-grained, not arity-grained: arity overloading is per-entity documentation. Extends goal(), so members are goals transitively — members declare db.schema(goal.builtin()) alone, not goal() as well.")
+    db.schema.extends(goal())
+)
 
 db.ident(
     db.doc("Attribute mapping human-readable names to database ids; code refers to names, storage holds ids.")
@@ -201,11 +205,21 @@ db.checkout(
 )
 db.datom(
     db.doc("The planned pattern goal over a checkout's basis view: db.datom(e, a, v) unifies entity, attribute, and value; the engine picks the index per call from the binding shape, completed to all eight shapes — all three bound: EAVT membership probe; attribute and value bound: AVET when the attr declares it (a unique constraint counts), else AEVT range plus value filter; entity and attribute bound: EAVT range on the (e,a) prefix; attribute only: AEVT range; entity bound: EAVT range on the entity prefix; value only or nothing bound: scan. Solutions stream in index order — one per stored datom, so a value asserted in two transactions without an intervening retract matches twice, adjacent in every projection's order (tx is the final key component). Slots are fully-ground-or-free: a partially-ground value term plans as a free slot and unifies per solution, ordinary unification; the attribute slot is the attr uuid (idents resolve at the caller). Unknown attrs and plain misses alike yield zero solutions — fail, never an error. The attribute+value shape reads AVET only from the attr's declaration on (question #55). The low-level index API stays engine-internal; this goal and db.query are its language surface. See ADR-0021.")
-    db.schema(goal())
+    db.schema(goal.builtin())
 )
 db.query(
     db.doc("The planned query unit: db.query(out, [pattern, ...]) succeeds once per solution of the conjunction of db.datom patterns, out bound to the variable bindings (output first, ADR-0006). Evaluated against one checkout the unit is pure, so the planner may permute patterns within it — the only reordering anywhere, since clause-body goal order is observable (effects interleave; list.collect preserves input order). Solution order is planner-deterministic, not programmer-predictable; sort afterwards when order matters. Patterns are ordinary boxes, so no new concrete syntax. See ADR-0021.")
-    db.schema(goal())
+    db.schema(goal.builtin())
+)
+
+db.transact(
+    db.doc("The write stand-in: db.transact([triple, ...]) commits one transaction asserting each [entity, attr, value] triple — 3-item lists, the v1 stand-in notation for the DB-notation triple (no concrete-syntax reading yet, #2) — against the session basis, stamped with an auto-minted UUIDv7 command id (the approval flow is open, #9 — the stand-in approves itself). Entity and attr slots are entity refs; the value slot must be fully ground — a transaction never contains an unbound variable, and assert never binds. Deterministic, single-solution. A wrong shape throws db.error.type_mismatch(\"[entity, attr, value]\", received); a non-ground value throws db.error.type_mismatch(\"ground\", \"var\"); a rejected constraint throws db.error.constraint(entity, attr, constraint) — a rejected transaction writes nothing. Transactions are effects: never rolled back by backtracking, and never visible to an in-flight read (db.datom enumerates a call-time snapshot). Rides no handler machinery; migrates onto the ADR-0011/command-ADR transaction surface with the real approval flow. See ADR-0021, ADR-0022(g).")
+    db.schema(goal.builtin())
+)
+
+db.retract(
+    db.doc("The retraction stand-in: db.retract([triple, ...]) commits one transaction retracting each [entity, attr, value] triple — exact value, the mirror of db.transact. Same triple notation, ground discipline, command stamp, error surface, and effect semantics as db.transact. See ADR-0021, ADR-0022(g).")
+    db.schema(goal.builtin())
 )
 
 view(
@@ -427,7 +441,7 @@ test(
 
 ok(
     db.doc("Overloaded by arity. As a goal, ok() always succeeds with exactly one solution. As a value: ok() is the boolean true; ok(value) is an option holding value (Some); ok(value) paired with fail(error) is a result (Ok/Err). See stdlib.md.")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         test.ok(ok())
@@ -436,11 +450,16 @@ ok(
 
 fail(
     db.doc("Overloaded by arity. As a goal, fail() always fails (zero solutions). As a value: fail() is the boolean false, the empty option (None), or the error result. Values fail via unification; thrown errors are reified via expect.eq. See stdlib.md.")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         test.fail(fail())
     end
+)
+
+log(
+    db.doc("The one effect: log(value) renders value display-style — names over ids, _ for unnamed vars, strings bare (the rendering string.display returns as a string) — one line to the engine's output sink, and succeeds with exactly one solution. Any value renders, including unbound variables; a non-ground map key fails the goal (the one materialization failure). Rides no handler machinery; migration onto the ADR-0011 handler design is future work. See ADR-0022(g).")
+    db.schema(goal.builtin())
 )
 
 test.ok(
@@ -552,7 +571,7 @@ result(
 
 =(
     db.doc("Unification: =(a, b) unifies two values — binds variables, checks equality. Exact value equality: int 1 and float 1.0 are distinct values (numeric comparison sees them equal — see <=). Infix a = b is sugar for the box (ADR-0012). Box unification is head-identity with pairwise item unification; map unification is open (question 31).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         test.ok(1 = 1)
@@ -564,7 +583,7 @@ result(
 
 !=(
     db.doc("Unification negation: !=(a, b) succeeds iff =(a, b) would fail; binds nothing. Infix a != b is sugar for the box (ADR-0012).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         test.ok(1 != 2)
@@ -574,7 +593,7 @@ result(
 
 <(
     db.doc("Numeric comparison: <(a, b) succeeds iff a < b — ints and floats compared numerically, mixed int/float allowed; a non-numeric operand throws db.error.type_mismatch; a NaN operand fails. Numeric ordering, deliberately not the standard value ordering that sorts map keys and indexes (question 56: the ord.* family covers standard order; string comparison follows its own rules). Infix a < b is sugar for the box (ADR-0012); comparisons are mutually non-associative — a < b < c is a parse error.")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         test.ok(1 < 2)
@@ -584,7 +603,7 @@ result(
 
 >(
     db.doc("Numeric comparison: >(a, b) succeeds iff a > b — ints and floats compared numerically; a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (question 56; see <). Infix a > b is sugar for the box (ADR-0012).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         test.ok(2 > 1)
@@ -594,7 +613,7 @@ result(
 
 <=(
     db.doc("Numeric comparison: <=(a, b) succeeds iff a <= b — ints and floats compared numerically (so 1 <= 1.0); a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (question 56; see <). Infix a <= b is sugar for the box (ADR-0012).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         test.ok(1 <= 1)
@@ -604,7 +623,7 @@ result(
 
 >=(
     db.doc("Numeric comparison: >=(a, b) succeeds iff a >= b — ints and floats compared numerically; a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (question 56; see <). Infix a >= b is sugar for the box (ADR-0012).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         test.ok(2 >= 2)
@@ -614,7 +633,7 @@ result(
 
 +(
     db.doc("Addition: +(sum, a, b) binds sum to a + b (output first, ADR-0006). Operands are numbers — the prototype computes int arithmetic (ADR-0022(c) amendment), and integer overflow throws. Infix a + b is sugar for the splat-hoisted goal call @+(a, b) (ADR-0013). Left-associative; binds below * /, above comparisons. + is int/float only — string concatenation is string.concat (ADR-0012). The bare box +() is the operator as a value: apply([sum, 2, 3], +()) ≡ +(sum, 2, 3) (ADR-0024).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         test.eq(3, 1 + 2)
@@ -627,7 +646,7 @@ result(
 
 -(
     db.doc("Subtraction, overloaded by arity (one entity, like ok/fail). Binary: -(difference, a, b) binds difference to a - b (output first, ADR-0006); infix a - b is sugar (ADR-0013); left-associative; prototype computes int arithmetic, overflow throws (ADR-0022(c) amendment). Unary: negative literals fold at parse (-2 is a literal); prefix -(x) over a non-literal is ordinary box data — inert in expression position, and calling it dispatch-misses (ADR-0022).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         test.eq(2, 5 - 3)
@@ -638,7 +657,7 @@ result(
 
 *(
     db.doc("Multiplication: *(product, a, b) binds product to a * b (output first, ADR-0006). Infix a * b is sugar for the splat-hoisted goal call (ADR-0013); left-associative; binds above + -. Prototype computes int arithmetic, overflow throws (ADR-0022(c) amendment).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         test.eq(6, 2 * 3)
@@ -654,7 +673,7 @@ result(
 
 apply(
     db.doc("Calls a goal with additional arguments. When the goal is a clause, the arguments are unified with the clause's parameter list; when the goal is another box (call form), the arguments are prepended to the box's existing items — apply([n], range.to(0, 10)) ≡ range.to(n, 0, 10).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         apply([sum], string.concat("foo", "bar"))
@@ -664,7 +683,7 @@ apply(
 
 try_then_else(
     db.doc("Soft-cut-style conditional: try_then_else([try...], [then...], [else...]) evaluates the try block; for every try solution the then block proceeds with that solution's bindings; if the try block has no solutions, the else block runs.")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         try_then_else([x = 1], [test.eq(x, 1)], [fail()])
@@ -674,7 +693,7 @@ try_then_else(
 
 try_and(
     db.doc("Concurrent conjunction: try_and([try...], [and...]) evaluates both blocks concurrently, allowing multiple solutions; both sides' solution streams are joined at collection.")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         try_and([x = 1], [y = 2])
@@ -686,7 +705,7 @@ try_and(
 
 list.collect(
     db.doc("Collects all solutions to a goal into a list, in input order (deterministically, not completion order); collection is the join point for the goal's concurrent tasks. The comprehension [x for ...goals...] is this call written in expression position — strict desugaring: [x for ...goals...] ≡ @list.collect([x]:: ... end), hoisted by the splat (ADR-0013; ADR-0014).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         list.collect(nums, [x]:: range.to(x, 0, 3) end)
@@ -696,7 +715,7 @@ list.collect(
 
 list.count(
     db.doc("Counts all solutions to a wrapped goal: list.count(count, goal) enumerates the goal to quiescence (the collect mechanism) and unifies count with the number of solutions — the counting sibling of list.collect: same enumeration, no materialized list. The wrapped goal may be a call form, an inline clause literal (free parameter slots enumerate as fresh variables), or a variable carrying either; a throw inside the wrapped goal propagates as-is. Deterministic — one solution, re-run whole under backtracking. This is the primitive the test.ok/test.fail clauses assert over (ADR-0025's Tier-M migration: succeed-iff-at-least-one and its mirror are try_then_else over the count).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         list.count(n, range.to(x, 0, 3))
@@ -710,7 +729,7 @@ list.count(
 
 list.length(
     db.doc("The item count of a list: list.length(out, l) unifies out with the number of items (output first, ADR-0006). Input slots are strict — a non-list operand throws db.error.type_mismatch(\"list\", received); out slots unify, binding when unbound and checking when bound. Failure convention for the list/map family: absence, emptiness, and out-of-bounds fail the goal — zero solutions, the ordinary signal, never a throw (stdlib.md 'Lists').")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         list.length(n, [1, 2, 3])
@@ -722,7 +741,7 @@ list.length(
 
 list.first(
     db.doc("The first item of a list: list.first(out, l). The empty list fails the goal — zero solutions, the ordinary signal; lift via option when a value is wanted.")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         list.first(x, [10, 20])
@@ -733,7 +752,7 @@ list.first(
 
 list.rest(
     db.doc("All but the first item of a list: list.rest(out, l). The empty list fails the goal; the rest of a one-item list is the empty list [].")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         list.rest(r23, [1, 2, 3])
@@ -746,7 +765,7 @@ list.rest(
 
 list.append(
     db.doc("Concatenation: list.append(out, a, b) unifies out with the items of a followed by the items of b. Both list slots are strict (db.error.type_mismatch on a non-list).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         list.append(ab, [1], [2, 3])
@@ -758,7 +777,7 @@ list.append(
 
 list.at(
     db.doc("The 0-based item: list.at(out, l, i). Out of bounds or a negative index fails the goal; a non-int index throws db.error.type_mismatch(\"number\", received) (the range-goal bound discipline). The reverse lookup by value is list.index.")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         list.at(x, [10, 20, 30], 1)
@@ -772,7 +791,7 @@ list.at(
 
 list.index(
     db.doc("The 0-based position of the FIRST item equal to the sought value — exact value equality: list.index(out, x, l). Absent fails the goal. The reverse mode of list.at; deterministic, no choicepoint.")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         list.index(i, 20, [10, 20, 20])
@@ -784,7 +803,7 @@ list.index(
 
 list.member(
     db.doc("Membership, one predicate two readings (the range-goal precedent): list.member(x, l). A resolved x tests (one solution or none, no choicepoint); an unresolved x enumerates the items in order, one solution per unifying item — duplicates preserved, a partially-ground probe binding its variables per candidate. Composes with the collection mechanism: [x for list.member(x, l)].")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         test.ok(list.member(2, [1, 2, 1]))
@@ -796,7 +815,7 @@ list.member(
 
 list.reverse(
     db.doc("The items in reverse order: list.reverse(out, l).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         list.reverse(r, [1, 2, 3])
@@ -808,7 +827,7 @@ list.reverse(
 
 list.sort(
     db.doc("Stable sort by the standard value ordering — the type-tag-first total order that sorts map keys and indexes (glossary value), not the numeric infix comparisons (ADR-0024): list.sort(out, l). The ord.* goal family (question 56) is a separate, still-open vocabulary this operation does not need.")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         list.sort(s, [3, 1, 2])
@@ -820,7 +839,7 @@ list.sort(
 
 list.concat(
     db.doc("Flatten one level: list.concat(out, lists) is the items of every item of lists, in order. Every element of lists must itself be a list — a non-list element throws db.error.type_mismatch(\"list\", received).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         list.concat(flat, [[1], [2, 3], []])
@@ -832,7 +851,7 @@ list.concat(
 
 list.map(
     db.doc("Apply the function clause f to each item in order, collecting its outputs: list.map(out, l, f). f is a two-parameter [out, x]:: clause — the parser.map convention (stdlib.md 'Parsing'), output first: x receives the item, and every solution's out is collected (a multi-solution f contributes all its outputs; an item for which f has zero solutions contributes nothing — the collect filter reading). Any other parameter count fails the goal (the apply length-check reading). f may be an inline clause literal or a variable bound to a stored clause value (the list.collect contract, ADR-0014).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         list.map(squares, [1, 2, 3], [y, x]:: y = x * x end)
@@ -846,7 +865,7 @@ list.map(
 
 list.filter(
     db.doc("Keep the items for which the predicate clause p succeeds: list.filter(out, l, p). p is a one-parameter goal clause [x]:: — x receives the item; the item is kept iff p has at least one solution for it (solutions beyond the first are consumed, the test.ok counting semantics). Any other parameter count fails the goal.")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         list.filter(big, [1, 2, 3, 4], [x]:: x > 2 end)
@@ -858,7 +877,7 @@ list.filter(
 
 map.collect(
     db.doc("Collects all solutions to a goal into a map. Maps are sorted, not ordered, so input-order preservation does not apply. The comprehension {x for ...goals...} is this call written in expression position, with the goals wrapped in an inline clause; the pair form {k => v for ...goals...} is this call with a two-parameter [k, v] inline clause — a clause head whose two slots are the collected key and value, each accepting whatever a clause head accepts (ADR-0005; ADR-0015). Strict desugaring: {x for ...goals...} ≡ @map.collect([x]:: ... end) and {k => v for ...goals...} ≡ @map.collect([k, v]:: ... end), hoisted by the splat (ADR-0013; ADR-0014).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         map.collect(pairs, [k, v]:: range.to(k, 0, 3), v = k end)
@@ -868,7 +887,7 @@ map.collect(
 
 map.length(
     db.doc("The entry count of a map, set members included: map.length(out, m). The map slot is strict — a non-map operand throws db.error.type_mismatch(\"map\", received). Failure convention for the list/map family: absence and emptiness fail the goal — zero solutions, the ordinary signal, never a throw (stdlib.md 'Maps').")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         map.length(n, {1 => 10, 2})
@@ -880,7 +899,7 @@ map.length(
 
 map.member(
     db.doc("Presence test, set members included: map.member(k, m). A resolved key tests by exact equality (deterministic — keys are unique); an unresolved key reads existentially — succeeds iff the map has at least one entry, binding nothing (map.member(_, m) is the non-empty test).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         test.ok(map.member(1, {1 => 10, 2}))
@@ -893,7 +912,7 @@ map.member(
 
 map.get(
     db.doc("The option reading of lookup (the ok/fail value triple; the string.utf8.decode precedent — the outcome is a value, so callers branch on it without losing the solution): map.get(out, m, k) unifies out with ok(v) for a pair entry, fail() when k is absent or a key-only set member. Always exactly one solution; distinguish absence from set-membership via map.member. The key must be ground — a non-ground key throws db.error.type_mismatch(\"ground\", \"var\") (the db.transact ground discipline: lookups are pure functions of their inputs).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         map.get(found, {1 => 10, 2}, 1)
@@ -908,7 +927,7 @@ map.get(
 
 map.put(
     db.doc("Insert or replace: map.put(out, m, k, v) — the map.collect last-wins rule; the value may carry variables. A non-ground key FAILS the goal — ADR-0004's decided insertion rule, not a throw. Maps are immutable: the input map is untouched.")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         m = {1 => 10}
@@ -925,7 +944,7 @@ map.put(
 
 map.remove(
     db.doc("The key removed entirely — pair or set member: map.remove(out, m, k). An absent key is a no-op (the input map is returned unchanged). The key must be ground — a non-ground key throws db.error.type_mismatch(\"ground\", \"var\") (the db.transact ground discipline).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         map.remove(without_pair, {1 => 10, 2 => 20}, 1)
@@ -939,7 +958,7 @@ map.remove(
 
 map.item(
     db.doc("The pair generator in key order, one predicate two readings (the range-goal precedent): map.item(k, v, m). A resolved k is deterministic — at most one solution, the entry's value unified; an absent key or a key-only set member yields nothing (item enumerates pairs only — they have no value; enumerate all keys with map.keys); an unresolved k enumerates pairs whose key unifies, the value slot checking (resolved) or unifying (unresolved) per candidate.")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         test.eq([1, 2], [k for map.item(k, v, {2 => 20, 1 => 10})])
@@ -954,7 +973,7 @@ map.item(
 
 map.keys(
     db.doc("All keys, set members included, in key order (the standard value ordering of the keys): map.keys(out, m).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         map.keys(all, {2, 1 => 10})
@@ -966,7 +985,7 @@ map.keys(
 
 map.values(
     db.doc("The pair values in key order: map.values(out, m). Set members have no value and contribute nothing (enumerate all keys with map.keys).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         map.values(vs, {2, 1 => 10})
@@ -976,7 +995,7 @@ map.values(
 
 map.items(
     db.doc("Every entry as a [k, v] list in key order, lossless: map.items(out, m). A key-only set member's item is [k, fail()] — the option reading of its absent value, the same fail() map.get returns.")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         map.items(items, {2, 1 => 10})
@@ -1001,7 +1020,7 @@ use(
 
 catch(
     db.doc("Defines a dynamically scoped handler for the scope of its body: catch(clause, [body...]). Values thrown with throw from within the body are matched against the clause, the handler runs, and control resumes after the catch block.")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         catch(err:: test.eq(err, "boom") end, [throw("boom")])
@@ -1010,7 +1029,7 @@ catch(
 
 throw(
     db.doc("Sends a goal (typically an error value) up the dynamic scope to a matching catch handler: throw(goal). Goals after the throw in the sending context are unreachable. The throw bubbles toward a matching catch handler — receiver-selection order among nested receivers is question #21 — cancelling sibling tasks as it goes; an uncaught throw reaches the root and fails the whole computation (ADR-0011).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         catch(_:: test.ok(ok()) end, [throw("boom")])
@@ -1099,7 +1118,7 @@ ui.size.of(
 
 string.concat(
     db.doc("String concatenation: string.concat(out, a, b) binds out to the concatenation of a and b. The language has no string operator: + is int/float only (ADR-0012), so concatenation is a stdlib predicate. UTF-8 is closed under concatenation — the concatenation of valid strings is always valid UTF-8, no re-validation. See stdlib.md 'Strings'.")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         string.concat(greeting, "hello, ", "world")
@@ -1110,7 +1129,7 @@ string.concat(
 
 string.display(
     db.doc("Display rendering into a string: string.display(out, value) binds out to value rendered display-style — the log precedent: names over ids, _ for unnamed vars, strings bare. Any value renders, including unbound variables (their display form), so the goal always succeeds. This is the clause-side message builder: the test.ok/test.fail/test.eq clauses label their reports with string.display over the wrapped goal and the mismatched sides (ADR-0025's Tier-M migration).")
-    db.schema(goal())
+    db.schema(goal.builtin())
 
     test()::
         string.display(s, 42)
@@ -1277,6 +1296,7 @@ parser.many(
 range(
     db.doc("The range type. A range value is a two-item box [min, max]; range members are range.to and range.through. One entity, two readings — goal in call position, value in box position — disambiguated by arity. See stdlib.md 'Ranges' and ADR-0017.")
     db.schema(db.schema())
+    db.schema(goal.builtin())
 
     test()::
         test.eq([x for range(x, range.to(0, 3))], [0, 1, 2])
@@ -1286,6 +1306,7 @@ range(
 range.to(
     db.doc("Half-open range member. Value form: range.to(min, max) is the range [min, max). Goal form: range.to(out, min, max) — out ∈ [min, max); with out unbound it enumerates, with out ground it tests, both by construction of the primitive's definition. A _ bound is permitted in goal position and as a partially-ground value, but iteration over it must be bounded by collect_while or cancellation (ADR-0011). See stdlib.md 'Ranges' and ADR-0017.")
     db.schema(range())
+    db.schema(goal.builtin())
     db.shape([int(), int()])
 
     test()::
@@ -1298,6 +1319,7 @@ range.to(
 range.through(
     db.doc("Inclusive range member. Goal form: range.through(out, min, max) — out ∈ [min, max], goal-level convenience (≈ range.to(out, min, max+1)). See stdlib.md 'Ranges' and ADR-0017.")
     db.schema(range())
+    db.schema(goal.builtin())
     db.shape([int(), int()])
 
     test()::

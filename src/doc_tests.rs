@@ -862,12 +862,123 @@ fn glossary_entry_count() {
     // "Lists"/"Maps"): list.length/first/rest/append/at/index/member/reverse/
     // sort/concat/map/filter and map.length/member/get/put/remove/item/keys/
     // values/items — native builtins documented executably (the operator
-    // precedent: engine vocabulary carries db.doc + db.schema(goal()) +
-    // executable tests; no goal() clause — the native is the definition)
+    // precedent: engine vocabulary carries db.doc + db.schema(goal.builtin())
+    // + executable tests; no goal() clause — the native is the definition)
+    // 4 more for builtin-goal tracking: goal.builtin (the schema marker over
+    // the engine's builtin table — HEAD_NAMES, kept in exact-set sync by
+    // glossary_builtin_goal_marker_tracks_builtins below) and the builtin
+    // entities that had no entries: log, db.transact, db.retract (ADR-0022(g))
     assert_eq!(
         entries.len(),
-        189,
+        193,
         "glossary entry count changed; update this test deliberately"
+    );
+}
+
+/// The `db.schema(goal.builtin())` marker tracks the engine's builtin table
+/// exactly: every builtin head — `HEAD_NAMES` in src/interp/builtins.rs, the
+/// source of truth — has a glossary entity marked as a builtin goal, and
+/// only builtin heads carry the marker. The marker is documentation, not
+/// semantics; this test is the only thing keeping the two in sync, both
+/// directions. Vocabulary documented ahead of its engine (parser.*, uuid.*,
+/// string.length, the lift converters, …) stays a plain `db.schema(goal())`
+/// member until it ships native, at which point this test forces the
+/// marking; `/` must never be marked (its entry documents the dispatch-miss
+/// throw).
+#[test]
+fn glossary_builtin_goal_marker_tracks_builtins() {
+    let data = std::fs::read_to_string(GLOSSARY_PATH).expect("can read docs/glossary.mnt");
+    let entries = crate::validator::parse_entries(&data)
+        .unwrap_or_else(|e| panic!("glossary.mnt failed to parse: {e:?}"));
+
+    // An item is the marker: db.schema(goal.builtin()).
+    let is_marker = |item: &crate::ast::Spanned<Ast>| {
+        matches!(
+            &item.node,
+            Ast::Box { head, items }
+                if head == "db.schema"
+                    && matches!(
+                        items.first().map(|s| &s.node),
+                        Some(Ast::Box { head, .. }) if head == "goal.builtin"
+                    )
+        )
+    };
+    let marked: Vec<&str> = entries
+        .iter()
+        .filter(|e| e.items.iter().any(|item| is_marker(item)))
+        .map(|e| e.head.as_str())
+        .collect();
+    let builtins: Vec<&str> = crate::interp::builtins::HEAD_NAMES.to_vec();
+
+    // Direction A: every builtin is marked.
+    let unmarked: Vec<&str> = builtins
+        .iter()
+        .copied()
+        .filter(|b| !marked.contains(b))
+        .collect();
+    assert!(
+        unmarked.is_empty(),
+        "builtin heads with no db.schema(goal.builtin()) glossary entry: {unmarked:?}"
+    );
+    // Direction B: only builtins are marked.
+    let impostors: Vec<&str> = marked
+        .iter()
+        .copied()
+        .filter(|m| !builtins.contains(m))
+        .collect();
+    assert!(
+        impostors.is_empty(),
+        "entities marked db.schema(goal.builtin()) that are not builtins: {impostors:?}"
+    );
+    // Exact multiset equality: a duplicate marking shows as a count mismatch.
+    assert_eq!(
+        marked.len(),
+        builtins.len(),
+        "marker count != builtin count — duplicate db.schema(goal.builtin()) on some entity?"
+    );
+
+    // Marked entities declare the marker *alone*: no redundant direct
+    // db.schema(goal()) alongside it — transitive membership through the
+    // extends edge covers goal() membership.
+    for e in entries
+        .iter()
+        .filter(|e| e.items.iter().any(|item| is_marker(item)))
+    {
+        let also_goal = e.items.iter().any(|item| {
+            matches!(
+                &item.node,
+                Ast::Box { head, items }
+                    if head == "db.schema"
+                        && matches!(
+                            items.first().map(|s| &s.node),
+                            Some(Ast::Box { head, .. }) if head == "goal"
+                        )
+            )
+        });
+        assert!(
+            !also_goal,
+            "entity {}() declares db.schema(goal()) alongside the goal.builtin marker",
+            e.head
+        );
+    }
+
+    // The marker is a schema extending goal() — transitive membership is the
+    // documented mechanism (db.schema.extends).
+    let marker_schema = entries
+        .iter()
+        .find(|e| e.head == "goal.builtin")
+        .expect("glossary defines the goal.builtin schema");
+    assert!(
+        marker_schema.items.iter().any(|item| matches!(
+            &item.node,
+            Ast::Box { head, items }
+                if head == "db.schema.extends"
+                    && matches!(
+                        items.first().map(|s| &s.node),
+                        Some(Ast::Box { head, .. }) if head == "goal"
+                    )
+        )),
+        "goal.builtin must extend goal() via db.schema.extends"
     );
 }
 
