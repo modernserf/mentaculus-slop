@@ -149,6 +149,35 @@ impl Parser {
         matches!(self.peek_nosep(), Some(t) if t.ty == TokType::Operator && t.text == text)
     }
 
+    /// Peek past *soft* separators (whitespace/newline runs) but stop at a
+    /// comma. The infix ladders detect operators through this: an operator
+    /// may continue an expression across a newline (`a = 1\n+ 2` is one
+    /// goal — newlines are soft, per language.md's separator
+    /// interchangeability), but never across a comma. A comma is a hard item
+    /// boundary — `parse_seq` splits arguments, list elements, map entries,
+    /// and clause bodies on it — so what follows a comma belongs to the NEXT
+    /// item: `foo(1, -2)` is two arguments (the second a folded negative
+    /// literal) and `test.eq(a, -b)` is a unary minus on the second
+    /// argument, not `a - b` misread across the comma (the pre-ADR-0026
+    /// misparse this fixes; pinned by `parses_comma_is_a_hard_boundary`).
+    fn peek_soft(&self) -> Option<&Tok> {
+        let mut i = self.pos;
+        loop {
+            match self.toks.get(i) {
+                // separator runs collapse into one token; a run containing a
+                // comma is a hard boundary
+                Some(t) if t.ty == TokType::Separator && !t.text.contains(',') => i += 1,
+                other => return other,
+            }
+        }
+    }
+
+    /// Operator detection for the infix ladders: like [`Self::is_op`], but
+    /// through [`Self::peek_soft`] — commas are hard boundaries.
+    fn is_soft_op(&self, text: &str) -> bool {
+        matches!(self.peek_soft(), Some(t) if t.ty == TokType::Operator && t.text == text)
+    }
+
     /// The documented box-head carve-out (language.md, splat note), made
     /// load-bearing by the operator entities (ADR-0024): an operator followed
     /// (across separators) by `(` is always the operator-as-box-head form —
@@ -173,7 +202,7 @@ impl Parser {
     fn parse_cmp(&mut self) -> Option<Spanned<Ast>> {
         let lhs = self.parse_add()?;
         let comp = ["=", "==", "<", ">", "<=", ">=", "!="];
-        let has_op = matches!(self.peek_nosep(), Some(t) if t.ty == TokType::Operator && comp.contains(&t.text.as_str()));
+        let has_op = matches!(self.peek_soft(), Some(t) if t.ty == TokType::Operator && comp.contains(&t.text.as_str()));
         if !has_op {
             return Some(lhs);
         }
@@ -181,16 +210,19 @@ impl Parser {
         if self.peek_op_then_paren() {
             return Some(lhs);
         }
-        let op = match self.peek_nosep() {
+        let op = match self.peek_soft() {
             Some(t) => t.text.clone(),
             None => return Some(lhs),
         };
         self.bump();
         let rhs = self.parse_add()?;
         // comparisons are mutually non-associative: `a = b = c` is an error
-        if matches!(self.peek_nosep(), Some(t) if t.ty == TokType::Operator && comp.contains(&t.text.as_str()))
+        // — but an operator headed by a box (`==(...)`) is the next ITEM,
+        // not a chain (the peek_op_then_paren carve-out, same as above)
+        if !self.peek_op_then_paren()
+            && matches!(self.peek_soft(), Some(t) if t.ty == TokType::Operator && comp.contains(&t.text.as_str()))
         {
-            let span = self.peek_nosep().unwrap().span;
+            let span = self.peek_soft().unwrap().span;
             self.error(span, "chained comparison operators are not allowed");
         }
         let span = Span {
@@ -210,9 +242,9 @@ impl Parser {
     fn parse_add(&mut self) -> Option<Spanned<Ast>> {
         let mut lhs = self.parse_mul()?;
         loop {
-            let op = if self.is_op("+") {
+            let op = if self.is_soft_op("+") {
                 "+"
-            } else if self.is_op("-") {
+            } else if self.is_soft_op("-") {
                 "-"
             } else {
                 break;
@@ -242,9 +274,9 @@ impl Parser {
     fn parse_mul(&mut self) -> Option<Spanned<Ast>> {
         let mut lhs = self.parse_unary()?;
         loop {
-            let op = if self.is_op("*") {
+            let op = if self.is_soft_op("*") {
                 "*"
-            } else if self.is_op("/") {
+            } else if self.is_soft_op("/") {
                 "/"
             } else {
                 break;
@@ -855,6 +887,33 @@ mod tests {
         assert!(fmt("nan.foo").contains("Ident"));
         // `==` heads a box (the operator-entity entry form, ADR-0024)
         assert_eq!(ok("==(a, b)")[0].node.kind(), "Box");
+    }
+
+    #[test]
+    fn parses_comma_is_a_hard_boundary() {
+        // commas are hard: what follows a comma is the NEXT item, never a
+        // binary continuation (the pre-ADR-0026 quirk where the infix
+        // ladders peeked across separators and stole a leading minus)
+        let ast = ok("foo(1, -2)");
+        assert_eq!(ast[0].node.kind(), "Box");
+        assert!(fmt("foo(1, -2)").contains("Int(-2)"));
+        assert!(fmt("foo(1, -2.5)").contains("Float(-2.5)"));
+        // a non-foldable minus is the next argument's prefix operator
+        let ast = ok("foo(a, -b)");
+        assert!(fmt("foo(a, -b)").contains("PrefixOp"));
+        // lists and clause bodies split the same way
+        assert!(fmt("[10, -1]").contains("Int(-1)"));
+        assert!(fmt("[p]:: g(p, -1) end").contains("Int(-1)"));
+        // no comma: the newline is soft, the operator continues the
+        // expression (pinned — the other half of the policy)
+        assert!(fmt("a = 1\n+ 2").contains("BinaryOp"));
+        // the operator-headed-goal carve-out still ends the item across a
+        // newline (`x = 1` then `==(2, 3)` is two goals, not a chain)
+        let ast = ok("x = 1\n==(2, 3)");
+        assert_eq!(ast.len(), 2);
+        // ...and across a comma the second argument is the box form
+        let ast = ok("foo(a, +(b, c))");
+        assert!(fmt("foo(a, +(b, c))").contains("Box"));
     }
 
     #[test]

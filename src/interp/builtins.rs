@@ -3459,11 +3459,9 @@ mod tests {
         );
         assert_eq!(run("list.at(30, [10, 20, 30], 2)").len(), 1);
         assert!(run("list.at(x, [10], 1)").is_empty()); // out of bounds
-        // negative index — bound via the fold (`n = -1`); a `-1` written
-        // directly in argument position currently parses as binary minus on
-        // the previous argument (the infix ladders peek across separators —
-        // pre-existing parser quirk, not this pass's)
-        assert!(run("n = -1, list.at(x, [10], n)").is_empty()); // negative
+        // negative index: the folded literal, directly in argument position
+        // (commas are hard boundaries — `parses_comma_is_a_hard_boundary`)
+        assert!(run("list.at(x, [10], -1)").is_empty()); // out of bounds
         type_error("list.at(x, [10], \"0\")", "number", "string");
         type_error("list.at(x, [10], u)", "number", "var");
         // index: FIRST match, exact equality
