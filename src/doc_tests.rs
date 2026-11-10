@@ -868,9 +868,11 @@ fn glossary_entry_count() {
     // the engine's builtin table — HEAD_NAMES, kept in exact-set sync by
     // glossary_builtin_goal_marker_tracks_builtins below) and the builtin
     // entities that had no entries: log, db.transact, db.retract (ADR-0022(g))
+    // 1 more for ADR-0026: == (the numeric-equality operator — the comparison
+    // tier's equality member; / gained its real entry and marker in place)
     assert_eq!(
         entries.len(),
-        193,
+        194,
         "glossary entry count changed; update this test deliberately"
     );
 }
@@ -883,8 +885,8 @@ fn glossary_entry_count() {
 /// directions. Vocabulary documented ahead of its engine (parser.*, uuid.*,
 /// string.length, the lift converters, …) stays a plain `db.schema(goal())`
 /// member until it ships native, at which point this test forces the
-/// marking; `/` must never be marked (its entry documents the dispatch-miss
-/// throw).
+/// marking; `/` was the long-standing never-marked case until ADR-0026
+/// landed its builtin.
 #[test]
 fn glossary_builtin_goal_marker_tracks_builtins() {
     let data = std::fs::read_to_string(GLOSSARY_PATH).expect("can read docs/glossary.mnt");

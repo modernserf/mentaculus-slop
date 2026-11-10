@@ -870,10 +870,11 @@ mod tests {
     }
 
     #[test]
-    fn division_dispatch_miss() {
-        // `//3` has no builtin: the head is `/`, arity 3
+    fn division_computes_float() {
+        // ADR-0026(3): `//3` dispatches the IEEE division builtin — always
+        // float, so `1 / 2` is 0.5 and `6 / 2` is 3.0
         let input = "x = 1 / 2\n";
-        assert_eq!(session(input), "> Error: //3 does not exist\n> ");
+        assert_eq!(session(input), "> x = 0.5\n ? > ");
     }
 
     #[test]

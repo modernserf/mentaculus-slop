@@ -132,6 +132,7 @@ Cross-cutting docs:
 - [0023 — Ident resolution: the session ident table resolves written names — the database's `db.ident` record drives resolution, the reserved vocabulary keeps its UUIDv5 ids](adr/0023-ident-resolution.md)
 - [0024 — Operator entities: operator symbols are db.idents, glossary entries carry docs and executable tests, comparisons are numeric order](adr/0024-operator-entities.md)
 - [0025 — DB-resident clauses: dispatch fallback to loaded `goal()` attrs, idempotent `:load` with carried retracts, the `db.error.ambiguous_clause` stage-1 throw, and the builtin migration tiers](adr/0025-db-resident-clauses.md)
+- [0026 — Float semantics: IEEE arithmetic with `inf`/`nan` literals and canonical NaN, `/` always float, `=` as the value ordering (`nan = nan` succeeds — the NaN test), `==` strict IEEE numeric equality (zeros collapse, NaN unequal), unary negation `-(out, x)`, forced-decimal printing](adr/0026-float-semantics.md)
 
 ## Open Questions
 

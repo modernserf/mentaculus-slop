@@ -16,8 +16,13 @@ use crate::value::VarId;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Term {
     Int(i64),
-    /// Phase 1 has no float literals: `Ast::Float` is rejected at lowering
-    /// (ADR-0022(c) amendment — int arithmetic only, no phase scheduled).
+    /// A float literal (ADR-0026): `Ast::Float` lowers here — NaN is
+    /// canonical at construction ([`crate::value::Value::float`]), so the
+    /// IR carries no payload-sensitive values.
+    Float(f64),
+    /// Phase 1's float deferral (ADR-0022(c) amendment) is retired by
+    /// ADR-0026; the comment's replacement lives on the [`Term::Float`]
+    /// arm above.
     Str(String),
     /// `_` lowers to `name: None` with a fresh id; every named ident in a
     /// top-level entry shares one `VarId` per name (scope = one entry).

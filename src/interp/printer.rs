@@ -147,12 +147,34 @@ pub fn render_display(v: &Value, idents: &Idents) -> String {
     render_value(v, idents, true)
 }
 
+/// ADR-0026(10): the float literal renderer — shortest-round-trip decimal
+/// with a forced decimal point (`1.0`, `-0.0`), `nan`/`inf`/`-inf` for the
+/// non-finite literals. The negative-literal fold at parse makes `-inf`
+/// and `-0.0` re-parse to the same values.
+fn render_float(f: f64) -> String {
+    if f.is_nan() {
+        return "nan".to_string();
+    }
+    if f.is_infinite() {
+        return if f.is_sign_negative() {
+            "-inf".to_string()
+        } else {
+            "inf".to_string()
+        };
+    }
+    let s = format!("{f}");
+    if s.contains('.') { s } else { format!("{s}.0") }
+}
+
 fn render_value(v: &Value, idents: &Idents, display_top: bool) -> String {
     match &*v.0 {
         ValueData::Int(i) => i.to_string(),
-        // Unreachable in phase 1 (floats deferred, ADR-0022(c) amendment);
-        // kept honest rather than panicking if a future builtin makes one.
-        ValueData::Float(f) => f.to_string(),
+        // ADR-0026(10): floats round-trip — Rust's `Display` renders `1.0`
+        // as `"1"` (an int-shaped literal), so a decimal point is forced;
+        // NaN/±inf render as their reserved literals (ADR-0026(2)).
+        // `Display` never uses exponent notation, so the decimal string
+        // re-parses to the same value.
+        ValueData::Float(f) => render_float(*f),
         ValueData::String(s) => {
             if display_top {
                 s.clone()
@@ -363,6 +385,42 @@ mod tests {
         // i64::MIN is excluded: the front end folds unary minus *after*
         // parsing the positive literal, so 9223372036854775808 overflows —
         // a front-end limitation, not a printer one.
+    }
+
+    #[test]
+    fn round_trips_floats() {
+        // ADR-0026(10): the forced decimal point, the reserved non-finite
+        // literals, and the negative fold all make every float value print
+        // back to the same value
+        let mut idents = Idents::new();
+        roundtrip(Value::float(0.0), &mut idents);
+        roundtrip(Value::float(-0.0), &mut idents);
+        roundtrip(Value::float(1.5), &mut idents);
+        roundtrip(Value::float(-1.5), &mut idents);
+        roundtrip(Value::float(1.0), &mut idents); // whole floats keep `.0`
+        roundtrip(Value::float(f64::NAN), &mut idents); // `nan`
+        roundtrip(Value::float(f64::INFINITY), &mut idents); // `inf`
+        roundtrip(Value::float(f64::NEG_INFINITY), &mut idents); // `-inf`
+        // magnitude extremes: `Display` prints plain decimals (no
+        // exponent notation), which the digits.digits lexer accepts
+        roundtrip(Value::float(1e300), &mut idents);
+        roundtrip(Value::float(5e-324), &mut idents); // smallest subnormal
+        // the shortest-round-trip property itself: 0.1 + 0.2 prints its
+        // exact value and parses back to it
+        roundtrip(Value::float(0.1 + 0.2), &mut idents);
+    }
+
+    #[test]
+    fn float_rendering_carries_the_decimal_point() {
+        // the int-drift guard: Rust's Display would print these without a
+        // fractional part, which would re-parse as ints (ADR-0026(10))
+        let mut idents = Idents::new();
+        assert_eq!(render(&Value::float(1.0), &idents), "1.0");
+        assert_eq!(render(&Value::float(-0.0), &idents), "-0.0");
+        assert_eq!(render(&Value::float(2.5), &idents), "2.5");
+        assert_eq!(render(&Value::float(f64::NAN), &idents), "nan");
+        assert_eq!(render(&Value::float(f64::INFINITY), &idents), "inf");
+        assert_eq!(render(&Value::float(f64::NEG_INFINITY), &idents), "-inf");
     }
 
     #[test]

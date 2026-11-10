@@ -172,7 +172,7 @@ impl Parser {
 
     fn parse_cmp(&mut self) -> Option<Spanned<Ast>> {
         let lhs = self.parse_add()?;
-        let comp = ["=", "<", ">", "<=", ">=", "!="];
+        let comp = ["=", "==", "<", ">", "<=", ">=", "!="];
         let has_op = matches!(self.peek_nosep(), Some(t) if t.ty == TokType::Operator && comp.contains(&t.text.as_str()));
         if !has_op {
             return Some(lhs);
@@ -832,6 +832,29 @@ mod tests {
         assert!(fmt("x = -y").contains("PrefixOp"));
         // operator as box head
         assert_eq!(ok("=(a, b)")[0].node.kind(), "Box");
+    }
+
+    #[test]
+    fn parses_eq_and_reserved_float_literals() {
+        // `==` joins the comparison tier (ADR-0026); mutual
+        // non-associativity covers it like its siblings
+        assert!(fmt("a == b").contains("BinaryOp"));
+        assert!(fmt("x == 1.5").contains("BinaryOp"));
+        assert!(
+            err("a == b == c")
+                .iter()
+                .any(|e| e.message.contains("chained"))
+        );
+        // reserved float literals (ADR-0026(2)): they ride the float path;
+        // unary minus folds (`-inf`, `-nan`)
+        assert!(fmt("x = inf").contains("Float"));
+        assert!(fmt("x = nan").contains("Float"));
+        assert!(fmt("x = -inf").contains("Float"));
+        assert!(fmt("x = -nan").contains("Float"));
+        // `nan.foo` is a namespace ident, not the literal
+        assert!(fmt("nan.foo").contains("Ident"));
+        // `==` heads a box (the operator-entity entry form, ADR-0024)
+        assert_eq!(ok("==(a, b)")[0].node.kind(), "Box");
     }
 
     #[test]

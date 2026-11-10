@@ -31,6 +31,8 @@ Several engine decisions must also be made on day one that no ADR or open questi
 - **`!=(a, b)` succeeds iff `a` and `b` fail to unify** (the Prolog `\=` reading; also a placeholder stance).
 
 > **Amendment (2026-11-05, phase-① planning):** phase ① implements the int subset of these pins. Floats and the `/` box (`//3`) are deferred: the front end is untouched (`/` and float literals still parse — ADR-0012's operator set stands), but lowering rejects float literals and `/` dispatch-misses at runtime. The float pins above apply unchanged when floats land.
+>
+> **Amendment (2026-11-10, ADR-0026):** the deferral is retired. Floats landed per ADR-0026 — literals lower, `/` dispatches IEEE division (always float), `==` joins the comparison tier, `float/1` exists — with the pins above standing unchanged (strict numerics, promotion, `/` always float, numeric comparisons). The pins' inf/NaN edges (zero divisor, overflow, NaN equality) are decided there.
 
 **(d) An unknown goal fails.** Calling an ident with no matching clause or builtin yields zero solutions — plain failure, consistent with the fail/throw split (ADR-0011: fail = zero solutions). Not a throw.
 

@@ -10,8 +10,11 @@
 //! Pins implemented here (ADR-0022(c)): occurs check **on**; map
 //! unification is the placeholder stance for question #31 (equal ground key
 //! sets, pairwise values, non-ground key → failure, map vs non-map →
-//! failure); numerics are strict (no cross-type unification; floats do not
-//! exist in phase-1 IR).
+//! failure); numerics are strict (no cross-type unification — `1` does not
+//! unify with `1.0`). Floats unify by the value ordering: `total_cmp`
+//! Equal, NaN included (`nan = nan` succeeds — the placement pinned by
+//! database.md and ADR-0026(6); `x = nan` is the NaN test). `==` — the
+//! IEEE-strict numeric equality — is NOT this; it lives in `builtins::num_eq`.
 
 use crate::interp::ir::{Goal, Term};
 use crate::value::{Value, ValueData, VarId};
@@ -27,6 +30,7 @@ pub type Subst = im::HashMap<VarId, Value>;
 pub fn materialize(subst: &Subst, t: &Term) -> Option<Value> {
     match t {
         Term::Int(i) => Some(Value::int(*i)),
+        Term::Float(f) => Some(Value::float(*f)),
         Term::Str(s) => Some(Value::string(s.clone())),
         Term::Var { name, id } => Some(subst.get(id).cloned().unwrap_or_else(|| {
             Value::var_trail(name.clone().unwrap_or_else(|| "_".into()), id.clone())
@@ -294,8 +298,11 @@ pub fn unify_values(subst: &mut Subst, a: &Value, b: &Value) -> bool {
         // (every IR var carries a VarId); it is never unifiable.
         (ValueData::Var { id: None, .. }, _) | (_, ValueData::Var { id: None, .. }) => false,
         (ValueData::Int(x), ValueData::Int(y)) => x == y,
-        // Floats are unreachable in phase-1 IR (deferred); the arm exists so
-        // the match is total and honest about strict numerics (ADR-0022(c)).
+        // Floats unify by the value ordering (ADR-0026(6)): total_cmp Equal,
+        // NaN included (canonical — one payload since Value::float
+        // canonicalizes; `nan = nan` succeeds). Deliberately NOT IEEE `==`:
+        // that strict reading is the separate `==` goal (zeros collapse
+        // there, `-0.0 == 0.0`, while the ordering distinguishes them).
         (ValueData::Float(x), ValueData::Float(y)) => x.total_cmp(y) == std::cmp::Ordering::Equal,
         (ValueData::String(x), ValueData::String(y)) => x == y,
         (ValueData::Bytes(x), ValueData::Bytes(y)) => x == y,

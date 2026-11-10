@@ -108,6 +108,13 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
             let ty = match text {
                 "end" => TokType::End,
                 "for" => TokType::For,
+                // ADR-0026(2): reserved numeric literals — TokType::Float so
+                // unary minus folds (`-inf` is a literal, the `-2` fold) and
+                // the parser's float path takes them (Rust's f64 parse
+                // accepts both spellings). Longer ident-char runs stay
+                // ordinary idents (`nan.foo` is a namespace, `infinity` a
+                // variable).
+                "inf" | "nan" => TokType::Float,
                 _ => TokType::Ident,
             };
             toks.push(Tok {
@@ -178,7 +185,13 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
         let scan = &s[i..];
         let (ty, len) = match scan {
             [b':', b':', ..] => (TokType::ColonColon, 2),
-            [b'<', b'=', ..] | [b'>', b'=', ..] | [b'!', b'=', ..] => (TokType::Operator, 2),
+            // `==` joins the two-char operators (ADR-0026(7)); maximal munch
+            // puts the pair ahead of the single-char `=` arm below (and
+            // shares only its first char with `=>`, whose arm is ordered
+            // before the singles too).
+            [b'<', b'=', ..] | [b'>', b'=', ..] | [b'!', b'=', ..] | [b'=', b'=', ..] => {
+                (TokType::Operator, 2)
+            }
             // `=>` must be tried before the single-char `=` operator
             // (maximal munch; shares no prefix with `>=`).
             [b'=', b'>', ..] => (TokType::FatArrow, 2),
@@ -319,6 +332,24 @@ mod tests {
         );
         assert_eq!(texts("x >= y"), vec!["x", ">=", "y"]);
         assert_eq!(texts("a=>b >= c"), vec!["a", "=>", "b", ">=", "c"]);
+        // `==` joins the two-char operators (ADR-0026); it must win over
+        // the single-char `=` arm and not collide with `=>`
+        assert_eq!(texts("a == b"), vec!["a", "==", "b"]);
+        assert_eq!(texts("a=>b == c"), vec!["a", "=>", "b", "==", "c"]);
+        assert_eq!(texts("a = b"), vec!["a", "=", "b"]);
+    }
+
+    #[test]
+    fn inf_and_nan_are_reserved_float_literals() {
+        // ADR-0026(2): the spellings are TokType::Float, so unary minus
+        // folds them at parse; longer ident runs stay ordinary idents
+        assert_eq!(types("inf"), vec![TokType::Float]);
+        assert_eq!(types("nan"), vec![TokType::Float]);
+        assert_eq!(texts("inf"), vec!["inf"]);
+        assert_eq!(texts("nan"), vec!["nan"]);
+        assert_eq!(types("-inf"), vec![TokType::Operator, TokType::Float]);
+        assert_eq!(types("infinity"), vec![TokType::Ident]);
+        assert_eq!(types("nan.foo"), vec![TokType::Ident]);
     }
 
     #[test]

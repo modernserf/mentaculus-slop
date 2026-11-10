@@ -515,7 +515,7 @@ fn compile_clause_term(
             let id = resolve_clause_head(db, pending, op)?;
             let l = compile_clause_term(db, pending, scope, counter, hoisted, &lhs.node, lhs.span)?;
             let r = compile_clause_term(db, pending, scope, counter, hoisted, &rhs.node, rhs.span)?;
-            if matches!(op.as_str(), "=" | "!=" | "<" | ">" | "<=" | ">=") {
+            if matches!(op.as_str(), "=" | "==" | "!=" | "<" | ">" | "<=" | ">=") {
                 Ok(Value::box_(id, vec![l, r]))
             } else {
                 let out = Value::var_trail("_".into(), next_var(counter));
@@ -525,18 +525,26 @@ fn compile_clause_term(
         }
         Ast::PrefixOp { op, operand } => {
             let id = resolve_clause_head(db, pending, op)?;
-            Ok(Value::box_(
-                id,
-                vec![compile_clause_term(
-                    db,
-                    pending,
-                    scope,
-                    counter,
-                    hoisted,
-                    &operand.node,
-                    operand.span,
-                )?],
-            ))
+            let t = compile_clause_term(
+                db,
+                pending,
+                scope,
+                counter,
+                hoisted,
+                &operand.node,
+                operand.span,
+            )?;
+            // Unary minus is the output-first negation call (ADR-0026(9)):
+            // prefix `-x` splat-hoists -(out, x) — the additive/multiplicative
+            // arm's discipline, mirrored so stored clauses match interpreter
+            // lowering. Other prefix operators stay inert 1-item boxes.
+            if op == "-" {
+                let out = Value::var_trail("_".into(), next_var(counter));
+                hoisted.push(Value::box_(id, vec![out.clone(), t]));
+                Ok(out)
+            } else {
+                Ok(Value::box_(id, vec![t]))
+            }
         }
         // ADR-0014 comprehension desugaring, in stored-goal form:
         // `[x for goals]` is exactly `@list.collect([x]:: goals end)` — a

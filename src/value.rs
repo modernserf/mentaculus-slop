@@ -58,9 +58,11 @@ impl VarId {
 #[derive(Debug, Clone)]
 pub enum ValueData {
     Int(i64),
-    /// Phase-1 interpreter defers floats (ADR-0022(c) amendment): the variant
-    /// is constructed by tests and the value-model machinery only for now.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// A double-precision float (ADR-0026). Constructed only through
+    /// [`Value::float`], which canonicalizes NaN to one payload — so every
+    /// total_cmp-based relation below is payload-blind (ADR-0026(5): IEEE
+    /// arithmetic's hardware NaNs never enter the value space as distinct
+    /// values).
     Float(f64),
     String(String),
     Bytes(Vec<u8>),
@@ -105,7 +107,10 @@ impl ValueData {
 // `total_cmp` says Equal — so NaN == NaN, `Eq` is reflexive, and `Value`
 // `Value` is sound as an `im::OrdMap` key; `0.0` and `-0.0` are distinct
 // under both the ordering and the equality (`total_cmp` distinguishes
-// them, as IEEE totalOrder does). Vars with ids compare by id only (`name` is
+// them, as IEEE totalOrder does). NaN payloads cannot break this: NaN is
+// canonical at construction (ADR-0026(5)), so `total_cmp`'s payload
+// sensitivity is unobservable — all NaNs are the one canonical value.
+// Vars with ids compare by id only (`name` is
 // presentation); id-less vars compare by name (they are never stored).
 impl PartialEq for ValueData {
     fn eq(&self, other: &Self) -> bool {
@@ -206,8 +211,15 @@ impl Value {
     pub fn int(int: i64) -> Self {
         Self(Arc::new(ValueData::Int(int)))
     }
+    /// Construct a float value (ADR-0026). NaN canonicalizes to the one
+    /// canonical payload (`f64::NAN`): hardware NaNs from IEEE arithmetic
+    /// (platform-dependent payload and sign) never enter the value space as
+    /// distinct values, so `=` (total_cmp equality), map keys, and index
+    /// lookups are payload-blind — `x = nan` is the NaN test (ADR-0026(6)),
+    /// `-nan` folds to `nan`, and `{nan => a}` holds one key.
     pub fn float(float: f64) -> Self {
-        Self(Arc::new(ValueData::Float(float)))
+        let f = if float.is_nan() { f64::NAN } else { float };
+        Self(Arc::new(ValueData::Float(f)))
     }
     pub fn string(str: String) -> Self {
         Self(Arc::new(ValueData::String(str)))
@@ -420,11 +432,14 @@ mod tests {
         vs.sort();
         assert_eq!(vs, expected);
 
-        // IEEE totalOrder for floats: -NaN < -0.0 < 0.0 < NaN
-        let neg_nan = Value::float(-f64::NAN);
-        let neg_zero = Value::float(-0.0);
-        let pos_zero = Value::float(0.0);
-        let nan = Value::float(f64::NAN);
+        // IEEE totalOrder placement — tested at the ValueData level (raw
+        // payloads), since `Value::float` canonicalizes NaN (ADR-0026(5))
+        // and the canonical value space has exactly one NaN: the ordering
+        // machinery below the canonicalization is what the claims are about.
+        let neg_nan = ValueData::Float(-f64::NAN);
+        let neg_zero = ValueData::Float(-0.0);
+        let pos_zero = ValueData::Float(0.0);
+        let nan = ValueData::Float(f64::NAN);
         assert!(neg_nan < neg_zero);
         assert!(neg_zero < pos_zero);
         assert!(pos_zero < nan);
@@ -434,6 +449,19 @@ mod tests {
         // which also places -0.0 < 0.0 in the ordering
         assert_eq!(Value::float(f64::NAN), Value::float(f64::NAN));
         assert_ne!(neg_zero, pos_zero);
+
+        // NaN is canonical at construction (ADR-0026(5)): every NaN —
+        // hardware payload, negated, arithmetic-born — is the one value, so
+        // total_cmp equality/ordering/keys are payload-blind.
+        assert_eq!(Value::float(-f64::NAN), Value::float(f64::NAN));
+        assert_eq!(Value::float(0.0 / 0.0), Value::float(f64::NAN));
+        assert_eq!(
+            Value::float(f64::NAN.copysign(-1.0)),
+            Value::float(f64::NAN)
+        );
+        // ...and -0.0 stays itself (canonicalization is NaN-only)
+        assert_eq!(Value::float(-0.0), Value::float(-0.0));
+        assert_ne!(Value::float(-0.0), Value::float(0.0));
 
         // id-carrying vars: id is identity, name is not
         let id = VarId::fresh();

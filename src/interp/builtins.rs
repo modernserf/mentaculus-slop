@@ -11,9 +11,12 @@
 //! dispatch-misses, pinned acceptable: control constructs are not
 //! value-producing).
 //!
-//! Division (`//3` — head `/`, arity 3) has no builtin: any lowered `/`
-//! dispatch-misses into the does-not-exist throw. Unary `-` likewise
-//! (`-/1`), as does the `@(x)` box form (`@/1`). `try_then_else`/`try_and`
+//! Division (`//3` — head `/`, arity 3) dispatches the IEEE division
+//! builtin since ADR-0026 (always float, zero divisor ±inf/NaN — no error
+//! case); unary negation dispatches as `-/2` (`-(out, x)`, the splat
+//! target of prefix `-x`), while the bare one-argument call `-(x)` has no
+//! arm (negation needs an output slot) and the `@(x)` box form (`@/1`)
+//! likewise dispatch-misses. `try_then_else`/`try_and`
 //! also have no arms: lowering rewrites their goal-position calls first, so
 //! a splat-hoisted call dispatch-misses (pinned acceptable — splat over a
 //! control construct is meaningless).
@@ -61,11 +64,11 @@
 //! or a variable bound to a stored clause value).
 //!
 //! The runtime type-check predicates (stdlib.md "Primitives") — `int/1`,
-//! `string/1`, `map/1`, `box/1` — are native as well: the goal-form mirror
-//! of the declarative primitive type expressions (database.md § Types; the
-//! range/ok one-entity-two-readings overload precedent). `float/1` and
-//! `bytes/1` join when the front end can produce their values (ADR-0022(c)
-//! amendment: no float literals; bytes has no literal syntax, #29).
+//! `float/1`, `string/1`, `map/1`, `box/1` — are native as well: the
+//! goal-form mirror of the declarative primitive type expressions
+//! (database.md § Types; the range/ok one-entity-two-readings overload
+//! precedent). `bytes/1` joins when its value form exists (the bytes
+//! literal is #29).
 
 use crate::db::{ConstraintKind, Datom, Op, TxError};
 use crate::interp::ir::{Goal, Term};
@@ -211,6 +214,13 @@ pub const HEAD_NAMES: &[&str] = &[
     "+",
     "-",
     "*",
+    "/",
+    "==",
+    // ADR-0026 lands the division and numeric-equality members (the last
+    // two of ADR-0012's fixed set to dispatch): `/` always float (IEEE,
+    // zero divisor → ±inf/NaN per ADR-0026(1)), `==` strict IEEE equality
+    // (zeros collapse, NaN unequal — the NaN test is `x = nan`). Both feed
+    // the lowering collision check and seed the printer.
     "ok",
     "fail",
     "log",
@@ -274,12 +284,13 @@ pub const HEAD_NAMES: &[&str] = &[
     "map.items",
     // The runtime type-check predicates (stdlib.md "Primitives"): the
     // goal-form mirror of the declarative primitive type expressions
-    // (database.md § Types). `float` and `bytes` join when their value
-    // forms exist (ADR-0022(c) amendment defers float literals; bytes has
-    // no literal syntax, #29) — marking them now would document ahead of
-    // the engine, which the drift test forbids. All feed the lowering
-    // collision check and seed the printer.
+    // (database.md § Types). `bytes` joins when its value form exists (the
+    // bytes literal is #29) — marking it now would document ahead of the
+    // engine, which the drift test forbids. `float` joined with ADR-0026's
+    // literal landing. All feed the lowering collision check and seed the
+    // printer.
     "int",
+    "float",
     "string",
     "map",
     "box",
@@ -320,9 +331,11 @@ pub const VALUE_HEAD_NAMES: &[&str] = &[
 /// miss are the same error, for builtins and session-store clauses alike: an
 /// arity miss on a defined name has no clause at that arity and throws
 /// identically; phase ④ joins the ADR-0016 enum case — "more join when
-/// concrete need appears", and the need was this throw). For division this
-/// is `db.error.does_not_exist("/", 3)`, rendering as `//3 does not exist`:
-/// the head is `/` and the arity separator adds the second slash.
+/// concrete need appears", and the need was this throw). The `/` head
+/// renders with a doubled slash — `//3 does not exist` — the head is `/`
+/// and the arity separator adds the second slash (division dispatches since
+/// ADR-0026, so the rendering now shows for genuinely missing heads; the
+/// doubled-slash shape is pinned by the printer's message-table test).
 pub fn does_not_exist(head: &str, arity: usize) -> Value {
     Value::box_(
         crate::idents::id("db.error.does_not_exist"),
@@ -421,11 +434,11 @@ fn compare(m: &mut Machine, args: &[Term], holds: impl FnOnce(std::cmp::Ordering
     };
     // Numeric comparison (ADR-0024): ints compare exactly; any float in the
     // mix compares as f64 (IEEE partial ordering — a NaN operand fails the
-    // goal; the mixed paths are unexercisable until float literals lower,
-    // ADR-0022). A non-numeric operand throws the ADR-0016 type-mismatch box
+    // goal). A non-numeric operand throws the ADR-0016 type-mismatch box
     // naming the offending type. Deliberately not ValueData::cmp's standard
     // ordering (type-tag-first) — question 56 tracks the standard-order goal
-    // family (ord.*).
+    // family (ord.*). Equality lives in its own goal: `=` is exact
+    // (total_cmp, NaN unifiable — ADR-0026(6)), `==` strict IEEE (ADR-0026(7)).
     let ord = match (&*a.0, &*b.0) {
         (ValueData::Int(x), ValueData::Int(y)) => Some(x.cmp(y)),
         (ValueData::Int(x), ValueData::Float(y)) => (*x as f64).partial_cmp(y),
@@ -463,11 +476,21 @@ pub fn ge(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 }
 
 /// The additive/multiplicative computation boxes: `op(out, a, b)` (output
-/// first, ADR-0006). Operands must be ints (ADR-0022(c) amendment — int
-/// arithmetic only); overflow throws a plain string until ADR-0016 grows a
-/// case for it. The output argument is unified with the result — binding it
-/// when unbound, checking it when bound.
-fn int_op(m: &mut Machine, args: &[Term], name: &str, op: fn(i64, i64) -> Option<i64>) -> Flow {
+/// first, ADR-0006). Numeric discipline (ADR-0026(4)): int op int stays
+/// int — checked, and integer overflow throws a plain string (integers
+/// have no inf literal, so the value space must stay closed there; no
+/// arithmetic case in the ADR-0016 enum — need-driven extension); any
+/// float operand promotes the computation to f64 and the result to a
+/// float value — IEEE semantics, overflow yields ±inf, NaN propagates
+/// (canonicalized at construction). The output argument is unified with
+/// the result — binding it when unbound, checking it when bound.
+fn arith(
+    m: &mut Machine,
+    args: &[Term],
+    name: &str,
+    int_op: fn(i64, i64) -> Option<i64>,
+    float_op: fn(f64, f64) -> f64,
+) -> Flow {
     // deref after materialize (range_goal's discipline): a clause call
     // aliases its renamed params to the caller's args, so an operand can be
     // a var CHAIN (param var → caller var) — materialize stops at the first
@@ -481,38 +504,160 @@ fn int_op(m: &mut Machine, args: &[Term], name: &str, op: fn(i64, i64) -> Option
         Some(v) => deref_value(&m.subst, &v),
         None => return Flow::Fail,
     };
-    let ValueData::Int(x) = &*a.0 else {
-        return Flow::Throw(type_mismatch("number", a.type_name()));
-    };
-    let ValueData::Int(y) = &*b.0 else {
-        return Flow::Throw(type_mismatch("number", b.type_name()));
-    };
-    let Some(result) = op(*x, *y) else {
-        // A proper error case awaits an ADR-0016 extension; a plain string
-        // for now, per the phase-1 plan.
-        return Flow::Throw(Value::string(format!("integer overflow in {name}")));
+    // Left-to-right discipline (compare's): name the FIRST non-numeric
+    // operand's received type.
+    let out_val = match (&*a.0, &*b.0) {
+        (ValueData::Int(x), ValueData::Int(y)) => {
+            let Some(result) = int_op(*x, *y) else {
+                // A proper error case awaits an ADR-0016 extension; a plain
+                // string for now, per the phase-1 plan.
+                return Flow::Throw(Value::string(format!("integer overflow in {name}")));
+            };
+            Value::int(result)
+        }
+        (ValueData::Int(_) | ValueData::Float(_), ValueData::Int(_) | ValueData::Float(_)) => {
+            let x = numeric_f64(&a);
+            let y = numeric_f64(&b);
+            Value::float(float_op(x, y))
+        }
+        (ValueData::Int(_) | ValueData::Float(_), _) => {
+            return Flow::Throw(type_mismatch("number", b.type_name()));
+        }
+        _ => return Flow::Throw(type_mismatch("number", a.type_name())),
     };
     let out = match materialize(&m.subst, &args[0]) {
         Some(v) => v,
         None => return Flow::Fail,
     };
-    if unify_values(&mut m.subst, &out, &Value::int(result)) {
+    if unify_values(&mut m.subst, &out, &out_val) {
         Flow::Proceed
     } else {
         Flow::Fail
     }
 }
 
+/// A resolved numeric value as f64 (the promotion step; callers have
+/// already checked the variant).
+fn numeric_f64(v: &Value) -> f64 {
+    match &*v.0 {
+        ValueData::Int(i) => *i as f64,
+        ValueData::Float(f) => *f,
+        _ => unreachable!("numeric_f64 over a non-numeric operand"),
+    }
+}
+
 pub fn add(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    int_op(m, args, "+", i64::checked_add)
+    arith(m, args, "+", i64::checked_add, |a, b| a + b)
 }
 
 pub fn sub(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    int_op(m, args, "-", i64::checked_sub)
+    arith(m, args, "-", i64::checked_sub, |a, b| a - b)
 }
 
 pub fn mul(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    int_op(m, args, "*", i64::checked_mul)
+    arith(m, args, "*", i64::checked_mul, |a, b| a * b)
+}
+
+/// `/` — division, `/(quotient, a, b)` output-first (ADR-0006). ALWAYS
+/// yields float (ADR-0026(3), the ADR-0022(c) pin): both operands promote
+/// to f64, IEEE division, float result — `1 / 2` is `0.5`, `6 / 2` is
+/// `3.0`. IEEE semantics: zero divisor yields ±inf (`0.0` divisor → NaN,
+/// canonicalized at construction), overflow yields ±inf — no error case
+/// (ADR-0026(1)). Exact integer division, if wanted later, is future
+/// stdlib vocabulary, not an operator. Operands strict-numeric:
+/// type_mismatch names the first non-numeric operand's type.
+pub fn div3(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let a = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let b = match materialize(&m.subst, &args[2]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let (x, y) = match (&*a.0, &*b.0) {
+        (ValueData::Int(_) | ValueData::Float(_), ValueData::Int(_) | ValueData::Float(_)) => {
+            (numeric_f64(&a), numeric_f64(&b))
+        }
+        (ValueData::Int(_) | ValueData::Float(_), _) => {
+            return Flow::Throw(type_mismatch("number", b.type_name()));
+        }
+        _ => return Flow::Throw(type_mismatch("number", a.type_name())),
+    };
+    let out = match materialize(&m.subst, &args[0]) {
+        Some(v) => v,
+        None => return Flow::Fail,
+    };
+    if unify_values(&mut m.subst, &out, &Value::float(x / y)) {
+        Flow::Proceed
+    } else {
+        Flow::Fail
+    }
+}
+
+/// `==` — numeric equality, the comparison tier's equality member
+/// (ADR-0026(7)): strict IEEE value equality after int→f64 promotion —
+/// `1 == 1.0` succeeds, `-0.0 == 0.0` succeeds (zeros collapse),
+/// `nan == nan` FAILS (IEEE: NaN is unequal to everything, itself included
+/// — the same partiality the ordered comparisons have; `x = nan` is the
+/// NaN test, ADR-0026(6)). An unresolved operand fails the goal
+/// (materialize discipline, order-sensitive like the type checks); a
+/// non-numeric operand throws type_mismatch, first offender named. Int×int
+/// compares exactly (no promotion precision loss — compare's discipline).
+pub fn num_eq(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let a = match materialize(&m.subst, &args[0]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let b = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let eq = match (&*a.0, &*b.0) {
+        (ValueData::Int(x), ValueData::Int(y)) => x == y,
+        (ValueData::Int(_) | ValueData::Float(_), ValueData::Int(_) | ValueData::Float(_)) => {
+            numeric_f64(&a) == numeric_f64(&b)
+        }
+        (ValueData::Int(_) | ValueData::Float(_), _) => {
+            return Flow::Throw(type_mismatch("number", b.type_name()));
+        }
+        _ => return Flow::Throw(type_mismatch("number", a.type_name())),
+    };
+    if eq { Flow::Proceed } else { Flow::Fail }
+}
+
+/// `-/2` — numeric negation, `-(out, x)` output-first (ADR-0026(9), one
+/// `-` entity overloaded by arity: `-/3` subtraction, `-/2` negation).
+/// Int stays int — checked (`-i64.MIN` throws the overflow string);
+/// float negation is exact (canonical NaN negates to itself, `-0.0` from
+/// `0.0`). Prefix `-x` in expression position splat-hoists this (the
+/// lowered sugar); the bare one-argument call `-(x)` still has no arm —
+/// negation needs an output slot — and dispatch-misses. Non-numeric
+/// operand throws type_mismatch.
+pub fn neg2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let x = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let out_val = match &*x.0 {
+        ValueData::Int(i) => {
+            let Some(negated) = i64::checked_sub(0, *i) else {
+                return Flow::Throw(Value::string("integer overflow in -".to_string()));
+            };
+            Value::int(negated)
+        }
+        ValueData::Float(f) => Value::float(-*f),
+        _ => return Flow::Throw(type_mismatch("number", x.type_name())),
+    };
+    let out = match materialize(&m.subst, &args[0]) {
+        Some(v) => v,
+        None => return Flow::Fail,
+    };
+    if unify_values(&mut m.subst, &out, &out_val) {
+        Flow::Proceed
+    } else {
+        Flow::Fail
+    }
 }
 
 /// `ok/0` — always succeeds with exactly one solution (language.md "Values
@@ -851,6 +996,7 @@ fn next_candidate(c: i64, max: Option<i64>, inclusive: bool) -> Option<i64> {
 fn term_shape_name(m: &Machine, t: &Term) -> String {
     match t {
         Term::Int(_) => "int".to_string(),
+        Term::Float(_) => "float".to_string(),
         Term::Str(_) => "str".to_string(),
         Term::Var { .. } => match materialize(&m.subst, t) {
             Some(v) => deref_value(&m.subst, &v).type_name().to_string(),
@@ -1084,15 +1230,16 @@ pub fn map_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
 
 /// Re-embed a materialized `Value` as an IR `Term` — shared by `apply`'s
 /// dynamic paths (an args list carried in a var; a goal box carried in a
-/// var). Int/Str/Box/Map round-trip (box head uuids pass through; map
+/// var). Int/Float/Str/Box/Map round-trip (box head uuids pass through; map
 /// entries keep their `Option` value shape); a var leaf carrying an id
 /// re-embeds as `Term::Var { id }` and stays LIVE against `subst` —
-/// materialize resolves it when the pushed call runs. `Bytes`/`Float`/
+/// materialize resolves it when the pushed call runs. `Bytes`/
 /// id-less vars are unreachable in phase-1 IR — `debug_assert` plus the
 /// honest throw (`type_mismatch("term", received)`) instead of a panic.
 fn value_to_term(v: &Value) -> Result<Term, Value> {
     match &*v.0 {
         ValueData::Int(i) => Ok(Term::Int(*i)),
+        ValueData::Float(f) => Ok(Term::Float(*f)),
         ValueData::String(s) => Ok(Term::Str(s.clone())),
         ValueData::Box { id, items } => {
             let mut out = Vec::with_capacity(items.len());
@@ -1120,7 +1267,7 @@ fn value_to_term(v: &Value) -> Result<Term, Value> {
             name: Some(name.clone()),
             id: id.clone(),
         }),
-        ValueData::Float(_) | ValueData::Bytes(_) | ValueData::Var { id: None, .. } => {
+        ValueData::Bytes(_) | ValueData::Var { id: None, .. } => {
             debug_assert!(false, "value_to_term over unreachable phase-1 IR: {v:?}");
             Err(type_mismatch("term", v.type_name()))
         }
@@ -1618,8 +1765,7 @@ pub fn string_concat(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Fl
 // check yet, which makes the predicates order-sensitive (`int(x), x = 1`
 // fails; `x = 1, int(x)` proceeds).
 //
-// `float/1` and `bytes/1` await their value forms (ADR-0022(c) amendment
-// defers float literals; bytes has no literal syntax, #29). The general
+// `bytes/1` awaits its value form (the bytes literal is #29). The general
 // walker over compound type expressions — schema refs, shapes, unions —
 // stays with the planned `type.check(expr, value)` (database.md §
 // Conformity); these predicates are its primitive-ref spellings.

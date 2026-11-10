@@ -64,6 +64,15 @@ Forces:
    literals at parse; a prefix `-(x)` over a non-literal is ordinary box
    data, and calling it dispatch-misses (no unary builtin — pinned by
    ADR-0022).
+
+   > **Amendment (2026-11-10, ADR-0026(9)):** the dispatch-miss stance is
+   > retired. Negation is the output-first goal `-(out, x)` (int stays int
+   > with a checked `-i64.MIN` overflow throw; float negation is exact);
+   > prefix `-x` over a non-literal splat-hoists it in expression position
+   > (the ADR-0013 discipline extended to prefix), and the bare
+   > one-argument call `-(x)` still has no arm — negation needs an output
+   > slot — so it dispatch-misses (`-/1 does not exist`); `apply([out],
+   > -(x))` is the explicit form.
 5. **Comparison operators are numeric-order goals**: ints and floats compared
    numerically, mixed int/float allowed; a non-numeric operand throws
    `db.error.type_mismatch`; a NaN operand fails the goal (IEEE reading).
@@ -77,6 +86,12 @@ Forces:
    division semantics — int division mode, float division, zero divisor —
    stay undecided. The entry exists so every fixed-set symbol is a resolvable
    ident. No `test()` attr: nothing runnable to pin.
+
+   > **Amendment (2026-11-10, ADR-0026(3)):** implemented. `/` always
+   > yields float (IEEE division after promotion; zero divisor yields
+   > ±inf, `0 / 0` yields canonical NaN — no error case); the entry now
+   > carries `db.schema(goal.builtin())` and executable tests. Exact
+   > integer division remains future stdlib vocabulary.
 7. **The validator exemption is dropped.** `OPERATORS` no longer bypasses
    ident resolution, and operator occurrences collect as head references —
    infix `BinaryOp` and prefix `PrefixOp` ops included — so glossary and doc

@@ -396,6 +396,14 @@ impl Machine {
             ("+", 3) => builtins::add(self, args, cont),
             ("-", 3) => builtins::sub(self, args, cont),
             ("*", 3) => builtins::mul(self, args, cont),
+            ("/", 3) => builtins::div3(self, args, cont),
+            // `==` is the comparison tier's equality member (ADR-0026(7):
+            // strict IEEE — zeros collapse, NaN unequal; `=` stays exact,
+            // total_cmp equality, NaN unifiable — ADR-0026(6)). `-/2` is
+            // numeric negation (ADR-0026(9)); the bare `-(x)` call has NO
+            // arm — negation needs an output slot — and dispatch-misses.
+            ("==", 2) => builtins::num_eq(self, args, cont),
+            ("-", 2) => builtins::neg2(self, args, cont),
             ("ok", 0) => builtins::ok0(self, args, cont),
             ("fail", 0) => builtins::fail0(self, args, cont),
             ("log", 1) => builtins::log1(self, args, cont),
@@ -465,6 +473,7 @@ impl Machine {
             // expressions (database.md § Types). Never throws — another
             // type and an unresolved argument both fail the goal.
             ("int", 1) => builtins::type_check("int", self, args),
+            ("float", 1) => builtins::type_check("float", self, args),
             ("string", 1) => builtins::type_check("string", self, args),
             ("map", 1) => builtins::type_check("map", self, args),
             ("box", 1) => builtins::type_check("box", self, args),
@@ -1028,6 +1037,7 @@ impl Default for Machine {
 pub(crate) fn rename_term(map: &mut HashMap<VarId, VarId>, t: &Term) -> Term {
     match t {
         Term::Int(i) => Term::Int(*i),
+        Term::Float(f) => Term::Float(*f),
         Term::Str(s) => Term::Str(s.clone()),
         Term::Var { name, id } => Term::Var {
             name: name.clone(),
@@ -1317,13 +1327,15 @@ mod tests {
             thrown_message(steps[0].as_ref().unwrap_err()),
             "log/2 does not exist"
         );
-        // division: head / arity 3 renders as //3
+        // division landed (ADR-0026(3)); the head/arity rendering lives on —
+        // exercised by a still-missing head below
         let steps = run("x = 1 / 2");
         assert_eq!(
-            thrown_message(steps[0].as_ref().unwrap_err()),
-            "//3 does not exist"
+            steps[0].as_ref().unwrap(),
+            &[("x".to_string(), Value::float(0.5))]
         );
-        // unary minus at goal position: -/1 has no builtin
+        // unary minus at goal position: -/1 has no builtin (negation is
+        // -/2, ADR-0026(9) — the bare one-arg call has no output slot)
         let steps = run("-y");
         assert_eq!(
             thrown_message(steps[0].as_ref().unwrap_err()),

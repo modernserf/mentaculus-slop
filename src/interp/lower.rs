@@ -33,8 +33,9 @@
 //!
 //! Deferred features raise [`LowerError::NotYetImplemented`] at lowering —
 //! reported as REPL errors, never silent failures (ADR-0022(c) amendment:
-//! float literals are the one remaining deferral; comprehensions and the
-//! control constructs landed in phase ③, catch in phase ④).
+//! retired — ADR-0026 landed floats; the variant stays for the next
+//! deliberate deferral). Comprehensions and the control constructs landed
+//! in phase ③, catch in phase ④.
 
 use crate::ast::{Ast, MapItem, Spanned};
 use crate::interp::builtins;
@@ -45,8 +46,11 @@ use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LowerError {
-    /// The feature parses but is not evaluated yet (ADR-0022(c) amendment:
-    /// float literals are the only remaining deferral).
+    /// The feature parses but is not evaluated yet. Float literals were the
+    /// phase-1 deferral (ADR-0022(c) amendment); ADR-0026 retired it — the
+    /// variant remains the vehicle for the next deliberate deferral (the
+    /// bytes literal, #29, is the likeliest next rider).
+    #[allow(dead_code)]
     NotYetImplemented(&'static str),
     /// `@` wrapped around something that is not a goal call. ADR-0013
     /// defines splat only over goal calls; the phase-1 plan does not specify
@@ -219,9 +223,8 @@ impl<'t> Lowerer<'t> {
     fn lower_expr(&mut self, e: &Spanned<Ast>) -> Result<Term, LowerError> {
         match &e.node {
             Ast::Int(i) => Ok(Term::Int(*i)),
+            Ast::Float(f) => Ok(Term::Float(*f)),
             Ast::Str(s) => Ok(Term::Str(s.clone())),
-            // ADR-0022(c) amendment: floats deferred, no phase scheduled.
-            Ast::Float(_) => Err(LowerError::NotYetImplemented("float literals")),
             Ast::Ident(name) if name == "_" => Ok(self.fresh_unnamed()),
             // Bare idents are always variables — `ok` is a var; the goal is
             // spelled `ok()`.
@@ -300,8 +303,8 @@ impl<'t> Lowerer<'t> {
                 })
             }
             // Additive/multiplicative: splat-hoist `op(t, lhs, rhs)` (ADR-0012
-            // sugar over ADR-0013). `/` splat-lowers too; `//3` has no builtin
-            // in phase 1, so it dispatch-misses at runtime (division deferred).
+            // sugar over ADR-0013). `/` splat-lowers too; `//3` dispatches
+            // the IEEE division builtin (ADR-0026(3) — always float).
             Ast::BinaryOp { op, lhs, rhs } => {
                 let l = self.lower_expr(lhs)?;
                 let r = self.lower_expr(rhs)?;
@@ -324,11 +327,18 @@ impl<'t> Lowerer<'t> {
                     Err(LowerError::SplatNotACall)
                 }
             },
-            // Other prefix operators are ordinary boxes; in expression
-            // position they are inert data (`foo(-y)` holds the box `-(y)`).
-            // The evaluator rejects operator boxes only when *called* — the
-            // phase-1 plan pins the goal-position form to `Call{op, [operand]}`
-            // (which dispatch-misses at runtime for `-`/1).
+            // Unary minus in expression position splat-hoists `-(out, x)`
+            // (ADR-0026(9): negation is the output-first goal, the infix
+            // ADR-0013 sugar extended to prefix) — `foo(-y)` and `z = -y`
+            // compute, they do not hold box data. Other prefix operators
+            // are ordinary boxes; in expression position they are inert
+            // data. The evaluator rejects operator boxes only when *called*
+            // — the phase-1 plan pins the goal-position form to
+            // `Call{op, [operand]}` (which dispatch-misses at runtime for
+            // `-`/1: no one-argument arm — negation needs an output slot).
+            Ast::PrefixOp { op, operand } if op == "-" => {
+                self.splat(op, std::slice::from_ref(operand))
+            }
             Ast::PrefixOp { op, operand } => {
                 let t = self.lower_expr(operand)?;
                 let head_id = self.register(op);
@@ -706,7 +716,7 @@ impl<'t> Lowerer<'t> {
 }
 
 fn is_comparison(op: &str) -> bool {
-    matches!(op, "=" | "!=" | "<" | ">" | "<=" | ">=")
+    matches!(op, "=" | "==" | "!=" | "<" | ">" | "<=" | ">=")
 }
 
 #[cfg(test)]
@@ -1103,14 +1113,50 @@ mod tests {
     }
 
     #[test]
-    fn float_literal_lowering_is_rejected() {
-        let err = lower_src("x = 1.5").unwrap_err();
-        assert_eq!(err, LowerError::NotYetImplemented("float literals"));
-        // negative floats fold at parse; same rejection
-        let err = lower_src("x = -1.5").unwrap_err();
-        assert!(matches!(err, LowerError::NotYetImplemented(_)));
-        let err = lower_src("foo(1.5)").unwrap_err();
-        assert!(matches!(err, LowerError::NotYetImplemented(_)));
+    fn float_literals_lower() {
+        // ADR-0026: the phase-① deferral is retired — `Ast::Float` lowers to
+        // `Term::Float` (NaN canonicalizes at construction, so `-nan` in
+        // source and `nan` carry the same value once materialized)
+        let (goal, _) = lower_src("x = 1.5").unwrap();
+        let goals = flat(&[goal]);
+        assert_eq!(goals.len(), 1);
+        assert!(matches!(
+            &goals[0],
+            Goal::Call { head, args }
+                if head == "=" && matches!(args[1], Term::Float(f) if f == 1.5)
+        ));
+        // negative floats fold at parse; lowering is uniform
+        let (goal, _) = lower_src("x = -1.5").unwrap();
+        assert!(matches!(
+            &flat(&[goal])[0],
+            Goal::Call { args, .. } if matches!(args[1], Term::Float(_))
+        ));
+        // expression position (a call argument)
+        let (goal, _) = lower_src("foo(1.5)").unwrap();
+        assert!(matches!(
+            &flat(&[goal])[0],
+            Goal::Call { args, .. } if matches!(args[0], Term::Float(_))
+        ));
+    }
+
+    #[test]
+    fn unary_minus_splat_hoists_negation() {
+        // ADR-0026(9): prefix `-` over a non-literal is the output-first
+        // negation call, splat-hoisted ahead of the enclosing goal (the
+        // infix ADR-0013 sugar extended to prefix; the inert `-(y)` box
+        // stance is retired)
+        let (goal, _) = lower_src("z = -y").unwrap();
+        let goals = flat(&[goal]);
+        assert_eq!(goals.len(), 2);
+        assert!(matches!(
+            &goals[0],
+            Goal::Call { head, args }
+                if head == "-" && args.len() == 2 && matches!(args[1], Term::Var { .. })
+        ));
+        assert!(matches!(&goals[1], Goal::Call { head, .. } if head == "="));
+        // literals fold instead — no hoist
+        let (goal, _) = lower_src("z = -1.5").unwrap();
+        assert_eq!(flat(&[goal]).len(), 1);
     }
 
     #[test]

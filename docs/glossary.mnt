@@ -14,8 +14,16 @@ int(
     end
 )
 float(
-    db.doc("a double precision floating point number. As a type expression, float() matches every float value (database.md § Types). No goal form yet: the front end cannot produce a float value (ADR-0022(c) amendment — no float literals), so float/1 does not exist; it joins int/string/map/box's runtime-check family when the value form lands.")
+    db.doc("a double precision floating point number. Overloaded by arity: as a type expression, float() matches every float value (database.md § Types); as a goal, float(x) is the runtime check — succeeds iff x derefs to a float value (the int/string/map/box runtime-check family, ADR-0026). Never throws: another type fails the goal, as does an unresolved argument (see int). Float literals: digits.digits plus the reserved inf/nan (ADR-0026(2)).")
     db.schema(value())
+    db.schema(goal.builtin())
+
+    test()::
+        test.ok(float(1.5))
+        test.ok(float(inf))
+        test.fail(float(1))
+        test.fail(float("hello"))
+    end
 )
 string(
     db.doc("a string. Overloaded by arity: as a type expression, string() matches every string value (database.md § Types); as a goal, string(x) is the runtime check — succeeds iff x derefs to a string value. Never throws: another type fails the goal, as does an unresolved argument (see int). See stdlib.md \"Primitives\".")
@@ -606,7 +614,7 @@ result(
 )
 
 =(
-    db.doc("Unification: =(a, b) unifies two values — binds variables, checks equality. Exact value equality: int 1 and float 1.0 are distinct values (numeric comparison sees them equal — see <=). Infix a = b is sugar for the box (ADR-0012). Box unification is head-identity with pairwise item unification; map unification is open (question 31).")
+    db.doc("Unification: =(a, b) unifies two values — binds variables, checks equality. Exact value equality — the value ordering, ADR-0026(6): int 1 and float 1.0 are distinct values; -0.0 and 0.0 are distinct (the ordering distinguishes them); nan = nan succeeds (NaN has a fixed placement — x = nan is the NaN test). The IEEE-strict numeric reading is its own goal: 1 == 1.0 and -0.0 == 0.0 succeed, nan == nan fails (see ==); numeric ORDERING is <= (1 <= 1.0 succeeds). Infix a = b is sugar for the box (ADR-0012). Box unification is head-identity with pairwise item unification; map unification is open (question 31).")
     db.schema(goal.builtin())
 
     test()::
@@ -614,6 +622,8 @@ result(
         x = 3
         test.eq(3, x)
         test.fail(1 = 2)
+        test.ok(nan = nan)
+        test.fail(-0.0 = 0.0)
     end
 )
 
@@ -668,43 +678,76 @@ result(
 )
 
 +(
-    db.doc("Addition: +(sum, a, b) binds sum to a + b (output first, ADR-0006). Operands are numbers — the prototype computes int arithmetic (ADR-0022(c) amendment), and integer overflow throws. Infix a + b is sugar for the splat-hoisted goal call @+(a, b) (ADR-0013). Left-associative; binds below * /, above comparisons. + is int/float only — string concatenation is string.concat (ADR-0012). The bare box +() is the operator as a value: apply([sum, 2, 3], +()) ≡ +(sum, 2, 3) (ADR-0024).")
+    db.doc("Addition: +(sum, a, b) binds sum to a + b (output first, ADR-0006). Operands are numbers — int op int stays int (checked; integer overflow throws — integers have no inf literal), any float operand promotes the computation to f64 and the result to a float (ADR-0026(4)). Infix a + b is sugar for the splat-hoisted goal call @+(a, b) (ADR-0013). Left-associative; binds below * /, above comparisons. + is int/float only — string concatenation is string.concat (ADR-0012). The bare box +() is the operator as a value: apply([sum, 2, 3], +()) ≡ +(sum, 2, 3) (ADR-0024).")
     db.schema(goal.builtin())
 
     test()::
         test.eq(3, 1 + 2)
         test.eq(6, 1 + 2 + 3)
         test.fail(1 + 2 = 4)
+        test.eq(2.5, 1 + 1.5)
         apply([sum, 2, 3], +())
         test.eq(5, sum)
     end
 )
 
 -(
-    db.doc("Subtraction, overloaded by arity (one entity, like ok/fail). Binary: -(difference, a, b) binds difference to a - b (output first, ADR-0006); infix a - b is sugar (ADR-0013); left-associative; prototype computes int arithmetic, overflow throws (ADR-0022(c) amendment). Unary: negative literals fold at parse (-2 is a literal); prefix -(x) over a non-literal is ordinary box data — inert in expression position, and calling it dispatch-misses (ADR-0022).")
+    db.doc("Subtraction, overloaded by arity (one entity, like ok/fail). Binary: -(difference, a, b) binds difference to a - b (output first, ADR-0006); infix a - b is sugar (ADR-0013); left-associative; int op int stays int (checked; integer overflow throws), any float operand promotes to f64 (ADR-0026(4)). Unary: negative literals fold at parse (-2, -1.5, -inf are literals); prefix -x over a non-literal splat-hoists the negation call -(out, x) (ADR-0026(9) — int stays int with the -i64.MIN overflow throw, float negation is exact), while the bare one-argument call -(x) has no arm and dispatch-misses (negation needs an output slot; apply([out], -(x)) is the explicit form).")
     db.schema(goal.builtin())
 
     test()::
         test.eq(2, 5 - 3)
         test.eq(0, 1 - 2 + 1)
         test.eq(3, 1 - -2)
+        y = 2
+        n = -y
+        test.eq(-2, n)
+        test.eq(1.5, 2.5 - 1)
     end
 )
 
 *(
-    db.doc("Multiplication: *(product, a, b) binds product to a * b (output first, ADR-0006). Infix a * b is sugar for the splat-hoisted goal call (ADR-0013); left-associative; binds above + -. Prototype computes int arithmetic, overflow throws (ADR-0022(c) amendment).")
+    db.doc("Multiplication: *(product, a, b) binds product to a * b (output first, ADR-0006). Infix a * b is sugar for the splat-hoisted goal call (ADR-0013); left-associative; binds above + -. Operands are numbers — int op int stays int (checked; integer overflow throws), any float operand promotes to f64 and the result to a float (ADR-0026(4); float overflow yields ±inf).")
     db.schema(goal.builtin())
 
     test()::
         test.eq(6, 2 * 3)
         test.eq(7, 1 + 2 * 3)
         test.eq(8, 2 * 2 * 2)
+        test.eq(3.0, 1.5 * 2)
     end
 )
 
 /(
-    db.doc("Division: deferred. The prototype has no / builtin (ADR-0022 phase 1) — the call dispatch-misses and throws db.error.does_not_exist. The semantics (int division mode, float division, zero divisor) are undecided. The entry exists so that every fixed-set operator symbol is a resolvable db.ident, like the rest of the set (ADR-0024).")
-    db.schema(goal())
+    db.doc("Division: /(quotient, a, b) binds quotient to a / b (output first, ADR-0006) — ALWAYS a float (ADR-0026(3), the ADR-0022(c) pin): operands promote to f64, IEEE division — 1 / 2 is 0.5, 6 / 2 is 3.0. IEEE semantics, no error case (ADR-0026(1)): zero divisor yields ±inf, 0 / 0 yields nan (canonical — nan = nan succeeds; the NaN test is x = nan), float overflow yields ±inf. Non-numeric operands throw db.error.type_mismatch. Exact integer division, if wanted later, is stdlib vocabulary, not an operator. Infix a / b is sugar for the splat-hoisted goal call (ADR-0013); left-associative; binds above + -.")
+    db.schema(goal.builtin())
+
+    test()::
+        test.eq(0.5, 1 / 2)
+        test.eq(3.0, 6 / 2)
+        test.eq(2.5, 1 + 1.5)
+        test.eq(inf, 1 / 0)
+        n = -1
+        test.eq(-inf, n / 0)
+        test.eq(nan, 0 / 0)
+        test.ok(nan = nan)
+        test.fail(nan == nan)
+    end
+)
+
+==(
+    db.doc("Numeric equality: ==(a, b) succeeds iff a and b are IEEE-equal numbers after int→f64 promotion — the comparison tier's equality member (ADR-0026(7), joining ADR-0012's fixed set). 1 == 1.0 succeeds (promotion; so does 1 <= 1.0 — ordering is the tier's other reading); -0.0 == 0.0 succeeds (zeros collapse — IEEE value equality). nan == nan FAILS (IEEE: NaN is unequal to everything, itself included — the same partiality the ordered comparisons have; the NaN test is x = nan, and exact equality is =, ADR-0026(6)). An unresolved operand fails the goal; a non-numeric operand throws db.error.type_mismatch (the tier discipline). Int×int compares exactly — no promotion precision loss (2^53 + 1 == 2^53 succeeds, the promotion caveat the mixed paths carry). Mutually non-associative: a == b == c is a parse error. Infix a == b is sugar for the box (ADR-0012).")
+    db.schema(goal.builtin())
+
+    test()::
+        test.ok(2 == 2)
+        test.ok(1 == 1.0)
+        test.ok(-0.0 == 0.0)
+        test.fail(1 == 2)
+        test.fail(nan == nan)
+        test.fail(nan == 1.0)
+        test.fail(1 = 1.0)
+    end
 )
 
 apply(
