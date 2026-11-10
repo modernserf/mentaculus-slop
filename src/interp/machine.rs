@@ -431,6 +431,20 @@ impl Machine {
             // trivial encode, the checked decode (ok/fail value reading).
             ("string.utf8.encode", 2) => builtins::string_utf8_encode(self, args, cont),
             ("string.utf8.decode", 2) => builtins::string_utf8_decode(self, args, cont),
+            // The bytes operation family (stdlib.md "Bytes", ADR-0028):
+            // byte-indexed accessors plus the hex/base64 interchange
+            // encoding pairs. Failure convention inherited: strict input
+            // slots throw type_mismatch, out slots unify, bounds violations
+            // fail the goal; the checked decodes carry their outcome as a
+            // value (the ok/fail reading). All deterministic.
+            ("bytes.length", 2) => builtins::bytes_length(self, args, cont),
+            ("bytes.concat", 3) => builtins::bytes_concat(self, args, cont),
+            ("bytes.at", 3) => builtins::bytes_at(self, args, cont),
+            ("bytes.slice", 4) => builtins::bytes_slice(self, args, cont),
+            ("bytes.hex.encode", 2) => builtins::bytes_hex_encode(self, args, cont),
+            ("bytes.hex.decode", 2) => builtins::bytes_hex_decode(self, args, cont),
+            ("bytes.base64.encode", 2) => builtins::bytes_base64_encode(self, args, cont),
+            ("bytes.base64.decode", 2) => builtins::bytes_base64_decode(self, args, cont),
             ("throw", 1) => builtins::throw1(self, args, cont),
             // Phase ⑤: the database surface (ADR-0021's middle layer + the
             // write stand-ins). `db.datom` is a row-walking generator;

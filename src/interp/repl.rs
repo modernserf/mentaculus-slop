@@ -930,6 +930,21 @@ mod tests {
     }
 
     #[test]
+    fn bytes_operations_transcribe() {
+        // the bytes operation family (ADR-0028): slice over a `$`-literal,
+        // byte-at as an int, the checked hex decode binding ok(bytes)
+        assert_eq!(
+            session("bytes.slice(out, $a9f4f00f, 2, 4)\n"),
+            "> out = $f00f\n ? > "
+        );
+        assert_eq!(session("bytes.at(out, $6869, 1)\n"), "> out = 105\n ? > ");
+        assert_eq!(
+            session("bytes.hex.decode(out, \"6869\")\n"),
+            "> out = ok($6869)\n ? > "
+        );
+    }
+
+    #[test]
     fn quit_commands_exit() {
         assert_eq!(session(":quit\n"), "> ");
         assert_eq!(session(":q\n"), "> ");

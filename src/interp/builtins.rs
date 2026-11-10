@@ -250,6 +250,17 @@ pub const HEAD_NAMES: &[&str] = &[
     // check and seed the printer.
     "string.utf8.encode",
     "string.utf8.decode",
+    // The bytes operation family (stdlib.md "Bytes", ADR-0028): the
+    // byte-indexed accessors and the hex/base64 interchange encoding
+    // pairs. All feed the lowering collision check and seed the printer.
+    "bytes.length",
+    "bytes.concat",
+    "bytes.at",
+    "bytes.slice",
+    "bytes.hex.encode",
+    "bytes.hex.decode",
+    "bytes.base64.encode",
+    "bytes.base64.decode",
     "catch",
     "throw",
     // Phase ⑤ (ADR-0022(g) as amended): the database surface. `db.datom`
@@ -1794,6 +1805,329 @@ pub fn string_concat(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Fl
     }
 }
 
+// ---- ADR-0028: the bytes operation family (stdlib.md "Bytes") ----
+//
+// Byte-indexed accessors (`bytes.length`/`concat`/`at`/`slice`) and the
+// hex/base64 interchange encoding pairs (`bytes.hex.*`/`bytes.base64.*`).
+// One failure convention, inherited (stdlib.md "Lists"): strict input slots
+// throw `type_mismatch`, out slots unify, bounds violations fail the goal —
+// zero solutions, never a throw. The checked decodes are the one exception,
+// carrying their outcome as a value (the ok/fail reading). All members are
+// deterministic — one solution per ground input, no choicepoints. The
+// encodings are hand-rolled against pinned tables — two table encodings are
+// not a dependency (ADR-0028 consequences); hex is ADR-0027(6)'s canonical
+// printer digit form without the `$`, base64 is RFC 4648 §4 basic with a
+// strict canonical decode.
+
+/// The strict bytes operand (the `string.concat` discipline over bytes):
+/// materialize, deref, require bytes — `type_mismatch("bytes", received)`
+/// on a wrong type, goal failure when unresolved.
+fn bytes_operand(m: &Machine, t: &Term) -> Result<Vec<u8>, Flow> {
+    let v = match materialize(&m.subst, t) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Err(Flow::Fail),
+    };
+    match &*v.0 {
+        ValueData::Bytes(b) => Ok(b.clone()),
+        _ => Err(Flow::Throw(type_mismatch("bytes", v.type_name()))),
+    }
+}
+
+/// The strict string operand — the decodes' carrier (the
+/// `string.utf8.decode` split): malformed *content* is the checked case
+/// the ok/fail reading exists for; a wrong type throws
+/// `type_mismatch("string", received)`.
+fn string_operand(m: &Machine, t: &Term) -> Result<String, Flow> {
+    let v = match materialize(&m.subst, t) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Err(Flow::Fail),
+    };
+    match &*v.0 {
+        ValueData::String(s) => Ok(s.clone()),
+        _ => Err(Flow::Throw(type_mismatch("string", v.type_name()))),
+    }
+}
+
+/// `bytes.length/2` — the byte count (ADR-0028). Strict bytes input; the
+/// out slot unifies.
+pub fn bytes_length(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let b = match bytes_operand(m, &args[1]) {
+        Ok(b) => b,
+        Err(f) => return f,
+    };
+    unify_out(m, &args[0], Value::int(b.len() as i64))
+}
+
+/// `bytes.concat/3` — concatenation, binary (the `string.concat` mirror):
+/// both operands strict bytes; the out slot unifies. No `+` overload — the
+/// operator set is fixed and numeric (ADR-0012). Byte-closed trivially; the
+/// empty bytes value is the identity both ways.
+pub fn bytes_concat(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let a = match bytes_operand(m, &args[1]) {
+        Ok(a) => a,
+        Err(f) => return f,
+    };
+    let b = match bytes_operand(m, &args[2]) {
+        Ok(b) => b,
+        Err(f) => return f,
+    };
+    let mut out = a;
+    out.extend_from_slice(&b);
+    unify_out(m, &args[0], Value::bytes(out))
+}
+
+/// `bytes.at/3` — the 0-based byte as an int in [0, 255]: negative or ≥
+/// length fails the goal; a non-int index throws
+/// `type_mismatch("number", received)` (the `list.at` bound discipline).
+/// An int, not a 1-byte bytes value — the one escape hatch from opacity
+/// composes with arithmetic directly (ADR-0028).
+pub fn bytes_at(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let b = match bytes_operand(m, &args[1]) {
+        Ok(b) => b,
+        Err(f) => return f,
+    };
+    let iv = match materialize(&m.subst, &args[2]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::Int(i) = &*iv.0 else {
+        return Flow::Throw(type_mismatch("number", iv.type_name()));
+    };
+    match usize::try_from(*i) {
+        Ok(k) if k < b.len() => unify_out(m, &args[0], Value::int(b[k] as i64)),
+        _ => Flow::Fail,
+    }
+}
+
+/// `bytes.slice/4` — the half-open `[start, end)` sub-sequence (the
+/// `range.to` convention): bounds checked exactly — a negative bound, `end`
+/// beyond the length, or `start > end` fails the goal; `start = end` is the
+/// empty bytes value. No clamping (ADR-0028: silent clamping is padding,
+/// and padding hides intent). Non-int bounds throw the range-goal bound
+/// discipline's `type_mismatch("number", received)`.
+pub fn bytes_slice(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let b = match bytes_operand(m, &args[1]) {
+        Ok(b) => b,
+        Err(f) => return f,
+    };
+    let mut bounds = [0i64; 2];
+    for (slot, t) in bounds.iter_mut().zip([&args[2], &args[3]]) {
+        let v = match materialize(&m.subst, t) {
+            Some(v) => deref_value(&m.subst, &v),
+            None => return Flow::Fail,
+        };
+        let ValueData::Int(i) = &*v.0 else {
+            return Flow::Throw(type_mismatch("number", v.type_name()));
+        };
+        *slot = *i;
+    }
+    match (usize::try_from(bounds[0]), usize::try_from(bounds[1])) {
+        (Ok(start), Ok(end)) if start <= end && end <= b.len() => {
+            unify_out(m, &args[0], Value::bytes(b[start..end].to_vec()))
+        }
+        _ => Flow::Fail,
+    }
+}
+
+/// Hex character → nibble; ASCII only, case-insensitive (the literal
+/// lexer's acceptance). `_` is deliberately absent: separators are
+/// authoring sugar in source syntax (ADR-0027), not a property of the
+/// encoding.
+fn hex_val(c: u8) -> Option<u8> {
+    match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        b'A'..=b'F' => Some(c - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Lowercase hex, two digits per byte — ADR-0027(6)'s canonical printer
+/// digit form without the `$`.
+fn hex_encode(b: &[u8]) -> String {
+    let mut s = String::with_capacity(2 * b.len());
+    for byte in b {
+        s.push_str(&format!("{byte:02x}"));
+    }
+    s
+}
+
+/// Strict hex parse: even-length, hex digits only, `_` rejected (ADR-0028).
+/// None on any violation; the empty string is the empty bytes.
+fn hex_decode(s: &str) -> Option<Vec<u8>> {
+    let raw = s.as_bytes();
+    if raw.len() % 2 != 0 {
+        return None;
+    }
+    raw.chunks_exact(2)
+        .map(|pair| Some(hex_val(pair[0])? << 4 | hex_val(pair[1])?))
+        .collect()
+}
+
+/// RFC 4648 §4 basic alphabet — the browser/data-URL alphabet (#26's
+/// interchange path).
+const BASE64_ALPHABET: &[u8; 64] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Base64 character → its 6-bit value; alphabet members only (no
+/// whitespace, no other leniency).
+fn base64_val(c: u8) -> Option<u32> {
+    match c {
+        b'A'..=b'Z' => Some((c - b'A') as u32),
+        b'a'..=b'z' => Some((c - b'a') as u32 + 26),
+        b'0'..=b'9' => Some((c - b'0') as u32 + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
+}
+
+/// RFC 4648 §4 encode, `=`-padded (one pad char when one byte remains,
+/// two when two). Canonical by construction; the empty input encodes to
+/// the empty string.
+fn base64_encode(b: &[u8]) -> String {
+    let mut out = String::with_capacity(b.len().div_ceil(3) * 4);
+    for chunk in b.chunks(3) {
+        let n = (chunk[0] as u32) << 16
+            | ((chunk.get(1).copied().unwrap_or(0) as u32) << 8)
+            | chunk.get(2).copied().unwrap_or(0) as u32;
+        out.push(BASE64_ALPHABET[((n >> 18) & 63) as usize] as char);
+        out.push(BASE64_ALPHABET[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            BASE64_ALPHABET[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            BASE64_ALPHABET[(n & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// RFC 4648 §4 decode, strict canonical: length a multiple of 4, `=` only
+/// as the final one-or-two characters, and non-canonical trailing bits
+/// rejected (§3.5's zero-bit tolerance is a MAY — byte-exactness pins the
+/// reject, so each accepted string decodes to exactly one bytes value).
+/// The empty string decodes to the empty bytes. None on any violation.
+fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    let raw = s.as_bytes();
+    if raw.is_empty() {
+        return Some(Vec::new());
+    }
+    if raw.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(raw.len() / 4 * 3);
+    for (i, quad) in raw.chunks_exact(4).enumerate() {
+        let last = i == raw.len() / 4 - 1;
+        // `=` only in the terminal pad run of the final quantum; three or
+        // four pad characters are ill-formed in any position.
+        let pad = if last {
+            quad.iter().rev().take_while(|&&c| c == b'=').count()
+        } else {
+            0
+        };
+        if pad > 2 || quad[..4 - pad].contains(&b'=') {
+            return None;
+        }
+        match pad {
+            0 => {
+                let n = base64_val(quad[0])? << 18
+                    | base64_val(quad[1])? << 12
+                    | base64_val(quad[2])? << 6
+                    | base64_val(quad[3])?;
+                out.push((n >> 16) as u8);
+                out.push((n >> 8) as u8);
+                out.push(n as u8);
+            }
+            1 => {
+                let v2 = base64_val(quad[2])?;
+                // canonical: the two discarded low bits must be zero
+                if v2 & 0b11 != 0 {
+                    return None;
+                }
+                let n = base64_val(quad[0])? << 18 | base64_val(quad[1])? << 12 | v2 << 6;
+                out.push((n >> 16) as u8);
+                out.push((n >> 8) as u8);
+            }
+            2 => {
+                let v1 = base64_val(quad[1])?;
+                // canonical: the four discarded low bits must be zero
+                if v1 & 0b1111 != 0 {
+                    return None;
+                }
+                let n = base64_val(quad[0])? << 18 | v1 << 12;
+                out.push((n >> 16) as u8);
+            }
+            _ => unreachable!("pad > 2 rejected above"),
+        }
+    }
+    Some(out)
+}
+
+/// `bytes.hex.encode/2` — lowercase hex, no separators, no `$`
+/// (ADR-0027(6)'s canonical printer digit form rendered as a value —
+/// digests, logs, interchange). Always succeeds for bytes input; empty
+/// bytes encode to the empty string. The trivial half of the hex pair.
+pub fn bytes_hex_encode(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let b = match bytes_operand(m, &args[1]) {
+        Ok(b) => b,
+        Err(f) => return f,
+    };
+    unify_out(m, &args[0], Value::string(hex_encode(&b)))
+}
+
+/// `bytes.hex.decode/2` — the checked parse: `ok(bytes)` for a valid
+/// even-length hex string, case-insensitive (the literal lexer's
+/// acceptance), `fail()` for odd length or a non-hex digit; the empty
+/// string is `ok($)`. A non-string input throws
+/// `type_mismatch("string", received)` — malformed *content* is the
+/// checked case the ok/fail reading exists for (the `string.utf8.decode`
+/// split).
+pub fn bytes_hex_decode(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let s = match string_operand(m, &args[1]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let out = match hex_decode(&s) {
+        Some(b) => ok_value(Value::bytes(b)),
+        None => fail_value(),
+    };
+    unify_out(m, &args[0], out)
+}
+
+/// `bytes.base64.encode/2` — RFC 4648 §4 basic alphabet, `=`-padded (the
+/// browser/data-URL alphabet, #26's interchange path). Always succeeds;
+/// empty bytes encode to the empty string. The trivial half of the
+/// base64 pair.
+pub fn bytes_base64_encode(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let b = match bytes_operand(m, &args[1]) {
+        Ok(b) => b,
+        Err(f) => return f,
+    };
+    unify_out(m, &args[0], Value::string(base64_encode(&b)))
+}
+
+/// `bytes.base64.decode/2` — the checked parse: `ok(bytes)` for valid
+/// canonical base64, `fail()` otherwise; strict — no whitespace, unpadded
+/// input rejected, non-canonical trailing bits rejected (so each accepted
+/// string decodes to exactly one bytes value). The empty string is
+/// `ok($)`. A non-string input throws `type_mismatch("string", received)`.
+pub fn bytes_base64_decode(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let s = match string_operand(m, &args[1]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let out = match base64_decode(&s) {
+        Some(b) => ok_value(Value::bytes(b)),
+        None => fail_value(),
+    };
+    unify_out(m, &args[0], out)
+}
+
 // ---- The runtime type-check predicates (stdlib.md "Primitives") ----
 //
 // `int/1`, `string/1`, `map/1`, `box/1` — the goal-form mirror of the
@@ -3220,6 +3554,143 @@ mod tests {
         // discipline: strictness is reached after deref)
         mismatch("string.utf8.encode(out, u)", "string", "var");
         mismatch("string.utf8.decode(out, u)", "bytes", "var");
+    }
+
+    // ---- The bytes operation family (ADR-0028) ----
+
+    #[test]
+    fn bytes_accessors_bind_check_and_fail_bounds() {
+        // length: the byte count, the empty value included
+        let steps = run("bytes.length(out, $6869)");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(bound(&steps, "out"), Value::int(2));
+        assert_eq!(run("bytes.length(out, $)").len(), 1);
+        // concat: binary, identity both ways over the empty value; the
+        // bound-out check unifies or fails
+        let steps = run("bytes.concat(out, $68, $69)");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(bound(&steps, "out"), Value::bytes([0x68, 0x69]));
+        assert_eq!(run("bytes.concat(out, $6869, $)").len(), 1);
+        assert_eq!(run("bytes.concat($6869, $68, $69)").len(), 1);
+        assert!(run("bytes.concat($00, $68, $69)").is_empty());
+        // at: the 0-based byte as an int; bounds fail the goal
+        let steps = run("bytes.at(out, $6869, 1)");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(bound(&steps, "out"), Value::int(0x69));
+        assert!(run("bytes.at(out, $6869, 2)").is_empty());
+        assert!(run("bytes.at(out, $6869, -1)").is_empty());
+        assert!(run("bytes.at(out, $, 0)").is_empty());
+        type_error("bytes.at(out, $6869, \"x\")", "number", "string");
+        // slice: half-open, exact bounds, no clamping; start = end is empty
+        let steps = run("bytes.slice(out, $6869, 1, 2)");
+        assert_eq!(bound(&steps, "out"), Value::bytes([0x69]));
+        let steps = run("bytes.slice(out, $a9f4f00f, 2, 4)");
+        assert_eq!(bound(&steps, "out"), Value::bytes([0xf0, 0x0f]));
+        assert_eq!(run("bytes.slice(out, $6869, 1, 1)").len(), 1);
+        assert!(run("bytes.slice(out, $6869, 1, 3)").is_empty()); // end beyond
+        assert!(run("bytes.slice(out, $6869, 2, 1)").is_empty()); // start > end
+        assert!(run("bytes.slice(out, $6869, -1, 2)").is_empty()); // negative
+        type_error("bytes.slice(out, $6869, \"a\", 2)", "number", "string");
+        // strict input slots on every accessor (the string.concat discipline;
+        // a deref'd unbound operand reports var — strictness after deref)
+        type_error("bytes.length(out, \"x\")", "bytes", "string");
+        type_error("bytes.concat(out, 1, $)", "bytes", "int");
+        type_error("bytes.slice(out, 1, 0, 0)", "bytes", "int");
+        type_error("bytes.length(out, u)", "bytes", "var");
+        // a var chain to bytes works
+        let steps = run("b = $68, bytes.concat(out, b, $69)");
+        assert_eq!(bound(&steps, "out"), Value::bytes([0x68, 0x69]));
+    }
+
+    #[test]
+    fn bytes_encodings_pin_canonical_forms_and_round_trip() {
+        // hex encode: canonical lowercase, separator-free; the printer
+        // agreement pin — `$` + encode == the printer's rendering
+        let steps = run("bytes.hex.encode(out, $a9f4f00f)");
+        assert_eq!(bound(&steps, "out"), Value::string("a9f4f00f".into()));
+        let steps = run("bytes.hex.encode(enc, $6869), string.display(disp, $6869)");
+        let enc = bound(&steps, "enc");
+        let ValueData::String(enc_text) = &*enc.0 else {
+            panic!("hex.encode binds a string")
+        };
+        assert_eq!(bound(&steps, "disp"), Value::string(format!("${enc_text}")));
+        // hex decode: case-insensitive in, canonical bytes out; checked —
+        // odd length and non-hex digits bind fail(), the empty string ok($)
+        assert_eq!(
+            bound(&run("bytes.hex.decode(out, \"FF\")"), "out"),
+            ok_value(Value::bytes([0xff]))
+        );
+        assert_eq!(
+            bound(&run("bytes.hex.decode(out, \"\")"), "out"),
+            ok_value(Value::bytes([]))
+        );
+        assert_eq!(
+            bound(&run("bytes.hex.decode(out, \"6\")"), "out"),
+            fail_value()
+        );
+        assert_eq!(
+            bound(&run("bytes.hex.decode(out, \"6g\")"), "out"),
+            fail_value()
+        );
+        // `_` is source sugar, not an encoding property — rejected even at
+        // an even length
+        assert_eq!(
+            bound(&run("bytes.hex.decode(out, \"_6869_\")"), "out"),
+            fail_value()
+        );
+        // hex round-trip identity over a corpus including the empty value
+        for lit in ["$", "$00", "$ff", "$a9f4f00f", "$68c3a96c6c6f"] {
+            let src = format!(
+                "bytes.hex.encode(e, {lit}), bytes.hex.decode(out, e), test.eq(out, ok({lit}))"
+            );
+            assert_eq!(run(&src).len(), 1, "{lit}");
+        }
+        // base64: RFC 4648 test vectors — every pad shape plus the empty
+        assert_eq!(
+            bound(&run("bytes.base64.encode(out, $666f6f)"), "out"),
+            Value::string("Zm9v".into())
+        );
+        assert_eq!(
+            bound(&run("bytes.base64.encode(out, $66)"), "out"),
+            Value::string("Zg==".into())
+        );
+        assert_eq!(
+            bound(&run("bytes.base64.encode(out, $666f)"), "out"),
+            Value::string("Zm8=".into())
+        );
+        assert_eq!(
+            bound(&run("bytes.base64.encode(out, $)"), "out"),
+            Value::string("".into())
+        );
+        // base64 decode: strict canonical — bad length, whitespace, and
+        // non-canonical trailing bits (either pad shape) all bind fail()
+        assert_eq!(
+            bound(&run("bytes.base64.decode(out, \"Zm9v\")"), "out"),
+            ok_value(Value::bytes([0x66, 0x6f, 0x6f]))
+        );
+        assert_eq!(
+            bound(&run("bytes.base64.decode(out, \"\")"), "out"),
+            ok_value(Value::bytes([]))
+        );
+        for bad in ["Zm9", "Zm9v ", "Zm9=", "Zh=="] {
+            let src = format!("bytes.base64.decode(out, \"{bad}\")");
+            assert_eq!(bound(&run(&src), "out"), fail_value(), "{bad}");
+        }
+        // base64 round-trip identity over the same corpus shapes
+        for lit in ["$", "$66", "$666f", "$666f6f", "$68c3a96c6c6f20e28692"] {
+            let src = format!(
+                "bytes.base64.encode(e, {lit}), bytes.base64.decode(out, e), test.eq(out, ok({lit}))"
+            );
+            assert_eq!(run(&src).len(), 1, "{lit}");
+        }
+        // the decodes parse a carrier string: a wrong type throws (the
+        // string.utf8.decode split — malformed content is the checked case)
+        type_error("bytes.hex.decode(out, $68)", "string", "bytes");
+        type_error("bytes.base64.decode(out, 1)", "string", "int");
+        type_error("bytes.hex.decode(out, u)", "string", "var");
+        // the encoders are strict bytes
+        type_error("bytes.hex.encode(out, \"68\")", "bytes", "string");
+        type_error("bytes.base64.encode(out, 1)", "bytes", "int");
     }
 
     // ---- The runtime type-check predicates (int/string/map/box) ----

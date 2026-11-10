@@ -874,9 +874,13 @@ fn glossary_entry_count() {
     // entities that had no entries: log, db.transact, db.retract (ADR-0022(g))
     // 1 more for ADR-0026: == (the numeric-equality operator — the comparison
     // tier's equality member; / gained its real entry and marker in place)
+    // 8 more for the bytes operation family (stdlib.md "Bytes", ADR-0028):
+    // bytes.length/concat/at/slice and bytes.hex.encode/decode and
+    // bytes.base64.encode/decode — native builtins documented executably
+    // (the list/map precedent: db.doc + goal.builtin marker + tests)
     assert_eq!(
         entries.len(),
-        194,
+        202,
         "glossary entry count changed; update this test deliberately"
     );
 }
@@ -1262,7 +1266,8 @@ fn stdlib_design_sync() {
     }
 }
 
-/// AC.2 — stdlib.md's questions occupy exactly #40–#49 with no gaps or
+/// AC.2 — stdlib.md's questions occupy exactly #40–#49 plus #56 and #58
+/// (both resolved rows, kept for numbering stability) with no gaps or
 /// duplicates, and no collision with DESIGN.md's #1–#39.
 #[test]
 fn stdlib_question_numbers() {
@@ -1272,8 +1277,8 @@ fn stdlib_question_numbers() {
     nums.sort_unstable();
     assert_eq!(
         nums,
-        (40..=49).chain(std::iter::once(56)).collect::<Vec<_>>(),
-        "stdlib.md owns open questions #40–#49 and #56 (50–51 are language.md's, 52–55 database.md's); no gaps or duplicates within stdlib's set"
+        (40..=49).chain([56, 58]).collect::<Vec<_>>(),
+        "stdlib.md owns open questions #40–#49, #56, and #58 (50–51 and 57 are language.md's, 52–55 database.md's); no gaps or duplicates within stdlib's set"
     );
     // no other doc (language.md, database.md, browser.md) may claim #40+
     for doc in ["docs/language.md", "docs/database.md", "docs/browser.md"] {

@@ -36,7 +36,7 @@ string(
     end
 )
 bytes(
-    db.doc("a block of binary data. Overloaded by arity: as a type expression, bytes() matches every bytes value (database.md § Types); as a goal, bytes(x) is the runtime check — succeeds iff x derefs to a bytes value (the int/string/map/box runtime-check family). Never throws: another type fails the goal, as does an unresolved argument (see int). Bytes literals: $-prefixed case-insensitive hex with an even digit count, `_` a visual separator between digits, `$` alone the empty bytes value; the printer's canonical form is lowercase without separators (ADR-0027). See stdlib.md \"Primitives\".")
+    db.doc("a block of binary data. Overloaded by arity: as a type expression, bytes() matches every bytes value (database.md § Types); as a goal, bytes(x) is the runtime check — succeeds iff x derefs to a bytes value (the int/string/map/box runtime-check family). Never throws: another type fails the goal, as does an unresolved argument (see int). Bytes literals: $-prefixed case-insensitive hex with an even digit count, `_` a visual separator between digits, `$` alone the empty bytes value; the printer's canonical form is lowercase without separators (ADR-0027). The operation vocabulary over bytes is decided in ADR-0028. See stdlib.md \"Bytes\".")
     db.schema(value())
     db.schema(goal.builtin())
 
@@ -1259,6 +1259,135 @@ string.utf8.decode(
         test.eq(round, ok(""))
         string.utf8.decode(bad, $ff)
         test.eq(bad, fail())
+    end
+)
+
+bytes.length(
+    db.doc("The byte count: bytes.length(out, b). Strict bytes input — a non-bytes operand throws db.error.type_mismatch; the out slot unifies (binding when unbound, checking when bound). The byte is the only addressing unit — no secondary view to name (ADR-0028). See stdlib.md 'Bytes'.")
+    db.schema(goal.builtin())
+
+    test()::
+        bytes.length(n, $6869)
+        test.eq(n, 2)
+        bytes.length(zero, $)
+        test.eq(zero, 0)
+    end
+)
+
+bytes.concat(
+    db.doc("Concatenation, binary — the string.concat mirror: bytes.concat(out, a, b). Both operands strict bytes (a non-bytes operand throws db.error.type_mismatch); the out slot unifies. No + overload — the operator set is fixed and numeric (ADR-0012). Byte-closed trivially; the empty bytes value is the identity both ways (ADR-0028). See stdlib.md 'Bytes'.")
+    db.schema(goal.builtin())
+
+    test()::
+        bytes.concat(out, $68, $69)
+        test.eq(out, $6869)
+        bytes.concat(out, $6869, $)
+        test.eq(out, $6869)
+        bytes.concat(out, $, $6869)
+        test.eq(out, $6869)
+        test.fail(bytes.concat($00, $68, $69))
+    end
+)
+
+bytes.at(
+    db.doc("The 0-based byte as an int in [0, 255]: bytes.at(out, b, i). Negative or ≥ length fails the goal; a non-int index throws db.error.type_mismatch(\"number\", received) (the list.at bound discipline). An int, not a 1-byte bytes value — the one escape hatch from opacity composes with arithmetic directly (ADR-0028). See stdlib.md 'Bytes'.")
+    db.schema(goal.builtin())
+
+    test()::
+        bytes.at(first, $6869, 0)
+        test.eq(first, 104)
+        bytes.at(second, $6869, 1)
+        test.eq(second, 105)
+        test.fail(bytes.at(x, $6869, 2))
+        test.fail(bytes.at(x, $6869, -1))
+        test.fail(bytes.at(x, $, 0))
+    end
+)
+
+bytes.slice(
+    db.doc("The half-open [start, end) sub-sequence (the range.to convention): bytes.slice(out, b, start, end). Bounds are checked exactly — a negative bound, end beyond the length, or start > end fails the goal; start = end is the empty bytes value. No clamping: silent clamping is padding, and padding hides intent (ADR-0028). Non-int bounds throw db.error.type_mismatch (the range-goal bound discipline). See stdlib.md 'Bytes'.")
+    db.schema(goal.builtin())
+
+    test()::
+        bytes.slice(head, $6869, 0, 1)
+        test.eq(head, $68)
+        bytes.slice(tail, $6869, 1, 2)
+        test.eq(tail, $69)
+        bytes.slice(empty, $6869, 1, 1)
+        test.eq(empty, $)
+        test.fail(bytes.slice(x, $6869, 1, 3))
+        test.fail(bytes.slice(x, $6869, 2, 1))
+        test.fail(bytes.slice(x, $6869, -1, 2))
+    end
+)
+
+bytes.hex.encode(
+    db.doc("Bytes to canonical hex text: bytes.hex.encode(out, b) binds out to lowercase hex, no separators, no $ — the bytes literal's canonical printer digit form rendered as a value (digests, logs, interchange). Always succeeds for bytes input; empty bytes encode to the empty string. The trivial half of the hex pair; bytes.hex.decode is the checked half. See stdlib.md 'Bytes'.")
+    db.schema(goal.builtin())
+
+    test()::
+        bytes.hex.encode(text, $6869)
+        test.eq(text, "6869")
+        bytes.hex.encode(padded, $00ff)
+        test.eq(padded, "00ff")
+        bytes.hex.encode(none, $)
+        test.eq(none, "")
+    end
+)
+
+bytes.hex.decode(
+    db.doc("Hex text to bytes, checked: bytes.hex.decode(out, s) binds out to ok(bytes) for a valid even-length hex string, case-insensitive (the literal lexer's acceptance), fail() otherwise — odd length or a non-hex digit; the empty string is ok($). _ is not accepted: separators are authoring sugar in source syntax (ADR-0027), not a property of the encoding. A non-string input throws db.error.type_mismatch (the string.utf8.decode split). See stdlib.md 'Bytes'.")
+    db.schema(goal.builtin())
+
+    test()::
+        bytes.hex.decode(lower, "6869")
+        test.eq(lower, ok($6869))
+        bytes.hex.decode(upper, "FF")
+        test.eq(upper, ok($ff))
+        bytes.hex.decode(none, "")
+        test.eq(none, ok($))
+        bytes.hex.decode(odd, "6")
+        test.eq(odd, fail())
+        bytes.hex.decode(nondigit, "6g")
+        test.eq(nondigit, fail())
+    end
+)
+
+bytes.base64.encode(
+    db.doc("Bytes to base64 text: bytes.base64.encode(out, b) binds out to the RFC 4648 §4 basic alphabet (A–Z a–z 0–9 + /), =-padded — the browser/data-URL alphabet, the interchange path #26's image work will ride. Always succeeds; empty bytes encode to the empty string. The trivial half of the base64 pair; bytes.base64.decode is the checked half. See stdlib.md 'Bytes'.")
+    db.schema(goal.builtin())
+
+    test()::
+        bytes.base64.encode(whole, $666f6f)
+        test.eq(whole, "Zm9v")
+        bytes.base64.encode(one, $66)
+        test.eq(one, "Zg==")
+        bytes.base64.encode(two, $666f)
+        test.eq(two, "Zm8=")
+        bytes.base64.encode(none, $)
+        test.eq(none, "")
+    end
+)
+
+bytes.base64.decode(
+    db.doc("Base64 text to bytes, checked: bytes.base64.decode(out, s) binds out to ok(bytes) for valid canonical base64, fail() otherwise. Strict — no whitespace, unpadded input rejected, non-canonical trailing bits rejected (RFC 4648 §3.5's zero-bit tolerance is a MAY; byte-exactness pins the reject, so each accepted string decodes to exactly one bytes value). The empty string is ok($). A non-string input throws db.error.type_mismatch (the string.utf8.decode split). See stdlib.md 'Bytes'.")
+    db.schema(goal.builtin())
+
+    test()::
+        bytes.base64.decode(whole, "Zm9v")
+        test.eq(whole, ok($666f6f))
+        bytes.base64.decode(one, "Zg==")
+        test.eq(one, ok($66))
+        bytes.base64.decode(none, "")
+        test.eq(none, ok($))
+        bytes.base64.decode(short, "Zm9")
+        test.eq(short, fail())
+        bytes.base64.decode(spaced, "Zm9v ")
+        test.eq(spaced, fail())
+        bytes.base64.decode(bits, "Zm9=")
+        test.eq(bits, fail())
+        bytes.base64.decode(canonical, "Zh==")
+        test.eq(canonical, fail())
     end
 )
 
