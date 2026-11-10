@@ -1087,6 +1087,16 @@ mod tests {
             ("map.collect(x, y):: ok() end", "map.collect", 2),
             ("string.concat(x, y, z):: ok() end", "string.concat", 3),
             ("string.display(x, y):: ok() end", "string.display", 2),
+            (
+                "string.utf8.encode(x, y):: ok() end",
+                "string.utf8.encode",
+                2,
+            ),
+            (
+                "string.utf8.decode(x, y):: ok() end",
+                "string.utf8.decode",
+                2,
+            ),
         ] {
             let err = lower_src(src).unwrap_err();
             assert_eq!(

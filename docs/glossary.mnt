@@ -1235,13 +1235,31 @@ string.graphemes(
 )
 
 string.utf8.encode(
-    db.doc("Text to bytes: string.utf8.encode(out, s) binds out to the UTF-8 bytes of s. Always succeeds — every string is valid UTF-8 by construction. See stdlib.md 'Strings'.")
-    db.schema(goal())
+    db.doc("Text to bytes: string.utf8.encode(out, s) binds out to the UTF-8 bytes of s. Always succeeds — every string is valid UTF-8 by construction (the trivial half of the decided bytes↔text pair; string.utf8.decode is the checked half). A non-string input throws db.error.type_mismatch. See stdlib.md 'Strings'.")
+    db.schema(goal.builtin())
+
+    test()::
+        string.utf8.encode(bytes, "hi")
+        test.eq(bytes, $6869)
+        string.utf8.encode(empty, "")
+        test.eq(empty, $)
+        string.utf8.encode(text, "héllo → 世界")
+        test.eq(text, $68c3a96c6c6f20e2869220e4b896e7958c)
+    end
 )
 
 string.utf8.decode(
-    db.doc("Bytes to text: string.utf8.decode(out, bytes) binds out to the string when bytes is valid UTF-8, fail() otherwise (the ok/fail value triple). The checked bytes↔text conversion. See stdlib.md 'Strings'.")
-    db.schema(goal())
+    db.doc("Bytes to text: string.utf8.decode(out, bytes) binds out to the string when bytes is valid UTF-8, fail() otherwise (the ok/fail value triple — the outcome is a value, so callers branch on it without losing the solution; the map.get precedent). Always exactly one solution for bytes input. The checked half of the bytes↔text conversion; a non-bytes input throws db.error.type_mismatch. See stdlib.md 'Strings'.")
+    db.schema(goal.builtin())
+
+    test()::
+        string.utf8.decode(out, $6869)
+        test.eq(out, ok("hi"))
+        string.utf8.decode(round, $)
+        test.eq(round, ok(""))
+        string.utf8.decode(bad, $ff)
+        test.eq(bad, fail())
+    end
 )
 
 db.error(

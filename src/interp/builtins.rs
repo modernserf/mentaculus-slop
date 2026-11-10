@@ -244,6 +244,12 @@ pub const HEAD_NAMES: &[&str] = &[
     "try_and",
     "string.concat",
     "string.display",
+    // The canonical bytes↔text pair (stdlib.md "Strings", decided):
+    // the trivial encode and the checked decode (the ok/fail value
+    // reading — map.get's precedent). Both feed the lowering collision
+    // check and seed the printer.
+    "string.utf8.encode",
+    "string.utf8.decode",
     "catch",
     "throw",
     // Phase ⑤ (ADR-0022(g) as amended): the database surface. `db.datom`
@@ -1716,6 +1722,46 @@ pub fn string_display(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> F
     }
 }
 
+/// `string.utf8.encode/2` — `string.utf8.encode(out, s)`: the UTF-8 bytes
+/// of `s` (glossary string.utf8.encode). Always succeeds — every string is
+/// valid UTF-8 by construction (Rust strings are UTF-8), the trivial half
+/// of the decided bytes↔text pair (stdlib.md "Strings"). Input discipline
+/// is `string.concat`'s: a non-string input throws
+/// `type_mismatch("string", received)`; an unresolvable input fails.
+pub fn string_utf8_encode(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let s = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::String(text) = &*s.0 else {
+        return Flow::Throw(type_mismatch("string", s.type_name()));
+    };
+    unify_out(m, &args[0], Value::bytes(text.as_bytes()))
+}
+
+/// `string.utf8.decode/2` — `string.utf8.decode(out, bytes)`: the option
+/// reading (the `map.get` precedent — the outcome is a VALUE, so callers
+/// branch on it without losing the solution): `out` is `ok(string)` when
+/// the bytes are valid UTF-8, `fail()` otherwise; always exactly one
+/// solution for bytes input. The checked half of the bytes↔text pair. A
+/// non-bytes input throws `type_mismatch("bytes", received)` — invalid
+/// UTF-8 is the checked case the ok/fail reading exists for; a wrong type
+/// is the operation families' type_mismatch.
+pub fn string_utf8_decode(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let b = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::Bytes(bytes) = &*b.0 else {
+        return Flow::Throw(type_mismatch("bytes", b.type_name()));
+    };
+    let out = match std::str::from_utf8(bytes) {
+        Ok(text) => ok_value(Value::string(text.to_owned())),
+        Err(_) => fail_value(),
+    };
+    unify_out(m, &args[0], out)
+}
+
 /// `string.concat/3` — `string.concat(out, a, b)`: concatenation (stdlib.md
 /// Strings: `+` is int/float only, so concatenation is a stdlib predicate).
 /// Pure `int_op` discipline: deref `a`, `b`; both must be ground strings,
@@ -3110,6 +3156,70 @@ mod tests {
             b.iter().find(|(n, _)| n == "out").map(|(_, v)| v.clone()),
             Some(Value::string("xy".into()))
         );
+    }
+
+    #[test]
+    fn string_utf8_round_trips_text_and_bytes() {
+        // encode: the trivial half — always one solution for a string
+        let steps = run("string.utf8.encode(out, \"hi\")");
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(
+            b.iter().find(|(n, _)| n == "out").map(|(_, v)| v.clone()),
+            Some(Value::bytes([0x68, 0x69]))
+        );
+        // encode through a var chain (deref discipline, string.concat's)
+        let steps = run("a = \"x\", string.utf8.encode(out, a)");
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(
+            b.iter().find(|(n, _)| n == "out").map(|(_, v)| v.clone()),
+            Some(Value::bytes([0x78]))
+        );
+        // empty string → empty bytes (the `$` literal's round-trip closure)
+        assert_eq!(run("string.utf8.encode(out, \"\")").len(), 1);
+        // decode: the option reading — ok(string) / fail(), one solution
+        let steps = run("string.utf8.decode(out, $6869)");
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(
+            b.iter().find(|(n, _)| n == "out").map(|(_, v)| v.clone()),
+            Some(ok_value(Value::string("hi".into())))
+        );
+        // empty bytes are valid UTF-8: ok("")
+        let steps = run("string.utf8.decode(out, $)");
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(
+            b.iter().find(|(n, _)| n == "out").map(|(_, v)| v.clone()),
+            Some(ok_value(Value::string("".into())))
+        );
+        // invalid UTF-8 (a lone continuation byte) → the fail() value,
+        // never a throw: one solution, out bound to fail()
+        let steps = run("string.utf8.decode(out, $ff)");
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(
+            b.iter().find(|(n, _)| n == "out").map(|(_, v)| v.clone()),
+            Some(fail_value())
+        );
+        // the full round-trip in one goal: text → bytes → text
+        let steps = run(
+            "string.utf8.encode(b, \"h\u{e9}llo\"), string.utf8.decode(out, b), test.eq(out, ok(\"h\u{e9}llo\"))",
+        );
+        assert_eq!(steps.len(), 1);
+        // wrong input types throw the operation families' type_mismatch
+        let mismatch = |src: &str, expected: &str, received: &str| {
+            let steps = run(src);
+            let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+            assert_eq!(head, crate::idents::id("db.error.type_mismatch"), "{src}");
+            assert_eq!(items[0], Value::string(expected.into()), "{src}");
+            assert_eq!(items[1], Value::string(received.into()), "{src}");
+        };
+        mismatch("string.utf8.encode(out, 1)", "string", "int");
+        mismatch("string.utf8.decode(out, \"hi\")", "bytes", "string");
+        mismatch("string.utf8.decode(out, 1)", "bytes", "int");
+        // an unresolved input is the var-received throw (the string.concat
+        // discipline: strictness is reached after deref)
+        mismatch("string.utf8.encode(out, u)", "string", "var");
+        mismatch("string.utf8.decode(out, u)", "bytes", "var");
     }
 
     // ---- The runtime type-check predicates (int/string/map/box) ----

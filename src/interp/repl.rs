@@ -907,6 +907,29 @@ mod tests {
     }
 
     #[test]
+    fn string_utf8_binds_bytes_and_text() {
+        // the canonical bytes↔text pair: encode prints the canonical
+        // literal, decode reads the ok/fail value reading (glossary
+        // string.utf8.*)
+        assert_eq!(
+            session("string.utf8.encode(out, \"hi\")\n"),
+            "> out = $6869\n ? > "
+        );
+        assert_eq!(
+            session(
+                "string.utf8.decode(out, $e2 86 92)\n"
+                    .replace(" ", "")
+                    .as_str()
+            ),
+            "> out = ok(\"→\")\n ? > "
+        );
+        assert_eq!(
+            session("string.utf8.decode(out, $ff)\n"),
+            "> out = fail()\n ? > "
+        );
+    }
+
+    #[test]
     fn quit_commands_exit() {
         assert_eq!(session(":quit\n"), "> ");
         assert_eq!(session(":q\n"), "> ");
