@@ -42,7 +42,7 @@ map(
     end
 )
 box(
-    db.doc("Basic compound data structure: an id (database id) plus a list of values. Used for both data and calls. Contested name — see open questions. Overloaded by arity: as a type expression, box() matches any box regardless of shape; as a goal, box(x) is the runtime check with the same reading — succeeds iff x derefs to a box value, any shape, lists included; primitives and maps fail it. Never throws (see int).")
+    db.doc("Basic compound data structure: an id (database id) plus a list of values. Used for both data and calls. Contested name — see open questions. Overloaded by arity: as a type expression, box() matches any box regardless of shape; as a goal, box(x) is the runtime check with the same reading — succeeds iff x derefs to a box value, any shape, lists included; primitives and maps fail it. box(v, id, items) is the box value's structural view — v unifies with the box whose id is id and whose items are items. v resolved, the goal decomposes: the id slot unifies with the entity reference (the 0-item box form whose head is the id — a compound box value is a value, not an id) and the items slot with the item list, unresolved slots binding and resolved ones checking; decomposing a list yields its list() id. v unresolved, the goal constructs: box(b, range.to(), [0, 10]) binds b to range.to(0, 10); an unresolved id or items slot fails — construction needs a concrete id, so the goal is order-sensitive like the checks. Never throws (see int).")
     db.schema(value())
     db.schema(goal.builtin())
 
@@ -51,6 +51,16 @@ box(
         test.ok(box(range.to(0, 10)))
         test.fail(box(1))
         test.fail(box({1, 2, 3}))
+
+        box(b, range.to(), [0, 10])
+        test.eq(b, range.to(0, 10))
+
+        box(range.to(0, 10), tag, items)
+        test.eq([range.to(), [0, 10]], [tag, items])
+
+        test.fail(box(_, range.to(0, 10), [0, 10]))
+        test.fail(box(_, range.to(), range.to(0, 10)))
+        test.fail(box("hello", _, _))
     end
 )
 

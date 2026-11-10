@@ -456,6 +456,10 @@ impl Machine {
             ("map.keys", 2) => builtins::map_keys(self, args, cont),
             ("map.values", 2) => builtins::map_values(self, args, cont),
             ("map.items", 2) => builtins::map_items(self, args, cont),
+            // box/3: the box value's structural view (glossary box) —
+            // box(v, id, items): decompose when v resolves, construct when
+            // it doesn't; never throws.
+            ("box", 3) => builtins::box3(self, args, cont),
             // The runtime type-check predicates (stdlib.md "Primitives"):
             // the goal-form mirror of the declarative primitive type
             // expressions (database.md § Types). Never throws — another

@@ -1634,6 +1634,80 @@ pub fn type_check(expected: &'static str, m: &mut Machine, args: &[Term]) -> Flo
     }
 }
 
+// ---- box/3: the box value's structural view (glossary box) ----
+//
+// `box(v, id, items)` holds iff `v` unifies with the box whose head id is
+// `id` and whose items are `items`. `v` decides the mode: resolved, the
+// goal decomposes — the id slot unifies with the 0-item entity-reference
+// form and the items slot with the item list (unresolved slots bind,
+// resolved ones check, plain unification either way); unresolved, the goal
+// constructs — the id slot must read an entity reference and the items slot
+// a list, and the built box unifies into `v`.
+//
+// The failure discipline is box/1's never-throws (the family convention: a
+// check that cannot decide is silent): a compound box value in the id slot
+// (`range.to(0, 10)` is a box value, not a database id), a non-list in the
+// items slot (lists are boxes, not vice versa — decomposing a list yields
+// its `list()` id), a non-box `v`, and an unresolved id/items slot in
+// construct mode (construction needs a concrete id, so the goal is
+// order-sensitive like the type checks) all fail the goal — zero solutions,
+// never a throw.
+pub fn box3(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let v = match materialize(&m.subst, &args[0]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail, // non-ground map key: goal failure (ADR-0004)
+    };
+    match &*v.0 {
+        // Decompose/check: v's head and items unify into the id/items slots.
+        ValueData::Box { id, items } => {
+            let tag = Value::box_(*id, Vec::new());
+            let list = Value::list(items.clone());
+            if unify_term_value(&mut m.subst, &args[1], &tag)
+                && unify_term_value(&mut m.subst, &args[2], &list)
+            {
+                Flow::Proceed
+            } else {
+                Flow::Fail
+            }
+        }
+        // Construct: v unresolved — the id slot must be an entity reference
+        // (0-item box, its head the id) and the items slot a list.
+        ValueData::Var { .. } => {
+            let idv = match materialize(&m.subst, &args[1]) {
+                Some(v) => deref_value(&m.subst, &v),
+                None => return Flow::Fail,
+            };
+            let ValueData::Box {
+                id,
+                items: head_items,
+            } = &*idv.0
+            else {
+                return Flow::Fail; // not a box → no id to read
+            };
+            if !head_items.is_empty() {
+                return Flow::Fail; // a compound box value is not an entity reference
+            }
+            let iv = match materialize(&m.subst, &args[2]) {
+                Some(v) => deref_value(&m.subst, &v),
+                None => return Flow::Fail,
+            };
+            let ValueData::Box {
+                id: list_head,
+                items,
+            } = &*iv.0
+            else {
+                return Flow::Fail; // not a box → not a list
+            };
+            if *list_head != crate::idents::LIST {
+                return Flow::Fail; // lists are boxes, not vice versa
+            }
+            unify_out(m, &args[0], Value::box_(*id, items.clone()))
+        }
+        // Any other shape: not a box → the no answer, never a throw.
+        _ => Flow::Fail,
+    }
+}
+
 // ---- The list and map operation vocabulary (stdlib.md "Lists"/"Maps") ----
 //
 // One failure convention across the whole family (documented in stdlib.md):
@@ -2935,6 +3009,79 @@ mod tests {
         let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
         assert_eq!(head, crate::idents::id("db.error.does_not_exist"));
         assert_eq!(items[0], Value::string("int".into()));
+        assert_eq!(items[1], Value::int(2));
+    }
+
+    // ---- box/3: the box value's structural view ----
+
+    #[test]
+    fn box3_constructs_destructures_and_checks() {
+        // construction: unresolved v binds to id + items — the id slot is
+        // the 0-item entity-reference form
+        let steps = run("box(b, range.to(), [0, 10])");
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(
+            b.iter().find(|(n, _)| n == "b").map(|(_, v)| v.clone()),
+            Some(Value::box_(
+                crate::idents::id("range.to"),
+                vec![Value::int(0), Value::int(10)]
+            ))
+        );
+        // decomposition: resolved v unifies both slots — tag is the 0-item
+        // entity ref, items the list
+        let steps = run("box(range.to(0, 10), tag, items)");
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(
+            b.iter().find(|(n, _)| n == "tag").map(|(_, v)| v.clone()),
+            Some(Value::box_(crate::idents::id("range.to"), Vec::new()))
+        );
+        assert_eq!(
+            b.iter().find(|(n, _)| n == "items").map(|(_, v)| v.clone()),
+            Some(Value::list(vec![Value::int(0), Value::int(10)]))
+        );
+        // partially-ground v unifies item-wise
+        let steps = run("box(range.to(x, 10), range.to(), [0, 10])");
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(
+            b.iter().find(|(n, _)| n == "x").map(|(_, v)| v.clone()),
+            Some(Value::int(0))
+        );
+        // lists are boxes: decomposing yields the list() id; constructing
+        // over list() rebuilds the list
+        let steps = run("box([1, 2], tag, items)");
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(
+            b.iter().find(|(n, _)| n == "tag").map(|(_, v)| v.clone()),
+            Some(Value::box_(crate::idents::LIST, Vec::new()))
+        );
+        assert_eq!(run("box(l, list(), [1, 2])").len(), 1);
+        // check mode: all three ground — holds, and misses on a mismatch
+        assert_eq!(run("box(range.to(0, 10), range.to(), [0, 10])").len(), 1);
+        assert!(run("box(range.to(0, 10), range.to(), [0, 1])").is_empty());
+        // the never-throws discipline: every ill-shaped or unresolved slot
+        // is a plain failure — is_empty pins it at once (a throw would
+        // surface as one Err step)
+        for src in [
+            "box(_, range.to(0, 10), [0, 10])", // compound box value: not an entity ref
+            "box(_, range.to(), range.to(0, 10))", // items: a box, not a list
+            "box(_, 1, [0])",                   // id: not a box at all
+            "box(_, {1}, [0])",                 // a map is not a box
+            r#"box("hello", _, _)"#,            // v: not a box → unification fails
+            "box(_, id, [0])",                  // construct: unresolved id — no id to read
+            "box(_, range.to(), items)",        // construct: unresolved items
+            "box(x, tag, items), x = range.to(0, 10)", // order-sensitive like the type checks
+        ] {
+            assert!(run(src).is_empty(), "{src}");
+        }
+        // arity miss stays the ordinary dispatch-miss throw
+        let steps = run("box(v, [1])");
+        let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.does_not_exist"));
+        assert_eq!(items[0], Value::string("box".into()));
         assert_eq!(items[1], Value::int(2));
     }
 
