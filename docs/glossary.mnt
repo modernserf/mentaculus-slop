@@ -85,7 +85,19 @@ db.shape(
     db.attr.type(list.of(value()))
 )
 list(
-    db.doc("Immutable, ordered collection value. The square-bracket syntax [a, b] is sugar for list(a, b). Goals collected from concurrent solutions form lists. Its db.shape is variadic — the positional grammar has no rest-parameter notation, so list's shape is documented, not encoded: a list matches list.of(t) when every item matches t (see Types in database.md).")
+    db.doc("Immutable, ordered collection value. The square-bracket syntax [a, b] is sugar for list(a, b). Goals collected from concurrent solutions form lists. Its db.shape is variadic — the positional grammar has no rest-parameter notation, so list's shape is documented, not encoded: a list matches list.of(t) when every item matches t (see Types in database.md). list(value) succeeds iff value is a list, fails otherwise.")
+
+    [value]::
+        box(value, [], _)
+    end
+
+    test()::
+        test.ok(list([]))
+        test.ok(list([1, 2, 3]))
+        test.fail(list("hello"))
+        test.fail(list(range.to(0, 10)))
+        test.fail(list({1, 2, 3}))
+    end
 )
 clause(
     db.doc("Head (parameter list) + body (goal list), represented as a \"clause\" box containing two \"list\" boxes. Its box shape is positional: (list-of-parameters, list-of-goals); the parameter types themselves are not fixed, so no db.shape is encoded.")
