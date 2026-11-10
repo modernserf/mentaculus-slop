@@ -36,8 +36,15 @@ string(
     end
 )
 bytes(
-    db.doc("a block of binary data. As a type expression, bytes() matches every bytes value (database.md § Types). No goal form yet: there is no bytes literal syntax (#29), so the engine cannot produce a bytes value and bytes/1 does not exist; it joins int/string/map/box's runtime-check family when the literal lands.")
+    db.doc("a block of binary data. Overloaded by arity: as a type expression, bytes() matches every bytes value (database.md § Types); as a goal, bytes(x) is the runtime check — succeeds iff x derefs to a bytes value (the int/string/map/box runtime-check family). Never throws: another type fails the goal, as does an unresolved argument (see int). Bytes literals: $-prefixed case-insensitive hex with an even digit count, `_` a visual separator between digits, `$` alone the empty bytes value; the printer's canonical form is lowercase without separators (ADR-0027). See stdlib.md \"Primitives\".")
     db.schema(value())
+    db.schema(goal.builtin())
+
+    test()::
+        test.ok(bytes($6869))
+        test.ok(bytes($))
+        test.fail(bytes("hello"))
+    end
 )
 map(
     db.doc("Immutable sorted map (and set) data structure existing alongside lists and boxes; goals with multiple solutions can be collected into maps. A brace collection holds keys with optional values: an item written with the pair arrow (key => value) carries a value; a bare key-only item is a set member, and mixed forms are allowed. Keys are ground at insertion — a key may contain no bindable (unbound) variables, and inserting one fails the insertion; values may contain variables. The _ placeholder is allowed as a key and each occurrence is fresh and distinct ({_, _} has two items). Box keys compare by database-entity identity: box literals reference existing entities and do not create them, so structurally identical box literals denote the same key ({foo(1), foo(1)} is a one-item set). See ADR-0004. Overloaded by arity: as a type expression, map() matches every map value (database.md § Types); as a goal, map(x) is the runtime check — succeeds iff x derefs to a map value; lists are boxes, not maps, so they fail it. Never throws (see int).")
@@ -371,7 +378,7 @@ color.foreground(
     db.constraint(db.constraint.one())
 )
 pattern(
-    db.doc("A 1-bit mask over a variable-size square grid of logical pixels: pattern.size gives the grid dimensions and pattern.data holds the mask bits, tiling across the stroked/filled area. Used for stroke and fill patterns; classic Mac patterns are the 8×8 special case. Referenced by id from style entities. No db.shape: the grid dimensions are not positional box items. The concrete bytes literal syntax needed to write one is open (question #29).")
+    db.doc("A 1-bit mask over a variable-size square grid of logical pixels: pattern.size gives the grid dimensions and pattern.data holds the mask bits, tiling across the stroked/filled area. Used for stroke and fill patterns; classic Mac patterns are the 8×8 special case. Referenced by id from style entities. No db.shape: the grid dimensions are not positional box items. The bytes literal syntax is decided (ADR-0027); the bit packing order within pattern.data remains deferred.")
     db.schema(db.schema())
     db.schema.attr_required(pattern.size())
     db.schema.attr_required(pattern.data())

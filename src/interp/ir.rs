@@ -24,6 +24,9 @@ pub enum Term {
     /// ADR-0026; the comment's replacement lives on the [`Term::Float`]
     /// arm above.
     Str(String),
+    /// A bytes literal (ADR-0027): `Ast::Bytes` lowers here — case-folding
+    /// happened at parse, so the IR carries canonical bytes.
+    Bytes(Vec<u8>),
     /// `_` lowers to `name: None` with a fresh id; every named ident in a
     /// top-level entry shares one `VarId` per name (scope = one entry).
     Var {

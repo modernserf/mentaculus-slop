@@ -31,11 +31,10 @@
 //! (no (name, arity) store key). `throw` is NOT lowered — a runtime builtin
 //! (its payload may be bound at run time).
 //!
-//! Deferred features raise [`LowerError::NotYetImplemented`] at lowering —
-//! reported as REPL errors, never silent failures (ADR-0022(c) amendment:
-//! retired — ADR-0026 landed floats; the variant stays for the next
-//! deliberate deferral). Comprehensions and the control constructs landed
-//! in phase ③, catch in phase ④.
+//! Comprehensions and the control constructs landed in phase ③, catch in
+//! phase ④; the float deferral (ADR-0022(c) amendment) retired with
+//! ADR-0026 and the bytes deferral with ADR-0027 — lowering no longer
+//! rejects any parsed literal.
 
 use crate::ast::{Ast, MapItem, Spanned};
 use crate::interp::builtins;
@@ -46,12 +45,6 @@ use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LowerError {
-    /// The feature parses but is not evaluated yet. Float literals were the
-    /// phase-1 deferral (ADR-0022(c) amendment); ADR-0026 retired it — the
-    /// variant remains the vehicle for the next deliberate deferral (the
-    /// bytes literal, #29, is the likeliest next rider).
-    #[allow(dead_code)]
-    NotYetImplemented(&'static str),
     /// `@` wrapped around something that is not a goal call. ADR-0013
     /// defines splat only over goal calls; the phase-1 plan does not specify
     /// this case, so it errors at lowering (minimal ADR-consistent choice —
@@ -84,7 +77,6 @@ pub enum LowerError {
 impl std::fmt::Display for LowerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NotYetImplemented(what) => write!(f, "not yet implemented: {what}"),
             Self::SplatNotACall => write!(f, "splat (@) must wrap a goal call"),
             Self::BuiltinHeadCollision { head, arity } => write!(f, "{head}/{arity} is a builtin"),
             Self::ControlBlockShape { head, blocks } => {
@@ -224,6 +216,7 @@ impl<'t> Lowerer<'t> {
         match &e.node {
             Ast::Int(i) => Ok(Term::Int(*i)),
             Ast::Float(f) => Ok(Term::Float(*f)),
+            Ast::Bytes(b) => Ok(Term::Bytes(b.clone())),
             Ast::Str(s) => Ok(Term::Str(s.clone())),
             Ast::Ident(name) if name == "_" => Ok(self.fresh_unnamed()),
             // Bare idents are always variables — `ok` is a var; the goal is
@@ -1136,6 +1129,24 @@ mod tests {
         assert!(matches!(
             &flat(&[goal])[0],
             Goal::Call { args, .. } if matches!(args[0], Term::Float(_))
+        ));
+    }
+
+    #[test]
+    fn bytes_literals_lower() {
+        // ADR-0027: `Ast::Bytes` lowers to `Term::Bytes` — every parsed
+        // literal now reaches the machine (the deferral variant is gone)
+        let (goal, _) = lower_src("x = $A9F4_F00F").unwrap();
+        assert!(matches!(
+            &flat(&[goal])[0],
+            Goal::Call { head, args }
+                if head == "=" && matches!(&args[1], Term::Bytes(b) if *b == [0xA9, 0xF4, 0xF0, 0x0F])
+        ));
+        // empty bytes: `$` alone
+        let (goal, _) = lower_src("x = $").unwrap();
+        assert!(matches!(
+            &flat(&[goal])[0],
+            Goal::Call { args, .. } if matches!(&args[1], Term::Bytes(b) if b.is_empty())
         ));
     }
 

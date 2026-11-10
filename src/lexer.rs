@@ -11,6 +11,9 @@ pub enum TokType {
     Int,
     Float,
     Str,
+    /// `$`-prefixed hex bytes literal (ADR-0027); the raw slice is kept —
+    /// case-folding and the pair decode happen at the parser.
+    Bytes,
     Ident,
     Operator,
     /// `=>` — map-pair syntax (ADR-0005); not an operator, no prefix form.
@@ -151,6 +154,62 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
                 } else {
                     TokType::Int
                 },
+                text: src[start..i].to_string(),
+                span: Span { start, end: i },
+            });
+            continue;
+        }
+        if c == b'$' {
+            // ADR-0027: the `$`-prefixed hex bytes literal. `$` followed by a
+            // hex digit begins the digit run; `_` is a visual separator,
+            // accepted only between two hex digits. `$` followed by any other
+            // non-ident character is the empty bytes literal (zero digits is
+            // a valid even count — round-trip closure: the printer renders an
+            // empty bytes value and the parser must take it back); an ident
+            // character there (`$xyz`, `$_`) is an error, not a literal.
+            let start = i;
+            i += 1;
+            if i < s.len() && s[i].is_ascii_hexdigit() {
+                let mut digits = 1usize;
+                let mut prev_hex = true;
+                i += 1; // consume the first digit the condition just checked
+                while i < s.len() {
+                    let b = s[i];
+                    if b.is_ascii_hexdigit() {
+                        digits += 1;
+                        prev_hex = true;
+                        i += 1;
+                    } else if b == b'_' {
+                        if !prev_hex || !s.get(i + 1).is_some_and(|b| b.is_ascii_hexdigit()) {
+                            return Err(LexError {
+                                span: Span { start, end: i + 1 },
+                                message: "misplaced `_` in bytes literal".into(),
+                            });
+                        }
+                        prev_hex = false;
+                        i += 1;
+                    } else {
+                        break;
+                    }
+                }
+                // The run must stop at a non-ident character (else `$a9g4`
+                // would silently lex as `$a9` plus the ident `g4`) and hold
+                // an even number of hex digits (`$100` has no canonical
+                // split; `$0100` says what it means).
+                if (i < s.len() && is_ident_char(s[i])) || digits % 2 != 0 {
+                    return Err(LexError {
+                        span: Span { start, end: i },
+                        message: "malformed bytes literal".into(),
+                    });
+                }
+            } else if i < s.len() && is_ident_char(s[i]) {
+                return Err(LexError {
+                    span: Span { start, end: i + 1 },
+                    message: "expected hex digit after `$`".into(),
+                });
+            }
+            toks.push(Tok {
+                ty: TokType::Bytes,
                 text: src[start..i].to_string(),
                 span: Span { start, end: i },
             });
@@ -448,5 +507,70 @@ mod tests {
         assert_eq!(e.span, Span { start: 0, end: 2 });
         // a digit after the dot is a valid float, not an ident
         assert!(lex("1.5").is_ok());
+    }
+
+    #[test]
+    fn lexes_bytes_literals() {
+        // ADR-0027: `$` hex, case-insensitive, `_` separators; the raw
+        // slice rides the token (decoded at the parser)
+        assert_eq!(types("$A9F4_F00F"), vec![TokType::Bytes]);
+        assert_eq!(types("$6869"), vec![TokType::Bytes]);
+        assert_eq!(types("$00"), vec![TokType::Bytes]);
+        assert_eq!(texts("$A9F4_F00F"), vec!["$A9F4_F00F"]);
+        // zero digits is the empty bytes literal — round-trip closure
+        assert_eq!(types("$"), vec![TokType::Bytes]);
+        assert_eq!(texts("$"), vec!["$"]);
+        // bare `$` in punctuation context is the empty literal, not an
+        // error (`foo($)` is one empty-bytes argument)
+        assert_eq!(
+            types("foo($)"),
+            vec![
+                TokType::Ident,
+                TokType::OpenParen,
+                TokType::Bytes,
+                TokType::CloseParen
+            ]
+        );
+        assert_eq!(
+            types("[$, $ff]"),
+            vec![
+                TokType::OpenBracket,
+                TokType::Bytes,
+                TokType::Separator,
+                TokType::Bytes,
+                TokType::CloseBracket
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_bytes_literals() {
+        // odd digit count: no canonical split — write $0100
+        let e = lex("$100").unwrap_err();
+        assert!(e.message.contains("malformed bytes"));
+        // `$a9g4` must not silently lex as `$a9` plus the ident `g4`
+        let e = lex("$a9g4").unwrap_err();
+        assert!(e.message.contains("malformed bytes"));
+        assert_eq!(e.span, Span { start: 0, end: 3 });
+        // three hex digits stopping cleanly: same message
+        assert!(lex("$abc").is_err());
+        // `_` only between two hex digits: trailing, leading, doubled,
+        // and separator-adjacent
+        assert!(lex("$a9_f4_").unwrap_err().message.contains("misplaced"));
+        assert!(
+            lex("$_a9f4")
+                .unwrap_err()
+                .message
+                .contains("expected hex digit")
+        );
+        assert!(lex("$a9__f4").unwrap_err().message.contains("misplaced"));
+        assert!(lex("$a9_ f4").unwrap_err().message.contains("misplaced"));
+        // `$` followed by an ident character is not the empty literal
+        assert!(
+            lex("$xyz")
+                .unwrap_err()
+                .message
+                .contains("expected hex digit")
+        );
     }
 }

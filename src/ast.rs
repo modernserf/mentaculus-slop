@@ -29,6 +29,9 @@ pub enum Ast {
     Float(f64),
     /// Escape-decoded string content.
     Str(String),
+    /// `$`-prefixed hex bytes literal (ADR-0027): case-folded at parse —
+    /// `$FF` and `$ff` are the same literal; `$` alone is empty bytes.
+    Bytes(Vec<u8>),
     /// Variables, placeholders (`_`).
     Ident(String),
     /// `[..]`

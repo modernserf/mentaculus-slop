@@ -64,11 +64,10 @@
 //! or a variable bound to a stored clause value).
 //!
 //! The runtime type-check predicates (stdlib.md "Primitives") — `int/1`,
-//! `float/1`, `string/1`, `map/1`, `box/1` — are native as well: the
+//! `float/1`, `string/1`, `bytes/1`, `map/1`, `box/1` — are native as well: the
 //! goal-form mirror of the declarative primitive type expressions
 //! (database.md § Types; the range/ok one-entity-two-readings overload
-//! precedent). `bytes/1` joins when its value form exists (the bytes
-//! literal is #29).
+//! precedent; `float` joined ADR-0026's literal landing, `bytes` ADR-0027's).
 
 use crate::db::{ConstraintKind, Datom, Op, TxError};
 use crate::interp::ir::{Goal, Term};
@@ -284,14 +283,13 @@ pub const HEAD_NAMES: &[&str] = &[
     "map.items",
     // The runtime type-check predicates (stdlib.md "Primitives"): the
     // goal-form mirror of the declarative primitive type expressions
-    // (database.md § Types). `bytes` joins when its value form exists (the
-    // bytes literal is #29) — marking it now would document ahead of the
-    // engine, which the drift test forbids. `float` joined with ADR-0026's
-    // literal landing. All feed the lowering collision check and seed the
-    // printer.
+    // (database.md § Types). `float` joined with ADR-0026's literal
+    // landing, `bytes` with ADR-0027's. All feed the lowering collision
+    // check and seed the printer.
     "int",
     "float",
     "string",
+    "bytes",
     "map",
     "box",
 ];
@@ -997,6 +995,7 @@ fn term_shape_name(m: &Machine, t: &Term) -> String {
     match t {
         Term::Int(_) => "int".to_string(),
         Term::Float(_) => "float".to_string(),
+        Term::Bytes(_) => "bytes".to_string(),
         Term::Str(_) => "str".to_string(),
         Term::Var { .. } => match materialize(&m.subst, t) {
             Some(v) => deref_value(&m.subst, &v).type_name().to_string(),
@@ -1230,17 +1229,18 @@ pub fn map_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
 
 /// Re-embed a materialized `Value` as an IR `Term` — shared by `apply`'s
 /// dynamic paths (an args list carried in a var; a goal box carried in a
-/// var). Int/Float/Str/Box/Map round-trip (box head uuids pass through; map
-/// entries keep their `Option` value shape); a var leaf carrying an id
-/// re-embeds as `Term::Var { id }` and stays LIVE against `subst` —
-/// materialize resolves it when the pushed call runs. `Bytes`/
-/// id-less vars are unreachable in phase-1 IR — `debug_assert` plus the
-/// honest throw (`type_mismatch("term", received)`) instead of a panic.
+/// var). Int/Float/Str/Bytes/Box/Map round-trip (box head uuids pass
+/// through; map entries keep their `Option` value shape); a var leaf
+/// carrying an id re-embeds as `Term::Var { id }` and stays LIVE against
+/// `subst` — materialize resolves it when the pushed call runs. An id-less
+/// var is unreachable — `debug_assert` plus the honest throw
+/// (`type_mismatch("term", received)`) instead of a panic.
 fn value_to_term(v: &Value) -> Result<Term, Value> {
     match &*v.0 {
         ValueData::Int(i) => Ok(Term::Int(*i)),
         ValueData::Float(f) => Ok(Term::Float(*f)),
         ValueData::String(s) => Ok(Term::Str(s.clone())),
+        ValueData::Bytes(b) => Ok(Term::Bytes(b.clone())),
         ValueData::Box { id, items } => {
             let mut out = Vec::with_capacity(items.len());
             for item in items {
@@ -1267,8 +1267,8 @@ fn value_to_term(v: &Value) -> Result<Term, Value> {
             name: Some(name.clone()),
             id: id.clone(),
         }),
-        ValueData::Bytes(_) | ValueData::Var { id: None, .. } => {
-            debug_assert!(false, "value_to_term over unreachable phase-1 IR: {v:?}");
+        ValueData::Var { id: None, .. } => {
+            debug_assert!(false, "value_to_term over an id-less var: {v:?}");
             Err(type_mismatch("term", v.type_name()))
         }
     }
@@ -1765,7 +1765,7 @@ pub fn string_concat(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Fl
 // check yet, which makes the predicates order-sensitive (`int(x), x = 1`
 // fails; `x = 1, int(x)` proceeds).
 //
-// `bytes/1` awaits its value form (the bytes literal is #29). The general
+// `bytes/1` joined with ADR-0027's literal landing. The general
 // walker over compound type expressions — schema refs, shapes, unions —
 // stays with the planned `type.check(expr, value)` (database.md §
 // Conformity); these predicates are its primitive-ref spellings.
@@ -3121,7 +3121,10 @@ mod tests {
         // take pairs and set members alike.
         for src in [
             "int(1)",
+            "float(1.5)",
             r#"string("hello")"#,
+            "bytes($6869)",
+            "bytes($)",
             "map({1, 2, 3})",
             "map({1 => 10})",
             "map({})",
@@ -3142,6 +3145,8 @@ mod tests {
             r#"int("hello")"#,
             "int([1])", // a list is a box, not an int
             "string(1)",
+            "bytes(1)",
+            r#"bytes("hi")"#,
             "map([1, 2, 3])", // a list is a box, not a map
             "box(1)",
             "box({1, 2})",   // a map is not a box

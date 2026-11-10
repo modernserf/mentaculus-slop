@@ -166,6 +166,19 @@ fn render_float(f: f64) -> String {
     if s.contains('.') { s } else { format!("{s}.0") }
 }
 
+/// ADR-0027: the bytes literal renderer — `$` + lowercase hex, no
+/// separators (the canonical form; `_` is source-only), empty bytes as bare
+/// `$` (the zero-digit case — round-trip closure). One canonical spelling:
+/// parse case-folds, so the rendering always re-parses to the same value.
+fn render_bytes(b: &[u8]) -> String {
+    let mut s = String::with_capacity(1 + 2 * b.len());
+    s.push('$');
+    for byte in b {
+        s.push_str(&format!("{byte:02x}"));
+    }
+    s
+}
+
 fn render_value(v: &Value, idents: &Idents, display_top: bool) -> String {
     match &*v.0 {
         ValueData::Int(i) => i.to_string(),
@@ -182,8 +195,9 @@ fn render_value(v: &Value, idents: &Idents, display_top: bool) -> String {
                 quote(s)
             }
         }
-        // Unreachable in phase 1: no literal syntax (open question #29).
-        ValueData::Bytes(_) => "<bytes>".into(),
+        // ADR-0027: the bytes literal — canonical lowercase hex, `$`
+        // prefix, empty bytes as bare `$`.
+        ValueData::Bytes(b) => render_bytes(b),
         ValueData::Box { id, items } if *id == core_idents::LIST => {
             // List sugar renders back as brackets (transcript: log([1, 2, 3])
             // prints `[1, 2, 3]`, not `list(1, 2, 3)`).
@@ -421,6 +435,27 @@ mod tests {
         assert_eq!(render(&Value::float(f64::NAN), &idents), "nan");
         assert_eq!(render(&Value::float(f64::INFINITY), &idents), "inf");
         assert_eq!(render(&Value::float(f64::NEG_INFINITY), &idents), "-inf");
+    }
+
+    #[test]
+    fn round_trips_bytes() {
+        // ADR-0027: every bytes value prints back — `$` alone for empty
+        let mut idents = Idents::new();
+        roundtrip(Value::bytes([]), &mut idents);
+        roundtrip(Value::bytes([0x00]), &mut idents);
+        roundtrip(Value::bytes([0xff]), &mut idents);
+        roundtrip(Value::bytes([0xa9, 0xf4, 0xf0, 0x0f]), &mut idents);
+        roundtrip(Value::bytes(0u32.to_be_bytes()), &mut idents);
+    }
+
+    #[test]
+    fn bytes_render_canonical_lowercase_hex() {
+        // one canonical spelling: lowercase, no separators — input case
+        // and `_` separators are parse-time sugar, not value structure
+        let idents = Idents::new();
+        assert_eq!(render(&Value::bytes([]), &idents), "$",);
+        assert_eq!(render(&Value::bytes([0xa9, 0xf4]), &idents), "$a9f4");
+        assert_eq!(render(&Value::bytes([0x00, 0xff]), &idents), "$00ff");
     }
 
     #[test]

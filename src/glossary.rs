@@ -321,6 +321,7 @@ fn compile_value(
     match node {
         Ast::Int(i) => Ok(Value::int(*i)),
         Ast::Float(f) => Ok(Value::float(*f)),
+        Ast::Bytes(b) => Ok(Value::bytes(b.clone())),
         Ast::Str(s) => Ok(Value::string(s.clone())),
         Ast::Box { head, items } => {
             let id = id_existing(db, pending, head).ok_or_else(|| LoadError::UnknownIdent {
@@ -470,6 +471,7 @@ fn compile_clause_term(
     match node {
         Ast::Int(i) => Ok(Value::int(*i)),
         Ast::Float(f) => Ok(Value::float(*f)),
+        Ast::Bytes(b) => Ok(Value::bytes(b.clone())),
         Ast::Str(s) => Ok(Value::string(s.clone())),
         // `_` is a fresh unnamed var per occurrence — the placeholder
         // precedent (`fresh_unnamed`); unnamed vars render as `_`

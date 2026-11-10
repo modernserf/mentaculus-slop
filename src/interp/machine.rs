@@ -475,6 +475,7 @@ impl Machine {
             ("int", 1) => builtins::type_check("int", self, args),
             ("float", 1) => builtins::type_check("float", self, args),
             ("string", 1) => builtins::type_check("string", self, args),
+            ("bytes", 1) => builtins::type_check("bytes", self, args),
             ("map", 1) => builtins::type_check("map", self, args),
             ("box", 1) => builtins::type_check("box", self, args),
             _ => {
@@ -1039,6 +1040,7 @@ pub(crate) fn rename_term(map: &mut HashMap<VarId, VarId>, t: &Term) -> Term {
         Term::Int(i) => Term::Int(*i),
         Term::Float(f) => Term::Float(*f),
         Term::Str(s) => Term::Str(s.clone()),
+        Term::Bytes(b) => Term::Bytes(b.clone()),
         Term::Var { name, id } => Term::Var {
             name: name.clone(),
             id: map.entry(id.clone()).or_insert_with(VarId::fresh).clone(),

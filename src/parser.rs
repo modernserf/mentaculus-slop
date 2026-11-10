@@ -452,6 +452,23 @@ impl Parser {
                     span: tok.span,
                 })
             }
+            TokType::Bytes => {
+                // ADR-0027: the bytes literal — case-folded at decode, so
+                // `$FF` and `$ff` are the same literal. The lexer validated
+                // the shape (even digit count, `_` placement, ident-char
+                // stop); decode failure is unreachable but reported rather
+                // than unwrapped.
+                match decode_hex_bytes(&tok.text) {
+                    Some(bytes) => Some(Spanned {
+                        node: Ast::Bytes(bytes),
+                        span: tok.span,
+                    }),
+                    None => {
+                        self.error(tok.span, "malformed bytes literal");
+                        None
+                    }
+                }
+            }
             TokType::Ident => self.finish_ident(tok),
             TokType::Operator => {
                 // operator-as-box-head: `=(a, b)` is the prefix form of `a = b`
@@ -787,6 +804,21 @@ fn decode_escapes(raw: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// Decode a lexed `Bytes` token's raw text (`$` + hex digits + `_`,
+/// ADR-0027) into bytes, case-folded. The lexer validated the shape — even
+/// digit count, `_` placement, ident-char stop — so only the pair decode
+/// remains; `None` is unreachable but kept as the honest failure path.
+fn decode_hex_bytes(raw: &str) -> Option<Vec<u8>> {
+    let hex: String = raw.chars().filter(|c| *c != '$' && *c != '_').collect();
+    if hex.len() % 2 != 0 {
+        return None;
+    }
+    (0..hex.len())
+        .step_by(2)
+        .map(|k| u8::from_str_radix(&hex[k..k + 2], 16).ok())
+        .collect()
+}
+
 /// Coarse kind name, for concise test assertions.
 impl Ast {
     #[cfg_attr(not(test), allow(dead_code))]
@@ -887,6 +919,24 @@ mod tests {
         assert!(fmt("nan.foo").contains("Ident"));
         // `==` heads a box (the operator-entity entry form, ADR-0024)
         assert_eq!(ok("==(a, b)")[0].node.kind(), "Box");
+    }
+
+    #[test]
+    fn parses_bytes_literals() {
+        // ADR-0027: `$` hex decoded at the parser, case-folded
+        if let Ast::BinaryOp { rhs, .. } = &ok("x = $A9F4_F00F")[0].node {
+            assert_eq!(rhs.node, Ast::Bytes(vec![0xA9, 0xF4, 0xF0, 0x0F]));
+        } else {
+            panic!("expected binary op");
+        }
+        // case-folding: `$ff` and `$fF` are the same literal
+        assert_eq!(ok("$ff")[0].node, ok("$fF")[0].node);
+        // `$` alone is empty bytes (the zero-digit case)
+        assert_eq!(ok("$")[0].node, Ast::Bytes(vec![]));
+        // in collection context
+        assert_eq!(ok("[$00, $ff]")[0].node.kind(), "List");
+        // no unary-minus fold: `-$ff` is the inert prefix box, like -y
+        assert!(fmt("x = -$ff").contains("PrefixOp"));
     }
 
     #[test]

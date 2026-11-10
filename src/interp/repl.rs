@@ -878,6 +878,17 @@ mod tests {
     }
 
     #[test]
+    fn bytes_literals_bind_and_print_canonically() {
+        // ADR-0027: the literal binds; the printer emits the canonical
+        // form — lowercase, separators gone (input `$dead_beef` prints
+        // `$deadbeef`)
+        assert_eq!(session("x = $dead_beef\n"), "> x = $deadbeef\n ? > ");
+        // the runtime check accepts its type and fails another
+        assert_eq!(session("bytes($6869)\n"), "> ok()\n ? > ");
+        assert_eq!(session("bytes(\"hi\")\n"), "> fail()\n> ");
+    }
+
+    #[test]
     fn parse_errors_report_line_and_col() {
         // the parser's end-of-input span is the last token's end (here: the
         // trailing separator), rendered over the accumulated buffer

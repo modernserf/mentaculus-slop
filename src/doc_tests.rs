@@ -130,6 +130,10 @@ fn parses_language_doc_examples() {
         // Box literals
         "foo.bar(123, \"hello\", baz.quux())",
         "baz()",
+        // Bytes literal (ADR-0027): `$` hex, `_` separators, `$` empty
+        "$A9F4_F00F",
+        "$6869",
+        "$",
         // List sugar
         "[123, \"hello\"]",
         // Application: clause in argument position

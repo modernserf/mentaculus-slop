@@ -32,6 +32,7 @@ pub fn materialize(subst: &Subst, t: &Term) -> Option<Value> {
         Term::Int(i) => Some(Value::int(*i)),
         Term::Float(f) => Some(Value::float(*f)),
         Term::Str(s) => Some(Value::string(s.clone())),
+        Term::Bytes(b) => Some(Value::bytes(b.clone())),
         Term::Var { name, id } => Some(subst.get(id).cloned().unwrap_or_else(|| {
             Value::var_trail(name.clone().unwrap_or_else(|| "_".into()), id.clone())
         })),
