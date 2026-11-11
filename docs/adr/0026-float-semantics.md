@@ -134,7 +134,7 @@ Forces:
    note, documented not fixed: `!=` pairs with `=` (not unifiable —
    ADR-0022(d) pin), `==` pairs with the numeric tier; a negated
    numeric-equality predicate is deliberately absent (expressible as
-   `try_then_else`; revisit on need).
+   the try/then/else soft cut; revisit on need).
 8. **The equality landscape is stated, not an accident** — three relations,
    each with one rule and no exceptions:
    | | `1` vs `1.0` | `-0.0` vs `0.0` | `nan` vs `nan` |

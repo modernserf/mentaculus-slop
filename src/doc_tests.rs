@@ -144,12 +144,12 @@ fn parses_language_doc_examples() {
         "log(\"A\")\nuse(foo(result, \"input\"))\nlog(\"C\")\n\nprovide(foo(result, input)::\n    log(\"B\")\n    check(input) // TODO: what happens if this fails?\n    result = \"result\"\nend, [\n    // code in this scope can `use(foo(result, input))`\n])\nlog(\"D\")",
         // catch/throw (verbatim)
         "catch(bar(message)::\n    log(\"B\")\nend, [\n    // code in this scope can `throw(bar(error))`\n    log(\"A\")\n    throw(bar(\"error\"))\n    // code after this point is unreachable\n])\nlog(\"C\")",
-        // try_then_else: instantiated from try_then_else([try...], [then...], [else...])
-        "try_then_else([try_one()], [then_two()], [else_three()])",
+        // try/then/else (ADR-0030(6)): instantiated from the block syntax
+        "try try_one() then then_two() else else_three() end",
         // Collection / comprehensions
         "list.collect(list, predicate)",
         "map.collect(map, predicate)",
-        "list = [x for try_and([sleep(1000), x = 1], [x = 2])]",
+        "list = [x for try sleep(1000), x = 1 and x = 2 end]",
         "list = [x for predicate(y), another_predicate(x, y)]",
         // comprehension ≡ list.collect with inline clause
         "list.collect(list, [x]::\n    predicate(y)\n    another_predicate(x, y)\nend)",

@@ -34,7 +34,7 @@
 //!
 //! Phase ③ additions (all over the same kernel; the splice/resume contracts
 //! and the generator discipline are untouched): `Predicate::IfElse` —
-//! `try_then_else`, the soft cut — runs via a guard choicepoint plus a
+//! the try/then/else soft cut (ADR-0030(6) block syntax) — runs via a guard choicepoint plus a
 //! machine-synthesized, owner-tagged [`Predicate::Witness`] marker: each IfElse
 //! execution allocates its own serial and the guard reads only its own
 //! serial on pop, so nested constructs cannot pollute each other's else
@@ -86,7 +86,7 @@ enum Resume {
         args: Vec<Term>,
         cont: Cont,
     },
-    /// try_then_else's guard (phase ③): pushed before the try block runs,
+    /// the soft cut's guard (phase ③): pushed before the try block runs,
     /// popped only after everything above it is exhausted. If the owner's
     /// witness ran (its serial is in `witness_seen`), the try block produced
     /// at least one candidate → the IfElse contributes nothing more (fail
@@ -416,14 +416,14 @@ impl Machine {
             ("range.through", 3) => builtins::range_through(self, args, cont),
             ("range", 2) => builtins::range_member(self, args, cont),
             // Phase ③: the collection mechanism (ADR-0014) and the runtime
-            // application/string heads. `try_then_else`/`try_and` have NO
+            // application/string heads. the try constructs have NO
             // arms here — lowering rewrites their predicate-position calls first
-            // (IfElse / Conj); a splat-hoisted `@try_then_else(...)` call
+            // (IfElse / Conj); a splat-hoisted arithmetic call
             // dispatch-misses below, which is the pinned outcome (splat over
             // a control construct is meaningless — control constructs are
             // not value-producing). Phase ④: `throw` dispatches (runtime
             // builtin — ADR-0011 decision 6); `catch` has NO arm for the
-            // same reason as try_then_else (lowering rewrites it first; the
+            // same reason as the soft cut (lowering rewrites it first; the
             // splat-hoisted `@catch(h, [g])` → `catch(out, h, [g])`
             // dispatch-misses below, pinned acceptable).
             ("list.collect", 2) => builtins::list_collect(self, args, cont),
@@ -2114,7 +2114,7 @@ twice.over(
             .unwrap_or_else(|| panic!("no binding for {name}"))
     }
 
-    /// Every try_then_else / comprehension / apply test needs bindings by
+    /// Every soft-cut / comprehension / apply test needs bindings by
     /// name; this keeps the assertions readable.
     fn get(bindings: &[(String, Value)], name: &str) -> Value {
         bindings
@@ -2284,13 +2284,13 @@ twice.over(
         // NOTHING; n = 2 inserts. If the skip misbehaved into a
         // whole-collect failure this would be {}.
         let steps = run(concat!(
-            "map.collect(m, [x]:: range.to(n, 1, 3), ",
-            "try_then_else([n > 1], [x = n], []) end)"
+            "map.collect(m, [x]:: range.to(n, 1, 3)\n",
+            "try n > 1 then x = n end end)"
         ));
         assert_eq!(get(steps[0].as_ref().unwrap(), "m"), int_map(&[(2, None)]));
         // the degenerate form: zero try solutions, the empty else leaves x
         // unbound → {}
-        let steps = run("map.collect(m, [x]:: try_then_else([fail()], [x = 1], []) end)");
+        let steps = run("map.collect(m, [x]:: try fail() then x = 1 end end)");
         assert_eq!(get(steps[0].as_ref().unwrap(), "m"), int_map(&[]));
         // a non-ground key (a box containing an unbound var) is skipped too
         let steps = run("map.collect(m, [k]:: k = foo(never) end)");
@@ -2353,19 +2353,19 @@ twice.over(
         // for_each_solution checkpoints the counter, so r = 2
         let steps = run(concat!(
             "q(out):: list.collect(out, [x]:: range.to(x, 1, 2) end) end\n",
-            "try_then_else([q(l), fail()], [r = 1], [r = 2])"
+            "try q(l), fail() then r = 1 else r = 2 end"
         ));
         assert_eq!(steps.len(), 1);
         assert_eq!(int_binding(steps[0].as_ref().unwrap(), "r"), 2);
     }
 
-    // ---- Phase ③: try_then_else (the soft cut) ----
+    // ---- Phase ③: the soft cut (try/then/else, ADR-0030(6)) ----
 
     #[test]
-    fn try_then_else_classify_then_and_else_fallthrough() {
+    fn soft_cut_classify_then_and_else_fallthrough() {
         let src = concat!(
-            "classify(x, out):: try_then_else([x > 0], [out = \"pos\"], ",
-            "[out = \"nonpos\"]) end\n",
+            "classify(x, out):: try x > 0 then out = \"pos\"\n",
+            "else out = \"nonpos\" end end\n",
         );
         let steps = run(&format!("{src}classify(5, r)"));
         assert_eq!(str_binding(steps[0].as_ref().unwrap(), "r"), "pos");
@@ -2376,13 +2376,13 @@ twice.over(
     }
 
     #[test]
-    fn try_then_else_every_try_solution_flows_through_then() {
+    fn soft_cut_every_try_solution_flows_through_then() {
         // each try candidate drives the then block with that candidate's
         // bindings; the else never runs (then succeeded, and even if it
         // hadn't the witnesses would suppress it)
         let steps = run(concat!(
-            "both(x, y):: try_then_else([range.to(x, 1, 3)], [y = x * 10], ",
-            "[y = 0]) end\n",
+            "both(x, y):: try range.to(x, 1, 3) then y = x * 10\n",
+            "else y = 0 end end\n",
             "both(x, y)"
         ));
         assert_eq!(steps.len(), 2);
@@ -2396,7 +2396,7 @@ twice.over(
     fn then_block_generators_enumerate_under_each_try_solution() {
         // x ∈ {1, 2} (half-open): x=1 → range.to(y, 1, 1) is empty → that
         // try candidate contributes nothing; x=2 → y=1 — exactly [(2, 1)]
-        let steps = run("try_then_else([range.to(x, 1, 3)], [range.to(y, 1, x)], [])");
+        let steps = run("try range.to(x, 1, 3) then range.to(y, 1, x) end");
         assert_eq!(steps.len(), 1);
         let b = steps[0].as_ref().unwrap();
         assert_eq!((int_binding(b, "x"), int_binding(b, "y")), (2, 1));
@@ -2405,7 +2405,7 @@ twice.over(
     #[test]
     fn else_reruns_per_outer_solution_when_try_is_empty() {
         // the transcript's z/q entry: the guard re-pushes on every pass
-        let steps = run("range.to(z, 1, 3), try_then_else([fail()], [q = 1], [q = z])");
+        let steps = run("range.to(z, 1, 3), try fail() then q = 1 else q = z end");
         assert_eq!(steps.len(), 2);
         for (step, (z, q)) in steps.iter().zip([(1, 1), (2, 2)]) {
             let b = step.as_ref().unwrap();
@@ -2419,7 +2419,7 @@ twice.over(
         // boundary, BEFORE the then block runs — so a try that yields
         // candidates whose then always fails produces no top-level
         // solution yet still suppresses else (x = 99 never binds)
-        let steps = run("try_then_else([range.to(x, 1, 3)], [fail()], [x = 99])");
+        let steps = run("try range.to(x, 1, 3) then fail() else x = 99 end");
         assert!(steps.is_empty());
     }
 
@@ -2428,14 +2428,14 @@ twice.over(
         // an empty conjunction is one trivial candidate (Conj([])
         // precedent): the witness runs immediately, then runs once, else
         // suppressed
-        let steps = run("try_then_else([], [e = 1], [e = 2])");
+        let steps = run("try then e = 1 else e = 2 end");
         assert_eq!(steps.len(), 1);
         assert_eq!(int_binding(steps[0].as_ref().unwrap(), "e"), 1);
     }
 
     #[test]
     fn throw_in_try_unwinds() {
-        let steps = run("try_then_else([oops(1)], [x = 1], [x = 2])");
+        let steps = run("try oops(1) then x = 1 else x = 2 end");
         assert_eq!(
             thrown_message(steps[0].as_ref().unwrap_err()),
             "oops/1 does not exist"
@@ -2447,14 +2447,13 @@ twice.over(
         // inner IfElse in the then block: inner witnesses count toward the
         // outer try/then segment (the inner IfElse IS an outer try-block
         // predicate); both guards suppress their else
-        let steps =
-            run("try_then_else([ok()], [try_then_else([ok()], [a = 1], [a = 2])], [a = 3])");
+        let steps = run("try ok() then try ok() then a = 1 else a = 2 end else a = 3 end");
         assert_eq!(steps.len(), 1);
         assert_eq!(int_binding(steps[0].as_ref().unwrap(), "a"), 1);
         // inner IfElse in the try block
         let steps = run(concat!(
-            "try_then_else([try_then_else([ok()], [x = 1], []), x = 1], ",
-            "[y = 1], [y = 2])"
+            "try try ok() then x = 1 end, x = 1\n",
+            "then y = 1 else y = 2 end"
         ));
         assert_eq!(steps.len(), 1);
         let b = steps[0].as_ref().unwrap();
@@ -2470,30 +2469,28 @@ twice.over(
         // block has no solutions); a shared counter would read the inner
         // mark and wrongly suppress it. Owner scoping fixes this: the
         // outer guard only ever sees its own serial.
-        let steps = run("try_then_else([try_then_else([x = 1], [fail()], [])], [y = 1], [y = 2])");
+        let steps = run("try try x = 1 then fail() end then y = 1 else y = 2 end");
         assert_eq!(steps.len(), 1);
         assert_eq!(int_binding(steps[0].as_ref().unwrap(), "y"), 2);
         // same shape with the failing inner IfElse as a non-final try predicate
-        let steps =
-            run("try_then_else([try_then_else([x = 1], [fail()], []), y = 1], [z = 1], [z = 2])");
+        let steps = run("try try x = 1 then fail() end, y = 1 then z = 1 else z = 2 end");
         assert_eq!(steps.len(), 1);
         assert_eq!(int_binding(steps[0].as_ref().unwrap(), "z"), 2);
         // the succeeding sibling is unchanged: an inner IfElse that succeeds
         // inside the outer try block still suppresses the outer else — via
         // the OUTER witness (it runs once the inner predicate succeeded), not
         // the inner one
-        let steps =
-            run("try_then_else([try_then_else([ok()], [a = 1], [a = 2])], [b = 1], [b = 2])");
+        let steps = run("try try ok() then a = 1 else a = 2 end then b = 1 else b = 2 end");
         assert_eq!(steps.len(), 1);
         assert_eq!(int_binding(steps[0].as_ref().unwrap(), "b"), 1);
     }
 
-    // ---- Phase ③: try_and ≡ sequential conjunction (ADR-0022(b)) ----
+    // ---- Phase ③: try/and ≡ sequential conjunction (ADR-0022(b)) ----
 
     #[test]
-    fn try_and_is_ordinary_conjunction() {
+    fn try_and_block_is_ordinary_conjunction() {
         // solution set AND order match the direct spelling
-        let lifted = run("try_and([range.to(a, 1, 3)], [b = a * a])");
+        let lifted = run("try range.to(a, 1, 3) and b = a * a end");
         let direct = run("range.to(a, 1, 3), b = a * a");
         assert_eq!(lifted.len(), direct.len());
         for (l, d) in lifted.iter().zip(direct.iter()) {
@@ -2751,14 +2748,14 @@ twice.over(
         // the machine's own materialization of control flow round-trips
         // through the stored-predicate reader: a clause literal whose body lowers
         // to IfElse/Catch materializes to the documented boxes
-        // (try_then_else(3 predicate lists), catch(handlerClause, [body])), and
+        // (try_then_else(3 predicate lists) — the IfElse serialization box,
+        // ADR-0030(6) — catch(handlerClause, [body])), and
         // stored_predicates rebuilds runnable IR from them — the same shapes the
         // glossary loader compiles. Both control-flow provenances (loader-
         // minted v7 heads, machine-materialized UUIDv5 heads) resolve by
         // name and run identically.
-        let (steps, _) = run_loaded(
-            "c = [x]:: try_then_else([x = 1], [test.eq(x, 1)], [fail()]) end, test.ok(c)",
-        );
+        let (steps, _) =
+            run_loaded("c = [x]:: try x = 1 then test.eq(x, 1) else fail() end end, test.ok(c)");
         assert_eq!(steps.len(), 1);
         assert!(steps[0].is_ok());
         let (steps, _) =
@@ -2770,7 +2767,7 @@ twice.over(
     // ---- The lift converters (stdlib.md "Booleans, options, and results") ----
     //
     // boolean/option/result are DB-resident glossary clauses (the Tier-M
-    // shape over list.count + try_then_else; option/result additionally
+    // shape over list.count + the soft cut; option/result additionally
     // apply the predicate with a prepended value slot and result wraps the
     // whole structure in a catch-all), so their semantics tests ask against
     // a machine whose basis holds the loaded glossary — same harness as the
@@ -3114,7 +3111,7 @@ twice.over(
         let mut machine = Machine::new();
         let items = parse_top(concat!(
             "catch(bar(m):: x = m end, ",
-            "[try_then_else([throw(bar(9))], [x = 1], [x = 2]), log(\"never\")]), ",
+            "[try throw(bar(9)) then x = 1 else x = 2 end, log(\"never\")]), ",
             "log(x)"
         ))
         .expect("parse");

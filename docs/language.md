@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The Mentaculus language is the medium in which all code in the environment is written. It is inspired by Prolog (unification, predicates, backtracking), with strong Clojure and Erlang influences (immutable collections, concurrency model). It is mostly functional with dynamic type checking, pervasive pattern matching, and unification. A working concrete-syntax front end now exists and is enforced by tests (see [Concrete Syntax](#concrete-syntax-sketch)); question #2 remains open for the remaining syntax decisions; this doc describes semantics.
+The Mentaculus language is the medium in which all code in the environment is written. It is inspired by Prolog (unification, predicates, backtracking), with strong Clojure and Erlang influences (immutable collections, concurrency model). It is mostly functional with dynamic type checking, pervasive pattern matching, and unification. A working concrete-syntax front end now exists and is enforced by tests (see [Concrete Syntax](#concrete-syntax-sketch)); the notation is decided ([ADR-0030](adr/0030-notation-remainder.md), question #2 resolved); this doc describes semantics.
 
 ## Core Concepts
 
@@ -44,7 +44,7 @@ The Mentaculus language is the medium in which all code in the environment is wr
 ### Control Flow
 
 - Control flow is Prolog-like: predicates may have multiple solutions, with **backtracking**.
-- There is no direct equivalent to Prolog's "cut". **Soft-cut** is used for if-then-else-style constructs (see `try_then_else` below).
+- There is no direct equivalent to Prolog's "cut". **Soft-cut** is used for if-then-else-style constructs (see the try/then/else block below — ADR-0030(6) block syntax).
 - When a predicate has multiple solutions, those solutions are **computed concurrently**.
 - Goals with multiple solutions can be **collected into lists or maps**; collecting solutions also serves to **join** the tasks spawned for them. Stopping a collection early is both the **join point and the cancellation point**: remaining producers are cancelled and joined to quiescence before the collector returns.
 - You can take only the **first n solutions** from a predicate and **cancel** the rest — or **race** a predicate against a timeout.
@@ -70,9 +70,31 @@ The success/failure, application, conditional, and collection primitives below a
   // ≡ range.to(n, 0, 10)
   ```
 
-**Soft-cut conditional.** `try_then_else([try...], [then...], [else...])` evaluates the try block; for **every** try solution, the then block proceeds (with that solution's bindings). If the try block has **no** solutions, the else block runs. This is the language's soft-cut: it subsumes if-then-else. It is modelled on Prolog's soft-cut if-then-else (`*->`), with the difference that here every try solution flows through to the then block rather than committing to the first.
+**Soft-cut conditional.** The try/then/else block (ADR-0030(6) block syntax) evaluates the try block; for **every** try solution, the then block proceeds (with that solution's bindings). If the try block has **no** solutions, the else block runs; the else-less form (`try B1 then B2 end`) yields zero solutions in that case. This is the language's soft-cut: it subsumes if-then-else. It is modelled on Prolog's soft-cut if-then-else (`*->`), with the difference that here every try solution flows through to the then block rather than committing to the first.
 
-**Concurrent conjunction.** `try_and([try...], [and...])` evaluates both blocks **concurrently**, allowing multiple solutions — a parallel conjunction. Both sides' solution streams are joined at collection.
+```
+try
+    try_one()
+then
+    then_two()
+else
+    else_three()
+end
+```
+
+The blocks are predicate sequences sharing the enclosing scope; the retired `try_then_else([...], [...], [...])` call form is ordinary data now (ADR-0030(6) — the head survives only as the stored-clause serialization shape).
+
+**Concurrent conjunction.** The try/and block evaluates both blocks **concurrently**, allowing multiple solutions — a parallel conjunction. Both sides' solution streams are joined at collection.
+
+```
+try
+    producer_a(x)
+and
+    producer_b(y)
+end
+```
+
+In the prototype this is sequential conjunction (ADR-0022(b)); ADR-0011's concurrent reading lands over the same node.
 
 **Collection.** `list.collect(list, predicate)` collects all solutions to `predicate` into `list`, **in input order** (deterministically), not completion order; collection is also the join point for the predicate's concurrent tasks. `map.collect(map, predicate)` does the same for maps; because maps are **sorted**, not ordered, input-order preservation does not apply to them.
 
@@ -81,7 +103,7 @@ The comprehension syntax `[x for ...predicates...]` is collection written in exp
 Order preservation example:
 
 ```
-list = [x for try_and([sleep(1000), x = 1], [x = 2])]
+list = [x for try sleep(1000), x = 1 and x = 2 end]
 // list = [1, 2]
 ```
 
@@ -136,7 +158,7 @@ log("C")
 
 **Key difference — resume point.** With `provide`, control resumes from the handler back to the **use site**; with `catch`, control resumes from the handler to **after the catch block**. The log orderings in the examples above demonstrate this.
 
-**Sender/receiver matching.** The receiver is matched with the sender via unification. Nesting implies sent predicates "bubble up" the chain of receivers; a matching receiver handles the predicate. Two behaviors are open (tracked in [DESIGN.md](DESIGN.md) as question 21): receiver-selection order among nested receivers (e.g. innermost-first), and what happens when a matching receiver *fails*. A possible `then`-block design, analogous to `try_then_else`, has been sketched for the failure case — failures in the first block let the error bubble up to the next receiver, while failures in the second block fail "for real" — but this is a sketch under consideration, not a decision.
+**Sender/receiver matching.** The receiver is matched with the sender via unification. Nesting implies sent predicates "bubble up" the chain of receivers; a matching receiver handles the predicate. Two behaviors are open (tracked in [DESIGN.md](DESIGN.md) as question 21): receiver-selection order among nested receivers (e.g. innermost-first), and what happens when a matching receiver *fails*. A possible `then`-block design, analogous to the try/then/else soft cut, has been sketched for the failure case — failures in the first block let the error bubble up to the next receiver, while failures in the second block fail "for real" — but this is a sketch under consideration, not a decision.
 
 **Unhandled context.** Decided (see [ADR-0011](adr/0011-effects-and-cancellation.md)): a `throw` bubbles toward a matching `catch` — which receiver, among nested ones, is still question 21 — **cancelling sibling tasks as it goes**; a throw that reaches the root is unhandled — the whole computation fails and all tasks are torn down. Unmatched `use` behaves symmetrically: it bubbles the same way. In practice programs establish catch-all error boundaries at the top. These primitives remain distinct from the error-taxonomy question (question 4, now minimally decided): `catch`/`throw` here are a control-flow mechanism, not an error-representation scheme.
 
@@ -146,9 +168,9 @@ log("C")
 
 ## Concrete Syntax (sketch)
 
-> **Status.** The **Decided and enforced** subset below is implemented by the concrete-syntax front end (`src/lexer.rs`, `src/parser.rs`); `cargo test` runs doc-example drift tests against it (`parses_language_doc_examples`, `parses_db_notation_examples`). The enforced subset: identifiers are a letter or `_` followed by letters, digits, `_`, or `.` (snake_case, dotted namespaces — as a consequence, `a-b` lexes as subtraction); `_` placeholder; `//` line comments; commas and newlines as interchangeable separators — with one precedence rule: operator lookahead crosses newlines (soft — `a = 1\n+ 2` is one predicate) but never a comma (hard — a comma always ends the item, so `foo(1, -2)` is two arguments and `test.eq(a, -b)` is a unary minus on the second argument); `[a, b]` list sugar; `::` + `end` clause literals (anonymous and named); operators as ordinary boxes in prefix position (`a = b` ≡ `=(a, b)`); brace maps with `=>` key-value pairs (bare items are key-only; mixed forms allowed; pairs exist only inside braces); list/map/set comprehensions whose binding slots are clause-head parameter slots — full expressions exactly as clause heads allow, in the pre-`for` slot, the bare map form, and both `k => v` pair sides (ADR-0015); precedence — comparisons are mutually non-associative and bind below `+`/`-`, which bind below `*`/`/`; unary `-` folds into numeric literals — and string escapes (`\"`, `\\`, `\n`, `\t`); and `$`-prefixed hex bytes literals — case-insensitive, `_` separators between digits only, even digit count required, `$` alone the empty bytes value, the printer's canonical form lowercase without separators (ADR-0027). The operator set is **fixed** (see [ADR-0012](adr/0012-fixed-operator-set.md), extended by [ADR-0026](adr/0026-float-semantics.md)): `=` `==` `!=` `<` `>` `<=` `>=`, `+` `-`, `*` `/`, unary `-`; each infix form is sugar over the corresponding box (`a + b` ≡ `+(a, b)`). **Still open**: question #2 (tracked in [DESIGN.md](DESIGN.md)) remains open for aspects not yet implemented or not yet decided (the operator set itself is decided — [ADR-0012](adr/0012-fixed-operator-set.md)).
+> **Status.** The **Decided and enforced** subset below is implemented by the concrete-syntax front end (`src/lexer.rs`, `src/parser.rs`); `cargo test` runs doc-example drift tests against it (`parses_language_doc_examples`, `parses_db_notation_examples`). The notation remainder is decided in [ADR-0030](adr/0030-notation-remainder.md) — question #2 is resolved. The enforced subset: identifiers are a letter or `_` followed by letters, digits, `_`, or `.` (snake_case, dotted namespaces — as a consequence, `a-b` lexes as subtraction); `_` placeholder; `//` line comments (the only comment form); commas and newlines as interchangeable separators — with one precedence rule: operator lookahead crosses newlines (soft — `a = 1\n+ 2` is one predicate) but never a comma (hard — a comma always ends the item, so `foo(1, -2)` is two arguments and `test.eq(a, -b)` is a unary minus on the second argument); `[a, b]` list sugar; `::` + `end` clause literals (anonymous and named); operators as ordinary boxes in prefix position (`a = b` ≡ `=(a, b)`); brace maps with `=>` key-value pairs (bare items are key-only; mixed forms allowed; pairs exist only inside braces); list/map/set comprehensions whose binding slots are clause-head parameter slots — full expressions exactly as clause heads allow, in the pre-`for` slot, the bare map form, and both `k => v` pair sides (ADR-0015); precedence — comparisons are mutually non-associative and bind below `+`/`-`, which bind below `*`/`/`; unary `-` folds into numeric literals; string escapes — the closed set `\"`, `\\`, `\n`, `\t`, and `\u{...}` (a braced Unicode scalar; raw UTF-8 including CR and raw newlines is legal content — reading is byte-exact, no normalization), with the printer rendering remaining control characters as `\u{...}` and everything else raw; numeric `_` separators between two digits, ints and floats alike (`1_000`, `1_000.000_1` — the bytes rule of ADR-0027 applied to numerics; the printer's canonical form has no separators); the **stropped identifier** — backtick-quoted, wide grammar (a non-empty run of any characters except backtick and newline), legal anywhere an ident is, the canonical form for names the bare charset cannot write (keywords, `foo-bar`, operator symbols); and `$`-prefixed hex bytes literals — case-insensitive, `_` separators between digits only, even digit count required, `$` alone the empty bytes value, the printer's canonical form lowercase without separators (ADR-0027). The operator set is **fixed** (see [ADR-0012](adr/0012-fixed-operator-set.md), extended by [ADR-0026](adr/0026-float-semantics.md)): `=` `==` `!=` `<` `>` `<=` `>=`, `+` `-`, `*` `/`, unary `-`; each infix form is sugar over the corresponding box (`a + b` ≡ `+(a, b)`). The **hard-keyword set is closed at six** — `end`, `for`, `try`, `then`, `else`, `and` — no new hard keyword without a notation ADR; the control-construct call heads (`try_and`, `try_then_else`) are retired — the constructs are the keyword blocks below, and the retired heads survive only as the stored-clause serialization shapes (ordinary calls spelled `try_and(...)` dispatch-miss). The **try blocks** are predicate-position constructs: `try B1 and B2 end` (conjunction — sequential in the prototype, ADR-0022(b)), `try B1 then B2 [else B3] end` (the soft cut; else-less means try failure yields zero solutions); blocks share the enclosing scope; the mid-keywords are hard separators. **Source conventions**: UTF-8 source; spans are byte offsets (mirroring the #43 span values); LF is the line convention — CR is ordinary inter-token whitespace (CRLF-edited sources parse) but raw CR inside a string literal is content; `//` comments end at LF; unknown escapes are parse errors. **Stored source is DB notation**: a program file is a sequence of glossary-style entries (glossary.mnt is the exemplar) — the REPL is the interactive surface, not the file format. **Printer contracts**: the round-trip guarantee (`parse_top(render(v))`) has exactly three standing exemptions — the `<box:id>` placeholder (an entity with no name in the rendering context's reverse-ident table), id-carrying variable references (rendered by name, presentation only), and names with no renderable form (containing a backtick or newline — placeholder fallback).
 
-**Literals.** Integers, floats, and strings (double-quoted, with escapes `\"`, `\\`, `\n`, `\t`). Float literals are `digits.digits` — no exponent notation — plus the **reserved literals `inf` and `nan`** (ADR-0026(2)); they are `Float` tokens, so unary minus folds (`-inf`, `-nan` — which canonicalizes to `nan`), and they are not usable as identifiers (`infinity` and `nan.foo` are ordinary idents). Plain identifiers name variables and are **snake_case**; an identifier is a letter or `_` followed by letters, digits, `_`, or `.` — so namespaces are dotted (`foo.bar`). `_` is an unbound placeholder. `//` starts a line comment. (Enforced by `src/lexer.rs`'s ident-character rule, tested by `hyphen_is_an_operator_not_an_ident_char`.)
+**Literals.** Integers, floats, and strings (double-quoted, with the closed escape set `\"`, `\\`, `\n`, `\t`, and `\u{...}` — a braced Unicode scalar; raw UTF-8 including CR and raw newlines is legal content, byte-exact, no normalization; the printer renders remaining control characters as `\u{...}`). Ints and floats take `_` separators between two digits (`1_000`, `1_000.000_1` — the bytes rule; the printer's canonical form has no separators). Float literals are `digits.digits` — no exponent notation — plus the **reserved literals `inf` and `nan`** (ADR-0026(2)); they are `Float` tokens, so unary minus folds (`-inf`, `-nan` — which canonicalizes to `nan`), and they are not usable as identifiers (`infinity` and `nan.foo` are ordinary idents). Plain identifiers name variables and are **snake_case**; an identifier is a letter or `_` followed by letters, digits, `_`, or `.` — so namespaces are dotted (`foo.bar`). `_` is an unbound placeholder. `//` starts a line comment. (Enforced by `src/lexer.rs`'s ident-character rule, tested by `hyphen_is_an_operator_not_an_ident_char`.)
 
 **Box literals.** A box is written as an identifier (which may be namespaced with dots) followed by values in parentheses:
 
@@ -187,6 +209,30 @@ string.concat(greeting, "hello, ", name)
 The front end stays permissive in prefix position: any operator before an operand parses (as `PrefixOp` for infix-only symbols), and the evaluator rejects operator boxes that don't exist. The box-head carve-out is uniform: an operator followed (across separators) by `(` is always the operator-as-box-head form — including after a complete expression, where the infix ladders end the previous item rather than continuing (`x = 1` then `+(sum, 2, 3)` is two predicates; [ADR-0024](adr/0024-operator-entities.md) makes this load-bearing, since operator-headed entries and predicate calls are ordinary sequence items). `=>` is map-pair syntax (ADR-0005), not an operator; `@` is the splat prefix ([ADR-0013](adr/0013-splat-desugaring.md)), not part of this set.
 
 **Splat operator.** `@` parses as a prefix operator over a predicate call (`@bar(3, 4)`). It is pure desugaring ([ADR-0013](adr/0013-splat-desugaring.md)): `foo(1, 2, @bar(3, 4))` is exactly `bar(out, 3, 4)` — with `out` a compiler-fresh variable, distinct per hoist site — then `foo(1, 2, out)`. The rewrite is freely backtracking (multiple solutions of the lifted predicate yield multiple solutions of the enclosing call); failure propagation is identical to the desugared form; sibling splats hoist left-to-right, nested splats innermost-first. Whitespace does not disambiguate: an operator followed (across separators) by `(` is always the operator-as-box-head form, so `@ (x)` is a box, not a splat.
+
+**Try blocks.** The control constructs are keyword blocks in predicate position (ADR-0030(6)) — the retired `try_and`/`try_then_else` call forms are ordinary data now:
+
+```
+try
+    producer_a(x)
+and
+    producer_b(y)
+end
+```
+
+```
+try
+    try_one()
+then
+    then_two()
+else
+    else_three()
+end
+```
+
+`try B1 and B2 end` is the conjunction construct (sequential in the prototype, ADR-0022(b)); `try B1 then B2 [else B3] end` is the soft cut, else-less meaning try failure yields zero solutions. Blocks are predicate sequences sharing the enclosing scope; the mid-keywords and `end` are hard separators (operator lookahead never crosses them); a bare `try B1 end` is a parse error; a try block in expression position is a lowering error. The heads `try_and`/`try_then_else` survive only as the stored-clause serialization shapes — engine-reserved, not callable.
+
+**Stropping.** A backtick-quoted identifier (`` `try` ``, `` `foo-bar` ``) is legal anywhere an ident is: the stropped text is the name — a non-empty run of any characters except backtick and newline (wide grammar, ADR-0030(7)). It reaches keywords, operator symbols, and names outside the bare charset, and is the printer's canonical form for any name that is not bare-eligible (the reverse-ident table's output must re-parse). The hard-keyword set is closed at six — `end`, `for`, `try`, `then`, `else`, `and` — no new hard keyword without a notation ADR.
 
 **Clause literals.** The anonymous form
 
@@ -247,7 +293,7 @@ list = [n * n for range.to(n, 1, 3)]
 Comprehensions compose with the control-flow primitives — e.g. order-preserving collection over a concurrent conjunction:
 
 ```
-list = [x for try_and([sleep(1000), x = 1], [x = 2])]
+list = [x for try sleep(1000), x = 1 and x = 2 end]
 // list = [1, 2]
 ```
 
@@ -350,7 +396,7 @@ Comprehensions inside clause items compile per their desugaring ([ADR-0014](adr/
 ## Open Questions
 
 - **Name for "box"**: **Resolved** ([ADR-0029](adr/0029-goal-renames-to-predicate.md), tracked in [DESIGN.md](DESIGN.md) as question 1) — "box" stays; the data/call duality it carries is documented and stable, and every alternative examined either collides with an existing use, misses one of the two roles, or drags unwanted connotations.
-- **Concrete syntax/notation**: a working concrete-syntax front end now exists (`src/lexer.rs`, `src/parser.rs`) and is enforced by tests (see [Concrete Syntax](#concrete-syntax-sketch) for the enforced subset); the operator set: decided in [ADR-0012](adr/0012-fixed-operator-set.md) — fixed and enumerated, no user-definable infix; the operators are database entities whose idents are their symbols, with docs and executable tests in the glossary (decided in [ADR-0024](adr/0024-operator-entities.md)); the question stays open for the unimplemented remainder (tracked in [DESIGN.md](DESIGN.md) as question 2).
+- **Concrete syntax/notation**: **Resolved** ([ADR-0030](adr/0030-notation-remainder.md), tracked in [DESIGN.md](DESIGN.md) as question 2). The enforced subset is documented in [Concrete Syntax](#concrete-syntax-sketch) (see the status blockquote there for the full contract): the closed escape set (`\"`, `\\`, `\n`, `\t`, `\u{...}`, raw UTF-8 legal content), numeric `_` separators, pinned source conventions, the hard-keyword set closed at six, the try-block constructs (the `try_and`/`try_then_else` call forms retired — the heads survive as engine-reserved serialization shapes), wide backtick stropping, DB notation as the stored-source format, and the printer's round-trip exemptions. The operator set was decided earlier ([ADR-0012](adr/0012-fixed-operator-set.md), [ADR-0024](adr/0024-operator-entities.md)); pattern-form syntax questions are owned by the pattern-matching grammar question (#5).
 - **`bytes` literal syntax**: **Resolved** ([ADR-0027](adr/0027-bytes-literal.md), tracked in [DESIGN.md](DESIGN.md) as question 29) and enforced: a `$` prefix followed by an even number of case-insensitive hex digits (`$A9F4_F00F`; `$6869`; `$0100` not `$100`), `_` a visual separator between digits only, and `$` alone the empty bytes value — the zero-digit case, required for printer round-trip (ADR-0022(f)). The printer's canonical form is lowercase hex without separators. `bytes/1` is in the runtime type-check family; the syntax does not decide `pattern.data` byte packing (ADR-0002's separate deferral); the bytes operation family is decided separately ([ADR-0028](adr/0028-bytes-operations.md), stdlib.md "Bytes").
 - **Module/namespace story**: how code is organized and namespaced.
 - **Error taxonomy**: minimally decided in [ADR-0011](adr/0011-effects-and-cancellation.md): **fail** (zero solutions, consumed by control flow) vs. **throw** (abortive escape carrying an arbitrary predicate value, dispatched by `catch`). The standard error-value schemas are decided in [ADR-0016](adr/0016-error-value-model.md); classes and stack traces remain deferred to the prototype (tracked in [DESIGN.md](DESIGN.md) as question 4).

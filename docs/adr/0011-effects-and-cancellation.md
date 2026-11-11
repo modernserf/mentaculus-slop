@@ -15,7 +15,7 @@ interacts with joining.
 At the same time, two error-adjacent mechanisms were conflated in the docs:
 
 - **fail** — `fail()`, zero solutions — which control flow already consumes
-  (`try_then_else` picks the else block, conjunction prunes, collection skips);
+  (the try/then/else soft cut picks the else block, conjunction prunes, collection skips);
 - **throw** — the abortive escape of `throw`, caught by `catch` — which the
   docs called "nonlocal control flow" without saying how it relates to
   concurrency or to failure.
@@ -115,7 +115,7 @@ the root as a bug.
 Two signals, no more:
 
 - **Fail** — zero solutions. A value-level signal consumed by ordinary
-  control flow: `try_then_else` runs the else block, conjunction prunes that
+  control flow: the try/then/else soft cut runs the else block, conjunction prunes that
   path, collection skips it. Failing is *normal*; it never escapes a scope by
   itself.
 - **Throw** — an abortive escape carrying an arbitrary predicate value, dispatched

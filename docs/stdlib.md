@@ -190,7 +190,7 @@ The same names also exist as **predicates**: `ok()` is a predicate that always s
 
 **Value → control.** A value becomes control by unification: unifying `fail()` against a computed value fails the enclosing predicate — this is the ordinary failure signal, consumed by control flow. Thrown errors are reified through `expect.eq(expected, received, thrown)`: it checks `expected` against `received` by unification and throws `thrown` on mismatch. Directionality follows the `catch`-matching rule of ADR-0011 decision 5 ("matches by unification"): `expected` may contain variables unifying with ground terms in `received`, but not vice versa.
 
-**Runtime vs. test assertions.** `expect.eq` is the runtime assertion. Its test-predicate analogues — `test.ok(predicate)`, `test.fail(predicate)`, `test.eq(expected, received)` — are **DB-resident clauses** (ADR-0025's Tier-M migration), not builtins: they throw a **report** value, `report(message, span(0, 0, 0))`, on assertion failure — the unit-test-suitable diagnostic (glossary `report`, `db.shape([string(), span()])`; the zero span is the no-position — richer diagnostics ride open question #43) that the glossary test runner renders. `test.ok` counts its wrapped predicate's solutions (`list.count(n, predicate)` — enumerate to quiescence) and succeeds with exactly one solution when n ≥ 1 (`try_then_else` over the count; solutions beyond the first are consumed, not propagated); `test.fail` is the mirror (any solution throws, reporting the count, singular/plural via `=` on n); `test.eq` is `try_then_else` over unification, the mismatch report built with `string.display` + `string.concat` on the failure side. Messages: `test.ok: <predicate> had no solutions`, `test.fail: <predicate> had <n> solution(s)`, `test.eq: expected <e>, received <r>`. The wrapped predicate may be a call form, an inline clause literal (free parameter slots enumerate as fresh variables), or a variable carrying either — and a throw *inside* the wrapped predicate propagates as-is: an error, not an assertion failure. Being session-shadowable clauses, they can be redefined per session; the heads are no longer reserved for definitions. (See the `test()` attr examples in language.md's glossary-entry format section.)
+**Runtime vs. test assertions.** `expect.eq` is the runtime assertion. Its test-predicate analogues — `test.ok(predicate)`, `test.fail(predicate)`, `test.eq(expected, received)` — are **DB-resident clauses** (ADR-0025's Tier-M migration), not builtins: they throw a **report** value, `report(message, span(0, 0, 0))`, on assertion failure — the unit-test-suitable diagnostic (glossary `report`, `db.shape([string(), span()])`; the zero span is the no-position — richer diagnostics ride open question #43) that the glossary test runner renders. `test.ok` counts its wrapped predicate's solutions (`list.count(n, predicate)` — enumerate to quiescence) and succeeds with exactly one solution when n ≥ 1 (a try/then/else block over the count — ADR-0030(6) block syntax; solutions beyond the first are consumed, not propagated); `test.fail` is the mirror (any solution throws, reporting the count, singular/plural via `=` on n); `test.eq` is a try/then/else block over unification, the mismatch report built with `string.display` + `string.concat` on the failure side. Messages: `test.ok: <predicate> had no solutions`, `test.fail: <predicate> had <n> solution(s)`, `test.eq: expected <e>, received <r>`. The wrapped predicate may be a call form, an inline clause literal (free parameter slots enumerate as fresh variables), or a variable carrying either — and a throw *inside* the wrapped predicate propagates as-is: an error, not an assertion failure. Being session-shadowable clauses, they can be redefined per session; the heads are no longer reserved for definitions. (See the `test()` attr examples in language.md's glossary-entry format section.)
 
 **Control → value (lifting).** Three higher-order predicates lift the control outcome of a predicate into a value (constructed result first, clause-valued predicate in tail position, per ADR-0006). All three are **DB-resident glossary clauses** — vocabulary over the control-flow primitives, never builtins (the ADR-0025 audit criterion: policy over primitives belongs in the glossary):
 
@@ -198,27 +198,25 @@ The same names also exist as **predicates**: `ok()` is a predicate that always s
 - `option(out, predicate)` — `out` is `ok(value)` if `predicate` succeeds with exactly one solution binding the value slot, `fail()` if it has zero solutions. The value slot rides **apply's prepend convention**: the lift runs `apply([value], predicate)`, so a partial call binds out-first — `option(o, map.get(m, k))` reads `map.get(value, m, k)`, `option(o, list.first(l))` reads `list.first(value, l)` (ADR-0006's out-first payoff) — and a 0-item box calls a named clause with the slot (`five()` reads `five(value)`; the code-in-DB route for arbitrary bodies). A predicate with no open slot misses at the prepended arity — valueless predicates are `boolean`'s. A throw inside `predicate` propagates.
 - `result(out, predicate)` — `out` is `ok(value)` if `predicate` succeeds, `fail(error)` if `predicate` throws `error` — any thrown value reifies through the catch-all handler, engine errors and user values alike; zero solutions yields `fail()` with no error component. Result always yields exactly one solution: the determinism assertion reifies too (`fail(db.error.multiple_solutions(count))`), riding inside the catch.
 
-Landed structure (the `test.ok` count-then-branch shape — `try_then_else`'s per-solution then-flow would otherwise leak the predicate's multiplicity into the converter):
+Landed structure (the `test.ok` count-then-branch shape — the soft cut's per-solution then-flow would otherwise leak the predicate's multiplicity into the converter):
 
 ```
 // boolean:
 [out, predicate]::
     list.count(n, predicate)
-    try_then_else(
-        [>(n, 1)]
-        [throw(db.error.multiple_solutions(n))]
-        [try_then_else([=(n, 1)], [out = ok()], [out = fail()])]
-    )
+    try n > 1
+    then throw(db.error.multiple_solutions(n))
+    else try n = 1 then out = ok() else out = fail() end
+    end
 end
 
 // option (the success branch re-runs the applied predicate once to bind value):
 [out, predicate]::
     list.count(n, apply([value], predicate))
-    try_then_else(
-        [>(n, 1)]
-        [throw(db.error.multiple_solutions(n))]
-        [try_then_else([=(n, 1)], [apply([value], predicate), out = ok(value)], [out = fail()])]
-    )
+    try n > 1
+    then throw(db.error.multiple_solutions(n))
+    else try n = 1 then apply([value], predicate), out = ok(value) else out = fail() end
+    end
 end
 
 // result — option's structure under the catch-all:
@@ -227,7 +225,7 @@ end
 end
 ```
 
-Two deviations from the original sketches, both discovered in the implementation: the count-then-branch structure replaces the bare `try_then_else` (the soft cut flows one solution per try candidate through the then block — a multi-solution predicate would make the converter itself multi-solution); and the handler is the bare-variable catch-all `err::` (the sketch's `error(err)::` pattern matches only boxes shaped `error(err)` — but throw accepts any value, ADR-0011, and the contract is "fail(error) if predicate throws"). The success branch's re-run of the applied predicate (option/result) exists because the count enumeration checkpoints state — the collect discipline — so the binding arrives from the re-run: predicates must be pure under re-execution.
+Two deviations from the original sketches, both discovered in the implementation: the count-then-branch structure replaces the bare soft cut (the soft cut flows one solution per try candidate through the then block — a multi-solution predicate would make the converter itself multi-solution); and the handler is the bare-variable catch-all `err::` (the sketch's `error(err)::` pattern matches only boxes shaped `error(err)` — but throw accepts any value, ADR-0011, and the contract is "fail(error) if predicate throws"). The success branch's re-run of the applied predicate (option/result) exists because the count enumeration checkpoints state — the collect discipline — so the binding arrives from the re-run: predicates must be pure under re-execution.
 
 **Exactly-one-solution semantics.** The converters produce exactly one solution (`result` via the catch, the others by construction). If the wrapped predicate yields **multiple** solutions, that is an **error** — not silently ignored: lifting asserts the predicate is deterministic, and the assertion throws `db.error.multiple_solutions(count)` (the enum case that joined for these converters — the "joins when concrete need appears" path, as `db.error.constraint` did for the write stand-ins). A predicate with **zero** solutions succeeds via the else/fail branch. This resolves the previously-open multi-solution question in place.
 

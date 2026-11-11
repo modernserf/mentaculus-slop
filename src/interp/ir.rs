@@ -98,10 +98,10 @@ pub enum Predicate {
         name: String,
         clause: Term,
     },
-    /// The soft-cut conditional (`try_then_else`, language.md): every try
+    /// The soft-cut conditional (try/then/else, language.md): every try
     /// solution flows through the then block with that solution's bindings;
     /// zero try solutions run the else block once. Lowering produces this
-    /// from the `try_then_else([...], [...], [...])` predicate form; the blocks
+    /// from the block syntax (ADR-0030(6)); the blocks
     /// lower in the enclosing scope (their variables co-refer with
     /// surrounding predicates — unlike clause bodies).
     IfElse {

@@ -418,7 +418,11 @@ impl Parser {
         };
         match tok.ty {
             TokType::Int => {
-                let v: i64 = match tok.text.parse() {
+                // ADR-0030(3): strip the `_` separators before the numeric
+                // parse — the token text carries them, Rust's parser does
+                // not accept them
+                let text: String = tok.text.chars().filter(|c| *c != '_').collect();
+                let v: i64 = match text.parse() {
                     Ok(v) => v,
                     Err(_) => {
                         self.error(tok.span, "integer literal out of range");
@@ -431,7 +435,8 @@ impl Parser {
                 })
             }
             TokType::Float => {
-                let v: f64 = match tok.text.parse() {
+                let text: String = tok.text.chars().filter(|c| *c != '_').collect();
+                let v: f64 = match text.parse() {
                     Ok(v) => v,
                     Err(_) => {
                         self.error(tok.span, "float literal out of range");
@@ -470,6 +475,7 @@ impl Parser {
                 }
             }
             TokType::Ident => self.finish_ident(tok),
+            TokType::Try => self.parse_try_block(tok),
             TokType::Operator => {
                 // operator-as-box-head: `=(a, b)` is the prefix form of `a = b`
                 if matches!(self.peek_nosep().map(|t| t.ty), Some(TokType::OpenParen)) {
@@ -505,12 +511,102 @@ impl Parser {
         }
     }
 
+    /// `try` — the control-construct block constructs (ADR-0030(6)):
+    ///
+    /// - `try B1 and B2 end` — conjunction (v1 sequential, ADR-0022(b);
+    ///   ADR-0011's concurrent reading lands over the same AST node).
+    /// - `try B1 then B2 end` — soft-cut conditional, else-less: try failure
+    ///   yields zero solutions.
+    /// - `try B1 then B2 else B3 end` — the full soft cut.
+    ///
+    /// Blocks are separator-delimited predicate sequences sharing the
+    /// enclosing scope (their variables co-refer with surrounding
+    /// predicates — the retired call forms' documented block discipline).
+    /// The mid-keywords and `end` are hard separators: operator lookahead
+    /// never crosses them (they are keyword tokens, not operators — the
+    /// infix ladders already stop at non-operator tokens). Bare `try ... end`
+    /// (no mid-keyword) is a parse error: a lone block is not a construct.
+    ///
+    /// The constructs parse in any expression position the parser reaches
+    /// (predicate items and arguments go through the same path); lowering
+    /// rejects them outside predicate position — the retired call forms'
+    /// inert-box expression reading is gone with the forms themselves.
+    fn parse_try_block(&mut self, try_tok: Tok) -> Option<Spanned<Ast>> {
+        let end_span = |p: &Self| Span {
+            start: try_tok.span.start,
+            end: p.last_span_end(),
+        };
+        let first = self.parse_seq(&[TokType::And, TokType::Then, TokType::End]);
+        self.skip_separators();
+        match self.peek().map(|t| t.ty) {
+            Some(TokType::And) => {
+                self.bump();
+                let second = self.parse_seq(&[TokType::End]);
+                self.expect(TokType::End, "'end' (closing the try/and block)")?;
+                Some(Spanned {
+                    node: Ast::TryAnd {
+                        blocks: vec![first, second],
+                    },
+                    span: end_span(self),
+                })
+            }
+            Some(TokType::Then) => {
+                self.bump();
+                let then_block = self.parse_seq(&[TokType::Else, TokType::End]);
+                self.skip_separators();
+                match self.peek().map(|t| t.ty) {
+                    Some(TokType::Else) => {
+                        self.bump();
+                        let else_block = self.parse_seq(&[TokType::End]);
+                        self.expect(TokType::End, "'end' (closing the try/then/else block)")?;
+                        Some(Spanned {
+                            node: Ast::TryThenElse {
+                                try_block: first,
+                                then_block,
+                                else_block: Some(else_block),
+                            },
+                            span: end_span(self),
+                        })
+                    }
+                    Some(TokType::End) => {
+                        self.bump();
+                        Some(Spanned {
+                            node: Ast::TryThenElse {
+                                try_block: first,
+                                then_block,
+                                else_block: None,
+                            },
+                            span: end_span(self),
+                        })
+                    }
+                    _ => {
+                        let span = self.peek().map(|t| t.span).unwrap_or(try_tok.span);
+                        self.error(span, "expected 'else' or 'end' in try/then block");
+                        None
+                    }
+                }
+            }
+            _ => {
+                // Bare `try ... end`, or a mid-keyword mismatch (`try ... else`).
+                let span = self.peek().map(|t| t.span).unwrap_or(try_tok.span);
+                self.error(
+                    span,
+                    "try block needs `and`, `then`, or `else` (a lone block is not a construct)",
+                );
+                None
+            }
+        }
+    }
+
     /// After an `Ident`: either a `Box`, a `BoxClause` (`h(args):: body
     /// end`), a `VarClause` (`err:: body end` — the bare-head form), or a
     /// bare variable reference. `::` after a bare ident is legal only as the
     /// bare-head clause form (previously a parse error — legalizing it
     /// accepts exactly what ADR-0016/stdlib.md's catch-all handler form
-    /// already shows in the decided docs).
+    /// already shows in the decided docs). A stropped ident (`` `try` ``)
+    /// arrives here as an ordinary `Ident` token — the stropped text is the
+    /// name — so keywords and non-charset names flow through unchanged
+    /// (ADR-0030(7)).
     fn finish_ident(&mut self, head_tok: Tok) -> Option<Spanned<Ast>> {
         if matches!(self.peek_nosep().map(|t| t.ty), Some(TokType::OpenParen)) {
             let params = self.parse_paren_items()?;
@@ -786,7 +882,11 @@ impl Parser {
 }
 
 /// Decode string escapes in a lexed `Str` token's raw text (including the
-/// surrounding quotes). Supports `\"`, `\\`, `\n`, `\t`.
+/// surrounding quotes). The closed escape set (ADR-0030(1)): `\"`, `\\`,
+/// `\n`, `\t`, and `\u{...}` — 1–6 hex digits in braces denoting a Unicode
+/// scalar value (surrogates D800–DFFF and values above 0x10FFFF are parse
+/// errors). Raw UTF-8 bytes — including CR and raw newlines — are legal
+/// content without escapes: reading is byte-exact, no normalization.
 fn decode_escapes(raw: &str) -> Result<String, String> {
     let inner = &raw[1..raw.len() - 1];
     let mut out = String::with_capacity(inner.len());
@@ -801,6 +901,38 @@ fn decode_escapes(raw: &str) -> Result<String, String> {
             Some('\\') => out.push('\\'),
             Some('n') => out.push('\n'),
             Some('t') => out.push('\t'),
+            Some('u') => {
+                // \u{...} — braces required, 1–6 hex digits, valid scalar.
+                let mut digits = String::new();
+                if chars.next() != Some('{') {
+                    return Err("`\\u` escape needs a braced scalar: \\u{...}".into());
+                }
+                loop {
+                    match chars.next() {
+                        Some('}') => break,
+                        Some(d @ ('0'..='9' | 'a'..='f' | 'A'..='F')) => digits.push(d),
+                        Some(other) => {
+                            return Err(format!("invalid `\\u` escape digit `{other}`"));
+                        }
+                        None => return Err("unterminated `\\u` escape".into()),
+                    }
+                    if digits.len() > 6 {
+                        return Err("`\\u` escape takes at most 6 hex digits".into());
+                    }
+                }
+                if digits.is_empty() {
+                    return Err("empty `\\u` escape".into());
+                }
+                let v = u32::from_str_radix(&digits, 16)
+                    .map_err(|_| "invalid `\\u` escape".to_string())?;
+                if (0xD800..=0xDFFF).contains(&v) {
+                    return Err(format!("`\\u{{{v}}}` is a surrogate, not a Unicode scalar"));
+                }
+                let scalar = char::from_u32(v)
+                    .filter(|c| *c as u32 <= 0x10FFFF)
+                    .ok_or_else(|| format!("`\\u{{{v}}}` is above the Unicode scalar maximum"))?;
+                out.push(scalar);
+            }
             Some(other) => return Err(format!("unknown string escape `\\{other}`")),
             None => return Err("dangling backslash in string literal".into()),
         }
@@ -839,6 +971,8 @@ impl Ast {
             Ast::MapComp { .. } => "MapComp",
             Ast::BinaryOp { .. } => "BinaryOp",
             Ast::PrefixOp { .. } => "PrefixOp",
+            Ast::TryAnd { .. } => "TryAnd",
+            Ast::TryThenElse { .. } => "TryThenElse",
             _ => "Other",
         }
     }
@@ -1080,6 +1214,93 @@ mod tests {
         };
         assert_eq!(vop, "*");
         assert!(matches!(&items[1].node, MapItem::Bare(_)));
+    }
+
+    #[test]
+    fn parses_unicode_escapes() {
+        // ADR-0030(1): \u{...} — a braced Unicode scalar, 1–6 hex digits
+        let Ast::Str(s) = &ok(r#""a\u{e9}b\u{1F600}c""#)[0].node else {
+            panic!("expected Str")
+        };
+        assert_eq!(s, "a\u{e9}b\u{1F600}c");
+        // raw UTF-8 and raw CR are legal content without escapes (byte-exact
+        // reading — the escape is input sugar, not a requirement)
+        let Ast::Str(s) = &ok("\"a\u{e9}b\"")[0].node else {
+            panic!("expected Str")
+        };
+        assert_eq!(s, "a\u{e9}b");
+        // errors: surrogate, too many digits, empty, unbraced
+        assert!(err(r#""\u{d800}""#)[0].message.contains("surrogate"));
+        assert!(err(r#""\u{110000}""#)[0].message.contains("maximum"));
+        assert!(err(r#""\u{}""#)[0].message.contains("empty"));
+        assert!(err(r#""\u41""#)[0].message.contains("braced"));
+    }
+
+    #[test]
+    fn parses_separated_numeric_literals() {
+        // ADR-0030(3): the separators strip before the numeric parse
+        assert!(matches!(ok("1_000_000")[0].node, Ast::Int(1000000)));
+        assert!(matches!(ok("1_000.000_1")[0].node, Ast::Float(f) if (f - 1000.0001).abs() < 1e-9));
+        assert!(matches!(ok("1000000")[0].node, Ast::Int(1000000)));
+    }
+
+    #[test]
+    fn parses_stropped_idents() {
+        // ADR-0030(7): stropping reaches keywords and non-charset names —
+        // the stropped text is the name, legal anywhere an ident is
+        // (variable, box head)
+        let ast = ok("`end` = 5");
+        assert!(matches!(ast[0].node, Ast::BinaryOp { ref op, .. } if op == "="));
+        let ast = ok("`foo-bar`(1)");
+        let Ast::Box { head, items } = &ast[0].node else {
+            panic!("expected Box")
+        };
+        assert_eq!(head, "foo-bar");
+        assert_eq!(items.len(), 1);
+        // a stropped name as a clause-definition head
+        let ast = ok("`try.and`(x):: x = 1 end");
+        let Ast::BoxClause(head, params, body) = &ast[0].node else {
+            panic!("expected BoxClause")
+        };
+        assert_eq!(head, "try.and");
+        assert_eq!(params.len(), 1);
+        assert_eq!(body.len(), 1);
+    }
+
+    #[test]
+    fn parses_try_block_shapes() {
+        // ADR-0030(6): the three block shapes, single- and multi-line
+        assert!(matches!(ok("try a and b end")[0].node, Ast::TryAnd { .. }));
+        assert!(matches!(
+            ok("try a then b end")[0].node,
+            Ast::TryThenElse {
+                else_block: None,
+                ..
+            }
+        ));
+        assert!(matches!(
+            ok("try a then b else c end")[0].node,
+            Ast::TryThenElse {
+                else_block: Some(_),
+                ..
+            }
+        ));
+        // separators are interchangeable inside blocks; mid-keywords are
+        // hard terminators (operator lookahead never crosses them)
+        let ast = ok("try\n a = 1\n+ 2\nand\n b = 3\nend");
+        let Ast::TryAnd { blocks } = &ast[0].node else {
+            panic!("expected TryAnd")
+        };
+        assert_eq!(blocks.len(), 2);
+        assert!(matches!(blocks[0][0].node, Ast::BinaryOp { .. }));
+        // nested blocks: the inner try consumes its own end
+        let ast = ok("try try a and b end and c end");
+        let Ast::TryAnd { blocks } = &ast[0].node else {
+            panic!("expected TryAnd")
+        };
+        assert!(matches!(blocks[0][0].node, Ast::TryAnd { .. }));
+        // a bare try block is not a construct
+        assert!(err("try a end")[0].message.contains("try block needs"));
     }
 
     #[test]

@@ -116,7 +116,13 @@ fn evaluate(
                     writeln!(out, "ok()")?;
                 } else {
                     for (name, v) in &sol.bindings {
-                        writeln!(out, "{name} = {}", printer::render(v, sols.idents()))?;
+                        // ADR-0030(7): the label renders in canonical source
+                        // form — stropped when not bare-eligible (the value
+                        // renderer's rule; unrenderable names fall back to
+                        // the raw name — a label, never re-parsed)
+                        let label =
+                            printer::render_ident_name(name).unwrap_or_else(|| name.clone());
+                        writeln!(out, "{label} = {}", printer::render(v, sols.idents()))?;
                     }
                 }
                 // ` ? ` + read: `;` → next solution; anything else or EOF → stop
@@ -165,16 +171,20 @@ fn evaluate(
 /// - brackets are unbalanced (`(`/`[`/`{`),
 /// - a string is unterminated (odd unescaped `"` count),
 /// - the buffer ends with `::`, or
-/// - it contains a `::` with no `end` after it (unterminated clause literal —
-///   without this the first body line parse-fails before `end` is typed).
+/// - it contains a `::` or a `try` with no `end` after it (unterminated
+///   clause literal or try block — without this the first line parse-fails
+///   before the construct closes; ADR-0030(6) added `try` to the count).
 ///
-/// String and comment contents are skipped so quotes and brackets inside
-/// them don't count; `end` is counted as a token, not a substring.
+/// Each `::` and each `try` consumes exactly one `end` of its own, so the
+/// buffer is incomplete while `colon_colons + try_count > ends`. String and
+/// comment contents are skipped so quotes and brackets inside them don't
+/// count; `end`/`try` are counted as tokens, not substrings.
 fn needs_continuation(buf: &str) -> bool {
     let b = buf.as_bytes();
     let n = b.len();
     let (mut i, mut depth, mut in_string) = (0usize, 0i32, false);
     let mut colon_colons = 0usize;
+    let mut tries = 0usize;
     let mut ends = 0usize;
     let mut ends_with_coloncolon = false;
     while i < n {
@@ -223,7 +233,14 @@ fn needs_continuation(buf: &str) -> bool {
                     i += 1;
                 }
                 if &buf[start..i] == "end" {
-                    ends += 1;
+                    // a stropped ident (`` `end` ``) is a name, not the token
+                    if start == 0 || b[start - 1] != b'`' {
+                        ends += 1;
+                    }
+                } else if &buf[start..i] == "try" {
+                    if start == 0 || b[start - 1] != b'`' {
+                        tries += 1;
+                    }
                 }
                 ends_with_coloncolon = false;
             }
@@ -235,7 +252,7 @@ fn needs_continuation(buf: &str) -> bool {
             }
         }
     }
-    depth > 0 || in_string || colon_colons > ends || ends_with_coloncolon
+    depth > 0 || in_string || colon_colons + tries > ends || ends_with_coloncolon
 }
 
 /// `:load <path>` — the session database's bootstrap path: parse the file
@@ -470,8 +487,8 @@ mod tests {
             "catch(bar(m):: fail() end, [throw(bar(1))]), log(\"after\")\n",
             "catch(bar(m):: range.to(k, 1, m), log(k) end, [throw(bar(3))]), log(\"after\")\n",
             ";\n;\n",
-            "catch(bar(m):: x = m end, [try_then_else([throw(bar(9))], [x = 1], ",
-            "[x = 2]), log(\"never\")]), log(x)\n",
+            "catch(bar(m):: x = m end, [try throw(bar(9)) then x = 1 else x = 2 end, ",
+            "log(\"never\")]), log(x)\n",
             "\n",
             "q(l):: l = [x for range.to(x, 1, 3), throw(bar(x))] end\n",
             "\n",
@@ -508,7 +525,7 @@ mod tests {
             "1\nafter\nm = 3\nk = 1\n ? ",
             "2\nafter\nm = 3\nk = 2\n ? ",
             "fail()\n> ",
-            // entry 6: throw over try_then_else — else suppressed; the
+            // entry 6: throw over the soft cut — else suppressed; the
             // handler body writes the enclosing x
             "9\nm = 9\nx = 9\n ? ",
             "> ",
@@ -550,6 +567,19 @@ mod tests {
     }
 
     #[test]
+    fn multi_line_try_block_via_continuation() {
+        // ADR-0030(6): the try count joins the continuation heuristic — a
+        // multi-line block entry accumulates until its `end`, and a stropped
+        // `` `try` ``/`` `end` `` does not count as a token
+        let input = concat!("try\n", "x = 1\n", "and\n", "y = 2\n", "end\n", "\n");
+        let expected = "> | | | | x = 1\ny = 2\n ? > ";
+        assert_eq!(session(input), expected);
+        let input = "`try` = 5\n\n`try`\n\n";
+        let expected = "> `try` = 5\n ? > `try` = _\n ? > ";
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
     fn caught_throw_yields_a_solution_never_an_error_line() {
         // emitted logs drain before the solution line; a caught throw is a
         // solution, not an Error line
@@ -580,7 +610,7 @@ mod tests {
             "\n",
             "range.to(y, 1, 3), l = [x for range.to(x, 1, 3)]\n",
             ";\n;\n",
-            "classify(x, out):: try_then_else([x > 0], [out = \"pos\"], [out = \"nonpos\"]) end\n",
+            "classify(x, out):: try x > 0 then out = \"pos\" else out = \"nonpos\" end end\n",
             "\n",
             "classify(5, r)\n",
             "\n",
@@ -588,11 +618,11 @@ mod tests {
             "\n",
             "classify(0, r)\n",
             "\n",
-            "both(x, y):: try_then_else([range.to(x, 1, 3)], [y = x * 10], [y = 0]) end\n",
+            "both(x, y):: try range.to(x, 1, 3) then y = x * 10 else y = 0 end end\n",
             "\n",
             "both(x, y)\n",
             ";\n;\n",
-            "range.to(z, 1, 3), try_then_else([fail()], [q = 1], [q = z])\n",
+            "range.to(z, 1, 3), try fail() then q = 1 else q = z end\n",
             ";\n;\n",
             "apply([n], range.to(0, 3))\n",
             ";\n;\n;\n",
@@ -600,9 +630,9 @@ mod tests {
             ";\n;\n;\n",
             "apply([choice, 1, 2], [x, y, z]:: x = z end)\n",
             "\n",
-            "try_and([range.to(a, 1, 3)], [b = a * a])\n",
+            "try range.to(a, 1, 3) and b = a * a end\n",
             ";\n;\n",
-            "count(n):: try_then_else([n > 0], [log(n), count(n - 1)], [ok()]) end\n",
+            "count(n):: try n > 0 then log(n), count(n - 1) else ok() end end\n",
             "\n",
             "count(2)\n",
             "\n",

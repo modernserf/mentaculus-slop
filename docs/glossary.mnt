@@ -526,21 +526,19 @@ log(
 )
 
 test.ok(
-    db.doc("Test-only assertion that the wrapped predicate succeeds (has at least one solution), producing a unit-test-suitable error on failure — a report(message, span(0, 0, 0)) value. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped predicate, try_then_else over the count. See test().")
+    db.doc("Test-only assertion that the wrapped predicate succeeds (has at least one solution), producing a unit-test-suitable error on failure — a report(message, span(0, 0, 0)) value. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped predicate, a try/then/else block over the count (ADR-0030(6) block syntax). See test().")
     db.schema(predicate())
 
     [predicate]::
         list.count(n, predicate)
-        try_then_else(
-            [>(n, 0)]
-            [ok()]
-            [
-                string.display(lbl, predicate)
-                string.concat(m1, "test.ok: ", lbl)
-                string.concat(m2, m1, " had no solutions")
-                throw(report(m2, span(0, 0, 0)))
-            ]
-        )
+        try n > 0
+        then ok()
+        else
+            string.display(lbl, predicate)
+            string.concat(m1, "test.ok: ", lbl)
+            string.concat(m2, m1, " had no solutions")
+            throw(report(m2, span(0, 0, 0)))
+        end
     end
 
     test()::
@@ -550,34 +548,30 @@ test.ok(
 )
 
 test.fail(
-    db.doc("Test-only assertion that the wrapped predicate fails (has zero solutions), producing a unit-test-suitable error on failure — a report(message, span(0, 0, 0)) value carrying the solution count. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped predicate, try_then_else over the count. See test().")
+    db.doc("Test-only assertion that the wrapped predicate fails (has zero solutions), producing a unit-test-suitable error on failure — a report(message, span(0, 0, 0)) value carrying the solution count. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped predicate, a try/then/else block over the count (ADR-0030(6) block syntax). See test().")
     db.schema(predicate())
 
     [predicate]::
         list.count(n, predicate)
-        try_then_else(
-            [>(n, 0)]
-            [
-                string.display(lbl, predicate)
-                string.display(ns, n)
-                string.concat(m1, "test.fail: ", lbl)
-                string.concat(m2, m1, " had ")
-                string.concat(m3, m2, ns)
-                string.concat(m4, m3, " ")
-                try_then_else(
-                    [=(n, 1)]
-                    [
-                        string.concat(m5, m4, "solution")
-                        throw(report(m5, span(0, 0, 0)))
-                    ]
-                    [
-                        string.concat(m5, m4, "solutions")
-                        throw(report(m5, span(0, 0, 0)))
-                    ]
-                )
-            ]
-            [ok()]
-        )
+        try n > 0
+        then
+            string.display(lbl, predicate)
+            string.display(ns, n)
+            string.concat(m1, "test.fail: ", lbl)
+            string.concat(m2, m1, " had ")
+            string.concat(m3, m2, ns)
+            string.concat(m4, m3, " ")
+            try n = 1
+            then
+                string.concat(m5, m4, "solution")
+                throw(report(m5, span(0, 0, 0)))
+            else
+                string.concat(m5, m4, "solutions")
+                throw(report(m5, span(0, 0, 0)))
+            end
+        else
+            ok()
+        end
     end
 
     test()::
@@ -592,22 +586,20 @@ expect.eq(
 )
 
 test.eq(
-    db.doc("Test-only assertion that expected and received unify, producing a unit-test-suitable error on mismatch — a report(message, span(0, 0, 0)) value rendering both sides. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): try_then_else over =, the report thrown from the else block. Runtime counterpart: expect.eq.")
+    db.doc("Test-only assertion that expected and received unify, producing a unit-test-suitable error on mismatch — a report(message, span(0, 0, 0)) value rendering both sides. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): a try/then/else block over = (ADR-0030(6) block syntax), the report thrown from the else block. Runtime counterpart: expect.eq.")
     db.schema(predicate())
 
     [expected, received]::
-        try_then_else(
-            [=(expected, received)]
-            [ok()]
-            [
-                string.display(e, expected)
-                string.display(r, received)
-                string.concat(m1, "test.eq: expected ", e)
-                string.concat(m2, m1, ", received ")
-                string.concat(m3, m2, r)
-                throw(report(m3, span(0, 0, 0)))
-            ]
-        )
+        try =(expected, received)
+        then ok()
+        else
+            string.display(e, expected)
+            string.display(r, received)
+            string.concat(m1, "test.eq: expected ", e)
+            string.concat(m2, m1, ", received ")
+            string.concat(m3, m2, r)
+            throw(report(m3, span(0, 0, 0)))
+        end
     end
 
     test()::
@@ -618,16 +610,15 @@ test.eq(
 )
 
 boolean(
-    db.doc("Higher-order converter (lift): boolean(out, predicate) succeeds with out bound to ok() or fail() according to whether predicate succeeds — exactly one solution; a predicate yielding multiple solutions throws db.error.multiple_solutions(count), zero solutions yields fail(); a throw inside predicate propagates (lifting throws is result's job). The wrapped predicate is a plain predicate under the test.ok convention — call form, inline clause literal, or a variable carrying either (no value slot: value-producing predicates are option/result's). Implemented as a DB-resident clause (ADR-0025's Tier-M shape): list.count over the wrapped predicate, try_then_else over the count — the soft cut's per-solution then-flow would otherwise leak the predicate's multiplicity into the converter. Current working name.")
+    db.doc("Higher-order converter (lift): boolean(out, predicate) succeeds with out bound to ok() or fail() according to whether predicate succeeds — exactly one solution; a predicate yielding multiple solutions throws db.error.multiple_solutions(count), zero solutions yields fail(); a throw inside predicate propagates (lifting throws is result's job). The wrapped predicate is a plain predicate under the test.ok convention — call form, inline clause literal, or a variable carrying either (no value slot: value-producing predicates are option/result's). Implemented as a DB-resident clause (ADR-0025's Tier-M shape): list.count over the wrapped predicate, a try/then/else block over the count — the soft cut's per-solution then-flow would otherwise leak the predicate's multiplicity into the converter. Current working name.")
     db.schema(predicate())
 
     [out, predicate]::
         list.count(n, predicate)
-        try_then_else(
-            [>(n, 1)]
-            [throw(db.error.multiple_solutions(n))]
-            [try_then_else([=(n, 1)], [out = ok()], [out = fail()])]
-        )
+        try n > 1
+        then throw(db.error.multiple_solutions(n))
+        else try n = 1 then out = ok() else out = fail() end
+        end
     end
 
     test()::
@@ -643,16 +634,15 @@ boolean(
 )
 
 option(
-    db.doc("Higher-order converter (lift): option(out, predicate) succeeds with out bound to ok(value) when predicate succeeds with exactly one solution binding the value slot, or fail() when predicate has zero solutions; multiple solutions throw db.error.multiple_solutions(count); a throw inside predicate propagates (result is the reifying lift). The value slot is apply's prepend convention — option runs apply([value], predicate): a partial call binds out-first (map.get(m, k) reads map.get(value, m, k), list.first(l) reads list.first(value, l) — ADR-0006's out-first payoff), a 0-item box calls a named clause with the slot (five() reads five(value)); a predicate with no open slot misses at the prepended arity — valueless predicates are boolean's. Implemented as a DB-resident clause: list.count over the applied predicate, try_then_else over the count; the success branch re-runs the applied predicate once to bind value (the count enumeration checkpoints state — the collect discipline — so the binding arrives from the re-run; predicates must be pure under re-execution). Current working name.")
+    db.doc("Higher-order converter (lift): option(out, predicate) succeeds with out bound to ok(value) when predicate succeeds with exactly one solution binding the value slot, or fail() when predicate has zero solutions; multiple solutions throw db.error.multiple_solutions(count); a throw inside predicate propagates (result is the reifying lift). The value slot is apply's prepend convention — option runs apply([value], predicate): a partial call binds out-first (map.get(m, k) reads map.get(value, m, k), list.first(l) reads list.first(value, l) — ADR-0006's out-first payoff), a 0-item box calls a named clause with the slot (five() reads five(value)); a predicate with no open slot misses at the prepended arity — valueless predicates are boolean's. Implemented as a DB-resident clause: list.count over the applied predicate, a try/then/else block over the count; the success branch re-runs the applied predicate once to bind value (the count enumeration checkpoints state — the collect discipline — so the binding arrives from the re-run; predicates must be pure under re-execution). Current working name.")
     db.schema(predicate())
 
     [out, predicate]::
         list.count(n, apply([value], predicate))
-        try_then_else(
-            [>(n, 1)]
-            [throw(db.error.multiple_solutions(n))]
-            [try_then_else([=(n, 1)], [apply([value], predicate), out = ok(value)], [out = fail()])]
-        )
+        try n > 1
+        then throw(db.error.multiple_solutions(n))
+        else try n = 1 then apply([value], predicate), out = ok(value) else out = fail() end
+        end
     end
 
     test()::
@@ -672,11 +662,10 @@ result(
     [out, predicate]::
         catch(err:: out = fail(err) end, [
             list.count(n, apply([value], predicate))
-            try_then_else(
-                [>(n, 1)]
-                [throw(db.error.multiple_solutions(n))]
-                [try_then_else([=(n, 1)], [apply([value], predicate), out = ok(value)], [out = fail()])]
-            )
+            try n > 1
+            then throw(db.error.multiple_solutions(n))
+            else try n = 1 then apply([value], predicate), out = ok(value) else out = fail() end
+            end
         ])
     end
 
@@ -840,24 +829,24 @@ apply(
 )
 
 try_then_else(
-    db.doc("Soft-cut-style conditional: try_then_else([try...], [then...], [else...]) evaluates the try block; for every try solution the then block proceeds with that solution's bindings; if the try block has no solutions, the else block runs.")
+    db.doc("The soft-cut conditional (ADR-0030(6) block syntax): try B1 then B2 [else B3] end evaluates the try block; for every try solution the then block proceeds with that solution's bindings; if the try block has no solutions, the else block runs (the else-less form yields zero solutions). The head here is the construct's serialization box — try_then_else(tryBlock, thenBlock, elseBlock), the stored-clause value shape the machine reconstructs from — not a callable: the construct is source syntax; the call form is retired (ADR-0030(6)).")
     db.schema(predicate.builtin())
 
     test()::
-        try_then_else([x = 1], [test.eq(x, 1)], [fail()])
-        try_then_else([fail()], [fail()], [ok()])
+        try x = 1 then test.eq(x, 1) else fail() end
+        try fail() then fail() else ok() end
     end
 )
 
 try_and(
-    db.doc("Concurrent conjunction: try_and([try...], [and...]) evaluates both blocks concurrently, allowing multiple solutions; both sides' solution streams are joined at collection.")
+    db.doc("Concurrent conjunction (ADR-0030(6) block syntax): try B1 and B2 end evaluates both blocks concurrently — in the prototype, sequentially (ADR-0022(b)) — allowing multiple solutions; both sides' solution streams are joined at collection. The head here is the construct's serialization box — try_and(aBlock, bBlock), the stored-clause value shape the machine reconstructs from — not a callable: the construct is source syntax; the call form is retired (ADR-0030(6)).")
     db.schema(predicate.builtin())
 
     test()::
-        try_and([x = 1], [y = 2])
+        try x = 1 and y = 2 end
         test.eq(x, 1)
         test.eq(y, 2)
-        test.fail(try_and([x = 1], [x = 2]))
+        test.fail([x]:: try x = 1 and x = 2 end end)
     end
 )
 
@@ -872,7 +861,7 @@ list.collect(
 )
 
 list.count(
-    db.doc("Counts all solutions to a wrapped predicate: list.count(count, predicate) enumerates the predicate to quiescence (the collect mechanism) and unifies count with the number of solutions — the counting sibling of list.collect: same enumeration, no materialized list. The wrapped predicate may be a call form, an inline clause literal (free parameter slots enumerate as fresh variables), or a variable carrying either; a throw inside the wrapped predicate propagates as-is. Deterministic — one solution, re-run whole under backtracking. This is the primitive the test.ok/test.fail clauses assert over (ADR-0025's Tier-M migration: succeed-iff-at-least-one and its mirror are try_then_else over the count).")
+    db.doc("Counts all solutions to a wrapped predicate: list.count(count, predicate) enumerates the predicate to quiescence (the collect mechanism) and unifies count with the number of solutions — the counting sibling of list.collect: same enumeration, no materialized list. The wrapped predicate may be a call form, an inline clause literal (free parameter slots enumerate as fresh variables), or a variable carrying either; a throw inside the wrapped predicate propagates as-is. Deterministic — one solution, re-run whole under backtracking. This is the primitive the test.ok/test.fail clauses assert over (ADR-0025's Tier-M migration: succeed-iff-at-least-one and its mirror are try/then/else blocks over the count).")
     db.schema(predicate.builtin())
 
     test()::

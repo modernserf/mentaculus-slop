@@ -40,5 +40,5 @@ This is intentionally a departure from Prolog convention. It will make direct mi
 **Harder / follow-ups:**
 
 - Prolog idioms and library layouts do not transfer directly; every predicate carried over from Prolog practice must be checked against the convention (reversed argument order, accumulators moved from the tail).
-- Existing predicates were checked against the rules: `collect_while(result, init_state, predicate)` conforms (constructed result first, predicate in tail position); `try_then_else([try], [then], [else])` has no outputs and is unaffected.
+- Existing predicates were checked against the rules: `collect_while(result, init_state, predicate)` conforms (constructed result first, predicate in tail position); the try/then/else soft cut (ADR-0030(6) block syntax) has no outputs and is unaffected.
 - **Follow-up — splat predicate-lift operators.** Provisional prefix operators `@` / `@@` have been sketched for lifting predicates into expression position. Their names, concrete operators, and precise semantics (desugaring, fresh-variable hygiene, hoisting order, multi-solution and failure behavior) are **not decided here**; they are tracked as open question #32 in [DESIGN.md](../DESIGN.md). Nothing in this ADR's decision depends on them.

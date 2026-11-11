@@ -112,7 +112,7 @@ fn predicate_value(subst: &Subst, g: &Predicate) -> Option<Value> {
             else_predicates,
         } => {
             // An IfElse inside a clause viewed as *data* materializes as
-            // its call box — `try_then_else(tryBlock, thenBlock,
+            // its serialization box — `try_then_else(tryBlock, thenBlock,
             // elseBlock)`, three list items, each block a list of predicate
             // values (the `Predicate::Conj` precedent). It never *runs* from a
             // value.

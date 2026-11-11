@@ -604,6 +604,39 @@ fn compile_clause_term(
                 ],
             ))
         }
+        // The try-block constructs (ADR-0030(6)): the keyword syntax stores
+        // as its serialization box — `try_and(aBlock, bBlock)` /
+        // `try_then_else(tryBlock, thenBlock, elseBlock)`, the shapes
+        // `stored_predicates` reconstructs from. Blocks compile in the
+        // CURRENT scope (the blocks-share-the-enclosing-scope discipline,
+        // mirroring lowering); the else-less form stores an empty third
+        // list (the lowering's empty-else precedent). Blocks are
+        // goal lists, not clause bodies — no fresh scope.
+        Ast::TryAnd { blocks } => {
+            let id = resolve_clause_head(db, pending, "try_and")?;
+            let mut compiled = im::Vector::new();
+            for block in blocks {
+                compiled.push_back(compile_goal_list(db, pending, scope, counter, block)?);
+            }
+            Ok(Value::box_(id, compiled))
+        }
+        Ast::TryThenElse {
+            try_block,
+            then_block,
+            else_block,
+        } => {
+            let id = resolve_clause_head(db, pending, "try_then_else")?;
+            let empty: Vec<Spanned<Ast>> = Vec::new();
+            let else_items = else_block.as_deref().unwrap_or(&empty);
+            Ok(Value::box_(
+                id,
+                im::vector![
+                    compile_goal_list(db, pending, scope, counter, try_block)?,
+                    compile_goal_list(db, pending, scope, counter, then_block)?,
+                    compile_goal_list(db, pending, scope, counter, else_items)?,
+                ],
+            ))
+        }
         Ast::Box { head, items } => {
             let id = resolve_clause_head(db, pending, head)?;
             let mut compiled = im::Vector::new();

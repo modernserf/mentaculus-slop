@@ -160,8 +160,8 @@ nothing and costs hot-path indirection plus error-message drift):
 | Surface | Why native |
 |---|---|
 | `=`/2 | Unification is the kernel everything else derives from. |
-| `!=`/2 | Negation-as-failure. *Fully derivable* (`try_then_else([=(A,B)], [fail()], [ok()])` — equivalent semantics, backtracking erases partial `=` bindings), but it is *the* negation primitive; one arm. |
-| `< > <= >=` | Numeric total-ordering kernel (ADR-0024: infix comparisons are numeric). One shared helper. `<=(A,B)` ≡ `try_then_else([<(A,B)], [ok()], [=(A,B)])` is equivalent but pointless. |
+| `!=`/2 | Negation-as-failure. *Fully derivable* (`try =(A,B) then fail() else ok() end` — equivalent semantics, backtracking erases partial `=` bindings), but it is *the* negation primitive; one arm. |
+| `< > <= >=` | Numeric total-ordering kernel (ADR-0024: infix comparisons are numeric). One shared helper. `<=(A,B)` ≡ `try <(A,B) then ok() else =(A,B) end` is equivalent but pointless. |
 | `+ - *` | Numeric kernel over the value model; no predicate-level derivation exists. |
 | `ok`/0 `fail`/0 | Control atoms; `ok`'s value readings (boolean/option/result, question #45) are pinned by arity. |
 | `range.to`/3 `range.through`/3 | The enumeration primitive itself (ADR-0017); the membership-test termination guard is engine-internal. |
@@ -177,7 +177,7 @@ derivation and what full parity needs:
 
 | Surface | Derivation | Gap to full parity |
 |---|---|---|
-| `test.eq`/2 | `try_then_else([=(E,R)], [ok()], [throw(report("…"))])` | The mismatch message embeds rendered values; needs a display-into-string predicate. Essential semantics derivable today. |
+| `test.eq`/2 | `try =(E,R) then ok() else throw(report("…")) end` | The mismatch message embeds rendered values; needs a display-into-string predicate. Essential semantics derivable today. |
 | `test.ok`/1 | Enumerate wrapped predicate to quiescence; succeed iff ≥ 1 solution | Needs solution counting: `list.collect` + a `list.len` predicate (small addition), and the report carries the count. |
 | `test.fail`/1 | Mirror: any solution throws | Same counting gap; report carries the count. |
 | `range`/2 | `range.to(out, min, max)` after projecting the stored range value | Needs `range.min`/`range.max` projection predicates (nearly free — `range_member` already projects by name + items natively) or box-pattern params (open question #5). |

@@ -208,9 +208,13 @@ fn render_value(v: &Value, idents: &Idents, display_top: bool) -> String {
             format!("[{}]", inner.join(", "))
         }
         ValueData::Box { id, items } => {
+            // ADR-0030(7): known names render in canonical source form —
+            // stropped when not bare-eligible. A name with no renderable
+            // form (contains a backtick or newline) falls back to the
+            // `<box:id>` placeholder: never silently unround-trippable.
             let head = idents
                 .name(id)
-                .map(|s| s.to_string())
+                .and_then(render_ident_name)
                 .unwrap_or_else(|| format!("<box:{id}>"));
             let inner: Vec<String> = items
                 .iter()
@@ -339,8 +343,13 @@ pub(crate) fn error_message(v: &Value, idents: &Idents) -> Option<String> {
     }
 }
 
-/// Quote a string with exactly the lexer's four escapes: `\"`, `\\`, `\n`,
-/// `\t` (the same set `parser::decode_escapes` accepts).
+/// Quote a string with the lexer's closed escape set (ADR-0030(1)/(2)):
+/// the four mnemonic escapes `\"`, `\\`, `\n`, `\t` (the same set
+/// `parser::decode_escapes` accepts mnemonically), and `\u{...}` for the
+/// remaining control characters — C0 (0x00–0x1F, minus the mnemonic LF and
+/// TAB) plus DEL (0x7F), lowercase unpadded hex. Everything else prints as
+/// raw UTF-8: reading is byte-exact, so the printed form re-parses to the
+/// identical string.
 fn quote(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
@@ -350,11 +359,31 @@ fn quote(s: &str) -> String {
             '\\' => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 || c as u32 == 0x7F => {
+                out.push_str(&format!("\\u{{{:x}}}", c as u32));
+            }
             c => out.push(c),
         }
     }
     out.push('"');
     out
+}
+
+/// ADR-0030(7): the canonical source form of a name — bare when
+/// bare-eligible (ident charset, not a hard keyword, not a reserved
+/// numeric literal), backtick-stropped otherwise. Names containing a
+/// backtick or newline have no round-trippable rendering: they return
+/// `None` and callers fall back to the placeholder family (the
+/// `<box:id>` standing).
+pub fn render_ident_name(name: &str) -> Option<String> {
+    if name.contains('`') || name.contains('\n') {
+        return None;
+    }
+    if crate::lexer::bare_ident_eligible(name) {
+        Some(name.to_string())
+    } else {
+        Some(format!("`{name}`"))
+    }
 }
 
 #[cfg(test)]
@@ -459,7 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn round_trips_strings_with_all_four_escapes() {
+    fn round_trips_strings_with_all_escapes() {
         let mut idents = Idents::new();
         roundtrip(Value::string("plain".into()), &mut idents);
         roundtrip(Value::string("say \"hi\"".into()), &mut idents);
@@ -468,6 +497,37 @@ mod tests {
         roundtrip(Value::string("tab\there".into()), &mut idents);
         roundtrip(Value::string("all: \"\\ \n\t done".into()), &mut idents);
         roundtrip(Value::string("".into()), &mut idents);
+        // ADR-0030(1)/(2): control characters print as \u{...} and re-parse
+        // to the identical string — including raw CR, which is legal content
+        // (byte-exact reading) but never printed raw
+        roundtrip(Value::string("cr\rcarriage".into()), &mut idents);
+        roundtrip(Value::string("nul\0del\u{7f}".into()), &mut idents);
+        let printed = render(&Value::string("cr\rcarriage".into()), &mut idents);
+        assert_eq!(printed, "\"cr\\u{d}carriage\"");
+        // non-control Unicode prints raw (byte-exact, no escaping)
+        let printed = render(&Value::string("café".into()), &mut idents);
+        assert_eq!(printed, "\"café\"");
+    }
+
+    #[test]
+    fn round_trips_stropped_head_names() {
+        // ADR-0030(7): an ident name the bare charset cannot write renders
+        // in its canonical stropped form and re-parses to the same name
+        let mut idents = Idents::new();
+        let id = idents.register("foo-bar");
+        let printed = render(&Value::box_(id, vec![Value::int(1)]), &mut idents);
+        assert_eq!(printed, "`foo-bar`(1)");
+        roundtrip(Value::box_(id, vec![Value::int(1)]), &mut idents);
+        // a keyword-named ident stroppifies too
+        let id = idents.register("try");
+        let printed = render(&Value::box_(id, vec![]), &mut idents);
+        assert_eq!(printed, "`try`()");
+        roundtrip(Value::box_(id, vec![]), &mut idents);
+        // a name with no renderable form falls back to the placeholder
+        // family (never silently unround-trippable)
+        let id = idents.register("bad`name");
+        let printed = render(&Value::box_(id, vec![]), &mut idents);
+        assert!(printed.starts_with("<box:"));
     }
 
     #[test]

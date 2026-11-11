@@ -61,7 +61,7 @@ is the splat prefix operator (ADR-0013), outside this set.
 **Deliberately absent:**
 
 - Logical `&&` / `||` — conjunction and disjunction are predicates
-  (`try_and`/`try_or`), not infix operators.
+  (the try blocks — conjunction and the soft cut, ADR-0030(6) block syntax), not infix operators.
 - String concatenation — **`+` is int/float only**. Concatenation is a stdlib
   predicate, `string.concat(out, a, b)` (output first, ADR-0006), keeping
   operator boxes monomorphic in intent (per ADR-0005's no-overloading

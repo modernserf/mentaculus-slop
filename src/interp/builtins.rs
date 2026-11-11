@@ -16,10 +16,10 @@
 //! case); unary negation dispatches as `-/2` (`-(out, x)`, the splat
 //! target of prefix `-x`), while the bare one-argument call `-(x)` has no
 //! arm (negation needs an output slot) and the `@(x)` box form (`@/1`)
-//! likewise dispatch-misses. `try_then_else`/`try_and`
-//! also have no arms: lowering rewrites their predicate-position calls first, so
-//! a splat-hoisted call dispatch-misses (pinned acceptable — splat over a
-//! control construct is meaningless).
+//! likewise dispatch-misses. The control constructs have no arms: the try
+//! blocks are lowering-level syntax (ADR-0030(6)) and `catch` is rewritten at
+//! lowering, so a splat-hoisted call dispatch-misses (pinned acceptable —
+//! splat over a control construct is meaningless).
 //!
 //! Error values keep their ADR-0016 shape: `db.error.type_mismatch` is a box
 //! `db.error.type_mismatch(expected, received)`, and as of phase ④ the
@@ -229,14 +229,17 @@ pub const HEAD_NAMES: &[&str] = &[
     "range",
     // Phase ③ (ADR-0022(g)): the v1 builtin surface completes here. All
     // six feed the lowering collision check (a user clause may not define
-    // these heads) and seed the printer. `try_then_else`/`try_and` never
-    // dispatch (lowering rewrites their predicate-position calls first — see the
-    // module comment). Phase ④ joins `catch`/`throw`: `throw` dispatches
-    // (a runtime builtin — the payload may be bound at run time); `catch`
-    // never does (lowering rewrites its predicate-position calls first — the
-    // try_then_else precedent). Both feed the collision check and seed the
-    // printer (`catch` heads the clause-viewed-as-data box, `predicate_value`'s
-    // Catch arm).
+    // these heads) and seed the printer. The try-construct serialization
+    // heads (`try_then_else`/`try_and` — the IfElse/Conj value shapes,
+    // ADR-0030(6)) never dispatch and can no longer be *written* as source
+    // syntax either (the call forms are retired; only the stored-clause
+    // serialization uses the heads) — they stay reserved so a stored
+    // construct box can never collide with a user clause. Phase ④ joins
+    // `catch`/`throw`: `throw` dispatches (a runtime builtin — the payload
+    // may be bound at run time); `catch` never does (lowering rewrites its
+    // predicate-position calls first — the serialization precedent). Both
+    // feed the collision check and seed the printer (`catch` heads the
+    // clause-viewed-as-data box, `predicate_value`'s Catch arm).
     "list.collect",
     "list.count",
     "map.collect",
@@ -1606,12 +1609,13 @@ fn stored_list(v: &Value) -> Result<&im::Vector<Value>, Value> {
 /// name** (both value provenances resolve through the session ident table:
 /// machine-materialized control boxes bake the UUIDv5 derivation, loader-
 /// stored ones carry the glossary entry's minted v7 id — without the
-/// reconstruction they would dispatch-miss, since `try_then_else`/`try_and`/
-/// `catch` have no builtin arms — lowering rewrites their predicate-position
-/// calls). Materialized shapes, per predicate_value:
+/// reconstruction they would dispatch-miss, since the serialization heads
+/// `try_then_else`/`try_and`/`catch` have no builtin arms — `catch` is
+/// rewritten at lowering and the try constructs are source syntax, not calls
+/// (ADR-0030(6)). Materialized shapes, per predicate_value:
 ///
 /// - `try_then_else(tryBlock, thenBlock, elseBlock)` — three predicate lists →
-///   `Predicate::IfElse`;
+///   `Predicate::IfElse` (the soft cut's serialization box);
 /// - `try_and(aBlock, bBlock)` — two predicate lists → their FLAT concatenation
 ///   (exactly what lowering produces — the machine's Conj arm splices
 ///   elementwise, so a flat vector is the same predicate sequence);
@@ -1773,7 +1777,7 @@ fn wrapped_goal_body(m: &mut Machine, arg: &Term) -> Result<Vec<Predicate>, Valu
 /// re-runs whole under backtracking (the collect precedent). This is the
 /// primitive the glossary's `test.ok`/`test.fail` clauses assert over
 /// (ADR-0025 Tier-M migration): succeed-iff-≥1 and the zero-solutions mirror
-/// are `try_then_else` over the count.
+/// are a try/then/else block over the count.
 pub fn list_count(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let body = match wrapped_goal_body(m, &args[1]) {
         Ok(body) => body,

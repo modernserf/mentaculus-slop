@@ -28,6 +28,14 @@ pub enum TokType {
     Separator,
     End,
     For,
+    /// `try` — opens a control-construct block (ADR-0030(5)).
+    Try,
+    /// `then` — try/then/else mid-keyword.
+    Then,
+    /// `else` — try/then/else mid-keyword.
+    Else,
+    /// `and` — try/and conjunction mid-keyword.
+    And,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -56,6 +64,23 @@ fn is_ident_char(c: u8) -> bool {
 
 fn is_separator_byte(c: u8) -> bool {
     c == b',' || c.is_ascii_whitespace()
+}
+
+/// The closed hard-keyword set (ADR-0030(5)): `end`, `for`, `try`, `then`,
+/// `else`, `and`. No new hard keyword without a notation ADR. A name in this
+/// set is unwritable as a bare identifier — stropping (`` `try` ``) reaches it.
+pub const KEYWORDS: [&str; 6] = ["end", "for", "try", "then", "else", "and"];
+
+/// True if `name` can be written as a bare identifier: full ident charset,
+/// not a hard keyword, not a reserved numeric literal (`inf`/`nan` are
+/// `Float` tokens, so a bare `inf` is not an ident). The printer's
+/// stropping rule is the negation (ADR-0030(7)).
+pub fn bare_ident_eligible(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || !is_ident_start(bytes[0]) || !bytes.iter().all(|&c| is_ident_char(c)) {
+        return false;
+    }
+    !KEYWORDS.contains(&name) && name != "inf" && name != "nan"
 }
 
 /// Lex `src` into a token stream. Runs of whitespace/commas/comments collapse
@@ -102,6 +127,39 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
             i += 1;
             continue;
         }
+        if c == b'`' {
+            // ADR-0030(7): stropping — a backtick-quoted identifier, wide
+            // grammar: a non-empty run of any characters except backtick and
+            // newline between two backticks. The stropped text IS the name
+            // (no escape syntax inside); it reaches names the bare charset
+            // cannot write (keywords, `foo-bar`, operator symbols) and is
+            // the printer's canonical form for non-bare-eligible names.
+            let start = i;
+            i += 1;
+            let name_start = i;
+            while i < s.len() && s[i] != b'`' && s[i] != b'\n' {
+                i += 1;
+            }
+            if i >= s.len() || s[i] != b'`' {
+                return Err(LexError {
+                    span: Span { start, end: i },
+                    message: "unterminated stropped identifier (no closing backtick)".into(),
+                });
+            }
+            if i == name_start {
+                return Err(LexError {
+                    span: Span { start, end: i + 1 },
+                    message: "empty stropped identifier".into(),
+                });
+            }
+            toks.push(Tok {
+                ty: TokType::Ident,
+                text: src[name_start..i].to_string(),
+                span: Span { start, end: i + 1 },
+            });
+            i += 1;
+            continue;
+        }
         if is_ident_start(c) {
             let start = i;
             while i < s.len() && is_ident_char(s[i]) {
@@ -111,6 +169,14 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
             let ty = match text {
                 "end" => TokType::End,
                 "for" => TokType::For,
+                // ADR-0030(5): the control-construct block keywords —
+                // `try` opens a block; `and`/`then`/`else` are its
+                // mid-keywords. The set is closed; stropping reaches these
+                // names as ordinary idents.
+                "try" => TokType::Try,
+                "then" => TokType::Then,
+                "else" => TokType::Else,
+                "and" => TokType::And,
                 // ADR-0026(2): reserved numeric literals — TokType::Float so
                 // unary minus folds (`-inf` is a literal, the `-2` fold) and
                 // the parser's float path takes them (Rust's f64 parse
@@ -128,33 +194,62 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
             continue;
         }
         if c.is_ascii_digit() {
+            // ADR-0030(3): `_` is a visual separator between two digits, in
+            // ints and floats alike (`1_000`, `1_000.000_1`) — the bytes
+            // literal's rule (ADR-0027) applied to numerics. A `_` with a
+            // non-digit on either side (leading, trailing, adjacent to the
+            // decimal point, doubled) is a lex error. Floats keep their
+            // pre-existing shape: digits on both sides of the dot.
             let start = i;
-            while i < s.len() && s[i].is_ascii_digit() {
-                i += 1;
-            }
-            let mut is_float = false;
-            if i + 1 < s.len() && s[i] == b'.' && s[i + 1].is_ascii_digit() {
-                is_float = true;
-                i += 1;
-                while i < s.len() && s[i].is_ascii_digit() {
+            let mut err: Option<(usize, &'static str)> = None;
+            let mut seen_dot = false;
+            while i < s.len() {
+                let ch = s[i];
+                if ch.is_ascii_digit() {
                     i += 1;
+                    continue;
                 }
-            } else if i < s.len()
-                && s[i] == b'.'
-                && !s.get(i + 1).map(|c| c.is_ascii_digit()).unwrap_or(false)
-            {
+                if ch == b'_' {
+                    let prev_digit = i > start && s[i - 1].is_ascii_digit();
+                    let next_digit = s.get(i + 1).map(|c| c.is_ascii_digit()).unwrap_or(false);
+                    if !(prev_digit && next_digit) {
+                        err = Some((i, "`_` separator must be between two digits"));
+                        break;
+                    }
+                    i += 1;
+                    continue;
+                }
+                if ch == b'.' && !seen_dot {
+                    let prev_digit = i > start && s[i - 1].is_ascii_digit();
+                    let next_digit = s.get(i + 1).map(|c| c.is_ascii_digit()).unwrap_or(false);
+                    if !(prev_digit && next_digit) {
+                        err = Some((i, "malformed float literal"));
+                        break;
+                    }
+                    seen_dot = true;
+                    i += 1;
+                    continue;
+                }
+                break;
+            }
+            if let Some((pos, message)) = err {
                 return Err(LexError {
-                    span: Span { start, end: i + 1 },
-                    message: "malformed float literal".into(),
+                    span: Span {
+                        start: pos,
+                        end: pos + 1,
+                    },
+                    message: message.into(),
                 });
             }
+            let text = &src[start..i];
+            let is_float = text.contains('.');
             toks.push(Tok {
                 ty: if is_float {
                     TokType::Float
                 } else {
                     TokType::Int
                 },
-                text: src[start..i].to_string(),
+                text: text.to_string(),
                 span: Span { start, end: i },
             });
             continue;
@@ -458,6 +553,58 @@ mod tests {
     }
 
     #[test]
+    fn block_keywords_and_stropping() {
+        // ADR-0030(5)/(7): the closed keyword set, and stropping reaching
+        // every name the bare charset cannot write
+        assert_eq!(
+            types("try then else and"),
+            vec![
+                TokType::Try,
+                TokType::Separator,
+                TokType::Then,
+                TokType::Separator,
+                TokType::Else,
+                TokType::Separator,
+                TokType::And,
+            ]
+        );
+        // stropped idents are ordinary Ident tokens with the inner text
+        let toks: Vec<Tok> = lex("`end` `try` `foo-bar` `+`")
+            .unwrap()
+            .into_iter()
+            .filter(|t| t.ty != TokType::Separator)
+            .collect();
+        let names: Vec<&str> = toks.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(names, vec!["end", "try", "foo-bar", "+"]);
+        assert!(toks.iter().all(|t| t.ty == TokType::Ident));
+        // errors: unterminated, empty
+        let e = lex("`oops").unwrap_err();
+        assert!(e.message.contains("unterminated"));
+        let e = lex("``").unwrap_err();
+        assert!(e.message.contains("empty"));
+        // a newline is not stroppable content (wide grammar's one limit)
+        assert!(
+            lex("`a
+b`")
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn bare_ident_eligibility() {
+        // ADR-0030(7): the printer's stropping rule is the negation
+        assert!(crate::lexer::bare_ident_eligible("foo.bar"));
+        assert!(crate::lexer::bare_ident_eligible("_x9"));
+        assert!(!crate::lexer::bare_ident_eligible("end"));
+        assert!(!crate::lexer::bare_ident_eligible("try"));
+        assert!(!crate::lexer::bare_ident_eligible("inf"));
+        assert!(!crate::lexer::bare_ident_eligible("nan"));
+        assert!(!crate::lexer::bare_ident_eligible("foo-bar"));
+        assert!(!crate::lexer::bare_ident_eligible("1abc"));
+        assert!(!crate::lexer::bare_ident_eligible(""));
+    }
+
+    #[test]
     fn spans_are_byte_ranges() {
         let toks = lex("ab + 1").unwrap();
         assert_eq!(
@@ -500,11 +647,23 @@ mod tests {
 
     #[test]
     fn malformed_float_span() {
+        // ADR-0030(3): the error points at the offending character (the dot
+        // or the misplaced `_`), not the whole literal
         let e = lex("12.").unwrap_err();
         assert!(e.message.contains("malformed float"));
-        assert_eq!(e.span, Span { start: 0, end: 3 });
+        assert_eq!(e.span, Span { start: 2, end: 3 });
         let e = lex("1.x").unwrap_err();
-        assert_eq!(e.span, Span { start: 0, end: 2 });
+        assert_eq!(e.span, Span { start: 1, end: 2 });
+        // `_` between two digits is a valid separator: 1_0 == 10
+        assert!(matches!(lex("1_0").unwrap()[0].ty, TokType::Int));
+        assert!(matches!(lex("1_000.000_1").unwrap()[0].ty, TokType::Float));
+        let e = lex("1_").unwrap_err();
+        assert!(e.message.contains("`_` separator"));
+        assert_eq!(e.span, Span { start: 1, end: 2 });
+        let e = lex("1_.5").unwrap_err();
+        assert!(e.message.contains("`_` separator"));
+        let e = lex("1__0").unwrap_err();
+        assert!(e.message.contains("`_` separator"));
         // a digit after the dot is a valid float, not an ident
         assert!(lex("1.5").is_ok());
     }

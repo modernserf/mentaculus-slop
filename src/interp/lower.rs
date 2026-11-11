@@ -57,16 +57,16 @@ pub enum LowerError {
     /// `VALUE_HEAD_NAMES` (`clause`, error heads) are allowed: those names
     /// are value-box heads, not callables.
     BuiltinHeadCollision { head: String, arity: usize },
-    /// A predicate-position control construct (`try_then_else`/`try_and`) with a
-    /// malformed block shape: the wrong number of arguments, or a block that
-    /// is not a list literal (`[...]`). Rendered as a REPL error like the
-    /// other lowering errors.
-    ControlBlockShape { head: String, blocks: usize },
+    /// A try block construct (`try ... and/then/else ... end`, ADR-0030(6))
+    /// in expression position — arguments, map keys, comprehension bindings.
+    /// The constructs are predicate-position only; the retired call forms'
+    /// inert-box expression reading is gone with the forms themselves.
+    ControlConstructPosition,
     /// A malformed `catch(handler, [body...])` predicate (phase ④): the wrong
     /// argument count, a body that is not a list literal, a handler that is
     /// not a clause literal, or a headless (anonymous `[params]::`) handler —
     /// matching is unification on the thrown value, and a param list is not
-    /// a pattern. Rendered like [`LowerError::ControlBlockShape`].
+    /// a pattern. Rendered like [`LowerError::ControlConstructPosition`].
     CatchShape(&'static str),
     /// A predicate-position bare-head clause literal (`err:: body end`): a bare
     /// head has no (name, arity) store key (ADR-0022(e)), so it cannot
@@ -79,8 +79,8 @@ impl std::fmt::Display for LowerError {
         match self {
             Self::SplatNotACall => write!(f, "splat (@) must wrap a predicate call"),
             Self::BuiltinHeadCollision { head, arity } => write!(f, "{head}/{arity} is a builtin"),
-            Self::ControlBlockShape { head, blocks } => {
-                write!(f, "{head} expects {blocks} list blocks")
+            Self::ControlConstructPosition => {
+                write!(f, "try block constructs are predicate-position only")
             }
             Self::CatchShape(reason) => write!(f, "malformed catch: {reason}"),
             Self::BareHeadDefinition => {
@@ -214,6 +214,12 @@ impl<'t> Lowerer<'t> {
     /// `self.hoisted` for the enclosing predicate to flush just before itself.
     fn lower_expr(&mut self, e: &Spanned<Ast>) -> Result<Term, LowerError> {
         match &e.node {
+            // Try blocks are predicate-position constructs (ADR-0030(6));
+            // expression position (arguments, map keys, comprehension
+            // bindings) is a lowering error, not silent data.
+            Ast::TryAnd { .. } | Ast::TryThenElse { .. } => {
+                Err(LowerError::ControlConstructPosition)
+            }
             Ast::Int(i) => Ok(Term::Int(*i)),
             Ast::Float(f) => Ok(Term::Float(*f)),
             Ast::Bytes(b) => Ok(Term::Bytes(b.clone())),
@@ -357,15 +363,20 @@ impl<'t> Lowerer<'t> {
     /// registers its variables (and its lowering errors still surface).
     fn lower_goal_item(&mut self, item: &Spanned<Ast>) -> Result<Vec<Predicate>, LowerError> {
         match &item.node {
-            // Predicate-position control constructs (ADR-0022(b)/(g), phases ③/④):
-            // recognized by head name BEFORE the generic box-call path.
-            // Expression position keeps them inert boxes (generic
-            // `lower_expr` path — legal data, never dispatched).
-            Ast::Box { head, items }
-                if head == "try_and" || head == "try_then_else" || head == "catch" =>
-            {
+            // Predicate-position control constructs. `catch` keeps its call
+            // form (head-name claim — ADR-0030(6) retires only the
+            // try_and/try_then_else call heads, which become ordinary
+            // nameable idents); the try blocks arrive as dedicated AST
+            // variants (the keyword syntax, ADR-0030(6)).
+            Ast::Box { head, items } if head == "catch" => {
                 self.lower_control_construct(head, items)
             }
+            Ast::TryAnd { blocks } => self.lower_try_and(blocks),
+            Ast::TryThenElse {
+                try_block,
+                then_block,
+                else_block,
+            } => self.lower_try_then_else(try_block, then_block, else_block.as_deref()),
             // Named clause literal in predicate position: a *definition*
             // (ADR-0022(e) as amended). It lowers to `Predicate::Define` — the
             // session clause store registers it when the machine runs the
@@ -573,18 +584,10 @@ impl<'t> Lowerer<'t> {
         Ok(out)
     }
 
-    /// Predicate-position `try_then_else([try...], [then...], [else...])`,
-    /// `try_and([a...], [b...])` (ADR-0022(b)/(g)), and — phase ④ —
-    /// `catch(handler, [body...])` (language.md § Dynamic Scope). The block
-    /// arguments must be list literals; their elements lower as predicate items
-    /// in the CURRENT scope — blocks share the enclosing scope (their
-    /// variables co-refer with surrounding predicates, unlike clause bodies).
-    /// `try_then_else` produces [`Predicate::IfElse`]; `try_and` is ordinary
-    /// sequential conjunction (the ADR-0022(b) documented simplification —
-    /// the ADR-0011 concurrent version lands over the same kernel later);
-    /// `catch` produces [`Predicate::Catch`] via [`Lowerer::lower_catch`].
-    /// Malformed forms (wrong arity, non-list block) are
-    /// [`LowerError::ControlBlockShape`] / [`LowerError::CatchShape`].
+    /// Predicate-position control-construct dispatch for `catch` (the one
+    /// surviving call form — ADR-0030(6)): `catch(handler, [body...])`
+    /// (language.md § Dynamic Scope). The try blocks arrive as AST variants
+    /// via [`Lowerer::lower_try_and`] / [`Lowerer::lower_try_then_else`].
     fn lower_control_construct(
         &mut self,
         head: &str,
@@ -593,43 +596,69 @@ impl<'t> Lowerer<'t> {
         if head == "catch" {
             return self.lower_catch(items);
         }
-        let expected = match head {
-            "try_and" => 2,
-            _ => 3, // try_then_else
-        };
-        let malformed = || LowerError::ControlBlockShape {
-            head: head.to_string(),
-            blocks: expected,
-        };
-        if items.len() != expected {
-            return Err(malformed());
-        }
-        let mut blocks: Vec<Vec<Predicate>> = Vec::with_capacity(expected);
-        for item in items {
-            let Ast::List(predicate_items) = &item.node else {
-                return Err(malformed());
-            };
-            let mut predicates = Vec::with_capacity(predicate_items.len());
-            for g in predicate_items {
-                predicates.extend(self.lower_goal_item(g)?);
+        unreachable!("only catch reaches lower_control_construct")
+    }
+
+    /// Lower a set of block bodies (each a list of predicate items) in the
+    /// CURRENT scope — blocks share the enclosing scope (their variables
+    /// co-refer with surrounding predicates, unlike clause bodies).
+    fn lower_blocks(
+        &mut self,
+        blocks: &[Vec<Spanned<Ast>>],
+    ) -> Result<Vec<Vec<Predicate>>, LowerError> {
+        blocks
+            .iter()
+            .map(|block| {
+                let mut predicates = Vec::with_capacity(block.len());
+                for item in block {
+                    predicates.extend(self.lower_goal_item(item)?);
+                }
+                Ok(predicates)
+            })
+            .collect()
+    }
+
+    /// `try B1 and B2 end` (ADR-0030(6)) — sequential conjunction (the
+    /// ADR-0022(b) documented simplification — the ADR-0011 concurrent
+    /// version lands over the same kernel later): concatenate in order (the
+    /// machine's Conj arm splices elementwise; a flat vector is the same
+    /// predicate sequence a clause body would carry).
+    fn lower_try_and(
+        &mut self,
+        blocks: &[Vec<Spanned<Ast>>],
+    ) -> Result<Vec<Predicate>, LowerError> {
+        let lowered = self.lower_blocks(blocks)?;
+        Ok(lowered.into_iter().flatten().collect())
+    }
+
+    /// `try B1 then B2 [else B3] end` (ADR-0030(6)) — the soft-cut
+    /// conditional producing [`Predicate::IfElse`]. The else-less form
+    /// lowers to an empty else block: try failure yields zero solutions.
+    fn lower_try_then_else(
+        &mut self,
+        try_block: &[Spanned<Ast>],
+        then_block: &[Spanned<Ast>],
+        else_block: Option<&[Spanned<Ast>]>,
+    ) -> Result<Vec<Predicate>, LowerError> {
+        let blocks = vec![try_block.to_vec(), then_block.to_vec()];
+        let mut lowered = self.lower_blocks(&blocks)?;
+        let else_predicates = match else_block {
+            Some(else_items) => {
+                let mut predicates = Vec::with_capacity(else_items.len());
+                for item in else_items {
+                    predicates.extend(self.lower_goal_item(item)?);
+                }
+                predicates
             }
-            blocks.push(predicates);
-        }
-        if head == "try_and" {
-            // Sequential conjunction: concatenate in order (the machine's
-            // Conj arm splices elementwise; a flat vector is the same predicate
-            // sequence a clause body would carry).
-            Ok(blocks.into_iter().flatten().collect())
-        } else {
-            let else_predicates = blocks.pop().expect("3 blocks");
-            let then_predicates = blocks.pop().expect("3 blocks");
-            let try_predicates = blocks.pop().expect("3 blocks");
-            Ok(vec![Predicate::IfElse {
-                try_predicates,
-                then_predicates,
-                else_predicates,
-            }])
-        }
+            None => Vec::new(),
+        };
+        let then_predicates = lowered.pop().expect("2 blocks");
+        let try_predicates = lowered.pop().expect("2 blocks");
+        Ok(vec![Predicate::IfElse {
+            try_predicates,
+            then_predicates,
+            else_predicates,
+        }])
     }
 
     /// Predicate-position `catch(handler, [body...])` (language.md § Dynamic
@@ -972,9 +1001,9 @@ mod tests {
 
     #[test]
     fn control_constructs_lower_in_the_current_scope() {
-        // try_and ≡ sequential conjunction: the blocks' predicates concatenate
+        // try/and ≡ sequential conjunction: the blocks' predicates concatenate
         // in order
-        let (predicate, _) = lower_src("try_and([a = 1], [b = 2])").unwrap();
+        let (predicate, _) = lower_src("try a = 1 and b = 2 end").unwrap();
         let predicates = flat(&[predicate]);
         let heads: Vec<&str> = predicates
             .iter()
@@ -986,7 +1015,7 @@ mod tests {
         assert_eq!(heads, vec!["=", "="]);
         // blocks share the enclosing scope: the x in the second block is
         // the TOP-LEVEL x (one VarId across blocks and the enclosing predicate)
-        let (predicate, named) = lower_src("x = 0, try_and([x = 1], [y = x])").unwrap();
+        let (predicate, named) = lower_src("x = 0, try x = 1 and y = x end").unwrap();
         let top_x = &named.iter().find(|(n, _)| n == "x").expect("top x").1;
         let predicates = flat(&[predicate]);
         assert_eq!(predicates.len(), 3);
@@ -997,8 +1026,8 @@ mod tests {
             panic!("expected a var")
         };
         assert_eq!(block_x, top_x);
-        // try_then_else → Predicate::IfElse with three lowered blocks
-        let (predicate, _) = lower_src("try_then_else([a = 1], [b = 2], [c = 3])").unwrap();
+        // try/then/else → Predicate::IfElse with three lowered blocks
+        let (predicate, _) = lower_src("try a = 1 then b = 2 else c = 3 end").unwrap();
         let predicates = flat(&[predicate]);
         assert_eq!(predicates.len(), 1);
         let Predicate::IfElse {
@@ -1015,34 +1044,42 @@ mod tests {
     }
 
     #[test]
-    fn malformed_control_construct_is_a_lowering_error() {
-        let err = lower_src("try_and(ok(), [b = 2])").unwrap_err();
+    fn try_blocks_lower_and_expression_position_is_rejected() {
+        // ADR-0030(6): the keyword blocks replace the retired call forms.
+        let (predicate, _) = lower_src("try ok() then b = 2 else c = 3 end").unwrap();
+        let predicates = flat(&[predicate]);
+        assert_eq!(predicates.len(), 1);
+        let Predicate::IfElse {
+            try_predicates,
+            then_predicates,
+            else_predicates,
+        } = &predicates[0]
+        else {
+            panic!("expected IfElse, got {:?}", predicates[0])
+        };
+        assert_eq!(try_predicates.len(), 1);
+        assert_eq!(then_predicates.len(), 1);
+        assert_eq!(else_predicates.len(), 1);
+        // else-less form: empty else block — try failure yields zero solutions
+        let (predicate, _) = lower_src("try ok() then b = 2 end").unwrap();
+        let predicates = flat(&[predicate]);
+        let Predicate::IfElse {
+            else_predicates, ..
+        } = &predicates[0]
+        else {
+            panic!("expected IfElse, got {:?}", predicates[0])
+        };
+        assert!(else_predicates.is_empty());
+        // try/and: flat sequential conjunction
+        let (predicate, _) = lower_src("try a = 1 and b = 2 end").unwrap();
+        assert_eq!(flat(&[predicate]).len(), 2);
+        // expression position is a lowering error
         assert_eq!(
-            err,
-            LowerError::ControlBlockShape {
-                head: "try_and".into(),
-                blocks: 2
-            }
+            lower_src("foo(try a and b end)").unwrap_err(),
+            LowerError::ControlConstructPosition
         );
-        assert_eq!(err.to_string(), "try_and expects 2 list blocks");
-        // wrong arity
-        assert!(matches!(
-            lower_src("try_and([ok()])").unwrap_err(),
-            LowerError::ControlBlockShape { .. }
-        ));
-        assert!(matches!(
-            lower_src("try_then_else([ok()], [ok()])").unwrap_err(),
-            LowerError::ControlBlockShape { .. }
-        ));
-        assert!(matches!(
-            lower_src("try_then_else([ok()], [ok()], [ok()], [ok()])").unwrap_err(),
-            LowerError::ControlBlockShape { .. }
-        ));
-        // non-list block
-        assert!(matches!(
-            lower_src("try_then_else(ok(), [ok()], [ok()])").unwrap_err(),
-            LowerError::ControlBlockShape { .. }
-        ));
+        // the retired call heads are ordinary idents now: no claim, no shape check
+        assert!(lower_src("try_and(ok(), [b = 2])").is_ok());
     }
 
     #[test]
@@ -1061,7 +1098,12 @@ mod tests {
     fn expression_position_control_constructs_stay_inert_boxes() {
         // apply, try_and, try_then_else in expression position are ordinary
         // boxes (legal data, never dispatched — apply is a runtime builtin,
-        // so ITS expression-position form must stay a box too)
+        // so ITS expression-position form must stay a box too). ADR-0030(6)
+        // retired the try call forms as SYNTAX: these spellings are ordinary
+        // boxes now (the serialization shapes), inert in expression position
+        // and ordinary unresolvable calls in predicate position; the keyword
+        // blocks are the constructs and reject expression position at
+        // lowering (see try_blocks_lower_and_expression_position_is_rejected)
         for src in [
             "x = apply([1], ok())",
             "x = try_and([ok()], [ok()])",
