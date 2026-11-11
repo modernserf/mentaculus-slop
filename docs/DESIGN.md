@@ -105,6 +105,7 @@ This table is a one-line summary. The full, authoritative glossary — written a
 Cross-cutting docs:
 
 - [Standard Library](stdlib.md) — the standard value types (time, structured text, errors, parsing, spans, bytes, ids, geometry, randomness, streams).
+- [Work Plan](WORKPLAN.md) — living, dependency-structured plan for documented-but-unimplemented work (a tracking doc, not a design doc).
 
 ## ADR Index
 

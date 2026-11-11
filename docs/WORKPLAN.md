@@ -1,0 +1,194 @@
+# Mentaculus Work Plan
+
+A living, high-level plan for the documented-but-unimplemented work, structured
+around dependencies and blockers. This is a tracking document, not a design
+doc — it has no Open Questions section of its own; open questions stay in their
+owning docs and in [DESIGN.md](DESIGN.md)'s consolidated table. Update the
+status markers here as work lands (statuses: `todo` → `in progress` →
+`landed`), and re-check the dependency edges when a decision changes what
+blocks what.
+
+## Where we are
+
+**Landed:** concrete-syntax front end (`src/lexer.rs`, `src/parser.rs`), value
+model (`src/value.rs`), in-memory database slice (`src/db.rs`: transactions,
+constraints, checkouts, the ADR-0008 commit/branch/basis *data model* — no
+language surface yet), glossary validator lint (`src/validator.rs`), and the
+prototype interpreter through ADR-0022 phases ①–⑥: DFS kernel + REPL, session
+clause store, collections/comprehensions, `catch`/`throw` + standard errors,
+`db.datom`/`db.query` + the `db.transact`/`db.retract` write stand-ins, and
+ident resolution (ADR-0023). ADR-0025 stage 1 (DB-resident clauses,
+`db.error.ambiguous_clause`, `:load`) is in.
+
+**Everything below is documented but not built.**
+
+## Dependency map
+
+```
+ naming (#1/#18/#2)          language-design ADRs (#3 #5 #21 #31 #50 #57)
+        │ (renames get            │ (#21/#50 gate effects semantics)
+        │  costlier after         ▼
+        │  code-in-DB)      [T1] effects & concurrency (ADR-0011)
+        │                        │  gates: random/uuid.now handlers, streams (#48),
+        │                        │         collect_while, concurrent kernel
+        ▼                        ▼
+   [T3] code-in-DB (ADR-0007) ◄─ needs settled clause/ident semantics
+        │  gates: bytecode cache, modules impl (#3), self-hosted planner (#54)
+        ▼
+   [T4] commands & approval (#9) ── gates ──► write-stand-in migration, undo (#35), UI mutation
+        │
+        ▼
+   [T5] branching maturity: merge (#34) → undo under branching (#35) → retention/GC (#7)
+        │                                    (undo-of-buried blocked on #34)
+        ▼
+   [T6] storage engine (#8) ── gates ──► text index (#33); informs deployment (ADR-0001)
+
+   [T2] query maturation (#52 #53 #55) — mostly independent; #54 after T3
+
+   [T7] browser vertical slice:
+        ADR-0001 deployment (#15) ◄── informed by T6
+              │
+              ▼
+        renderer (ADR-0010) → event vocab (#39) / text editing (#38) → golden tests (#36)
+        view execution model (#11) ◄── depends on ADR-0001
+
+   [T8] stdlib breadth: ordering (#56) · time (#40) · structured text (#41→#16)
+        streams (#48) ◄── blocked on T1 (effects)
+        static analysis (#30) ◄── blocked on C-track type decisions
+```
+
+## Tracks
+
+### T1 — Effects & concurrency (ADR-0011)
+
+The largest semantic gap between docs and engine. `provide`/`use`, cooperative
+cancellation at effect boundaries, production-order `collect_while`, and the
+concurrent multi-solution kernel replacing the DFS-only stance (ADR-0022(b) is
+a documented simplification, not a fork).
+
+| Item | Status | Blocked by | Unblocks |
+|---|---|---|---|
+| 1.1 Handler-failure propagation decision (#21) + enum-wide catch (#50) | todo | — (discuss/ADR) | 1.2 |
+| 1.2 `provide`/`use` handler machinery | todo | 1.1 | 1.3, 1.4, T8 streams |
+| 1.3 Cancellation + `collect_while` contract | todo | 1.2 | take-first-n, timeouts |
+| 1.4 Concurrent multi-solution kernel | todo | 1.2 | effect interleaving (ADR-0011 contracts) |
+| 1.5 Effect-backed builtins: `random` (ADR-0018), `uuid.now` (ADR-0019), `log` migration off its native stand-in | todo | 1.2 | stdlib effects |
+
+### T2 — Query maturation (ADR-0021 follow-ons)
+
+Mostly independent of the other tracks; each is a discuss-then-decide row.
+
+| Item | Status | Blocked by | Unblocks |
+|---|---|---|---|
+| 2.1 Planner statistics stance (#52) | todo (v1 placeholder: shape-class ranking, no stats) | — | better join ordering |
+| 2.2 Pattern vocabulary scope (#53): predicates, negation, aggregation | todo | — | richer queries; ADR if negation/aggregation land |
+| 2.3 AVET non-retro-indexing stance (#55) | todo (observed end-to-end today) | — | index-model closure |
+| 2.4 Self-hosted planner (#54) | todo | T3 (planner as code-in-DB) | — |
+| 2.5 Text index (#33) | todo | T6 storage decisions | search over strings |
+
+### T3 — Code-in-DB (ADR-0007, ADR-0025 follow-ons)
+
+The clause store, message table, and ident write side are recorded prototype
+stand-ins (ADR-0022(e) amendments); they migrate to DB-resident code here.
+
+| Item | Status | Blocked by | Unblocks |
+|---|---|---|---|
+| 3.1 Modules/namespace decision (#3) | todo | — (ADR) | 3.2 layout, stdlib organization |
+| 3.2 Clause-store + message-table migration to DB-resident code | todo | 3.1 (layout), T1.1 (settled handler/catch semantics ride along) | persistence of user code, 3.3, 2.4 |
+| 3.3 Ident write-side completion (ADR-0023(e) staleness edge closes) | todo | 3.2 | — |
+| 3.4 Bytecode compiler + DB-resident cache (ADR-0007) | todo | 3.2 | performance; the IR is already the target |
+
+### T4 — Commands & approval (#9)
+
+Every update goes through a command; the write stand-ins currently
+self-approve (ADR-0022(g) amendment). This track replaces that stand-in.
+
+| Item | Status | Blocked by | Unblocks |
+|---|---|---|---|
+| 4.1 Approval flow decision (#9): who approves, how approval is expressed | todo | — (discuss/ADR) | 4.2 |
+| 4.2 Real command/transaction surface; write-stand-in migration | todo | 4.1 | UI-driven mutation (T7), undo (T5) |
+
+### T5 — Branching maturity (ADR-0008/0009 follow-ons)
+
+The commit/branch/basis data model exists in `db.rs`; nothing above it does.
+
+| Item | Status | Blocked by | Unblocks |
+|---|---|---|---|
+| 5.1 Branch/commit language surface (goals over refs and bases) | todo | 4.2 (mutations are commands) | user-visible branching |
+| 5.2 Merge semantics ADR (#34) | todo | — (discuss/ADR; Pijul/Dolt prior art) | 5.3, collaborative use |
+| 5.3 Undo under branching: residual decisions (#35) — undo as transaction vs. ref op, revert of buried txns | todo | 5.2 (buried-revert explicitly blocked on #34), 4.1 | — |
+| 5.4 Retention/liveness GC (#7): what makes a ref live, when branches/checkouts collect | todo | 5.1 (refs must exist first) | long-lived data |
+
+### T6 — Storage & persistence
+
+| Item | Status | Blocked by | Unblocks |
+|---|---|---|---|
+| 6.1 Storage engine decision (#8): embedded existing vs. custom | todo (defer to prototype) | T4/T5 exercised enough to know the workload | durable persistence, informs ADR-0001 |
+| 6.2 Durable log + cache storage | todo | 6.1 | restartable sessions |
+
+### T7 — Browser vertical slice (ADR-0010 + ADR-0001)
+
+The display protocol is fully decided and transport-independent; nothing
+renders. The first goal is one morph on a board driven by view code.
+
+| Item | Status | Blocked by | Unblocks |
+|---|---|---|---|
+| 7.1 Deployment ADR-0001 (#15): Rust server + JS client vs. WASM core | todo | T6 (persistence prototyping informs it) | 7.3, #11 |
+| 7.2 Renderer: compositor over `ui.section` scenes, painter's algorithm, published text metrics | todo | protocol only (ADR-0010 decided) — can start before 7.1 as a test harness | 7.4–7.7, golden tests |
+| 7.3 View execution model (#11): server-interpreted vs. client WASM | todo | 7.1 | views running for real |
+| 7.4 Capture-set event vocabulary + keyboard focus (#39, #12) | todo | 7.2 (needs something to receive events) | interactive morphs |
+| 7.5 Text-editing gesture (#38) | todo | 7.4 | text UIs |
+| 7.6 Golden metric-conformance tests (#36) | todo | 7.2 (explicitly blocked until a renderer exists) | metric contract enforcement |
+| 7.7 Theme selection (#28), style lifecycle (#27), images (#26), text-style flags (#23), dash-style (#24), z escape (#37), aesthetic (#14) | todo (discuss rows) | 7.2 for anything render-observable | UI polish |
+
+### T8 — Stdlib breadth
+
+| Item | Status | Blocked by | Unblocks |
+|---|---|---|---|
+| 8.1 Ordering vocabulary (#56): `ord.*` family, collation string comparison | todo | — (discuss) | generic algorithms, bytes' deferred comparison needs |
+| 8.2 Time model (#40): instant/duration/civil, UUIDv7 interop | todo | — (discuss) | timestamps, scheduling |
+| 8.3 Structured text (#41, resolves #16 rich-text `db.doc`) | todo | — (discuss, then ADR) | rendered docs in the browser (feeds T7) |
+| 8.4 Streams: first-class value vs. goal convention (#48) | todo | T1.2 (producers ride effects) | I/O vocabulary |
+| 8.5 Static analysis / type-compatibility relation (#30) | todo | discuss, then ADR | best-effort static pass over goal bodies |
+
+### T9 — Language-design debt & naming
+
+Cheap discuss/ADR rows; resolving them early is disproportionately valuable
+because renames and semantics changes get costlier once code lives in the DB
+(T3) and the browser exists (T7).
+
+| Item | Status | Blocked by | Unblocks |
+|---|---|---|---|
+| 9.1 Name for "box" (#1) and "goal" (#18) | todo | — | stable vocabulary before T3/T7 make it pervasive |
+| 9.2 Concrete-syntax remainder (#2) | todo | — | printer/notation closure (#2/#5 notation ownership) |
+| 9.3 Pattern-matching grammar (#5, incl. untracked pattern-form sub-questions) | todo | — | comprehension patterns, clause-head patterns, #2/#5 notation |
+| 9.4 Map unification (#31) — promote the ADR-0022(c) placeholder to a real decision | todo | — | unifier closure |
+| 9.5 Inline-clause free-variable capture (#57) — gates engine-side vs. DB-resident stdlib vocabulary, and `apply` on clause values | todo | — (discuss, then ADR) | stdlib derived vocabulary moving into the glossary |
+
+## Suggested sequencing (waves)
+
+Waves are preferences, not gates — independent tracks (T2, T8 discuss rows,
+T9) can interleave whenever a blocker stalls.
+
+1. **Wave 1 — decide the cheap gates.** T9 (all rows), T1.1, T2.1–2.3, 5.2.
+   Pure discussion/ADR work; every later track consumes at least one of these.
+   Naming (9.1) has a soft deadline before T3.
+2. **Wave 2 — effects.** T1.2–1.5, then 8.4. The engine's biggest missing
+   semantic machinery; unblocks the stdlib's effect-backed surface.
+3. **Wave 3 — code-in-DB.** T3 (3.1 → 3.2 → 3.3 → 3.4). Moves the prototype
+   from session scaffolding to the decided architecture.
+4. **Wave 4 — commands, branching, persistence.** T4 → 5.1 → 5.3 → 5.4; T6
+   once the command surface has been exercised.
+5. **Wave 5 — browser.** 7.2 can start any time (test-harness renderer);
+   7.1/7.3/7.4+ follow Wave 4. 7.6 closes ADR-0010's metric contract.
+6. **Wave 6 — breadth & polish.** T2 remainder (2.4, 2.5), T8 remainder
+   (8.1–8.3, 8.5), T7 polish rows (7.7).
+
+## Update protocol
+
+- When an item lands: flip its status, note the ADR/PR, and re-verify its
+  "Unblocks" column against reality.
+- When a decision changes dependencies: redraw the affected edges in the
+  dependency map in the same edit.
+- Open questions themselves are never tracked here — resolve them in the
+  owning doc and the DESIGN.md table (per AGENTS.md), then reference.
