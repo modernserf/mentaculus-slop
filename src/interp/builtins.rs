@@ -271,6 +271,24 @@ pub const HEAD_NAMES: &[&str] = &[
     "bytes.hex.decode",
     "bytes.base64.encode",
     "bytes.base64.decode",
+    // The parsing family (stdlib.md "Parsing", #43): the span computation
+    // and the parser-value combinators. The combinators are native by
+    // necessity, not just by the ADR-0025 audit: a glossary-clause
+    // implementation would need an inline clause closing over the
+    // combinator's arguments, and inline-clause bodies are wholly
+    // clause-local (open question 57 — the list/map vocabulary's reason,
+    // shared). Each constructs a parser box wrapping an engine-materialized
+    // clause; `parse.run` invokes the wrapped clause through `call_clause`.
+    // All feed the lowering collision check and seed the printer.
+    "span.of",
+    "parse.run",
+    "parser.succeed",
+    "parser.fail",
+    "parser.literal",
+    "parser.map",
+    "parser.seq",
+    "parser.alt",
+    "parser.many",
     "catch",
     "throw",
     // Phase ⑤ (ADR-0022(g) as amended): the database surface. `db.datom`
@@ -349,7 +367,28 @@ pub const VALUE_HEAD_NAMES: &[&str] = &[
     // both seeded so a thrown report renders by name at the REPL boundary too.
     "report",
     "span",
+    // The parsing family's value head (stdlib.md "Parsing"): `parser` — a
+    // parser value is a box headed by it, wrapping one clause value
+    // (db.shape([clause()])). Never callable; seeded so constructed parser
+    // values render by name (and so written `parser(...)` box literals
+    // resolve to the same pinned derivation id as engine-constructed ones).
+    "parser",
 ];
+
+/// The reserved vocabulary of ADR-0023(c): a name whose id is pinned to the
+/// UUIDv5 derivation — the core idents plus the builtin heads and value
+/// heads. The engine compares those v5 constants (dispatch, error-value
+/// construction, goal_value's baked goal boxes), so neither a shadow
+/// `db.ident` record nor a loader mint may re-point the name: resolution
+/// stays at the derivation and only rendering may learn other ids. The
+/// ident table (printer.rs) enforces this at its sync points; the glossary
+/// loader consults this predicate so loader-compiled values (test bodies,
+/// clause-literal call heads) carry the same ids the engine constructs.
+pub fn is_reserved(name: &str) -> bool {
+    crate::idents::ALL.iter().any(|(n, _)| *n == name)
+        || HEAD_NAMES.contains(&name)
+        || VALUE_HEAD_NAMES.contains(&name)
+}
 
 /// The dispatch-miss throw: the standard `db.error.does_not_exist(name,
 /// arity)` box (ADR-0022(d) as amended 2026-11-05 — unknown head and arity
@@ -2206,6 +2245,627 @@ pub fn bytes_base64_decode(m: &mut Machine, args: &[Term], _cont: Option<&Cont>)
         None => fail_value(),
     };
     unify_out(m, &args[0], out)
+}
+
+// ---- stdlib.md "Parsing" (#43): the span value, the parser-value ----
+// ---- combinators, and parse.run ----
+//
+// A parser value is an ordinary immutable box — `parser(clause_value)` —
+// wrapping a clause with the `[rest, out]::` signature: given the
+// unconsumed input string it binds out to `ok([value, rest'])` on success
+// or `fail(db.error.parse(span, expected))` on failure (glossary `parser`,
+// db.shape([clause()])). Parsers are deterministic — at most one solution
+// per input — and parse failure is a VALUE, never a throw (the ok/fail
+// result reading; the fail/throw split of ADR-0011 keeps throwing for
+// abortive escapes).
+//
+// The combinators are engine-side (see the HEAD_NAMES note for why #57
+// blocks the glossary-clause route): each one constructs a parser box
+// wrapping an engine-materialized clause whose body orchestrates the other
+// public builtins (`parse.run`, `span.of`, the bytes family for the
+// byte-exact literal match, `=` unification). Nothing here dispatches a
+// hidden helper — the constructed bodies call exactly the documented
+// surface, so a printed parser value shows its own orchestration, and a
+// hand-written `parser(clause literal)` value works through the same
+// `parse.run` contract.
+//
+// Box heads baked into constructed values (fail boxes, span boxes, the
+// parser head itself) are the reserved vocabulary's pinned UUIDv5
+// derivations (`idents::id`) — the same ids loader-compiled values carry
+// (the loader resolves reserved names through `builtins::is_reserved`),
+// so written and constructed values are equal, and `test.eq` in a glossary
+// test compares them soundly. goal_value's precedent.
+
+/// A fresh named IR variable for a constructed clause. All vars a
+/// constructed clause mentions are allocated at construction; every call
+/// alpha-renames the whole clause tree (`call_clause`), so the ids stay
+/// construction-local.
+fn fresh_var(name: &str) -> Term {
+    Term::Var {
+        name: Some(name.to_string()),
+        id: VarId::fresh(),
+    }
+}
+
+fn call_goal(head: &str, args: Vec<Term>) -> Goal {
+    Goal::Call {
+        head: head.to_string(),
+        args,
+    }
+}
+
+fn eq_goal(a: Term, b: Term) -> Goal {
+    call_goal("=", vec![a, b])
+}
+
+fn box_term(head: uuid::Uuid, items: Vec<Term>) -> Term {
+    Term::Box { head, items }
+}
+
+fn list_term(items: Vec<Term>) -> Term {
+    box_term(crate::idents::LIST, items)
+}
+
+/// `ok([a, b])` — the parser clause contract's success shape: the parsed
+/// value paired with the remaining input.
+fn ok_pair_term(a: Term, b: Term) -> Term {
+    box_term(crate::idents::OK, vec![list_term(vec![a, b])])
+}
+
+/// `fail(db.error.parse(span, expected))` — the parser clause contract's
+/// failure shape (the ok/fail result reading; db.error.parse is
+/// db.shape([span(), string()])).
+fn fail_parse_term(span: Term, expected: &str) -> Term {
+    box_term(
+        crate::idents::FAIL,
+        vec![box_term(
+            crate::idents::id("db.error.parse"),
+            vec![span, Term::Str(expected.to_string())],
+        )],
+    )
+}
+
+/// The span box value (glossary `span`, db.shape([int(), int(), int()])):
+/// byte offset (0-based), line and column (1-based, counted in bytes).
+fn span_value(offset: i64, line: i64, col: i64) -> Value {
+    Value::box_(
+        crate::idents::id("span"),
+        vec![Value::int(offset), Value::int(line), Value::int(col)],
+    )
+}
+
+/// Construct the parser value `parser(clause(params, goals))` and unify it
+/// into `out`. The clause materializes through `materialize` (the
+/// goal_value path — each body goal becomes its call-box value), which is
+/// exactly the value shape a written `[params]:: … end` literal compiles
+/// to; the parser head is the reserved `parser` derivation, so written and
+/// constructed parser values are one value form.
+fn construct_parser(m: &mut Machine, out: &Term, params: Vec<Term>, body: Vec<Goal>) -> Flow {
+    let clause = Term::Clause {
+        head: None,
+        params,
+        body,
+    };
+    let Some(clause_value) = materialize(&m.subst, &clause) else {
+        // Unreachable: the constructed clauses carry no maps (the only
+        // materialize-None route is a non-ground map key).
+        return Flow::Fail;
+    };
+    unify_out(
+        m,
+        out,
+        Value::box_(crate::idents::id("parser"), vec![clause_value]),
+    )
+}
+
+/// The strict parser operand — the family's input discipline over the
+/// parser slots: materialize, deref, and require the parser structure. A
+/// parser value is a box (the list head excluded: a 1-item list is a list,
+/// not a parser) whose single item is a clause value with exactly the two
+/// `[rest, out]` parameters (glossary `parser`). Anything else throws
+/// `type_mismatch("parser", received)` — a wrong type is a throw; parse
+/// FAILURE is the ok/fail value the parser returns. Returns the parser
+/// value (for embedding via `value_to_term`) and its wrapped clause
+/// reconstructed to runnable IR (`stored_clause_body` — the loader-compile
+/// read side, so hand-written parser values run exactly as constructed
+/// ones).
+fn parser_operand(m: &Machine, t: &Term) -> Result<(Value, Term), Flow> {
+    let v = match materialize(&m.subst, t) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Err(Flow::Fail),
+    };
+    let (id, items) = match &*v.0 {
+        ValueData::Box { id, items } => (*id, items),
+        _ => return Err(Flow::Throw(type_mismatch("parser", v.type_name()))),
+    };
+    if id == crate::idents::LIST || items.len() != 1 {
+        return Err(Flow::Throw(type_mismatch("parser", "box")));
+    }
+    // The wrapped clause must be the [rest, out] shape — checked here so a
+    // non-clause item rejects as the parser slot's type_mismatch, not
+    // stored_clause_body's internal "clause".
+    if stored_clause_arity(&items[0]) != Some(2) {
+        return Err(Flow::Throw(type_mismatch("parser", "box")));
+    }
+    let (params, body) = match stored_clause_body(m, &items[0]) {
+        Ok(ok) => ok,
+        Err(v) => return Err(Flow::Throw(v)),
+    };
+    let clause = Term::Clause {
+        head: None,
+        params,
+        body,
+    };
+    Ok((v, clause))
+}
+
+/// `span.of/3` — `span.of(out, s, offset)`: the line/column of byte
+/// `offset` in `s` (glossary `span.of`). The span conventions (stdlib.md
+/// "Parsing"): LF is the line separator; no normalization (a CR before LF
+/// counts as a column byte); a tab counts one byte; offset and column
+/// count bytes. Bounds are `[0, s.len()]` — offset = length is the EOF
+/// position (a parse failure can occur at end of input, and
+/// `parser.fail`/`parser.literal` span the empty input at offset 0);
+/// negative or beyond fails the goal — zero solutions, the ordinary
+/// signal, lift via option/result for the exceptional reading. Non-string
+/// input throws type_mismatch("string", received); a non-int offset throws
+/// type_mismatch("number", received) (the bytes.at bound discipline).
+pub fn span_of(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let s = match string_operand(m, &args[1]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let ov = match materialize(&m.subst, &args[2]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::Int(offset) = &*ov.0 else {
+        return Flow::Throw(type_mismatch("number", ov.type_name()));
+    };
+    if *offset < 0 || *offset as usize > s.len() {
+        return Flow::Fail;
+    }
+    let off = *offset as usize;
+    let before = &s.as_bytes()[..off];
+    let line = 1 + before.iter().filter(|&&b| b == b'\n').count() as i64;
+    let col = match before.iter().rposition(|&b| b == b'\n') {
+        Some(i) => (off - i) as i64, // bytes since the LF
+        None => off as i64 + 1,
+    };
+    unify_out(m, &args[0], span_value(*offset, line, col))
+}
+
+/// `parse.run/3` — `parse.run(out, p, input)`: run parser `p` on `input`,
+/// binding `out` per the parser clause contract (glossary `parse.run`) —
+/// `ok([value, rest])` exposes the remainder. Whole-input parsing is the
+/// idiom `parse.run` + check the remainder is empty; no separate
+/// `parse.all` sugar this pass. The wrapped clause is reconstructed
+/// (`stored_clause_body`) and invoked through `call_clause` — the
+/// store-clause splice mechanism: rename, unify the `[rest, out]` params
+/// against `[input, out]`, splice the body onto the deque. No choicepoint:
+/// the parser contract is deterministic (at most one solution per input),
+/// so backtracking into the call re-runs the body, which re-binds `out`
+/// deterministically. A throw inside the clause propagates (ADR-0011) —
+/// the combinator flow itself never throws.
+pub fn parse_run(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    // Strict input slot (the unconsumed-input string).
+    if let Err(f) = string_operand(m, &args[2]) {
+        return f;
+    }
+    let (_, clause) = match parser_operand(m, &args[1]) {
+        Ok(ok) => ok,
+        Err(f) => return f,
+    };
+    m.call_clause(&clause, &[args[2].clone(), args[0].clone()])
+}
+
+/// `parser.succeed/2` — `parser.succeed(out, value)`: the trivial parser —
+/// consumes nothing, yields `value` (glossary `parser.succeed`). The
+/// constructed clause is `[rest, res]:: res = ok([value, rest])` — pure
+/// unification, no engine work. `value` is captured as written: a variable
+/// stays a variable, and each call's alpha-rename makes it a fresh slot,
+/// so the parser stays deterministic per input.
+pub fn parser_succeed(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let rest = fresh_var("rest");
+    let res = fresh_var("res");
+    let body = vec![eq_goal(
+        res.clone(),
+        ok_pair_term(args[1].clone(), rest.clone()),
+    )];
+    construct_parser(m, &args[0], vec![rest, res], body)
+}
+
+/// `parser.fail/2` — `parser.fail(out, expected)`: the failing parser —
+/// binds `out` to `fail(db.error.parse(span, expected))` at the current
+/// offset (glossary `parser.fail`). The span is computed at run time by
+/// `span.of` over the unconsumed input at offset 0, so the failure lands
+/// where the parser ran — including the EOF position (`span.of` admits
+/// offset 0 of the empty string). `expected` must be a string
+/// (db.error.parse's shape slot; strict string operand).
+pub fn parser_fail(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let expected = match string_operand(m, &args[1]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let rest = fresh_var("rest");
+    let res = fresh_var("res");
+    let sp = fresh_var("sp");
+    let body = vec![
+        call_goal("span.of", vec![sp.clone(), rest.clone(), Term::Int(0)]),
+        eq_goal(res.clone(), fail_parse_term(sp, &expected)),
+    ];
+    construct_parser(m, &args[0], vec![rest, res], body)
+}
+
+/// `parser.literal/2` — `parser.literal(out, s)`: the byte-exact prefix
+/// match, yielding `s` (glossary `parser.literal`; byte-exact like string
+/// equality). The constructed clause encodes both inputs' UTF-8 bytes
+/// (the canonical encoding, ADR-0027's string literal precedent) and
+/// matches a prefix with `bytes.slice` + `=`; the remainder decodes back
+/// through `string.utf8.decode` — total here by construction, since a
+/// matched prefix ends at a character boundary of valid UTF-8 and a suffix
+/// at a boundary is valid UTF-8. A literal longer than the input fails the
+/// prefix slice in the try block — the same fail-value path. Failure binds
+/// `out` to `fail(db.error.parse(span, s))` at the match start: the
+/// expected description is the literal string itself (what was expected).
+/// The empty literal matches without consuming — `ok(["", rest])`, the
+/// identity.
+pub fn parser_literal(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let s = match string_operand(m, &args[1]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let rest = fresh_var("rest");
+    let res = fresh_var("res");
+    let rb = fresh_var("rb");
+    let sb = fresh_var("sb");
+    let slen = fresh_var("slen");
+    let rlen = fresh_var("rlen");
+    let pre = fresh_var("pre");
+    let post = fresh_var("post");
+    let d = fresh_var("d");
+    let rest1 = fresh_var("rest1");
+    let sp = fresh_var("sp");
+    let body = vec![
+        call_goal("string.utf8.encode", vec![rb.clone(), rest.clone()]),
+        call_goal("string.utf8.encode", vec![sb.clone(), Term::Str(s.clone())]),
+        call_goal("bytes.length", vec![slen.clone(), sb.clone()]),
+        call_goal("bytes.length", vec![rlen.clone(), rb.clone()]),
+        Goal::IfElse {
+            try_goals: vec![
+                call_goal(
+                    "bytes.slice",
+                    vec![pre.clone(), rb.clone(), Term::Int(0), slen.clone()],
+                ),
+                eq_goal(pre, sb),
+            ],
+            then_goals: vec![
+                call_goal("bytes.slice", vec![post.clone(), rb, slen, rlen]),
+                call_goal("string.utf8.decode", vec![d.clone(), post]),
+                // d = ok(rest1): the decode's ok(string) — a 1-item box, not
+                // the parser contract's pair shape.
+                eq_goal(d, box_term(crate::idents::OK, vec![rest1.clone()])),
+                eq_goal(res.clone(), ok_pair_term(Term::Str(s.clone()), rest1)),
+            ],
+            else_goals: vec![
+                call_goal("span.of", vec![sp.clone(), rest.clone(), Term::Int(0)]),
+                eq_goal(res.clone(), fail_parse_term(sp, &s)),
+            ],
+        },
+    ];
+    construct_parser(m, &args[0], vec![rest, res], body)
+}
+
+/// `parser.map/3` — `parser.map(out, p, f)`: run `p`, transform its parsed
+/// value with the clause `f` (glossary `parser.map`) — the list.map
+/// convention, output first: `f` is a two-parameter `[out2, value]::`
+/// clause run with the parsed value in its value slot. `p`'s failure value
+/// passes through unchanged — `f` runs only on success; a throw inside `f`
+/// propagates; an `f` whose body has zero solutions fails the parse (the
+/// goal-failure reading); an `f` with any other parameter count fails the
+/// goal (the apply length-check reading).
+///
+/// `f`'s reconstructed IR (`collect_clause` — inline clause literal or a
+/// variable bound to a stored clause value) is inlined into the constructed
+/// clause at construction time: callables cannot ride through clause
+/// materialization (a materialized clause value has no IR goals to call —
+/// the apply2 pin), so the combinator splices `f`'s renamed body directly —
+/// the call_clause discipline: one rename map over params + body, the value
+/// slot unified against the parsed value, the out slot flowing into the
+/// result pair.
+pub fn parser_map(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let (p_value, _) = match parser_operand(m, &args[1]) {
+        Ok(ok) => ok,
+        Err(f) => return f,
+    };
+    let (f_params, f_body) = match collect_clause(m, &args[2]) {
+        Ok(ok) => ok,
+        Err(v) => return Flow::Throw(v),
+    };
+    if f_params.len() != 2 {
+        return Flow::Fail; // the [out2, value]:: function shape
+    }
+    let p_term = match value_to_term(&p_value) {
+        Ok(t) => t,
+        Err(v) => return Flow::Throw(v),
+    };
+    // Alpha-rename f's IR with one map (call_clause's discipline), alias
+    // the value slot to the parsed value, and splice: the out slot flows
+    // into the result pair.
+    let mut renamed = HashMap::new();
+    let f_params: Vec<Term> = f_params
+        .iter()
+        .map(|p| rename_term(&mut renamed, p))
+        .collect();
+    let f_body: Vec<Goal> = f_body
+        .iter()
+        .map(|g| rename_goal(&mut renamed, g))
+        .collect();
+    let rest = fresh_var("rest");
+    let res = fresh_var("res");
+    let r1 = fresh_var("r1");
+    let v = fresh_var("v");
+    let rest1 = fresh_var("rest1");
+    let f_out = f_params[0].clone();
+    let mut then_goals = vec![eq_goal(f_params[1].clone(), v.clone())];
+    then_goals.extend(f_body);
+    then_goals.push(eq_goal(res.clone(), ok_pair_term(f_out, rest1.clone())));
+    let body = vec![
+        call_goal("parse.run", vec![r1.clone(), p_term, rest.clone()]),
+        Goal::IfElse {
+            try_goals: vec![eq_goal(r1.clone(), ok_pair_term(v, rest1.clone()))],
+            then_goals,
+            // p's failure value passes through (already relative to this
+            // parser's input — p ran on it); an unbound r1 (p's contract
+            // violation: zero solutions) fails the parse outright.
+            else_goals: vec![Goal::IfElse {
+                try_goals: vec![call_goal("box", vec![r1.clone()])],
+                then_goals: vec![eq_goal(res.clone(), r1)],
+                else_goals: vec![],
+            }],
+        },
+    ];
+    construct_parser(m, &args[0], vec![rest, res], body)
+}
+
+/// `parser.seq/3` — `parser.seq(out, a, b)`: run `a`, then `b` on a's
+/// remainder, yielding `[a_value, b_value]` (glossary `parser.seq`).
+/// Failure reports whichever parser failed: a's failure value passes
+/// through when a fails; when b fails, its failure span is TRANSLATED by
+/// the bytes a consumed (b ran on a's remainder — a suffix — so its offset
+/// is suffix-relative), recomputing line/column against this parser's own
+/// input. That is the bubbling-translation rule: every combinator level
+/// translates its sub-failures by its own consumption, so a failure's span
+/// is always relative to the outermost `parse.run` input (the text the
+/// diagnostic points into). A sub-parser that violates its contract by
+/// failing outright (zero solutions, no failure value) makes the whole
+/// parse fail — the goal-failure reading.
+pub fn parser_seq(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let (a_value, _) = match parser_operand(m, &args[1]) {
+        Ok(ok) => ok,
+        Err(f) => return f,
+    };
+    let (b_value, _) = match parser_operand(m, &args[2]) {
+        Ok(ok) => ok,
+        Err(f) => return f,
+    };
+    let a_term = match value_to_term(&a_value) {
+        Ok(t) => t,
+        Err(v) => return Flow::Throw(v),
+    };
+    let b_term = match value_to_term(&b_value) {
+        Ok(t) => t,
+        Err(v) => return Flow::Throw(v),
+    };
+    let rest = fresh_var("rest");
+    let res = fresh_var("res");
+    let r1 = fresh_var("r1");
+    let va = fresh_var("va");
+    let rest1 = fresh_var("rest1");
+    let r2 = fresh_var("r2");
+    let vb = fresh_var("vb");
+    let rest2 = fresh_var("rest2");
+    // b's failure translation: decompose fail(db.error.parse(span, expected))
+    // (two box levels), add the consumed byte count to the offset, recompute
+    // line/column against the seq parser's own input.
+    let fid = fresh_var("fid");
+    let perr = fresh_var("perr");
+    let pid = fresh_var("pid");
+    let fsp = fresh_var("fsp");
+    let fexp = fresh_var("fexp");
+    let sid = fresh_var("sid");
+    let foff = fresh_var("foff");
+    let fline = fresh_var("fline");
+    let fcol = fresh_var("fcol");
+    let wb = fresh_var("wb");
+    let nw = fresh_var("nw");
+    let sb = fresh_var("sb");
+    let ns = fresh_var("ns");
+    let delta = fresh_var("delta");
+    let newoff = fresh_var("newoff");
+    let newsp = fresh_var("newsp");
+    let b_fail_translated = Goal::IfElse {
+        // Only a resolved failure value translates; a contract-violating
+        // b (zero solutions, r2 unbound) fails the parse outright.
+        try_goals: vec![call_goal("box", vec![r2.clone()])],
+        then_goals: vec![
+            // Two decompositions: fail(perr) — one item — then
+            // db.error.parse(span, expected) — two items.
+            call_goal("box", vec![r2.clone(), fid, list_term(vec![perr.clone()])]),
+            call_goal(
+                "box",
+                vec![perr, pid, list_term(vec![fsp.clone(), fexp.clone()])],
+            ),
+            call_goal(
+                "box",
+                vec![fsp, sid, list_term(vec![foff.clone(), fline, fcol])],
+            ),
+            call_goal("string.utf8.encode", vec![wb.clone(), rest.clone()]),
+            call_goal("bytes.length", vec![nw.clone(), wb]),
+            call_goal("string.utf8.encode", vec![sb.clone(), rest1.clone()]),
+            call_goal("bytes.length", vec![ns.clone(), sb]),
+            call_goal("-", vec![delta.clone(), nw, ns]),
+            call_goal("+", vec![newoff.clone(), foff, delta]),
+            call_goal("span.of", vec![newsp.clone(), rest.clone(), newoff]),
+            eq_goal(
+                res.clone(),
+                box_term(
+                    crate::idents::FAIL,
+                    vec![box_term(
+                        crate::idents::id("db.error.parse"),
+                        vec![newsp, fexp],
+                    )],
+                ),
+            ),
+        ],
+        else_goals: vec![],
+    };
+    let body = vec![
+        call_goal("parse.run", vec![r1.clone(), a_term, rest.clone()]),
+        Goal::IfElse {
+            try_goals: vec![eq_goal(r1.clone(), ok_pair_term(va.clone(), rest1.clone()))],
+            then_goals: vec![
+                call_goal("parse.run", vec![r2.clone(), b_term, rest1.clone()]),
+                Goal::IfElse {
+                    try_goals: vec![eq_goal(r2.clone(), ok_pair_term(vb.clone(), rest2.clone()))],
+                    then_goals: vec![eq_goal(
+                        res.clone(),
+                        ok_pair_term(list_term(vec![va, vb]), rest2),
+                    )],
+                    else_goals: vec![b_fail_translated],
+                },
+            ],
+            // a failed: its failure value is already relative to this
+            // parser's input (a ran on it) — passthrough. A contract-
+            // violating a (r1 unbound) fails the parse outright.
+            else_goals: vec![Goal::IfElse {
+                try_goals: vec![call_goal("box", vec![r1.clone()])],
+                then_goals: vec![eq_goal(res.clone(), r1)],
+                else_goals: vec![],
+            }],
+        },
+    ];
+    construct_parser(m, &args[0], vec![rest, res], body)
+}
+
+/// `parser.alt/3` — `parser.alt(out, a, b)`: try `a`; if it fails, try `b`
+/// on the original input (glossary `parser.alt`). Success passes the
+/// winning parser's result through unchanged. On both failing, reports A's
+/// error — the first branch's failure value; furthest-failure/expected-set
+/// accumulation is deferred (stdlib.md "Parsing"). Both sub-parsers run on
+/// this parser's own input, so their failure spans need no translation
+/// (the bubbling-translation rule — see parser_seq). A sub-parser that
+/// violates its contract by failing outright makes the whole parse fail.
+pub fn parser_alt(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let (a_value, _) = match parser_operand(m, &args[1]) {
+        Ok(ok) => ok,
+        Err(f) => return f,
+    };
+    let (b_value, _) = match parser_operand(m, &args[2]) {
+        Ok(ok) => ok,
+        Err(f) => return f,
+    };
+    let a_term = match value_to_term(&a_value) {
+        Ok(t) => t,
+        Err(v) => return Flow::Throw(v),
+    };
+    let b_term = match value_to_term(&b_value) {
+        Ok(t) => t,
+        Err(v) => return Flow::Throw(v),
+    };
+    let rest = fresh_var("rest");
+    let res = fresh_var("res");
+    let r1 = fresh_var("r1");
+    let va = fresh_var("va");
+    let rest_a = fresh_var("rest_a");
+    let rb = fresh_var("rb");
+    let vb = fresh_var("vb");
+    let rest_b = fresh_var("rest_b");
+    let body = vec![
+        call_goal("parse.run", vec![r1.clone(), a_term, rest.clone()]),
+        Goal::IfElse {
+            try_goals: vec![eq_goal(r1.clone(), ok_pair_term(va, rest_a))],
+            then_goals: vec![eq_goal(res.clone(), r1.clone())],
+            else_goals: vec![Goal::IfElse {
+                try_goals: vec![
+                    call_goal("parse.run", vec![rb.clone(), b_term, rest.clone()]),
+                    eq_goal(rb.clone(), ok_pair_term(vb, rest_b)),
+                ],
+                then_goals: vec![eq_goal(res.clone(), rb)],
+                else_goals: vec![Goal::IfElse {
+                    // Both failed (or a violated its contract): report a's
+                    // error when it is a value; an unbound r1 (a's contract
+                    // violation) fails the parse outright.
+                    try_goals: vec![call_goal("box", vec![r1.clone()])],
+                    then_goals: vec![eq_goal(res.clone(), r1)],
+                    else_goals: vec![],
+                }],
+            }],
+        },
+    ];
+    construct_parser(m, &args[0], vec![rest, res], body)
+}
+
+/// `parser.many/2` — `parser.many(out, p)`: zero or more `p` matches
+/// collected into a list, stopping at `p`'s first failure (glossary
+/// `parser.many`). The failure is many's STOP signal, not its result —
+/// many succeeds with `ok([collected, rest])`. The progress guard: a `p`
+/// success that consumed nothing binds `out` to
+/// `fail(db.error.parse(span, "parser.many: no progress"))` at the stuck
+/// offset — the non-termination guard. Recursion re-enters this builtin
+/// (`parser.many(mp, p)` is a body goal like any other — a clause body may
+/// call any dispatchable head, builtins included), so each iteration
+/// constructs a fresh parser and the loop terminates only through `p`'s
+/// failure or the guard. Empty input: zero matches, `ok([[], ""])`.
+pub fn parser_many(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let (p_value, _) = match parser_operand(m, &args[1]) {
+        Ok(ok) => ok,
+        Err(f) => return f,
+    };
+    let p_term = match value_to_term(&p_value) {
+        Ok(t) => t,
+        Err(v) => return Flow::Throw(v),
+    };
+    let rest = fresh_var("rest");
+    let res = fresh_var("res");
+    let r1 = fresh_var("r1");
+    let v = fresh_var("v");
+    let rest1 = fresh_var("rest1");
+    let sp = fresh_var("sp");
+    let mp = fresh_var("mp");
+    let r2 = fresh_var("r2");
+    let vs = fresh_var("vs");
+    let rest2 = fresh_var("rest2");
+    let head1 = fresh_var("head1");
+    let body = vec![Goal::IfElse {
+        try_goals: vec![
+            call_goal("parse.run", vec![r1.clone(), p_term.clone(), rest.clone()]),
+            eq_goal(r1, ok_pair_term(v.clone(), rest1.clone())),
+        ],
+        then_goals: vec![Goal::IfElse {
+            // Progress guard: p matched without consuming — the stuck
+            // offset's span, the no-progress expected description.
+            try_goals: vec![eq_goal(rest1.clone(), rest.clone())],
+            then_goals: vec![
+                call_goal("span.of", vec![sp.clone(), rest.clone(), Term::Int(0)]),
+                eq_goal(res.clone(), fail_parse_term(sp, "parser.many: no progress")),
+            ],
+            else_goals: vec![
+                // Recurse: a fresh many-parser over the same p, run on the
+                // remainder, then cons this match onto its list.
+                call_goal("parser.many", vec![mp.clone(), p_term]),
+                call_goal("parse.run", vec![r2.clone(), mp, rest1]),
+                eq_goal(r2, ok_pair_term(vs.clone(), rest2.clone())),
+                call_goal("list.append", vec![head1.clone(), list_term(vec![v]), vs]),
+                eq_goal(res.clone(), ok_pair_term(head1, rest2)),
+            ],
+        }],
+        else_goals: vec![eq_goal(
+            res.clone(),
+            ok_pair_term(list_term(vec![]), rest.clone()),
+        )],
+    }];
+    construct_parser(m, &args[0], vec![rest, res], body)
 }
 
 // ---- The runtime type-check predicates (stdlib.md "Primitives") ----
@@ -4534,5 +5194,378 @@ mod tests {
                 ]),
             ])
         );
+    }
+
+    // ---- The parsing family (stdlib.md "Parsing", #43) ----
+
+    /// The engine-built span value (the reserved `span` derivation).
+    fn spanv(offset: i64, line: i64, col: i64) -> Value {
+        Value::box_(
+            crate::idents::id("span"),
+            vec![Value::int(offset), Value::int(line), Value::int(col)],
+        )
+    }
+
+    /// fail(db.error.parse(span, expected)) — the parser failure value.
+    fn fail_parse(span: Value, expected: &str) -> Value {
+        Value::box_(
+            crate::idents::FAIL,
+            vec![Value::box_(
+                crate::idents::id("db.error.parse"),
+                vec![span, Value::string(expected.to_string())],
+            )],
+        )
+    }
+
+    /// ok([value, rest]) — the parser clause contract's success shape.
+    fn ok_pair(a: Value, b: Value) -> Value {
+        Value::box_(crate::idents::OK, vec![listv(vec![a, b])])
+    }
+
+    #[test]
+    fn scratch_dump_ir() {
+        let items = parse_top("parser.literal(px, @parser.literal(\"a\"))").expect("parse failed");
+        let mut machine = Machine::new();
+        let (goal, _) = lower(&items, &mut machine.idents).expect("lower failed");
+        println!("IR: {goal:#?}");
+    }
+
+    #[test]
+    fn scratch_debug2() {
+        for (label, src) in [
+            (
+                "seq-ok",
+                "parser.literal(pa, \"a\"), parser.literal(pb, \"b\"), parser.seq(ps, pa, pb), parse.run(out, ps, \"abc\"), log(out)",
+            ),
+            (
+                "splat",
+                "parse.run(out, parser.seq(ps, @parser.literal(\"a\"), @parser.literal(\"b\")), \"abc\"), log(out)",
+            ),
+            (
+                "manual-desugar",
+                "parser.literal(t1, \"a\"), parser.literal(t2, \"b\"), parse.run(out, parser.seq(ps, t1, t2), \"abc\"), log(out)",
+            ),
+            (
+                "splat-direct",
+                "parser.literal(px, @parser.literal(\"a\")), log(px)",
+            ),
+            (
+                "seq-bfail",
+                "parser.literal(pa, \"a\"), parser.literal(pb, \"b\"), parser.seq(ps, pa, pb), parse.run(out, ps, \"ax\"), log(out)",
+            ),
+        ] {
+            println!("== {label}");
+            let items = parse_top(src).expect("parse failed");
+            let mut machine = Machine::new();
+            let (goal, named) = lower(&items, &mut machine.idents).expect("lower failed");
+            for s in machine.ask(goal, named) {
+                match s {
+                    Ok(sol) => println!(
+                        "OK: {:?}",
+                        sol.bindings
+                            .iter()
+                            .map(|(n, _)| n.clone())
+                            .collect::<Vec<_>>()
+                    ),
+                    Err(v) => println!("THROW: {:?}", v),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn span_of_computes_lines_columns_and_fails_out_of_bounds() {
+        // after the LF: line 2, column 1
+        assert_eq!(
+            bound(&run("span.of(sp, \"a\\nbc\", 2)"), "sp"),
+            spanv(2, 2, 1)
+        );
+        // offset == length is the EOF position
+        assert_eq!(bound(&run("span.of(sp, \"ab\", 2)"), "sp"), spanv(2, 1, 3));
+        // the empty string at offset 0 (the parser family's empty-input span)
+        assert_eq!(bound(&run("span.of(sp, \"\", 0)"), "sp"), spanv(0, 1, 1));
+        // a tab counts one byte; columns count bytes
+        assert_eq!(
+            bound(&run("span.of(sp, \"a\\tb\", 2)"), "sp"),
+            spanv(2, 1, 3)
+        );
+        // CRLF: no normalization — the CR is a column byte (no \r escape in
+        // the concrete syntax, so the fixture is built Rust-side)
+        let crlf = "\r\n";
+        assert_eq!(
+            bound(&run(&format!("span.of(sp, \"{crlf}\", 1)")), "sp"),
+            spanv(1, 1, 2)
+        );
+        // byte addressing: héllo's é is bytes 1-2, so offset 2 is column 3
+        assert_eq!(
+            bound(&run("span.of(sp, \"héllo\", 2)"), "sp"),
+            spanv(2, 1, 3)
+        );
+        // the bound-out check unifies or fails
+        assert_eq!(run("span.of(span(0, 1, 1), \"ab\", 0)").len(), 1);
+        assert!(run("span.of(span(2, 1, 3), \"ab\", 0)").is_empty());
+        // beyond the length fails the goal (zero solutions, never a throw)
+        assert!(run("span.of(sp, \"ab\", 3)").is_empty());
+        // strict slots: non-string input, non-int offset
+        type_error("span.of(sp, 1, 0)", "string", "int");
+        type_error("span.of(sp, \"ab\", \"x\")", "number", "string");
+    }
+
+    #[test]
+    fn parser_literal_matches_byte_exact_prefixes() {
+        run("parser.literal(p, \"ab\")");
+        let steps = run("parser.literal(p, \"ab\"), parse.run(out, p, \"abc\")");
+        assert_eq!(steps.len(), 1, "the parser contract is deterministic");
+        assert_eq!(
+            bound(&steps, "out"),
+            ok_pair(Value::string("ab".into()), Value::string("c".into()))
+        );
+        // mismatch: the fail value carries the match-start span and the
+        // literal itself as the expected description
+        let steps = run("parser.literal(p, \"ab\"), parse.run(out, p, \"xb\")");
+        assert_eq!(bound(&steps, "out"), fail_parse(spanv(0, 1, 1), "ab"));
+        // input shorter than the literal: the same fail-value path
+        let steps = run("parser.literal(p, \"abc\"), parse.run(out, p, \"ab\")");
+        assert_eq!(bound(&steps, "out"), fail_parse(spanv(0, 1, 1), "abc"));
+        // the empty literal matches without consuming — the identity
+        let steps = run("parser.literal(p, \"\"), parse.run(out, p, \"hi\")");
+        assert_eq!(
+            bound(&steps, "out"),
+            ok_pair(Value::string("".into()), Value::string("hi".into()))
+        );
+        // byte-exactness over multibyte UTF-8
+        let steps = run("parser.literal(p, \"héllo\"), parse.run(out, p, \"héllo!\")");
+        assert_eq!(
+            bound(&steps, "out"),
+            ok_pair(Value::string("héllo".into()), Value::string("!".into()))
+        );
+        // strict string slot
+        type_error("parser.literal(p, 1)", "string", "int");
+    }
+
+    #[test]
+    fn parser_succeed_and_fail_contracts() {
+        let steps = run("parser.succeed(p, 42), parse.run(out, p, \"hi\")");
+        assert_eq!(
+            bound(&steps, "out"),
+            ok_pair(Value::int(42), Value::string("hi".into()))
+        );
+        // succeed on the empty input: consumes nothing, rest = ""
+        let steps = run("parser.succeed(p, \"x\"), parse.run(out, p, \"\")");
+        assert_eq!(
+            bound(&steps, "out"),
+            ok_pair(Value::string("x".into()), Value::string("".into()))
+        );
+        // fail at the current offset — including the EOF position on ""
+        let steps = run("parser.fail(p, \"digit\"), parse.run(out, p, \"a\")");
+        assert_eq!(bound(&steps, "out"), fail_parse(spanv(0, 1, 1), "digit"));
+        let steps = run("parser.fail(p, \"digit\"), parse.run(out, p, \"\")");
+        assert_eq!(bound(&steps, "out"), fail_parse(spanv(0, 1, 1), "digit"));
+        // strict string expected
+        type_error("parser.fail(p, 1)", "string", "int");
+    }
+
+    #[test]
+    fn parser_seq_pairs_and_reports_the_failing_side() {
+        run("parser.literal(pa, \"a\"), parser.literal(pb, \"b\")");
+        let steps = run(
+            "parser.literal(pa, \"a\"), parser.literal(pb, \"b\"), parser.seq(ps, pa, pb), parse.run(out, ps, \"abc\")",
+        );
+        assert_eq!(
+            bound(&steps, "out"),
+            ok_pair(
+                listv(vec![Value::string("a".into()), Value::string("b".into())]),
+                Value::string("c".into())
+            )
+        );
+        // b fails at offset 1: the error travels with the offset
+        let steps = run(
+            "parser.literal(pa, \"a\"), parser.literal(pb, \"b\"), parser.seq(ps, pa, pb), parse.run(out, ps, \"ax\")",
+        );
+        assert_eq!(bound(&steps, "out"), fail_parse(spanv(1, 1, 2), "b"));
+        // a fails: a's failure value passes through
+        let steps = run(
+            "parser.literal(pa, \"a\"), parser.literal(pb, \"b\"), parser.seq(ps, pa, pb), parse.run(out, ps, \"x\")",
+        );
+        assert_eq!(bound(&steps, "out"), fail_parse(spanv(0, 1, 1), "a"));
+    }
+
+    #[test]
+    fn parser_alt_tries_b_and_reports_a_on_both_failing() {
+        run("parser.literal(pa, \"a\"), parser.literal(pb, \"b\")");
+        let cases = [
+            (
+                "ax",
+                ok_pair(Value::string("a".into()), Value::string("x".into())),
+            ),
+            (
+                "bx",
+                ok_pair(Value::string("b".into()), Value::string("x".into())),
+            ),
+        ];
+        for (input, expected) in cases {
+            let steps = run(&format!(
+                "parser.literal(pa, \"a\"), parser.literal(pb, \"b\"), parser.alt(alt, pa, pb), parse.run(out, alt, \"{input}\")"
+            ));
+            assert_eq!(bound(&steps, "out"), expected, "{input}");
+        }
+        // both fail: A's error, not b's
+        let steps = run(
+            "parser.literal(pa, \"a\"), parser.literal(pb, \"b\"), parser.alt(alt, pa, pb), parse.run(out, alt, \"x\")",
+        );
+        assert_eq!(bound(&steps, "out"), fail_parse(spanv(0, 1, 1), "a"));
+    }
+
+    #[test]
+    fn parser_map_transforms_via_the_clause() {
+        // inline clause literal, the [out2, value]:: function shape
+        let steps = run(
+            "parser.literal(pm, \"a\"), parser.map(mp, pm, [out2, x]:: string.concat(out2, x, \"!\") end), parse.run(out, mp, \"ab\")",
+        );
+        assert_eq!(
+            bound(&steps, "out"),
+            ok_pair(Value::string("a!".into()), Value::string("b".into()))
+        );
+        // p's failure passes through; f never runs
+        let steps = run(
+            "parser.literal(pm, \"a\"), parser.map(mp, pm, [out2, x]:: string.concat(out2, x, \"!\") end), parse.run(out, mp, \"b\")",
+        );
+        assert_eq!(bound(&steps, "out"), fail_parse(spanv(0, 1, 1), "a"));
+        // an f with the wrong parameter count fails the goal (zero solutions)
+        assert!(run(
+            "parser.literal(pm, \"a\"), parser.map(mp, pm, [o]:: =(o, 1) end), parse.run(out, mp, \"ab\")"
+        )
+        .is_empty());
+        // a non-clause f throws the collect-clause type_mismatch
+        type_error(
+            "parser.literal(pm, \"a\"), parser.map(mp, pm, 5)",
+            "goal",
+            "int",
+        );
+    }
+
+    #[test]
+    fn parser_many_stops_at_failure_and_guards_progress() {
+        let steps =
+            run("parser.literal(pm, \"a\"), parser.many(mm, pm), parse.run(out, mm, \"aab\")");
+        assert_eq!(
+            bound(&steps, "out"),
+            ok_pair(
+                listv(vec![Value::string("a".into()), Value::string("a".into())]),
+                Value::string("b".into())
+            )
+        );
+        // zero matches: ok([[], rest])
+        let steps =
+            run("parser.literal(pm, \"a\"), parser.many(mm, pm), parse.run(out, mm, \"b\")");
+        assert_eq!(
+            bound(&steps, "out"),
+            ok_pair(listv(vec![]), Value::string("b".into()))
+        );
+        // the progress guard: an empty literal succeeds without consuming —
+        // many binds the no-progress fail value at the stuck offset
+        let steps = run("parser.literal(em, \"\"), parser.many(mm, em), parse.run(out, mm, \"x\")");
+        assert_eq!(
+            bound(&steps, "out"),
+            fail_parse(spanv(0, 1, 1), "parser.many: no progress")
+        );
+        // composed: many over seq+alt (the hoisted style — nested parser.*
+        // calls in argument slots are call-box data, not parsers)
+        let steps = run(
+            "parser.literal(la, \"a\"), parser.literal(lb, \"b\"), parser.literal(lc, \"c\"), parser.alt(al, lb, lc), parser.seq(sq, la, al), parser.many(mpairs, sq), parse.run(pairs, mpairs, \"abac!\")",
+        );
+        assert_eq!(
+            bound(&steps, "pairs"),
+            ok_pair(
+                listv(vec![
+                    listv(vec![Value::string("a".into()), Value::string("b".into())]),
+                    listv(vec![Value::string("a".into()), Value::string("c".into())]),
+                ]),
+                Value::string("!".into())
+            )
+        );
+        // strict parser slot
+        type_error("parser.many(mm, 5)", "parser", "int");
+    }
+
+    #[test]
+    fn parse_run_strict_slots_and_written_parsers() {
+        run("parser.literal(p, \"a\")");
+        // strict input slot
+        type_error(
+            "parser.literal(p, \"a\"), parse.run(out, p, 1)",
+            "string",
+            "int",
+        );
+        // strict parser slot: non-box, non-parser box, 1-item list, wrong-arity clause
+        type_error("parse.run(out, 5, \"a\")", "parser", "int");
+        type_error("parse.run(out, ok(1), \"a\")", "parser", "box");
+        type_error("parse.run(out, [1], \"a\")", "parser", "box");
+        type_error(
+            "parse.run(out, parser(x):: ok(1) end, \"a\")",
+            "parser",
+            "box",
+        );
+        // a WRITTEN parser value — the parser-headed box wrapping an
+        // anonymous clause literal with the [rest, out] contract — runs
+        // exactly as a constructed one (a bare clause value is a 2-item
+        // box: not a parser, rejected)
+        let steps =
+            run("parse.run(out, parser([rest, res]:: res = ok([\"u\", rest]) end), \"in\")");
+        assert_eq!(
+            bound(&steps, "out"),
+            ok_pair(Value::string("u".into()), Value::string("in".into()))
+        );
+        // a bare clause value is a 2-item box — not a parser — rejected
+        type_error(
+            "parse.run(out, [rest, res]:: res = ok([\"u\", rest]) end, \"in\")",
+            "parser",
+            "box",
+        );
+    }
+
+    #[test]
+    fn parser_values_compose_via_the_splat() {
+        // @g(args) hoists g(t, args) — the splat SUPPLIES the out slot
+        // (ADR-0013, out-first ADR-0006) — so the leaf constructors compose
+        // inline. The combinator call itself must be a goal: nested in an
+        // argument slot it is its call box — data, not a parser.
+        let steps = run(
+            "parser.seq(ps, @parser.literal(\"a\"), @parser.literal(\"b\")), parse.run(out, ps, \"abc\")",
+        );
+        assert_eq!(
+            bound(&steps, "out"),
+            ok_pair(
+                listv(vec![Value::string("a".into()), Value::string("b".into())]),
+                Value::string("c".into())
+            )
+        );
+        // the nested call-box form rejects as the parser slot's mismatch
+        type_error(
+            "parse.run(out, parser.seq(ps, @parser.literal(\"a\"), @parser.literal(\"b\")), \"abc\")",
+            "parser",
+            "box",
+        );
+    }
+
+    #[test]
+    fn constructed_parser_values_render_by_name() {
+        let items = parse_top("parser.literal(pm, \"a\")").expect("parse failed");
+        let mut machine = Machine::new();
+        let (goal, named) = lower(&items, &mut machine.idents).expect("lower failed");
+        let sols: Vec<_> = machine
+            .ask(goal, named)
+            .map(|s| s.map(|sol| sol.bindings))
+            .collect();
+        let pm = sols[0]
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|(n, _)| n == "pm")
+            .map(|(_, v)| v.clone())
+            .unwrap();
+        let rendered = printer::render(&pm, &machine.idents);
+        assert!(rendered.starts_with("parser("), "{rendered}");
+        assert!(rendered.contains("span.of"), "{rendered}");
     }
 }

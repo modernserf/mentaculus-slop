@@ -452,6 +452,21 @@ impl Machine {
             ("bytes.hex.decode", 2) => builtins::bytes_hex_decode(self, args, cont),
             ("bytes.base64.encode", 2) => builtins::bytes_base64_encode(self, args, cont),
             ("bytes.base64.decode", 2) => builtins::bytes_base64_decode(self, args, cont),
+            // The parsing family (stdlib.md "Parsing", #43): span.of computes
+            // the span value; parse.run invokes a parser value's wrapped
+            // clause through call_clause (the store-clause splice mechanism);
+            // the combinators construct parser boxes wrapping
+            // engine-materialized clauses whose bodies call the public
+            // builtins — no hidden helpers (see builtins.rs's family note).
+            ("span.of", 3) => builtins::span_of(self, args, cont),
+            ("parse.run", 3) => builtins::parse_run(self, args, cont),
+            ("parser.succeed", 2) => builtins::parser_succeed(self, args, cont),
+            ("parser.fail", 2) => builtins::parser_fail(self, args, cont),
+            ("parser.literal", 2) => builtins::parser_literal(self, args, cont),
+            ("parser.map", 3) => builtins::parser_map(self, args, cont),
+            ("parser.seq", 3) => builtins::parser_seq(self, args, cont),
+            ("parser.alt", 3) => builtins::parser_alt(self, args, cont),
+            ("parser.many", 2) => builtins::parser_many(self, args, cont),
             ("throw", 1) => builtins::throw1(self, args, cont),
             // Phase ⑤: the database surface (ADR-0021's middle layer + the
             // write stand-ins). `db.datom` is a row-walking generator;

@@ -1579,8 +1579,23 @@ report(
 )
 
 span.of(
-    db.doc("Position computation: span.of(out, s, offset) computes the line and column of byte offset in string s, binding out to the span. Fails (zero solutions) when offset is out of bounds — the ordinary zero-solutions signal; callers wanting the exceptional reading lift via option/result. Output first (ADR-0006). See stdlib.md 'Parsing'.")
-    db.schema(goal())
+    db.doc("Position computation: span.of(out, s, offset) computes the line and column of byte offset in string s, binding out to the span. The span conventions (stdlib.md 'Parsing'): LF is the line separator; no normalization (a CR before LF counts as a column byte); a tab counts one byte; offset and column count bytes. Bounds are [0, s.len()] — offset = length is the EOF position (a parse failure can occur at end of input, and the parser family spans the empty input at offset 0); negative or beyond fails the goal — the ordinary zero-solutions signal; callers wanting the exceptional reading lift via option/result. A non-string input throws db.error.type_mismatch; a non-int offset throws the bytes.at bound discipline (type_mismatch number). Output first (ADR-0006). See stdlib.md 'Parsing'.")
+    db.schema(goal.builtin())
+
+    test()::
+        span.of(sp, "a\nbc", 2)
+        test.eq(sp, span(2, 2, 1))
+        span.of(eof, "ab", 2)
+        test.eq(eof, span(2, 1, 3))
+        span.of(zero, "", 0)
+        test.eq(zero, span(0, 1, 1))
+        span.of(bytes_view, "héllo", 2)
+        test.eq(bytes_view, span(2, 1, 3))
+        span.of(tab, "a\tb", 2)
+        test.eq(tab, span(2, 1, 3))
+        test.ok(span.of(sp2, "ab", 0))
+        test.fail(span.of(sp3, "ab", 3))
+    end
 )
 
 diagnostic(
@@ -1589,48 +1604,141 @@ diagnostic(
 )
 
 parser(
-    db.doc("A first-class parser value: db.shape([clause()]) — the wrapped clause has signature [rest, out]::, receiving the unconsumed input string and binding out to ok([value, rest']) on success or fail(db.error.parse(span, expected)) on failure (rest' the remaining input after the match). Deterministic: at most one solution per input — grammar ambiguity and multiple-parse enumeration are not modeled. Immutable, so parser values are freely shareable. See stdlib.md 'Parsing'.")
+    db.doc("A first-class parser value: db.shape([clause()]) — the wrapped clause has signature [rest, out]::, receiving the unconsumed input string and binding out to ok([value, rest']) on success or fail(db.error.parse(span, expected)) on failure (rest' the remaining input after the match). Deterministic: at most one solution per input — grammar ambiguity and multiple-parse enumeration are not modeled. Immutable, so parser values are freely shareable. The combinators below construct the same box form, headed by the reserved parser ident — written parser(...) box literals and engine-constructed values are one value form (the reserved vocabulary's pinned derivation). Runtime acceptance for the parser slots is structural: a box (the list head excluded — a 1-item list is a list, not a parser) whose single item is a clause value with exactly the two [rest, out] parameters; anything else throws db.error.type_mismatch('parser', received) — a wrong type is a throw, while parse failure is the ok/fail value. See stdlib.md 'Parsing'.")
     db.shape([clause()])
 )
 
 parse.run(
-    db.doc("Run a parser: parse.run(out, p, input) runs parser p on input, binding out per the parser clause contract — ok([value, rest]) exposing the remainder. Whole-input parsing is the idiom parse.run + check the remainder is empty; no separate parse.all sugar this pass. See stdlib.md 'Parsing'.")
-    db.schema(goal())
+    db.doc("Run a parser: parse.run(out, p, input) runs parser p on input, binding out per the parser clause contract — ok([value, rest]) exposing the remainder. Whole-input parsing is the idiom parse.run + check the remainder is empty; no separate parse.all sugar this pass. The wrapped clause is invoked through the engine's clause-call mechanism (rename, unify [rest, out] against [input, out], splice), so a throw inside it propagates (ADR-0011) while parse failure stays the ok/fail value. Strict slots: a non-string input throws type_mismatch; a non-parser p throws type_mismatch parser (see parser). Deterministic — at most one solution per input per the parser contract. Combinators compose as goals — hoist each parser.* call, or splat the leaves inline: parser.seq(ps, @parser.literal(\"ab\"), @parser.literal(\"c\")), parse.run(out, ps, s) — the splat supplies the out slot (ADR-0013); a parser.* call written WITH its own out slot nested in an argument slot is its call box — data, not a parser. See stdlib.md 'Parsing'.")
+    db.schema(goal.builtin())
+
+    test()::
+        parser.literal(p, "ab")
+        parse.run(out, p, "abc")
+        test.eq(out, ok(["ab", "c"]))
+        parse.run(whole, p, "ab")
+        test.eq(whole, ok(["ab", ""]))
+        test.ok(parse.run(any, p, "abc"))
+    end
 )
 
 parser.succeed(
-    db.doc("The trivial parser: parser.succeed(out, value) binds out to a parser consuming nothing and yielding value — always succeeds. See stdlib.md 'Parsing'.")
-    db.schema(goal())
+    db.doc("The trivial parser: parser.succeed(out, value) binds out to a parser consuming nothing and yielding value — always succeeds. The constructed clause is [rest, res]:: res = ok([value, rest]) — pure unification; value is captured as written (a variable stays a variable, fresh per call, so the parser stays deterministic per input). See stdlib.md 'Parsing'.")
+    db.schema(goal.builtin())
+
+    test()::
+        parser.succeed(p, 42)
+        parse.run(out, p, "hi")
+        test.eq(out, ok([42, "hi"]))
+        parser.succeed(q, "x")
+        parse.run(s, q, "")
+        test.eq(s, ok(["x", ""]))
+    end
 )
 
 parser.fail(
-    db.doc("The failing parser: parser.fail(out, expected) binds out to a parser that always fails at the current offset with the expected description (db.error.parse). See stdlib.md 'Parsing'.")
-    db.schema(goal())
+    db.doc("The failing parser: parser.fail(out, expected) binds out to a parser that always fails at the current offset with the expected description — out is fail(db.error.parse(span, expected)), a value the combinators branch on, never a throw. The span is computed at run time by span.of over the unconsumed input at offset 0, so the failure lands where the parser ran, including the EOF position (span.of admits offset 0 of the empty string). Strict string expected (db.error.parse's shape slot). See stdlib.md 'Parsing'.")
+    db.schema(goal.builtin())
+
+    test()::
+        parser.fail(p, "digit")
+        parse.run(out, p, "a")
+        test.eq(out, fail(db.error.parse(span(0, 1, 1), "digit")))
+    end
 )
 
 parser.literal(
-    db.doc("Literal match: parser.literal(out, s) binds out to a parser matching the exact string s (byte-exact, like string equality) and yielding s; fails at the match start otherwise. See stdlib.md 'Parsing'.")
-    db.schema(goal())
+    db.doc("Literal match: parser.literal(out, s) binds out to a parser matching the exact string s (byte-exact, like string equality) and yielding s; on mismatch or input-shorter-than-s the run binds out to fail(db.error.parse(span, s)) at the match start — the expected description is the literal string itself (what was expected). The constructed clause encodes both inputs' UTF-8 bytes and matches a prefix with bytes.slice + =, decoding the remainder through string.utf8.decode — total by construction (a matched prefix ends at a character boundary of valid UTF-8). The empty literal matches without consuming — ok(\"\", rest) with rest the whole input, the identity. Strict string s. See stdlib.md 'Parsing'.")
+    db.schema(goal.builtin())
+
+    test()::
+        parser.literal(p, "ab")
+        parse.run(out, p, "abc")
+        test.eq(out, ok(["ab", "c"]))
+        parse.run(no, p, "xb")
+        test.eq(no, fail(db.error.parse(span(0, 1, 1), "ab")))
+        parser.literal(long, "abc")
+        parse.run(short, long, "ab")
+        test.eq(short, fail(db.error.parse(span(0, 1, 1), "abc")))
+        parser.literal(nul, "")
+        parse.run(empty, nul, "hi")
+        test.eq(empty, ok(["", "hi"]))
+        parser.literal(hello, "héllo")
+        parse.run(uni, hello, "héllo!")
+        test.eq(uni, ok(["héllo", "!"]))
+    end
 )
 
 parser.map(
-    db.doc("Value transform: parser.map(out, p, f) binds out to a parser running p and applying clause f ([out, value]::) to the parsed value. Fails when p fails. See stdlib.md 'Parsing'.")
-    db.schema(goal())
+    db.doc("Value transform: parser.map(out, p, f) binds out to a parser running p and applying clause f ([out2, value]:: — the list.map convention, output first: the parsed value lands in f's value slot) to the parsed value. p's failure value passes through unchanged — f runs only on success; a throw inside f propagates; an f whose body has zero solutions fails the parse (the goal-failure reading). An f with any other parameter count fails the goal (the apply length-check reading). Strict parser p; strict clause f (inline clause literal or a variable bound to a stored clause value — the collect-clause forms; f's IR rides inside the constructed parser, so a var-bound f is captured at construction). See stdlib.md 'Parsing'.")
+    db.schema(goal.builtin())
+
+    test()::
+        parser.literal(pm, "a")
+        parser.map(mp, pm, [out2, x]:: string.concat(out2, x, "!") end)
+        parse.run(out, mp, "ab")
+        test.eq(out, ok(["a!", "b"]))
+        parse.run(no, mp, "b")
+        test.eq(no, fail(db.error.parse(span(0, 1, 1), "a")))
+    end
 )
 
 parser.seq(
-    db.doc("Sequence: parser.seq(out, a, b) binds out to a parser running a then b on a's remainder, yielding [a_value, b_value]. On failure reports whichever parser failed (a if a fails, else b). See stdlib.md 'Parsing'.")
-    db.schema(goal())
+    db.doc("Sequence: parser.seq(out, a, b) binds out to a parser running a then b on a's remainder, yielding [a_value, b_value]. On failure reports whichever parser failed — a's failure value passes through when a fails; when b fails, its failure span is translated by the bytes a consumed (b ran on a suffix), recomputing line/column against this parser's own input — the bubbling-translation rule: every combinator level translates its sub-failures by its own consumption, so a failure's span is always relative to the outermost parse.run input. A sub-parser violating its contract (zero solutions, no failure value) fails the whole parse. Strict parser slots; compose by hoisting the sub-parser goals or splatting them inline (@ — the splat supplies the out slot). See stdlib.md 'Parsing'.")
+    db.schema(goal.builtin())
+
+    test()::
+        parser.literal(pa, "a")
+        parser.literal(pb, "b")
+        parser.seq(ps, pa, pb)
+        parse.run(out, ps, "abc")
+        test.eq(out, ok([["a", "b"], "c"]))
+        parse.run(bfail, ps, "ax")
+        test.eq(bfail, fail(db.error.parse(span(1, 1, 2), "b")))
+    end
 )
 
 parser.alt(
-    db.doc("Alternative: parser.alt(out, a, b) binds out to a parser trying a; if a fails, trying b on the original input. On both failing, reports a's error — furthest-failure/expected-set accumulation is deferred. See stdlib.md 'Parsing'.")
-    db.schema(goal())
+    db.doc("Alternative: parser.alt(out, a, b) binds out to a parser trying a; if it fails, trying b on the original input. Success passes the winning parser's result through unchanged. On both failing, reports a's error — the first branch's failure value (both sub-parsers run on this parser's own input, so no span translation is needed); furthest-failure/expected-set accumulation is deferred. A sub-parser violating its contract (zero solutions, no failure value) fails the whole parse. Strict parser slots. See stdlib.md 'Parsing'.")
+    db.schema(goal.builtin())
+
+    test()::
+        parser.literal(pa, "a")
+        parser.literal(pb, "b")
+        parser.alt(alt, pa, pb)
+        parse.run(out, alt, "ax")
+        test.eq(out, ok(["a", "x"]))
+        parse.run(sw, alt, "bx")
+        test.eq(sw, ok(["b", "x"]))
+        parse.run(both, alt, "x")
+        test.eq(both, fail(db.error.parse(span(0, 1, 1), "a")))
+    end
 )
 
 parser.many(
-    db.doc("Repetition: parser.many(out, p) binds out to a parser matching zero or more p's, collected into a list, stopping at p's first failure. Progress guard: if p succeeds without consuming input, many fails with db.error.parse at the current span — the non-termination guard. See stdlib.md 'Parsing'.")
-    db.schema(goal())
+    db.doc("Repetition: parser.many(out, p) binds out to a parser matching zero or more p's, collected into a list, stopping at p's first failure — the failure is many's stop signal, not its result: many succeeds with ok([collected, rest]). Progress guard: if p succeeds without consuming input, many binds out to fail(db.error.parse(span, 'parser.many: no progress')) at the stuck offset — the non-termination guard. The constructed clause recurses by re-entering this builtin (a body goal may call any dispatchable head), constructing a fresh parser per iteration. Strict parser p; the empty input yields ok([[], \"\"]). See stdlib.md 'Parsing'.")
+    db.schema(goal.builtin())
+
+    test()::
+        parser.literal(pm1, "a")
+        parser.many(mm, pm1)
+        parse.run(out, mm, "aab")
+        test.eq(out, ok([["a", "a"], "b"]))
+        parse.run(zero, mm, "b")
+        test.eq(zero, ok([[], "b"]))
+        parser.literal(empty_lit, "")
+        parser.many(gm, empty_lit)
+        parse.run(guard, gm, "x")
+        test.eq(guard, fail(db.error.parse(span(0, 1, 1), "parser.many: no progress")))
+        parser.literal(la, "a")
+        parser.literal(lb, "b")
+        parser.literal(lc, "c")
+        parser.alt(al, lb, lc)
+        parser.seq(sq, la, al)
+        parser.many(mpairs, sq)
+        parse.run(pairs, mpairs, "abac!")
+        test.eq(pairs, ok([[["a", "b"], ["a", "c"]], "!"]))
+    end
 )
 
 range(

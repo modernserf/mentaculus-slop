@@ -45,11 +45,11 @@ pub struct Idents {
 /// The reserved vocabulary of ADR-0023(c): the core idents (`idents::ALL`)
 /// plus the builtin heads (`HEAD_NAMES`, `VALUE_HEAD_NAMES`). Reserved names
 /// are pinned to the UUIDv5 derivation — the machinery compares those v5
-/// constants, and a shadow `db.ident` record must not hijack them.
+/// constants, and a shadow `db.ident` record must not hijack them. The
+/// canonical predicate lives with the lists it names (builtins::is_reserved);
+/// the glossary loader consults it too.
 fn is_reserved(name: &str) -> bool {
-    core_idents::ALL.iter().any(|(n, _)| *n == name)
-        || builtins::HEAD_NAMES.contains(&name)
-        || builtins::VALUE_HEAD_NAMES.contains(&name)
+    builtins::is_reserved(name)
 }
 
 impl Idents {

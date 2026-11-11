@@ -1,8 +1,11 @@
 //! Load `docs/glossary.mnt` into the in-memory `Db` as datoms.
 //!
-//! Two passes: pass 1 mints an entity id for every top-level entry head that
-//! does not already resolve (pending map → core idents → existing `db.ident`
-//! datoms), emitting its `db.ident` datom; pass 2 compiles each entry's
+//! Two passes: pass 1 mints an entity id for every top-level entry head
+//! that does not already resolve (reserved vocabulary → pending map → core
+//! idents → existing `db.ident` datoms — reserved names always take their
+//! pinned UUIDv5 derivation, `builtins::is_reserved`, so loader-compiled
+//! values carry the same ids the engine constructs), emitting its
+//! `db.ident` datom; pass 2 compiles each entry's
 //! attr items into values and collects the data datoms. The whole glossary
 //! goes in as one transaction, so the load is atomic.
 //!
@@ -105,12 +108,17 @@ impl LoadError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoadSummary {
     pub entities_minted: usize,
-    /// Datoms handed to the transaction: `db.ident` datoms for minted
-    /// entities, attr datoms after the ADR-0025 idempotence filter (an
-    /// (entity, attr) already holding the value contributes nothing; a
-    /// differing prior value contributes its Retract plus the new Assert —
-    /// so a re-load of unchanged text carries zero data datoms). The per-tx
-    /// `db.tx.command` datom is added by `Db::transact` itself.
+    /// Reserved-vocabulary entries (ADR-0023(c), `builtins::is_reserved`):
+    /// their entity id IS the pinned UUIDv5 derivation (never minted), and
+    /// their `db.ident` datom is a registration — derivable, stable across
+    /// loads — not a mint.
+    pub entities_registered: usize,
+    /// Datoms handed to the transaction: `db.ident` datoms for minted and
+    /// registered entities, attr datoms after the ADR-0025 idempotence
+    /// filter (an (entity, attr) already holding the value contributes
+    /// nothing; a differing prior value contributes its Retract plus the new
+    /// Assert — so a re-load of unchanged text carries zero data datoms).
+    /// The per-tx `db.tx.command` datom is added by `Db::transact` itself.
     pub datoms_inserted: usize,
 }
 
@@ -132,13 +140,31 @@ pub fn load_glossary_into(
 
     let mut pending: HashMap<String, uuid::Uuid> = HashMap::new();
     let mut minted = 0;
+    let mut registered = 0;
     let mut datoms: Vec<Datom> = Vec::new();
 
-    // Pass 1: every top-level head gets an id (existing or freshly minted).
-    // Resolved names are hoisted into the pending map so pass 2 can use it
-    // as its single name→id table.
+    // Pass 1: every top-level head gets an id (existing, registered, or
+    // freshly minted). Reserved-vocabulary heads (ADR-0023(c)) take their
+    // pinned UUIDv5 derivation — the same id the engine constructs with, so
+    // loader-compiled values and engine-constructed values are one value
+    // form — and their `db.ident` datom is emitted as a registration (the
+    // id is derivable, so the datom is stable metadata, identical across
+    // loads). Every other unresolved head mints a fresh v7. Resolved names
+    // are hoisted into the pending map so pass 2 can use it as its single
+    // name→id table.
     for entry in &entries {
-        if let Some(id) = id_existing(db, &pending, &entry.head) {
+        if crate::interp::builtins::is_reserved(&entry.head) {
+            let id = crate::idents::id(&entry.head);
+            pending.insert(entry.head.clone(), id);
+            datoms.push(Datom {
+                entity: id,
+                attribute: crate::idents::DB_IDENT,
+                op: Op::Assert,
+                value: Value::string(entry.head.clone()),
+                tx: uuid::Uuid::nil(),
+            });
+            registered += 1;
+        } else if let Some(id) = id_existing(db, &pending, &entry.head) {
             pending.insert(entry.head.clone(), id);
         } else {
             mint_new(&mut pending, &mut minted, &mut datoms, &entry.head);
@@ -270,6 +296,7 @@ pub fn load_glossary_into(
         .map_err(LoadError::Transact)?;
     Ok(LoadSummary {
         entities_minted: minted,
+        entities_registered: registered,
         datoms_inserted: inserted,
     })
 }
@@ -297,9 +324,26 @@ fn mint_new(
     id
 }
 
-/// Resolve without minting: pending map → core idents → existing `db.ident`
-/// datoms. Returns `None` if the name has no entity yet.
+/// Resolve without minting: reserved vocabulary → pending map → core
+/// idents → existing `db.ident` datoms. Returns `None` if the name has no
+/// entity yet.
+///
+/// The reserved vocabulary (ADR-0023(c), `builtins::is_reserved`) resolves
+/// FIRST and always to its pinned UUIDv5 derivation: the engine constructs
+/// values with those v5 constants (error boxes, parser values, span boxes,
+/// goal_value's baked goal boxes), so loader-compiled values — test-body
+/// assertions, clause-literal call heads — must carry the same ids or
+/// written-vs-constructed equality forks. Without this check the pass-1
+/// pending map would hand reserved names freshly minted v7 ids (they are
+/// ordinary entries too), and every `test.eq` comparing a written
+/// `db.error.parse(...)`/`span(...)`/parser value against an
+/// engine-constructed one would fail on the head id. Non-reserved names
+/// keep the existing chain — entity ids for glossary entries mint fresh
+/// and resolution goes through the db.
 fn id_existing(db: &Db, pending: &HashMap<String, uuid::Uuid>, name: &str) -> Option<uuid::Uuid> {
+    if crate::interp::builtins::is_reserved(name) {
+        return Some(crate::idents::id(name));
+    }
     if let Some(id) = pending.get(name) {
         return Some(*id);
     }
@@ -1137,12 +1181,12 @@ dbl(
             .sum::<usize>();
         let summary = load(&mut db, &text);
         let delta = db.datoms().count() - before;
-        // one attr datom per top-level item + one db.ident per minted entity
-        // + one db.tx.command datom (identical datoms would dedup in the
-        // BTreeSet log; the glossary has no duplicates)
+        // one attr datom per top-level item + one db.ident per minted or
+        // registered entity + one db.tx.command datom (identical datoms
+        // would dedup in the BTreeSet log; the glossary has no duplicates)
         assert_eq!(
             delta,
-            top_level_items + summary.entities_minted + 1,
+            top_level_items + summary.entities_minted + summary.entities_registered + 1,
             "summary: {summary:?}, top-level items: {top_level_items}"
         );
     }
