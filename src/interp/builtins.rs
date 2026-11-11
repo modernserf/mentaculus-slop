@@ -78,6 +78,7 @@ use crate::interp::unify::{
 };
 use crate::value::{Value, ValueData, VarId};
 use std::collections::HashMap;
+use unicode_segmentation::UnicodeSegmentation;
 
 /// Result of dispatching one builtin call.
 #[derive(Debug)]
@@ -250,6 +251,15 @@ pub const HEAD_NAMES: &[&str] = &[
     // check and seed the printer.
     "string.utf8.encode",
     "string.utf8.decode",
+    // The grapheme view (stdlib.md "Strings", #49): graphemes are the
+    // user-facing unit — string.length counts clusters, string.graphemes
+    // enumerates them as a list. Segmentation pinned to UAX #29 as of
+    // Unicode 17.0.0 (unicode-segmentation =1.13.3; the accepted Unicode
+    // version is part of the language contract, asserted against
+    // Cargo.lock by the pin test in this module). Both feed the lowering
+    // collision check and seed the printer.
+    "string.length",
+    "string.graphemes",
     // The bytes operation family (stdlib.md "Bytes", ADR-0028): the
     // byte-indexed accessors and the hex/base64 interchange encoding
     // pairs. All feed the lowering collision check and seed the printer.
@@ -1808,6 +1818,67 @@ pub fn string_concat(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Fl
         None => return Flow::Fail,
     };
     if unify_values(&mut m.subst, &out, &Value::string(format!("{sa}{sb}"))) {
+        Flow::Proceed
+    } else {
+        Flow::Fail
+    }
+}
+
+/// `string.length/2` — `string.length(out, s)`: the grapheme-cluster count
+/// (stdlib.md "Strings": graphemes are the user-facing unit — what a user
+/// perceives as one character; explicitly not the codepoint or byte
+/// count). Strict input discipline as `string.concat`: deref `s`, a ground
+/// string or `type_mismatch("string", received)` (a deref'd unbound var
+/// reports `var`); unify `out` with the count (binding when unbound,
+/// checking when bound). Segmentation is per UAX #29 as of Unicode 17.0.0
+/// — extended grapheme clusters via unicode-segmentation, exactly pinned
+/// (the accepted Unicode version is part of the language contract).
+pub fn string_length(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let s = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::String(sv) = &*s.0 else {
+        return Flow::Throw(type_mismatch("string", s.type_name()));
+    };
+    let out = match materialize(&m.subst, &args[0]) {
+        Some(v) => v,
+        None => return Flow::Fail,
+    };
+    let count = sv.graphemes(true).count();
+    if unify_values(&mut m.subst, &out, &Value::int(count as i64)) {
+        Flow::Proceed
+    } else {
+        Flow::Fail
+    }
+}
+
+/// `string.graphemes/2` — `string.graphemes(out, s)`: the list of
+/// 1-grapheme-cluster substrings of `s`, in order (stdlib.md "Strings": a
+/// list value, not a stream — stream producers are #48; this is the only
+/// positional view this pass, no codepoint `string.chars` view). Strict
+/// input discipline as `string.concat`; unify `out` with the list. The
+/// segmentation is the same pinned UAX #29 extended clusters as
+/// `string.length`, so `string.length` of the result is always the
+/// result's length, and byte-exactness holds: each element is the exact
+/// substring it covers (a combining sequence stays one element).
+pub fn string_graphemes(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let s = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::String(sv) = &*s.0 else {
+        return Flow::Throw(type_mismatch("string", s.type_name()));
+    };
+    let out = match materialize(&m.subst, &args[0]) {
+        Some(v) => v,
+        None => return Flow::Fail,
+    };
+    let clusters: im::Vector<Value> = sv
+        .graphemes(true)
+        .map(|g| Value::string(g.to_string()))
+        .collect();
+    if unify_values(&mut m.subst, &out, &Value::list(clusters)) {
         Flow::Proceed
     } else {
         Flow::Fail
@@ -3563,6 +3634,146 @@ mod tests {
         // discipline: strictness is reached after deref)
         mismatch("string.utf8.encode(out, u)", "string", "var");
         mismatch("string.utf8.decode(out, u)", "bytes", "var");
+    }
+
+    // ---- The grapheme view (stdlib.md "Strings", #49) ----
+
+    #[test]
+    fn string_length_counts_graphemes_not_bytes_or_codepoints() {
+        // ascii: graphemes = codepoints = bytes
+        let steps = run("string.length(n, \"hello\")");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(bound(&steps, "n"), Value::int(5));
+        // the empty string: 0, and the goal succeeds (emptiness is closed)
+        assert_eq!(bound(&run("string.length(n, \"\")"), "n"), Value::int(0));
+        // a combining sequence is ONE cluster: 2 codepoints, 3 bytes
+        assert_eq!(
+            bound(&run("string.length(n, \"e\u{301}\")"), "n"),
+            Value::int(1)
+        );
+        // CRLF is one cluster (UAX #29 GB3; the concrete syntax has no
+        // \r escape, so the fixture is built Rust-side)
+        let crlf = "\r\n";
+        assert_eq!(
+            bound(&run(&format!("string.length(n, \"{crlf}\")")), "n"),
+            Value::int(1)
+        );
+        // a ZWJ family emoji: 1 cluster over 7 codepoints / 25 bytes
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}";
+        assert_eq!(
+            bound(&run(&format!("string.length(n, \"{family}\")")), "n"),
+            Value::int(1)
+        );
+        // a regional-indicator flag: 1 cluster over 2 codepoints / 8 bytes
+        assert_eq!(bound(&run("string.length(n, \"🇺🇸\")"), "n"), Value::int(1));
+        // the bound-out check unifies or fails (no solution, never a throw)
+        assert_eq!(run("string.length(5, \"hello\")").len(), 1);
+        assert!(run("string.length(4, \"hello\")").is_empty());
+        // non-string input throws the family type_mismatch; a deref'd
+        // unbound var reports var; strictness is reached after deref
+        let mismatch = |src: &str, received: &str| {
+            let steps = run(src);
+            let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+            assert_eq!(head, crate::idents::id("db.error.type_mismatch"), "{src}");
+            assert_eq!(items[0], Value::string("string".into()), "{src}");
+            assert_eq!(items[1], Value::string(received.into()), "{src}");
+        };
+        mismatch("string.length(n, 1)", "int");
+        mismatch(r#"string.length(n, [1])"#, "box");
+        mismatch("string.length(n, u)", "var");
+        let steps = run("a = \"x\", b = a, string.length(n, b)");
+        assert_eq!(bound(&steps, "n"), Value::int(1));
+    }
+
+    #[test]
+    fn string_graphemes_enumerates_clusters_in_order() {
+        // ascii splits per character, in order
+        let steps = run("string.graphemes(gs, \"ab\")");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            bound(&steps, "gs"),
+            Value::list(vec![Value::string("a".into()), Value::string("b".into())])
+        );
+        // the empty string → the empty list (closed under emptiness)
+        assert_eq!(
+            bound(&run("string.graphemes(gs, \"\")"), "gs"),
+            Value::list(vec![])
+        );
+        // a combining sequence stays ONE element — the exact substring it
+        // covers (byte-exactness of the elements)
+        let steps = run("string.graphemes(gs, \"e\u{301}x\")");
+        assert_eq!(
+            bound(&steps, "gs"),
+            Value::list(vec![
+                Value::string("e\u{301}".into()),
+                Value::string("x".into())
+            ])
+        );
+        // CRLF is one element (UAX #29 GB3)
+        let crlf = "\r\n";
+        let steps = run(&format!("string.graphemes(gs, \"a{crlf}b\")"));
+        assert_eq!(
+            bound(&steps, "gs"),
+            Value::list(vec![
+                Value::string("a".into()),
+                Value::string("\r\n".into()),
+                Value::string("b".into())
+            ])
+        );
+        // the pinned-cluster consistency: list.length over the result is
+        // the cluster count, and string.concat folded over the elements
+        // (list.at the two, then concat) is the identity — the round trip
+        // in one goal. Machine-level assertions: the plain run() machine
+        // has no glossary loaded, so test.eq does not dispatch here (the
+        // glossary entry's test() attr is the executable-docs version)
+        let steps = run(
+            "string.graphemes(gs, \"日本\"), list.length(n, gs), list.at(g1, gs, 0), list.at(g2, gs, 1), string.concat(back, g1, g2)",
+        );
+        assert_eq!(steps.len(), 1);
+        assert_eq!(bound(&steps, "n"), Value::int(2));
+        assert_eq!(bound(&steps, "back"), Value::string("日本".into()));
+        // non-string input throws (the family type_mismatch, string.length's)
+        let steps = run("string.graphemes(gs, 1)");
+        let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
+        assert_eq!(items[0], Value::string("string".into()));
+        assert_eq!(items[1], Value::string("int".into()));
+    }
+
+    /// The Unicode version is part of the language contract (stdlib.md
+    /// "Strings"): segmentation is UAX #29 as of Unicode 17.0.0, and
+    /// unicode-segmentation's 1.13.x implements 17.0.0. The exact pin
+    /// lives in Cargo.toml (`=1.13.3` — no range, no caret); this test
+    /// asserts the lockfile resolved to it, so a dependency bump cannot
+    /// silently change `string.length` results.
+    #[test]
+    fn segmentation_pin_asserts_the_unicode_contract() {
+        let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.lock"))
+            .expect("Cargo.lock readable");
+        let mut pinned = None;
+        let mut lines = lock.lines();
+        while let Some(line) = lines.next() {
+            if line.trim() == "name = \"unicode-segmentation\"" {
+                for l in lines.by_ref() {
+                    let t = l.trim();
+                    if let Some(v) = t.strip_prefix("version = ") {
+                        pinned = Some(v.trim_matches('"').to_string());
+                        break;
+                    }
+                    if t == "[[package]]" {
+                        break;
+                    }
+                }
+                break;
+            }
+        }
+        assert_eq!(
+            pinned.as_deref(),
+            Some("1.13.3"),
+            "unicode-segmentation must stay exactly pinned: 1.13.x implements \
+             Unicode 17.0.0 (stdlib.md 'Strings'); a bump is a deliberate \
+             language-contract change — update the docs and this test together"
+        );
     }
 
     // ---- The bytes operation family (ADR-0028) ----

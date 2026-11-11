@@ -6,3 +6,10 @@ edition = "2024"
 [dependencies]
 im = { version = "15.1.0", features = ["serde"] }
 uuid = { version = "1.23.3", features = ["v5", "v7", "serde"] }
+# Grapheme segmentation pin (stdlib.md "Strings"): UAX #29 as of Unicode
+# 17.0.0 is part of the language contract, and unicode-segmentation's
+# 1.13.x versions implement 17.0.0. The `=` is an exact pin (no range, no
+# caret): a bump is a deliberate contract change, asserted by the
+# Cargo.lock test in src/interp/builtins.rs. (=1.13.0/1.13.1 are yanked;
+# 1.13.3 is the newest live 1.13.x.)
+unicode-segmentation = "=1.13.3"

@@ -1298,13 +1298,41 @@ string.display(
 )
 
 string.length(
-    db.doc("Grapheme count: string.length(out, s) binds out to the number of grapheme clusters in s — what a user perceives as one character. Segmentation is per UAX #29 as of Unicode 17.0.0 (the accepted version is part of the language contract). Not the codepoint count. See stdlib.md 'Strings'.")
-    db.schema(goal())
+    db.doc("Grapheme count: string.length(out, s) binds out to the number of grapheme clusters in s — what a user perceives as one character. Segmentation is per UAX #29 as of Unicode 17.0.0 (the accepted version is part of the language contract; the engine pins unicode-segmentation exactly and asserts the pinned version against Cargo.lock). Not the codepoint count, and not the byte count. See stdlib.md 'Strings'.")
+    db.schema(goal.builtin())
+
+    test()::
+        string.length(n, "hello")
+        test.eq(n, 5)
+        string.length(zero, "")
+        test.eq(zero, 0)
+        string.length(cjk, "日本")
+        test.eq(cjk, 2)
+        string.length(flag, "🇺🇸")
+        test.eq(flag, 1)
+        string.length(family, "👨‍👩‍👧‍👦")
+        test.eq(family, 1)
+        test.fail(string.length(2, "hello"))
+    end
 )
 
 string.graphemes(
-    db.doc("Grapheme enumeration: string.graphemes(out, s) binds out to the list of 1-grapheme-cluster substrings of s, in order (a list value, not a stream). Segmentation is per UAX #29 as of Unicode 17.0.0. This is the only positional view this pass; no codepoint (string.chars-style) view is provided. See stdlib.md 'Strings'.")
-    db.schema(goal())
+    db.doc("Grapheme enumeration: string.graphemes(out, s) binds out to the list of 1-grapheme-cluster substrings of s, in order (a list value, not a stream). Segmentation is per UAX #29 as of Unicode 17.0.0 (the engine-side pin is the same language contract string.length rides). Each element is the exact substring its cluster covers — folding string.concat over the elements is the identity; this is the only positional view this pass — no codepoint (string.chars-style) view is provided. See stdlib.md 'Strings'.")
+    db.schema(goal.builtin())
+
+    test()::
+        string.graphemes(gs, "ab")
+        test.eq(gs, ["a", "b"])
+        string.graphemes(empty, "")
+        test.eq(empty, [])
+        string.graphemes(cjk, "日本")
+        test.eq(cjk, ["日", "本"])
+        string.graphemes(family, "👨‍👩‍👧‍👦")
+        test.eq(family, ["👨‍👩‍👧‍👦"])
+        string.graphemes(gs2, "日本"), list.at(g1, gs2, 0), list.at(g2, gs2, 1)
+        string.concat(back, g1, g2)
+        test.eq(back, "日本")
+    end
 )
 
 string.utf8.encode(

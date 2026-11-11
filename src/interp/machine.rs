@@ -429,6 +429,11 @@ impl Machine {
             ("apply", 2) => builtins::apply2(self, args, cont),
             ("string.concat", 3) => builtins::string_concat(self, args, cont),
             ("string.display", 2) => builtins::string_display(self, args, cont),
+            // The grapheme view (glossary string.length/string.graphemes,
+            // stdlib.md "Strings" #49): graphemes are the user-facing
+            // unit; segmentation pinned to UAX #29 / Unicode 17.0.0.
+            ("string.length", 2) => builtins::string_length(self, args, cont),
+            ("string.graphemes", 2) => builtins::string_graphemes(self, args, cont),
             // The canonical bytes↔text pair (glossary string.utf8.*): the
             // trivial encode, the checked decode (ok/fail value reading).
             ("string.utf8.encode", 2) => builtins::string_utf8_encode(self, args, cont),
