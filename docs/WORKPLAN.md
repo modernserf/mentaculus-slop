@@ -160,8 +160,8 @@ because renames and semantics changes get costlier once code lives in the DB
 | Item | Status | Blocked by | Unblocks |
 |---|---|---|---|
 | 9.1 Name for "box" (#1) and "goal" (#18) | **landed** (ADR-0029: box stays; goal → predicate, swept across glossary/docs/code) | — | stable vocabulary before T3/T7 make it pervasive |
-| 9.2 Concrete-syntax remainder (#2) | landed (ADR-0030) | — | notation closed; pattern forms remain with 9.3 |
-| 9.3 Pattern-matching grammar (#5, incl. untracked pattern-form sub-questions) | todo | — | comprehension patterns, clause-head patterns, #2/#5 notation |
+| 9.2 Concrete-syntax remainder (#2) | landed (ADR-0030) | — | notation closed |
+| 9.3 Pattern-matching grammar (#5, incl. untracked pattern-form sub-questions) | landed (ADR-0031) | — | comprehension slots inherit the full pattern grammar; #50 (schema-membership matching) and multi-clause dispatch ordering remain open elsewhere |
 | 9.4 Map unification (#31) — promote the ADR-0022(c) placeholder to a real decision | todo | — | unifier closure |
 | 9.5 Inline-clause free-variable capture (#57) — gates engine-side vs. DB-resident stdlib vocabulary, and `apply` on clause values | todo | — (discuss, then ADR) | stdlib derived vocabulary moving into the glossary |
 
@@ -170,7 +170,7 @@ because renames and semantics changes get costlier once code lives in the DB
 Waves are preferences, not gates — independent tracks (T2, T8 discuss rows,
 T9) can interleave whenever a blocker stalls.
 
-1. **Wave 1 — decide the cheap gates.** T9 (9.1–9.2 landed; remaining rows), T1.1, T2.1–2.3, 5.2.
+1. **Wave 1 — decide the cheap gates.** T9 (9.1–9.3 landed; remaining rows), T1.1, T2.1–2.3, 5.2.
    Pure discussion/ADR work; every later track consumes at least one of these.
    Naming (9.1) has a soft deadline before T3.
 2. **Wave 2 — effects.** T1.2–1.5, then 8.4. The engine's biggest missing

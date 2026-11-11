@@ -1604,6 +1604,77 @@ twice.over(
         assert!(steps.is_empty());
     }
 
+    // ---- ADR-0031: pattern-matching grammar (patterns are expressions in
+    // unification positions; the engine's by-construction behavior is the
+    // contract) ----
+
+    #[test]
+    fn nested_box_patterns_in_clause_heads_match_structurally() {
+        // a nested literal pattern binds the leaves (decision 2); the head
+        // variables are clause-local (decision 4), so the body surfaces them
+        let steps = run("grab.it(pair(pair(a, b), c), out, out2, out3):: \
+                        out = a, out2 = b, out3 = c end, \
+                        grab.it(pair(pair(7, 8), 9), out, out2, out3)");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "out"), 7);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "out2"), 8);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "out3"), 9);
+        // arity mismatch fails the match
+        let steps = run("grab.it(pair(a, b), out):: ok() end, \
+                        grab.it(pair(1, 2, 3), out)");
+        assert!(steps.is_empty());
+    }
+
+    #[test]
+    fn repeated_names_in_a_pattern_are_an_equality_constraint() {
+        // decision 4: co-refering free names constrain both positions
+        let steps = run("same.pair(x, x):: ok() end, same.pair(1, 1)");
+        assert_eq!(steps.len(), 1);
+        let steps = run("same.pair(x, x):: ok() end, same.pair(1, 2)");
+        assert!(steps.is_empty());
+    }
+
+    #[test]
+    fn pattern_mismatch_is_failure_not_a_throw() {
+        // decision 9: a non-matching pattern yields zero solutions; the run
+        // ends silently — no error value surfaces
+        let steps = run("grab.it(foo(1), out):: ok() end, grab.it(bar(1), out)");
+        assert!(steps.is_empty());
+    }
+
+    #[test]
+    fn int_never_matches_float_in_a_pattern() {
+        // decision 6: strict numerics
+        let steps = run("lit.one(1):: ok() end, lit.one(1)");
+        assert_eq!(steps.len(), 1);
+        let steps = run("lit.one(1):: ok() end, lit.one(1.0)");
+        assert!(steps.is_empty());
+    }
+
+    #[test]
+    fn map_patterns_match_exact_key_sets_with_ground_keys() {
+        // decision 5: equal key sets, pairwise values (literal int keys —
+        // a bare ident in key position is a variable, the bindable-key case
+        // below)
+        let steps = run("grab.m({1 => v}, out):: out = v end, grab.m({1 => 5}, out)");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "out"), 5);
+        // a different key set fails
+        let steps = run("grab.m({1 => v}, out):: ok() end, grab.m({2 => 5}, out)");
+        assert!(steps.is_empty());
+        // a bindable pattern key fails the match dynamically (ADR-0004):
+        // bare `k` in key position is a fresh variable
+        let steps = run("grab.m({k => v}, out):: ok() end, grab.m({1 => 5}, out)");
+        assert!(steps.is_empty());
+    }
+
+    #[test]
+    fn name_patterns_never_match_strings() {
+        // decision 3: matching compares entity ids, never name strings
+        let steps = run("lit.head(foo(x), out):: ok() end, lit.head(\"foo\", out)");
+        assert!(steps.is_empty());
+    }
+
     #[test]
     fn arithmetic_modes() {
         // int stays int, output binding
