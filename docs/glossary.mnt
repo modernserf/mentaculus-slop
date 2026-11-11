@@ -1335,6 +1335,140 @@ string.graphemes(
     end
 )
 
+string.split(
+    db.doc("Separator split: string.split(out, s, sep) binds out to the list of pieces of s between occurrences of sep — byte-exact, left-to-right, non-overlapping matches (the only reading under which join inverts split). The piece count is the separator-occurrence count plus one: adjacent separators yield empty middle pieces, a leading/trailing separator yields a leading/trailing empty piece, and an absent separator yields the whole string as the one piece. The empty separator splits between each grapheme — the pieces are the clusters, exactly string.graphemes (the empty string has no graphemes, so it splits to the empty list; clusters, never UTF-16 units). A non-string slot throws db.error.type_mismatch. See stdlib.md 'Strings'.")
+    db.schema(goal.builtin())
+
+    test()::
+        string.split(parts, "a,b,c", ",")
+        test.eq(parts, ["a", "b", "c"])
+        string.split(adjacent, "a,,b", ",")
+        test.eq(adjacent, ["a", "", "b"])
+        string.split(leading, ",a", ",")
+        test.eq(leading, ["", "a"])
+        string.split(trailing, "a,", ",")
+        test.eq(trailing, ["a", ""])
+        string.split(whole, "abc", ",")
+        test.eq(whole, ["abc"])
+        string.split(multi, "a::b", "::")
+        test.eq(multi, ["a", "b"])
+        string.split(graphs, "日本", "")
+        test.eq(graphs, ["日", "本"])
+        string.split(flag, "🇺🇸", "")
+        test.eq(flag, ["🇺🇸"])
+        string.split(none, "", "")
+        test.eq(none, [])
+        test.fail(string.split(2, "a,b", ","))
+        string.split(check, "a,b", ",")
+        test.eq(check, ["a", "b"])
+    end
+)
+
+string.join(
+    db.doc("Separator join: string.join(out, list, sep) binds out to the list's string items concatenated with sep between neighbors. Strict discipline: a non-list list slot or a non-string sep throws db.error.type_mismatch, and every item must be a string — a non-string item throws (the list.concat item discipline). The empty list joins to the empty string; the empty separator is plain concatenation. Join inverts split: string.join(P, string.split(s, sep), sep) is s for every s and sep — the family's defining property. See stdlib.md 'Strings'.")
+    db.schema(goal.builtin())
+
+    test()::
+        string.join(s, ["a", "b", "c"], ",")
+        test.eq(s, "a,b,c")
+        string.join(single, ["abc"], ",")
+        test.eq(single, "abc")
+        string.join(empty, [], ",")
+        test.eq(empty, "")
+        string.join(nosep, ["a", "b"], "")
+        test.eq(nosep, "ab")
+        string.join(mids, ["a", "", "b"], ",")
+        test.eq(mids, "a,,b")
+        string.split(parts, "a,b,c", ",")
+        string.join(back, parts, ",")
+        test.eq(back, "a,b,c")
+        test.fail(string.join(2, ["a"], ","))
+    end
+)
+
+string.trim(
+    db.doc("End trim: string.trim(out, s) binds out to s with leading and trailing whitespace removed. Whitespace is the Unicode White_Space property pinned to Unicode 17.0.0 — the same language-contract pin as segmentation. Trim is grapheme-wise: s is segmented first, and a boundary cluster is dropped only when it is entirely White_Space codepoints (a space carrying a combining mark is one cluster and stays). Always succeeds; the empty string trims to itself; interior whitespace is kept. See stdlib.md 'Strings'.")
+    db.schema(goal.builtin())
+
+    test()::
+        string.trim(t, "  hi  ")
+        test.eq(t, "hi")
+        string.trim(inner, "  a  b  ")
+        test.eq(inner, "a  b")
+        string.trim(all, "     ")
+        test.eq(all, "")
+        string.trim(empty, "")
+        test.eq(empty, "")
+        string.trim(clean, "hi")
+        test.eq(clean, "hi")
+        test.fail(string.trim(2, " hi "))
+    end
+)
+
+string.trim_start(
+    db.doc("Start trim: string.trim_start(out, s) binds out to s with leading whitespace removed — the one-sided form under string.trim's rules (the White_Space property pinned to Unicode 17.0.0, grapheme-wise: a boundary cluster is dropped only when it is entirely White_Space codepoints). Always succeeds. See stdlib.md 'Strings'.")
+    db.schema(goal.builtin())
+
+    test()::
+        string.trim_start(st, "  hi  ")
+        test.eq(st, "hi  ")
+        string.trim_start(empty, "")
+        test.eq(empty, "")
+        string.trim_start(clean, "hi")
+        test.eq(clean, "hi")
+    end
+)
+
+string.trim_end(
+    db.doc("End trim: string.trim_end(out, s) binds out to s with trailing whitespace removed — the one-sided form under string.trim's rules (the White_Space property pinned to Unicode 17.0.0, grapheme-wise: a boundary cluster is dropped only when it is entirely White_Space codepoints). Always succeeds. See stdlib.md 'Strings'.")
+    db.schema(goal.builtin())
+
+    test()::
+        string.trim_end(en, "  hi  ")
+        test.eq(en, "  hi")
+        string.trim_end(empty, "")
+        test.eq(empty, "")
+        string.trim_end(clean, "hi")
+        test.eq(clean, "hi")
+    end
+)
+
+string.pad_start(
+    db.doc("Start pad: string.pad_start(out, s, len, pad_str) binds out to s padded on the left with whole grapheme clusters of pad_str, cycled and truncated to fill exactly — width is measured in graphemes (the user-facing unit), and the fill never splits a cluster. len ≤ string.length(s) leaves s unchanged — the goal is total, so a negative len is an ordinary no-op. An empty pad_str with an actual gap fails the goal (the family's emptiness rule). A non-string slot throws db.error.type_mismatch; a non-int len throws type_mismatch('number', received) (the list.at bound discipline). See stdlib.md 'Strings'.")
+    db.schema(goal.builtin())
+
+    test()::
+        string.pad_start(p, "abc", 5, "xy")
+        test.eq(p, "xyabc")
+        string.pad_start(exact, "abc", 3, "xy")
+        test.eq(exact, "abc")
+        string.pad_start(over, "abcdef", 2, "xy")
+        test.eq(over, "abcdef")
+        string.pad_start(cycle, "a", 5, "xy")
+        test.eq(cycle, "xyxya")
+        string.pad_start(flag, "🇺🇸", 3, "ab")
+        test.eq(flag, "ab🇺🇸")
+        test.fail(string.pad_start(gap, "a", 3, ""))
+        test.fail(string.pad_start(2, "a", 3, "xy"))
+    end
+)
+
+string.pad_end(
+    db.doc("End pad: string.pad_end(out, s, len, pad_str) binds out to s padded on the right with whole grapheme clusters of pad_str, cycled and truncated to fill exactly — width is measured in graphemes (the user-facing unit), and the fill never splits a cluster. len ≤ string.length(s) leaves s unchanged — the goal is total, so a negative len is an ordinary no-op. An empty pad_str with an actual gap fails the goal (the family's emptiness rule). A non-string slot throws db.error.type_mismatch; a non-int len throws type_mismatch('number', received) (the list.at bound discipline). See stdlib.md 'Strings'.")
+    db.schema(goal.builtin())
+
+    test()::
+        string.pad_end(e, "abc", 5, "xy")
+        test.eq(e, "abcxy")
+        string.pad_end(cycle, "a", 5, "xy")
+        test.eq(cycle, "axyxy")
+        string.pad_end(flag, "🇺🇸", 3, "ab")
+        test.eq(flag, "🇺🇸ab")
+        test.fail(string.pad_end(gap, "a", 3, ""))
+        test.fail(string.pad_end(2, "a", 3, "xy"))
+    end
+)
+
 string.utf8.encode(
     db.doc("Text to bytes: string.utf8.encode(out, s) binds out to the UTF-8 bytes of s. Always succeeds — every string is valid UTF-8 by construction (the trivial half of the decided bytes↔text pair; string.utf8.decode is the checked half). A non-string input throws db.error.type_mismatch. See stdlib.md 'Strings'.")
     db.schema(goal.builtin())

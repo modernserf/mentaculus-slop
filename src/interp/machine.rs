@@ -434,6 +434,17 @@ impl Machine {
             // unit; segmentation pinned to UAX #29 / Unicode 17.0.0.
             ("string.length", 2) => builtins::string_length(self, args, cont),
             ("string.graphemes", 2) => builtins::string_graphemes(self, args, cont),
+            // The convenience family (glossary string.split/join/trim*/
+            // pad_*, stdlib.md "Strings"): the round-trip pair and the
+            // layout goals; White_Space pinned to Unicode 17.0.0, pad
+            // widths in graphemes.
+            ("string.split", 3) => builtins::string_split(self, args, cont),
+            ("string.join", 3) => builtins::string_join(self, args, cont),
+            ("string.trim", 2) => builtins::string_trim(self, args, cont),
+            ("string.trim_start", 2) => builtins::string_trim_start(self, args, cont),
+            ("string.trim_end", 2) => builtins::string_trim_end(self, args, cont),
+            ("string.pad_start", 4) => builtins::string_pad_start(self, args, cont),
+            ("string.pad_end", 4) => builtins::string_pad_end(self, args, cont),
             // The canonical bytes↔text pair (glossary string.utf8.*): the
             // trivial encode, the checked decode (ok/fail value reading).
             ("string.utf8.encode", 2) => builtins::string_utf8_encode(self, args, cont),

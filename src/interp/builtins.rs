@@ -260,6 +260,19 @@ pub const HEAD_NAMES: &[&str] = &[
     // collision check and seed the printer.
     "string.length",
     "string.graphemes",
+    // The convenience family (stdlib.md "Strings"): split/join (the
+    // round-trip pair — join inverts split, the empty separator splitting
+    // between graphemes) and the trim/pad layout goals (White_Space
+    // pinned to Unicode 17.0.0, the same contract pin as segmentation;
+    // pad widths measured in graphemes, whole clusters only). All feed
+    // the lowering collision check and seed the printer.
+    "string.split",
+    "string.join",
+    "string.trim",
+    "string.trim_start",
+    "string.trim_end",
+    "string.pad_start",
+    "string.pad_end",
     // The bytes operation family (stdlib.md "Bytes", ADR-0028): the
     // byte-indexed accessors and the hex/base64 interchange encoding
     // pairs. All feed the lowering collision check and seed the printer.
@@ -1922,6 +1935,273 @@ pub fn string_graphemes(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) ->
     } else {
         Flow::Fail
     }
+}
+
+// ---- The string convenience family (stdlib.md "Strings") ----
+//
+// split/join (the round-trip pair: string.join(P, string.split(s, sep),
+// sep) is s for every s and sep) and the trim/pad layout goals. One
+// failure convention, inherited: strict input slots throw
+// `type_mismatch` (a non-string join item included — the list.concat
+// item discipline), out slots unify, emptiness fails the goal — zero
+// solutions, never a throw.
+
+/// The strict int operand — the pad width slot: the `list.at` bound
+/// discipline (a non-int index throws `type_mismatch("number",
+/// received)`), lifted to a shared helper alongside `string_operand`.
+fn int_operand(m: &Machine, t: &Term) -> Result<i64, Flow> {
+    let v = match materialize(&m.subst, t) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Err(Flow::Fail),
+    };
+    match &*v.0 {
+        ValueData::Int(i) => Ok(*i),
+        _ => Err(Flow::Throw(type_mismatch("number", v.type_name()))),
+    }
+}
+
+/// The Unicode `White_Space` property, pinned to Unicode 17.0.0 — the
+/// same language-contract pin as segmentation (stdlib.md "Strings").
+/// The complete property list; a bump is a deliberate contract change.
+fn is_white_space(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0009}'..='\u{000D}'
+            | '\u{0020}'
+            | '\u{0085}'
+            | '\u{00A0}'
+            | '\u{1680}'
+            | '\u{2000}'..='\u{200A}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{202F}'
+            | '\u{205F}'
+            | '\u{3000}'
+    )
+}
+
+/// A cluster trims only when it is entirely `White_Space` codepoints —
+/// the grapheme-wise trim rule (a space carrying a combining mark is one
+/// cluster and stays).
+fn cluster_is_white_space(g: &str) -> bool {
+    g.chars().all(is_white_space)
+}
+
+/// The byte bounds of `s` after dropping leading (`start`) and trailing
+/// (`end`) whitespace clusters.
+fn trim_bounds(s: &str, start: bool, end: bool) -> &str {
+    let mut begin = 0;
+    if start {
+        for g in s.graphemes(true) {
+            if cluster_is_white_space(g) {
+                begin += g.len();
+            } else {
+                break;
+            }
+        }
+    }
+    let mut stop = s.len();
+    if end {
+        for g in s[begin..].graphemes(true).rev() {
+            if cluster_is_white_space(g) {
+                stop -= g.len();
+            } else {
+                break;
+            }
+        }
+    }
+    &s[begin..stop]
+}
+
+/// The pad fill: whole grapheme clusters of `pad_str`, cycled, truncated
+/// to exactly `gap` clusters (never a split cluster). `None` when
+/// `pad_str` has no clusters — the caller fails the goal (the emptiness
+/// rule) when a gap actually needs filling.
+fn pad_fill(pad_str: &str, gap: usize) -> Option<String> {
+    let clusters: Vec<&str> = pad_str.graphemes(true).collect();
+    if clusters.is_empty() {
+        return None;
+    }
+    let mut out = String::new();
+    for i in 0..gap {
+        out.push_str(clusters[i % clusters.len()]);
+    }
+    Some(out)
+}
+
+/// `string.split/3` — `string.split(out, s, sep)`: the pieces of `s`
+/// between occurrences of `sep` (stdlib.md "Strings"). Byte-exact,
+/// left-to-right, non-overlapping matches — the only reading under which
+/// `string.join` inverts `split`; the piece count is the occurrence
+/// count plus one, so adjacent separators yield empty middle pieces, a
+/// leading/trailing separator yields a leading/trailing empty piece, and
+/// an absent separator yields the whole string as the one piece. The
+/// empty separator splits between each grapheme — the pieces are the
+/// clusters, exactly `string.graphemes` (the empty string has no
+/// graphemes, so it splits to the empty list). Strict string slots.
+pub fn string_split(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let s = match string_operand(m, &args[1]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let sep = match string_operand(m, &args[2]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let pieces: im::Vector<Value> = if sep.is_empty() {
+        // The grapheme reading: the pieces are the clusters — exactly
+        // string.graphemes (the empty string has none).
+        s.graphemes(true)
+            .map(|g| Value::string(g.to_string()))
+            .collect()
+    } else {
+        // match_indices is exactly the left-to-right non-overlapping
+        // scan the round-trip invariant needs.
+        let mut pieces = im::Vector::new();
+        let mut last = 0;
+        for (i, _) in s.match_indices(&sep) {
+            pieces.push_back(Value::string(s[last..i].to_string()));
+            last = i + sep.len();
+        }
+        pieces.push_back(Value::string(s[last..].to_string()));
+        pieces
+    };
+    unify_out(m, &args[0], Value::list(pieces))
+}
+
+/// `string.join/3` — `string.join(out, list, sep)`: the list's string
+/// items with `sep` between neighbors (stdlib.md "Strings"). Strict
+/// throughout: a non-list list slot or a non-string separator throws the
+/// family `type_mismatch`, and so does a non-string ITEM (the
+/// `list.concat` item discipline). The empty list joins to the empty
+/// string; the empty separator is plain concatenation. Join inverts
+/// split — the family's defining property.
+pub fn string_join(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let items = match list_items(m, &args[1]) {
+        Ok(items) => items,
+        Err(f) => return f,
+    };
+    let sep = match string_operand(m, &args[2]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let mut out = String::new();
+    for (k, item) in items.iter().enumerate() {
+        let ValueData::String(part) = &*item.0 else {
+            return Flow::Throw(type_mismatch("string", item.type_name()));
+        };
+        if k > 0 {
+            out.push_str(&sep);
+        }
+        out.push_str(part);
+    }
+    unify_out(m, &args[0], Value::string(out))
+}
+
+/// `string.trim/2` — `string.trim(out, s)`: `s` with leading and
+/// trailing whitespace removed (stdlib.md "Strings"). Whitespace is the
+/// `White_Space` property pinned to Unicode 17.0.0 (the same contract
+/// pin as segmentation); trim is grapheme-wise — a boundary cluster is
+/// dropped only when it is entirely `White_Space` codepoints, so a
+/// space carrying a combining mark stays. Always succeeds.
+pub fn string_trim(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let s = match string_operand(m, &args[1]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    unify_out(
+        m,
+        &args[0],
+        Value::string(trim_bounds(&s, true, true).to_string()),
+    )
+}
+
+/// `string.trim_start/2` — the one-sided form: leading whitespace only,
+/// under `string.trim`'s rules.
+pub fn string_trim_start(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let s = match string_operand(m, &args[1]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    unify_out(
+        m,
+        &args[0],
+        Value::string(trim_bounds(&s, true, false).to_string()),
+    )
+}
+
+/// `string.trim_end/2` — the one-sided form: trailing whitespace only,
+/// under `string.trim`'s rules.
+pub fn string_trim_end(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let s = match string_operand(m, &args[1]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    unify_out(
+        m,
+        &args[0],
+        Value::string(trim_bounds(&s, false, true).to_string()),
+    )
+}
+
+/// `string.pad_start/4` — `string.pad_start(out, s, len, pad_str)`: `s`
+/// padded on the left to `len` graphemes (the user-facing unit) with
+/// whole clusters of `pad_str`, cycled and truncated to fill exactly
+/// (stdlib.md "Strings"). `len ≤ string.length(s)` leaves `s` unchanged
+/// — the goal is total, negatives included. An empty `pad_str` with an
+/// actual gap fails the goal (the emptiness rule); a non-int `len`
+/// throws `type_mismatch("number", received)` (the `list.at` bound
+/// discipline).
+pub fn string_pad_start(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let s = match string_operand(m, &args[1]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let len = match int_operand(m, &args[2]) {
+        Ok(l) => l,
+        Err(f) => return f,
+    };
+    let pad = match string_operand(m, &args[3]) {
+        Ok(p) => p,
+        Err(f) => return f,
+    };
+    let slen = s.graphemes(true).count();
+    let gap = match usize::try_from(len) {
+        Ok(l) if l > slen => l - slen,
+        _ => return unify_out(m, &args[0], Value::string(s)), // total: the no-op
+    };
+    let Some(fill) = pad_fill(&pad, gap) else {
+        return Flow::Fail; // empty pad_str with an actual gap: the emptiness rule
+    };
+    unify_out(m, &args[0], Value::string(format!("{fill}{s}")))
+}
+
+/// `string.pad_end/4` — the mirrored form: padded on the right, under
+/// `string.pad_start`'s rules (grapheme width, whole-cluster fill,
+/// total no-op at `len ≤ string.length(s)`, the emptiness rule on an
+/// empty `pad_str` with an actual gap).
+pub fn string_pad_end(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let s = match string_operand(m, &args[1]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let len = match int_operand(m, &args[2]) {
+        Ok(l) => l,
+        Err(f) => return f,
+    };
+    let pad = match string_operand(m, &args[3]) {
+        Ok(p) => p,
+        Err(f) => return f,
+    };
+    let slen = s.graphemes(true).count();
+    let gap = match usize::try_from(len) {
+        Ok(l) if l > slen => l - slen,
+        _ => return unify_out(m, &args[0], Value::string(s)), // total: the no-op
+    };
+    let Some(fill) = pad_fill(&pad, gap) else {
+        return Flow::Fail; // empty pad_str with an actual gap: the emptiness rule
+    };
+    unify_out(m, &args[0], Value::string(format!("{s}{fill}")))
 }
 
 // ---- ADR-0028: the bytes operation family (stdlib.md "Bytes") ----
@@ -4398,6 +4678,208 @@ mod tests {
         assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
         assert_eq!(items[0], Value::string("string".into()));
         assert_eq!(items[1], Value::string("int".into()));
+    }
+
+    #[test]
+    fn string_split_pieces_and_the_grapheme_reading() {
+        // the occurrences+1 invariant: plain, adjacent, leading, trailing
+        assert_eq!(
+            bound(&run("string.split(parts, \"a,b,c\", \",\")"), "parts"),
+            listv(vec![
+                Value::string("a".into()),
+                Value::string("b".into()),
+                Value::string("c".into())
+            ])
+        );
+        assert_eq!(
+            bound(&run("string.split(parts, \"a,,b\", \",\")"), "parts"),
+            listv(vec![
+                Value::string("a".into()),
+                Value::string("".into()),
+                Value::string("b".into())
+            ])
+        );
+        assert_eq!(
+            bound(&run("string.split(parts, \",a\", \",\")"), "parts"),
+            listv(vec![Value::string("".into()), Value::string("a".into())])
+        );
+        assert_eq!(
+            bound(&run("string.split(parts, \"a,\", \",\")"), "parts"),
+            listv(vec![Value::string("a".into()), Value::string("".into())])
+        );
+        // an absent separator: the whole string is the one piece; a
+        // multi-char separator is byte-exact
+        assert_eq!(
+            bound(&run("string.split(parts, \"abc\", \",\")"), "parts"),
+            listv(vec![Value::string("abc".into())])
+        );
+        assert_eq!(
+            bound(&run("string.split(parts, \"a::b::c\", \"::\")"), "parts"),
+            listv(vec![
+                Value::string("a".into()),
+                Value::string("b".into()),
+                Value::string("c".into())
+            ])
+        );
+        // non-overlapping left-to-right: the only reading under which
+        // join inverts split
+        assert_eq!(
+            bound(&run("string.split(parts, \"aaa\", \"aa\")"), "parts"),
+            listv(vec![Value::string("".into()), Value::string("a".into())])
+        );
+        let steps = run("string.split(parts, \"a,,b\", \",\"), string.join(back, parts, \",\")");
+        assert_eq!(bound(&steps, "back"), Value::string("a,,b".into()));
+        // the empty separator: the pieces ARE the clusters — exactly
+        // string.graphemes (grapheme-correct, never UTF-16 units: the
+        // flag is one piece, not two surrogates); the empty string has
+        // no graphemes, so it splits to the empty list
+        let flag = "\u{1F1FA}\u{1F1F8}";
+        let steps = run(&format!("string.split(parts, \"{flag}\", \"\")"));
+        assert_eq!(
+            bound(&steps, "parts"),
+            listv(vec![Value::string(flag.into())])
+        );
+        assert_eq!(
+            bound(&run("string.split(parts, \"\", \"\")"), "parts"),
+            listv(vec![])
+        );
+        // bound-out check; wrong types throw
+        assert_eq!(run("string.split([\"a\"], \"a\", \",\")").len(), 1);
+        assert!(run("string.split(2, \"a,b\", \",\")").is_empty());
+        type_error("string.split(parts, 1, \",\")", "string", "int");
+        type_error(r#"string.split(parts, "a", [1])"#, "string", "box");
+        type_error("string.split(parts, u, \",\")", "string", "var");
+    }
+
+    #[test]
+    fn string_join_items_separator_and_inversion() {
+        assert_eq!(
+            bound(&run("string.join(s, [\"a\", \"b\", \"c\"], \",\")"), "s"),
+            Value::string("a,b,c".into())
+        );
+        // a single item carries no separator; the empty list joins to the
+        // empty string; the empty separator is plain concatenation
+        assert_eq!(
+            bound(&run("string.join(s, [\"abc\"], \",\")"), "s"),
+            Value::string("abc".into())
+        );
+        assert_eq!(
+            bound(&run("string.join(s, [], \",\")"), "s"),
+            Value::string("".into())
+        );
+        assert_eq!(
+            bound(&run("string.join(s, [\"a\", \"b\"], \"\")"), "s"),
+            Value::string("ab".into())
+        );
+        // join inverts split — the family's defining property
+        let steps = run("string.split(parts, \"a,,b\", \",\"), string.join(back, parts, \",\")");
+        assert_eq!(bound(&steps, "back"), Value::string("a,,b".into()));
+        // bound-out check
+        assert_eq!(run("string.join(\"a,b\", [\"a\", \"b\"], \",\")").len(), 1);
+        assert!(run("string.join(\"nope\", [\"a\", \"b\"], \",\")").is_empty());
+        // strict everywhere: non-list slot, non-string separator, and
+        // the non-string ITEM (the list.concat item discipline)
+        type_error("string.join(s, u, \",\")", "list", "var");
+        type_error("string.join(s, [\"a\"], 2)", "string", "int");
+        type_error("string.join(s, [\"a\", 2], \",\")", "string", "int");
+    }
+
+    #[test]
+    fn string_trim_family_white_space_clusters() {
+        let trim = |s: &str| {
+            let src = format!("string.trim(t, \"{s}\")");
+            bound(&run(&src), "t")
+        };
+        // ascii ends, interior whitespace kept, all-whitespace and empty
+        assert_eq!(trim("  hi  "), Value::string("hi".into()));
+        assert_eq!(trim("  a  b  "), Value::string("a  b".into()));
+        assert_eq!(trim(" "), Value::string("".into()));
+        assert_eq!(trim(""), Value::string("".into()));
+        assert_eq!(trim("hi"), Value::string("hi".into()));
+        // pinned members beyond ASCII: NBSP (U+00A0), ideographic space
+        // (U+3000), tab/LF/CR; the concrete syntax has no escapes, so the
+        // fixtures are built Rust-side
+        let nbsp = "\u{A0}";
+        assert_eq!(trim(&format!("{nbsp}x{nbsp}")), Value::string("x".into()));
+        assert_eq!(trim("\u{3000}x\u{3000}"), Value::string("x".into()));
+        assert_eq!(trim("\t\nx\r\n"), Value::string("x".into()));
+        // a NON-member is kept: U+2011 (non-breaking hyphen) is not
+        // White_Space
+        assert_eq!(trim("\u{2011}x"), Value::string("\u{2011}x".into()));
+        // the grapheme-wise rule: a space carrying a combining mark is
+        // ONE cluster and is not ENTIRELY White_Space — it stays
+        let marked = " \u{301}";
+        assert_eq!(
+            trim(&format!("{marked}x")),
+            Value::string(format!("{marked}x"))
+        );
+        // the one-sided variants
+        assert_eq!(
+            bound(&run("string.trim_start(t, \"  hi  \")"), "t"),
+            Value::string("hi  ".into())
+        );
+        assert_eq!(
+            bound(&run("string.trim_end(t, \"  hi  \")"), "t"),
+            Value::string("  hi".into())
+        );
+        // wrong type throws
+        type_error("string.trim(t, 1)", "string", "int");
+    }
+
+    #[test]
+    fn string_pad_family_grapheme_width_truncation_totals() {
+        // cycle + truncate to fill exactly
+        assert_eq!(
+            bound(&run("string.pad_start(p, \"abc\", 5, \"xy\")"), "p"),
+            Value::string("xyabc".into())
+        );
+        assert_eq!(
+            bound(&run("string.pad_start(p, \"a\", 5, \"xy\")"), "p"),
+            Value::string("xyxya".into())
+        );
+        assert_eq!(
+            bound(&run("string.pad_end(p, \"a\", 5, \"xy\")"), "p"),
+            Value::string("axyxy".into())
+        );
+        // total: len ≤ length is the ordinary no-op — a negative len
+        // included (unary negation; no negative literal syntax needed)
+        assert_eq!(
+            bound(&run("string.pad_start(p, \"abc\", 3, \"xy\")"), "p"),
+            Value::string("abc".into())
+        );
+        assert_eq!(
+            bound(&run("string.pad_start(p, \"abcdef\", 2, \"xy\")"), "p"),
+            Value::string("abcdef".into())
+        );
+        let steps = run("-(n, 3), string.pad_start(p, \"abc\", n, \"xy\")");
+        assert_eq!(bound(&steps, "p"), Value::string("abc".into()));
+        // the fill never splits a cluster: the flag is ONE grapheme, so
+        // width 3 = two pad clusters + the flag
+        let flag = "\u{1F1FA}\u{1F1F8}";
+        let steps = run(&format!("string.pad_start(p, \"{flag}\", 3, \"ab\")"));
+        assert_eq!(bound(&steps, "p"), Value::string(format!("ab{flag}")));
+        // empty pad_str with an actual gap FAILS (the emptiness rule);
+        // with no gap it is the ordinary no-op
+        assert!(run("string.pad_start(p, \"a\", 3, \"\")").is_empty());
+        assert!(run("string.pad_end(p, \"a\", 3, \"\")").is_empty());
+        assert_eq!(
+            bound(&run("string.pad_start(p, \"abc\", 3, \"\")"), "p"),
+            Value::string("abc".into())
+        );
+        // bound-out check; the non-int len throws the bound discipline;
+        // wrong types throw
+        assert_eq!(
+            run("string.pad_start(\"xyabc\", \"abc\", 5, \"xy\")").len(),
+            1
+        );
+        assert!(run("string.pad_start(\"nope\", \"abc\", 5, \"xy\")").is_empty());
+        type_error(
+            "string.pad_start(p, \"abc\", \"x\", \"y\")",
+            "number",
+            "string",
+        );
+        type_error("string.pad_start(p, 1, 3, \"y\")", "string", "int");
+        type_error("string.pad_start(p, \"abc\", 5, 1)", "string", "int");
     }
 
     /// The Unicode version is part of the language contract (stdlib.md

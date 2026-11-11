@@ -884,9 +884,15 @@ fn glossary_entry_count() {
     // concrete need appears" extension path, as db.error.constraint did);
     // boolean/option/result already had doc-only entries and gain their
     // DB-resident clauses in place
+    // 7 more for the string convenience family (stdlib.md "Strings"):
+    // string.split/join (the round-trip pair — the empty separator
+    // splitting between graphemes) and string.trim/trim_start/trim_end/
+    // pad_start/pad_end (White_Space pinned to Unicode 17.0.0, pad
+    // widths in graphemes) — native builtins documented executably (the
+    // list/map precedent)
     assert_eq!(
         entries.len(),
-        203,
+        210,
         "glossary entry count changed; update this test deliberately"
     );
 }
