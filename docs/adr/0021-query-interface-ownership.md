@@ -20,7 +20,7 @@ Forces:
   schema edits.
 - **Binding-shape dispatch is engine information.** Which slots of a pattern
   are bound at call time decides everything (probe vs. range vs. scan), and
-  the language has no groundness-introspection goals (`nonvar`/`ground`) —
+  the language has no groundness-introspection predicates (`nonvar`/`ground`) —
   user-space dispatch cannot even observe binding shapes.
 - **The database is already its own query consumer.** `db.constraint.unique`
   is enforced lookup-before-commit via AVET; `db.schema.attr_required` scans
@@ -31,9 +31,9 @@ Forces:
 - **Reads are pure.** A task holds a basis checkout as a fixed snapshot, and
   reading against it is pure (language.md, "The effects model"). A query
   evaluated as one unit against one checkout is genuinely side-effect-free.
-- **But goal ordering is observable.** Effects interleave with goals, and
+- **But predicate ordering is observable.** Effects interleave with predicates, and
   `list.collect` collects in input order. No planner — engine- or
-  user-owned — may reorder a clause body's goals. This bounds what "the
+  user-owned — may reorder a clause body's predicates. This bounds what "the
   database does its own planning" can mean.
 - **Live queries, later**: views/morphs want reads that react to
   transactions, and incremental re-evaluation requires the database to
@@ -51,12 +51,12 @@ middle:
 - **Low — index access** (EAVT/AEVT/AVET/VAET cursors and point lookups;
   today's `Checkout` API: `attr_values`, `entities_with`,
   `entities_by_value`). Stays **engine-internal**. Not exposed as language
-  goals in v1; promotion later only on demonstrated, measured need (the
+  predicates in v1; promotion later only on demonstrated, measured need (the
   Datomic `datoms` power-user API is the precedent, not the default).
 - **Middle — the planned datom-pattern interface.** Engine-owned, and the
   database's language surface:
 
-  - **Pattern goal** `db.datom(e, a, v)` — unifies entity, attribute, and
+  - **Pattern predicate** `db.datom(e, a, v)` — unifies entity, attribute, and
     value against the checkout's basis view (retracted datoms absent). Each
     call is planned from its binding shape: all bound → EAVT membership
     probe; attribute + value bound → AVET when declared, else AEVT +
@@ -80,7 +80,7 @@ middle:
     (database.md, "Values and groundness").
   - **No Datalog evaluator is built.** The engine plans primitive patterns
     only; joins and recursion across user clauses come from the existing
-    goal machinery and backtracking. History-positioned reads (`as-of`) go
+    predicate machinery and backtracking. History-positioned reads (`as-of`) go
     through basis selection (ADR-0008); a transaction-slot pattern variant
     is a possible later extension, not v1. `db.datom`/`db.query` are the
     working names.
@@ -103,15 +103,15 @@ lookup implementation.
   statistics source becomes an open question (per-attr counts as maintained
   derived data vs. computed on demand). Correctness never depends on
   statistics — only reorder quality does.
-- The v1 pattern vocabulary is conjunction-only. Which predicate goals over
+- The v1 pattern vocabulary is conjunction-only. Which filter predicates over
   bindings join the vocabulary, and whether negation and aggregation exist
   as patterns, are open questions — deliberately not solved here.
 - The self-hosted planner stays possible without changing this contract: the
-  engine could call an in-language planner goal with (patterns, exposed
+  engine could call an in-language planner predicate with (patterns, exposed
   statistics) and ship an engine-default planner — planning as code-as-data
   without giving up the contract. Far future; noted so the boundary is not
   mistaken for a permanent engine monopoly.
-- User-space vocabulary composes pattern goals in programmer-chosen order
+- User-space vocabulary composes pattern predicates in programmer-chosen order
   (observable), while `db.query` reorders internally — both are documented
   choices, not accidents.
 - Live/incremental query maintenance for the browser remains available as a

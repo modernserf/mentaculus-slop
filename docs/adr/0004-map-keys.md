@@ -5,7 +5,7 @@
 
 ## Context
 
-Brace collections in Mentaculus are a single structure that doubles as map and set: `{a, b}` is a set, `{a => 1, b => 2}` is a map. Collection primitives (`map.collect`, `{x for ...goals...}`) need to insert solutions as keys, and collected goals frequently still have unbound variables at collection time. Two forces bear on the key design:
+Brace collections in Mentaculus are a single structure that doubles as map and set: `{a, b}` is a set, `{a => 1, b => 2}` is a map. Collection primitives (`map.collect`, `{x for ...predicates...}`) need to insert solutions as keys, and collected predicates frequently still have unbound variables at collection time. Two forces bear on the key design:
 
 - **Total ordering.** All values admit a total ordering (a language invariant), and maps are sorted structures. An unbound variable in a key position has no stable ordering against other values; any ordering by variable id would be unstable under unification.
 - **Values never mutate.** If unbound variables were permitted as keys, unification could retroactively change a map's contents — e.g. after inserting `{foo(a), foo(b)}` with `a` and `b` unbound, unifying `a = b` would collapse the set from two items to one, mutating an "immutable" value.
@@ -20,7 +20,7 @@ This ADR decides key semantics at the *semantics* level only. At the time of wri
 
 2. **`=>` denotes a key-value item; a bare item is key-only.** Mixed forms are allowed — e.g. an EAV-like bag: `{width() => 10, height() => 20, class("foo"), class("bar")}`.
 
-3. **Keys are ground at insertion.** A key must contain no *bindable* (unbound) variables. Inserting a term with a bindable variable in key position **fails the insertion** (goal failure, consistent with Prolog failure semantics — not a runtime exception; the failure-vs-error taxonomy is question #4 and this ADR explicitly defers that distinction to it). **Values may freely contain variables.**
+3. **Keys are ground at insertion.** A key must contain no *bindable* (unbound) variables. Inserting a term with a bindable variable in key position **fails the insertion** (predicate failure, consistent with Prolog failure semantics — not a runtime exception; the failure-vs-error taxonomy is question #4 and this ADR explicitly defers that distinction to it). **Values may freely contain variables.**
 
 4. **Placeholders are allowed in key position.** `_` (and multiple `_`s) are permitted as keys; each placeholder occurrence is fresh and distinct — two placeholder keys are never equal. So `{_, _}` is a two-item set.
 
@@ -52,6 +52,6 @@ Examples in Mentaculus syntax:
 **Harder / follow-ups:**
 
 - **Map unification is deferred** — how (and whether) maps unify (`{X => 1} = {a => Y}`) is a new open question (tracked in DESIGN.md as question 31). Ground keys make naive structural map unification meaningful but its semantics are undecided.
-- Collecting a solution whose key is still unbound at insertion time fails the insertion — collection goals must bind their key positions (or use `_` placeholders) before collection.
+- Collecting a solution whose key is still unbound at insertion time fails the insertion — collection predicates must bind their key positions (or use `_` placeholders) before collection.
 - The `=>` token was specified here without front-end enforcement at the time of writing: the lexer then had no `=>` token (it lexed as `=` followed by `>`) and the map AST node had no pair form. Enforcement has since landed — see [ADR-0005](0005-map-pair-syntax.md) (dedicated map-pair syntax: the lexer has a `=>` token and the map AST carries a pair form).
 - The failure-vs-error taxonomy for a failed key insertion is deferred to question #4 (error taxonomy).

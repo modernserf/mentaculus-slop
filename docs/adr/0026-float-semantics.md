@@ -116,7 +116,7 @@ Forces:
    comparison tier (amends ADR-0012's fixed set, joins the tier at
    `parser.rs`'s comparison list, mutually non-associative like its
    siblings: `a == b == c` is a parse error). Semantics: both operands must
-   resolve to numbers (an unresolved operand *fails* the goal — the
+   resolve to numbers (an unresolved operand *fails* the predicate — the
    materialize discipline, order-sensitive like the type checks; a
    non-numeric operand throws `db.error.type_mismatch` — the tier
    discipline); the numbers compare **IEEE-equal after int→f64 promotion**:
@@ -133,7 +133,7 @@ Forces:
    internal split (ADR-0024(5)); `=`-vs-`==` is exact-vs-numeric. Spelling
    note, documented not fixed: `!=` pairs with `=` (not unifiable —
    ADR-0022(d) pin), `==` pairs with the numeric tier; a negated
-   numeric-equality goal is deliberately absent (expressible as
+   numeric-equality predicate is deliberately absent (expressible as
    `try_then_else`; revisit on need).
 8. **The equality landscape is stated, not an accident** — three relations,
    each with one rule and no exceptions:
@@ -151,7 +151,7 @@ Forces:
    distinct values under `=` and as keys, numerically equal under `==` and
    `<=`; zeros are distinct values and keys, numerically equal.
 9. **`-/1` numeric negation** — precisely: negation is the output-first
-   goal `-(out, x)` (`-/2` in dispatch terms; one `-` entity overloaded by
+   predicate `-(out, x)` (`-/2` in dispatch terms; one `-` entity overloaded by
    arity, the `ok`/`fail` precedent). Prefix `-x` over a non-literal
    splat-hoists it in expression position (the ADR-0013 discipline extended
    to prefix — `foo(-y)` and `z = -y` compute, they do not hold box data;
@@ -167,7 +167,7 @@ Forces:
     `<nan>`-placeholder fallback is dead: the round-trip guarantee is now
     satisfiable by construction for every float value.
 11. **Ordered comparisons unchanged** — ADR-0024(5) stands, now exercisable:
-    numeric comparison, mixed int/float, NaN operand fails the goal,
+    numeric comparison, mixed int/float, NaN operand fails the predicate,
     `db.error.type_mismatch` on non-numerics.
 
 ## Consequences
@@ -205,7 +205,7 @@ Forces:
   no exceptions for the query layer.
 - **Superseded pins**: ADR-0022(c)'s phase-① float deferral (the numeric
   pins themselves stand, now implemented); ADR-0024(4)'s unary
-  dispatch-miss; ADR-0024(6)'s `/` seeding (the entry gains `goal.builtin()`
+  dispatch-miss; ADR-0024(6)'s `/` seeding (the entry gains `predicate.builtin()`
   and executable tests); ADR-0012's fixed set gains one member via this
   ADR's amendment path. Integer overflow remains a throw (integers have no
   inf literal) — ADR-0024's "intentionally unpinned" note stays until an
@@ -214,7 +214,7 @@ Forces:
   waits on `provide`/`use`); float ranges (`range` stays integer — a float
   range is continuous and would be a different mechanism, decided when
   needed); exponent literal syntax (`1e5`) — the `Display` round-trip does
-  not need it; revisit on demand; a negated numeric-equality goal
+  not need it; revisit on demand; a negated numeric-equality predicate
   (`=\=`-analog) — absent by decision 7, revisit on need; bit-level NaN
   payload exposure — excluded by decision 5, revisit only if a bit-cast
   vocabulary ever lands.

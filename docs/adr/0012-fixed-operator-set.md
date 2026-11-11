@@ -45,11 +45,11 @@ Multiplicative operators — **left-associative**:
 
 Unary operator: `-` (folded into numeric literals; otherwise `PrefixOp`).
 
-Comparison operators are two-argument goals: `x < y` ≡ `<(x, y)` — the box
+Comparison operators are two-argument predicates: `x < y` ≡ `<(x, y)` — the box
 succeeds or fails, it binds nothing. The additive and multiplicative boxes
 compute: following ADR-0006 argument order their output argument comes first
 (`+(sum, a, b)`), so infix arithmetic in expression position is sugar for a
-splat-hoisted goal call — `a + b` ≡ `@+(a, b)`, lifting `+(out, a, b)` and
+splat-hoisted predicate call — `a + b` ≡ `@+(a, b)`, lifting `+(out, a, b)` and
 substituting the fresh output (`a = b + c * d` ≡ `=(a, @+(b, @*(c, d)))`). Splat-before is decided in
 ADR-0013 (pure desugaring); the sugar is exact. Precedence and associativity
 are exactly what `src/parser.rs` enforces (comparisons bind below additive,
@@ -60,7 +60,7 @@ is the splat prefix operator (ADR-0013), outside this set.
 
 **Deliberately absent:**
 
-- Logical `&&` / `||` — conjunction and disjunction are goals
+- Logical `&&` / `||` — conjunction and disjunction are predicates
   (`try_and`/`try_or`), not infix operators.
 - String concatenation — **`+` is int/float only**. Concatenation is a stdlib
   predicate, `string.concat(out, a, b)` (output first, ADR-0006), keeping
@@ -90,7 +90,7 @@ the concrete-syntax layer's job.
 
 > **Extended by [ADR-0024](0024-operator-entities.md):** each fixed operator is a database
 > entity — the symbol is its `db.ident`, and glossary entries carry the docs
-> and executable tests; comparisons are numeric-order goals (ints and floats,
+> and executable tests; comparisons are numeric-order predicates (ints and floats,
 > deliberately not the standard value ordering); and the box-head carve-out
 > applies uniformly, so a complete expression ends before an operator-headed
 > item. The evaluator still owns call resolution; the entries never become

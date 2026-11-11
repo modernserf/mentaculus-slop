@@ -147,26 +147,26 @@ fn parses_language_doc_examples() {
         // try_then_else: instantiated from try_then_else([try...], [then...], [else...])
         "try_then_else([try_one()], [then_two()], [else_three()])",
         // Collection / comprehensions
-        "list.collect(list, goal)",
-        "map.collect(map, goal)",
+        "list.collect(list, predicate)",
+        "map.collect(map, predicate)",
         "list = [x for try_and([sleep(1000), x = 1], [x = 2])]",
-        "list = [x for goal(y), another_goal(x, y)]",
+        "list = [x for predicate(y), another_predicate(x, y)]",
         // comprehension ≡ list.collect with inline clause
-        "list.collect(list, [x]::\n    goal(y)\n    another_goal(x, y)\nend)",
+        "list.collect(list, [x]::\n    predicate(y)\n    another_predicate(x, y)\nend)",
         // comprehension desugaring RHS: splat + collect in expression
         // position (ADR-0014)
-        "list = @list.collect([x]::\n    goal(y)\n    another_goal(x, y)\nend)",
+        "list = @list.collect([x]::\n    predicate(y)\n    another_predicate(x, y)\nend)",
         // map comprehension with a pair binding ≡ map.collect with a
         // two-parameter inline clause (ADR-0005)
-        "m = {k => v for goal(y), another_goal(x, y)}",
-        "map.collect(map, [k, v]::\n    goal(y)\n    another_goal(x, y)\nend)",
+        "m = {k => v for predicate(y), another_predicate(x, y)}",
+        "map.collect(map, [k, v]::\n    predicate(y)\n    another_predicate(x, y)\nend)",
         // Maps: bare items and `=>` pairs (ADR-0005)
         "{foo(), bar(123), baz(quux())}",
         "{width() => 10, height() => 20, class(\"foo\"), class(\"bar\")}",
         "{a + b => c * d}",
         // Clause literals: anonymous (verbatim), named (instantiated from `some.clause(arg1, arg2):: ... end`)
-        "[arg1, arg2]::\n    some_goal(arg3, arg2)\n    another_goal(arg1, arg3)\nend",
-        "some.clause(arg1, arg2)::\n    some_goal(arg1)\nend",
+        "[arg1, arg2]::\n    some_predicate(arg3, arg2)\n    another_predicate(arg1, arg3)\nend",
+        "some.clause(arg1, arg2)::\n    some_predicate(arg1)\nend",
         // Operators as boxes: infix ≡ prefix head
         "a = b",
         "=(a, b)",
@@ -179,20 +179,20 @@ fn parses_language_doc_examples() {
         // string concatenation is a stdlib predicate (output first), not an
         // operator (ADR-0012)
         "string.concat(greeting, \"hello, \", name)",
-        // Splat goal-lift prefix operator (ADR-0013)
+        // Splat predicate-lift prefix operator (ADR-0013)
         "foo(1, 2, @bar(3, 4))",
         // ADR-0015: comprehension binding slots are clause-head slots —
         // expression head and expression pair sides (enumeration primitive
         // updated to the range forms of ADR-0017)
         "list = [n * n for range.to(n, 1, 3)]",
-        "m = {foo(x) => y for goal(x)}",
-        "m = {x => foo(y) for goal(y)}",
+        "m = {foo(x) => y for predicate(x)}",
+        "m = {x => foo(y) for predicate(y)}",
     ];
     for ex in examples {
         parse_top(ex).unwrap_or_else(|e| panic!("doc example failed to parse: {ex:?}\n{e:?}"));
     }
     // spot-check: comprehension preserved as a comprehension node
-    let ast = parse_top("list = [x for goal(y)]").unwrap();
+    let ast = parse_top("list = [x for predicate(y)]").unwrap();
     assert!(format!("{:?}", ast[0].node).contains("ListComp"));
 
     // ADR-0012: comparisons are mutually non-associative — a chained
@@ -748,7 +748,7 @@ fn adr_0015_recorded() {
         "ADR-0005 must no longer present the lifted bare-identifier restriction as current"
     );
     assert!(
-        !adr0005.contains("{foo(x) => y for goal(x)}     // pair binding"),
+        !adr0005.contains("{foo(x) => y for predicate(x)}     // pair binding"),
         "ADR-0005 must no longer list the lifted parse error as an error"
     );
     assert!(
@@ -866,9 +866,9 @@ fn glossary_entry_count() {
     // "Lists"/"Maps"): list.length/first/rest/append/at/index/member/reverse/
     // sort/concat/map/filter and map.length/member/get/put/remove/item/keys/
     // values/items — native builtins documented executably (the operator
-    // precedent: engine vocabulary carries db.doc + db.schema(goal.builtin())
-    // + executable tests; no goal() clause — the native is the definition)
-    // 4 more for builtin-goal tracking: goal.builtin (the schema marker over
+    // precedent: engine vocabulary carries db.doc + db.schema(predicate.builtin())
+    // + executable tests; no predicate() clause — the native is the definition)
+    // 4 more for builtin-predicate tracking: predicate.builtin (the schema marker over
     // the engine's builtin table — HEAD_NAMES, kept in exact-set sync by
     // glossary_builtin_goal_marker_tracks_builtins below) and the builtin
     // entities that had no entries: log, db.transact, db.retract (ADR-0022(g))
@@ -877,7 +877,7 @@ fn glossary_entry_count() {
     // 8 more for the bytes operation family (stdlib.md "Bytes", ADR-0028):
     // bytes.length/concat/at/slice and bytes.hex.encode/decode and
     // bytes.base64.encode/decode — native builtins documented executably
-    // (the list/map precedent: db.doc + goal.builtin marker + tests)
+    // (the list/map precedent: db.doc + predicate.builtin marker + tests)
     // 1 more for the lift converters landing (stdlib.md "Booleans, options,
     // and results"): db.error.multiple_solutions — the enum case the
     // converters' determinism assertion throws (the enum's "joins when
@@ -897,13 +897,13 @@ fn glossary_entry_count() {
     );
 }
 
-/// The `db.schema(goal.builtin())` marker tracks the engine's builtin table
+/// The `db.schema(predicate.builtin())` marker tracks the engine's builtin table
 /// exactly: every builtin head — `HEAD_NAMES` in src/interp/builtins.rs, the
-/// source of truth — has a glossary entity marked as a builtin goal, and
+/// source of truth — has a glossary entity marked as a builtin predicate, and
 /// only builtin heads carry the marker. The marker is documentation, not
 /// semantics; this test is the only thing keeping the two in sync, both
 /// directions. Vocabulary documented ahead of its engine (parser.*, uuid.*,
-/// string.length, …) stays a plain `db.schema(goal())` member until it ships
+/// string.length, …) stays a plain `db.schema(predicate())` member until it ships
 /// native, at which point this test forces the marking; `/` was the
 /// long-standing never-marked case until ADR-0026 landed its builtin. (The
 /// lift converters shipped as DB-resident glossary clauses instead — the
@@ -914,7 +914,7 @@ fn glossary_builtin_goal_marker_tracks_builtins() {
     let entries = crate::validator::parse_entries(&data)
         .unwrap_or_else(|e| panic!("glossary.mnt failed to parse: {e:?}"));
 
-    // An item is the marker: db.schema(goal.builtin()).
+    // An item is the marker: db.schema(predicate.builtin()).
     let is_marker = |item: &crate::ast::Spanned<Ast>| {
         matches!(
             &item.node,
@@ -922,7 +922,7 @@ fn glossary_builtin_goal_marker_tracks_builtins() {
                 if head == "db.schema"
                     && matches!(
                         items.first().map(|s| &s.node),
-                        Some(Ast::Box { head, .. }) if head == "goal.builtin"
+                        Some(Ast::Box { head, .. }) if head == "predicate.builtin"
                     )
         )
     };
@@ -941,7 +941,7 @@ fn glossary_builtin_goal_marker_tracks_builtins() {
         .collect();
     assert!(
         unmarked.is_empty(),
-        "builtin heads with no db.schema(goal.builtin()) glossary entry: {unmarked:?}"
+        "builtin heads with no db.schema(predicate.builtin()) glossary entry: {unmarked:?}"
     );
     // Direction B: only builtins are marked.
     let impostors: Vec<&str> = marked
@@ -951,46 +951,46 @@ fn glossary_builtin_goal_marker_tracks_builtins() {
         .collect();
     assert!(
         impostors.is_empty(),
-        "entities marked db.schema(goal.builtin()) that are not builtins: {impostors:?}"
+        "entities marked db.schema(predicate.builtin()) that are not builtins: {impostors:?}"
     );
     // Exact multiset equality: a duplicate marking shows as a count mismatch.
     assert_eq!(
         marked.len(),
         builtins.len(),
-        "marker count != builtin count — duplicate db.schema(goal.builtin()) on some entity?"
+        "marker count != builtin count — duplicate db.schema(predicate.builtin()) on some entity?"
     );
 
     // Marked entities declare the marker *alone*: no redundant direct
-    // db.schema(goal()) alongside it — transitive membership through the
-    // extends edge covers goal() membership.
+    // db.schema(predicate()) alongside it — transitive membership through the
+    // extends edge covers predicate() membership.
     for e in entries
         .iter()
         .filter(|e| e.items.iter().any(|item| is_marker(item)))
     {
-        let also_goal = e.items.iter().any(|item| {
+        let also_predicate = e.items.iter().any(|item| {
             matches!(
                 &item.node,
                 Ast::Box { head, items }
                     if head == "db.schema"
                         && matches!(
                             items.first().map(|s| &s.node),
-                            Some(Ast::Box { head, .. }) if head == "goal"
+                            Some(Ast::Box { head, .. }) if head == "predicate"
                         )
             )
         });
         assert!(
-            !also_goal,
-            "entity {}() declares db.schema(goal()) alongside the goal.builtin marker",
+            !also_predicate,
+            "entity {}() declares db.schema(predicate()) alongside the predicate.builtin marker",
             e.head
         );
     }
 
-    // The marker is a schema extending goal() — transitive membership is the
+    // The marker is a schema extending predicate() — transitive membership is the
     // documented mechanism (db.schema.extends).
     let marker_schema = entries
         .iter()
-        .find(|e| e.head == "goal.builtin")
-        .expect("glossary defines the goal.builtin schema");
+        .find(|e| e.head == "predicate.builtin")
+        .expect("glossary defines the predicate.builtin schema");
     assert!(
         marker_schema.items.iter().any(|item| matches!(
             &item.node,
@@ -998,10 +998,10 @@ fn glossary_builtin_goal_marker_tracks_builtins() {
                 if head == "db.schema.extends"
                     && matches!(
                         items.first().map(|s| &s.node),
-                        Some(Ast::Box { head, .. }) if head == "goal"
+                        Some(Ast::Box { head, .. }) if head == "predicate"
                     )
         )),
-        "goal.builtin must extend goal() via db.schema.extends"
+        "predicate.builtin must extend predicate() via db.schema.extends"
     );
 }
 
@@ -1306,7 +1306,7 @@ fn stdlib_question_numbers() {
 
 /// ADR-0016 (error value model) exists, follows the template's section
 /// structure, is listed in DESIGN.md's ADR index, and carries the decided
-/// terminology: errors as box values, the enum-type schema, the goal-typed
+/// terminology: errors as box values, the enum-type schema, the predicate-typed
 /// message attr (interface-method pattern), and the wrapper-case cause
 /// convention.
 #[test]
@@ -1343,7 +1343,7 @@ fn adr_0016_recorded() {
     );
 }
 
-/// ADR-0017 (range values and goals) is recorded per the template, listed in
+/// ADR-0017 (range values and predicates) is recorded per the template, listed in
 /// DESIGN.md's ADR index, and the retired `int.in_range` / `int.between`
 /// spellings are absent from the living docs (docs/ top level; ADR-0015's
 /// historical prose and ADR-0017 itself are the only permitted mentions, and
@@ -1400,7 +1400,7 @@ fn adr_0017_recorded() {
         }
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("can read {}: {e}", path.display()));
-        // `int.in_range` (not bare "in_range"): the goal `random.in_range`
+        // `int.in_range` (not bare "in_range"): the predicate `random.in_range`
         // (ADR-0018) legitimately contains that substring in living docs
         for banned in ["int.in_range", "int.between"] {
             if text.contains(banned) {
@@ -1423,7 +1423,7 @@ fn adr_0017_recorded() {
     }
 
     // AC.6 — usage-sketch forms parse (generation, membership, inclusive
-    // goal, value form + apply prepend, explicit range membership, infinite
+    // predicate, value form + apply prepend, explicit range membership, infinite
     // range under bounded collection)
     for ex in [
         "list = [n * n for range.to(1, 3, n)]",

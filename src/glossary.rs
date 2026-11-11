@@ -10,13 +10,13 @@
 //! goes in as one transaction, so the load is atomic.
 //!
 //! Attr items are attr boxes (`db.doc("…")`) or clause literals: an
-//! anonymous clause (`[params]:: body end`) is the `goal` attr; a named one
+//! anonymous clause (`[params]:: body end`) is the `predicate` attr; a named one
 //! (`test():: body end`) is the attr named by its head, the paren items
 //! being the clause's params (language.md § Glossary entry format). Clause
-//! literals compile to the documented `clause(params, goals)` box value
+//! literals compile to the documented `clause(params, predicates)` box value
 //! with clause-scoped fresh variables — see [`compile_clause`] — and
 //! comprehensions inside them compile per their desugaring (ADR-0014): the
-//! collect call hoists as a preceding stored goal, a fresh unnamed output
+//! collect call hoists as a preceding stored predicate, a fresh unnamed output
 //! var spliced into the argument slot.
 //!
 //! Entity ids minted here are fresh `uuid::Uuid::now_v7()` values — they are
@@ -181,7 +181,7 @@ pub fn load_glossary_into(
             .expect("pass 1 minted every head");
         for item in &entry.items {
             // An item is an (attr, value) pair: an attr box (`db.doc("…")`),
-            // an anonymous clause item (attr `goal`), or a named clause item
+            // an anonymous clause item (attr `predicate`), or a named clause item
             // (attr = the head name; the paren items are the clause's
             // params — language.md § Glossary entry format's `test()::`
             // example, `clause([], …)`).
@@ -197,7 +197,7 @@ pub fn load_glossary_into(
                 Ast::ListClause(params, body) => {
                     let mut counter = 0u64;
                     (
-                        "goal".to_string(),
+                        "predicate".to_string(),
                         compile_clause(db, &pending, params, body, &mut counter)?,
                     )
                 }
@@ -240,7 +240,7 @@ pub fn load_glossary_into(
     // values on one (entity, attr), so a per-item pass would retract each
     // earlier value as the next one arrives. Re-loading an edited file
     // therefore replaces exactly the changed attrs — the development loop,
-    // and what keeps one goal() clause per (entity, arity) for the dispatch
+    // and what keeps one predicate() clause per (entity, arity) for the dispatch
     // fallback (ADR-0025). Duplicate values within one file dedupe silently
     // (a repeated identical datom carries no information); renamed-away
     // entities are out of scope: a head name change is a new entity, the
@@ -331,7 +331,7 @@ fn mint_new(
 /// The reserved vocabulary (ADR-0023(c), `builtins::is_reserved`) resolves
 /// FIRST and always to its pinned UUIDv5 derivation: the engine constructs
 /// values with those v5 constants (error boxes, parser values, span boxes,
-/// goal_value's baked goal boxes), so loader-compiled values — test-body
+/// predicate_value's baked predicate boxes), so loader-compiled values — test-body
 /// assertions, clause-literal call heads — must carry the same ids or
 /// written-vs-constructed equality forks. Without this check the pass-1
 /// pending map would hand reserved names freshly minted v7 ids (they are
@@ -410,9 +410,9 @@ fn compile_value(
     }
 }
 
-/// Compile a clause-literal item into its value form: `clause(params, goals)`
+/// Compile a clause-literal item into its value form: `clause(params, predicates)`
 /// — a box headed by the `clause` ident, a params list, then a body list of
-/// goal values (language.md § Glossary entry format: `[out, min, max]:: …
+/// predicate values (language.md § Glossary entry format: `[out, min, max]:: …
 /// end` → `clause([out, min, max], [>=(out, min), <(out, max)])`; the named
 /// attr form `test():: … end` → `clause([], [test.ok(…), …])`, the paren
 /// items being the clause's params).
@@ -446,9 +446,9 @@ fn compile_clause(
     let mut scope: HashMap<String, crate::value::VarId> = HashMap::new();
     let mut params_v = im::Vector::new();
     for p in params {
-        // Parameter slots have no goal sequence to splice comprehension
+        // Parameter slots have no predicate sequence to splice comprehension
         // hoists into (the interpreter fuses such hoists at the body's end
-        // — no stored-goal equivalent here), so a comprehension in a param
+        // — no stored-predicate equivalent here), so a comprehension in a param
         // is rejected.
         let mut scratch = Vec::new();
         params_v.push_back(compile_clause_term(
@@ -464,16 +464,16 @@ fn compile_clause(
             return Err(LoadError::UnsupportedExpr { span: p.span });
         }
     }
-    let mut goals_v = im::Vector::new();
+    let mut preds_v = im::Vector::new();
     for g in body {
         // ADR-0013/0014 splice discipline: comprehension/splat hoists land
-        // immediately before the enclosing goal — the item's hoists push
-        // first, then the goal itself. Siblings accumulate left-to-right;
+        // immediately before the enclosing predicate — the item's hoists push
+        // first, then the predicate itself. Siblings accumulate left-to-right;
         // a comprehension nested inside this item's own clause bodies
         // splices innermost-first (its compile_clause call applies the same
         // rule recursively).
         let mut hoisted = Vec::new();
-        let goal = compile_clause_term(
+        let predicate = compile_clause_term(
             db,
             pending,
             &mut scope,
@@ -483,13 +483,13 @@ fn compile_clause(
             g.span,
         )?;
         for h in hoisted {
-            goals_v.push_back(h);
+            preds_v.push_back(h);
         }
-        goals_v.push_back(goal);
+        preds_v.push_back(predicate);
     }
     Ok(Value::box_(
         crate::idents::CLAUSE,
-        vec![Value::list(params_v), Value::list(goals_v)],
+        vec![Value::list(params_v), Value::list(preds_v)],
     ))
 }
 
@@ -527,21 +527,21 @@ fn compile_clause_term(
             });
             Ok(Value::var_trail(name.clone(), id))
         }
-        // The catch special form (ADR-0016 §7): goal-position
+        // The catch special form (ADR-0016 §7): predicate-position
         // `catch(handler, [body...])` stores as its call box with the
         // handler-as-clause-value shape — and the handler and the body
         // compile in the CURRENT scope, mirroring `lower_catch` ("nothing
         // pushes a scope"): the handler body must co-refer with the
         // enclosing clause's variables (`err:: out = fail(err) end` binds
         // the clause's `out`), and the machine's materialized catch box
-        // serializes handler goals with the enclosing clause's var ids
+        // serializes handler predicates with the enclosing clause's var ids
         // (unify.rs's Catch arm — "a stored literal and a
         // machine-materialized one are identical"). The generic box path
         // would hand the handler to the clause-literal arms (fresh scope —
         // the clause-literal precedent), breaking both. Pattern hoists
-        // flush to the caller's `hoisted` (before the catch goal —
+        // flush to the caller's `hoisted` (before the catch predicate —
         // lower_catch's flush); handler-body and catch-body hoists stay
-        // inside their own goal lists (the interpreter's hb/body splice).
+        // inside their own predicate lists (the interpreter's hb/body splice).
         Ast::Box { head, items } if head == "catch" => {
             if items.len() != 2 {
                 return Err(LoadError::UnsupportedExpr { span });
@@ -591,7 +591,7 @@ fn compile_clause_term(
                     });
                 }
             };
-            let Ast::List(body_goals) = &items[1].node else {
+            let Ast::List(body_predicates) = &items[1].node else {
                 return Err(LoadError::UnsupportedExpr {
                     span: items[1].span,
                 });
@@ -600,7 +600,7 @@ fn compile_clause_term(
                 id,
                 vec![
                     handler,
-                    compile_goal_list(db, pending, scope, counter, body_goals)?,
+                    compile_goal_list(db, pending, scope, counter, body_predicates)?,
                 ],
             ))
         }
@@ -623,9 +623,9 @@ fn compile_clause_term(
             }
             Ok(Value::list(compiled))
         }
-        // Operator goals compile to operator boxes — `out >= min` is
+        // Operator predicates compile to operator boxes — `out >= min` is
         // `>=(out, min)` (language.md: infix is sugar over the box; ADR-0012).
-        // Comparisons are 2-arg goals: the box IS the goal. Additive and
+        // Comparisons are 2-arg predicates: the box IS the predicate. Additive and
         // multiplicative ops in expression position are sugar for the
         // splat-hoisted output-first call (ADR-0012/0013): `prod = 2 * 3`
         // stores as hoisted *(out, 2, 3) then =(prod, out), out a fresh
@@ -667,25 +667,28 @@ fn compile_clause_term(
                 Ok(Value::box_(id, vec![t]))
             }
         }
-        // ADR-0014 comprehension desugaring, in stored-goal form:
-        // `[x for goals]` is exactly `@list.collect([x]:: goals end)` — a
+        // ADR-0014 comprehension desugaring, in stored-predicate form:
+        // `[x for predicates]` is exactly `@list.collect([x]:: predicates end)` — a
         // fresh output var (this clause's scope, unnamed: the splat's
         // `fresh_unnamed` precedent) spliced into the argument slot, with
         // the collect call pushed onto `hoisted` for the caller to splice
-        // immediately before the enclosing goal. The inline clause compiles
+        // immediately before the enclosing predicate. The inline clause compiles
         // through `compile_clause` — its own fresh scope, so binding slots
         // are comprehension-local (the interpreter's per-clause-literal
-        // scope rule); its body goals splice their own hoists innermost-
+        // scope rule); its body predicates splice their own hoists innermost-
         // first. Map/set forms go over `map.collect` — a one-parameter
         // clause is the key-only (set) form, two parameters the pair form
         // (ADR-0005).
-        Ast::ListComp { binding, goals } => {
+        Ast::ListComp {
+            binding,
+            predicates,
+        } => {
             let out = Value::var_trail("_".into(), next_var(counter));
             let clause = compile_clause(
                 db,
                 pending,
                 std::slice::from_ref(&**binding),
-                goals,
+                predicates,
                 counter,
             )?;
             hoisted.push(Value::box_(
@@ -694,13 +697,16 @@ fn compile_clause_term(
             ));
             Ok(out)
         }
-        Ast::SetComp { binding, goals } => {
+        Ast::SetComp {
+            binding,
+            predicates,
+        } => {
             let out = Value::var_trail("_".into(), next_var(counter));
             let clause = compile_clause(
                 db,
                 pending,
                 std::slice::from_ref(&**binding),
-                goals,
+                predicates,
                 counter,
             )?;
             hoisted.push(Value::box_(
@@ -709,12 +715,16 @@ fn compile_clause_term(
             ));
             Ok(out)
         }
-        Ast::MapComp { key, value, goals } => {
+        Ast::MapComp {
+            key,
+            value,
+            predicates,
+        } => {
             let out = Value::var_trail("_".into(), next_var(counter));
             // the pair sides are two clause-head parameter slots (ADR-0015);
             // cloned here only to fit compile_clause's slice-of-nodes shape
             let params = vec![(**key).clone(), (**value).clone()];
-            let clause = compile_clause(db, pending, &params, goals, counter)?;
+            let clause = compile_clause(db, pending, &params, predicates, counter)?;
             hoisted.push(Value::box_(
                 resolve_clause_head(db, pending, "map.collect")?,
                 vec![out.clone(), clause],
@@ -725,7 +735,7 @@ fn compile_clause_term(
         // — keys and values are terms (variables allowed in values; keys
         // ground at insertion is the runtime rule, ADR-0004, not a load-time
         // check, mirroring compile_value). Nested comprehension hoists splice
-        // into the enclosing goal via the threaded `hoisted`.
+        // into the enclosing predicate via the threaded `hoisted`.
         Ast::Map(items) => {
             let mut map = im::OrdMap::new();
             for item in items {
@@ -768,7 +778,7 @@ fn compile_clause_term(
         Ast::ListClause(params, body) => compile_clause(db, pending, params, body, counter),
         Ast::BoxClause(name, params, body) => {
             // named form: the head box folds its params
-            // (`some.clause(x):: … end` → clause(some.clause(x), [goals]))
+            // (`some.clause(x):: … end` → clause(some.clause(x), [predicates]))
             // — its own scope map; the counter threads (distinct ids across
             // nesting levels, one deterministic sequence per top-level clause)
             let mut scope2 = HashMap::new();
@@ -792,7 +802,7 @@ fn compile_clause_term(
             let mut body_v = im::Vector::new();
             for g in body {
                 let mut hoisted2 = Vec::new();
-                let goal = compile_clause_term(
+                let predicate = compile_clause_term(
                     db,
                     pending,
                     &mut scope2,
@@ -804,7 +814,7 @@ fn compile_clause_term(
                 for h in hoisted2 {
                     body_v.push_back(h);
                 }
-                body_v.push_back(goal);
+                body_v.push_back(predicate);
             }
             Ok(Value::box_(
                 crate::idents::CLAUSE,
@@ -828,7 +838,7 @@ fn compile_clause_term(
             let mut body_v = im::Vector::new();
             for g in body {
                 let mut hoisted2 = Vec::new();
-                let goal = compile_clause_term(
+                let predicate = compile_clause_term(
                     db,
                     pending,
                     &mut scope2,
@@ -840,23 +850,23 @@ fn compile_clause_term(
                 for h in hoisted2 {
                     body_v.push_back(h);
                 }
-                body_v.push_back(goal);
+                body_v.push_back(predicate);
             }
             Ok(Value::box_(
                 crate::idents::CLAUSE,
                 vec![head_var, Value::list(body_v)],
             ))
         } // The match above is now exhaustive over the Ast: every concrete-
-          // syntax node compiles in clause terms except splat (`@goal(...)` —
+          // syntax node compiles in clause terms except splat (`@predicate(...)` —
           // the operator-as-box-head parse gives a plain box whose head has no
           // dispatchable builtin). A new Ast variant fails compilation here,
           // forcing an explicit compile_clause_term decision.
     }
 }
 
-/// A goal list compiled in the given scope — the catch special form's
-/// handler-body and body lists: each goal's own hoists splice immediately
-/// before it (the enclosing-goal splice discipline), the goals themselves
+/// A predicate list compiled in the given scope — the catch special form's
+/// handler-body and body lists: each predicate's own hoists splice immediately
+/// before it (the enclosing-predicate splice discipline), the predicates themselves
 /// in order. `compile_clause_term` per element; the caller's `hoisted`
 /// stays untouched (pattern hoists flush there, never body hoists).
 fn compile_goal_list(
@@ -869,11 +879,12 @@ fn compile_goal_list(
     let mut body_v = im::Vector::new();
     for g in body {
         let mut inner = Vec::new();
-        let goal = compile_clause_term(db, pending, scope, counter, &mut inner, &g.node, g.span)?;
+        let predicate =
+            compile_clause_term(db, pending, scope, counter, &mut inner, &g.node, g.span)?;
         for h in inner {
             body_v.push_back(h);
         }
-        body_v.push_back(goal);
+        body_v.push_back(predicate);
     }
     Ok(Value::list(body_v))
 }
@@ -882,8 +893,8 @@ fn compile_goal_list(
 /// a recorded name (core ident or `db.ident` datom, via pass 1's pending
 /// map) uses its entity id; an unrecorded name falls back to the UUIDv5
 /// derivation. Operator heads have no entity anywhere, so they land on the
-/// derivation — the same id `goal_value` bakes when the machine materializes
-/// a goal as data (interp/unify.rs), keeping glossary-loaded clause values
+/// derivation — the same id `predicate_value` bakes when the machine materializes
+/// a predicate as data (interp/unify.rs), keeping glossary-loaded clause values
 /// and machine-materialized ones identical. Typos in named heads (`tes.ok`)
 /// are caught earlier by the validator lint, which requires clause-body box
 /// heads to be defined entries.
@@ -913,7 +924,7 @@ fn resolve_clause_head(
 // concatenation, control flow), so the machine's base environment suffices.
 // When effectful assertions land (`random`/`uuid.now` — glossary: "tests
 // provide deterministic handlers via provide"), the runner must establish
-// that deterministic environment first; database goals would couple tests
+// that deterministic environment first; database predicates would couple tests
 // to the loaded glossary's own datoms (the session basis IS the loaded
 // file), so write-side assertions want their own fixture story first.
 #[cfg(test)]
@@ -1042,7 +1053,7 @@ mod tests {
     }
 
     const RELOAD_FIXTURE_V1: &str = r#"
-goal(db.doc("the goal attr"))
+predicate(db.doc("the predicate attr"))
 db.doc(db.doc("the doc attr"))
 db.attr(db.doc("attr schema"))
 dbl(
@@ -1054,7 +1065,7 @@ dbl(
 "#;
 
     const RELOAD_FIXTURE_V2: &str = r#"
-goal(db.doc("the goal attr"))
+predicate(db.doc("the predicate attr"))
 db.doc(db.doc("the doc attr"))
 db.attr(db.doc("attr schema"))
 dbl(
@@ -1076,30 +1087,34 @@ dbl(
         let second = load(&mut db, RELOAD_FIXTURE_V1);
         assert_eq!(second.datoms_inserted, 0);
         assert_eq!(second.entities_minted, 0);
-        // and the entity holds exactly one goal() datom
+        // and the entity holds exactly one predicate() datom
         let e = id_of(&db, "dbl");
-        let goal_attr = id_of(&db, "goal");
-        assert_eq!(db.attr_values(e, goal_attr).len(), 1);
+        let predicate_attr = id_of(&db, "predicate");
+        assert_eq!(db.attr_values(e, predicate_attr).len(), 1);
     }
 
     #[test]
     fn reload_replaces_an_edited_clause() {
         // the development loop: load, edit the file, re-load — the edited
-        // goal() attr replaces (the retract carried in the same transaction,
+        // predicate() attr replaces (the retract carried in the same transaction,
         // ADR-0009's discipline), it does not stack
         let mut db = Db::new();
         load(&mut db, RELOAD_FIXTURE_V1);
         let e = id_of(&db, "dbl");
-        let goal_attr = id_of(&db, "goal");
+        let predicate_attr = id_of(&db, "predicate");
         let second = load(&mut db, RELOAD_FIXTURE_V2);
-        // two retracts (doc + goal) + two asserts
+        // two retracts (doc + predicate) + two asserts
         assert_eq!(second.datoms_inserted, 4);
-        let goals = db.attr_values(e, goal_attr);
-        assert_eq!(goals.len(), 1, "the edited clause replaced, not stacked");
+        let predicates = db.attr_values(e, predicate_attr);
+        assert_eq!(
+            predicates.len(),
+            1,
+            "the edited clause replaced, not stacked"
+        );
         // the surviving clause is version two: both versions store the same
-        // two-goal splat-hoisted shape (hoisted op, then =(out, fresh)), so
-        // distinguish by the hoisted goal's head — `*`'s derivation, not `+`'s
-        let (_, items) = goals[0].resolve_box().unwrap();
+        // two-predicate splat-hoisted shape (hoisted op, then =(out, fresh)), so
+        // distinguish by the hoisted predicate's head — `*`'s derivation, not `+`'s
+        let (_, items) = predicates[0].resolve_box().unwrap();
         let crate::value::ValueData::Box { items: body, .. } = &*items[1].0 else {
             panic!("clause body not a list")
         };
@@ -1108,7 +1123,7 @@ dbl(
             id: hoisted_head, ..
         } = &*body[0].0
         else {
-            panic!("body goal not a box")
+            panic!("body predicate not a box")
         };
         assert_eq!(*hoisted_head, crate::idents::id("*"));
     }
@@ -1120,7 +1135,7 @@ dbl(
         // must survive a re-load intact, and drop exactly the values the
         // edited file no longer carries
         let text_v1 = concat!(
-            "goal(db.doc(\"g\"))\n",
+            "predicate(db.doc(\"g\"))\n",
             "db.doc(db.doc(\"d\"))\n",
             "idx.v(db.doc(\"a repeated attr\"))\n",
             "one(db.doc(\"1\"))\n",
@@ -1132,7 +1147,7 @@ dbl(
             ")\n",
         );
         let text_v2 = concat!(
-            "goal(db.doc(\"g\"))\n",
+            "predicate(db.doc(\"g\"))\n",
             "db.doc(db.doc(\"d\"))\n",
             "idx.v(db.doc(\"a repeated attr\"))\n",
             "one(db.doc(\"1\"))\n",
@@ -1162,9 +1177,9 @@ dbl(
         let mut db = Db::new();
         load(&mut db, &text);
         let result = id_of(&db, "result");
-        let goal = id_of(&db, "goal");
-        let goals = db.attr_values(result, goal);
-        for g in &goals {
+        let predicate = id_of(&db, "predicate");
+        let predicates = db.attr_values(result, predicate);
+        for g in &predicates {
             eprintln!("raw: {g:?}");
         }
     }
@@ -1228,39 +1243,39 @@ dbl(
             docs,
             vec![Value::string(concat!(
             "a signed integer. Overloaded by arity: as a type expression, int() matches every ",
-            "int value (database.md § Types); as a goal, int(x) is the runtime check — succeeds ",
-            "iff x derefs to an int value. Never throws: another type fails the goal, as does an ",
+            "int value (database.md § Types); as a predicate, int(x) is the runtime check — succeeds ",
+            "iff x derefs to an int value. Never throws: another type fails the predicate, as does an ",
             "unresolved argument — an unbound variable has no type to check yet, so the check is ",
             "order-sensitive. See stdlib.md \"Primitives\"."
         ).to_string())]
         );
 
         // db.schema items store their item values: box(value, []) — plus the
-        // goal.builtin marker (int is a builtin goal: the runtime check)
-        let goal_builtin = id_of(&db, "goal.builtin");
+        // predicate.builtin marker (int is a builtin predicate: the runtime check)
+        let predicate_builtin = id_of(&db, "predicate.builtin");
         let schemas = db.attr_values(int, db_schema);
         assert_eq!(
             schemas,
             vec![
                 Value::box_(value, vec![]),
-                Value::box_(goal_builtin, vec![])
+                Value::box_(predicate_builtin, vec![])
             ]
         );
     }
 
     #[test]
     fn loads_clause_items() {
-        // language.md § Glossary entry format's example: a goal clause
+        // language.md § Glossary entry format's example: a predicate clause
         // (anonymous) and a named test clause on one entity, compiled to the
-        // documented `clause(params, goals)` box values.
+        // documented `clause(params, predicates)` box values.
         let text = concat!(
             "db.doc(db.doc(\"doc attr\") db.schema(db.attr()))\n",
             "db.attr(db.doc(\"attr schema\") db.schema(db.schema()))\n",
             "db.schema(db.doc(\"schema attr\") db.schema(db.attr()))\n",
-            "goal(db.doc(\"a goal attr\") db.schema(db.attr()))\n",
+            "predicate(db.doc(\"a predicate attr\") db.schema(db.attr()))\n",
             "test(db.doc(\"a test attr\") db.schema(db.attr()))\n",
-            "test.ok(db.doc(\"assert ok\") db.schema(goal()))\n",
-            "test.fail(db.doc(\"assert fail\") db.schema(goal()))\n",
+            "test.ok(db.doc(\"assert ok\") db.schema(predicate()))\n",
+            "test.fail(db.doc(\"assert fail\") db.schema(predicate()))\n",
             "range.to(\n",
             "    db.doc(\"half-open range\")\n",
             "    [out, min, max]::\n",
@@ -1280,11 +1295,11 @@ dbl(
         let test_ok = id_of(&db, "test.ok");
         let test_fail = id_of(&db, "test.fail");
 
-        // the goal clause: clause([out, min, max], [>=(out, min), <(out, max)])
-        let goal = id_of(&db, "goal");
-        let goal_clauses = db.attr_values(rt, goal);
-        assert_eq!(goal_clauses.len(), 1);
-        let (head, items) = goal_clauses[0].resolve_box().unwrap();
+        // the predicate clause: clause([out, min, max], [>=(out, min), <(out, max)])
+        let predicate = id_of(&db, "predicate");
+        let predicate_clauses = db.attr_values(rt, predicate);
+        assert_eq!(predicate_clauses.len(), 1);
+        let (head, items) = predicate_clauses[0].resolve_box().unwrap();
         assert_eq!(head, crate::idents::CLAUSE);
         assert_eq!(items.len(), 2);
         let params = items[0].resolve_box().unwrap().1; // list box
@@ -1295,7 +1310,7 @@ dbl(
         assert_eq!(var_name(&params[2]), "max");
         let body = items[1].resolve_box().unwrap().1; // list box
         assert_eq!(body.len(), 2);
-        // body goals are operator boxes whose var occurrences share the
+        // body predicates are operator boxes whose var occurrences share the
         // params' fresh ids (one scope per clause)
         let (ge_head, ge_items) = body[0].resolve_box().unwrap();
         assert_eq!(ge_head, crate::idents::id(">="));
@@ -1370,17 +1385,17 @@ dbl(
         // enclosing clause's variables (`err:: out = fail(err) end` binds
         // the clause's `out`) and with its own head pattern var — so the
         // stored shape matches the machine's materialized catch box, which
-        // serializes handler goals with the enclosing clause's var ids
+        // serializes handler predicates with the enclosing clause's var ids
         // (unify.rs's Catch arm: "enclosing-scope co-reference survives").
         // The generic clause-literal arms keep their fresh scopes (the
         // clause-literal precedent) — only the catch handler is pinned.
         let text = concat!(
             "db.doc(db.doc(\"doc\"))\n",
-            "goal(db.doc(\"g\"))\n",
+            "predicate(db.doc(\"g\"))\n",
             "fail(db.doc(\"f\"))\n",
             "result(\n",
             "    db.doc(\"lift\")\n",
-            "    [out, goal]::\n",
+            "    [out, predicate]::\n",
             "        catch(err:: out = fail(err) end, [out = ok()])\n",
             "    end\n",
             ")\n",
@@ -1388,19 +1403,19 @@ dbl(
         let mut db = Db::new();
         load(&mut db, &text);
         let result = id_of(&db, "result");
-        let goal = id_of(&db, "goal");
+        let predicate = id_of(&db, "predicate");
         let clause = crate::idents::CLAUSE;
-        let goals = db.attr_values(result, goal);
-        assert_eq!(goals.len(), 1);
-        let (_, items) = goals[0].resolve_box().unwrap();
-        // params list: [out, goal] — two clause-scope vars
+        let predicates = db.attr_values(result, predicate);
+        assert_eq!(predicates.len(), 1);
+        let (_, items) = predicates[0].resolve_box().unwrap();
+        // params list: [out, predicate] — two clause-scope vars
         let (_, params) = items[0].resolve_box().unwrap();
         assert_eq!(params.len(), 2);
         let out_id = match &*params[0].0 {
             crate::value::ValueData::Var { id: Some(id), .. } => id.clone(),
             other => panic!("expected a var param, got {other:?}"),
         };
-        // body: [catch(handlerClause, [body goals])]
+        // body: [catch(handlerClause, [body predicates])]
         let (_, body) = items[1].resolve_box().unwrap();
         assert_eq!(body.len(), 1);
         let (catch_head, catch_items) = body[0].resolve_box().unwrap();
@@ -1415,9 +1430,9 @@ dbl(
             crate::value::ValueData::Var { id: Some(id), .. } => id.clone(),
             other => panic!("expected a var pattern, got {other:?}"),
         };
-        let (_, handler_goals) = hitems[1].resolve_box().unwrap();
-        assert_eq!(handler_goals.len(), 1);
-        let (eq_head, eq_args) = handler_goals[0].resolve_box().unwrap();
+        let (_, handler_predicates) = hitems[1].resolve_box().unwrap();
+        assert_eq!(handler_predicates.len(), 1);
+        let (eq_head, eq_args) = handler_predicates[0].resolve_box().unwrap();
         assert_eq!(
             eq_head,
             crate::idents::id("="),
@@ -1475,11 +1490,11 @@ dbl(
     #[test]
     fn clause_items_load_as_clause_values() {
         // the language.md § Glossary entry format example: the anonymous
-        // clause is the `goal` attr, the named one the `test` attr; both
-        // compile to the documented clause(params, goals) box
+        // clause is the `predicate` attr, the named one the `test` attr; both
+        // compile to the documented clause(params, predicates) box
         let text = concat!(
             "db.doc(db.doc(\"doc\"))\n",
-            "goal(db.doc(\"g\"))\n",
+            "predicate(db.doc(\"g\"))\n",
             "test(db.doc(\"t\"))\n",
             "range.to(\n",
             "    db.doc(\"half-open range\")\n",
@@ -1496,15 +1511,15 @@ dbl(
         let mut db = Db::new();
         load(&mut db, &text);
         let range = id_of(&db, "range.to");
-        let goal = id_of(&db, "goal");
+        let predicate = id_of(&db, "predicate");
         let test = id_of(&db, "test");
         let clause = id_of(&db, "clause");
         let list = crate::idents::LIST;
 
-        // the goal attr: clause([out, min, max], [>=(out, min), <(out, max)])
-        let goals = db.attr_values(range, goal);
-        assert_eq!(goals.len(), 1);
-        let (head, items) = goals[0].resolve_box().unwrap();
+        // the predicate attr: clause([out, min, max], [>=(out, min), <(out, max)])
+        let predicates = db.attr_values(range, predicate);
+        assert_eq!(predicates.len(), 1);
+        let (head, items) = predicates[0].resolve_box().unwrap();
         assert_eq!(head, clause);
         assert_eq!(items.len(), 2);
         let (ph, pitems) = items[0].resolve_box().unwrap();
@@ -1512,7 +1527,7 @@ dbl(
         assert_eq!(pitems.len(), 3, "three parameter vars");
         let (gh, gitems) = items[1].resolve_box().unwrap();
         assert_eq!(gh, list);
-        assert_eq!(gitems.len(), 2, "two body goals");
+        assert_eq!(gitems.len(), 2, "two body predicates");
 
         // the test attr: clause([], [test.ok(...), test.fail(...)]) — and the
         // test.ok/range.to box heads match the same ids (one entity per name,
@@ -1536,15 +1551,15 @@ dbl(
 
     #[test]
     fn comprehensions_compile_to_hoisted_collects() {
-        // ADR-0014's desugaring in stored-goal form: `[x for goals]` inside
+        // ADR-0014's desugaring in stored-predicate form: `[x for predicates]` inside
         // a clause item splices a list.collect call (fresh output var, the
-        // inline clause as a value) immediately before the enclosing goal,
+        // inline clause as a value) immediately before the enclosing predicate,
         // with the same var in the argument slot. The binding slot is
         // comprehension-local — its own clause scope, alpha-renamed at call.
         let text = concat!(
             "db.doc(db.doc(\"doc\"))\n",
             "list.collect(db.doc(\"lc\"))\n",
-            "goal(db.doc(\"g\"))\n",
+            "predicate(db.doc(\"g\"))\n",
             "ok(db.doc(\"o\"))\n",
             "foo(db.doc(\"f\")\n",
             "    [x]::\n",
@@ -1555,14 +1570,14 @@ dbl(
         let mut db = Db::new();
         load(&mut db, &text);
         let foo = id_of(&db, "foo");
-        let goal = id_of(&db, "goal");
+        let predicate = id_of(&db, "predicate");
         let lc = id_of(&db, "list.collect");
 
-        let clauses = db.attr_values(foo, goal);
+        let clauses = db.attr_values(foo, predicate);
         assert_eq!(clauses.len(), 1);
         let (_, items) = clauses[0].resolve_box().unwrap();
         let (_, body) = items[1].resolve_box().unwrap();
-        // hoist first, enclosing goal second (the ADR-0013/0014 splice)
+        // hoist first, enclosing predicate second (the ADR-0013/0014 splice)
         assert_eq!(body.len(), 2, "{body:?}");
         let (collect_head, collect_args) = body[0].resolve_box().unwrap();
         assert_eq!(collect_head, lc);

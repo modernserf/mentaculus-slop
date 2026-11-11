@@ -15,12 +15,12 @@ ADR-0011 already classifies randomness as an effect: it belongs to the `provide`
 
 **1. Randomness is a `use` effect, like current time (ADR-0011 decision 1).** There is no generator value, no in-language seed, and no splittable handle. The base handler is provided by the program's top level; tests provide deterministic handlers via `provide`. This explicitly supersedes the stdlib.md generator-value sketch.
 
-**2. Interface (output-first per ADR-0006).** Two goals:
+**2. Interface (output-first per ADR-0006).** Two predicates:
 
 - `random(out)` — binds `out` to a uniform float in [0, 1). Spelled with one argument in the head: `random(float())`.
 - `random.in_range(out, r)` — binds `out` to a uniform int drawn over range value `r`'s members. `r` is an ordinary range value per ADR-0017 (`range.to`/`range.through`).
 
-**3. Uniformity is over the range's members; boundaries belong to the range value.** `random.in_range` carries no boundary rule of its own. Since stored range values are half-open (ADR-0017 decision 4 — `through` is goal-level sugar), `random.in_range(d, range.to(0, 6))` is a die roll 0–5; an inclusive 0–6 draw is the same goal handed the half-open value `range.to(0, 7)`.
+**3. Uniformity is over the range's members; boundaries belong to the range value.** `random.in_range` carries no boundary rule of its own. Since stored range values are half-open (ADR-0017 decision 4 — `through` is predicate-level sugar), `random.in_range(d, range.to(0, 6))` is a die roll 0–5; an inclusive 0–6 draw is the same predicate handed the half-open value `range.to(0, 7)`.
 
 **4. Reproducibility is a property of which handler is provided, not an in-language knob.** A deterministic handler (fixed seed or scripted sequence) supplied via `provide` makes tests reproducible; production provides the entropy-backed base handler. Under concurrency, the sequence of handler calls is scheduling-dependent and accepted: per-task reproducible streams are declined for now. A seeded handler covers reproducible randomness for single-threaded uses; per-task deterministic streams remain a possible future runtime feature, which would be invisible to this interface.
 
@@ -31,7 +31,7 @@ ADR-0011 already classifies randomness as an effect: it belongs to the `provide`
 ```
 use(random(x))                            // x ∈ [0, 1)
 use(random.in_range(d, range.to(0, 6)))   // die roll: d ∈ 0..5 (half-open)
-use(random.in_range(d, range.to(0, 7)))   // inclusive 0..6: hand the goal the widened half-open value
+use(random.in_range(d, range.to(0, 7)))   // inclusive 0..6: hand the predicate the widened half-open value
 ```
 
 ## Consequences
@@ -43,4 +43,4 @@ use(random.in_range(d, range.to(0, 7)))   // inclusive 0..6: hand the goal the w
 - Supersedes the stdlib.md "Foundational types" generator-value sketch; open question #47 is resolved by this ADR and stdlib.md "Random".
 - Rejected alternatives:
   - A seeded, splittable, immutable generator value — forces seeding, splitting, and sharing-under-concurrency into every signature that touches randomness; the effect reading dissolves all three (decision 1).
-  - A global mutable RNG with an in-language seed-setting goal — mutable global state contradicts the effects model and makes reproducibility a program-order hazard instead of a handler choice.
+  - A global mutable RNG with an in-language seed-setting predicate — mutable global state contradicts the effects model and makes reproducibility a program-order hazard instead of a handler choice.

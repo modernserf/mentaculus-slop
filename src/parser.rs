@@ -152,7 +152,7 @@ impl Parser {
     /// Peek past *soft* separators (whitespace/newline runs) but stop at a
     /// comma. The infix ladders detect operators through this: an operator
     /// may continue an expression across a newline (`a = 1\n+ 2` is one
-    /// goal — newlines are soft, per language.md's separator
+    /// predicate — newlines are soft, per language.md's separator
     /// interchangeability), but never across a comma. A comma is a hard item
     /// boundary — `parse_seq` splits arguments, list elements, map entries,
     /// and clause bodies on it — so what follows a comma belongs to the NEXT
@@ -183,7 +183,7 @@ impl Parser {
     /// (across separators) by `(` is always the operator-as-box-head form —
     /// never an infix continuation. The infix ladders consult this so a
     /// complete expression ends before an operator-headed item
-    /// (`x = 1` then `+(sum, 2, 3)` is two goals, not `x = 1 + (...)`).
+    /// (`x = 1` then `+(sum, 2, 3)` is two predicates, not `x = 1 + (...)`).
     fn peek_op_then_paren(&self) -> bool {
         let mut i = self.pos;
         while matches!(self.toks.get(i).map(|t| t.ty), Some(TokType::Separator)) {
@@ -575,7 +575,7 @@ impl Parser {
     }
 
     /// `[` — list literal, list clause literal (`[params]::`), or list
-    /// comprehension (`[x for goals]`). Decided by lookahead.
+    /// comprehension (`[x for predicates]`). Decided by lookahead.
     fn parse_bracket(&mut self) -> Option<Spanned<Ast>> {
         let open = self.toks[self.pos - 1].span.start; // `[` (consumed by caller)
         self.skip_separators();
@@ -612,12 +612,12 @@ impl Parser {
             self.bump();
             // binding slots are clause-head slots (ADR-0015): the binding is
             // whatever expression a clause head accepts, no ident check.
-            let goals = self.parse_seq(&[TokType::CloseBracket]);
+            let predicates = self.parse_seq(&[TokType::CloseBracket]);
             self.expect(TokType::CloseBracket, "']'")?;
             return Some(Spanned {
                 node: Ast::ListComp {
                     binding: Box::new(first),
-                    goals,
+                    predicates,
                 },
                 span: close(self),
             });
@@ -660,8 +660,8 @@ impl Parser {
         })
     }
 
-    /// `{` — brace literal or comprehension: `{x for goals}` (set form) or
-    /// `{k => v for goals}` (map form). A fat arrow after an item's key
+    /// `{` — brace literal or comprehension: `{x for predicates}` (set form) or
+    /// `{k => v for predicates}` (map form). A fat arrow after an item's key
     /// expression promotes it to a pair (ADR-0005).
     fn parse_brace(&mut self) -> Option<Spanned<Ast>> {
         let open = self.toks[self.pos - 1].span.start; // `{` (consumed by caller)
@@ -678,16 +678,16 @@ impl Parser {
             });
         }
         let first = self.parse_expr()?;
-        // set comprehension: `{x for ...goals...}` — key-only collection.
+        // set comprehension: `{x for ...predicates...}` — key-only collection.
         // Binding slots are clause-head slots (ADR-0015): no ident check.
         if matches!(self.peek_nosep().map(|t| t.ty), Some(TokType::For)) {
             self.bump();
-            let goals = self.parse_seq(&[TokType::CloseBrace]);
+            let predicates = self.parse_seq(&[TokType::CloseBrace]);
             self.expect(TokType::CloseBrace, "'}'")?;
             return Some(Spanned {
                 node: Ast::SetComp {
                     binding: Box::new(first),
-                    goals,
+                    predicates,
                 },
                 span: close(self),
             });
@@ -695,7 +695,7 @@ impl Parser {
         // A fat arrow after the first key expression makes it a pair — either
         // a pair-bound comprehension (`{k => v for ...}`) or a plain map pair.
         let first_item = self.pair_or_bare(first)?;
-        // map comprehension: `{k => v for ...goals...}` ≡
+        // map comprehension: `{k => v for ...predicates...}` ≡
         // `map.collect(map, [k, v]:: ... end)` (ADR-0005, decision 3): the
         // inline clause takes a two-name list.
         if matches!(&first_item.node, MapItem::Pair { .. })
@@ -707,10 +707,14 @@ impl Parser {
             self.bump();
             // binding slots are clause-head slots (ADR-0015): both pair sides
             // are full expressions, exactly as clause heads allow.
-            let goals = self.parse_seq(&[TokType::CloseBrace]);
+            let predicates = self.parse_seq(&[TokType::CloseBrace]);
             self.expect(TokType::CloseBrace, "'}'")?;
             return Some(Spanned {
-                node: Ast::MapComp { key, value, goals },
+                node: Ast::MapComp {
+                    key,
+                    value,
+                    predicates,
+                },
                 span: close(self),
             });
         }
@@ -957,8 +961,8 @@ mod tests {
         // no comma: the newline is soft, the operator continues the
         // expression (pinned — the other half of the policy)
         assert!(fmt("a = 1\n+ 2").contains("BinaryOp"));
-        // the operator-headed-goal carve-out still ends the item across a
-        // newline (`x = 1` then `==(2, 3)` is two goals, not a chain)
+        // the operator-headed-predicate carve-out still ends the item across a
+        // newline (`x = 1` then `==(2, 3)` is two predicates, not a chain)
         let ast = ok("x = 1\n==(2, 3)");
         assert_eq!(ast.len(), 2);
         // ...and across a comma the second argument is the box form
@@ -1007,9 +1011,9 @@ mod tests {
 
     #[test]
     fn parses_comprehensions_and_maps() {
-        assert!(fmt("list = [x for goal(y), another_goal(x, y)]").contains("ListComp"));
-        assert!(fmt("{x for goal(x)}").contains("SetComp"));
-        assert!(fmt("{k => v for goal(x)}").contains("MapComp"));
+        assert!(fmt("list = [x for predicate(y), another_predicate(x, y)]").contains("ListComp"));
+        assert!(fmt("{x for predicate(x)}").contains("SetComp"));
+        assert!(fmt("{k => v for predicate(x)}").contains("MapComp"));
         assert!(fmt("{foo(), bar(123), baz(quux())}").contains("Map"));
         assert!(fmt("[]").contains("List"));
         assert!(fmt("db.shape([])").contains("head: \"db.shape\""));
@@ -1108,20 +1112,20 @@ mod tests {
     fn parses_map_comprehension_pair_binding() {
         // `{k => v for ...}` — the binding is the key/value Ast nodes,
         // equivalent to `map.collect(map, [k, v]:: ... end)` (ADR-0005)
-        let ast = ok("{k => v for goal(y), another_goal(x, y)}");
+        let ast = ok("{k => v for predicate(y), another_predicate(x, y)}");
         let Ast::MapComp { key, value, .. } = &ast[0].node else {
             panic!("expected MapComp, got {:?}", ast[0].node)
         };
         assert!(matches!(key.node, Ast::Ident(ref k) if k == "k"));
         assert!(matches!(value.node, Ast::Ident(ref v) if v == "v"));
         // the single-binding set comprehension is unchanged
-        let ast = ok("{x for goal(x)}");
+        let ast = ok("{x for predicate(x)}");
         let Ast::SetComp { binding, .. } = &ast[0].node else {
             panic!("expected SetComp, got {:?}", ast[0].node)
         };
         assert!(matches!(binding.node, Ast::Ident(ref b) if b == "x"));
         // list comprehensions keep single bindings
-        let ast = ok("[x for goal(x)]");
+        let ast = ok("[x for predicate(x)]");
         let Ast::ListComp { binding, .. } = &ast[0].node else {
             panic!("expected ListComp, got {:?}", ast[0].node)
         };
@@ -1238,7 +1242,7 @@ mod tests {
                 .any(|e| e.message.contains("cannot nest"))
         );
         // ADR-0015: the pair-binding identifier restriction is lifted —
-        // `{foo(x) => y for goal(x)}` and `{x => foo(y) for goal(y)}` now
+        // `{foo(x) => y for predicate(x)}` and `{x => foo(y) for predicate(y)}` now
         // parse (positive cases in `parses_language_doc_examples`)
         // pairs are structurally impossible outside braces — list and box
         // argument positions reject the fat arrow too
@@ -1304,7 +1308,7 @@ mod operator_item_tests {
     /// swallow the item's head as infix continuation).
     #[test]
     fn complete_expression_ends_before_operator_head() {
-        // two goal items: `x = 1` then the box `+(sum, 2, 3)`
+        // two predicate items: `x = 1` then the box `+(sum, 2, 3)`
         assert_eq!(count("x = 1\n+(sum, 2, 3)"), 2);
         assert_eq!(count("foo(a)\n=(b, c)"), 2);
         assert_eq!(count("foo(a), +(b, c)"), 2);

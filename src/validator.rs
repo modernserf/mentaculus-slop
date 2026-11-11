@@ -19,7 +19,7 @@ pub const KNOWN_ITEMS: &[&str] = &[
     "db.schema.extends",
     "db.attr.type",
     "db.shape",
-    "goal",
+    "predicate",
     "test",
 ];
 
@@ -81,12 +81,12 @@ pub fn parse_entries(text: &str) -> Result<Vec<Entry>, Vec<ParseError>> {
     }
 }
 
-/// Item head name: a box item's head; clause items classify as `goal`
+/// Item head name: a box item's head; clause items classify as `predicate`
 /// (anonymous) or their own name (named clause).
 fn item_head(item: &Ast) -> Option<String> {
     match item {
         Ast::Box { head, .. } => Some(head.clone()),
-        Ast::ListClause(_, _) => Some("goal".to_string()),
+        Ast::ListClause(_, _) => Some("predicate".to_string()),
         Ast::BoxClause(name, _, _) => Some(name.clone()),
         _ => None,
     }
@@ -146,8 +146,10 @@ fn collect_box_heads(ast: &Ast, out: &mut Vec<String>) {
             out.push(op.clone());
             collect_box_heads(&operand.node, out);
         }
-        Ast::ListComp { goals, .. } | Ast::SetComp { goals, .. } | Ast::MapComp { goals, .. } => {
-            for g in goals {
+        Ast::ListComp { predicates, .. }
+        | Ast::SetComp { predicates, .. }
+        | Ast::MapComp { predicates, .. } => {
+            for g in predicates {
                 collect_box_heads(&g.node, out);
             }
         }
@@ -440,7 +442,7 @@ mod tests {
         assert!(errs.contains("undefined ident *"), "{errs}");
         let mut es = entries(text);
         es.extend(entries(
-            "*(\n    db.doc(\"multiplication\")\n    db.schema(goal())\n)\n",
+            "*(\n    db.doc(\"multiplication\")\n    db.schema(predicate())\n)\n",
         ));
         let errs = validate(&es).unwrap_err();
         assert!(errs.contains("undefined ident ghost"), "{errs}");
@@ -495,9 +497,9 @@ mod tests {
     fn clause_items_classify_as_goal_heads() {
         let mut es = infra();
         es.extend(entries(concat!(
-            "goal(db.doc(\"a goal\") db.schema(db.attr()))\n",
+            "predicate(db.doc(\"a predicate\") db.schema(db.attr()))\n",
             "test(db.doc(\"a test\") db.schema(db.attr()))\n",
-            "ok(db.doc(\"ok\") db.schema(goal()))\n",
+            "ok(db.doc(\"ok\") db.schema(predicate()))\n",
             "test.ok(db.doc(\"assert ok\") db.schema(db.attr()))\n",
             "<(db.doc(\"lt\"))\n",
             ">=(db.doc(\"ge\"))\n",

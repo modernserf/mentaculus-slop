@@ -676,17 +676,17 @@ impl Checkout {
 
     /// The planned datom-pattern lookup (ADR-0021's middle layer): one
     /// lookup implementation serving every engine-internal consumer, and the
-    /// substrate under the future `db.datom` goal. Solutions stream in the
+    /// substrate under the future `db.datom` predicate. Solutions stream in the
     /// serving index's order, one per stored datom — retracted datoms
     /// absent, no dedup (a value asserted in two transactions with no
     /// intervening retract matches twice, adjacent: tx is the final key
     /// component in every projection; the convenience readers dedup at their
     /// layer). Slots are fully-ground-or-free (`None` = free); a
-    /// partially-ground value term cannot drive a B-tree range, so the goal
+    /// partially-ground value term cannot drive a B-tree range, so the predicate
     /// layer plans it as a free value slot and unifies per solution — no
     /// unification happens here. A bound-but-unknown attribute is
     /// indistinguishable from an attr with no datoms: zero solutions, never
-    /// an error (the goal layer maps zero solutions to failure). A yielded
+    /// an error (the predicate layer maps zero solutions to failure). A yielded
     /// `Datom` always has `op == Assert` and carries its asserting tx; the
     /// v1 pattern has no tx slot (ADR-0021: possible later extension).
     pub fn datoms<'s>(

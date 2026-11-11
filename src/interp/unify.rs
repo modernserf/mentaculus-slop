@@ -16,7 +16,7 @@
 //! database.md and ADR-0026(6); `x = nan` is the NaN test). `==` — the
 //! IEEE-strict numeric equality — is NOT this; it lives in `builtins::num_eq`.
 
-use crate::interp::ir::{Goal, Term};
+use crate::interp::ir::{Predicate, Term};
 use crate::value::{Value, ValueData, VarId};
 
 /// The machine's substitution map. `im::HashMap` so choicepoint snapshots
@@ -24,7 +24,7 @@ use crate::value::{Value, ValueData, VarId};
 pub type Subst = im::HashMap<VarId, Value>;
 
 /// Materialize an IR term to a value, resolving bound variables through
-/// `subst`. `None` means *goal failure* (never a throw): the only failing
+/// `subst`. `None` means *predicate failure* (never a throw): the only failing
 /// case in phase 1 is a map whose materialized key is not ground — ADR-0004
 /// grounds keys at insertion, and `_` keys are fresh but still non-ground.
 pub fn materialize(subst: &Subst, t: &Term) -> Option<Value> {
@@ -63,12 +63,12 @@ pub fn materialize(subst: &Subst, t: &Term) -> Option<Value> {
         Term::Clause { head, params, body } => {
             // language.md § Clause: a clause is a `clause` box of two boxes.
             // Headful forms (`h(p):: body end` / `err:: body end`) materialize
-            // to `clause(head, [goals])` — the documented named shape, the
+            // to `clause(head, [predicates])` — the documented named shape, the
             // head box folding its params. Anonymous forms stay
-            // `clause([params], [goals])`.
+            // `clause([params], [predicates])`.
             let mut gs = im::Vector::new();
             for g in body {
-                gs.push_back(goal_value(subst, g)?);
+                gs.push_back(predicate_value(subst, g)?);
             }
             match head {
                 Some(h) => Some(Value::box_(
@@ -90,67 +90,67 @@ pub fn materialize(subst: &Subst, t: &Term) -> Option<Value> {
     }
 }
 
-fn goal_value(subst: &Subst, g: &Goal) -> Option<Value> {
+fn predicate_value(subst: &Subst, g: &Predicate) -> Option<Value> {
     match g {
-        Goal::Call { head, args } => {
+        Predicate::Call { head, args } => {
             let mut items = im::Vector::new();
             for a in args {
                 items.push_back(materialize(subst, a)?);
             }
             Some(Value::box_(crate::idents::id(head), items))
         }
-        Goal::Conj(gs) => {
+        Predicate::Conj(gs) => {
             let mut items = im::Vector::new();
             for g in gs {
-                items.push_back(goal_value(subst, g)?);
+                items.push_back(predicate_value(subst, g)?);
             }
             Some(Value::list(items))
         }
-        Goal::IfElse {
-            try_goals,
-            then_goals,
-            else_goals,
+        Predicate::IfElse {
+            try_predicates,
+            then_predicates,
+            else_predicates,
         } => {
             // An IfElse inside a clause viewed as *data* materializes as
             // its call box — `try_then_else(tryBlock, thenBlock,
-            // elseBlock)`, three list items, each block a list of goal
-            // values (the `Goal::Conj` precedent). It never *runs* from a
+            // elseBlock)`, three list items, each block a list of predicate
+            // values (the `Predicate::Conj` precedent). It never *runs* from a
             // value.
             let mut items = im::Vector::new();
-            for block in [try_goals, then_goals, else_goals] {
+            for block in [try_predicates, then_predicates, else_predicates] {
                 let mut blk = im::Vector::new();
                 for g in block {
-                    blk.push_back(goal_value(subst, g)?);
+                    blk.push_back(predicate_value(subst, g)?);
                 }
                 items.push_back(Value::list(blk));
             }
             Some(Value::box_(crate::idents::id("try_then_else"), items))
         }
-        Goal::Witness { .. } => {
+        Predicate::Witness { .. } => {
             // Unreachable: the marker exists only inside a running IfElse's
             // spliced deque, never in clause data (lowering never produces
             // it).
             debug_assert!(false, "Witness in clause data");
             None
         }
-        Goal::Catch {
+        Predicate::Catch {
             pattern,
             handler_body,
             body,
         } => {
             // A Catch inside a clause viewed as *data* materializes as its
-            // call box — `catch(clause(patternValue, [handler goal values]),
-            // [body goal values])` (the documented handler-as-clause value
+            // call box — `catch(clause(patternValue, [handler predicate values]),
+            // [body predicate values])` (the documented handler-as-clause value
             // shape, hand-constructed the way the Define arm is; the
             // IfElse precedent). It never *runs* from a value.
             let pv = materialize(subst, pattern)?;
             let mut hb = im::Vector::new();
             for g in handler_body {
-                hb.push_back(goal_value(subst, g)?);
+                hb.push_back(predicate_value(subst, g)?);
             }
             let mut bs = im::Vector::new();
             for g in body {
-                bs.push_back(goal_value(subst, g)?);
+                bs.push_back(predicate_value(subst, g)?);
             }
             Some(Value::box_(
                 crate::idents::id("catch"),
@@ -160,18 +160,18 @@ fn goal_value(subst: &Subst, g: &Goal) -> Option<Value> {
                 ],
             ))
         }
-        Goal::Define { name, clause } => {
+        Predicate::Define { name, clause } => {
             // A definition inside a clause viewed as *data* materializes as
             // its documented box (language.md § Clause literals — the named
-            // form desugars to `clause(name(params), [...goals...])`):
+            // form desugars to `clause(name(params), [...predicates...])`):
             // parameters under a box headed by the clause name. Materializing
             // never registers — registration happens only when the machine
-            // runs the goal. (The stored clause now carries the same head box
+            // runs the predicate. (The stored clause now carries the same head box
             // in its `head` field, so materializing the stored term and this
             // hand-construction agree.)
             let Term::Clause { params, body, .. } = clause else {
                 // Unreachable: lowering guarantees `Term::Clause` (debug-
-                // asserted at the machine). None = goal failure.
+                // asserted at the machine). None = predicate failure.
                 return None;
             };
             let mut ps = im::Vector::new();
@@ -180,7 +180,7 @@ fn goal_value(subst: &Subst, g: &Goal) -> Option<Value> {
             }
             let mut gs = im::Vector::new();
             for g in body {
-                gs.push_back(goal_value(subst, g)?);
+                gs.push_back(predicate_value(subst, g)?);
             }
             Some(Value::box_(
                 crate::idents::CLAUSE,
@@ -302,7 +302,7 @@ pub fn unify_values(subst: &mut Subst, a: &Value, b: &Value) -> bool {
         // Floats unify by the value ordering (ADR-0026(6)): total_cmp Equal,
         // NaN included (canonical — one payload since Value::float
         // canonicalizes; `nan = nan` succeeds). Deliberately NOT IEEE `==`:
-        // that strict reading is the separate `==` goal (zeros collapse
+        // that strict reading is the separate `==` predicate (zeros collapse
         // there, `-0.0 == 0.0`, while the ordering distinguishes them).
         (ValueData::Float(x), ValueData::Float(y)) => x.total_cmp(y) == std::cmp::Ordering::Equal,
         (ValueData::String(x), ValueData::String(y)) => x == y,
@@ -700,19 +700,19 @@ mod tests {
     #[test]
     fn catch_goal_materializes_as_the_catch_call_box_and_renames_whole() {
         // phase ④: a Catch inside a clause viewed as *data* materializes as
-        // its call box — catch(clause(bar(m), [goal values]), [body goal
+        // its call box — catch(clause(bar(m), [predicate values]), [body predicate
         // values]) — and a clause call alpha-renames a Catch like anything
-        // else: the pattern and both goal vectors rename with the shared
+        // else: the pattern and both predicate vectors rename with the shared
         // map, so enclosing-scope co-reference survives the call
         let subst = Subst::default();
         let m = var("m");
-        let catch = Goal::Catch {
+        let catch = Predicate::Catch {
             pattern: tbox("bar", vec![m.clone()]),
-            handler_body: vec![Goal::Call {
+            handler_body: vec![Predicate::Call {
                 head: "=".into(),
                 args: vec![var("x"), m.clone()],
             }],
-            body: vec![Goal::Call {
+            body: vec![Predicate::Call {
                 head: "throw".into(),
                 args: vec![m.clone()],
             }],
@@ -737,7 +737,7 @@ mod tests {
         assert_eq!(pat_head, crate::idents::id("bar"));
         let (h1, i1) = catch_items[1].resolve_box().unwrap();
         assert_eq!(h1, crate::idents::LIST);
-        assert_eq!(i1.len(), 1, "one body goal value");
+        assert_eq!(i1.len(), 1, "one body predicate value");
         // rename: one shared map covers pattern + handler body + body — the
         // co-referential m stays co-referential (one fresh id everywhere)
         let mut map = std::collections::HashMap::new();
@@ -745,7 +745,7 @@ mod tests {
         let Term::Clause { body: rb, .. } = &renamed else {
             panic!("expected a clause term")
         };
-        let Goal::Catch {
+        let Predicate::Catch {
             pattern,
             handler_body,
             body,
@@ -762,13 +762,13 @@ mod tests {
         let Term::Var { id: pat_id, .. } = &pat_items[0] else {
             panic!("expected a var")
         };
-        let Goal::Call { args, .. } = &handler_body[0] else {
+        let Predicate::Call { args, .. } = &handler_body[0] else {
             panic!("expected a call")
         };
         let Term::Var { id: hb_id, .. } = &args[1] else {
             panic!("expected a var")
         };
-        let Goal::Call { args, .. } = &body[0] else {
+        let Predicate::Call { args, .. } = &body[0] else {
             panic!("expected a call")
         };
         let Term::Var { id: body_id, .. } = &args[0] else {
@@ -795,11 +795,11 @@ mod tests {
             head: None,
             params: vec![p.clone()],
             body: vec![
-                Goal::Call {
+                Predicate::Call {
                     head: ">=".into(),
                     args: vec![p.clone(), Term::Int(0)],
                 },
-                Goal::Call {
+                Predicate::Call {
                     head: "<".into(),
                     args: vec![p.clone(), Term::Int(10)],
                 },
@@ -811,7 +811,7 @@ mod tests {
         assert_eq!(items.len(), 2);
         let (params_head, _) = items[0].resolve_box().unwrap();
         assert_eq!(params_head, crate::idents::LIST);
-        // body goals materialize as their operator boxes
+        // body predicates materialize as their operator boxes
         let (_, body) = items[1].resolve_box().unwrap();
         let (first_goal_head, _) = body[0].resolve_box().unwrap();
         assert_eq!(first_goal_head, crate::idents::id(">="));
@@ -821,20 +821,20 @@ mod tests {
     fn if_else_goal_materializes_as_the_try_then_else_call_box() {
         // an IfElse inside a clause viewed as *data* materializes as its
         // call box — try_then_else(tryBlock, thenBlock, elseBlock), three
-        // list items, each block a list of goal values (the Conj
+        // list items, each block a list of predicate values (the Conj
         // precedent). It never *runs* from a value.
         let subst = Subst::default();
         let a = var("a");
-        let if_else = Goal::IfElse {
-            try_goals: vec![Goal::Call {
+        let if_else = Predicate::IfElse {
+            try_predicates: vec![Predicate::Call {
                 head: ">".into(),
                 args: vec![a.clone(), Term::Int(0)],
             }],
-            then_goals: vec![Goal::Call {
+            then_predicates: vec![Predicate::Call {
                 head: "=".into(),
                 args: vec![a.clone(), Term::Str("pos".into())],
             }],
-            else_goals: vec![],
+            else_predicates: vec![],
         };
         let clause = Term::Clause {
             head: None,
@@ -854,8 +854,8 @@ mod tests {
             assert_eq!(block_head, crate::idents::LIST);
         }
         let (_, try_block) = blocks[0].resolve_box().unwrap();
-        let (goal_head, _) = try_block[0].resolve_box().unwrap();
-        assert_eq!(goal_head, crate::idents::id(">"));
+        let (predicate_head, _) = try_block[0].resolve_box().unwrap();
+        assert_eq!(predicate_head, crate::idents::id(">"));
         // the empty else block is an empty list
         let (_, else_block) = blocks[2].resolve_box().unwrap();
         assert!(else_block.is_empty());
@@ -863,19 +863,19 @@ mod tests {
 
     #[test]
     fn define_goal_materializes_as_the_named_clause_box() {
-        // a `Goal::Define` inside a clause viewed as *data* materializes to
+        // a `Predicate::Define` inside a clause viewed as *data* materializes to
         // its documented box (language.md § Clause literals — the named form
         // desugars to `clause(name(params), [...])`): the parameters under a
         // box headed by the clause name. Materializing never registers —
-        // registration happens only when the machine runs the goal.
+        // registration happens only when the machine runs the predicate.
         let subst = Subst::default();
         let x = var("x");
-        let define = Goal::Define {
+        let define = Predicate::Define {
             name: "inner".into(),
             clause: Term::Clause {
                 head: None,
                 params: vec![x.clone()],
-                body: vec![Goal::Call {
+                body: vec![Predicate::Call {
                     head: "ok".into(),
                     args: vec![],
                 }],
@@ -892,7 +892,7 @@ mod tests {
         // outer's params stay a plain list (anonymous clause literal form)
         let (outer_params_head, _) = items[0].resolve_box().unwrap();
         assert_eq!(outer_params_head, crate::idents::LIST);
-        // the Define goal in the body: clause(inner(x), [ok()])
+        // the Define predicate in the body: clause(inner(x), [ok()])
         let (_, body) = items[1].resolve_box().unwrap();
         assert_eq!(body.len(), 1);
         let (inner_head, inner_items) = body[0].resolve_box().unwrap();

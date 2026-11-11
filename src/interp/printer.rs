@@ -71,7 +71,7 @@ impl Idents {
         if let Some(&id) = self.ids.get(name) {
             // Forward-known (a db.ident record re-pointed the name, or a
             // prior derivation): still seed the derivation's REVERSE entry —
-            // goal_value bakes derivation ids into machine-materialized
+            // predicate_value bakes derivation ids into machine-materialized
             // clause data regardless of forward resolution, and those boxes
             // render/reconstruct by name. Without this, a loaded name's
             // derivation-baked boxes resolve to nothing (the ADR-0025
@@ -255,7 +255,7 @@ fn render_value(v: &Value, idents: &Idents, display_top: bool) -> String {
 /// message is computed, never stored — dispatch on the case entity).
 /// `None` for anything whose head is not a known case: non-standard thrown
 /// values render as data at the boundary. Prototype note: the per-case
-/// `db.error.message` *goals* run when the database wires in; this table is
+/// `db.error.message` *predicates* run when the database wires in; this table is
 /// the native stand-in (the ADR-0022(e) session-store fork — the third
 /// native stand-in after the ident table and the clause store).
 ///
@@ -845,7 +845,7 @@ mod tests {
         );
         assert_eq!(render(&v, &idents), "clause(bar(\"error\"), [ok()])");
         roundtrip(v, &mut idents);
-        // the anonymous shape is unchanged: clause([params], [goals])
+        // the anonymous shape is unchanged: clause([params], [predicates])
         let anon = Value::box_(
             core_idents::CLAUSE,
             vec![

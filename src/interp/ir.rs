@@ -3,7 +3,7 @@
 //! Terms are not `Value`s: variables are IR-level ([`VarId`] slots resolved
 //! against the machine's substitution map), box heads are already uuids
 //! (resolved at lowering through `idents::id`), and clause bodies are IR
-//! goals. `Term → Value` materialization happens in the machine (see
+//! predicates. `Term → Value` materialization happens in the machine (see
 //! `unify::materialize`) — a `Term::Var` that is bound materializes its
 //! binding; an unbound one stays `Value::var_trail`.
 
@@ -11,7 +11,7 @@ use crate::value::VarId;
 
 /// An IR data term (expression position). Operator boxes lower to ordinary
 /// [`Term::Box`] data here — the splat (`@`, ADR-0013) is the only route from
-/// expression position back to goal position, and it is applied during
+/// expression position back to predicate position, and it is applied during
 /// lowering, never at run time.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Term {
@@ -41,7 +41,7 @@ pub enum Term {
         items: Vec<Term>,
     },
     /// `{...}` — entries in source order; the sorted `im::OrdMap` is built at
-    /// materialization, where keys must be ground (ADR-0004) or the goal
+    /// materialization, where keys must be ground (ADR-0004) or the predicate
     /// fails.
     Map {
         entries: Vec<(Term, Option<Term>)>,
@@ -50,47 +50,47 @@ pub enum Term {
     /// body end`). Anonymous clause literals are inert data — never called;
     /// they materialize to the documented `clause(params, body)` box for
     /// data purposes (language.md § Clause). A *named* clause literal in
-    /// goal position lowers to [`Goal::Define`] instead; only
+    /// predicate position lowers to [`Predicate::Define`] instead; only
     /// expression-position named clauses keep this inert data form.
     Clause {
         /// The head *pattern* for headful data forms: `Some` for
         /// expression-position `name(params):: body end` — the documented
-        /// value shape `clause(head, goals)` (language.md § Clause) — and
+        /// value shape `clause(head, predicates)` (language.md § Clause) — and
         /// for bare variable heads (`err::` → `Some(var(err))`). `None` for
         /// anonymous `[params]:: body end` clause literals, whose value form
-        /// stays `clause(params, goals)`. Goal-position named definitions
-        /// ([`Goal::Define`]) also carry `head: Some(box(name, params))`, so
-        /// the store's clause, its materialized value, and `goal_value`'s
+        /// stays `clause(params, predicates)`. Predicate-position named definitions
+        /// ([`Predicate::Define`]) also carry `head: Some(box(name, params))`, so
+        /// the store's clause, its materialized value, and `predicate_value`'s
         /// Define arm all agree on the documented shape. `params` is kept
         /// alongside the head box because clause *calls* unify against it
         /// (the store contract, ADR-0022(e)) — the head is inert for
-        /// dispatch. The `catch` handler lowers as [`Goal::Catch`]'s
+        /// dispatch. The `catch` handler lowers as [`Predicate::Catch`]'s
         /// pattern + handler body in the enclosing scope, never as this
         /// data form. (Boxed for indirection: `Option<Term>` inline would
         /// make `Term` infinitely sized.)
         head: Option<Box<Term>>,
         params: Vec<Term>,
-        body: Vec<Goal>,
+        body: Vec<Predicate>,
     },
 }
 
-/// An IR goal. `Call` includes operator boxes (`=`, `+`, ...) — the box-head
+/// An IR predicate. `Call` includes operator boxes (`=`, `+`, ...) — the box-head
 /// form and the infix sugar lower to the same call.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Goal {
+pub enum Predicate {
     Call {
         head: String,
         args: Vec<Term>,
     },
     /// Flat conjunction (top-level items, clause bodies). An empty `Conj` is
     /// trivially true (a lone data term at the top level contributes no
-    /// goals but still registers its variables).
-    Conj(Vec<Goal>),
+    /// predicates but still registers its variables).
+    Conj(Vec<Predicate>),
     /// A named clause literal (`name(params):: body end`): registers `name`
     /// in the session clause store when evaluated, then succeeds (one
     /// solution). Anonymous clause literals stay inert [`Term::Clause`]
-    /// data. Registration is a *goal*, not a lowering output, so definitions
-    /// register left-to-right with the goals around them (ADR-0022(e) as
+    /// data. Registration is a *predicate*, not a lowering output, so definitions
+    /// register left-to-right with the predicates around them (ADR-0022(e) as
     /// amended): a definition textually after a throw is never reached, and
     /// one spliced from a clause body re-registers on each enclosing call —
     /// idempotent under replace semantics (one clause per (name, arity)).
@@ -101,23 +101,23 @@ pub enum Goal {
     /// The soft-cut conditional (`try_then_else`, language.md): every try
     /// solution flows through the then block with that solution's bindings;
     /// zero try solutions run the else block once. Lowering produces this
-    /// from the `try_then_else([...], [...], [...])` goal form; the blocks
+    /// from the `try_then_else([...], [...], [...])` predicate form; the blocks
     /// lower in the enclosing scope (their variables co-refer with
-    /// surrounding goals — unlike clause bodies).
+    /// surrounding predicates — unlike clause bodies).
     IfElse {
-        try_goals: Vec<Goal>,
-        then_goals: Vec<Goal>,
-        else_goals: Vec<Goal>,
+        try_predicates: Vec<Predicate>,
+        then_predicates: Vec<Predicate>,
+        else_predicates: Vec<Predicate>,
     },
     /// Internal only: synthesized by `step()`'s IfElse arm when it splices
     /// `try ++ [Witness] ++ then`. Never appears in stored IR (lowering
-    /// never produces it; `rename_goal`/`goal_value` carry trivial
+    /// never produces it; `rename_predicate`/`predicate_value` carry trivial
     /// unreachable arms). The owner serial is allocated per IfElse
     /// execution; running the marker records it in the machine's witness
     /// set — once per try candidate, at the try/then boundary — and the
     /// matching guard consults ONLY its own serial on pop, so nested
     /// constructs' witnesses can never reach each other's else decision.
-    /// It sits after the try goals on the deque, so it runs iff the try
+    /// It sits after the try predicates on the deque, so it runs iff the try
     /// conjunction succeeded for that candidate.
     Witness {
         owner: u32,
@@ -127,20 +127,20 @@ pub enum Goal {
     /// pattern — a head box folding its params (`bar(m)` → `box(bar, [m])`)
     /// or a bare variable (`err::` → `var(err)`, the ADR-0016 catch-all).
     /// `handler_body` and `body` lower in the **enclosing scope** (they
-    /// co-refer with surrounding goals — the IfElse-blocks precedent, not
+    /// co-refer with surrounding predicates — the IfElse-blocks precedent, not
     /// the clause-body precedent; the phase-④ handler-scope pin). Running
     /// it pushes a `Resume::Catch` choicepoint snapshot of the catch-entry
     /// state, then executes `body`; a throw unwinds to the nearest handler
     /// whose pattern unifies with the thrown value, restores that snapshot,
     /// unifies — the bindings land in the live subst, so the handler body
-    /// *and* the goals after the catch block see them — and splices the
+    /// *and* the predicates after the catch block see them — and splices the
     /// handler body; control resumes after the catch block. No fresh
     /// rename at unwind: pattern vars are the enclosing scope's own ids
     /// (per-call-renamed when the enclosing clause was called), and the
     /// restore + one-event-per-catch make freshness unnecessary.
     Catch {
         pattern: Term,
-        handler_body: Vec<Goal>,
-        body: Vec<Goal>,
+        handler_body: Vec<Predicate>,
+        body: Vec<Predicate>,
     },
 }

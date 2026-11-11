@@ -50,7 +50,7 @@ pub enum Ast {
     /// `err:: body end` — a clause literal whose head is a bare variable
     /// (the catch-all handler form; ADR-0016 — as the `catch` handler it
     /// supplies the bare-variable pattern). The head is a variable pattern,
-    /// not a name: goal position is rejected at lowering (a bare head has no
+    /// not a name: predicate position is rejected at lowering (a bare head has no
     /// (name, arity) store key — ADR-0022(e)); expression position lowers to
     /// a headful clause with the variable as its head (`_::` lowers the head
     /// as a fresh unnamed var — the `_` placeholder precedent).
@@ -64,25 +64,25 @@ pub enum Ast {
         op: String,
         operand: Box<Spanned<Ast>>,
     },
-    /// `[x for goals]` — `list.collect` in expression position; the binding
+    /// `[x for predicates]` — `list.collect` in expression position; the binding
     /// is a clause-head parameter slot (ADR-0015): full expressions allowed
     /// exactly as clause heads allow.
     ListComp {
         binding: Box<Spanned<Ast>>,
-        goals: Vec<Spanned<Ast>>,
+        predicates: Vec<Spanned<Ast>>,
     },
-    /// `{x for goals}` — key-only (set) collection in expression position;
+    /// `{x for predicates}` — key-only (set) collection in expression position;
     /// the binding is a clause-head parameter slot (ADR-0015).
     SetComp {
         binding: Box<Spanned<Ast>>,
-        goals: Vec<Spanned<Ast>>,
+        predicates: Vec<Spanned<Ast>>,
     },
-    /// `{k => v for goals}` — `map.collect` with a two-name inline clause
+    /// `{k => v for predicates}` — `map.collect` with a two-name inline clause
     /// (ADR-0005); both binding sides are clause-head parameter slots
     /// (ADR-0015).
     MapComp {
         key: Box<Spanned<Ast>>,
         value: Box<Spanned<Ast>>,
-        goals: Vec<Spanned<Ast>>,
+        predicates: Vec<Spanned<Ast>>,
     },
 }

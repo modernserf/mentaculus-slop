@@ -3,7 +3,7 @@
 //!
 //! State shape: `subst` is a persistent `im::HashMap` (O(1) snapshots for
 //! choicepoints and for `!=`'s throwaway probe); each choicepoint records the
-//! pending goals, a subst snapshot, and a `Resume` that re-enters the
+//! pending predicates, a subst snapshot, and a `Resume` that re-enters the
 //! generator builtin with its private [`Cont`] on revisit. `range.to` /
 //! `range.through` / `range` are the real resumable builtins (ADR-0017);
 //! the test-only generators keep proving the snapshot/restore machinery
@@ -12,18 +12,18 @@
 //! Session store (ADR-0022(e) as amended): `clauses` maps `(name, arity)` to
 //! the registered `Term::Clause` — one clause per (name, arity), a definition
 //! replacing any prior one. Clause calls are *deterministic in position*:
-//! rename, unify params, splice the body onto the pending-goal deque — no
+//! rename, unify params, splice the body onto the pending-predicate deque — no
 //! choicepoint at the call. Backtracking into a clause body needs zero kernel
 //! changes: a generator inside the body records its choicepoint with the
-//! pending goals *as of the choice*, which already include the remaining
-//! renamed body goals and the caller's remaining goals (they were spliced
+//! pending predicates *as of the choice*, which already include the remaining
+//! renamed body predicates and the caller's remaining predicates (they were spliced
 //! onto the same deque), so DFS resumes inside the clause and re-enters the
 //! caller naturally. The store is session state: it survives `ask` (like the
 //! ident table) and is not rolled back by backtracking (like `log`'s
 //! stdout).
 //!
 //! Behavior contract: first failure backtracks to the most recent choicepoint
-//! (restoring subst + pending goals); exhaustion of all choicepoints ends the
+//! (restoring subst + pending predicates); exhaustion of all choicepoints ends the
 //! stream; a dispatch miss throws does-not-exist (ADR-0022(d) as amended
 //! 2026-11-05); a throw unwinds one choicepoint at a time via
 //! `unwind_throw` — the nearest `Resume::Catch` whose pattern unifies with
@@ -33,12 +33,12 @@
 //! wrap) is the caller's job, ADR-0022(h).
 //!
 //! Phase ③ additions (all over the same kernel; the splice/resume contracts
-//! and the generator discipline are untouched): `Goal::IfElse` —
+//! and the generator discipline are untouched): `Predicate::IfElse` —
 //! `try_then_else`, the soft cut — runs via a guard choicepoint plus a
-//! machine-synthesized, owner-tagged [`Goal::Witness`] marker: each IfElse
+//! machine-synthesized, owner-tagged [`Predicate::Witness`] marker: each IfElse
 //! execution allocates its own serial and the guard reads only its own
 //! serial on pop, so nested constructs cannot pollute each other's else
-//! decision; [`Machine::for_each_solution`] enumerates an embedded goal
+//! decision; [`Machine::for_each_solution`] enumerates an embedded predicate
 //! to exhaustion against checkpointed state, which is what the collect
 //! builtins (ADR-0014's collection mechanism) are built on.
 //!
@@ -54,7 +54,7 @@ use crate::db::{Checkout, Datom, Db, Op, TxError, TxId};
 #[cfg(test)]
 use crate::interp::builtins::BuiltinFn;
 use crate::interp::builtins::{self, Cont, Flow};
-use crate::interp::ir::{Goal, Term};
+use crate::interp::ir::{Predicate, Term};
 use crate::interp::printer::Idents;
 use crate::interp::unify::{
     Subst, deref_value, materialize, resolve_value, unify_term_value, unify_values,
@@ -96,9 +96,12 @@ enum Resume {
     /// nested IfElse, an embedded enumeration — can never reach this
     /// decision: an inner IfElse that fails after its own try succeeded
     /// leaves the outer else to the OUTER witness, which never ran.
-    IfElseGuard { else_goals: Vec<Goal>, owner: u32 },
-    /// The dynamic-scope handler (phase ④): pushed by `step()`'s `Goal::Catch`
-    /// arm — a snapshot of the catch-entry state (goals + subst) plus the
+    IfElseGuard {
+        else_predicates: Vec<Predicate>,
+        owner: u32,
+    },
+    /// The dynamic-scope handler (phase ④): pushed by `step()`'s `Predicate::Catch`
+    /// arm — a snapshot of the catch-entry state (predicates + subst) plus the
     /// pattern to unify against and the handler body to splice. Consumed at
     /// unwind (`unwind_throw` pops it when its handler is consulted — one
     /// event per catch); ordinary backtracking past an exhausted body
@@ -107,14 +110,14 @@ enum Resume {
     /// for a thrown-over try: a throw is abortive, not a failure.
     Catch {
         pattern: Term,
-        handler_body: Vec<Goal>,
+        handler_body: Vec<Predicate>,
     },
 }
 
-/// A suspended alternative: the goals still to prove, the subst as of the
+/// A suspended alternative: the predicates still to prove, the subst as of the
 /// choice, and the generator re-entry.
 struct ChoicePoint {
-    goals: VecDeque<Goal>,
+    predicates: VecDeque<Predicate>,
     subst: Subst,
     resume: Resume,
 }
@@ -122,7 +125,7 @@ struct ChoicePoint {
 pub struct Machine {
     pub(crate) subst: Subst,
     pub(crate) idents: Idents,
-    goals: VecDeque<Goal>,
+    predicates: VecDeque<Predicate>,
     choicepoints: Vec<ChoicePoint>,
     named: Vec<(String, VarId)>,
     /// The session clause store (ADR-0022(e) as amended): one clause per
@@ -136,22 +139,22 @@ pub struct Machine {
     /// core-ident seeding and persisted across REPL entries. This is the log's
     /// default checkout in `Db::transact`'s sense, and NOTHING checkpoints it:
     /// transactions are effects (ADR-0011's model) — backtracking never rolls
-    /// a transaction back, and `for_each_solution`'s checkpointing (goals/
+    /// a transaction back, and `for_each_solution`'s checkpointing (predicates/
     /// choicepoints/subst/resuming only) deliberately does not save or restore
     /// it. A `db.transact` inside a `collect` body or a clause body mutates
-    /// per goal order, observably. The datom READS are pure against a call-time
+    /// per predicate order, observably. The datom READS are pure against a call-time
     /// snapshot (builtins materialize rows when the call executes — language.md's
     /// "a task holds a basis checkout as a fixed snapshot"); multi-basis
     /// (branches, as-of) is ADR-0008 territory, untouched.
     pub(crate) db: Db,
     pub(crate) checkout: Checkout,
     /// True once a step has begun: the next step must *backtrack* (not
-    /// re-run the exhausted goal deque, which would spuriously re-solve).
+    /// re-run the exhausted predicate deque, which would spuriously re-solve).
     /// Reset by `ask`.
     resuming: bool,
     /// The owner-tagged witness set (phase ③): the IfElse `step()` arm
     /// allocates a fresh serial per execution (`next_witness`) and splices
-    /// `Goal::Witness { owner }` after the try goals; the Witness arm inserts
+    /// `Predicate::Witness { owner }` after the try predicates; the Witness arm inserts
     /// the serial here. The guard consults **only its own serial** on pop —
     /// "did a candidate complete MY try conjunction" — so a nested IfElse's
     /// witnesses (a different serial) can never suppress an outer else when
@@ -216,7 +219,7 @@ impl Machine {
         let mut machine = Self {
             subst: Subst::default(),
             idents,
-            goals: VecDeque::new(),
+            predicates: VecDeque::new(),
             choicepoints: Vec::new(),
             named: Vec::new(),
             clauses: std::collections::HashMap::new(),
@@ -351,16 +354,16 @@ impl Machine {
         self.emitted.push_back(line);
     }
 
-    /// Begin enumerating solutions of `goal`, reporting `named` variables
+    /// Begin enumerating solutions of `predicate`, reporting `named` variables
     /// (display order) per solution. Resets the per-entry state: subst,
-    /// pending goals, choicepoints, `log` output, named variables — top-level
+    /// pending predicates, choicepoints, `log` output, named variables — top-level
     /// entries are independent. The *session* state persists across asks: the
     /// reverse-ident table (lowering registers into it) and the clause store
-    /// (`Goal::Define` registers into it) — both are the seeds of `db.idents`
+    /// (`Predicate::Define` registers into it) — both are the seeds of `db.idents`
     /// and DB-resident code (ADR-0022(e) as amended).
-    pub fn ask(&mut self, goal: Goal, named: Vec<(String, VarId)>) -> Solutions<'_> {
+    pub fn ask(&mut self, predicate: Predicate, named: Vec<(String, VarId)>) -> Solutions<'_> {
         self.subst = Subst::default();
-        self.goals = VecDeque::from([goal]);
+        self.predicates = VecDeque::from([predicate]);
         self.choicepoints.clear();
         self.emitted.clear();
         self.named = named;
@@ -373,11 +376,11 @@ impl Machine {
         }
     }
 
-    /// Push one goal onto the FRONT of the pending deque — used by `apply`'s
+    /// Push one predicate onto the FRONT of the pending deque — used by `apply`'s
     /// box form to queue the re-dispatched call (the pushed call re-runs the
     /// normal dispatch path, so generators compose through apply).
-    pub(crate) fn push_goal_front(&mut self, g: Goal) {
-        self.goals.push_front(g);
+    pub(crate) fn push_goal_front(&mut self, g: Predicate) {
+        self.predicates.push_front(g);
     }
 
     /// Dispatch one call. Static builtin table first, then the session
@@ -414,7 +417,7 @@ impl Machine {
             ("range", 2) => builtins::range_member(self, args, cont),
             // Phase ③: the collection mechanism (ADR-0014) and the runtime
             // application/string heads. `try_then_else`/`try_and` have NO
-            // arms here — lowering rewrites their goal-position calls first
+            // arms here — lowering rewrites their predicate-position calls first
             // (IfElse / Conj); a splat-hoisted `@try_then_else(...)` call
             // dispatch-misses below, which is the pinned outcome (splat over
             // a control construct is meaningless — control constructs are
@@ -436,7 +439,7 @@ impl Machine {
             ("string.graphemes", 2) => builtins::string_graphemes(self, args, cont),
             // The convenience family (glossary string.split/join/trim*/
             // pad_*, stdlib.md "Strings"): the round-trip pair and the
-            // layout goals; White_Space pinned to Unicode 17.0.0, pad
+            // layout predicates; White_Space pinned to Unicode 17.0.0, pad
             // widths in graphemes.
             ("string.split", 3) => builtins::string_split(self, args, cont),
             ("string.join", 3) => builtins::string_join(self, args, cont),
@@ -453,7 +456,7 @@ impl Machine {
             // byte-indexed accessors plus the hex/base64 interchange
             // encoding pairs. Failure convention inherited: strict input
             // slots throw type_mismatch, out slots unify, bounds violations
-            // fail the goal; the checked decodes carry their outcome as a
+            // fail the predicate; the checked decodes carry their outcome as a
             // value (the ok/fail reading). All deterministic.
             ("bytes.length", 2) => builtins::bytes_length(self, args, cont),
             ("bytes.concat", 3) => builtins::bytes_concat(self, args, cont),
@@ -493,7 +496,7 @@ impl Machine {
             // Cont::ListItems/MapItems state, the range/db.datom resume
             // contract); the rest are deterministic. Failure convention:
             // strict input slots throw type_mismatch, absence/empty fail the
-            // goal, out slots unify.
+            // predicate, out slots unify.
             ("list.length", 2) => builtins::list_length(self, args, cont),
             ("list.first", 2) => builtins::list_first(self, args, cont),
             ("list.rest", 2) => builtins::list_rest(self, args, cont),
@@ -520,9 +523,9 @@ impl Machine {
             // it doesn't; never throws.
             ("box", 3) => builtins::box3(self, args, cont),
             // The runtime type-check predicates (stdlib.md "Primitives"):
-            // the goal-form mirror of the declarative primitive type
+            // the predicate-form mirror of the declarative primitive type
             // expressions (database.md § Types). Never throws — another
-            // type and an unresolved argument both fail the goal.
+            // type and an unresolved argument both fail the predicate.
             ("int", 1) => builtins::type_check("int", self, args),
             ("float", 1) => builtins::type_check("float", self, args),
             ("string", 1) => builtins::type_check("string", self, args),
@@ -559,26 +562,26 @@ impl Machine {
     /// phase-② load-bearing mechanism:
     ///
     /// 1. Alpha-rename the clause — one map covering every `VarId` in the
-    ///    clause IR tree (params and body goals, which share the clause
-    ///    scope; nested `Goal::Define` clauses; nested anonymous
+    ///    clause IR tree (params and body predicates, which share the clause
+    ///    scope; nested `Predicate::Define` clauses; nested anonymous
     ///    `Term::Clause` data anywhere) — to fresh ids, keeping var names for
     ///    display. Recursion and repeated calls are therefore sound with the
     ///    flat subst: caller and callee can never collide, and per-invocation
     ///    locals are fresh.
     /// 2. Unify the renamed params against the materialized call args (the
-    ///    `unify2` discipline: a non-ground map key fails the goal).
+    ///    `unify2` discipline: a non-ground map key fails the predicate).
     ///    Unification failure fails the call — a clause that doesn't accept
     ///    its arguments is control flow, not an error (fail/throw split).
     /// 3. Splice the renamed body (param hoists fused at the END of the
     ///    stored body by lowering — phase ③'s supersession of the phase-②
     ///    front placement, which is what lets head expressions run in
-    ///    reverse) onto the **front** of the pending-goal deque and proceed.
+    ///    reverse) onto the **front** of the pending-predicate deque and proceed.
     ///
     /// Because the body lands on the same deque, backtracking into a clause
     /// body works through the existing choicepoint machinery with zero
     /// kernel changes: a generator inside the body records a choicepoint
-    /// whose pending goals are the remaining renamed body goals *and* the
-    /// caller's remaining goals; DFS resumes inside the clause and re-enters
+    /// whose pending predicates are the remaining renamed body predicates *and* the
+    /// caller's remaining predicates; DFS resumes inside the clause and re-enters
     /// the caller naturally. The call itself is deterministic in position
     /// (≤ 1 clause per (name, arity)), so no `Resume` variant is needed.
     /// `Proceed` out of this function means only "params unified, body
@@ -596,12 +599,15 @@ impl Machine {
             .iter()
             .map(|p| rename_term(&mut renamed, p))
             .collect();
-        let body: Vec<Goal> = body.iter().map(|g| rename_goal(&mut renamed, g)).collect();
+        let body: Vec<Predicate> = body
+            .iter()
+            .map(|g| rename_predicate(&mut renamed, g))
+            .collect();
         // 2. Unify params against the materialized call args.
         for (p, a) in params.iter().zip(args.iter()) {
             let (Some(pv), Some(av)) = (materialize(&self.subst, p), materialize(&self.subst, a))
             else {
-                return Flow::Fail; // non-ground map key: goal failure (ADR-0004)
+                return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
             };
             if !unify_values(&mut self.subst, &pv, &av) {
                 return Flow::Fail;
@@ -609,7 +615,7 @@ impl Machine {
         }
         // 3. Splice the renamed body onto the front of the pending deque.
         for g in body.into_iter().rev() {
-            self.goals.push_front(g);
+            self.predicates.push_front(g);
         }
         Flow::Proceed
     }
@@ -621,21 +627,21 @@ impl Machine {
     ///    map (read-only — an unrecorded name has no entity, so no stored
     ///    clauses; derivation would mint a phantom). Reserved names resolve
     ///    to their pinned derivation, which no loader-minted entity carries —
-    ///    so builtin-headed entries' `goal()` attrs are doubly inert: the
+    ///    so builtin-headed entries' `predicate()` attrs are doubly inert: the
     ///    builtins dispatch first anyway, and this lookup never even reaches
     ///    their stored entity.
-    /// 2. Read the entity's `goal()` attr values from the session checkout
+    /// 2. Read the entity's `predicate()` attr values from the session checkout
     ///    (EAVT order — deterministic). Zero values → `Ok(None)`, the miss
     ///    proceeds unchanged.
     /// 3. Keep the clauses whose stored param count equals the call arity;
     ///    none → miss (the (name, arity) convention — a value-arity call on
-    ///    a goal entity misses exactly like a builtin's). One → reconstruct
+    ///    a predicate entity misses exactly like a builtin's). One → reconstruct
     ///    runnable IR (`stored_clause_body` — the read side of the loader's
     ///    compile, control constructs included) and hand the clause to
     ///    `call_clause`: rename, unify, splice. Recursion is free — the
     ///    spliced body's calls dispatch again through here.
     /// 4. More than one arity match → throw `db.error.ambiguous_clause` —
-    ///    no silent pick. The data model admits repeated `goal()` attrs (the
+    ///    no silent pick. The data model admits repeated `predicate()` attrs (the
     ///    multi-clause predicate shape) but the kernel has no clause
     ///    choicepoint yet; stage 2 replaces this throw with ordered
     ///    multi-clause semantics. The idempotent loader (also ADR-0025)
@@ -649,13 +655,13 @@ impl Machine {
         let Some(entity) = self.idents.resolve(head) else {
             return Ok(None);
         };
-        // The `goal` attr id: loader-minted (not a core ident), so it only
+        // The `predicate` attr id: loader-minted (not a core ident), so it only
         // resolves once a glossary load has synced the ident table. Before
         // any load there is nothing to find — the miss proceeds.
-        let Some(goal_attr) = self.idents.resolve("goal") else {
+        let Some(predicate_attr) = self.idents.resolve("predicate") else {
             return Ok(None);
         };
-        let stored = self.checkout.attr_values(entity, goal_attr);
+        let stored = self.checkout.attr_values(entity, predicate_attr);
         let matching: Vec<&Value> = stored
             .iter()
             .filter(|v| builtins::stored_clause_arity(v) == Some(arity))
@@ -674,9 +680,9 @@ impl Machine {
         }
     }
 
-    /// Advance the stream by one step: run goals until a solution, a failure
+    /// Advance the stream by one step: run predicates until a solution, a failure
     /// that exhausts all choicepoints, or a throw. On re-entry after a
-    /// solution, resume by *backtracking* — re-running the exhausted goal
+    /// solution, resume by *backtracking* — re-running the exhausted predicate
     /// deque would spuriously re-solve.
     fn step(&mut self) -> Step {
         if self.resuming {
@@ -688,26 +694,26 @@ impl Machine {
         }
         self.resuming = true;
         loop {
-            // Run phase: consume pending goals in order.
+            // Run phase: consume pending predicates in order.
             let mut failed = false;
-            'run: while let Some(goal) = self.goals.pop_front() {
-                match goal {
-                    Goal::Conj(gs) => {
+            'run: while let Some(predicate) = self.predicates.pop_front() {
+                match predicate {
+                    Predicate::Conj(gs) => {
                         // splice: flat conjunction, sequential order
                         for g in gs.into_iter().rev() {
-                            self.goals.push_front(g);
+                            self.predicates.push_front(g);
                         }
                     }
-                    Goal::IfElse {
-                        try_goals,
-                        then_goals,
-                        else_goals,
+                    Predicate::IfElse {
+                        try_predicates,
+                        then_predicates,
+                        else_predicates,
                     } => {
                         // The soft cut (language.md): snapshot the state as
                         // of the IfElse (O(1) im clone) — the guard rewinds
                         // to it before deciding — push the guard
                         // choicepoint, then splice `try ++ [Witness] ++
-                        // then`. The witness sits AFTER the try goals: it
+                        // then`. The witness sits AFTER the try predicates: it
                         // runs iff the try conjunction succeeded for that
                         // candidate, recording THIS execution's owner serial
                         // before the then block runs (so suppression never
@@ -716,7 +722,7 @@ impl Machine {
                         // — other serials — from ever reaching this guard).
                         // The try generator's
                         // choicepoint records `[Witness, then…, rest…]` as
-                        // its pending goals, so the marker re-runs per
+                        // its pending predicates, so the marker re-runs per
                         // candidate on backtracking. Then-block generators
                         // record ordinary choicepoints ABOVE the guard, so
                         // DFS gives the soft-cut shape for free: every try
@@ -728,30 +734,33 @@ impl Machine {
                         let owner = self.next_witness;
                         self.next_witness += 1;
                         let before = self.subst.clone();
-                        // The guard's CP snapshot is the pending goals as of
+                        // The guard's CP snapshot is the pending predicates as of
                         // the IfElse; the ACTIVE deque KEEPS them — the
                         // splice lands on the FRONT, so the run continues
-                        // through the goals after the IfElse once the
+                        // through the predicates after the IfElse once the
                         // try/witness/then prefix completes (a solution
                         // fires only after those ran too). On guard pop the
                         // restore rewinds to exactly this deque, and the
                         // else block splices in front of the same remaining
-                        // goals — else runs at the IfElse's position.
-                        let remaining = self.goals.clone();
+                        // predicates — else runs at the IfElse's position.
+                        let remaining = self.predicates.clone();
                         self.choicepoints.push(ChoicePoint {
-                            goals: remaining,
+                            predicates: remaining,
                             subst: before,
-                            resume: Resume::IfElseGuard { else_goals, owner },
+                            resume: Resume::IfElseGuard {
+                                else_predicates,
+                                owner,
+                            },
                         });
-                        for g in then_goals.into_iter().rev() {
-                            self.goals.push_front(g);
+                        for g in then_predicates.into_iter().rev() {
+                            self.predicates.push_front(g);
                         }
-                        self.goals.push_front(Goal::Witness { owner });
-                        for g in try_goals.into_iter().rev() {
-                            self.goals.push_front(g);
+                        self.predicates.push_front(Predicate::Witness { owner });
+                        for g in try_predicates.into_iter().rev() {
+                            self.predicates.push_front(g);
                         }
                     }
-                    Goal::Witness { owner } => {
+                    Predicate::Witness { owner } => {
                         // Internal marker (never in stored IR): one
                         // try-segment candidate reached the try/then
                         // boundary of the IfElse execution that allocated
@@ -759,7 +768,7 @@ impl Machine {
                         // choicepoint.
                         self.witness_seen.insert(owner);
                     }
-                    Goal::Catch {
+                    Predicate::Catch {
                         pattern,
                         handler_body,
                         body,
@@ -769,7 +778,7 @@ impl Machine {
                         // clone), push the Catch choicepoint, then splice
                         // the body onto the front (the IfElse arm's splice,
                         // minus the witness). The CP is consumed at unwind —
-                        // one event per catch: a throw in the goals AFTER the
+                        // one event per catch: a throw in the predicates AFTER the
                         // catch is out of its dynamic scope (bubbles outward);
                         // an outer generator re-running the body re-pushes a
                         // fresh CP. The unwind restores this snapshot before
@@ -785,7 +794,7 @@ impl Machine {
                         // (it is not a generator). Deterministic at entry —
                         // no dispatch.
                         self.choicepoints.push(ChoicePoint {
-                            goals: self.goals.clone(),
+                            predicates: self.predicates.clone(),
                             subst: self.subst.clone(),
                             resume: Resume::Catch {
                                 pattern,
@@ -793,10 +802,10 @@ impl Machine {
                             },
                         });
                         for g in body.into_iter().rev() {
-                            self.goals.push_front(g);
+                            self.predicates.push_front(g);
                         }
                     }
-                    Goal::Define { name, clause } => {
+                    Predicate::Define { name, clause } => {
                         // A definition registers into the session store and
                         // succeeds with exactly one solution. Deterministic,
                         // so no choicepoint — and not rolled back by
@@ -815,7 +824,7 @@ impl Machine {
                         };
                         self.define(&name, params.len(), clause);
                     }
-                    Goal::Call { head, args } => {
+                    Predicate::Call { head, args } => {
                         // Snapshot before the call (O(1) im clone): a
                         // choicepoint must rewind to the state as it was
                         // BEFORE the builtin bound anything, or the resumed
@@ -830,7 +839,7 @@ impl Machine {
                             }
                             Flow::Choice(cont) => {
                                 self.choicepoints.push(ChoicePoint {
-                                    goals: self.goals.clone(),
+                                    predicates: self.predicates.clone(),
                                     subst: before,
                                     resume: Resume::Builtin { head, args, cont },
                                 });
@@ -838,7 +847,7 @@ impl Machine {
                             Flow::Throw(v) => match self.unwind_throw(v) {
                                 // Caught: the handler body is spliced onto the
                                 // restored deque — fall back into the run loop
-                                // and execute it (the goals after the catch sit
+                                // and execute it (the predicates after the catch sit
                                 // behind it).
                                 Backtrack::Resumed => {}
                                 Backtrack::Thrown(v) => return Step::Thrown(v),
@@ -854,7 +863,7 @@ impl Machine {
                 return Step::Solution(self.collect_solution());
             }
             // Backtrack: most recent choicepoint first (restore subst +
-            // pending goals), re-entering its generator.
+            // pending predicates), re-entering its generator.
             match self.backtrack() {
                 Backtrack::Exhausted => return Step::Fail,
                 Backtrack::Thrown(v) => return Step::Thrown(v),
@@ -864,7 +873,7 @@ impl Machine {
     }
 
     /// Pop choicepoints until a generator resumes, the stack empties, or a
-    /// throw surfaces. Restores subst + pending goals per choicepoint. An
+    /// throw surfaces. Restores subst + pending predicates per choicepoint. An
     /// IfElseGuard decides on pop: its own owner's witness suppresses
     /// else (keep popping outward); otherwise splice the else block. A
     /// resumed generator's throw routes through `unwind_throw` (the second
@@ -874,7 +883,7 @@ impl Machine {
             let Some(cp) = self.choicepoints.pop() else {
                 return Backtrack::Exhausted;
             };
-            self.goals = cp.goals;
+            self.predicates = cp.predicates;
             self.subst = cp.subst;
             match cp.resume {
                 Resume::Catch { .. } => {
@@ -885,19 +894,22 @@ impl Machine {
                     // nothing further; keep popping outward.
                     continue;
                 }
-                Resume::IfElseGuard { else_goals, owner } => {
+                Resume::IfElseGuard {
+                    else_predicates,
+                    owner,
+                } => {
                     // Load-bearing guard invariant: the decision reads ONLY
                     // this guard's own owner serial — inserted by witnesses
                     // spliced by THIS IfElse execution (serials are
                     // per-execution and never reused, so no other construct
                     // — a nested IfElse, an embedded enumeration — can write
                     // it). The guard pops only after all choicepoints above
-                    // it exhaust, goals after the IfElse cannot have run yet
-                    // (they sat behind it on the deque), else-block goals run
+                    // it exhaust, predicates after the IfElse cannot have run yet
+                    // (they sat behind it on the deque), else-block predicates run
                     // only after the guard has popped, and the witness set
                     // needs no checkpointing around embedded enumeration (see
                     // `for_each_solution`). Nested IfElse composes: an inner
-                    // IfElse is an outer try-block goal — when it SUCCEEDS,
+                    // IfElse is an outer try-block predicate — when it SUCCEEDS,
                     // the outer witness runs too and suppresses the outer
                     // else; when it FAILS (its own then+else failed after its
                     // try succeeded), only the INNER serial is marked and the
@@ -907,7 +919,7 @@ impl Machine {
                         // else is suppressed — even if the then block then
                         // failed for every candidate (the witness ran
                         // before then did). The IfElse is spent; keep
-                        // popping outward. (The goals/subst restore above is
+                        // popping outward. (The predicates/subst restore above is
                         // wasted work when suppressing — harmless; the
                         // remove also consumes the entry.)
                         continue;
@@ -916,8 +928,8 @@ impl Machine {
                     // restored deque (bindings as of the IfElse — no try
                     // bindings exist). The guard re-pushes on every pass,
                     // so else re-runs per outer solution when try is empty.
-                    for g in else_goals.into_iter().rev() {
-                        self.goals.push_front(g);
+                    for g in else_predicates.into_iter().rev() {
+                        self.predicates.push_front(g);
                     }
                     return Backtrack::Resumed;
                 }
@@ -933,7 +945,7 @@ impl Machine {
                         Flow::Fail => continue,                     // backtrack further out
                         Flow::Choice(next) => {
                             self.choicepoints.push(ChoicePoint {
-                                goals: self.goals.clone(),
+                                predicates: self.predicates.clone(),
                                 subst: before,
                                 resume: Resume::Builtin {
                                     head,
@@ -953,12 +965,12 @@ impl Machine {
     /// The single unwind path for a throw (phase ④), called from both throw
     /// sites: `step()`'s Call arm (a builtin threw) and `backtrack()`'s
     /// resumed-generator throw. Pop choicepoints one at a time, restoring
-    /// each one's goals + subst BEFORE consulting it:
+    /// each one's predicates + subst BEFORE consulting it:
     ///
     /// - `Resume::Catch` → unify the pattern against the thrown value via
     ///   `unify_term_value` — directly, no renaming: the pattern's VarIds are
     ///   the enclosing scope's live ids, so a successful unify's bindings are
-    ///   visible to the handler body AND to the goals after the catch block.
+    ///   visible to the handler body AND to the predicates after the catch block.
     ///   Unify succeeds → splice the handler body onto the restored deque and
     ///   return `Resumed` (the run loop continues; control resumes after the
     ///   catch block). Unify fails → keep popping (shape/arity mismatch is
@@ -983,7 +995,7 @@ impl Machine {
             let Some(cp) = self.choicepoints.pop() else {
                 return Backtrack::Thrown(v);
             };
-            self.goals = cp.goals;
+            self.predicates = cp.predicates;
             self.subst = cp.subst;
             match cp.resume {
                 Resume::Catch {
@@ -992,11 +1004,11 @@ impl Machine {
                 } => {
                     if unify_term_value(&mut self.subst, &pattern, &v) {
                         // Caught: splice the handler body onto the FRONT of
-                        // the restored deque — the goals after the catch sit
+                        // the restored deque — the predicates after the catch sit
                         // behind it, so control resumes after the catch block
                         // (language.md's resume-point contract).
                         for g in handler_body.into_iter().rev() {
-                            self.goals.push_front(g);
+                            self.predicates.push_front(g);
                         }
                         return Backtrack::Resumed;
                     }
@@ -1008,17 +1020,17 @@ impl Machine {
         }
     }
 
-    /// Enumerate `goals` to exhaustion against checkpointed machine state,
+    /// Enumerate `predicates` to exhaustion against checkpointed machine state,
     /// invoking `f` once per solution with the machine as of that solution
     /// (the caller materializes what it needs from `subst` before the next
     /// step advances state). This is the phase-③ substrate for the collect
-    /// builtins — the first way an *embedded* goal enumerates to exhaustion
+    /// builtins — the first way an *embedded* predicate enumerates to exhaustion
     /// (`Solutions`/`step` are top-level only).
     ///
     /// An `ask`-equivalent reset: `resuming` is set to `false` at entry — a
     /// plain save/restore would leave the inherited `true` in place, the
     /// first `step()` would backtrack into the empty choicepoint stack, and
-    /// every collect would return `[]`. Restores goals, choicepoints, subst,
+    /// every collect would return `[]`. Restores predicates, choicepoints, subst,
     /// and `resuming` on every exit path; a throw inside propagates as `Err`
     /// (after restore). `emitted` is intentionally NOT checkpointed — `log`
     /// output stays in global evaluation order.
@@ -1037,10 +1049,10 @@ impl Machine {
     /// nesting depth, fine for v1.
     pub(crate) fn for_each_solution(
         &mut self,
-        goals: Vec<Goal>,
+        predicates: Vec<Predicate>,
         mut f: impl FnMut(&Self),
     ) -> Result<(), Value> {
-        let saved_goals = std::mem::replace(&mut self.goals, goals.into());
+        let saved_predicates = std::mem::replace(&mut self.predicates, predicates.into());
         let saved_choicepoints = std::mem::take(&mut self.choicepoints);
         let saved_subst = self.subst.clone();
         let saved_resuming = self.resuming;
@@ -1052,7 +1064,7 @@ impl Machine {
                 Step::Thrown(v) => break Err(v),
             }
         };
-        self.goals = saved_goals;
+        self.predicates = saved_predicates;
         self.choicepoints = saved_choicepoints;
         self.subst = saved_subst;
         self.resuming = saved_resuming;
@@ -1064,7 +1076,7 @@ impl Machine {
         for (name, id) in &self.named {
             let v = match self.subst.get(id) {
                 // deep resolve: structures may hold vars bound by later
-                // goals in the conjunction (`a = foo(b, b), b = 2` must
+                // predicates in the conjunction (`a = foo(b, b), b = 2` must
                 // report `a = foo(2, 2)`)
                 Some(bound) => resolve_value(&self.subst, bound),
                 None => Value::var(name.clone()),
@@ -1109,58 +1121,72 @@ pub(crate) fn rename_term(map: &mut HashMap<VarId, VarId>, t: &Term) -> Term {
         Term::Clause { head, params, body } => Term::Clause {
             head: head.as_ref().map(|h| Box::new(rename_term(map, h))),
             params: params.iter().map(|p| rename_term(map, p)).collect(),
-            body: body.iter().map(|g| rename_goal(map, g)).collect(),
+            body: body.iter().map(|g| rename_predicate(map, g)).collect(),
         },
     }
 }
 
-/// Alpha-rename an IR goal; nested `Goal::Define` clauses rename their
+/// Alpha-rename an IR predicate; nested `Predicate::Define` clauses rename their
 /// clause term too, so a definition registered from inside a called clause
 /// carries only fresh per-call ids (idempotent under replace semantics).
 /// An `IfElse` alpha-renames all three block vectors with the shared map —
 /// clause calls rename it like anything else. A `Catch` renames its pattern
-/// and both goal vectors with the shared map: enclosing-scope co-reference
+/// and both predicate vectors with the shared map: enclosing-scope co-reference
 /// is exactly what the shared map preserves (the handler's pattern and body
-/// co-refer with the catch's body and the goals after it — one call-level
+/// co-refer with the catch's body and the predicates after it — one call-level
 /// renaming keeps them co-referential). `Witness` never appears in
 /// stored IR (it is machine-synthesized inside a running IfElse splice), so
 /// its arm is a trivial identity for match totality.
-pub(crate) fn rename_goal(map: &mut HashMap<VarId, VarId>, g: &Goal) -> Goal {
+pub(crate) fn rename_predicate(map: &mut HashMap<VarId, VarId>, g: &Predicate) -> Predicate {
     match g {
-        Goal::Call { head, args } => Goal::Call {
+        Predicate::Call { head, args } => Predicate::Call {
             head: head.clone(),
             args: args.iter().map(|a| rename_term(map, a)).collect(),
         },
-        Goal::Conj(gs) => Goal::Conj(gs.iter().map(|g| rename_goal(map, g)).collect()),
-        Goal::Define { name, clause } => Goal::Define {
+        Predicate::Conj(gs) => {
+            Predicate::Conj(gs.iter().map(|g| rename_predicate(map, g)).collect())
+        }
+        Predicate::Define { name, clause } => Predicate::Define {
             name: name.clone(),
             clause: rename_term(map, clause),
         },
-        Goal::IfElse {
-            try_goals,
-            then_goals,
-            else_goals,
-        } => Goal::IfElse {
-            try_goals: try_goals.iter().map(|g| rename_goal(map, g)).collect(),
-            then_goals: then_goals.iter().map(|g| rename_goal(map, g)).collect(),
-            else_goals: else_goals.iter().map(|g| rename_goal(map, g)).collect(),
+        Predicate::IfElse {
+            try_predicates,
+            then_predicates,
+            else_predicates,
+        } => Predicate::IfElse {
+            try_predicates: try_predicates
+                .iter()
+                .map(|g| rename_predicate(map, g))
+                .collect(),
+            then_predicates: then_predicates
+                .iter()
+                .map(|g| rename_predicate(map, g))
+                .collect(),
+            else_predicates: else_predicates
+                .iter()
+                .map(|g| rename_predicate(map, g))
+                .collect(),
         },
-        Goal::Witness { owner } => Goal::Witness { owner: *owner },
-        Goal::Catch {
+        Predicate::Witness { owner } => Predicate::Witness { owner: *owner },
+        Predicate::Catch {
             pattern,
             handler_body,
             body,
-        } => Goal::Catch {
+        } => Predicate::Catch {
             pattern: rename_term(map, pattern),
-            handler_body: handler_body.iter().map(|g| rename_goal(map, g)).collect(),
-            body: body.iter().map(|g| rename_goal(map, g)).collect(),
+            handler_body: handler_body
+                .iter()
+                .map(|g| rename_predicate(map, g))
+                .collect(),
+            body: body.iter().map(|g| rename_predicate(map, g)).collect(),
         },
     }
 }
 
 /// The solution stream returned by [`Machine::ask`]: an iterator over
 /// solutions, ending after a `Thrown` is yielded once (an *uncaught* throw
-/// unwinds the stream — a throw caught inside the goal never surfaces, so
+/// unwinds the stream — a throw caught inside the predicate never surfaces, so
 /// multi-solution streams continue naturally).
 pub struct Solutions<'m> {
     machine: &'m mut Machine,
@@ -1209,10 +1235,10 @@ mod tests {
     fn run(src: &str) -> Vec<Result<Vec<(String, Value)>, Value>> {
         let items = parse_top(src).expect("parse failed");
         let mut machine = Machine::new();
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");
         machine
-            .ask(goal, named)
+            .ask(predicate, named)
             .map(|s| s.map(|sol| sol.bindings))
             .collect()
     }
@@ -1294,7 +1320,7 @@ mod tests {
     #[test]
     fn dfs_enumerates_and_restores_snapshots() {
         // the injected two-solution generator proves DFS order and that a
-        // downstream goal re-runs with restored subst per solution
+        // downstream predicate re-runs with restored subst per solution
         let steps = run("__test.gen(x), y = x * 10");
         assert_eq!(steps.len(), 2);
         assert_eq!(int_binding(steps[0].as_ref().unwrap(), "x"), 1);
@@ -1311,7 +1337,7 @@ mod tests {
         // regression: backtrack recorded the choicepoint's subst AFTER the
         // resume dispatch had bound the output var, so every revisit past the
         // second solution re-unified against a still-bound var and silently
-        // dropped the rest of the stream (a downstream goal also proves the
+        // dropped the rest of the stream (a downstream predicate also proves the
         // restored subst is the pre-binding one)
         let steps = run("__test.gen3(x), y = x * 10");
         assert_eq!(steps.len(), 3);
@@ -1387,7 +1413,7 @@ mod tests {
             steps[0].as_ref().unwrap(),
             &[("x".to_string(), Value::float(0.5))]
         );
-        // unary minus at goal position: -/1 has no builtin (negation is
+        // unary minus at predicate position: -/1 has no builtin (negation is
         // -/2, ADR-0026(9) — the bare one-arg call has no output slot)
         let steps = run("-y");
         assert_eq!(
@@ -1412,12 +1438,12 @@ mod tests {
     // ---- DB-resident clause dispatch (ADR-0025, stage 1) ----
 
     /// Minimal loadable glossary fixture: the attr entities a clause-bearing
-    /// entry needs (`goal` is loader-minted, not a core ident), plus two
+    /// entry needs (`predicate` is loader-minted, not a core ident), plus two
     /// clause entities. `=`, `+`, and `range.to` are builtin heads — clause
     /// bodies compile them to their UUIDv5 derivations, which the boot-seeded
     /// ident table resolves by name at reconstruction.
     const DISPATCH_FIXTURE: &str = r#"
-goal(db.doc("the goal attr") db.schema(db.attr()))
+predicate(db.doc("the predicate attr") db.schema(db.attr()))
 test(db.doc("the test attr") db.schema(db.attr()))
 db.attr(db.doc("attr schema"))
 db.doc(db.doc("the doc attr"))
@@ -1475,9 +1501,9 @@ twice.over(
     /// the ask lands on the same machine whose DB holds the clauses.
     fn ask_on(m: &mut Machine, src: &str) -> Vec<Result<Vec<(String, Value)>, Value>> {
         let items = parse_top(src).expect("parse failed");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut m.idents).expect("lower failed");
-        m.ask(goal, named)
+        m.ask(predicate, named)
             .map(|s| s.map(|sol| sol.bindings))
             .collect()
     }
@@ -1485,7 +1511,7 @@ twice.over(
     #[test]
     fn db_resident_clause_dispatches() {
         let mut m = machine_loaded(DISPATCH_FIXTURE);
-        // the stored goal() attr runs as a user-defined predicate
+        // the stored predicate() attr runs as a user-defined predicate
         let steps = ask_on(&mut m, "double.it(out, 21)");
         assert_eq!(steps.len(), 1);
         assert_eq!(int_binding(steps[0].as_ref().unwrap(), "out"), 42);
@@ -1512,7 +1538,7 @@ twice.over(
     fn session_store_shadows_the_db_clause() {
         let mut m = machine_loaded(DISPATCH_FIXTURE);
         // the Define registers the session clause; the call that follows
-        // dispatches against the store, not the loaded goal() attr
+        // dispatches against the store, not the loaded predicate() attr
         let steps = ask_on(
             &mut m,
             "double.it(n, out):: out = n end, double.it(out, 21)",
@@ -1540,7 +1566,7 @@ twice.over(
 
     #[test]
     fn ambiguous_goal_attrs_throw_the_standard_error() {
-        // two goal() attrs of the same arity on one entity: stage 1 throws
+        // two predicate() attrs of the same arity on one entity: stage 1 throws
         // rather than silently picking one (the loader keeps honest files at
         // one clause per (entity, arity), so this shape is hand-written —
         // transacted directly, as stage 2's clause choicepoints will make
@@ -1548,9 +1574,9 @@ twice.over(
         let mut m = machine_loaded(DISPATCH_FIXTURE);
         let target = m.idents.resolve("double.it").unwrap();
         let donor = m.idents.resolve("twice.over").unwrap();
-        let goal_attr = m.idents.resolve("goal").unwrap();
-        let donor_clause = m.checkout.attr_values(donor, goal_attr).pop().unwrap();
-        m.transact(Op::Assert, vec![(target, goal_attr, donor_clause)])
+        let predicate_attr = m.idents.resolve("predicate").unwrap();
+        let donor_clause = m.checkout.attr_values(donor, predicate_attr).pop().unwrap();
+        m.transact(Op::Assert, vec![(target, predicate_attr, donor_clause)])
             .expect("transact failed");
         // both clauses are 2-param; the call matches both
         let steps = ask_on(&mut m, "double.it(out, 1)");
@@ -1630,16 +1656,16 @@ twice.over(
     }
 
     #[test]
-    fn map_key_groundness_fails_the_goal() {
+    fn map_key_groundness_fails_the_predicate() {
         // a map with a `_` key cannot materialize (ADR-0004) → unify fails
         let steps = run("m = {_, 1}");
         assert!(steps.is_empty());
         // log of the same fails rather than printing
         let mut machine = Machine::new();
         let items = parse_top("log({_, 1})").expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let steps: Vec<_> = machine.ask(goal, named).collect();
+        let steps: Vec<_> = machine.ask(predicate, named).collect();
         assert!(steps.is_empty());
         // a ground map key unifies fine (pair syntax is `=>`; bare idents
         // are variables, so a bare `a` key would be non-ground and fail —
@@ -1652,9 +1678,9 @@ twice.over(
     fn log_emits_rendered_lines_in_order() {
         let mut machine = Machine::new();
         let items = parse_top("log([1, 2, 3]), log(\"hi\"), x = 1").expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let mut sols = machine.ask(goal, named);
+        let mut sols = machine.ask(predicate, named);
         assert!(sols.next().unwrap().is_ok());
         assert_eq!(sols.take_emitted(), vec!["[1, 2, 3]\n", "hi\n"]);
     }
@@ -1665,9 +1691,9 @@ twice.over(
         // the kernel hands the private Cont back on revisit
         let mut machine = Machine::new();
         let items = parse_top("__test.gen(x)").expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let sols = machine.ask(goal, named);
+        let sols = machine.ask(predicate, named);
         let values: Vec<i64> = sols
             .filter_map(|s| s.ok())
             .map(|s| int_binding(&s.bindings, "x"))
@@ -1698,15 +1724,15 @@ twice.over(
         // one entry is callable from a later ask
         let mut machine = Machine::new();
         let items = parse_top("double(x, y):: y = x + x end").expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let sols: Vec<_> = machine.ask(goal, named).collect();
+        let sols: Vec<_> = machine.ask(predicate, named).collect();
         assert_eq!(sols.len(), 1); // the definition entry: ok(), no named vars
         assert!(sols[0].as_ref().unwrap().bindings.is_empty());
         let items = parse_top("double(3, y)").expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let sols: Vec<_> = machine.ask(goal, named).collect();
+        let sols: Vec<_> = machine.ask(predicate, named).collect();
         assert_eq!(int_binding(&sols[0].as_ref().unwrap().bindings, "y"), 6);
     }
 
@@ -1734,16 +1760,16 @@ twice.over(
         let mut machine = Machine::new();
         for src in ["d(x, y):: y = x + x end", "d(x, y):: y = x * x end"] {
             let items = parse_top(src).expect("parse");
-            let (goal, named) =
+            let (predicate, named) =
                 crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-            let sols: Vec<_> = machine.ask(goal, named).collect();
+            let sols: Vec<_> = machine.ask(predicate, named).collect();
             assert_eq!(sols.len(), 1);
         }
         assert_eq!(machine.clauses.len(), 1, "replace, not accumulate");
         let items = parse_top("d(3, y)").expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let sols: Vec<_> = machine.ask(goal, named).collect();
+        let sols: Vec<_> = machine.ask(predicate, named).collect();
         assert_eq!(int_binding(&sols[0].as_ref().unwrap().bindings, "y"), 9);
     }
 
@@ -1763,7 +1789,7 @@ twice.over(
     #[test]
     fn backtracking_crosses_the_clause_call_boundary() {
         // the phase's load-bearing test: the generator inside the clause body
-        // enumerates across the splice; the caller's remaining goals re-enter
+        // enumerates across the splice; the caller's remaining predicates re-enter
         // with the restored subst — zero kernel changes. (upto(2, x) covers
         // [0, 2) = {0, 1} — half-open, ADR-0017 §1.)
         let steps = run("upto(n, out):: range.to(out, 0, n) end, upto(2, x)");
@@ -1787,9 +1813,9 @@ twice.over(
             "count(2)\n",
         ))
         .expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let mut sols = machine.ask(goal, named);
+        let mut sols = machine.ask(predicate, named);
         let steps: Vec<_> = sols.by_ref().collect();
         assert!(steps.is_empty());
         assert_eq!(sols.take_emitted(), vec!["2\n", "1\n"]);
@@ -1807,9 +1833,9 @@ twice.over(
             "count(2)\n",
         ))
         .expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let mut sols = machine.ask(goal, named);
+        let mut sols = machine.ask(predicate, named);
         let steps: Vec<_> = sols.by_ref().collect();
         assert!(steps.is_empty());
         // DFS: count(2) explores k = 0, 1; each k re-runs count(1) with its
@@ -1829,15 +1855,15 @@ twice.over(
             "helper(y):: ok() end\n",
         ))
         .expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let steps: Vec<_> = machine.ask(goal, named).collect();
+        let steps: Vec<_> = machine.ask(predicate, named).collect();
         assert_eq!(steps.len(), 1);
         assert_eq!(
             thrown_message(steps[0].as_ref().unwrap_err()),
             "oops/1 does not exist"
         );
-        // definitions register left-to-right as goals evaluate: the one
+        // definitions register left-to-right as predicates evaluate: the one
         // after the throw is never reached
         assert!(machine.clauses.contains_key(&("boom".to_string(), 1)));
         assert!(!machine.clauses.contains_key(&("helper".to_string(), 1)));
@@ -1916,9 +1942,9 @@ twice.over(
         // generator re-enters after fail() and still yields 1, then 2
         let mut machine = Machine::new();
         let items = parse_top("range.to(x, 1, 3), log(x), fail()").expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let mut sols = machine.ask(goal, named);
+        let mut sols = machine.ask(predicate, named);
         let steps: Vec<_> = sols.by_ref().collect();
         assert!(steps.is_empty());
         assert_eq!(sols.take_emitted(), vec!["1\n", "2\n"]); // [1, 3) = {1, 2}
@@ -1930,9 +1956,9 @@ twice.over(
         // enumerates forever; the caller (here: take) bounds it
         let mut machine = Machine::new();
         let items = parse_top("range.to(x, 0, _)").expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let mut sols = machine.ask(goal, named);
+        let mut sols = machine.ask(predicate, named);
         let taken: Vec<i64> = sols
             .by_ref()
             .take(3)
@@ -1981,8 +2007,8 @@ twice.over(
     }
 
     #[test]
-    fn goal_position_with_the_value_arity_is_a_dispatch_miss() {
-        // neither reading: not a 3-arg goal, not an inert data item — a
+    fn predicate_position_with_the_value_arity_is_a_dispatch_miss() {
+        // neither reading: not a 3-arg predicate, not an inert data item — a
         // 2-arg call → does-not-exist (ADR-0022(d) as amended)
         let steps = run("range.to(0, 10)");
         assert_eq!(
@@ -2004,7 +2030,7 @@ twice.over(
         assert_eq!(run("r = range.to(0, 10), range(5, r)").len(), 1);
         // half-open at the value level: 10 ∉ [0, 10)
         assert!(run("r = range.to(0, 10), range(10, r)").is_empty());
-        // a caller goal filters the enumeration (the range's own max bounds it)
+        // a caller predicate filters the enumeration (the range's own max bounds it)
         let steps = run("r = range.to(0, 11), range(n, r), n > 8");
         let ns: Vec<i64> = steps
             .iter()
@@ -2033,7 +2059,7 @@ twice.over(
         mismatch("range(x, [1])", "box");
         // an unbound value
         mismatch("range(x, y)", "var");
-        // a range.through-headed value: goal-level only (§4) — a dispatch
+        // a range.through-headed value: predicate-level only (§4) — a dispatch
         // miss on the value form, not a reinterpretation
         mismatch("r = range.through(0, 10), range(x, r)", "box");
     }
@@ -2044,9 +2070,9 @@ twice.over(
         // take-bounded enumeration
         let mut machine = Machine::new();
         let items = parse_top("r = range.to(0, _), range(x, r)").expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let mut sols = machine.ask(goal, named);
+        let mut sols = machine.ask(predicate, named);
         let taken: Vec<i64> = sols
             .by_ref()
             .take(3)
@@ -2055,7 +2081,7 @@ twice.over(
             .collect();
         assert_eq!(taken, vec![0, 1, 2]);
         // unbound min item: no enumeration start — the same pinned stance as
-        // the goal form
+        // the predicate form
         let steps = run("r = range.to(_, 10), range(x, r)");
         let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
         assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
@@ -2152,9 +2178,9 @@ twice.over(
         let mut machine = Machine::new();
         let items = parse_top("list.collect(l, [x]:: range.through(x, 1, 3), log(x) end), log(l)")
             .expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let mut sols = machine.ask(goal, named);
+        let mut sols = machine.ask(predicate, named);
         let steps: Vec<_> = sols.by_ref().collect();
         assert_eq!(steps.len(), 1);
         assert_eq!(
@@ -2187,20 +2213,20 @@ twice.over(
             thrown_message(steps[0].as_ref().unwrap_err()),
             "oops/1 does not exist"
         );
-        // collect-goal-shape error: a non-clause goal throws (the
+        // collect-predicate-shape error: a non-clause predicate throws (the
         // transcript's pinned last line)
         let steps = run("list.collect(l, range.to(x, 1, 3))");
         let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
         assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
-        assert_eq!(items[0], Value::string("goal".into()));
+        assert_eq!(items[0], Value::string("predicate".into()));
         assert_eq!(items[1], Value::string("box".into()));
     }
 
     #[test]
     fn collect_accepts_a_clause_value() {
-        // the stored-goal form: a clause VALUE as the goal argument — here a
+        // the stored-predicate form: a clause VALUE as the predicate argument — here a
         // var carrying an expression-position clause literal (which
-        // materializes to the loader's box(clause, [params, goals]) shape);
+        // materializes to the loader's box(clause, [params, predicates]) shape);
         // reconstructs via stored_clause_body and enumerates. This is the
         // path the glossary runner exercises: the comprehension desugaring
         // stores `list.collect(out, clause_value)` as a plain call box.
@@ -2243,11 +2269,11 @@ twice.over(
         // wrong head arity → Fail (0 and 3 params)
         assert!(run("map.collect(m, []:: ok() end)").is_empty());
         assert!(run("map.collect(m, [a, b, c]:: ok() end)").is_empty());
-        // goal-slot shape error
+        // predicate-slot shape error
         let steps = run("map.collect(m, 42)");
         let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
         assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
-        assert_eq!(items[0], Value::string("goal".into()));
+        assert_eq!(items[0], Value::string("predicate".into()));
         assert_eq!(items[1], Value::string("int".into()));
     }
 
@@ -2420,7 +2446,7 @@ twice.over(
     fn nested_if_else_composes() {
         // inner IfElse in the then block: inner witnesses count toward the
         // outer try/then segment (the inner IfElse IS an outer try-block
-        // goal); both guards suppress their else
+        // predicate); both guards suppress their else
         let steps =
             run("try_then_else([ok()], [try_then_else([ok()], [a = 1], [a = 2])], [a = 3])");
         assert_eq!(steps.len(), 1);
@@ -2447,14 +2473,14 @@ twice.over(
         let steps = run("try_then_else([try_then_else([x = 1], [fail()], [])], [y = 1], [y = 2])");
         assert_eq!(steps.len(), 1);
         assert_eq!(int_binding(steps[0].as_ref().unwrap(), "y"), 2);
-        // same shape with the failing inner IfElse as a non-final try goal
+        // same shape with the failing inner IfElse as a non-final try predicate
         let steps =
             run("try_then_else([try_then_else([x = 1], [fail()], []), y = 1], [z = 1], [z = 2])");
         assert_eq!(steps.len(), 1);
         assert_eq!(int_binding(steps[0].as_ref().unwrap(), "z"), 2);
         // the succeeding sibling is unchanged: an inner IfElse that succeeds
         // inside the outer try block still suppresses the outer else — via
-        // the OUTER witness (it runs once the inner goal succeeded), not
+        // the OUTER witness (it runs once the inner predicate succeeded), not
         // the inner one
         let steps =
             run("try_then_else([try_then_else([ok()], [a = 1], [a = 2])], [b = 1], [b = 2])");
@@ -2488,7 +2514,7 @@ twice.over(
             .collect();
         assert_eq!(ns, vec![0, 1, 2]);
         // generators compose through apply: the pushed call re-dispatches
-        // through the normal path, so caller goals filter the enumeration
+        // through the normal path, so caller predicates filter the enumeration
         let steps = run("apply([n], range.to(0, 3)), n > 1");
         assert_eq!(steps.len(), 1);
         assert_eq!(int_binding(steps[0].as_ref().unwrap(), "n"), 2);
@@ -2496,7 +2522,7 @@ twice.over(
 
     #[test]
     fn apply_dynamic_goal_over_a_carried_range_value() {
-        // the transcript's second apply entry: the goal is a variable
+        // the transcript's second apply entry: the predicate is a variable
         // bound at run time — the reason apply is a runtime builtin
         let steps = run("r = range.to(0, 3), apply([n], r)");
         assert_eq!(steps.len(), 3);
@@ -2558,15 +2584,15 @@ twice.over(
         mismatch("apply(1, ok())", "list", "int");
         mismatch("apply(foo(1), ok())", "list", "box");
         mismatch("apply(unbound, ok())", "list", "var");
-        // goal arg: term shapes
-        mismatch("apply([], 42)", "goal", "int");
-        mismatch(r#"apply([], "s")"#, "goal", "str");
-        mismatch("apply([], unbound)", "goal", "var");
-        // goal arg: a var bound to a non-box value
-        mismatch("s = \"str\", apply([], s)", "goal", "string");
-        // goal arg: a var bound to a clause VALUE box (no IR goals to call;
+        // predicate arg: term shapes
+        mismatch("apply([], 42)", "predicate", "int");
+        mismatch(r#"apply([], "s")"#, "predicate", "str");
+        mismatch("apply([], unbound)", "predicate", "var");
+        // predicate arg: a var bound to a non-box value
+        mismatch("s = \"str\", apply([], s)", "predicate", "string");
+        // predicate arg: a var bound to a clause VALUE box (no IR predicates to call;
         // callable clause values are the code-in-DB ADR's problem)
-        mismatch("c = [x]:: ok() end, apply([], c)", "goal", "clause");
+        mismatch("c = [x]:: ok() end, apply([], c)", "predicate", "clause");
         // @apply in expression position hoists a 3-arg call → dispatch miss
         let steps = run("x = @apply([1], ok())");
         assert_eq!(
@@ -2602,10 +2628,10 @@ twice.over(
                 machine.idents.register_entity(d.entity, name);
             }
         }
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");
         let steps = machine
-            .ask(goal, named)
+            .ask(predicate, named)
             .map(|s| s.map(|sol| sol.bindings))
             .collect();
         (steps, machine)
@@ -2624,12 +2650,12 @@ twice.over(
     }
 
     #[test]
-    fn test_ok_enumerates_the_wrapped_goal() {
+    fn test_ok_enumerates_the_wrapped_predicate() {
         // call form: exactly one solution of test.ok itself, no bindings leak
         let (steps, _) = run_loaded("test.ok(range.to(2, 0, 10))");
         assert_eq!(steps.len(), 1);
         assert!(steps[0].as_ref().unwrap().is_empty());
-        // multi-solution wrapped goal: solutions beyond the first are
+        // multi-solution wrapped predicate: solutions beyond the first are
         // consumed (__test.gen yields two) — test.ok succeeds exactly once
         let (steps, _) = run_loaded("test.ok(__test.gen(x))");
         assert_eq!(steps.len(), 1);
@@ -2667,7 +2693,7 @@ twice.over(
 
     #[test]
     fn test_ok_propagates_a_wrapped_throw_as_is() {
-        // an error inside the wrapped goal is an error, not an assertion
+        // an error inside the wrapped predicate is an error, not an assertion
         // failure: the dispatch-miss throw surfaces unchanged
         let (steps, _) = run_loaded("test.ok(foo.bar(1))");
         assert_eq!(
@@ -2694,7 +2720,7 @@ twice.over(
 
     #[test]
     fn test_eq_unifies_or_throws_the_report() {
-        // unification binds expected-side variables as any goal would
+        // unification binds expected-side variables as any predicate would
         let (steps, _) = run_loaded("test.eq(x, 42), x = 42");
         assert_eq!(int_binding(steps[0].as_ref().unwrap(), "x"), 42);
         let (steps, m) = run_loaded("test.eq(1, 2)");
@@ -2706,7 +2732,7 @@ twice.over(
 
     #[test]
     fn test_heads_reject_wrong_arities() {
-        // the migrated clauses dispatch at their goal() arity; other arities
+        // the migrated clauses dispatch at their predicate() arity; other arities
         // miss like any (name, arity) with no clause
         let (steps, _) = run_loaded("test.ok(1, 2)");
         assert_eq!(
@@ -2723,10 +2749,10 @@ twice.over(
     #[test]
     fn stored_control_flow_reconstructs_from_materialized_values() {
         // the machine's own materialization of control flow round-trips
-        // through the stored-goal reader: a clause literal whose body lowers
+        // through the stored-predicate reader: a clause literal whose body lowers
         // to IfElse/Catch materializes to the documented boxes
-        // (try_then_else(3 goal lists), catch(handlerClause, [body])), and
-        // stored_goals rebuilds runnable IR from them — the same shapes the
+        // (try_then_else(3 predicate lists), catch(handlerClause, [body])), and
+        // stored_predicates rebuilds runnable IR from them — the same shapes the
         // glossary loader compiles. Both control-flow provenances (loader-
         // minted v7 heads, machine-materialized UUIDv5 heads) resolve by
         // name and run identically.
@@ -2745,7 +2771,7 @@ twice.over(
     //
     // boolean/option/result are DB-resident glossary clauses (the Tier-M
     // shape over list.count + try_then_else; option/result additionally
-    // apply the goal with a prepended value slot and result wraps the
+    // apply the predicate with a prepended value slot and result wraps the
     // whole structure in a catch-all), so their semantics tests ask against
     // a machine whose basis holds the loaded glossary — same harness as the
     // test.* surface above. The positive paths also self-host in the
@@ -2763,7 +2789,7 @@ twice.over(
 
     #[test]
     fn boolean_lifts_success_and_failure() {
-        // call forms (the test.ok wrapped-goal convention) — the test.eq
+        // call forms (the test.ok wrapped-predicate convention) — the test.eq
         // conjunction yields the SOLUTION (a mismatch would throw the
         // report, also one step, so is_ok is the load-bearing half)
         let (steps, _) = run_loaded("boolean(b, ok()), test.eq(b, ok())");
@@ -2772,25 +2798,25 @@ twice.over(
         let (steps, _) = run_loaded("boolean(b, fail()), test.eq(b, fail())");
         assert_eq!(steps.len(), 1);
         assert!(steps[0].is_ok());
-        // zero solutions of the wrapped goal → fail(); exactly one → ok()
+        // zero solutions of the wrapped predicate → fail(); exactly one → ok()
         let (steps, _) = run_loaded("boolean(b, int(\"no\")), test.eq(b, fail())");
         assert_eq!(steps.len(), 1);
         assert!(steps[0].is_ok());
-        // clause-form and dynamic wrapped goals work (no value slot needed)
+        // clause-form and dynamic wrapped predicates work (no value slot needed)
         let (steps, _) = run_loaded("boolean(b, [v]:: v = 5 end), test.eq(b, ok())");
         assert_eq!(steps.len(), 1);
         assert!(steps[0].is_ok());
         let (steps, _) = run_loaded("c = [v]:: v = 5 end, boolean(b, c), test.eq(b, ok())");
         assert_eq!(steps.len(), 1);
         assert!(steps[0].is_ok());
-        // multi-solution wrapped goal throws the determinism assertion
+        // multi-solution wrapped predicate throws the determinism assertion
         let (steps, m) = run_loaded("boolean(b, range.to(x, 1, 3))");
         assert_eq!(steps.len(), 1);
         let v = steps[0].as_ref().unwrap_err();
         assert_eq!(box_head_name(&m, v), "db.error.multiple_solutions");
         let (_, items) = v.resolve_box().unwrap();
         assert_eq!(items[0], Value::int(2), "half-open range: 1, 2");
-        // a throw inside the wrapped goal propagates (lifting throws is
+        // a throw inside the wrapped predicate propagates (lifting throws is
         // result's job, not boolean's)
         let (steps, _) = run_loaded("boolean(b, foo.bar(1))");
         assert_eq!(steps.len(), 1);
@@ -2803,12 +2829,12 @@ twice.over(
     #[test]
     fn option_binds_the_value_slot() {
         // partial calls under apply's prepend convention (out-first, so the
-        // prepended slot IS the goal's output slot) — is_ok guards against
+        // prepended slot IS the predicate's output slot) — is_ok guards against
         // the vacuous one-step report throw (see boolean above)
         let (steps, _) = run_loaded("option(o, list.first([10, 20])), test.eq(o, ok(10))");
         assert_eq!(steps.len(), 1);
         assert!(steps[0].is_ok());
-        // zero-solution goals yield fail() with no error component
+        // zero-solution predicates yield fail() with no error component
         let (steps, _) = run_loaded("option(o, list.first([])), test.eq(o, fail())");
         assert_eq!(steps.len(), 1);
         assert!(steps[0].is_ok());
@@ -2821,7 +2847,7 @@ twice.over(
         ));
         assert_eq!(steps.len(), 1);
         assert!(steps[0].is_ok());
-        // multi-solution goals throw the determinism assertion
+        // multi-solution predicates throw the determinism assertion
         let (steps, m) = run_loaded("two(v):: range.to(v, 0, 2) end, option(o, two())");
         assert_eq!(steps.len(), 1);
         let v = steps[0].as_ref().unwrap_err();
@@ -2834,7 +2860,7 @@ twice.over(
         assert_eq!(steps.len(), 1);
         assert_eq!(
             thrown_message(steps[0].as_ref().unwrap_err()),
-            "type mismatch: expected goal, received clause"
+            "type mismatch: expected predicate, received clause"
         );
     }
 
@@ -2898,7 +2924,7 @@ twice.over(
                 Value::string("string".into())
             ])
         );
-        // the goal slot missing entirely (an unbound var) throws apply's
+        // the predicate slot missing entirely (an unbound var) throws apply's
         // type_mismatch — reified like any throw
         let (steps, m) = run_loaded("result(r, g)");
         assert_eq!(steps.len(), 1);
@@ -2930,9 +2956,9 @@ twice.over(
         // already takes for comprehension heads, asserted deliberately
         let mut machine = Machine::new();
         let items = parse_top("p(x + 1):: log(\"side\") end, p(n)").expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let mut sols = machine.ask(goal, named);
+        let mut sols = machine.ask(predicate, named);
         let steps: Vec<_> = sols.by_ref().collect();
         assert_eq!(steps.len(), 1);
         let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
@@ -2960,7 +2986,7 @@ twice.over(
     #[test]
     fn catch_runs_the_handler_and_resumes_after_the_catch_block() {
         // language.md's A, B, C example: the thrown bindings arrive through
-        // the pattern; goals after the throw are unreachable; control
+        // the pattern; predicates after the throw are unreachable; control
         // resumes AFTER the catch block
         let mut machine = Machine::new();
         let items = parse_top(concat!(
@@ -2968,9 +2994,9 @@ twice.over(
             "[log(\"A\"), throw(bar(\"error\")), log(\"unreachable\")]), log(\"C\")"
         ))
         .expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let mut sols = machine.ask(goal, named);
+        let mut sols = machine.ask(predicate, named);
         let steps: Vec<_> = sols.by_ref().collect();
         assert_eq!(steps.len(), 1);
         let b = &steps[0].as_ref().unwrap().bindings;
@@ -3002,9 +3028,9 @@ twice.over(
             "log(\"outer\")"
         ))
         .expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let mut sols = machine.ask(goal, named);
+        let mut sols = machine.ask(predicate, named);
         let steps: Vec<_> = sols.by_ref().collect();
         assert_eq!(steps.len(), 1);
         let b = &steps[0].as_ref().unwrap().bindings;
@@ -3042,20 +3068,20 @@ twice.over(
     #[test]
     fn handler_failure_fails_the_whole_catch() {
         // the v1 stance under open question #21: the catch contributes zero
-        // solutions; goals after it do not run; the solution line is fail()
+        // solutions; predicates after it do not run; the solution line is fail()
         let mut machine = Machine::new();
         let items = parse_top("catch(bar(m):: fail() end, [throw(bar(1))]), log(\"after\")")
             .expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let steps: Vec<_> = machine.ask(goal, named).collect();
+        let steps: Vec<_> = machine.ask(predicate, named).collect();
         assert!(steps.is_empty(), "a failed catch leaves no solution line");
     }
 
     #[test]
     fn handler_backtracks_and_post_catch_goals_rerun_per_solution() {
         // two handler solutions (range.to(k, 1, 3) is half-open: 1, 2), each
-        // flowing into the goals after the catch; the pattern binding m = 3
+        // flowing into the predicates after the catch; the pattern binding m = 3
         // is visible in every solution (first fix, then the re-run)
         let mut machine = Machine::new();
         let items = parse_top(concat!(
@@ -3063,9 +3089,9 @@ twice.over(
             "log(\"after\")"
         ))
         .expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let mut sols = machine.ask(goal, named);
+        let mut sols = machine.ask(predicate, named);
         let steps: Vec<_> = sols.by_ref().collect();
         assert_eq!(steps.len(), 2);
         for (step, (m, k)) in steps.iter().zip([(3, 1), (3, 2)]) {
@@ -3082,7 +3108,7 @@ twice.over(
     fn throw_over_an_if_else_suppresses_else() {
         // a throw is abortive, not a failure: unwinding discards the
         // IfElseGuard — else never runs; the handler body's x = m writes the
-        // ENCLOSING x, which the goal after the catch reads (the
+        // ENCLOSING x, which the predicate after the catch reads (the
         // handler-scope pin's discriminating behavior); witness leftovers
         // are harmless
         let mut machine = Machine::new();
@@ -3092,9 +3118,9 @@ twice.over(
             "log(x)"
         ))
         .expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let mut sols = machine.ask(goal, named);
+        let mut sols = machine.ask(predicate, named);
         let steps: Vec<_> = sols.by_ref().collect();
         assert_eq!(steps.len(), 1);
         let b = &steps[0].as_ref().unwrap().bindings;
@@ -3144,9 +3170,9 @@ twice.over(
             "range.to(i, 1, 4), catch(bar(m):: log(m) end, [throw(bar(i))])"
         ))
         .expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let mut sols = machine.ask(goal, named);
+        let mut sols = machine.ask(predicate, named);
         let steps: Vec<_> = sols.by_ref().collect();
         assert_eq!(steps.len(), 3);
         for (step, (i, m)) in steps.iter().zip([(1, 1), (2, 2), (3, 3)]) {
@@ -3180,9 +3206,9 @@ twice.over(
             "catch(bar(m):: log(m) end, [q(l)])"
         ))
         .expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let mut sols = machine.ask(goal, named);
+        let mut sols = machine.ask(predicate, named);
         let steps: Vec<_> = sols.by_ref().collect();
         assert_eq!(steps.len(), 1);
         let b = &steps[0].as_ref().unwrap().bindings;
@@ -3258,11 +3284,11 @@ twice.over(
             matches!(&*err.0, crate::value::ValueData::Var { .. }),
             "err = _ — the aliased unbound slot"
         );
-        // and the alias is live: with a handler body goal binding through
+        // and the alias is live: with a handler body predicate binding through
         // the pattern, the thrown var's binding shows through
         let steps = run("catch(err:: x = err end, [throw(what), what = 41])");
         assert_eq!(steps.len(), 1);
-        // goals after the throw are unreachable (what = 41 never runs); the
+        // predicates after the throw are unreachable (what = 41 never runs); the
         // handler binds x = err (still unbound). Assert all three stay _:
         let b = steps[0].as_ref().unwrap();
         for name in ["err", "x", "what"] {
@@ -3299,10 +3325,10 @@ twice.over(
     /// transactions are effects and are never rolled back.
     fn run_entry(machine: &mut Machine, src: &str) -> Vec<Result<Vec<(String, Value)>, Value>> {
         let items = parse_top(src).expect("parse failed");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");
         machine
-            .ask(goal, named)
+            .ask(predicate, named)
             .map(|s| s.map(|sol| sol.bindings))
             .collect()
     }
@@ -3731,7 +3757,7 @@ twice.over(
             "db.query(out, [])",
             // constants entering from the enclosing scope
             "x = 20, db.query(out, [db.datom(e, attr.fg(), x)])",
-            // out is unified, not assigned: a non-map out fails the goal
+            // out is unified, not assigned: a non-map out fails the predicate
             "db.query(5, [db.datom(e, attr.bg(), v)])",
         ]);
         // entry 2: one solution
@@ -3898,9 +3924,9 @@ twice.over(
             "db.transact([[thing.e(), attr.k(), 1], [thing.e(), attr.k(), 2]])",
         );
         let items = parse_top("db.datom(thing.e(), attr.k(), v), log(v)").expect("parse");
-        let (goal, named) =
+        let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-        let mut sols = machine.ask(goal, named);
+        let mut sols = machine.ask(predicate, named);
         let steps: Vec<_> = sols.by_ref().collect();
         assert_eq!(steps.len(), 2);
         assert_eq!(sols.take_emitted(), vec!["1\n", "2\n"]);
@@ -3915,7 +3941,7 @@ twice.over(
             &mut machine,
             "db.transact([[thing.e(), db.ident(), \"fresh.name\"]])",
         );
-        // resolution-as-goal: a user clause over the pattern goal — there is
+        // resolution-as-predicate: a user clause over the pattern predicate — there is
         // no db.ident builtin (the high layer is user space, ADR-0021)
         run_entry(
             &mut machine,

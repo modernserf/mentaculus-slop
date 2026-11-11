@@ -38,7 +38,7 @@ Forces:
   `range.to` precedent applies: the builtin is the implementation, the entry
   documents and pins it.
 - **Comparison semantics were ambiguous.** The standard ordering exists for
-  keys and sorting; using it for infix goals would make `1 < "a"` succeed by
+  keys and sorting; using it for infix predicates would make `1 < "a"` succeed by
   type-tag accident. Numeric comparison — the intuitive reading of `<` — is
   the decided semantics, with the standard-order and string-collation
   readings left to dedicated predicates.
@@ -53,7 +53,7 @@ Forces:
    referring to one never collide. Identity is
    `uuid_v5(MENTACULUS_NS, symbol)` — the same derivation as any name, so
    loader-minted ids agree with `idents::id` by construction.
-2. **Each operator has a glossary entity**: `db.doc` + `db.schema(goal())` +
+2. **Each operator has a glossary entity**: `db.doc` + `db.schema(predicate())` +
    `test()` attrs whose assertions are written in infix form (the glossary
    test runner executes them). No defining clauses — see forces.
 3. **`+()` is the operator-as-value.** The bare-id box rule gives the value
@@ -66,19 +66,19 @@ Forces:
    ADR-0022).
 
    > **Amendment (2026-11-10, ADR-0026(9)):** the dispatch-miss stance is
-   > retired. Negation is the output-first goal `-(out, x)` (int stays int
+   > retired. Negation is the output-first predicate `-(out, x)` (int stays int
    > with a checked `-i64.MIN` overflow throw; float negation is exact);
    > prefix `-x` over a non-literal splat-hoists it in expression position
    > (the ADR-0013 discipline extended to prefix), and the bare
    > one-argument call `-(x)` still has no arm — negation needs an output
    > slot — so it dispatch-misses (`-/1 does not exist`); `apply([out],
    > -(x))` is the explicit form.
-5. **Comparison operators are numeric-order goals**: ints and floats compared
+5. **Comparison operators are numeric-order predicates**: ints and floats compared
    numerically, mixed int/float allowed; a non-numeric operand throws
-   `db.error.type_mismatch`; a NaN operand fails the goal (IEEE reading).
+   `db.error.type_mismatch`; a NaN operand fails the predicate (IEEE reading).
    This is deliberately **not** the standard value ordering (type-tag-first,
    NaN fixed placement) that orders map keys, indexes, and collections. The
-   standard-order goal family (`ord.cmp(compare, a, b)`, `ord.min(min, a, b)`,
+   standard-order predicate family (`ord.cmp(compare, a, b)`, `ord.min(min, a, b)`,
    …) and string-comparison predicates following collation rules are future
    stdlib work — tracked as question 56.
 6. **`/` is seeded, not implemented.** The entry documents the deferral (the
@@ -90,7 +90,7 @@ Forces:
    > **Amendment (2026-11-10, ADR-0026(3)):** implemented. `/` always
    > yields float (IEEE division after promotion; zero divisor yields
    > ±inf, `0 / 0` yields canonical NaN — no error case); the entry now
-   > carries `db.schema(goal.builtin())` and executable tests. Exact
+   > carries `db.schema(predicate.builtin())` and executable tests. Exact
    > integer division remains future stdlib vocabulary.
 7. **The validator exemption is dropped.** `OPERATORS` no longer bypasses
    ident resolution, and operator occurrences collect as head references —

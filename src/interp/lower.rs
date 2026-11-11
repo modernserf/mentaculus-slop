@@ -4,30 +4,30 @@
 //! and — phase ④ — the `catch` handler construct and the headful clause
 //! literal value shapes exactly.
 //!
-//! Operators: comparisons lower to 2-arg goal calls; additive/multiplicative
+//! Operators: comparisons lower to 2-arg predicate calls; additive/multiplicative
 //! operators lower to splat-hoisted 3-arg calls with a compiler-fresh output
 //! var (`a + b` ≡ `@+(a, b)` ≡ hoist `+(t, a, b)`, substitute `t`). Splat
 //! hoisting is textual: a splat hoists immediately before its innermost
-//! enclosing goal, sibling splats left-to-right, nested splats
+//! enclosing predicate, sibling splats left-to-right, nested splats
 //! innermost-first (ADR-0013 decision (a)).
 //!
-//! Phase ③ rewrites: comprehensions are pure sugar — `[x for goals]` ≡
-//! `@list.collect([x]:: goals end)`, the map forms over `map.collect` — a
+//! Phase ③ rewrites: comprehensions are pure sugar — `[x for predicates]` ≡
+//! `@list.collect([x]:: predicates end)`, the map forms over `map.collect` — a
 //! fresh output var, an inline clause whose parameter list IS the binding
 //! slot (ADR-0015), and a splat-hoisted collect call; no evaluation-time
-//! comprehension node exists. `try_then_else` lowers to `Goal::IfElse`;
+//! comprehension node exists. `try_then_else` lowers to `Predicate::IfElse`;
 //! `try_and` lowers to plain sequential conjunction (the ADR-0022(b)
 //! documented simplification). `apply` is NOT lowered — it is a runtime
-//! builtin, because its goal argument may be a variable bound at run time.
+//! builtin, because its predicate argument may be a variable bound at run time.
 //!
-//! Phase ④ rewrites: goal-position `catch(handler, [body...])` lowers to
-//! `Goal::Catch` — handler head pattern, handler body, and catch body all in
+//! Phase ④ rewrites: predicate-position `catch(handler, [body...])` lowers to
+//! `Predicate::Catch` — handler head pattern, handler body, and catch body all in
 //! the **current scope** (the pinned v1 handler-scope stance: pattern
 //! variables are ordinary enclosing-scope variables). Clause literals carry
-//! their heads: named forms lower to `head: Some(box(name, params))` (goal
-//! position's `Goal::Define` included), bare-variable forms (`err:: body
+//! their heads: named forms lower to `head: Some(box(name, params))` (predicate
+//! position's `Predicate::Define` included), bare-variable forms (`err:: body
 //! end`) to `head: Some(var)`, anonymous forms stay `head: None` — the
-//! language.md-documented value shapes. Goal-position `err::` is rejected
+//! language.md-documented value shapes. Predicate-position `err::` is rejected
 //! (no (name, arity) store key). `throw` is NOT lowered — a runtime builtin
 //! (its payload may be bound at run time).
 //!
@@ -38,15 +38,15 @@
 
 use crate::ast::{Ast, MapItem, Spanned};
 use crate::interp::builtins;
-use crate::interp::ir::{Goal, Term};
+use crate::interp::ir::{Predicate, Term};
 use crate::interp::printer::Idents;
 use crate::value::VarId;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LowerError {
-    /// `@` wrapped around something that is not a goal call. ADR-0013
-    /// defines splat only over goal calls; the phase-1 plan does not specify
+    /// `@` wrapped around something that is not a predicate call. ADR-0013
+    /// defines splat only over predicate calls; the phase-1 plan does not specify
     /// this case, so it errors at lowering (minimal ADR-consistent choice —
     /// reported, never silent).
     SplatNotACall,
@@ -57,18 +57,18 @@ pub enum LowerError {
     /// `VALUE_HEAD_NAMES` (`clause`, error heads) are allowed: those names
     /// are value-box heads, not callables.
     BuiltinHeadCollision { head: String, arity: usize },
-    /// A goal-position control construct (`try_then_else`/`try_and`) with a
+    /// A predicate-position control construct (`try_then_else`/`try_and`) with a
     /// malformed block shape: the wrong number of arguments, or a block that
     /// is not a list literal (`[...]`). Rendered as a REPL error like the
     /// other lowering errors.
     ControlBlockShape { head: String, blocks: usize },
-    /// A malformed `catch(handler, [body...])` goal (phase ④): the wrong
+    /// A malformed `catch(handler, [body...])` predicate (phase ④): the wrong
     /// argument count, a body that is not a list literal, a handler that is
     /// not a clause literal, or a headless (anonymous `[params]::`) handler —
     /// matching is unification on the thrown value, and a param list is not
     /// a pattern. Rendered like [`LowerError::ControlBlockShape`].
     CatchShape(&'static str),
-    /// A goal-position bare-head clause literal (`err:: body end`): a bare
+    /// A predicate-position bare-head clause literal (`err:: body end`): a bare
     /// head has no (name, arity) store key (ADR-0022(e)), so it cannot
     /// define. Expression position is fine (inert headful data).
     BareHeadDefinition,
@@ -77,7 +77,7 @@ pub enum LowerError {
 impl std::fmt::Display for LowerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::SplatNotACall => write!(f, "splat (@) must wrap a goal call"),
+            Self::SplatNotACall => write!(f, "splat (@) must wrap a predicate call"),
             Self::BuiltinHeadCollision { head, arity } => write!(f, "{head}/{arity} is a builtin"),
             Self::ControlBlockShape { head, blocks } => {
                 write!(f, "{head} expects {blocks} list blocks")
@@ -91,7 +91,7 @@ impl std::fmt::Display for LowerError {
 }
 
 /// Lower a top-level entry (one REPL input, one clause body's worth of
-/// items) to a flat conjunction goal, plus the **named top-level variables
+/// items) to a flat conjunction predicate, plus the **named top-level variables
 /// in first-occurrence order** (display order for REPL solutions; `_`
 /// placeholders excluded, repeated names deduplicated to their first
 /// occurrence — one top-level entry is one scope).
@@ -99,25 +99,25 @@ impl std::fmt::Display for LowerError {
 /// Every lowered box head is resolved through the session ident table
 /// (forward hit, else UUIDv5 derivation — ADR-0023); the same records render
 /// heads back to names. A named clause literal in
-/// goal position lowers to a [`Goal::Define`]; the definition registers into
-/// the session clause store when the machine *runs* that goal, and `Define`
-/// goals carry their own scopes — clause variables never appear in the
+/// predicate position lowers to a [`Predicate::Define`]; the definition registers into
+/// the session clause store when the machine *runs* that predicate, and `Define`
+/// predicates carry their own scopes — clause variables never appear in the
 /// top-level named list (each clause literal is its own scope).
 pub fn lower(
     items: &[Spanned<Ast>],
     idents: &mut Idents,
-) -> Result<(Goal, Vec<(String, VarId)>), LowerError> {
+) -> Result<(Predicate, Vec<(String, VarId)>), LowerError> {
     let mut lw = Lowerer::new(idents);
-    let mut goals = Vec::new();
+    let mut predicates = Vec::new();
     for item in items {
-        goals.extend(lw.lower_goal_item(item)?);
+        predicates.extend(lw.lower_goal_item(item)?);
     }
-    Ok((Goal::Conj(goals), lw.named))
+    Ok((Predicate::Conj(predicates), lw.named))
 }
 
 /// Lower a single item in *expression position* to its IR term. Public so
 /// the printer round-trip tests can compare structures term-for-term (the
-/// goal-level entry discards lone data terms, which contribute no goal).
+/// predicate-level entry discards lone data terms, which contribute no predicate).
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn lower_term(item: &Spanned<Ast>, idents: &mut Idents) -> Result<Term, LowerError> {
     let mut lw = Lowerer::new(idents);
@@ -131,21 +131,21 @@ struct Lowerer<'t> {
     /// its parameters bind independently (phase 2 will consume them).
     scopes: Vec<HashMap<String, VarId>>,
     named: Vec<(String, VarId)>,
-    /// Splat hoists pending for the innermost enclosing goal (ADR-0013).
-    hoisted: Vec<Goal>,
+    /// Splat hoists pending for the innermost enclosing predicate (ADR-0013).
+    hoisted: Vec<Predicate>,
 }
 
 /// The head shape of a clause literal being lowered (phase ④).
 enum ClauseHead {
     /// Anonymous `[params]:: body end` — value form `clause(params,
-    /// goals)` (unchanged).
+    /// predicates)` (unchanged).
     Anonymous,
     /// Named `name(params):: body end` — value form `clause(name(params),
-    /// goals)` (language.md § Clause's documented named desugaring);
-    /// goal position defines under (name, arity).
+    /// predicates)` (language.md § Clause's documented named desugaring);
+    /// predicate position defines under (name, arity).
     Named(String),
     /// Bare-variable head `err:: body end` — value form `clause(err,
-    /// goals)`. Goal position is rejected (no store key); the catch
+    /// predicates)`. Predicate position is rejected (no store key); the catch
     /// handler consumes the same source form as its pattern.
     Var(String),
 }
@@ -193,7 +193,7 @@ impl<'t> Lowerer<'t> {
     }
 
     /// The ADR-0013 rewrite: hoist `head(out, ...items)` before the innermost
-    /// enclosing goal, return `out`. Operands lower first, so sibling splats
+    /// enclosing predicate, return `out`. Operands lower first, so sibling splats
     /// accumulate left-to-right and nested splats innermost-first.
     fn splat(&mut self, head: &str, items: &[Spanned<Ast>]) -> Result<Term, LowerError> {
         let out = self.fresh_unnamed();
@@ -203,7 +203,7 @@ impl<'t> Lowerer<'t> {
             args.push(self.lower_expr(item)?);
         }
         self.register(head);
-        self.hoisted.push(Goal::Call {
+        self.hoisted.push(Predicate::Call {
             head: head.to_string(),
             args,
         });
@@ -211,7 +211,7 @@ impl<'t> Lowerer<'t> {
     }
 
     /// Expression position: produces a [`Term`]; splat hoists accumulate in
-    /// `self.hoisted` for the enclosing goal to flush just before itself.
+    /// `self.hoisted` for the enclosing predicate to flush just before itself.
     fn lower_expr(&mut self, e: &Spanned<Ast>) -> Result<Term, LowerError> {
         match &e.node {
             Ast::Int(i) => Ok(Term::Int(*i)),
@@ -219,7 +219,7 @@ impl<'t> Lowerer<'t> {
             Ast::Bytes(b) => Ok(Term::Bytes(b.clone())),
             Ast::Str(s) => Ok(Term::Str(s.clone())),
             Ast::Ident(name) if name == "_" => Ok(self.fresh_unnamed()),
-            // Bare idents are always variables — `ok` is a var; the goal is
+            // Bare idents are always variables — `ok` is a var; the predicate is
             // spelled `ok()`.
             Ast::Ident(name) => Ok(self.named_var(name)),
             Ast::List(items) => {
@@ -262,7 +262,7 @@ impl<'t> Lowerer<'t> {
             // phase ③'s `list.collect` — registers nothing and gets no
             // builtin-collision check: a `log`-headed clause *value* is
             // legal data). Named forms keep their heads (the documented
-            // `clause(name(params), goals)` value shape, phase ④).
+            // `clause(name(params), predicates)` value shape, phase ④).
             Ast::ListClause(params, body) => self.lower_clause(ClauseHead::Anonymous, params, body),
             Ast::BoxClause(head, params, body) => {
                 self.lower_clause(ClauseHead::Named(head.clone()), params, body)
@@ -274,17 +274,25 @@ impl<'t> Lowerer<'t> {
             // fresh output var, an inline clause whose parameter list IS the
             // binding slot, and a splat-hoisted collect call. Free variables
             // are clause-local (see `lower_comprehension`).
-            Ast::ListComp { binding, goals } => {
-                self.lower_comprehension(std::slice::from_ref(binding), goals, "list.collect")
+            Ast::ListComp {
+                binding,
+                predicates,
+            } => {
+                self.lower_comprehension(std::slice::from_ref(binding), predicates, "list.collect")
             }
-            Ast::SetComp { binding, goals } => {
-                self.lower_comprehension(std::slice::from_ref(binding), goals, "map.collect")
-            }
-            Ast::MapComp { key, value, goals } => {
+            Ast::SetComp {
+                binding,
+                predicates,
+            } => self.lower_comprehension(std::slice::from_ref(binding), predicates, "map.collect"),
+            Ast::MapComp {
+                key,
+                value,
+                predicates,
+            } => {
                 let params = [(**key).clone(), (**value).clone()];
-                self.lower_comprehension(&params, goals, "map.collect")
+                self.lower_comprehension(&params, predicates, "map.collect")
             }
-            // Comparisons are 2-arg goals with no splat form; in *expression*
+            // Comparisons are 2-arg predicates with no splat form; in *expression*
             // position the operator is an ordinary box (ADR-0012): inert data.
             Ast::BinaryOp { op, lhs, rhs } if is_comparison(op) => {
                 let l = self.lower_expr(lhs)?;
@@ -303,30 +311,30 @@ impl<'t> Lowerer<'t> {
                 let r = self.lower_expr(rhs)?;
                 let out = self.fresh_unnamed();
                 self.register(op);
-                self.hoisted.push(Goal::Call {
+                self.hoisted.push(Predicate::Call {
                     head: op.to_string(),
                     args: vec![out.clone(), l, r],
                 });
                 Ok(out)
             }
-            // General splat over a goal call (ADR-0013).
+            // General splat over a predicate call (ADR-0013).
             Ast::PrefixOp { op, operand } if op == "@" => match &operand.node {
                 Ast::Box { head, items } => self.splat(head, items),
                 // Nested `@@...` collapses per the front end; lower the
                 // operand expression first so its own splats hoist first,
-                // then reject: ADR-0013 defines splat only over goal calls.
+                // then reject: ADR-0013 defines splat only over predicate calls.
                 _ => {
                     self.lower_expr(operand)?;
                     Err(LowerError::SplatNotACall)
                 }
             },
             // Unary minus in expression position splat-hoists `-(out, x)`
-            // (ADR-0026(9): negation is the output-first goal, the infix
+            // (ADR-0026(9): negation is the output-first predicate, the infix
             // ADR-0013 sugar extended to prefix) — `foo(-y)` and `z = -y`
             // compute, they do not hold box data. Other prefix operators
             // are ordinary boxes; in expression position they are inert
             // data. The evaluator rejects operator boxes only when *called*
-            // — the phase-1 plan pins the goal-position form to
+            // — the phase-1 plan pins the predicate-position form to
             // `Call{op, [operand]}` (which dispatch-misses at runtime for
             // `-`/1: no one-argument arm — negation needs an output slot).
             Ast::PrefixOp { op, operand } if op == "-" => {
@@ -343,13 +351,13 @@ impl<'t> Lowerer<'t> {
         }
     }
 
-    /// Goal position (a top-level item or a clause-body item): returns the
-    /// goals the item contributes, hoists flushed immediately before the
-    /// item's own call. A bare data term contributes no goal but still
+    /// Predicate position (a top-level item or a clause-body item): returns the
+    /// predicates the item contributes, hoists flushed immediately before the
+    /// item's own call. A bare data term contributes no predicate but still
     /// registers its variables (and its lowering errors still surface).
-    fn lower_goal_item(&mut self, item: &Spanned<Ast>) -> Result<Vec<Goal>, LowerError> {
+    fn lower_goal_item(&mut self, item: &Spanned<Ast>) -> Result<Vec<Predicate>, LowerError> {
         match &item.node {
-            // Goal-position control constructs (ADR-0022(b)/(g), phases ③/④):
+            // Predicate-position control constructs (ADR-0022(b)/(g), phases ③/④):
             // recognized by head name BEFORE the generic box-call path.
             // Expression position keeps them inert boxes (generic
             // `lower_expr` path — legal data, never dispatched).
@@ -358,17 +366,17 @@ impl<'t> Lowerer<'t> {
             {
                 self.lower_control_construct(head, items)
             }
-            // Named clause literal in goal position: a *definition*
-            // (ADR-0022(e) as amended). It lowers to `Goal::Define` — the
+            // Named clause literal in predicate position: a *definition*
+            // (ADR-0022(e) as amended). It lowers to `Predicate::Define` — the
             // session clause store registers it when the machine runs the
-            // goal. A builtin-headed definition is rejected here (dispatch
+            // predicate. A builtin-headed definition is rejected here (dispatch
             // checks builtins first, so it could never be reached);
             // `VALUE_HEAD_NAMES` collisions stay legal (those are value-box
             // heads, not callables). Expression-position named clauses keep
             // the inert data path in `lower_expr` — no registration, no
             // collision check there. The stored clause carries its head
             // (`head: Some(box(name, params))`, phase ④) so the store's
-            // clause, its materialized value, and `goal_value`'s Define arm
+            // clause, its materialized value, and `predicate_value`'s Define arm
             // agree on the documented named shape.
             Ast::BoxClause(head, params, body) => {
                 if builtins::HEAD_NAMES.contains(&head.as_str()) {
@@ -379,16 +387,16 @@ impl<'t> Lowerer<'t> {
                 }
                 let clause = self.lower_clause(ClauseHead::Named(head.clone()), params, body)?;
                 self.register(head);
-                let mut out: Vec<Goal> = self.hoisted.drain(..).collect();
-                out.push(Goal::Define {
+                let mut out: Vec<Predicate> = self.hoisted.drain(..).collect();
+                out.push(Predicate::Define {
                     name: head.clone(),
                     clause,
                 });
                 Ok(out)
             }
-            // Bare-head clause literal in goal position: rejected — a bare
+            // Bare-head clause literal in predicate position: rejected — a bare
             // head has no (name, arity) store key (ADR-0022(e)); only the
-            // catch handler consumes `err::` (as `Goal::Catch`'s pattern).
+            // catch handler consumes `err::` (as `Predicate::Catch`'s pattern).
             Ast::VarClause(_, _) => Err(LowerError::BareHeadDefinition),
             Ast::Box { head, items } => {
                 let mut args = Vec::with_capacity(items.len());
@@ -396,8 +404,8 @@ impl<'t> Lowerer<'t> {
                     args.push(self.lower_expr(arg)?);
                 }
                 self.register(head);
-                let mut out: Vec<Goal> = self.hoisted.drain(..).collect();
-                out.push(Goal::Call {
+                let mut out: Vec<Predicate> = self.hoisted.drain(..).collect();
+                out.push(Predicate::Call {
                     head: head.to_string(),
                     args,
                 });
@@ -407,20 +415,20 @@ impl<'t> Lowerer<'t> {
                 let l = self.lower_expr(lhs)?;
                 let r = self.lower_expr(rhs)?;
                 self.register(op);
-                let mut out: Vec<Goal> = self.hoisted.drain(..).collect();
-                out.push(Goal::Call {
+                let mut out: Vec<Predicate> = self.hoisted.drain(..).collect();
+                out.push(Predicate::Call {
                     head: op.to_string(),
                     args: vec![l, r],
                 });
                 Ok(out)
             }
-            // Arithmetic as a whole item: the splat lift *is* the goal (the
+            // Arithmetic as a whole item: the splat lift *is* the predicate (the
             // fresh output var is discarded).
             Ast::BinaryOp { .. } => {
                 self.lower_expr(item)?;
                 Ok(self.hoisted.drain(..).collect())
             }
-            // Same for a goal-position `@` (which errors if not over a call).
+            // Same for a predicate-position `@` (which errors if not over a call).
             Ast::PrefixOp { op, .. } if op == "@" => {
                 self.lower_expr(item)?;
                 Ok(self.hoisted.drain(..).collect())
@@ -430,8 +438,8 @@ impl<'t> Lowerer<'t> {
             Ast::PrefixOp { op, operand } => {
                 let t = self.lower_expr(operand)?;
                 self.register(op);
-                let mut out: Vec<Goal> = self.hoisted.drain(..).collect();
-                out.push(Goal::Call {
+                let mut out: Vec<Predicate> = self.hoisted.drain(..).collect();
+                out.push(Predicate::Call {
                     head: op.to_string(),
                     args: vec![t],
                 });
@@ -448,14 +456,14 @@ impl<'t> Lowerer<'t> {
 
     /// Clause literal: parameters and body lower in a fresh scope (the
     /// clause's own variable namespace); the result is the [`Term::Clause`]
-    /// data form with the head shape `head` asks for (for a goal-position
-    /// *named* clause the caller wraps it in a [`Goal::Define`]).
+    /// data form with the head shape `head` asks for (for a predicate-position
+    /// *named* clause the caller wraps it in a [`Predicate::Define`]).
     ///
     /// Splat hoists from parameter expressions belong to the clause
-    /// (ADR-0013's innermost-enclosing-goal rule applied to clause heads):
+    /// (ADR-0013's innermost-enclosing-predicate rule applied to clause heads):
     /// they are captured locally — without disturbing hoists pending for the
-    /// enclosing goal — and fused to the **END of the stored body**, after
-    /// all body goals. Phase ③ supersedes the phase-② plan pin ("param-
+    /// enclosing predicate — and fused to the **END of the stored body**, after
+    /// all body predicates. Phase ③ supersedes the phase-② plan pin ("param-
     /// hoists run at call time, at the front of the body") with this
     /// placement; rationale:
     ///
@@ -494,18 +502,18 @@ impl<'t> Lowerer<'t> {
             pt.push(self.lower_expr(p)?);
         }
         // Capture exactly the hoists the parameters produced; anything
-        // pending below `hoist_base` belongs to an enclosing goal and stays
-        // pending. The captured hoists fuse AFTER the body goals (end
+        // pending below `hoist_base` belongs to an enclosing predicate and stays
+        // pending. The captured hoists fuse AFTER the body predicates (end
         // placement — see the doc comment above).
-        let param_hoists: Vec<Goal> = self.hoisted.drain(hoist_base..).collect();
-        let mut fused: Vec<Goal> = Vec::new();
+        let param_hoists: Vec<Predicate> = self.hoisted.drain(hoist_base..).collect();
+        let mut fused: Vec<Predicate> = Vec::new();
         for item in body {
             fused.extend(self.lower_goal_item(item)?);
         }
         fused.extend(param_hoists);
         self.scopes.pop();
         // The head term: `Some(box(name, params))` for named forms (the
-        // documented `clause(name(params), goals)` value shape), `Some(var)`
+        // documented `clause(name(params), predicates)` value shape), `Some(var)`
         // for bare-variable heads, `None` for anonymous forms.
         let head_term = match &head {
             ClauseHead::Named(name) => Some(Term::Box {
@@ -526,62 +534,62 @@ impl<'t> Lowerer<'t> {
         })
     }
 
-    /// ADR-0014/0015: comprehensions are exact sugar — `[x for goals]` ≡
-    /// `@list.collect([x]:: goals end)`: a fresh output var, an inline
+    /// ADR-0014/0015: comprehensions are exact sugar — `[x for predicates]` ≡
+    /// `@list.collect([x]:: predicates end)`: a fresh output var, an inline
     /// clause whose parameter list IS the binding slot(s) (ADR-0015 —
     /// clause-head slots, so expression heads work via `lower_clause`'s
     /// end-placed param hoists), and a splat-hoisted collect call. The hoist
     /// lands in `self.hoisted`, so the existing flush machinery gives the
     /// ADR-0014 rewrite for free: the collect call hoists immediately before
-    /// the innermost enclosing goal, sibling splats left-to-right, nested
+    /// the innermost enclosing predicate, sibling splats left-to-right, nested
     /// splats innermost-first, and a comprehension nested inside another
     /// splat composes without new rules.
     ///
     /// **Free variables are clause-local** (plan pin): `lower_clause` lowers
-    /// the binding and the body goals in a fresh scope, and the collect's
-    /// alpha-rename at run time covers the whole clause tree — a body goal
+    /// the binding and the body predicates in a fresh scope, and the collect's
+    /// alpha-rename at run time covers the whole clause tree — a body predicate
     /// cannot co-refer with an enclosing variable (`y = 5, l = [x for ok(),
     /// x = y]` collects `[_]`, not `[5]` — the body's `y` is a fresh,
     /// never-bound clause var). This matches the direct spelling
     /// `list.collect(l, [x]:: … end)` exactly (inline clause literals have
     /// their own scope — phase-② behavior) and is forced by the
     /// architecture: whole-tree renaming would detach any outer alias.
-    /// ADR-0014's "the body goals see exactly the enclosing scope" reads as
+    /// ADR-0014's "the body predicates see exactly the enclosing scope" reads as
     /// "scope = the desugared clause literal's own scope at the point of
     /// use" — flagged for the next doc pass.
     fn lower_comprehension(
         &mut self,
         bindings: &[Spanned<Ast>],
-        goals: &[Spanned<Ast>],
+        predicates: &[Spanned<Ast>],
         collect_head: &'static str,
     ) -> Result<Term, LowerError> {
         let out = self.fresh_unnamed();
-        let clause = self.lower_clause(ClauseHead::Anonymous, bindings, goals)?;
+        let clause = self.lower_clause(ClauseHead::Anonymous, bindings, predicates)?;
         self.register(collect_head);
-        self.hoisted.push(Goal::Call {
+        self.hoisted.push(Predicate::Call {
             head: collect_head.to_string(),
             args: vec![out.clone(), clause],
         });
         Ok(out)
     }
 
-    /// Goal-position `try_then_else([try...], [then...], [else...])`,
+    /// Predicate-position `try_then_else([try...], [then...], [else...])`,
     /// `try_and([a...], [b...])` (ADR-0022(b)/(g)), and — phase ④ —
     /// `catch(handler, [body...])` (language.md § Dynamic Scope). The block
-    /// arguments must be list literals; their elements lower as goal items
+    /// arguments must be list literals; their elements lower as predicate items
     /// in the CURRENT scope — blocks share the enclosing scope (their
-    /// variables co-refer with surrounding goals, unlike clause bodies).
-    /// `try_then_else` produces [`Goal::IfElse`]; `try_and` is ordinary
+    /// variables co-refer with surrounding predicates, unlike clause bodies).
+    /// `try_then_else` produces [`Predicate::IfElse`]; `try_and` is ordinary
     /// sequential conjunction (the ADR-0022(b) documented simplification —
     /// the ADR-0011 concurrent version lands over the same kernel later);
-    /// `catch` produces [`Goal::Catch`] via [`Lowerer::lower_catch`].
+    /// `catch` produces [`Predicate::Catch`] via [`Lowerer::lower_catch`].
     /// Malformed forms (wrong arity, non-list block) are
     /// [`LowerError::ControlBlockShape`] / [`LowerError::CatchShape`].
     fn lower_control_construct(
         &mut self,
         head: &str,
         items: &[Spanned<Ast>],
-    ) -> Result<Vec<Goal>, LowerError> {
+    ) -> Result<Vec<Predicate>, LowerError> {
         if head == "catch" {
             return self.lower_catch(items);
         }
@@ -596,35 +604,35 @@ impl<'t> Lowerer<'t> {
         if items.len() != expected {
             return Err(malformed());
         }
-        let mut blocks: Vec<Vec<Goal>> = Vec::with_capacity(expected);
+        let mut blocks: Vec<Vec<Predicate>> = Vec::with_capacity(expected);
         for item in items {
-            let Ast::List(goal_items) = &item.node else {
+            let Ast::List(predicate_items) = &item.node else {
                 return Err(malformed());
             };
-            let mut goals = Vec::with_capacity(goal_items.len());
-            for g in goal_items {
-                goals.extend(self.lower_goal_item(g)?);
+            let mut predicates = Vec::with_capacity(predicate_items.len());
+            for g in predicate_items {
+                predicates.extend(self.lower_goal_item(g)?);
             }
-            blocks.push(goals);
+            blocks.push(predicates);
         }
         if head == "try_and" {
             // Sequential conjunction: concatenate in order (the machine's
-            // Conj arm splices elementwise; a flat vector is the same goal
+            // Conj arm splices elementwise; a flat vector is the same predicate
             // sequence a clause body would carry).
             Ok(blocks.into_iter().flatten().collect())
         } else {
-            let else_goals = blocks.pop().expect("3 blocks");
-            let then_goals = blocks.pop().expect("3 blocks");
-            let try_goals = blocks.pop().expect("3 blocks");
-            Ok(vec![Goal::IfElse {
-                try_goals,
-                then_goals,
-                else_goals,
+            let else_predicates = blocks.pop().expect("3 blocks");
+            let then_predicates = blocks.pop().expect("3 blocks");
+            let try_predicates = blocks.pop().expect("3 blocks");
+            Ok(vec![Predicate::IfElse {
+                try_predicates,
+                then_predicates,
+                else_predicates,
             }])
         }
     }
 
-    /// Goal-position `catch(handler, [body...])` (language.md § Dynamic
+    /// Predicate-position `catch(handler, [body...])` (language.md § Dynamic
     /// Scope & Nonlocal Flow, ADR-0022(g)/(h)): the handler is a headful
     /// clause literal (`bar(message):: ... end`) or a bare variable (`err::
     /// ... end` — the ADR-0016 catch-all); the body is a list literal.
@@ -632,17 +640,17 @@ impl<'t> Lowerer<'t> {
     /// the catch body all lower in the CURRENT scope (the IfElse-blocks
     /// precedent, not the clause-body precedent — the pinned v1
     /// handler-scope stance). One scope across handler head, handler body,
-    /// catch body, and the enclosing goals: pattern variables are ordinary
-    /// enclosing-scope variables, visible to the handler body, to the goals
+    /// catch body, and the enclosing predicates: pattern variables are ordinary
+    /// enclosing-scope variables, visible to the handler body, to the predicates
     /// after the catch block, and to the REPL solution line. A headless
     /// (anonymous `[params]::`) handler is a [`LowerError::CatchShape`] —
     /// there is no head pattern to unify against (matching is unification
     /// on the thrown value, ADR-0016 §7; a param list is not a pattern).
     /// Malformed forms (wrong arity, non-list body, non-clause handler) are
     /// likewise [`LowerError::CatchShape`]. A splat hoist raised while
-    /// lowering the head pattern flushes before the catch goal (the
-    /// ordinary goal-item flush).
-    fn lower_catch(&mut self, items: &[Spanned<Ast>]) -> Result<Vec<Goal>, LowerError> {
+    /// lowering the head pattern flushes before the catch predicate (the
+    /// ordinary predicate-item flush).
+    fn lower_catch(&mut self, items: &[Spanned<Ast>]) -> Result<Vec<Predicate>, LowerError> {
         let malformed = || LowerError::CatchShape("catch expects catch(handler, [body...])");
         if items.len() != 2 {
             return Err(malformed());
@@ -686,7 +694,7 @@ impl<'t> Lowerer<'t> {
             }
             _ => return Err(malformed()),
         };
-        // Item 1: the catch body — a list literal, elements lower as goal
+        // Item 1: the catch body — a list literal, elements lower as predicate
         // items in the current scope.
         let Ast::List(body_items) = &items[1].node else {
             return Err(LowerError::CatchShape("catch body must be a list literal"));
@@ -695,11 +703,11 @@ impl<'t> Lowerer<'t> {
         for g in body_items {
             body.extend(self.lower_goal_item(g)?);
         }
-        // Flush any hoists the head pattern raised before the catch goal
+        // Flush any hoists the head pattern raised before the catch predicate
         // (lower_goal_item drains per item everywhere else; the pattern is
         // the one term-shaped lowering here).
-        let mut out: Vec<Goal> = self.hoisted.drain(..).collect();
-        out.push(Goal::Catch {
+        let mut out: Vec<Predicate> = self.hoisted.drain(..).collect();
+        out.push(Predicate::Catch {
             pattern,
             handler_body,
             body,
@@ -717,18 +725,18 @@ mod tests {
     use super::*;
     use crate::parser::parse_top;
 
-    fn lower_src(src: &str) -> Result<(Goal, Vec<(String, VarId)>), LowerError> {
+    fn lower_src(src: &str) -> Result<(Predicate, Vec<(String, VarId)>), LowerError> {
         let items = parse_top(src).unwrap_or_else(|e| panic!("parse failed for {src:?}: {e:?}"));
         let mut idents = Idents::new();
         lower(&items, &mut idents)
     }
 
-    fn flat(goals: &[Goal]) -> Vec<Goal> {
+    fn flat(predicates: &[Predicate]) -> Vec<Predicate> {
         // unfold the top-level Conj for positional assertions
         let mut out = Vec::new();
-        for g in goals {
+        for g in predicates {
             match g {
-                Goal::Conj(gs) => out.extend(gs.clone()),
+                Predicate::Conj(gs) => out.extend(gs.clone()),
                 other => out.push(other.clone()),
             }
         }
@@ -737,12 +745,12 @@ mod tests {
 
     #[test]
     fn arith_splat_hoists_output_first() {
-        // `a + b` ≡ @+(a, b): hoist +(t, a, b); no enclosing goal, so the
-        // hoist is the whole goal (ADR-0013 / ADR-0012)
-        let goals = flat(&[lower_src("a + b").unwrap().0]);
-        assert_eq!(goals.len(), 1);
-        match &goals[0] {
-            Goal::Call { head, args } => {
+        // `a + b` ≡ @+(a, b): hoist +(t, a, b); no enclosing predicate, so the
+        // hoist is the whole predicate (ADR-0013 / ADR-0012)
+        let predicates = flat(&[lower_src("a + b").unwrap().0]);
+        assert_eq!(predicates.len(), 1);
+        match &predicates[0] {
+            Predicate::Call { head, args } => {
                 assert_eq!(head, "+");
                 assert_eq!(args.len(), 3);
                 assert!(matches!(&args[0], Term::Var { name: None, .. }));
@@ -756,17 +764,17 @@ mod tests {
     #[test]
     fn nested_arith_splats_hoist_innermost_first() {
         // a + b * c → *(t1, b, c) then +(t2, a, t1) (ADR-0013)
-        let goals = flat(&[lower_src("a + b * c").unwrap().0]);
-        let heads: Vec<&str> = goals
+        let predicates = flat(&[lower_src("a + b * c").unwrap().0]);
+        let heads: Vec<&str> = predicates
             .iter()
             .map(|g| match g {
-                Goal::Call { head, .. } => head.as_str(),
-                other => panic!("unexpected goal {other:?}"),
+                Predicate::Call { head, .. } => head.as_str(),
+                other => panic!("unexpected predicate {other:?}"),
             })
             .collect();
         assert_eq!(heads, vec!["*", "+"]);
-        match &goals[1] {
-            Goal::Call { args, .. } => {
+        match &predicates[1] {
+            Predicate::Call { args, .. } => {
                 // +(t2, a, t1): rhs is the multiplication's fresh output
                 assert!(matches!(&args[2], Term::Var { name: None, .. }));
             }
@@ -777,17 +785,17 @@ mod tests {
     #[test]
     fn general_splat_hoists_before_enclosing_call() {
         // foo(1, @bar(2)) → bar(t, 2), foo(1, t)
-        let goals = flat(&[lower_src("foo(1, @bar(2))").unwrap().0]);
-        let heads: Vec<&str> = goals
+        let predicates = flat(&[lower_src("foo(1, @bar(2))").unwrap().0]);
+        let heads: Vec<&str> = predicates
             .iter()
             .map(|g| match g {
-                Goal::Call { head, .. } => head.as_str(),
-                other => panic!("unexpected goal {other:?}"),
+                Predicate::Call { head, .. } => head.as_str(),
+                other => panic!("unexpected predicate {other:?}"),
             })
             .collect();
         assert_eq!(heads, vec!["bar", "foo"]);
-        match &goals[1] {
-            Goal::Call { args, .. } => {
+        match &predicates[1] {
+            Predicate::Call { args, .. } => {
                 assert!(matches!(&args[1], Term::Var { name: None, .. }));
             }
             _ => unreachable!(),
@@ -796,22 +804,22 @@ mod tests {
 
     #[test]
     fn comparisons_lower_to_two_arg_calls() {
-        let goals = flat(&[lower_src("x < y").unwrap().0]);
-        match &goals[0] {
-            Goal::Call { head, args } => {
+        let predicates = flat(&[lower_src("x < y").unwrap().0]);
+        match &predicates[0] {
+            Predicate::Call { head, args } => {
                 assert_eq!(head, "<");
                 assert_eq!(args.len(), 2);
             }
-            other => panic!("unexpected goal {other:?}"),
+            other => panic!("unexpected predicate {other:?}"),
         }
-        // `=` is the unification goal, no output var
-        let (goal, named) = lower_src("x = 1 + 2").unwrap();
-        let goals = flat(&[goal]);
-        let heads: Vec<&str> = goals
+        // `=` is the unification predicate, no output var
+        let (predicate, named) = lower_src("x = 1 + 2").unwrap();
+        let predicates = flat(&[predicate]);
+        let heads: Vec<&str> = predicates
             .iter()
             .map(|g| match g {
-                Goal::Call { head, .. } => head.as_str(),
-                other => panic!("unexpected goal {other:?}"),
+                Predicate::Call { head, .. } => head.as_str(),
+                other => panic!("unexpected predicate {other:?}"),
             })
             .collect();
         assert_eq!(heads, vec!["+", "="]);
@@ -838,19 +846,19 @@ mod tests {
 
     #[test]
     fn comprehension_lowers_to_the_collect_desugaring() {
-        // ADR-0014: `[x for goals]` ≡ @list.collect([x]:: goals end) — a
+        // ADR-0014: `[x for predicates]` ≡ @list.collect([x]:: predicates end) — a
         // fresh output var, the hoisted collect call, the binding as the
         // clause's single param
-        let (goal, named) = lower_src("list = [x for goal(y), another(x, y)]").unwrap();
+        let (predicate, named) = lower_src("list = [x for predicate(y), another(x, y)]").unwrap();
         assert_eq!(
             named.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
             vec!["list"],
             "the comprehension's fresh output var is unnamed"
         );
-        let goals = flat(&[goal]);
-        assert_eq!(goals.len(), 2);
-        let Goal::Call { head, args } = &goals[0] else {
-            panic!("expected the collect hoist, got {:?}", goals[0])
+        let predicates = flat(&[predicate]);
+        assert_eq!(predicates.len(), 2);
+        let Predicate::Call { head, args } = &predicates[0] else {
+            panic!("expected the collect hoist, got {:?}", predicates[0])
         };
         assert_eq!(head, "list.collect");
         assert_eq!(args.len(), 2);
@@ -861,13 +869,15 @@ mod tests {
         assert_eq!(params.len(), 1, "the binding IS the head slot (ADR-0015)");
         assert!(matches!(&params[0], Term::Var { name: Some(n), .. } if n == "x"));
         assert_eq!(body.len(), 2);
-        assert!(matches!(&body[0], Goal::Call { head, .. } if head == "goal"));
-        assert!(matches!(&body[1], Goal::Call { head, .. } if head == "another"));
-        assert!(matches!(&goals[1], Goal::Call { head, args } if head == "=" && args.len() == 2));
+        assert!(matches!(&body[0], Predicate::Call { head, .. } if head == "predicate"));
+        assert!(matches!(&body[1], Predicate::Call { head, .. } if head == "another"));
+        assert!(
+            matches!(&predicates[1], Predicate::Call { head, args } if head == "=" && args.len() == 2)
+        );
         // set form: map.collect with a 1-param clause
-        let (goal, _) = lower_src("s = {x for goal(x)}").unwrap();
-        let goals = flat(&[goal]);
-        let Goal::Call { head, args } = &goals[0] else {
+        let (predicate, _) = lower_src("s = {x for predicate(x)}").unwrap();
+        let predicates = flat(&[predicate]);
+        let Predicate::Call { head, args } = &predicates[0] else {
             panic!("expected the collect hoist")
         };
         assert_eq!(head, "map.collect");
@@ -877,9 +887,9 @@ mod tests {
         assert_eq!(params.len(), 1);
         // pair form: map.collect with a 2-param clause (ADR-0005's pair
         // binding = the two-parameter inline clause)
-        let (goal, _) = lower_src("m = {k => v for goal(k)}").unwrap();
-        let goals = flat(&[goal]);
-        let Goal::Call { head, args } = &goals[0] else {
+        let (predicate, _) = lower_src("m = {k => v for predicate(k)}").unwrap();
+        let predicates = flat(&[predicate]);
+        let Predicate::Call { head, args } = &predicates[0] else {
             panic!("expected the collect hoist")
         };
         assert_eq!(head, "map.collect");
@@ -891,20 +901,20 @@ mod tests {
 
     #[test]
     fn comprehension_free_variables_are_clause_local() {
-        // Plan pin: the binding and body goals lower in lower_clause's
+        // Plan pin: the binding and body predicates lower in lower_clause's
         // fresh scope, and the collect's alpha-rename covers the whole
-        // clause tree — a body goal cannot co-refer with an enclosing
+        // clause tree — a body predicate cannot co-refer with an enclosing
         // variable. `y = 5, l = [x for ok(), x = y]` collects [_], not [5].
-        let (goal, named) = lower_src("y = 5, l = [x for ok(), x = y]").unwrap();
+        let (predicate, named) = lower_src("y = 5, l = [x for ok(), x = y]").unwrap();
         let top_y = &named.iter().find(|(n, _)| n == "y").expect("top-level y").1;
-        let goals = flat(&[goal]);
-        let Goal::Call { args, .. } = &goals[1] else {
+        let predicates = flat(&[predicate]);
+        let Predicate::Call { args, .. } = &predicates[1] else {
             panic!("expected the collect hoist")
         };
         let Term::Clause { body, .. } = &args[1] else {
             panic!("expected the inline clause")
         };
-        let Goal::Call { args, .. } = &body[1] else {
+        let Predicate::Call { args, .. } = &body[1] else {
             panic!("expected =(x, y)")
         };
         let Term::Var { id: body_y, .. } = &args[1] else {
@@ -917,11 +927,11 @@ mod tests {
     fn head_expression_comprehension_has_the_range_goal_before_the_hoist() {
         // `[n * n for range.to(n, 1, 4)]`: the binding is a clause-head
         // slot; the head expression's splat hoist *(t, n, n) fuses AFTER
-        // the body goals (end placement) — the item-1 regression that makes
+        // the body predicates (end placement) — the item-1 regression that makes
         // expression heads computable in reverse
-        let (goal, _) = lower_src("l = [n * n for range.to(n, 1, 4)]").unwrap();
-        let goals = flat(&[goal]);
-        let Goal::Call { args, .. } = &goals[0] else {
+        let (predicate, _) = lower_src("l = [n * n for range.to(n, 1, 4)]").unwrap();
+        let predicates = flat(&[predicate]);
+        let Predicate::Call { args, .. } = &predicates[0] else {
             panic!("expected the collect hoist")
         };
         let Term::Clause { params, body, .. } = &args[1] else {
@@ -931,8 +941,8 @@ mod tests {
         let heads: Vec<&str> = body
             .iter()
             .map(|g| match g {
-                Goal::Call { head, .. } => head.as_str(),
-                other => panic!("unexpected goal {other:?}"),
+                Predicate::Call { head, .. } => head.as_str(),
+                other => panic!("unexpected predicate {other:?}"),
             })
             .collect();
         assert_eq!(heads, vec!["range.to", "*"]);
@@ -942,9 +952,9 @@ mod tests {
     fn clause_head_reverse_mode_stores_body_before_hoist() {
         // item 1: `p(x + 1, y):: range.to(x, 1, 3) end` stores range.to
         // AHEAD of the head-expression hoist +(t, x, 1)
-        let (goal, _) = lower_src("p(x + 1, y):: range.to(x, 1, 3) end").unwrap();
-        let goals = flat(&[goal]);
-        let Goal::Define { clause, .. } = &goals[0] else {
+        let (predicate, _) = lower_src("p(x + 1, y):: range.to(x, 1, 3) end").unwrap();
+        let predicates = flat(&[predicate]);
+        let Predicate::Define { clause, .. } = &predicates[0] else {
             panic!("expected Define")
         };
         let Term::Clause { body, .. } = clause else {
@@ -953,8 +963,8 @@ mod tests {
         let heads: Vec<&str> = body
             .iter()
             .map(|g| match g {
-                Goal::Call { head, .. } => head.as_str(),
-                other => panic!("unexpected goal {other:?}"),
+                Predicate::Call { head, .. } => head.as_str(),
+                other => panic!("unexpected predicate {other:?}"),
             })
             .collect();
         assert_eq!(heads, vec!["range.to", "+"]);
@@ -962,46 +972,46 @@ mod tests {
 
     #[test]
     fn control_constructs_lower_in_the_current_scope() {
-        // try_and ≡ sequential conjunction: the blocks' goals concatenate
+        // try_and ≡ sequential conjunction: the blocks' predicates concatenate
         // in order
-        let (goal, _) = lower_src("try_and([a = 1], [b = 2])").unwrap();
-        let goals = flat(&[goal]);
-        let heads: Vec<&str> = goals
+        let (predicate, _) = lower_src("try_and([a = 1], [b = 2])").unwrap();
+        let predicates = flat(&[predicate]);
+        let heads: Vec<&str> = predicates
             .iter()
             .map(|g| match g {
-                Goal::Call { head, .. } => head.as_str(),
-                other => panic!("unexpected goal {other:?}"),
+                Predicate::Call { head, .. } => head.as_str(),
+                other => panic!("unexpected predicate {other:?}"),
             })
             .collect();
         assert_eq!(heads, vec!["=", "="]);
         // blocks share the enclosing scope: the x in the second block is
-        // the TOP-LEVEL x (one VarId across blocks and the enclosing goal)
-        let (goal, named) = lower_src("x = 0, try_and([x = 1], [y = x])").unwrap();
+        // the TOP-LEVEL x (one VarId across blocks and the enclosing predicate)
+        let (predicate, named) = lower_src("x = 0, try_and([x = 1], [y = x])").unwrap();
         let top_x = &named.iter().find(|(n, _)| n == "x").expect("top x").1;
-        let goals = flat(&[goal]);
-        assert_eq!(goals.len(), 3);
-        let Goal::Call { args, .. } = &goals[2] else {
+        let predicates = flat(&[predicate]);
+        assert_eq!(predicates.len(), 3);
+        let Predicate::Call { args, .. } = &predicates[2] else {
             panic!("expected =(y, x)")
         };
         let Term::Var { id: block_x, .. } = &args[1] else {
             panic!("expected a var")
         };
         assert_eq!(block_x, top_x);
-        // try_then_else → Goal::IfElse with three lowered blocks
-        let (goal, _) = lower_src("try_then_else([a = 1], [b = 2], [c = 3])").unwrap();
-        let goals = flat(&[goal]);
-        assert_eq!(goals.len(), 1);
-        let Goal::IfElse {
-            try_goals,
-            then_goals,
-            else_goals,
-        } = &goals[0]
+        // try_then_else → Predicate::IfElse with three lowered blocks
+        let (predicate, _) = lower_src("try_then_else([a = 1], [b = 2], [c = 3])").unwrap();
+        let predicates = flat(&[predicate]);
+        assert_eq!(predicates.len(), 1);
+        let Predicate::IfElse {
+            try_predicates,
+            then_predicates,
+            else_predicates,
+        } = &predicates[0]
         else {
-            panic!("expected IfElse, got {:?}", goals[0])
+            panic!("expected IfElse, got {:?}", predicates[0])
         };
-        assert_eq!(try_goals.len(), 1);
-        assert_eq!(then_goals.len(), 1);
-        assert_eq!(else_goals.len(), 1);
+        assert_eq!(try_predicates.len(), 1);
+        assert_eq!(then_predicates.len(), 1);
+        assert_eq!(else_predicates.len(), 1);
     }
 
     #[test]
@@ -1040,11 +1050,11 @@ mod tests {
         // ADR-0014 composition: foo([x for ok()]) → the collect hoists
         // before foo's call (ADR-0013's textual, innermost-first order —
         // no new lowering rules)
-        let (goal, _) = lower_src("foo([x for ok()])").unwrap();
-        let goals = flat(&[goal]);
-        assert_eq!(goals.len(), 2);
-        assert!(matches!(&goals[0], Goal::Call { head, .. } if head == "list.collect"));
-        assert!(matches!(&goals[1], Goal::Call { head, .. } if head == "foo"));
+        let (predicate, _) = lower_src("foo([x for ok()])").unwrap();
+        let predicates = flat(&[predicate]);
+        assert_eq!(predicates.len(), 2);
+        assert!(matches!(&predicates[0], Predicate::Call { head, .. } if head == "list.collect"));
+        assert!(matches!(&predicates[1], Predicate::Call { head, .. } if head == "foo"));
     }
 
     #[test]
@@ -1059,11 +1069,11 @@ mod tests {
         ] {
             let items = parse_top(src).unwrap();
             let mut idents = Idents::new();
-            // the goal-position lowering of `x = ...` — the rhs goes through
+            // the predicate-position lowering of `x = ...` — the rhs goes through
             // lower_expr; assert it produces an = call over a Box term
-            let (goal, _) = lower(&items, &mut idents).unwrap();
-            let goals = flat(&[goal]);
-            let Goal::Call { head, args } = &goals[goals.len() - 1] else {
+            let (predicate, _) = lower(&items, &mut idents).unwrap();
+            let predicates = flat(&[predicate]);
+            let Predicate::Call { head, args } = &predicates[predicates.len() - 1] else {
                 panic!("expected = call")
             };
             assert_eq!(head, "=");
@@ -1109,10 +1119,10 @@ mod tests {
             );
         }
         // the migrated test.* heads are un-reserved (ADR-0025's Tier-M
-        // migration): a session definition lowers to Goal::Define and
+        // migration): a session definition lowers to Predicate::Define and
         // shadows the glossary clause per the dispatch precedence
-        let (goal, _) = lower_src("test.ok(x):: ok() end").unwrap();
-        assert!(matches!(goal, Goal::Conj(_)));
+        let (predicate, _) = lower_src("test.ok(x):: ok() end").unwrap();
+        assert!(matches!(predicate, Predicate::Conj(_)));
     }
 
     #[test]
@@ -1120,25 +1130,25 @@ mod tests {
         // ADR-0026: the phase-① deferral is retired — `Ast::Float` lowers to
         // `Term::Float` (NaN canonicalizes at construction, so `-nan` in
         // source and `nan` carry the same value once materialized)
-        let (goal, _) = lower_src("x = 1.5").unwrap();
-        let goals = flat(&[goal]);
-        assert_eq!(goals.len(), 1);
+        let (predicate, _) = lower_src("x = 1.5").unwrap();
+        let predicates = flat(&[predicate]);
+        assert_eq!(predicates.len(), 1);
         assert!(matches!(
-            &goals[0],
-            Goal::Call { head, args }
+            &predicates[0],
+            Predicate::Call { head, args }
                 if head == "=" && matches!(args[1], Term::Float(f) if f == 1.5)
         ));
         // negative floats fold at parse; lowering is uniform
-        let (goal, _) = lower_src("x = -1.5").unwrap();
+        let (predicate, _) = lower_src("x = -1.5").unwrap();
         assert!(matches!(
-            &flat(&[goal])[0],
-            Goal::Call { args, .. } if matches!(args[1], Term::Float(_))
+            &flat(&[predicate])[0],
+            Predicate::Call { args, .. } if matches!(args[1], Term::Float(_))
         ));
         // expression position (a call argument)
-        let (goal, _) = lower_src("foo(1.5)").unwrap();
+        let (predicate, _) = lower_src("foo(1.5)").unwrap();
         assert!(matches!(
-            &flat(&[goal])[0],
-            Goal::Call { args, .. } if matches!(args[0], Term::Float(_))
+            &flat(&[predicate])[0],
+            Predicate::Call { args, .. } if matches!(args[0], Term::Float(_))
         ));
     }
 
@@ -1146,38 +1156,38 @@ mod tests {
     fn bytes_literals_lower() {
         // ADR-0027: `Ast::Bytes` lowers to `Term::Bytes` — every parsed
         // literal now reaches the machine (the deferral variant is gone)
-        let (goal, _) = lower_src("x = $A9F4_F00F").unwrap();
+        let (predicate, _) = lower_src("x = $A9F4_F00F").unwrap();
         assert!(matches!(
-            &flat(&[goal])[0],
-            Goal::Call { head, args }
+            &flat(&[predicate])[0],
+            Predicate::Call { head, args }
                 if head == "=" && matches!(&args[1], Term::Bytes(b) if *b == [0xA9, 0xF4, 0xF0, 0x0F])
         ));
         // empty bytes: `$` alone
-        let (goal, _) = lower_src("x = $").unwrap();
+        let (predicate, _) = lower_src("x = $").unwrap();
         assert!(matches!(
-            &flat(&[goal])[0],
-            Goal::Call { args, .. } if matches!(&args[1], Term::Bytes(b) if b.is_empty())
+            &flat(&[predicate])[0],
+            Predicate::Call { args, .. } if matches!(&args[1], Term::Bytes(b) if b.is_empty())
         ));
     }
 
     #[test]
     fn unary_minus_splat_hoists_negation() {
         // ADR-0026(9): prefix `-` over a non-literal is the output-first
-        // negation call, splat-hoisted ahead of the enclosing goal (the
+        // negation call, splat-hoisted ahead of the enclosing predicate (the
         // infix ADR-0013 sugar extended to prefix; the inert `-(y)` box
         // stance is retired)
-        let (goal, _) = lower_src("z = -y").unwrap();
-        let goals = flat(&[goal]);
-        assert_eq!(goals.len(), 2);
+        let (predicate, _) = lower_src("z = -y").unwrap();
+        let predicates = flat(&[predicate]);
+        assert_eq!(predicates.len(), 2);
         assert!(matches!(
-            &goals[0],
-            Goal::Call { head, args }
+            &predicates[0],
+            Predicate::Call { head, args }
                 if head == "-" && args.len() == 2 && matches!(args[1], Term::Var { .. })
         ));
-        assert!(matches!(&goals[1], Goal::Call { head, .. } if head == "="));
+        assert!(matches!(&predicates[1], Predicate::Call { head, .. } if head == "="));
         // literals fold instead — no hoist
-        let (goal, _) = lower_src("z = -1.5").unwrap();
-        assert_eq!(flat(&[goal]).len(), 1);
+        let (predicate, _) = lower_src("z = -1.5").unwrap();
+        assert_eq!(flat(&[predicate]).len(), 1);
     }
 
     #[test]
@@ -1188,12 +1198,12 @@ mod tests {
 
     #[test]
     fn clause_literals_lower_inert_with_fresh_scope() {
-        let (goal, named) = lower_src("[out, min, max]:: out >= min end").unwrap();
-        let goals = flat(&[goal]);
-        // the clause is data: no goal, no named top-level vars
-        assert!(goals.is_empty());
+        let (predicate, named) = lower_src("[out, min, max]:: out >= min end").unwrap();
+        let predicates = flat(&[predicate]);
+        // the clause is data: no predicate, no named top-level vars
+        assert!(predicates.is_empty());
         assert!(named.is_empty());
-        // the term itself is a Clause with the body goal
+        // the term itself is a Clause with the body predicate
         let items = parse_top("[out, min, max]:: out >= min end").unwrap();
         let mut idents = Idents::new();
         let t = lower_term(&items[0], &mut idents).unwrap();
@@ -1204,11 +1214,11 @@ mod tests {
         assert_eq!(params.len(), 3);
         assert_eq!(body.len(), 1);
         match &body[0] {
-            Goal::Call { head, args } => {
+            Predicate::Call { head, args } => {
                 assert_eq!(head, ">=");
                 assert_eq!(args.len(), 2);
             }
-            other => panic!("unexpected goal {other:?}"),
+            other => panic!("unexpected predicate {other:?}"),
         }
     }
 
@@ -1242,13 +1252,13 @@ mod tests {
 
     #[test]
     fn named_clause_lowers_to_define_in_goal_position() {
-        let (goal, named) = lower_src("double(x, y):: y = x + x end").unwrap();
+        let (predicate, named) = lower_src("double(x, y):: y = x + x end").unwrap();
         // the definition contributes no named top-level vars (clause scope)
         assert!(named.is_empty());
-        let goals = flat(&[goal]);
-        assert_eq!(goals.len(), 1);
-        let Goal::Define { name, clause } = &goals[0] else {
-            panic!("expected Define, got {:?}", goals[0])
+        let predicates = flat(&[predicate]);
+        assert_eq!(predicates.len(), 1);
+        let Predicate::Define { name, clause } = &predicates[0] else {
+            panic!("expected Define, got {:?}", predicates[0])
         };
         assert_eq!(name, "double");
         let Term::Clause { head, params, body } = clause else {
@@ -1270,21 +1280,25 @@ mod tests {
         // `y = x + x` lowers with its splat hoist inside the body: +(t, x, x)
         // then =(y, t)
         assert_eq!(body.len(), 2);
-        assert!(matches!(&body[0], Goal::Call { head, args } if head == "+" && args.len() == 3));
-        assert!(matches!(&body[1], Goal::Call { head, args } if head == "=" && args.len() == 2));
+        assert!(
+            matches!(&body[0], Predicate::Call { head, args } if head == "+" && args.len() == 3)
+        );
+        assert!(
+            matches!(&body[1], Predicate::Call { head, args } if head == "=" && args.len() == 2)
+        );
     }
 
     #[test]
     fn expression_position_named_clause_stays_inert_data() {
         // `apply([1], double(x, y):: y = x + x end)`: the clause arg is a
-        // clause box — no Define in the goals, no registration, no collision
+        // clause box — no Define in the predicates, no registration, no collision
         // check (a `log`-headed clause *value* stays legal data)
-        let (goal, named) = lower_src("apply([1], double(x, y):: y = x + x end)").unwrap();
+        let (predicate, named) = lower_src("apply([1], double(x, y):: y = x + x end)").unwrap();
         assert!(named.is_empty());
-        let goals = flat(&[goal]);
-        assert_eq!(goals.len(), 1);
-        let Goal::Call { head, args } = &goals[0] else {
-            panic!("expected Call, got {:?}", goals[0])
+        let predicates = flat(&[predicate]);
+        assert_eq!(predicates.len(), 1);
+        let Predicate::Call { head, args } = &predicates[0] else {
+            panic!("expected Call, got {:?}", predicates[0])
         };
         assert_eq!(head, "apply");
         assert_eq!(args.len(), 2);
@@ -1303,7 +1317,7 @@ mod tests {
             }
         );
         assert_eq!(err.to_string(), "log/1 is a builtin");
-        // the range heads are builtin heads too (they dispatch as goals)
+        // the range heads are builtin heads too (they dispatch as predicates)
         let err = lower_src("range.to(x):: ok() end").unwrap_err();
         assert!(matches!(err, LowerError::BuiltinHeadCollision { .. }));
     }
@@ -1312,9 +1326,9 @@ mod tests {
     fn value_head_definition_is_allowed() {
         // `VALUE_HEAD_NAMES` are value-box heads, not callables: no builtin
         // dispatches them, so a definition there can't be shadowed
-        let (goal, _) = lower_src("clause(x):: ok() end").unwrap();
-        let goals = flat(&[goal]);
-        assert!(matches!(&goals[0], Goal::Define { name, .. } if name == "clause"));
+        let (predicate, _) = lower_src("clause(x):: ok() end").unwrap();
+        let predicates = flat(&[predicate]);
+        assert!(matches!(&predicates[0], Predicate::Define { name, .. } if name == "clause"));
     }
 
     #[test]
@@ -1334,26 +1348,28 @@ mod tests {
     fn param_hoists_fuse_into_the_stored_body() {
         // empty body: the hoist belongs to the clause (the phase-1 leak ran
         // it at definition time and threw on unbound x)
-        let (goal, named) = lower_src("p(x + 1):: end").unwrap();
+        let (predicate, named) = lower_src("p(x + 1):: end").unwrap();
         assert!(named.is_empty());
-        let goals = flat(&[goal]);
-        let Goal::Define { clause, .. } = &goals[0] else {
-            panic!("expected Define, got {:?}", goals[0])
+        let predicates = flat(&[predicate]);
+        let Predicate::Define { clause, .. } = &predicates[0] else {
+            panic!("expected Define, got {:?}", predicates[0])
         };
         let Term::Clause { body, .. } = clause else {
             panic!("Define carries Term::Clause")
         };
         assert_eq!(body.len(), 1);
-        assert!(matches!(&body[0], Goal::Call { head, args } if head == "+" && args.len() == 3));
+        assert!(
+            matches!(&body[0], Predicate::Call { head, args } if head == "+" && args.len() == 3)
+        );
         // non-empty body: the hoist is fused at the END, after the body
         // items (phase ③'s supersession of the phase-② front placement —
         // this is what lets head expressions run in reverse; the machine
         // tests prove the observable behavior is unchanged for normal
         // calls, since params unify before the body either way)
-        let (goal, _) = lower_src("p(x + 1):: q(x) end").unwrap();
-        let goals = flat(&[goal]);
-        let Goal::Define { clause, .. } = &goals[0] else {
-            panic!("expected Define, got {:?}", goals[0])
+        let (predicate, _) = lower_src("p(x + 1):: q(x) end").unwrap();
+        let predicates = flat(&[predicate]);
+        let Predicate::Define { clause, .. } = &predicates[0] else {
+            panic!("expected Define, got {:?}", predicates[0])
         };
         let Term::Clause { body, .. } = clause else {
             panic!("Define carries Term::Clause")
@@ -1361,8 +1377,8 @@ mod tests {
         let heads: Vec<&str> = body
             .iter()
             .map(|g| match g {
-                Goal::Call { head, .. } => head.as_str(),
-                other => panic!("unexpected goal {other:?}"),
+                Predicate::Call { head, .. } => head.as_str(),
+                other => panic!("unexpected predicate {other:?}"),
             })
             .collect();
         assert_eq!(heads, vec!["q", "+"]);
@@ -1371,13 +1387,13 @@ mod tests {
     #[test]
     fn param_hoists_do_not_capture_pending_enclosing_hoists() {
         // the index-based capture: a splat hoist pending for the ENCLOSING
-        // goal stays pending (it hoists before foo's call, per ADR-0013);
+        // predicate stays pending (it hoists before foo's call, per ADR-0013);
         // only the clause's own param hoist moves into the clause
-        let (goal, _) = lower_src("foo(1 + 2, p(x + 1):: end)").unwrap();
-        let goals = flat(&[goal]);
-        assert_eq!(goals.len(), 2);
-        assert!(matches!(&goals[0], Goal::Call { head, .. } if head == "+"));
-        let Goal::Call { head, args } = &goals[1] else {
+        let (predicate, _) = lower_src("foo(1 + 2, p(x + 1):: end)").unwrap();
+        let predicates = flat(&[predicate]);
+        assert_eq!(predicates.len(), 2);
+        assert!(matches!(&predicates[0], Predicate::Call { head, .. } if head == "+"));
+        let Predicate::Call { head, args } = &predicates[1] else {
             panic!("expected the foo call")
         };
         assert_eq!(head, "foo");
@@ -1401,24 +1417,24 @@ mod tests {
     #[test]
     fn catch_lowers_to_the_catch_goal_in_the_current_scope() {
         // the handler head pattern is the folded box; handler body + catch
-        // body + enclosing goal share the enclosing scope (the pinned
+        // body + enclosing predicate share the enclosing scope (the pinned
         // handler-scope stance — a shared var has ONE VarId across all of
         // them)
-        let (goal, named) = lower_src("catch(bar(m):: y = m end, [x = m, log(m)])").unwrap();
+        let (predicate, named) = lower_src("catch(bar(m):: y = m end, [x = m, log(m)])").unwrap();
         let top_m = &named
             .iter()
             .find(|(n, _)| n == "m")
             .expect("m is named (top-level scope)")
             .1;
-        let goals = flat(&[goal]);
-        assert_eq!(goals.len(), 1);
-        let Goal::Catch {
+        let predicates = flat(&[predicate]);
+        assert_eq!(predicates.len(), 1);
+        let Predicate::Catch {
             pattern,
             handler_body,
             body,
-        } = &goals[0]
+        } = &predicates[0]
         else {
-            panic!("expected Goal::Catch, got {:?}", goals[0])
+            panic!("expected Predicate::Catch, got {:?}", predicates[0])
         };
         assert_eq!(
             pattern,
@@ -1432,12 +1448,12 @@ mod tests {
             "the head pattern is box(bar, [m]) with the TOP-LEVEL m"
         );
         // handler body: the y = m call's m is the same var
-        let Goal::Call { args, .. } = &handler_body[0] else {
+        let Predicate::Call { args, .. } = &handler_body[0] else {
             panic!("expected the = call")
         };
         assert!(matches!(&args[1], Term::Var { id, .. } if id == top_m));
         // catch body likewise
-        let Goal::Call { args, .. } = &body[0] else {
+        let Predicate::Call { args, .. } = &body[0] else {
             panic!("expected the = call")
         };
         assert!(matches!(&args[1], Term::Var { id, .. } if id == top_m));
@@ -1445,15 +1461,15 @@ mod tests {
 
     #[test]
     fn catch_all_lowers_to_a_bare_variable_pattern() {
-        let (goal, named) = lower_src("catch(err:: log(err) end, [throw(42)])").unwrap();
+        let (predicate, named) = lower_src("catch(err:: log(err) end, [throw(42)])").unwrap();
         let top_err = &named
             .iter()
             .find(|(n, _)| n == "err")
             .expect("err is named")
             .1;
-        let goals = flat(&[goal]);
-        let Goal::Catch { pattern, .. } = &goals[0] else {
-            panic!("expected Goal::Catch")
+        let predicates = flat(&[predicate]);
+        let Predicate::Catch { pattern, .. } = &predicates[0] else {
+            panic!("expected Predicate::Catch")
         };
         assert_eq!(
             pattern,
@@ -1463,11 +1479,11 @@ mod tests {
             }
         );
         // `_::` lowers a fresh unnamed pattern var
-        let (goal, named) = lower_src("catch(_:: ok() end, [ok()])").unwrap();
+        let (predicate, named) = lower_src("catch(_:: ok() end, [ok()])").unwrap();
         assert!(named.is_empty(), "a `_` pattern is never a named var");
-        let goals = flat(&[goal]);
-        let Goal::Catch { pattern, .. } = &goals[0] else {
-            panic!("expected Goal::Catch")
+        let predicates = flat(&[predicate]);
+        let Predicate::Catch { pattern, .. } = &predicates[0] else {
+            panic!("expected Predicate::Catch")
         };
         assert!(matches!(pattern, Term::Var { name: None, .. }));
     }
@@ -1500,7 +1516,7 @@ mod tests {
             lower_src("catch(bar(m), [ok()])").unwrap_err(),
             LowerError::CatchShape(_)
         ));
-        // goal-position bare-head clause literal: no (name, arity) store key
+        // predicate-position bare-head clause literal: no (name, arity) store key
         let err = lower_src("err:: ok() end").unwrap_err();
         assert_eq!(err, LowerError::BareHeadDefinition);
         assert_eq!(
@@ -1512,12 +1528,12 @@ mod tests {
     #[test]
     fn expression_position_clauses_keep_their_heads() {
         // headful: head Some(box(bar, [m])), params retained (the documented
-        // `clause(bar(m), [goals])` value shape)
+        // `clause(bar(m), [predicates])` value shape)
         let items = parse_top("x = bar(m):: ok() end").unwrap();
         let mut idents = Idents::new();
-        let (goal, _) = lower(&items, &mut idents).unwrap();
-        let goals = flat(&[goal]);
-        let Goal::Call { args, .. } = &goals[goals.len() - 1] else {
+        let (predicate, _) = lower(&items, &mut idents).unwrap();
+        let predicates = flat(&[predicate]);
+        let Predicate::Call { args, .. } = &predicates[predicates.len() - 1] else {
             panic!("expected the = call")
         };
         let Term::Clause { head, params, .. } = &args[1] else {
@@ -1570,13 +1586,13 @@ mod tests {
 
     #[test]
     fn expression_position_catch_and_throw_stay_inert_boxes() {
-        // recognition is goal-position-only (the try_then_else precedent)
+        // recognition is predicate-position-only (the try_then_else precedent)
         for src in ["x = catch(ok(), [ok()])", "x = throw(1)"] {
             let items = parse_top(src).unwrap();
             let mut idents = Idents::new();
-            let (goal, _) = lower(&items, &mut idents).unwrap();
-            let goals = flat(&[goal]);
-            let Goal::Call { head, args } = &goals[goals.len() - 1] else {
+            let (predicate, _) = lower(&items, &mut idents).unwrap();
+            let predicates = flat(&[predicate]);
+            let Predicate::Call { head, args } = &predicates[predicates.len() - 1] else {
                 panic!("expected = call")
             };
             assert_eq!(head, "=");

@@ -1,13 +1,13 @@
 //! The builtin table (ADR-0022(g)): the operator boxes, `ok`/`fail`, `log`
 //! — the one effect, shipped as a native builtin marked for later migration
-//! onto the ADR-0011 handler machinery — the range goals
+//! onto the ADR-0011 handler machinery — the range predicates
 //! `range.to`/`range.through` (ADR-0017) and the membership/iteration form
 //! `range` (phase ②), the collection mechanism `list.collect`/`map.collect`
 //! (ADR-0014), the runtime application head `apply`, and `string.concat`
 //! (phase ③), and — phase ④ — `throw/1` (ADR-0011 decision 6: the payload
 //! may be computed or variable-bound at run time, so this is a runtime
 //! builtin, not a lowering rewrite; `catch` has NO arm here — lowering
-//! rewrites its goal-position calls first, and a splat-hoisted `@catch(...)`
+//! rewrites its predicate-position calls first, and a splat-hoisted `@catch(...)`
 //! dispatch-misses, pinned acceptable: control constructs are not
 //! value-producing).
 //!
@@ -17,7 +17,7 @@
 //! target of prefix `-x`), while the bare one-argument call `-(x)` has no
 //! arm (negation needs an output slot) and the `@(x)` box form (`@/1`)
 //! likewise dispatch-misses. `try_then_else`/`try_and`
-//! also have no arms: lowering rewrites their goal-position calls first, so
+//! also have no arms: lowering rewrites their predicate-position calls first, so
 //! a splat-hoisted call dispatch-misses (pinned acceptable — splat over a
 //! control construct is meaningless).
 //!
@@ -29,7 +29,7 @@
 //! root wrap renders it bare (ADR-0022(h), phase ④).
 //!
 //! Phase ⑤ wires the database (ADR-0021's middle layer, ADR-0022(g) as
-//! amended): `db.datom/3` — the pattern goal, a row-walking generator shaped
+//! amended): `db.datom/3` — the pattern predicate, a row-walking generator shaped
 //! like `range.to` whose rows are the **snapshot-at-call** materialization of
 //! `Checkout::datoms` (pin 2: reads are pure; a transaction committed later in
 //! the same entry never affects an in-flight enumeration); `db.query/2` — the
@@ -46,7 +46,7 @@
 //! The test surface (stdlib.md "Runtime vs. test assertions") is DB-resident
 //! since ADR-0025's Tier-M migration: `test.ok`/`test.fail`/`test.eq` are
 //! glossary clauses over the primitives that live here — `list.count` (the
-//! wrapped-goal enumerate-and-count core the assertions were), `string.display`
+//! wrapped-predicate enumerate-and-count core the assertions were), `string.display`
 //! (the label/message rendering), `string.concat`, and native `throw`. The
 //! glossary test runner (`test_runner` in `src/glossary.rs`) loads the
 //! clauses like any entry and dispatches them through the DB-resident path.
@@ -65,13 +65,13 @@
 //!
 //! The runtime type-check predicates (stdlib.md "Primitives") — `int/1`,
 //! `float/1`, `string/1`, `bytes/1`, `map/1`, `box/1` — are native as well: the
-//! goal-form mirror of the declarative primitive type expressions
+//! predicate-form mirror of the declarative primitive type expressions
 //! (database.md § Types; the range/ok one-entity-two-readings overload
 //! precedent; `float` joined ADR-0026's literal landing, `bytes` ADR-0027's).
 
 use crate::db::{ConstraintKind, Datom, Op, TxError};
-use crate::interp::ir::{Goal, Term};
-use crate::interp::machine::{Machine, rename_goal, rename_term};
+use crate::interp::ir::{Predicate, Term};
+use crate::interp::machine::{Machine, rename_predicate, rename_term};
 use crate::interp::printer;
 use crate::interp::unify::{
     Subst, deref_value, materialize, resolve_value, resolved, unify_term_value, unify_values,
@@ -83,7 +83,7 @@ use unicode_segmentation::UnicodeSegmentation;
 /// Result of dispatching one builtin call.
 #[derive(Debug)]
 pub enum Flow {
-    /// One solution, none further — proceed with the pending goals. For a
+    /// One solution, none further — proceed with the pending predicates. For a
     /// generator builtin this means *a candidate was just bound*; for a
     /// deterministic builtin (or a clause call) it just means "succeeded".
     Proceed,
@@ -180,7 +180,7 @@ pub enum Cont {
 /// One planned `db.datom` pattern inside a `db.query` unit (phase ⑤): the
 /// three slot terms plus the pattern's **entry-time row snapshot**. Rows are
 /// materialized when the unit first executes (pin 2 — the unit is pure, no
-/// write goal can run inside it, so entry-time snapshots are the one-checkout
+/// write predicate can run inside it, so entry-time snapshots are the one-checkout
 /// contract); slot dereference at row-evaluation time is dynamic against the
 /// join scratch, so an outer pattern's bindings tighten an inner pattern's
 /// filtering automatically.
@@ -200,8 +200,8 @@ pub type BuiltinFn = fn(&mut Machine, &[Term], Option<&Cont>) -> Flow;
 /// startup ("builtins register theirs at startup", ADR-0022(e)) — the printer
 /// needs them to render operator, error, and range boxes; lowering consults
 /// the list to reject builtin-headed clause definitions. This array is the
-/// source of truth for what is a builtin goal: docs/glossary.mnt marks every
-/// name here with `db.schema(goal.builtin())` (a documentation-only schema
+/// source of truth for what is a builtin predicate: docs/glossary.mnt marks every
+/// name here with `db.schema(predicate.builtin())` (a documentation-only schema
 /// marker), and an exact-set drift test in doc_tests.rs keeps the two in
 /// sync in both directions.
 pub const HEAD_NAMES: &[&str] = &[
@@ -230,12 +230,12 @@ pub const HEAD_NAMES: &[&str] = &[
     // Phase ③ (ADR-0022(g)): the v1 builtin surface completes here. All
     // six feed the lowering collision check (a user clause may not define
     // these heads) and seed the printer. `try_then_else`/`try_and` never
-    // dispatch (lowering rewrites their goal-position calls first — see the
+    // dispatch (lowering rewrites their predicate-position calls first — see the
     // module comment). Phase ④ joins `catch`/`throw`: `throw` dispatches
     // (a runtime builtin — the payload may be bound at run time); `catch`
-    // never does (lowering rewrites its goal-position calls first — the
+    // never does (lowering rewrites its predicate-position calls first — the
     // try_then_else precedent). Both feed the collision check and seed the
-    // printer (`catch` heads the clause-viewed-as-data box, `goal_value`'s
+    // printer (`catch` heads the clause-viewed-as-data box, `predicate_value`'s
     // Catch arm).
     "list.collect",
     "list.count",
@@ -262,7 +262,7 @@ pub const HEAD_NAMES: &[&str] = &[
     "string.graphemes",
     // The convenience family (stdlib.md "Strings"): split/join (the
     // round-trip pair — join inverts split, the empty separator splitting
-    // between graphemes) and the trim/pad layout goals (White_Space
+    // between graphemes) and the trim/pad layout predicates (White_Space
     // pinned to Unicode 17.0.0, the same contract pin as segmentation;
     // pad widths measured in graphemes, whole clusters only). All feed
     // the lowering collision check and seed the printer.
@@ -340,7 +340,7 @@ pub const HEAD_NAMES: &[&str] = &[
     "map.values",
     "map.items",
     // The runtime type-check predicates (stdlib.md "Primitives"): the
-    // goal-form mirror of the declarative primitive type expressions
+    // predicate-form mirror of the declarative primitive type expressions
     // (database.md § Types). `float` joined with ADR-0026's literal
     // landing, `bytes` with ADR-0027's. All feed the lowering collision
     // check and seed the printer.
@@ -369,7 +369,7 @@ pub const VALUE_HEAD_NAMES: &[&str] = &[
     // callable — thrown by the write stand-ins over `TxError::ConstraintViolation`).
     "db.error.constraint",
     // ADR-0025 (stage 1): the DB-resident-clause dispatch fallback resolved a
-    // (name, arity) to more than one stored `goal()` clause — an error *value*,
+    // (name, arity) to more than one stored `predicate()` clause — an error *value*,
     // never callable (stage 2's clause choicepoints replace the throw with
     // ordered multi-clause semantics; until then there is no silent pick).
     "db.error.ambiguous_clause",
@@ -391,7 +391,7 @@ pub const VALUE_HEAD_NAMES: &[&str] = &[
 /// The reserved vocabulary of ADR-0023(c): a name whose id is pinned to the
 /// UUIDv5 derivation — the core idents plus the builtin heads and value
 /// heads. The engine compares those v5 constants (dispatch, error-value
-/// construction, goal_value's baked goal boxes), so neither a shadow
+/// construction, predicate_value's baked predicate boxes), so neither a shadow
 /// `db.ident` record nor a loader mint may re-point the name: resolution
 /// stays at the derivation and only rendering may learn other ids. The
 /// ident table (printer.rs) enforces this at its sync points; the glossary
@@ -421,7 +421,7 @@ pub fn does_not_exist(head: &str, arity: usize) -> Value {
 }
 
 /// ADR-0025 (stage 1): the dispatch fallback to DB-resident clauses found
-/// more than one `goal()` attr whose param count matches the call — thrown
+/// more than one `predicate()` attr whose param count matches the call — thrown
 /// rather than silently picking one. Same slot shape as
 /// [`does_not_exist`]: `db.error.ambiguous_clause(name, arity)`.
 pub fn ambiguous_clause(head: &str, arity: usize) -> Value {
@@ -472,7 +472,7 @@ pub fn unify2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
         materialize(&m.subst, &args[0]),
         materialize(&m.subst, &args[1]),
     ) else {
-        return Flow::Fail; // non-ground map key: goal failure (ADR-0004)
+        return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
     };
     if unify_values(&mut m.subst, &a, &b) {
         Flow::Proceed
@@ -511,10 +511,10 @@ fn compare(m: &mut Machine, args: &[Term], holds: impl FnOnce(std::cmp::Ordering
     };
     // Numeric comparison (ADR-0024): ints compare exactly; any float in the
     // mix compares as f64 (IEEE partial ordering — a NaN operand fails the
-    // goal). A non-numeric operand throws the ADR-0016 type-mismatch box
+    // predicate). A non-numeric operand throws the ADR-0016 type-mismatch box
     // naming the offending type. Deliberately not ValueData::cmp's standard
-    // ordering (type-tag-first) — question 56 tracks the standard-order goal
-    // family (ord.*). Equality lives in its own goal: `=` is exact
+    // ordering (type-tag-first) — question 56 tracks the standard-order predicate
+    // family (ord.*). Equality lives in its own predicate: `=` is exact
     // (total_cmp, NaN unifiable — ADR-0026(6)), `==` strict IEEE (ADR-0026(7)).
     let ord = match (&*a.0, &*b.0) {
         (ValueData::Int(x), ValueData::Int(y)) => Some(x.cmp(y)),
@@ -530,7 +530,7 @@ fn compare(m: &mut Machine, args: &[Term], holds: impl FnOnce(std::cmp::Ordering
     };
     match ord {
         Some(o) if holds(o) => Flow::Proceed,
-        // A NaN operand gives no ordering (partial_cmp None) — the goal fails
+        // A NaN operand gives no ordering (partial_cmp None) — the predicate fails
         None => Flow::Fail,
         Some(_) => Flow::Fail,
     }
@@ -568,7 +568,7 @@ fn arith(
     int_op: fn(i64, i64) -> Option<i64>,
     float_op: fn(f64, f64) -> f64,
 ) -> Flow {
-    // deref after materialize (range_goal's discipline): a clause call
+    // deref after materialize (range_predicate's discipline): a clause call
     // aliases its renamed params to the caller's args, so an operand can be
     // a var CHAIN (param var → caller var) — materialize stops at the first
     // binding, which may still be an unbound var leaf. Phase ③'s
@@ -677,7 +677,7 @@ pub fn div3(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 /// `1 == 1.0` succeeds, `-0.0 == 0.0` succeeds (zeros collapse),
 /// `nan == nan` FAILS (IEEE: NaN is unequal to everything, itself included
 /// — the same partiality the ordered comparisons have; `x = nan` is the
-/// NaN test, ADR-0026(6)). An unresolved operand fails the goal
+/// NaN test, ADR-0026(6)). An unresolved operand fails the predicate
 /// (materialize discipline, order-sensitive like the type checks); a
 /// non-numeric operand throws type_mismatch, first offender named. Int×int
 /// compares exactly (no promotion precision loss — compare's discipline).
@@ -750,7 +750,7 @@ pub fn fail0(_m: &mut Machine, _args: &[Term], _cont: Option<&Cont>) -> Flow {
 
 /// `log/1` — the one effect: deref the argument, render it display-style,
 /// one line to the machine's output sink; proceed. Materialization failure
-/// (non-ground map key) is goal failure.
+/// (non-ground map key) is predicate failure.
 pub fn log1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let v = match materialize(&m.subst, &args[0]) {
         Some(v) => v,
@@ -767,7 +767,7 @@ pub fn log1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 /// materialize the argument against `subst`:
 ///
 /// - `Some(v)` → `Flow::Throw(v)` — done. The value may be anything: a box
-///   (the `bar("error")` idiom — goal-shaped *data*, never dispatched), a
+///   (the `bar("error")` idiom — predicate-shaped *data*, never dispatched), a
 ///   string, an int, a standard error box, or a value carrying trail vars
 ///   (pinned: legal; trail-var identity is preserved across the throw — an
 ///   unbound argument materializes to a trail var, and a catch-all pattern
@@ -780,7 +780,7 @@ pub fn log1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 pub fn throw1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     match materialize(&m.subst, &args[0]) {
         Some(v) => Flow::Throw(v),
-        None => Flow::Fail, // non-ground map key: goal failure (ADR-0004)
+        None => Flow::Fail, // non-ground map key: predicate failure (ADR-0004)
     }
 }
 
@@ -849,38 +849,38 @@ pub fn test_gen3(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
 /// `range.to/3` — `range.to(out, min, max)`: `out ∈ [min, max)`, half-open
 /// (ADR-0017 §1). Empty range → fail (control flow); ground `out` tests by
 /// membership; unbound ceiling enumerates forever (ADR-0017 §5). The `;`
-/// protocol bounds it; a later caller goal only *filters* — it sees one
+/// protocol bounds it; a later caller predicate only *filters* — it sees one
 /// binding per candidate and can prune, but cannot stop the enumeration
 /// (`range.to(x, 0, _), x = 2` re-enumerates forever after its one
 /// solution). Real bounding arrives with later phases'
 /// `collect_while`/cancellation.
 pub fn range_to(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
-    range_goal(m, args, cont, false)
+    range_predicate(m, args, cont, false)
 }
 
-/// `range.through/3` — `out ∈ [min, max]`, inclusive: goal-level convenience
+/// `range.through/3` — `out ∈ [min, max]`, inclusive: predicate-level convenience
 /// only (ADR-0017 §4 — never a value form). Empty when `min > max`.
 pub fn range_through(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
-    range_goal(m, args, cont, true)
+    range_predicate(m, args, cont, true)
 }
 
-/// Shared goal-form skeleton: classify the bounds, then the shared
+/// Shared predicate-form skeleton: classify the bounds, then the shared
 /// out/enumeration logic. Follows `int_op`'s materialize/throw/unify
 /// discipline.
-fn range_goal(m: &mut Machine, args: &[Term], cont: Option<&Cont>, inclusive: bool) -> Flow {
+fn range_predicate(m: &mut Machine, args: &[Term], cont: Option<&Cont>, inclusive: bool) -> Flow {
     // `min`: ground int required — an unbound min has no enumeration start
     // (the pinned minimal ADR-0017 §5-consistent stance: §5 cites only
     // unbound ceilings); non-int throws.
     let min_v = match materialize(&m.subst, &args[1]) {
         Some(v) => deref_value(&m.subst, &v),
-        None => return Flow::Fail, // non-ground map key: goal failure
+        None => return Flow::Fail, // non-ground map key: predicate failure
     };
     let ValueData::Int(min) = &*min_v.0 else {
         return Flow::Throw(type_mismatch("number", min_v.type_name()));
     };
     let min = *min;
     // `max`: ground int → bounded; unbound → infinite (ADR-0017 §5: `_`
-    // bounds are valid in goal position — a named unbound var is
+    // bounds are valid in predicate position — a named unbound var is
     // indistinguishable from `_` at run time, so it enumerates forever too);
     // non-int → the same throw.
     let max_v = match materialize(&m.subst, &args[2]) {
@@ -897,12 +897,12 @@ fn range_goal(m: &mut Machine, args: &[Term], cont: Option<&Cont>, inclusive: bo
 
 /// `range/2` — `range(out, range_value)`: membership/iteration over a range
 /// carried as a value (ADR-0017 §3 usage sketch). The value must be a
-/// `range.to`-headed two-item box (§4: `range.through` is goal-level only —
+/// `range.to`-headed two-item box (§4: `range.through` is predicate-level only —
 /// a `range/2` hit on one is a dispatch miss on the value form, not a
 /// reinterpretation); anything else throws `type_mismatch("range",
 /// received)`. Item bounds follow the value stance (§5): unbound max item =
 /// infinite; unbound min item has no enumeration start → the same throw as
-/// the goal form.
+/// the predicate form.
 pub fn range_member(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
     let rv = match materialize(&m.subst, &args[1]) {
         Some(v) => deref_value(&m.subst, &v),
@@ -910,7 +910,7 @@ pub fn range_member(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow
     };
     // Match the box head **by name** through the session ident table. Both
     // range-value provenances resolve: machine-materialized values bake the
-    // UUIDv5 derivation (goal_value, interp/unify.rs) while glossary-stored
+    // UUIDv5 derivation (predicate_value, interp/unify.rs) while glossary-stored
     // values carry the loader's minted v7 id (`range.to` is a recorded
     // entry) — both sync to the same name, so both are range values. A pure
     // uuid match would silently reject every stored one.
@@ -922,7 +922,7 @@ pub fn range_member(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow
             let min = match &*min_v.0 {
                 ValueData::Int(x) => *x,
                 // Partially-ground value (ADR-0017 §5) with no enumeration
-                // start — the same pinned stance as the goal form.
+                // start — the same pinned stance as the predicate form.
                 ValueData::Var { .. } => {
                     return Flow::Throw(type_mismatch("number", "var"));
                 }
@@ -1066,7 +1066,7 @@ fn next_candidate(c: i64, max: Option<i64>, inclusive: bool) -> Option<i64> {
 
 // ---- Phase ③: the collection mechanism, apply, string.concat ----
 
-/// The ADR-0016 `received` name for a *term's* shape, for goal-slot type
+/// The ADR-0016 `received` name for a *term's* shape, for predicate-slot type
 /// checks: terms report `int`/`str`/`box`/`map`; a var is deref'd one level
 /// — bound to a value, it reports that value's type name (a clause *value*
 /// box reports `box`), unbound it reports `var`.
@@ -1078,7 +1078,7 @@ fn term_shape_name(m: &Machine, t: &Term) -> String {
         Term::Str(_) => "str".to_string(),
         Term::Var { .. } => match materialize(&m.subst, t) {
             Some(v) => deref_value(&m.subst, &v).type_name().to_string(),
-            // Unreachable in the goal-slot checks (a non-ground map key
+            // Unreachable in the predicate-slot checks (a non-ground map key
             // inside the checked term would have failed materialize of the
             // WHOLE term only if the term were itself a map); honest fallback.
             None => "map".to_string(),
@@ -1090,46 +1090,46 @@ fn term_shape_name(m: &Machine, t: &Term) -> String {
     }
 }
 
-/// The shared goal-slot check for the collect builtins: `args[1]` must be a
+/// The shared predicate-slot check for the collect builtins: `args[1]` must be a
 /// `Term::Clause` — the only callable *value* whose IR survives
-/// materialization (a clause value box cannot round-trip to goals; callable
+/// materialization (a clause value box cannot round-trip to predicates; callable
 /// clause values wait for the future code-in-DB ADR). Anything else throws
-/// `type_mismatch("goal", received)`, which makes the comprehension
+/// `type_mismatch("predicate", received)`, which makes the comprehension
 /// desugaring (which always synthesizes a clause) the idiomatic form and
 /// keeps `list.collect(l, [x]:: ... end)` direct.
-/// The goal argument of the collect builtins, as `(params, body)` — owned,
+/// The predicate argument of the collect builtins, as `(params, body)` — owned,
 /// since the dynamic path reconstructs. Two accepted forms:
 ///
 /// - a lowered inline clause (`Term::Clause`) — the source-syntax form;
-/// - a **clause value** (`box(clause, [params, goals])`, possibly var-
-///   carried) — the stored-goal form: the glossary loader's comprehension
-///   desugaring compiles an inline clause to a value, and a stored goal's
+/// - a **clause value** (`box(clause, [params, predicates])`, possibly var-
+///   carried) — the stored-predicate form: the glossary loader's comprehension
+///   desugaring compiles an inline clause to a value, and a stored predicate's
 ///   arguments are values, so stored collects carry the clause as data.
 ///   Reconstructed via [`stored_clause_body`]; its var ids are allocator-
 ///   fresh (loader-minted, alpha-renamed per write), and the collect
 ///   renames the result anyway (the call_clause discipline).
-fn collect_clause(m: &Machine, t: &Term) -> Result<(Vec<Term>, Vec<Goal>), Value> {
+fn collect_clause(m: &Machine, t: &Term) -> Result<(Vec<Term>, Vec<Predicate>), Value> {
     match t {
         Term::Clause { params, body, .. } => Ok((params.clone(), body.clone())),
         _ => {
             let Some(v) = materialize(&m.subst, t) else {
                 // the only None route: a map-shaped arg with a non-ground
-                // inner key cannot be produced — goal failure
-                return Err(type_mismatch("goal", "var"));
+                // inner key cannot be produced — predicate failure
+                return Err(type_mismatch("predicate", "var"));
             };
             let d = deref_value(&m.subst, &v);
             match &*d.0 {
                 ValueData::Box { id, .. } if *id == crate::idents::CLAUSE => {
                     stored_clause_body(m, &d)
                 }
-                _ => Err(type_mismatch("goal", d.type_name())),
+                _ => Err(type_mismatch("predicate", d.type_name())),
             }
         }
     }
 }
 
-/// `list.collect/2` — `list.collect(list, goal)` (ADR-0014's collection
-/// mechanism, callable directly): enumerate the goal clause to exhaustion
+/// `list.collect/2` — `list.collect(list, predicate)` (ADR-0014's collection
+/// mechanism, callable directly): enumerate the predicate clause to exhaustion
 /// (input order = DFS order, language.md), collecting each solution's head
 /// materialization; unify the list into `out`. Always succeeds — zero
 /// solutions collect to `[]` — and re-collects under backtracking (the
@@ -1167,7 +1167,10 @@ pub fn list_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flo
         .iter()
         .map(|p| rename_term(&mut renamed, p))
         .collect();
-    let body: Vec<Goal> = body.iter().map(|g| rename_goal(&mut renamed, g)).collect();
+    let body: Vec<Predicate> = body
+        .iter()
+        .map(|g| rename_predicate(&mut renamed, g))
+        .collect();
     let elem = Term::Var {
         name: None,
         id: VarId::fresh(),
@@ -1201,7 +1204,7 @@ pub fn list_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flo
     }
     let out = match materialize(&m.subst, &args[0]) {
         Some(v) => v,
-        None => return Flow::Fail, // non-ground map key: goal failure
+        None => return Flow::Fail, // non-ground map key: predicate failure
     };
     if unify_values(&mut m.subst, &out, &Value::list(items)) {
         Flow::Proceed
@@ -1210,7 +1213,7 @@ pub fn list_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flo
     }
 }
 
-/// `map.collect/2` — `map.collect(map, goal)` (ADR-0014's mechanism over
+/// `map.collect/2` — `map.collect(map, predicate)` (ADR-0014's mechanism over
 /// ADR-0005's pair binding): same skeleton as `list.collect`, with one or
 /// two head parameters — one → key-only entries (the bare map / set form),
 /// two → `params[0]`/`params[1]` unify with fresh key/value elems (the pair
@@ -1236,7 +1239,10 @@ pub fn map_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
         .iter()
         .map(|p| rename_term(&mut renamed, p))
         .collect();
-    let body: Vec<Goal> = body.iter().map(|g| rename_goal(&mut renamed, g)).collect();
+    let body: Vec<Predicate> = body
+        .iter()
+        .map(|g| rename_predicate(&mut renamed, g))
+        .collect();
     let key_elem = Term::Var {
         name: None,
         id: VarId::fresh(),
@@ -1307,7 +1313,7 @@ pub fn map_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
 }
 
 /// Re-embed a materialized `Value` as an IR `Term` — shared by `apply`'s
-/// dynamic paths (an args list carried in a var; a goal box carried in a
+/// dynamic paths (an args list carried in a var; a predicate box carried in a
 /// var). Int/Float/Str/Bytes/Box/Map round-trip (box head uuids pass
 /// through; map entries keep their `Option` value shape); a var leaf
 /// carrying an id re-embeds as `Term::Var { id }` and stays LIVE against
@@ -1353,11 +1359,11 @@ fn value_to_term(v: &Value) -> Result<Term, Value> {
     }
 }
 
-/// `apply/2` — `apply(args_list, goal)` (language.md § Application): the
-/// runtime dispatch — the goal argument may be a variable bound at run
+/// `apply/2` — `apply(args_list, predicate)` (language.md § Application): the
+/// runtime dispatch — the predicate argument may be a variable bound at run
 /// time, so this cannot be a lowering rewrite.
 ///
-/// - **Clause form**: `goal` is a clause literal → the arguments are unified
+/// - **Clause form**: `predicate` is a clause literal → the arguments are unified
 ///   with the clause's parameter list (via `call_clause`: rename → unify →
 ///   splice). The length check is EXPLICIT: `call_clause`'s zip truncates
 ///   silently, and this is the only path that can hit a mismatch (store
@@ -1366,18 +1372,18 @@ fn value_to_term(v: &Value) -> Result<Term, Value> {
 ///   succeed with `y = 2` instead of failing. Mismatch → `Flow::Fail` (the
 ///   list-unification reading: `[a, b]` does not unify with a 3-slot
 ///   parameter list), not a throw.
-/// - **Box form**: `goal` is another box (a call form) → the arguments are
-///   PREPENDED to the box's existing items and the rebuilt `Goal::Call` is
+/// - **Box form**: `predicate` is another box (a call form) → the arguments are
+///   PREPENDED to the box's existing items and the rebuilt `Predicate::Call` is
 ///   pushed onto the front of the pending deque; it re-dispatches through
 ///   the normal path, so generators compose (`apply([n], range.to(0, 3))`
 ///   enumerates through apply). Operator heads compose per ADR-0006 with no
 ///   special case.
-/// - A goal carried in a var derefs to a box *value* → box form over that
+/// - A predicate carried in a var derefs to a box *value* → box form over that
 ///   value (items re-embedded with `value_to_term`, head recovered through
 ///   the reverse-ident table — the reason apply needs it at all); a clause
-///   *value* box throws `type_mismatch("goal", "clause")` (a materialized
-///   clause value has no IR goals to call — callable clause values are the
-///   code-in-DB ADR's problem); unbound → `type_mismatch("goal", "var")`.
+///   *value* box throws `type_mismatch("predicate", "clause")` (a materialized
+///   clause value has no IR predicates to call — callable clause values are the
+///   code-in-DB ADR's problem); unbound → `type_mismatch("predicate", "var")`.
 ///
 /// The args list dispatches at the term level too: a syntactic list's items
 /// are the arg `Term`s (a blanket materialize would strand them as values);
@@ -1392,7 +1398,7 @@ pub fn apply2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
         Term::Var { .. } => {
             let v = match materialize(&m.subst, &args[0]) {
                 Some(v) => v,
-                None => return Flow::Fail, // non-ground map key: goal failure
+                None => return Flow::Fail, // non-ground map key: predicate failure
             };
             let d = deref_value(&m.subst, &v);
             match &*d.0 {
@@ -1411,7 +1417,7 @@ pub fn apply2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
         }
         t => return Flow::Throw(type_mismatch("list", &term_shape_name(m, t))),
     };
-    // 2. The goal argument → clause form | box form.
+    // 2. The predicate argument → clause form | box form.
     match &args[1] {
         Term::Clause { head, params, body } => {
             // Clause form: explicit length check, THEN call_clause (its zip
@@ -1430,19 +1436,19 @@ pub fn apply2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
             // Box form over the syntactic box: prepend the args, push the
             // rebuilt call.
             // A clause-headed box is a clause VALUE (the materialized shape,
-            // e.g. re-embedded by a wrapped-goal reconstruction that resolved
-            // the goal var inside its argument box) — the same rejection the
-            // dynamic arm gives: no IR goals to call. Without this, the box
+            // e.g. re-embedded by a wrapped-predicate reconstruction that resolved
+            // the predicate var inside its argument box) — the same rejection the
+            // dynamic arm gives: no IR predicates to call. Without this, the box
             // form would dispatch the miss `clause/<n+2> does not exist`
             // instead of the honest type_mismatch.
             if *head == crate::idents::CLAUSE {
-                return Flow::Throw(type_mismatch("goal", "clause"));
+                return Flow::Throw(type_mismatch("predicate", "clause"));
             }
             match m.idents.name(head) {
                 Some(name) => {
                     let mut call_args = list_items;
                     call_args.extend(items.iter().cloned());
-                    m.push_goal_front(Goal::Call {
+                    m.push_goal_front(Predicate::Call {
                         head: name.to_string(),
                         args: call_args,
                     });
@@ -1460,7 +1466,7 @@ pub fn apply2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
             }
         }
         Term::Var { .. } => {
-            // Dynamic goal: deref one level; box value → box form, clause
+            // Dynamic predicate: deref one level; box value → box form, clause
             // value → throw, unbound → throw.
             let v = match materialize(&m.subst, &args[1]) {
                 Some(v) => v,
@@ -1470,9 +1476,9 @@ pub fn apply2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
             match &*d.0 {
                 ValueData::Box { id, items } => {
                     if *id == crate::idents::CLAUSE {
-                        // A materialized clause value has no IR goals to
+                        // A materialized clause value has no IR predicates to
                         // call (its IR is gone at materialization).
-                        return Flow::Throw(type_mismatch("goal", "clause"));
+                        return Flow::Throw(type_mismatch("predicate", "clause"));
                     }
                     let name = match m.idents.name(id) {
                         Some(n) => n.to_string(),
@@ -1491,17 +1497,17 @@ pub fn apply2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
                             Err(e) => return Flow::Throw(e),
                         }
                     }
-                    m.push_goal_front(Goal::Call {
+                    m.push_goal_front(Predicate::Call {
                         head: name,
                         args: call_args,
                     });
                     Flow::Proceed
                 }
-                ValueData::Var { .. } => Flow::Throw(type_mismatch("goal", "var")),
-                _ => Flow::Throw(type_mismatch("goal", d.type_name())),
+                ValueData::Var { .. } => Flow::Throw(type_mismatch("predicate", "var")),
+                _ => Flow::Throw(type_mismatch("predicate", d.type_name())),
             }
         }
-        t => Flow::Throw(type_mismatch("goal", &term_shape_name(m, t))),
+        t => Flow::Throw(type_mismatch("predicate", &term_shape_name(m, t))),
     }
 }
 
@@ -1523,9 +1529,9 @@ pub(crate) fn stored_clause_arity(v: &Value) -> Option<usize> {
 }
 
 /// Reconstruct runnable IR from a *stored clause value* — the loader's
-/// `box(clause, [params-list, goals-list])` shape (language.md § Glossary
+/// `box(clause, [params-list, predicates-list])` shape (language.md § Glossary
 /// entry format) — as `(params, body)`. This is the read side of the
-/// loader's compile: each body goal reconstructs through [`stored_goal`];
+/// loader's compile: each body predicate reconstructs through [`stored_predicate`];
 /// params re-embed via `value_to_term`. Head ids resolve by name through
 /// the session ident table — a machine that has synced the loaded
 /// `db.ident` datoms (the `:load` walk) resolves glossary-minted v7 heads;
@@ -1534,16 +1540,19 @@ pub(crate) fn stored_clause_arity(v: &Value) -> Option<usize> {
 /// The reconstruction **alpha-renames params and body to fresh ids with one
 /// map** (call_clause's discipline). Stored ids are loader-scoped per clause
 /// (ADR-0025's idempotent load: identical clause text compiles to identical
-/// stored values), so they routinely collide with the consuming goal's live
+/// stored values), so they routinely collide with the consuming predicate's live
 /// variables — every re-embed renames, which makes the stored ids safe to
 /// store *and* to splice. Consumers splice the body directly into a running
-/// goal (`list.count`'s wrapped-goal enumeration, the glossary test runner)
+/// predicate (`list.count`'s wrapped-predicate enumeration, the glossary test runner)
 /// or hand it to `call_clause` (which renames again — harmless).
 ///
-/// v1 limit, honest throw: a clause value in *goal* position (registration —
-/// `Goal::Define`) stays unsupported; goal-position `clause` boxes throw
+/// v1 limit, honest throw: a clause value in *predicate* position (registration —
+/// `Predicate::Define`) stays unsupported; predicate-position `clause` boxes throw
 /// `type_mismatch` rather than reconstruct half-understood IR.
-pub(crate) fn stored_clause_body(m: &Machine, v: &Value) -> Result<(Vec<Term>, Vec<Goal>), Value> {
+pub(crate) fn stored_clause_body(
+    m: &Machine,
+    v: &Value,
+) -> Result<(Vec<Term>, Vec<Predicate>), Value> {
     let (id, items) = v
         .resolve_box()
         .map_err(|_| type_mismatch("clause", v.type_name()))?;
@@ -1554,7 +1563,7 @@ pub(crate) fn stored_clause_body(m: &Machine, v: &Value) -> Result<(Vec<Term>, V
         ValueData::Box { id, items } if *id == crate::idents::LIST => items,
         _ => return Err(type_mismatch("list", items[0].type_name())),
     };
-    let goals = match &*items[1].0 {
+    let predicates = match &*items[1].0 {
         ValueData::Box { id, items } if *id == crate::idents::LIST => items,
         _ => return Err(type_mismatch("list", items[1].type_name())),
     };
@@ -1562,9 +1571,9 @@ pub(crate) fn stored_clause_body(m: &Machine, v: &Value) -> Result<(Vec<Term>, V
     for p in params {
         params_t.push(value_to_term(p)?);
     }
-    let mut body = Vec::with_capacity(goals.len());
-    for g in goals {
-        body.extend(stored_goals(m, g)?);
+    let mut body = Vec::with_capacity(predicates.len());
+    for g in predicates {
+        body.extend(stored_predicates(m, g)?);
     }
     // Alpha-rename to fresh ids with one map — params and body share the
     // clause scope, so one map preserves every internal co-reference (the
@@ -1574,7 +1583,10 @@ pub(crate) fn stored_clause_body(m: &Machine, v: &Value) -> Result<(Vec<Term>, V
         .iter()
         .map(|p| rename_term(&mut renamed, p))
         .collect();
-    let body: Vec<Goal> = body.iter().map(|g| rename_goal(&mut renamed, g)).collect();
+    let body: Vec<Predicate> = body
+        .iter()
+        .map(|g| rename_predicate(&mut renamed, g))
+        .collect();
     Ok((params_t, body))
 }
 
@@ -1586,46 +1598,46 @@ fn stored_list(v: &Value) -> Result<&im::Vector<Value>, Value> {
     }
 }
 
-/// Reconstruct the runnable IR for one stored *goal value* — the materialized
-/// form of a goal (goal_value, interp/unify.rs), which is what the loader
-/// compiles clause bodies to. Returns a goal SEQUENCE (the
-/// `lower_goal_item` contract): plain call boxes become one `Goal::Call`;
+/// Reconstruct the runnable IR for one stored *predicate value* — the materialized
+/// form of a predicate (predicate_value, interp/unify.rs), which is what the loader
+/// compiles clause bodies to. Returns a predicate SEQUENCE (the
+/// `lower_goal_item` contract): plain call boxes become one `Predicate::Call`;
 /// the control constructs reconstruct to their IR shapes, matched **by
 /// name** (both value provenances resolve through the session ident table:
 /// machine-materialized control boxes bake the UUIDv5 derivation, loader-
 /// stored ones carry the glossary entry's minted v7 id — without the
 /// reconstruction they would dispatch-miss, since `try_then_else`/`try_and`/
-/// `catch` have no builtin arms — lowering rewrites their goal-position
-/// calls). Materialized shapes, per goal_value:
+/// `catch` have no builtin arms — lowering rewrites their predicate-position
+/// calls). Materialized shapes, per predicate_value:
 ///
-/// - `try_then_else(tryBlock, thenBlock, elseBlock)` — three goal lists →
-///   `Goal::IfElse`;
-/// - `try_and(aBlock, bBlock)` — two goal lists → their FLAT concatenation
+/// - `try_then_else(tryBlock, thenBlock, elseBlock)` — three predicate lists →
+///   `Predicate::IfElse`;
+/// - `try_and(aBlock, bBlock)` — two predicate lists → their FLAT concatenation
 ///   (exactly what lowering produces — the machine's Conj arm splices
-///   elementwise, so a flat vector is the same goal sequence);
+///   elementwise, so a flat vector is the same predicate sequence);
 /// - `catch(handlerClause, [body...])` — the handler a clause value whose
 ///   head slot is the pattern (a bare var for the catch-all `err::` form, a
-///   head box folding its params otherwise) → `Goal::Catch`.
-fn stored_goals(m: &Machine, v: &Value) -> Result<Vec<Goal>, Value> {
+///   head box folding its params otherwise) → `Predicate::Catch`.
+fn stored_predicates(m: &Machine, v: &Value) -> Result<Vec<Predicate>, Value> {
     if let ValueData::Box { id, .. } = &*v.0 {
         if *id == crate::idents::CLAUSE {
-            // A clause value in goal position would be a registration
-            // (`Goal::Define`) — out of scope for stored goals.
-            return Err(type_mismatch("goal value", "clause"));
+            // A clause value in predicate position would be a registration
+            // (`Predicate::Define`) — out of scope for stored predicates.
+            return Err(type_mismatch("predicate value", "clause"));
         }
     }
     let (head_id, items) = v
         .resolve_box()
-        .map_err(|_| type_mismatch("goal value", v.type_name()))?;
+        .map_err(|_| type_mismatch("predicate value", v.type_name()))?;
     let name = match m.idents.name(&head_id) {
         Some(n) => n.to_string(),
         None => return Err(does_not_exist(&format!("<box:{head_id}>"), items.len())),
     };
-    let block = |i: usize| -> Result<Vec<Goal>, Value> {
+    let block = |i: usize| -> Result<Vec<Predicate>, Value> {
         let list = stored_list(&items[i])?;
         let mut out = Vec::with_capacity(list.len());
         for g in list.iter() {
-            out.extend(stored_goals(m, g)?);
+            out.extend(stored_predicates(m, g)?);
         }
         Ok(out)
     };
@@ -1637,10 +1649,10 @@ fn stored_goals(m: &Machine, v: &Value) -> Result<Vec<Goal>, Value> {
                     &items.len().to_string(),
                 ));
             }
-            Ok(vec![Goal::IfElse {
-                try_goals: block(0)?,
-                then_goals: block(1)?,
-                else_goals: block(2)?,
+            Ok(vec![Predicate::IfElse {
+                try_predicates: block(0)?,
+                then_predicates: block(1)?,
+                else_predicates: block(2)?,
             }])
         }
         "try_and" => {
@@ -1658,7 +1670,7 @@ fn stored_goals(m: &Machine, v: &Value) -> Result<Vec<Goal>, Value> {
                     &items.len().to_string(),
                 ));
             }
-            // the handler is a clause value: box(clause, [pattern, goals])
+            // the handler is a clause value: box(clause, [pattern, predicates])
             let (cid, citems) = items[0]
                 .resolve_box()
                 .map_err(|_| type_mismatch("clause", items[0].type_name()))?;
@@ -1668,9 +1680,9 @@ fn stored_goals(m: &Machine, v: &Value) -> Result<Vec<Goal>, Value> {
             let list = stored_list(&citems[1])?;
             let mut handler_body = Vec::with_capacity(list.len());
             for g in list.iter() {
-                handler_body.extend(stored_goals(m, g)?);
+                handler_body.extend(stored_predicates(m, g)?);
             }
-            Ok(vec![Goal::Catch {
+            Ok(vec![Predicate::Catch {
                 pattern: value_to_term(&citems[0])?,
                 handler_body,
                 body: block(1)?,
@@ -1681,16 +1693,16 @@ fn stored_goals(m: &Machine, v: &Value) -> Result<Vec<Goal>, Value> {
             for item in items.iter() {
                 args.push(value_to_term(item)?);
             }
-            Ok(vec![Goal::Call { head: name, args }])
+            Ok(vec![Predicate::Call { head: name, args }])
         }
     }
 }
 
-/// A `test.*` wrapped-goal argument → the body goals to enumerate, over the
-/// three goal forms `apply` accepts:
+/// A `test.*` wrapped-predicate argument → the body predicates to enumerate, over the
+/// three predicate forms `apply` accepts:
 ///
 /// - **Call form** (the glossary examples: `test.ok(range.to(5, 0, 10))`):
-///   the argument box reconstructs through [`stored_goal`] — a plain call
+///   the argument box reconstructs through [`stored_predicate`] — a plain call
 ///   box's items ARE the call arguments (the caller's variables inside stay
 ///   live; `for_each_solution` restores the subst afterwards, so a
 ///   successful `test.ok` leaves no bindings behind), and a control
@@ -1700,10 +1712,10 @@ fn stored_goals(m: &Machine, v: &Value) -> Result<Vec<Goal>, Value> {
 ///   scopes its own), so no alpha-rename is needed here; free parameter
 ///   slots enumerate as fresh variables.
 /// - **Dynamic form** (a variable): dereferences to a call box →
-///   [`stored_goal`], or to a stored clause value → [`stored_clause_body`]
+///   [`stored_predicate`], or to a stored clause value → [`stored_clause_body`]
 ///   (where `apply` throws, the test surface can run the loaded shape).
 ///   Unbound → the `apply` precedent's throw.
-fn wrapped_goal_body(m: &mut Machine, arg: &Term) -> Result<Vec<Goal>, Value> {
+fn wrapped_goal_body(m: &mut Machine, arg: &Term) -> Result<Vec<Predicate>, Value> {
     match arg {
         Term::Box { .. } => {
             let v = match materialize(&m.subst, arg) {
@@ -1711,20 +1723,20 @@ fn wrapped_goal_body(m: &mut Machine, arg: &Term) -> Result<Vec<Goal>, Value> {
                 None => {
                     // the only None route: a map-shaped item with a
                     // non-ground inner key cannot be produced (ADR-0004)
-                    return Err(type_mismatch("goal", "unproducible map key"));
+                    return Err(type_mismatch("predicate", "unproducible map key"));
                 }
             };
             // A clause value re-embedded from a stored body arrives as a
             // plain box (head = the clause ident) — value_to_term has no
             // Term::Clause arm — so route it to the clause reader like the
-            // dynamic arm does; only non-clause boxes are goal-value
+            // dynamic arm does; only non-clause boxes are predicate-value
             // reconstructions.
             if let ValueData::Box { id, .. } = &*v.0 {
                 if *id == crate::idents::CLAUSE {
                     return Ok(stored_clause_body(m, &v)?.1);
                 }
             }
-            Ok(stored_goals(m, &v)?)
+            Ok(stored_predicates(m, &v)?)
         }
         Term::Clause { body, .. } => {
             // Fresh-at-lowering scope: enumerate the body as-is. Parameter
@@ -1735,29 +1747,29 @@ fn wrapped_goal_body(m: &mut Machine, arg: &Term) -> Result<Vec<Goal>, Value> {
         Term::Var { .. } => {
             let v = match materialize(&m.subst, arg) {
                 Some(v) => v,
-                None => return Err(type_mismatch("goal", "var")),
+                None => return Err(type_mismatch("predicate", "var")),
             };
             let d = deref_value(&m.subst, &v);
             match &*d.0 {
                 ValueData::Box { id, .. } if *id == crate::idents::CLAUSE => {
                     Ok(stored_clause_body(m, &d)?.1)
                 }
-                ValueData::Box { .. } => stored_goals(m, &d),
-                _ => Err(type_mismatch("goal", d.type_name())),
+                ValueData::Box { .. } => stored_predicates(m, &d),
+                _ => Err(type_mismatch("predicate", d.type_name())),
             }
         }
-        t => Err(type_mismatch("goal", &term_shape_name(m, t))),
+        t => Err(type_mismatch("predicate", &term_shape_name(m, t))),
     }
 }
 
-/// `list.count/2` — `list.count(count, goal)`: enumerate the wrapped goal to
+/// `list.count/2` — `list.count(count, predicate)`: enumerate the wrapped predicate to
 /// quiescence (the collect mechanism's `for_each_solution`), unify `count`
 /// with the number of solutions. The counting sibling of `list.collect` —
-/// same enumeration, no materialized list. The wrapped goal may be a call
+/// same enumeration, no materialized list. The wrapped predicate may be a call
 /// form, an inline clause literal (free parameter slots enumerate as fresh
 /// variables), or a variable carrying either (the `wrapped_goal_body`
 /// contract, stdlib.md "Runtime vs. test assertions"); a throw inside the
-/// wrapped goal propagates as-is. Deterministic: one solution, and it
+/// wrapped predicate propagates as-is. Deterministic: one solution, and it
 /// re-runs whole under backtracking (the collect precedent). This is the
 /// primitive the glossary's `test.ok`/`test.fail` clauses assert over
 /// (ADR-0025 Tier-M migration): succeed-iff-≥1 and the zero-solutions mirror
@@ -1790,11 +1802,11 @@ pub fn list_count(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
 /// vars) and unify the string into `out`. Always succeeds: any value renders,
 /// including unbound variables (their display form). This is the clause-side
 /// message builder the test assertions label their reports with
-/// (`string.display(goal)` is exactly the old `wrapped_goal_label`).
+/// (`string.display(predicate)` is exactly the old `wrapped_goal_label`).
 pub fn string_display(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let v = match materialize(&m.subst, &args[1]) {
         Some(v) => v,
-        None => return Flow::Fail, // non-ground map key: goal failure
+        None => return Flow::Fail, // non-ground map key: predicate failure
     };
     let rendered = Value::string(printer::render_display(&v, &m.idents));
     if unify_term_value(&mut m.subst, &args[0], &rendered) {
@@ -1940,10 +1952,10 @@ pub fn string_graphemes(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) ->
 // ---- The string convenience family (stdlib.md "Strings") ----
 //
 // split/join (the round-trip pair: string.join(P, string.split(s, sep),
-// sep) is s for every s and sep) and the trim/pad layout goals. One
+// sep) is s for every s and sep) and the trim/pad layout predicates. One
 // failure convention, inherited: strict input slots throw
 // `type_mismatch` (a non-string join item included — the list.concat
-// item discipline), out slots unify, emptiness fails the goal — zero
+// item discipline), out slots unify, emptiness fails the predicate — zero
 // solutions, never a throw.
 
 /// The strict int operand — the pad width slot: the `list.at` bound
@@ -2015,7 +2027,7 @@ fn trim_bounds(s: &str, start: bool, end: bool) -> &str {
 
 /// The pad fill: whole grapheme clusters of `pad_str`, cycled, truncated
 /// to exactly `gap` clusters (never a split cluster). `None` when
-/// `pad_str` has no clusters — the caller fails the goal (the emptiness
+/// `pad_str` has no clusters — the caller fails the predicate (the emptiness
 /// rule) when a gap actually needs filling.
 fn pad_fill(pad_str: &str, gap: usize) -> Option<String> {
     let clusters: Vec<&str> = pad_str.graphemes(true).collect();
@@ -2148,8 +2160,8 @@ pub fn string_trim_end(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> 
 /// padded on the left to `len` graphemes (the user-facing unit) with
 /// whole clusters of `pad_str`, cycled and truncated to fill exactly
 /// (stdlib.md "Strings"). `len ≤ string.length(s)` leaves `s` unchanged
-/// — the goal is total, negatives included. An empty `pad_str` with an
-/// actual gap fails the goal (the emptiness rule); a non-int `len`
+/// — the predicate is total, negatives included. An empty `pad_str` with an
+/// actual gap fails the predicate (the emptiness rule); a non-int `len`
 /// throws `type_mismatch("number", received)` (the `list.at` bound
 /// discipline).
 pub fn string_pad_start(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
@@ -2209,7 +2221,7 @@ pub fn string_pad_end(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> F
 // Byte-indexed accessors (`bytes.length`/`concat`/`at`/`slice`) and the
 // hex/base64 interchange encoding pairs (`bytes.hex.*`/`bytes.base64.*`).
 // One failure convention, inherited (stdlib.md "Lists"): strict input slots
-// throw `type_mismatch`, out slots unify, bounds violations fail the goal —
+// throw `type_mismatch`, out slots unify, bounds violations fail the predicate —
 // zero solutions, never a throw. The checked decodes are the one exception,
 // carrying their outcome as a value (the ok/fail reading). All members are
 // deterministic — one solution per ground input, no choicepoints. The
@@ -2220,7 +2232,7 @@ pub fn string_pad_end(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> F
 
 /// The strict bytes operand (the `string.concat` discipline over bytes):
 /// materialize, deref, require bytes — `type_mismatch("bytes", received)`
-/// on a wrong type, goal failure when unresolved.
+/// on a wrong type, predicate failure when unresolved.
 fn bytes_operand(m: &Machine, t: &Term) -> Result<Vec<u8>, Flow> {
     let v = match materialize(&m.subst, t) {
         Some(v) => deref_value(&m.subst, &v),
@@ -2276,7 +2288,7 @@ pub fn bytes_concat(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flo
 }
 
 /// `bytes.at/3` — the 0-based byte as an int in [0, 255]: negative or ≥
-/// length fails the goal; a non-int index throws
+/// length fails the predicate; a non-int index throws
 /// `type_mismatch("number", received)` (the `list.at` bound discipline).
 /// An int, not a 1-byte bytes value — the one escape hatch from opacity
 /// composes with arithmetic directly (ADR-0028).
@@ -2300,9 +2312,9 @@ pub fn bytes_at(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 
 /// `bytes.slice/4` — the half-open `[start, end)` sub-sequence (the
 /// `range.to` convention): bounds checked exactly — a negative bound, `end`
-/// beyond the length, or `start > end` fails the goal; `start = end` is the
+/// beyond the length, or `start > end` fails the predicate; `start = end` is the
 /// empty bytes value. No clamping (ADR-0028: silent clamping is padding,
-/// and padding hides intent). Non-int bounds throw the range-goal bound
+/// and padding hides intent). Non-int bounds throw the range-predicate bound
 /// discipline's `type_mismatch("number", received)`.
 pub fn bytes_slice(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let b = match bytes_operand(m, &args[1]) {
@@ -2554,7 +2566,7 @@ pub fn bytes_base64_decode(m: &mut Machine, args: &[Term], _cont: Option<&Cont>)
 // derivations (`idents::id`) — the same ids loader-compiled values carry
 // (the loader resolves reserved names through `builtins::is_reserved`),
 // so written and constructed values are equal, and `test.eq` in a glossary
-// test compares them soundly. goal_value's precedent.
+// test compares them soundly. predicate_value's precedent.
 
 /// A fresh named IR variable for a constructed clause. All vars a
 /// constructed clause mentions are allocated at construction; every call
@@ -2567,15 +2579,15 @@ fn fresh_var(name: &str) -> Term {
     }
 }
 
-fn call_goal(head: &str, args: Vec<Term>) -> Goal {
-    Goal::Call {
+fn call_predicate(head: &str, args: Vec<Term>) -> Predicate {
+    Predicate::Call {
         head: head.to_string(),
         args,
     }
 }
 
-fn eq_goal(a: Term, b: Term) -> Goal {
-    call_goal("=", vec![a, b])
+fn eq_predicate(a: Term, b: Term) -> Predicate {
+    call_predicate("=", vec![a, b])
 }
 
 fn box_term(head: uuid::Uuid, items: Vec<Term>) -> Term {
@@ -2614,13 +2626,13 @@ fn span_value(offset: i64, line: i64, col: i64) -> Value {
     )
 }
 
-/// Construct the parser value `parser(clause(params, goals))` and unify it
+/// Construct the parser value `parser(clause(params, predicates))` and unify it
 /// into `out`. The clause materializes through `materialize` (the
-/// goal_value path — each body goal becomes its call-box value), which is
+/// predicate_value path — each body predicate becomes its call-box value), which is
 /// exactly the value shape a written `[params]:: … end` literal compiles
 /// to; the parser head is the reserved `parser` derivation, so written and
 /// constructed parser values are one value form.
-fn construct_parser(m: &mut Machine, out: &Term, params: Vec<Term>, body: Vec<Goal>) -> Flow {
+fn construct_parser(m: &mut Machine, out: &Term, params: Vec<Term>, body: Vec<Predicate>) -> Flow {
     let clause = Term::Clause {
         head: None,
         params,
@@ -2686,7 +2698,7 @@ fn parser_operand(m: &Machine, t: &Term) -> Result<(Value, Term), Flow> {
 /// count bytes. Bounds are `[0, s.len()]` — offset = length is the EOF
 /// position (a parse failure can occur at end of input, and
 /// `parser.fail`/`parser.literal` span the empty input at offset 0);
-/// negative or beyond fails the goal — zero solutions, the ordinary
+/// negative or beyond fails the predicate — zero solutions, the ordinary
 /// signal, lift via option/result for the exceptional reading. Non-string
 /// input throws type_mismatch("string", received); a non-int offset throws
 /// type_mismatch("number", received) (the bytes.at bound discipline).
@@ -2748,7 +2760,7 @@ pub fn parse_run(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 pub fn parser_succeed(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let rest = fresh_var("rest");
     let res = fresh_var("res");
-    let body = vec![eq_goal(
+    let body = vec![eq_predicate(
         res.clone(),
         ok_pair_term(args[1].clone(), rest.clone()),
     )];
@@ -2771,8 +2783,8 @@ pub fn parser_fail(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
     let res = fresh_var("res");
     let sp = fresh_var("sp");
     let body = vec![
-        call_goal("span.of", vec![sp.clone(), rest.clone(), Term::Int(0)]),
-        eq_goal(res.clone(), fail_parse_term(sp, &expected)),
+        call_predicate("span.of", vec![sp.clone(), rest.clone(), Term::Int(0)]),
+        eq_predicate(res.clone(), fail_parse_term(sp, &expected)),
     ];
     construct_parser(m, &args[0], vec![rest, res], body)
 }
@@ -2807,29 +2819,29 @@ pub fn parser_literal(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> F
     let rest1 = fresh_var("rest1");
     let sp = fresh_var("sp");
     let body = vec![
-        call_goal("string.utf8.encode", vec![rb.clone(), rest.clone()]),
-        call_goal("string.utf8.encode", vec![sb.clone(), Term::Str(s.clone())]),
-        call_goal("bytes.length", vec![slen.clone(), sb.clone()]),
-        call_goal("bytes.length", vec![rlen.clone(), rb.clone()]),
-        Goal::IfElse {
-            try_goals: vec![
-                call_goal(
+        call_predicate("string.utf8.encode", vec![rb.clone(), rest.clone()]),
+        call_predicate("string.utf8.encode", vec![sb.clone(), Term::Str(s.clone())]),
+        call_predicate("bytes.length", vec![slen.clone(), sb.clone()]),
+        call_predicate("bytes.length", vec![rlen.clone(), rb.clone()]),
+        Predicate::IfElse {
+            try_predicates: vec![
+                call_predicate(
                     "bytes.slice",
                     vec![pre.clone(), rb.clone(), Term::Int(0), slen.clone()],
                 ),
-                eq_goal(pre, sb),
+                eq_predicate(pre, sb),
             ],
-            then_goals: vec![
-                call_goal("bytes.slice", vec![post.clone(), rb, slen, rlen]),
-                call_goal("string.utf8.decode", vec![d.clone(), post]),
+            then_predicates: vec![
+                call_predicate("bytes.slice", vec![post.clone(), rb, slen, rlen]),
+                call_predicate("string.utf8.decode", vec![d.clone(), post]),
                 // d = ok(rest1): the decode's ok(string) — a 1-item box, not
                 // the parser contract's pair shape.
-                eq_goal(d, box_term(crate::idents::OK, vec![rest1.clone()])),
-                eq_goal(res.clone(), ok_pair_term(Term::Str(s.clone()), rest1)),
+                eq_predicate(d, box_term(crate::idents::OK, vec![rest1.clone()])),
+                eq_predicate(res.clone(), ok_pair_term(Term::Str(s.clone()), rest1)),
             ],
-            else_goals: vec![
-                call_goal("span.of", vec![sp.clone(), rest.clone(), Term::Int(0)]),
-                eq_goal(res.clone(), fail_parse_term(sp, &s)),
+            else_predicates: vec![
+                call_predicate("span.of", vec![sp.clone(), rest.clone(), Term::Int(0)]),
+                eq_predicate(res.clone(), fail_parse_term(sp, &s)),
             ],
         },
     ];
@@ -2842,13 +2854,13 @@ pub fn parser_literal(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> F
 /// clause run with the parsed value in its value slot. `p`'s failure value
 /// passes through unchanged — `f` runs only on success; a throw inside `f`
 /// propagates; an `f` whose body has zero solutions fails the parse (the
-/// goal-failure reading); an `f` with any other parameter count fails the
-/// goal (the apply length-check reading).
+/// predicate-failure reading); an `f` with any other parameter count fails the
+/// predicate (the apply length-check reading).
 ///
 /// `f`'s reconstructed IR (`collect_clause` — inline clause literal or a
 /// variable bound to a stored clause value) is inlined into the constructed
 /// clause at construction time: callables cannot ride through clause
-/// materialization (a materialized clause value has no IR goals to call —
+/// materialization (a materialized clause value has no IR predicates to call —
 /// the apply2 pin), so the combinator splices `f`'s renamed body directly —
 /// the call_clause discipline: one rename map over params + body, the value
 /// slot unified against the parsed value, the out slot flowing into the
@@ -2877,9 +2889,9 @@ pub fn parser_map(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
         .iter()
         .map(|p| rename_term(&mut renamed, p))
         .collect();
-    let f_body: Vec<Goal> = f_body
+    let f_body: Vec<Predicate> = f_body
         .iter()
-        .map(|g| rename_goal(&mut renamed, g))
+        .map(|g| rename_predicate(&mut renamed, g))
         .collect();
     let rest = fresh_var("rest");
     let res = fresh_var("res");
@@ -2887,21 +2899,24 @@ pub fn parser_map(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
     let v = fresh_var("v");
     let rest1 = fresh_var("rest1");
     let f_out = f_params[0].clone();
-    let mut then_goals = vec![eq_goal(f_params[1].clone(), v.clone())];
-    then_goals.extend(f_body);
-    then_goals.push(eq_goal(res.clone(), ok_pair_term(f_out, rest1.clone())));
+    let mut then_predicates = vec![eq_predicate(f_params[1].clone(), v.clone())];
+    then_predicates.extend(f_body);
+    then_predicates.push(eq_predicate(
+        res.clone(),
+        ok_pair_term(f_out, rest1.clone()),
+    ));
     let body = vec![
-        call_goal("parse.run", vec![r1.clone(), p_term, rest.clone()]),
-        Goal::IfElse {
-            try_goals: vec![eq_goal(r1.clone(), ok_pair_term(v, rest1.clone()))],
-            then_goals,
+        call_predicate("parse.run", vec![r1.clone(), p_term, rest.clone()]),
+        Predicate::IfElse {
+            try_predicates: vec![eq_predicate(r1.clone(), ok_pair_term(v, rest1.clone()))],
+            then_predicates,
             // p's failure value passes through (already relative to this
             // parser's input — p ran on it); an unbound r1 (p's contract
             // violation: zero solutions) fails the parse outright.
-            else_goals: vec![Goal::IfElse {
-                try_goals: vec![call_goal("box", vec![r1.clone()])],
-                then_goals: vec![eq_goal(res.clone(), r1)],
-                else_goals: vec![],
+            else_predicates: vec![Predicate::IfElse {
+                try_predicates: vec![call_predicate("box", vec![r1.clone()])],
+                then_predicates: vec![eq_predicate(res.clone(), r1)],
+                else_predicates: vec![],
             }],
         },
     ];
@@ -2919,7 +2934,7 @@ pub fn parser_map(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
 /// is always relative to the outermost `parse.run` input (the text the
 /// diagnostic points into). A sub-parser that violates its contract by
 /// failing outright (zero solutions, no failure value) makes the whole
-/// parse fail — the goal-failure reading.
+/// parse fail — the predicate-failure reading.
 pub fn parser_seq(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let (a_value, _) = match parser_operand(m, &args[1]) {
         Ok(ok) => ok,
@@ -2964,30 +2979,30 @@ pub fn parser_seq(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
     let delta = fresh_var("delta");
     let newoff = fresh_var("newoff");
     let newsp = fresh_var("newsp");
-    let b_fail_translated = Goal::IfElse {
+    let b_fail_translated = Predicate::IfElse {
         // Only a resolved failure value translates; a contract-violating
         // b (zero solutions, r2 unbound) fails the parse outright.
-        try_goals: vec![call_goal("box", vec![r2.clone()])],
-        then_goals: vec![
+        try_predicates: vec![call_predicate("box", vec![r2.clone()])],
+        then_predicates: vec![
             // Two decompositions: fail(perr) — one item — then
             // db.error.parse(span, expected) — two items.
-            call_goal("box", vec![r2.clone(), fid, list_term(vec![perr.clone()])]),
-            call_goal(
+            call_predicate("box", vec![r2.clone(), fid, list_term(vec![perr.clone()])]),
+            call_predicate(
                 "box",
                 vec![perr, pid, list_term(vec![fsp.clone(), fexp.clone()])],
             ),
-            call_goal(
+            call_predicate(
                 "box",
                 vec![fsp, sid, list_term(vec![foff.clone(), fline, fcol])],
             ),
-            call_goal("string.utf8.encode", vec![wb.clone(), rest.clone()]),
-            call_goal("bytes.length", vec![nw.clone(), wb]),
-            call_goal("string.utf8.encode", vec![sb.clone(), rest1.clone()]),
-            call_goal("bytes.length", vec![ns.clone(), sb]),
-            call_goal("-", vec![delta.clone(), nw, ns]),
-            call_goal("+", vec![newoff.clone(), foff, delta]),
-            call_goal("span.of", vec![newsp.clone(), rest.clone(), newoff]),
-            eq_goal(
+            call_predicate("string.utf8.encode", vec![wb.clone(), rest.clone()]),
+            call_predicate("bytes.length", vec![nw.clone(), wb]),
+            call_predicate("string.utf8.encode", vec![sb.clone(), rest1.clone()]),
+            call_predicate("bytes.length", vec![ns.clone(), sb]),
+            call_predicate("-", vec![delta.clone(), nw, ns]),
+            call_predicate("+", vec![newoff.clone(), foff, delta]),
+            call_predicate("span.of", vec![newsp.clone(), rest.clone(), newoff]),
+            eq_predicate(
                 res.clone(),
                 box_term(
                     crate::idents::FAIL,
@@ -2998,30 +3013,36 @@ pub fn parser_seq(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
                 ),
             ),
         ],
-        else_goals: vec![],
+        else_predicates: vec![],
     };
     let body = vec![
-        call_goal("parse.run", vec![r1.clone(), a_term, rest.clone()]),
-        Goal::IfElse {
-            try_goals: vec![eq_goal(r1.clone(), ok_pair_term(va.clone(), rest1.clone()))],
-            then_goals: vec![
-                call_goal("parse.run", vec![r2.clone(), b_term, rest1.clone()]),
-                Goal::IfElse {
-                    try_goals: vec![eq_goal(r2.clone(), ok_pair_term(vb.clone(), rest2.clone()))],
-                    then_goals: vec![eq_goal(
+        call_predicate("parse.run", vec![r1.clone(), a_term, rest.clone()]),
+        Predicate::IfElse {
+            try_predicates: vec![eq_predicate(
+                r1.clone(),
+                ok_pair_term(va.clone(), rest1.clone()),
+            )],
+            then_predicates: vec![
+                call_predicate("parse.run", vec![r2.clone(), b_term, rest1.clone()]),
+                Predicate::IfElse {
+                    try_predicates: vec![eq_predicate(
+                        r2.clone(),
+                        ok_pair_term(vb.clone(), rest2.clone()),
+                    )],
+                    then_predicates: vec![eq_predicate(
                         res.clone(),
                         ok_pair_term(list_term(vec![va, vb]), rest2),
                     )],
-                    else_goals: vec![b_fail_translated],
+                    else_predicates: vec![b_fail_translated],
                 },
             ],
             // a failed: its failure value is already relative to this
             // parser's input (a ran on it) — passthrough. A contract-
             // violating a (r1 unbound) fails the parse outright.
-            else_goals: vec![Goal::IfElse {
-                try_goals: vec![call_goal("box", vec![r1.clone()])],
-                then_goals: vec![eq_goal(res.clone(), r1)],
-                else_goals: vec![],
+            else_predicates: vec![Predicate::IfElse {
+                try_predicates: vec![call_predicate("box", vec![r1.clone()])],
+                then_predicates: vec![eq_predicate(res.clone(), r1)],
+                else_predicates: vec![],
             }],
         },
     ];
@@ -3062,23 +3083,23 @@ pub fn parser_alt(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
     let vb = fresh_var("vb");
     let rest_b = fresh_var("rest_b");
     let body = vec![
-        call_goal("parse.run", vec![r1.clone(), a_term, rest.clone()]),
-        Goal::IfElse {
-            try_goals: vec![eq_goal(r1.clone(), ok_pair_term(va, rest_a))],
-            then_goals: vec![eq_goal(res.clone(), r1.clone())],
-            else_goals: vec![Goal::IfElse {
-                try_goals: vec![
-                    call_goal("parse.run", vec![rb.clone(), b_term, rest.clone()]),
-                    eq_goal(rb.clone(), ok_pair_term(vb, rest_b)),
+        call_predicate("parse.run", vec![r1.clone(), a_term, rest.clone()]),
+        Predicate::IfElse {
+            try_predicates: vec![eq_predicate(r1.clone(), ok_pair_term(va, rest_a))],
+            then_predicates: vec![eq_predicate(res.clone(), r1.clone())],
+            else_predicates: vec![Predicate::IfElse {
+                try_predicates: vec![
+                    call_predicate("parse.run", vec![rb.clone(), b_term, rest.clone()]),
+                    eq_predicate(rb.clone(), ok_pair_term(vb, rest_b)),
                 ],
-                then_goals: vec![eq_goal(res.clone(), rb)],
-                else_goals: vec![Goal::IfElse {
+                then_predicates: vec![eq_predicate(res.clone(), rb)],
+                else_predicates: vec![Predicate::IfElse {
                     // Both failed (or a violated its contract): report a's
                     // error when it is a value; an unbound r1 (a's contract
                     // violation) fails the parse outright.
-                    try_goals: vec![call_goal("box", vec![r1.clone()])],
-                    then_goals: vec![eq_goal(res.clone(), r1)],
-                    else_goals: vec![],
+                    try_predicates: vec![call_predicate("box", vec![r1.clone()])],
+                    then_predicates: vec![eq_predicate(res.clone(), r1)],
+                    else_predicates: vec![],
                 }],
             }],
         },
@@ -3093,7 +3114,7 @@ pub fn parser_alt(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
 /// success that consumed nothing binds `out` to
 /// `fail(db.error.parse(span, "parser.many: no progress"))` at the stuck
 /// offset — the non-termination guard. Recursion re-enters this builtin
-/// (`parser.many(mp, p)` is a body goal like any other — a clause body may
+/// (`parser.many(mp, p)` is a body predicate like any other — a clause body may
 /// call any dispatchable head, builtins included), so each iteration
 /// constructs a fresh parser and the loop terminates only through `p`'s
 /// failure or the guard. Empty input: zero matches, `ok([[], ""])`.
@@ -3117,30 +3138,30 @@ pub fn parser_many(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
     let vs = fresh_var("vs");
     let rest2 = fresh_var("rest2");
     let head1 = fresh_var("head1");
-    let body = vec![Goal::IfElse {
-        try_goals: vec![
-            call_goal("parse.run", vec![r1.clone(), p_term.clone(), rest.clone()]),
-            eq_goal(r1, ok_pair_term(v.clone(), rest1.clone())),
+    let body = vec![Predicate::IfElse {
+        try_predicates: vec![
+            call_predicate("parse.run", vec![r1.clone(), p_term.clone(), rest.clone()]),
+            eq_predicate(r1, ok_pair_term(v.clone(), rest1.clone())),
         ],
-        then_goals: vec![Goal::IfElse {
+        then_predicates: vec![Predicate::IfElse {
             // Progress guard: p matched without consuming — the stuck
             // offset's span, the no-progress expected description.
-            try_goals: vec![eq_goal(rest1.clone(), rest.clone())],
-            then_goals: vec![
-                call_goal("span.of", vec![sp.clone(), rest.clone(), Term::Int(0)]),
-                eq_goal(res.clone(), fail_parse_term(sp, "parser.many: no progress")),
+            try_predicates: vec![eq_predicate(rest1.clone(), rest.clone())],
+            then_predicates: vec![
+                call_predicate("span.of", vec![sp.clone(), rest.clone(), Term::Int(0)]),
+                eq_predicate(res.clone(), fail_parse_term(sp, "parser.many: no progress")),
             ],
-            else_goals: vec![
+            else_predicates: vec![
                 // Recurse: a fresh many-parser over the same p, run on the
                 // remainder, then cons this match onto its list.
-                call_goal("parser.many", vec![mp.clone(), p_term]),
-                call_goal("parse.run", vec![r2.clone(), mp, rest1]),
-                eq_goal(r2, ok_pair_term(vs.clone(), rest2.clone())),
-                call_goal("list.append", vec![head1.clone(), list_term(vec![v]), vs]),
-                eq_goal(res.clone(), ok_pair_term(head1, rest2)),
+                call_predicate("parser.many", vec![mp.clone(), p_term]),
+                call_predicate("parse.run", vec![r2.clone(), mp, rest1]),
+                eq_predicate(r2, ok_pair_term(vs.clone(), rest2.clone())),
+                call_predicate("list.append", vec![head1.clone(), list_term(vec![v]), vs]),
+                eq_predicate(res.clone(), ok_pair_term(head1, rest2)),
             ],
         }],
-        else_goals: vec![eq_goal(
+        else_predicates: vec![eq_predicate(
             res.clone(),
             ok_pair_term(list_term(vec![]), rest.clone()),
         )],
@@ -3150,7 +3171,7 @@ pub fn parser_many(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
 
 // ---- The runtime type-check predicates (stdlib.md "Primitives") ----
 //
-// `int/1`, `string/1`, `map/1`, `box/1` — the goal-form mirror of the
+// `int/1`, `string/1`, `map/1`, `box/1` — the predicate-form mirror of the
 // declarative type expressions (database.md § Types): one entity, two
 // readings (the range/ok overload precedent). `int(x)` succeeds iff x
 // derefs to an int value; `box(x)` accepts any box regardless of shape,
@@ -3158,7 +3179,7 @@ pub fn parser_many(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
 // all, ADR-0019); `map(x)` accepts only map values, so lists fail it.
 //
 // Family convention (the `!=` precedent — a check that cannot decide is
-// silent): never throws. A value of another type fails the goal — these
+// silent): never throws. A value of another type fails the predicate — these
 // predicates are themselves the type checks the operation families throw
 // `type_mismatch` with, so mismatch is the no answer, not an error — and
 // an unresolved argument fails too: an unbound variable has no type to
@@ -3171,7 +3192,7 @@ pub fn parser_many(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
 // Conformity); these predicates are its primitive-ref spellings.
 pub fn type_check(expected: &'static str, m: &mut Machine, args: &[Term]) -> Flow {
     let Some(v) = materialize(&m.subst, &args[0]) else {
-        return Flow::Fail; // non-ground map key: goal failure (ADR-0004)
+        return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
     };
     if deref_value(&m.subst, &v).type_name() == expected {
         Flow::Proceed
@@ -3184,9 +3205,9 @@ pub fn type_check(expected: &'static str, m: &mut Machine, args: &[Term]) -> Flo
 //
 // `box(v, id, items)` holds iff `v` unifies with the box whose head id is
 // `id` and whose items are `items`. `v` decides the mode: resolved, the
-// goal decomposes — the id slot unifies with the 0-item entity-reference
+// predicate decomposes — the id slot unifies with the 0-item entity-reference
 // form and the items slot with the item list (unresolved slots bind,
-// resolved ones check, plain unification either way); unresolved, the goal
+// resolved ones check, plain unification either way); unresolved, the predicate
 // constructs — the id slot must read an entity reference and the items slot
 // a list, and the built box unifies into `v`.
 //
@@ -3195,13 +3216,13 @@ pub fn type_check(expected: &'static str, m: &mut Machine, args: &[Term]) -> Flo
 // (`range.to(0, 10)` is a box value, not a database id), a non-list in the
 // items slot (lists are boxes, not vice versa — decomposing a list yields
 // its `list()` id), a non-box `v`, and an unresolved id/items slot in
-// construct mode (construction needs a concrete id, so the goal is
-// order-sensitive like the type checks) all fail the goal — zero solutions,
+// construct mode (construction needs a concrete id, so the predicate is
+// order-sensitive like the type checks) all fail the predicate — zero solutions,
 // never a throw.
 pub fn box3(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let v = match materialize(&m.subst, &args[0]) {
         Some(v) => deref_value(&m.subst, &v),
-        None => return Flow::Fail, // non-ground map key: goal failure (ADR-0004)
+        None => return Flow::Fail, // non-ground map key: predicate failure (ADR-0004)
     };
     match &*v.0 {
         // Decompose/check: v's head and items unify into the id/items slots.
@@ -3261,9 +3282,9 @@ pub fn box3(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 // discipline); input slots are strict — a wrong type throws
 // `db.error.type_mismatch(expected, received)` (`string.concat`'s
 // discipline, a deref'd unbound var reporting `"var"`); absence, emptiness,
-// and out-of-bounds fail the goal — zero solutions, never a throw. The
+// and out-of-bounds fail the predicate — zero solutions, never a throw. The
 // generators `list.member`/`map.item` additionally enumerate when their
-// probe slots are unresolved (the range-goal precedent: unbound out
+// probe slots are unresolved (the range-predicate precedent: unbound out
 // enumerates, ground out tests).
 
 /// A ground probe value (`map.get`/`map.remove`'s key, `list.index`'s
@@ -3273,7 +3294,7 @@ pub fn box3(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 /// unmaterialized variable is the only way a probe fails to resolve).
 fn ground_probe(m: &Machine, t: &Term) -> Result<Value, Flow> {
     let Some(v) = materialize(&m.subst, t) else {
-        return Err(Flow::Fail); // non-ground map key: goal failure (ADR-0004)
+        return Err(Flow::Fail); // non-ground map key: predicate failure (ADR-0004)
     };
     let d = deref_value(&m.subst, &v);
     let rv = resolve_value(&m.subst, &d);
@@ -3284,10 +3305,10 @@ fn ground_probe(m: &Machine, t: &Term) -> Result<Value, Flow> {
 }
 
 /// Materialize + deref an input slot and require a list value (head ident
-/// `list` — the `[a, b]` sugar's box); `Err` carries the goal outcome.
+/// `list` — the `[a, b]` sugar's box); `Err` carries the predicate outcome.
 fn list_items(m: &Machine, t: &Term) -> Result<im::Vector<Value>, Flow> {
     let Some(v) = materialize(&m.subst, t) else {
-        return Err(Flow::Fail); // non-ground map key: goal failure (ADR-0004)
+        return Err(Flow::Fail); // non-ground map key: predicate failure (ADR-0004)
     };
     let d = deref_value(&m.subst, &v);
     match &*d.0 {
@@ -3299,7 +3320,7 @@ fn list_items(m: &Machine, t: &Term) -> Result<im::Vector<Value>, Flow> {
 /// Materialize + deref an input slot and require a map value.
 fn map_entries(m: &Machine, t: &Term) -> Result<im::OrdMap<Value, Option<Value>>, Flow> {
     let Some(v) = materialize(&m.subst, t) else {
-        return Err(Flow::Fail); // non-ground map key: goal failure (ADR-0004)
+        return Err(Flow::Fail); // non-ground map key: predicate failure (ADR-0004)
     };
     let d = deref_value(&m.subst, &v);
     match &*d.0 {
@@ -3354,7 +3375,7 @@ pub fn list_length(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
     unify_out(m, &args[0], Value::int(items.len() as i64))
 }
 
-/// `list.first/2` — the first item; empty list → goal failure (zero
+/// `list.first/2` — the first item; empty list → predicate failure (zero
 /// solutions — the ordinary signal; lift via `option` when a value is
 /// wanted).
 pub fn list_first(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
@@ -3368,7 +3389,7 @@ pub fn list_first(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
     }
 }
 
-/// `list.rest/2` — all but the first item; empty list → goal failure.
+/// `list.rest/2` — all but the first item; empty list → predicate failure.
 pub fn list_rest(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let items = match list_items(m, &args[1]) {
         Ok(items) => items,
@@ -3401,9 +3422,9 @@ pub fn list_append(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
     )
 }
 
-/// `list.at/3` — the 0-based item; out of bounds or negative → goal
+/// `list.at/3` — the 0-based item; out of bounds or negative → predicate
 /// failure; a non-int index throws `type_mismatch("number", received)` (the
-/// range-goal bound discipline).
+/// range-predicate bound discipline).
 pub fn list_at(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let items = match list_items(m, &args[1]) {
         Ok(items) => items,
@@ -3423,7 +3444,7 @@ pub fn list_at(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 }
 
 /// `list.index/3` — the 0-based position of the FIRST item equal to `x`
-/// (exact value equality, var-trail ids included); absent → goal failure.
+/// (exact value equality, var-trail ids included); absent → predicate failure.
 /// The reverse mode of `list.at`; deterministic, no choicepoint.
 pub fn list_index(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let items = match list_items(m, &args[2]) {
@@ -3443,7 +3464,7 @@ pub fn list_index(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
 }
 
 /// `list.member/2` — membership, one predicate two readings (the
-/// range-goal precedent): a RESOLVED `x` tests (exactly one solution or
+/// range-predicate precedent): a RESOLVED `x` tests (exactly one solution or
 /// none, no choicepoint — exact equality scan); an unresolved `x`
 /// enumerates the items in order, one solution per unifying item
 /// (duplicates preserved; a partially-ground probe binds its vars per
@@ -3468,7 +3489,7 @@ pub fn list_member(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow 
         Some(_) => return Flow::Fail,
     };
     let Some(ev) = materialize(&m.subst, &args[0]) else {
-        return Flow::Fail; // non-ground map key: goal failure (ADR-0004)
+        return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
     };
     let ev = deref_value(&m.subst, &ev);
     if resolved(&m.subst, &ev) {
@@ -3508,7 +3529,7 @@ pub fn list_reverse(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flo
 
 /// `list.sort/2` — stable sort by the STANDARD value ordering (the
 /// type-tag-first total order that sorts map keys and indexes — NOT the
-/// numeric infix comparisons, ADR-0024; the `ord.*` goal family of
+/// numeric infix comparisons, ADR-0024; the `ord.*` predicate family of
 /// question 56 is a separate, still-open vocabulary this builtin does not
 /// need).
 pub fn list_sort(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
@@ -3549,7 +3570,7 @@ pub fn list_concat(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
 /// is collected (a multi-solution `f` contributes all its outputs, in
 /// order; an item for which `f` has zero solutions contributes nothing —
 /// the collect filter reading). The arity-unification reading: any other
-/// parameter count fails the goal (the `apply` explicit-length-check
+/// parameter count fails the predicate (the `apply` explicit-length-check
 /// precedent). Function arguments ride [`collect_clause`] — inline clause
 /// literal or a variable bound to a stored clause value — the same forms
 /// `list.collect` accepts.
@@ -3577,7 +3598,10 @@ pub fn list_map(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
         .iter()
         .map(|p| rename_term(&mut renamed, p))
         .collect();
-    let body: Vec<Goal> = body.iter().map(|g| rename_goal(&mut renamed, g)).collect();
+    let body: Vec<Predicate> = body
+        .iter()
+        .map(|g| rename_predicate(&mut renamed, g))
+        .collect();
     let out_elem = Term::Var {
         name: None,
         id: VarId::fresh(),
@@ -3628,11 +3652,11 @@ pub fn list_map(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 }
 
 /// `list.filter/3` — `list.filter(out, l, p)`: keep the items for which
-/// the predicate clause `p` succeeds. `p` is a ONE-parameter goal clause
+/// the predicate clause `p` succeeds. `p` is a ONE-parameter predicate clause
 /// `[x]::` — `x` receives the item; the item is kept iff `p` has at least
 /// one solution for it (solutions beyond the first are consumed, not
 /// propagated — the `test.ok` counting semantics). Other parameter counts
-/// fail the goal (the arity-unification reading).
+/// fail the predicate (the arity-unification reading).
 pub fn list_filter(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let items = match list_items(m, &args[1]) {
         Ok(items) => items,
@@ -3650,7 +3674,10 @@ pub fn list_filter(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
         .iter()
         .map(|p| rename_term(&mut renamed, p))
         .collect();
-    let body: Vec<Goal> = body.iter().map(|g| rename_goal(&mut renamed, g)).collect();
+    let body: Vec<Predicate> = body
+        .iter()
+        .map(|g| rename_predicate(&mut renamed, g))
+        .collect();
     let elem = Term::Var {
         name: None,
         id: VarId::fresh(),
@@ -3707,7 +3734,7 @@ pub fn map_member(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
         Err(f) => return f,
     };
     let Some(kv) = materialize(&m.subst, &args[0]) else {
-        return Flow::Fail; // non-ground map key: goal failure (ADR-0004)
+        return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
     };
     let k = deref_value(&m.subst, &kv);
     if resolved(&m.subst, &k) {
@@ -3749,8 +3776,8 @@ pub fn map_get(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 
 /// `map.put/4` — insert or replace (the `map.collect` last-wins rule);
 /// the value may carry var trails (values may contain variables). A
-/// non-ground key FAILS the goal — ADR-0004's decided insertion rule, not
-/// a throw (insertion failure is goal failure).
+/// non-ground key FAILS the predicate — ADR-0004's decided insertion rule, not
+/// a throw (insertion failure is predicate failure).
 pub fn map_put(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let entries = match map_entries(m, &args[1]) {
         Ok(entries) => entries,
@@ -3761,7 +3788,7 @@ pub fn map_put(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
         None => return Flow::Fail,
     };
     if !resolved(&m.subst, &k) {
-        return Flow::Fail; // ADR-0004: insertion failure is goal failure
+        return Flow::Fail; // ADR-0004: insertion failure is predicate failure
     }
     let v = match materialize(&m.subst, &args[3]) {
         Some(v) => resolve_value(&m.subst, &deref_value(&m.subst, &v)),
@@ -3787,7 +3814,7 @@ pub fn map_remove(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
 }
 
 /// `map.item/3` — the pair generator, in key order (the sorted map's
-/// order), one predicate two readings (the range-goal precedent):
+/// order), one predicate two readings (the range-predicate precedent):
 /// a RESOLVED key is deterministic — at most one solution (the entry's
 /// value, unified; an absent key OR a key-only set member fails — `item`
 /// enumerates PAIRS only, they have no value; enumerate all keys with
@@ -3816,7 +3843,7 @@ pub fn map_item(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
         Some(_) => return Flow::Fail,
     };
     let Some(kv) = materialize(&m.subst, &args[0]) else {
-        return Flow::Fail; // non-ground map key: goal failure (ADR-0004)
+        return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
     };
     let k = deref_value(&m.subst, &kv);
     if resolved(&m.subst, &k) {
@@ -3890,7 +3917,7 @@ pub fn map_items(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 /// One `db.datom` slot's binding shape (the classifier shared by `db.datom`
 /// and `db.query`'s planner). Slot readings are fail-never-error: a bound
 /// entity/attr slot that is not a ref value can never match a stored uuid
-/// value and fails the goal; an unknown attr and a plain miss fail; only the
+/// value and fails the predicate; an unknown attr and a plain miss fail; only the
 /// write stand-ins' decode errors and `TxError`s throw.
 #[derive(Debug, Clone)]
 enum SlotClass {
@@ -3914,10 +3941,10 @@ enum SlotClass {
 /// Classify one slot term: materialize + deref against the machine subst
 /// (the `int_op` discipline — a clause call aliases its renamed params to
 /// the caller's args, so a slot can be a var chain). `None` = the term cannot
-/// materialize (a map-shaped slot with a non-ground inner key) — goal
+/// materialize (a map-shaped slot with a non-ground inner key) — predicate
 /// failure, the standard ADR-0004 reading. A value with any unresolved var
 /// leaf classifies as `Partial` — an id-carrying trail is NOT a filter (it
-/// is an unmaterialized goal variable here, not a storable varref datum),
+/// is an unmaterialized predicate variable here, not a storable varref datum),
 /// so it plans free and unifies per solution.
 fn classify_slot(m: &Machine, t: &Term) -> Option<SlotClass> {
     let v = deref_value(&m.subst, &materialize(&m.subst, t)?);
@@ -3938,7 +3965,7 @@ fn classify_slot(m: &Machine, t: &Term) -> Option<SlotClass> {
 }
 
 /// Probe for an entity/attr slot: `Err(())` = the slot can never match a
-/// stored uuid value (the goal fails — never an error); `Ok(None)` = free;
+/// stored uuid value (the predicate fails — never an error); `Ok(None)` = free;
 /// `Ok(Some(u))` = the uuid probe.
 fn ea_probe(c: SlotClass) -> Result<Option<uuid::Uuid>, ()> {
     match c {
@@ -3977,7 +4004,7 @@ fn unify_slots(subst: &mut Subst, slots: [&Term; 3], row: &Datom) -> bool {
     true
 }
 
-/// `db.datom/3` — the ADR-0021 pattern goal. Binding-shape dispatch through
+/// `db.datom/3` — the ADR-0021 pattern predicate. Binding-shape dispatch through
 /// `Checkout::datoms` (all eight shapes, AVET gating included — the engine's
 /// `plan_datom` owns index choice); solutions stream in the serving index's
 /// order, one per stored datom (duplicate asserts match twice, adjacent;
@@ -3985,7 +4012,7 @@ fn unify_slots(subst: &mut Subst, slots: [&Term; 3], row: &Datom) -> bool {
 /// error). Attribute and entity slots are attr/entity uuids: box literals
 /// resolve at the caller through the ident table (database.md's "idents
 /// resolve at the caller" — there is no `db.ident` builtin; resolution is a
-/// user clause over this goal).
+/// user clause over this predicate).
 ///
 /// A row-walking generator shaped like `range_to`: rows are the
 /// **snapshot-at-call** materialization (pin 2 — reads are pure; a
@@ -3993,7 +4020,7 @@ fn unify_slots(subst: &mut Subst, slots: [&Term; 3], row: &Datom) -> bool {
 /// enumeration, and a choicepoint held across a `db.transact` never sees the
 /// new rows on resume). Per row, the three slots bind via
 /// `unify_term_value`; a later row whose partially-ground value slot fails
-/// to unify is skipped (continue advancing), not the whole goal. The final
+/// to unify is skipped (continue advancing), not the whole predicate. The final
 /// candidate proceeds without a choicepoint (the `range_yield` resume
 /// contract: `Proceed` ⇔ a candidate was just bound, no further candidate).
 pub fn db_datom(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
@@ -4004,7 +4031,7 @@ pub fn db_datom(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
                 classify_slot(m, &args[1]),
                 classify_slot(m, &args[2]),
             ) else {
-                return Flow::Fail; // non-ground map key in a slot: goal failure
+                return Flow::Fail; // non-ground map key in a slot: predicate failure
             };
             let (Ok(ep), Ok(ap)) = (ea_probe(ec), ea_probe(ac)) else {
                 // An entity/attr slot holding a non-ref value can never match
@@ -4182,7 +4209,7 @@ fn join_next_solution(plans: &[PatternPlan], indices: &mut [usize], base: &Subst
 /// are ordinary `db.datom(e, a, v)` boxes in a list. The unit is evaluated
 /// against one checkout: the pattern list materializes at call time
 /// (enclosing bindings enter as constants), each pattern's rows are
-/// materialized at entry (the unit is pure — no write goal can run inside it
+/// materialized at entry (the unit is pure — no write predicate can run inside it
 /// — so entry-time snapshots are the one-checkout contract), the planner
 /// permutes patterns for selectivity (the only reordering anywhere), and the
 /// join runs over a scratch subst.
@@ -4195,7 +4222,7 @@ fn join_next_solution(plans: &[PatternPlan], indices: &mut [usize], base: &Subst
 /// scratch-resolved value. Patterns are pattern-local: free variables bind
 /// inside the unit and flow out only through `out`; the machine subst only
 /// ever sees `out`'s unification. `out` is unified, not assigned — an `out`
-/// term that fails to unify with the bindings map fails the goal (ordinary
+/// term that fails to unify with the bindings map fails the predicate (ordinary
 /// unification).
 ///
 /// The v1 planner is a fixed shape-class ranking with no statistics — the
@@ -4212,7 +4239,7 @@ pub fn db_query(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
         None => {
             // 1. Evaluate the pattern list (data-in).
             let Some(v) = materialize(&m.subst, &args[1]) else {
-                return Flow::Fail; // non-ground map key: goal failure
+                return Flow::Fail; // non-ground map key: predicate failure
             };
             let d = deref_value(&m.subst, &v);
             let ValueData::Box { id: list_id, items } = &*d.0 else {
@@ -4402,7 +4429,7 @@ fn constraint_ident(kind: ConstraintKind) -> uuid::Uuid {
 /// backtracking.
 pub fn db_write(m: &mut Machine, args: &[Term], _cont: Option<&Cont>, op: Op) -> Flow {
     let Some(v) = materialize(&m.subst, &args[0]) else {
-        return Flow::Fail; // non-ground map key: goal failure (ADR-0004)
+        return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
     };
     let d = deref_value(&m.subst, &v);
     let bad = |received: &str| type_mismatch("[entity, attr, value]", received);
@@ -4432,11 +4459,11 @@ pub fn db_write(m: &mut Machine, args: &[Term], _cont: Option<&Cont>, op: Op) ->
             };
             return Flow::Throw(bad(offending.type_name()));
         };
-        // Ground-before-assert at the goal layer (database.md: "a transaction
+        // Ground-before-assert at the predicate layer (database.md: "a transaction
         // never contains an unbound var; every variable must materialize
         // before assert"): fully resolve the value slot and reject any
         // remaining var leaf. `Value::ground()` alone cannot do this — an
-        // unbound goal variable materializes to an id-carrying trail, which
+        // unbound predicate variable materializes to an id-carrying trail, which
         // the value model counts as ground (a storable varref) — but in v1
         // varrefs-as-data have no producer, so any surviving leaf is an
         // unmaterialized variable and the write is rejected (assert never
@@ -4472,9 +4499,9 @@ mod tests {
     fn run(src: &str) -> Vec<Result<Vec<(String, Value)>, Value>> {
         let items = parse_top(src).expect("parse failed");
         let mut machine = Machine::new();
-        let (goal, named) = lower(&items, &mut machine.idents).expect("lower failed");
+        let (predicate, named) = lower(&items, &mut machine.idents).expect("lower failed");
         machine
-            .ask(goal, named)
+            .ask(predicate, named)
             .map(|s| s.map(|sol| sol.bindings))
             .collect()
     }
@@ -4554,7 +4581,7 @@ mod tests {
             b.iter().find(|(n, _)| n == "out").map(|(_, v)| v.clone()),
             Some(fail_value())
         );
-        // the full round-trip in one goal: text → bytes → text
+        // the full round-trip in one predicate: text → bytes → text
         let steps = run(
             "string.utf8.encode(b, \"h\u{e9}llo\"), string.utf8.decode(out, b), test.eq(out, ok(\"h\u{e9}llo\"))",
         );
@@ -4584,7 +4611,7 @@ mod tests {
         let steps = run("string.length(n, \"hello\")");
         assert_eq!(steps.len(), 1);
         assert_eq!(bound(&steps, "n"), Value::int(5));
-        // the empty string: 0, and the goal succeeds (emptiness is closed)
+        // the empty string: 0, and the predicate succeeds (emptiness is closed)
         assert_eq!(bound(&run("string.length(n, \"\")"), "n"), Value::int(0));
         // a combining sequence is ONE cluster: 2 codepoints, 3 bytes
         assert_eq!(
@@ -4663,7 +4690,7 @@ mod tests {
         // the pinned-cluster consistency: list.length over the result is
         // the cluster count, and string.concat folded over the elements
         // (list.at the two, then concat) is the identity — the round trip
-        // in one goal. Machine-level assertions: the plain run() machine
+        // in one predicate. Machine-level assertions: the plain run() machine
         // has no glossary loaded, so test.eq does not dispatch here (the
         // glossary entry's test() attr is the executable-docs version)
         let steps = run(
@@ -4935,7 +4962,7 @@ mod tests {
         assert_eq!(run("bytes.concat(out, $6869, $)").len(), 1);
         assert_eq!(run("bytes.concat($6869, $68, $69)").len(), 1);
         assert!(run("bytes.concat($00, $68, $69)").is_empty());
-        // at: the 0-based byte as an int; bounds fail the goal
+        // at: the 0-based byte as an int; bounds fail the predicate
         let steps = run("bytes.at(out, $6869, 1)");
         assert_eq!(steps.len(), 1);
         assert_eq!(bound(&steps, "out"), Value::int(0x69));
@@ -5183,7 +5210,7 @@ mod tests {
 
     #[test]
     fn throw_carries_any_value() {
-        // a box (the bar("error") idiom — goal-shaped data, never dispatched)
+        // a box (the bar("error") idiom — predicate-shaped data, never dispatched)
         let steps = run("throw(bar(\"error\"))");
         assert_eq!(
             steps[0].as_ref().unwrap_err(),
@@ -5234,12 +5261,12 @@ mod tests {
 
     #[test]
     fn stored_clause_body_reconstructs_the_loader_shape() {
-        // the loader's compile output: box(clause, [params-list, goals-list])
-        // — the read side rebuilds Goal::Call forms; builtin heads resolve
+        // the loader's compile output: box(clause, [params-list, predicates-list])
+        // — the read side rebuilds Predicate::Call forms; builtin heads resolve
         // through Machine::new's seeds, and the whole clause alpha-renames to
         // fresh ids with one map (stored ids are loader-scoped per clause —
         // ADR-0025's idempotent load — so they routinely collide with the
-        // consuming goal's live variables; re-embed renames)
+        // consuming predicate's live variables; re-embed renames)
         let m = Machine::new();
         let x = VarId::scoped(0);
         let min = VarId::scoped(1);
@@ -5268,7 +5295,7 @@ mod tests {
         let (params, body) = stored_clause_body(&m, &v).unwrap();
         assert_eq!(params.len(), 2);
         assert_eq!(body.len(), 2);
-        let Goal::Call { head, args } = &body[0] else {
+        let Predicate::Call { head, args } = &body[0] else {
             panic!("expected a call, got {:?}", body[0])
         };
         assert_eq!(head, ">=");
@@ -5291,7 +5318,7 @@ mod tests {
             panic!("expected a var, got {:?}", params[0])
         };
         assert_eq!(param_x, renamed_x, "params and body share one scope");
-        let Goal::Call { head, args } = &body[1] else {
+        let Predicate::Call { head, args } = &body[1] else {
             panic!("expected a call, got {:?}", body[1])
         };
         assert_eq!(head, "range.to");
@@ -5312,7 +5339,7 @@ mod tests {
             .unwrap();
         assert_eq!(head, crate::idents::id("db.error.does_not_exist"));
 
-        // a non-call goal value (the loader produces only call boxes) —
+        // a non-call predicate value (the loader produces only call boxes) —
         // honest type_mismatch, not half-understood IR
         let v = Value::box_(
             crate::idents::CLAUSE,
@@ -5321,7 +5348,7 @@ mod tests {
         let err = stored_clause_body(&m, &v).unwrap_err();
         let (head, items) = err.resolve_box().unwrap();
         assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
-        assert_eq!(items[0], Value::string("goal value".into()));
+        assert_eq!(items[0], Value::string("predicate value".into()));
 
         // not a clause box at all
         let err = stored_clause_body(&m, &Value::int(1)).unwrap_err();
@@ -5512,7 +5539,7 @@ mod tests {
             ),
             listv(vec![Value::int(2), Value::int(4)])
         );
-        // wrong parameter count fails the goal (the [out, x]:: shape)
+        // wrong parameter count fails the predicate (the [out, x]:: shape)
         assert!(run("list.map(out, [1], [x]:: x = 1 end)").is_empty());
         // a body throw propagates as-is
         let steps = run("list.map(out, [7], [y, x]:: throw(x) end)");
@@ -5708,8 +5735,8 @@ mod tests {
     fn scratch_dump_ir() {
         let items = parse_top("parser.literal(px, @parser.literal(\"a\"))").expect("parse failed");
         let mut machine = Machine::new();
-        let (goal, _) = lower(&items, &mut machine.idents).expect("lower failed");
-        println!("IR: {goal:#?}");
+        let (predicate, _) = lower(&items, &mut machine.idents).expect("lower failed");
+        println!("IR: {predicate:#?}");
     }
 
     #[test]
@@ -5739,8 +5766,8 @@ mod tests {
             println!("== {label}");
             let items = parse_top(src).expect("parse failed");
             let mut machine = Machine::new();
-            let (goal, named) = lower(&items, &mut machine.idents).expect("lower failed");
-            for s in machine.ask(goal, named) {
+            let (predicate, named) = lower(&items, &mut machine.idents).expect("lower failed");
+            for s in machine.ask(predicate, named) {
                 match s {
                     Ok(sol) => println!(
                         "OK: {:?}",
@@ -5786,7 +5813,7 @@ mod tests {
         // the bound-out check unifies or fails
         assert_eq!(run("span.of(span(0, 1, 1), \"ab\", 0)").len(), 1);
         assert!(run("span.of(span(2, 1, 3), \"ab\", 0)").is_empty());
-        // beyond the length fails the goal (zero solutions, never a throw)
+        // beyond the length fails the predicate (zero solutions, never a throw)
         assert!(run("span.of(sp, \"ab\", 3)").is_empty());
         // strict slots: non-string input, non-int offset
         type_error("span.of(sp, 1, 0)", "string", "int");
@@ -5913,7 +5940,7 @@ mod tests {
             "parser.literal(pm, \"a\"), parser.map(mp, pm, [out2, x]:: string.concat(out2, x, \"!\") end), parse.run(out, mp, \"b\")",
         );
         assert_eq!(bound(&steps, "out"), fail_parse(spanv(0, 1, 1), "a"));
-        // an f with the wrong parameter count fails the goal (zero solutions)
+        // an f with the wrong parameter count fails the predicate (zero solutions)
         assert!(run(
             "parser.literal(pm, \"a\"), parser.map(mp, pm, [o]:: =(o, 1) end), parse.run(out, mp, \"ab\")"
         )
@@ -5921,7 +5948,7 @@ mod tests {
         // a non-clause f throws the collect-clause type_mismatch
         type_error(
             "parser.literal(pm, \"a\"), parser.map(mp, pm, 5)",
-            "goal",
+            "predicate",
             "int",
         );
     }
@@ -6010,7 +6037,7 @@ mod tests {
     fn parser_values_compose_via_the_splat() {
         // @g(args) hoists g(t, args) — the splat SUPPLIES the out slot
         // (ADR-0013, out-first ADR-0006) — so the leaf constructors compose
-        // inline. The combinator call itself must be a goal: nested in an
+        // inline. The combinator call itself must be a predicate: nested in an
         // argument slot it is its call box — data, not a parser.
         let steps = run(
             "parser.seq(ps, @parser.literal(\"a\"), @parser.literal(\"b\")), parse.run(out, ps, \"abc\")",
@@ -6034,9 +6061,9 @@ mod tests {
     fn constructed_parser_values_render_by_name() {
         let items = parse_top("parser.literal(pm, \"a\")").expect("parse failed");
         let mut machine = Machine::new();
-        let (goal, named) = lower(&items, &mut machine.idents).expect("lower failed");
+        let (predicate, named) = lower(&items, &mut machine.idents).expect("lower failed");
         let sols: Vec<_> = machine
-            .ask(goal, named)
+            .ask(predicate, named)
             .map(|s| s.map(|sol| sol.bindings))
             .collect();
         let pm = sols[0]

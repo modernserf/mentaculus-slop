@@ -34,7 +34,7 @@ Forces:
   freedom is all in conventions — bounds, strictness, emptiness — not units.
 - **The failure convention already exists.** The lists/maps ruling (stdlib.md
   "Lists") pinned it: input slots are strict (`db.error.type_mismatch`), out
-  slots unify, absence/out-of-bounds fails the goal — zero solutions, never
+  slots unify, absence/out-of-bounds fails the predicate — zero solutions, never
   a throw. A second convention for bytes would be drift dressed as design;
   inheritance is the decision to make before any operation is named.
 - **Checked decodes are established form.** `string.utf8.decode` and
@@ -61,7 +61,7 @@ Forces:
 1. **Family prefix `bytes.`, native builtins.** The vocabulary joins the
    engine's static builtin table (the `string.*`/`list.*`/`map.*`
    precedent), each member carrying a glossary entry — `db.doc` +
-   executable tests, `db.schema(goal.builtin())`, no `goal()` clause (the
+   executable tests, `db.schema(predicate.builtin())`, no `predicate()` clause (the
    operator precedent, ADR-0024). Names are dotted idents, arity-disjoint
    from the type expression `bytes()` (the `map`/`map.get` coexistence).
 2. **The byte is the unit; indices are 0-based.** `bytes.length` counts
@@ -72,7 +72,7 @@ Forces:
    ruling verbatim: input slots are strict (`db.error.type_mismatch("bytes",
    received)`; a deref'd unbound variable reports `var`), out slots unify
    (binding when unbound, checking when bound), out-of-bounds and bad bounds
-   fail the goal — zero solutions, never a throw. The checked decodes below
+   fail the predicate — zero solutions, never a throw. The checked decodes below
    are the one exception, carrying their outcome as a value (the ok/fail
    reading), as `map.get` is for the maps family. Order-sensitivity follows:
    an unresolved input fails (`bytes.length(out, u), u = $ff` fails;
@@ -84,7 +84,7 @@ Forces:
      numeric (ADR-0012), so composition is a stdlib predicate — the same
      ruling strings made, bytes inherit without re-deriving it.
    - `bytes.at(out, b, i)` — the 0-based byte as an **int in [0, 255]**;
-     negative or ≥ length fails the goal; a non-int index throws
+     negative or ≥ length fails the predicate; a non-int index throws
      `type_mismatch("number", received)` (the `list.at` bound discipline).
      An int, not a 1-byte bytes value: the single-byte datum is numeric, and
      the one escape hatch from opacity should compose with arithmetic
@@ -93,7 +93,7 @@ Forces:
    - `bytes.slice(out, b, start, end)` — the half-open `[start, end)`
      sub-sequence (the `range.to` convention). Bounds are checked **exactly**:
      a negative bound, `end` beyond the length, or `start > end` fails the
-     goal; `start = end` is the empty bytes value. **No clamping** —
+     predicate; `start = end` is the empty bytes value. **No clamping** —
      ADR-0027's `$0100`-says-what-it-means argument applied to bounds:
      silent clamping is padding, and padding hides intent.
 5. **Encodings are pairs, named by the data.** utf8 is an encoding *of*
@@ -137,7 +137,7 @@ Forces:
 9. **No comparison vocabulary.** The total ordering (ADR-0027(8)) *is* the
    comparison — byte-lexicographic within the tag, already serving map keys
    and indexes. The infix operators stay numeric (ADR-0024); ordering as
-   goals is the `ord.*` family's open question (#56), which a
+   predicates is the `ord.*` family's open question (#56), which a
    `bytes.compare` would duplicate for one type. Every member of this
    family is deterministic — exactly one solution per ground input, no
    choicepoints, no generator reading (enumeration is deferred, below).

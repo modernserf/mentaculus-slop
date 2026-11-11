@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The Mentaculus language is the medium in which all code in the environment is written. It is inspired by Prolog (unification, goals, backtracking), with strong Clojure and Erlang influences (immutable collections, concurrency model). It is mostly functional with dynamic type checking, pervasive pattern matching, and unification. A working concrete-syntax front end now exists and is enforced by tests (see [Concrete Syntax](#concrete-syntax-sketch)); question #2 remains open for the remaining syntax decisions; this doc describes semantics.
+The Mentaculus language is the medium in which all code in the environment is written. It is inspired by Prolog (unification, predicates, backtracking), with strong Clojure and Erlang influences (immutable collections, concurrency model). It is mostly functional with dynamic type checking, pervasive pattern matching, and unification. A working concrete-syntax front end now exists and is enforced by tests (see [Concrete Syntax](#concrete-syntax-sketch)); question #2 remains open for the remaining syntax decisions; this doc describes semantics.
 
 ## Core Concepts
 
@@ -11,7 +11,7 @@ The Mentaculus language is the medium in which all code in the environment is wr
 - All values are **immutable**. State and mutability are handled via the database, never in-language.
 - Primitive types: **int**, **float**, **string**, **bytes**.
 - **Total ordering**: all values are comparable and follow a standard (consistent) ordering across types. This standard order is what sorts map keys, indexes, and collections; the infix comparison operators are deliberately a *different*, **numeric** ordering ([ADR-0024](adr/0024-operator-entities.md)).
-- **Uuid values are 0-item boxes** ([ADR-0019](adr/0019-uuid-values.md)): there is no `uuid` primitive — a uuid value is a box whose tag is the uuid itself. Box-literal syntax cannot denote one (a box head comes from `db.ident`, an existing entity); uuid boxes are built by the stdlib generation goals `uuid.of`/`uuid.parse`/`uuid.now` (`uuid.format` only renders the canonical string form of an existing uuid — see [stdlib.md](stdlib.md) "Uuids").
+- **Uuid values are 0-item boxes** ([ADR-0019](adr/0019-uuid-values.md)): there is no `uuid` primitive — a uuid value is a box whose tag is the uuid itself. Box-literal syntax cannot denote one (a box head comes from `db.ident`, an existing entity); uuid boxes are built by the stdlib generation predicates `uuid.of`/`uuid.parse`/`uuid.now` (`uuid.format` only renders the canonical string form of an existing uuid — see [stdlib.md](stdlib.md) "Uuids").
 
 ### Box
 
@@ -23,13 +23,13 @@ The Mentaculus language is the medium in which all code in the environment is wr
 
 ### Clause
 
-- A clause has a **head** (a list of parameters) and a **body** (a list of goals).
+- A clause has a **head** (a list of parameters) and a **body** (a list of predicates).
 - A clause is represented as a "clause" box containing two "list" boxes.
-- Evaluation: unify the parameters with the arguments, then evaluate the clause's goals.
+- Evaluation: unify the parameters with the arguments, then evaluate the clause's predicates.
 
 ### Argument order
 
-- Clause arguments run **output/primary subject first, inputs after**: `add(sum, a, b)` mirrors `sum = a + b`; input-only clauses read subject-first (`range.through(5, 1, 10)` tests `5`). Clause-valued arguments go in **tail position**: `list.collect(list, goal)`, `apply([args], goal)`. This deliberately departs from Prolog's inputs-first convention (see [ADR-0006](adr/0006-argument-order.md)).
+- Clause arguments run **output/primary subject first, inputs after**: `add(sum, a, b)` mirrors `sum = a + b`; input-only clauses read subject-first (`range.through(5, 1, 10)` tests `5`). Clause-valued arguments go in **tail position**: `list.collect(list, predicate)`, `apply([args], predicate)`. This deliberately departs from Prolog's inputs-first convention (see [ADR-0006](adr/0006-argument-order.md)).
 - **Partial application applies to the left** — a consequence of the layout.
 - Multi-mode clauses put the **most-constructed value first**: `box(constructed, foo(), [1, 2, 3])` builds, `box(foo(1, 2, 3), tag, list)` destructures.
 
@@ -37,33 +37,33 @@ The Mentaculus language is the medium in which all code in the environment is wr
 
 - **List** is a widely-used box: `[a, b]` is sugar for `list(a, b)` — a box whose head ident is `list`. (There is no separate list data structure; list values are boxes and follow the box rules.)
 - Brace collections are a single sorted structure that doubles as map and set (representation: `BTreeMap<Value, Option<Value>>` — key plus optional value; the implementation uses the persistent `im::OrdMap`, the equivalent of the documented `BTreeMap`). A **key-only** item is a set member; an item written with `=>` is a key-value pair; mixed forms are allowed: `{width() => 10, class("foo")}` is an EAV-like bag.
-- **Keys are ground at insertion** (see [ADR-0004](adr/0004-map-keys.md)): a key may contain no *bindable* (unbound) variables; inserting a term with a bindable variable in key position fails the insertion (goal failure — the fail/throw split is decided in [ADR-0011](adr/0011-effects-and-cancellation.md); the standard error-value schemas are decided in [ADR-0016](adr/0016-error-value-model.md), though the key-insertion failure is not yet a standard error value). Values may freely contain variables.
+- **Keys are ground at insertion** (see [ADR-0004](adr/0004-map-keys.md)): a key may contain no *bindable* (unbound) variables; inserting a term with a bindable variable in key position fails the insertion (predicate failure — the fail/throw split is decided in [ADR-0011](adr/0011-effects-and-cancellation.md); the standard error-value schemas are decided in [ADR-0016](adr/0016-error-value-model.md), though the key-insertion failure is not yet a standard error value). Values may freely contain variables.
 - The `_` placeholder is allowed in key position; each occurrence is fresh and distinct, so `{_, _}` has two items.
 - Box keys compare by database-entity identity: box literals reference existing entities (via `db.ident`) and do not create them, so structurally identical box literals denote the same key — `{foo(1), foo(1)}` is a one-item set.
 
 ### Control Flow
 
-- Control flow is Prolog-like: goals may have multiple solutions, with **backtracking**.
+- Control flow is Prolog-like: predicates may have multiple solutions, with **backtracking**.
 - There is no direct equivalent to Prolog's "cut". **Soft-cut** is used for if-then-else-style constructs (see `try_then_else` below).
-- When a goal has multiple solutions, those solutions are **computed concurrently**.
+- When a predicate has multiple solutions, those solutions are **computed concurrently**.
 - Goals with multiple solutions can be **collected into lists or maps**; collecting solutions also serves to **join** the tasks spawned for them. Stopping a collection early is both the **join point and the cancellation point**: remaining producers are cancelled and joined to quiescence before the collector returns.
-- You can take only the **first n solutions** from a goal and **cancel** the rest — or **race** a goal against a timeout.
+- You can take only the **first n solutions** from a predicate and **cancel** the rest — or **race** a predicate against a timeout.
 - **Cancellation semantics are decided** (see [ADR-0011](adr/0011-effects-and-cancellation.md)): cancelling a task sets a flag; the task may run pure computation arbitrarily further, but terminates without performing the next `use` effect it reaches. Cancellation is silent — cancelled branches are simply absent from results. A `throw` also propagates as cancellation: it cancels sibling tasks while bubbling to the nearest matching `catch`.
 
 The success/failure, application, conditional, and collection primitives below are the language's control-flow vocabulary. Semantics described here are the working specification; where noted, details remain open.
 
-**Success and failure.** `ok()` is a goal that always succeeds with exactly one solution. `fail()` is a goal that always fails (zero solutions). The same names exist as ordinary values, overloaded by arity (boolean, option, result readings) — see [Values as control](#values-as-control) below and the [standard library](stdlib.md) for the value-type details.
+**Success and failure.** `ok()` is a predicate that always succeeds with exactly one solution. `fail()` is a predicate that always fails (zero solutions). The same names exist as ordinary values, overloaded by arity (boolean, option, result readings) — see [Values as control](#values-as-control) below and the [standard library](stdlib.md) for the value-type details.
 
-**Application.** `apply([args...], goal)` calls a goal with additional arguments:
+**Application.** `apply([args...], predicate)` calls a predicate with additional arguments:
 
-- When `goal` is a clause, the arguments are unified with the clause's parameter list:
+- When `predicate` is a clause, the arguments are unified with the clause's parameter list:
 
   ```
   apply([choice, 1, 2], [x, y, z]:: x = z end)
   // choice = 2
   ```
 
-- When `goal` is another box (a call form), the arguments are **prepended** to the box's existing items:
+- When `predicate` is another box (a call form), the arguments are **prepended** to the box's existing items:
 
   ```
   apply([n], range.to(0, 10))
@@ -74,9 +74,9 @@ The success/failure, application, conditional, and collection primitives below a
 
 **Concurrent conjunction.** `try_and([try...], [and...])` evaluates both blocks **concurrently**, allowing multiple solutions — a parallel conjunction. Both sides' solution streams are joined at collection.
 
-**Collection.** `list.collect(list, goal)` collects all solutions to `goal` into `list`, **in input order** (deterministically), not completion order; collection is also the join point for the goal's concurrent tasks. `map.collect(map, goal)` does the same for maps; because maps are **sorted**, not ordered, input-order preservation does not apply to them.
+**Collection.** `list.collect(list, predicate)` collects all solutions to `predicate` into `list`, **in input order** (deterministically), not completion order; collection is also the join point for the predicate's concurrent tasks. `map.collect(map, predicate)` does the same for maps; because maps are **sorted**, not ordered, input-order preservation does not apply to them.
 
-The comprehension syntax `[x for ...goals...]` is collection written in expression position — pure desugaring ([ADR-0014](adr/0014-comprehension-desugaring.md)): `[x for ...]` ≡ `@list.collect([x]:: ... end)`, and the map forms over `map.collect` — see [Concrete Syntax (sketch)](#concrete-syntax-sketch).
+The comprehension syntax `[x for ...predicates...]` is collection written in expression position — pure desugaring ([ADR-0014](adr/0014-comprehension-desugaring.md)): `[x for ...]` ≡ `@list.collect([x]:: ... end)`, and the map forms over `map.collect` — see [Concrete Syntax (sketch)](#concrete-syntax-sketch).
 
 Order preservation example:
 
@@ -87,15 +87,15 @@ list = [x for try_and([sleep(1000), x = 1], [x = 2])]
 
 Solutions are collected in input order (`1` from the first block, `2` from the second), not completion order, even though the second block finishes first.
 
-**Bounded collection.** `collect_while(result, init_state, goal)` collects solutions **in production order** — deliberately different from `list.collect`'s input order, since it is for streams where production order is the meaningful order — carrying state between solutions, and stopping when the caller has enough, cancelling and joining remaining producers (see [ADR-0011](adr/0011-effects-and-cancellation.md)). The clause continues by falling through (its solution is appended, its bindings carry the state) and completes by calling `collect.stop(final_state)`, an abortive escape caught by the collection machinery — stop is control flow, not failure (`fail()` there would mean "skip this solution"). Take-first-n is a wrapper clause that calls `collect.stop` after n solutions; a timeout is external cancellation of the producer tree rather than a clause-level signal.
+**Bounded collection.** `collect_while(result, init_state, predicate)` collects solutions **in production order** — deliberately different from `list.collect`'s input order, since it is for streams where production order is the meaningful order — carrying state between solutions, and stopping when the caller has enough, cancelling and joining remaining producers (see [ADR-0011](adr/0011-effects-and-cancellation.md)). The clause continues by falling through (its solution is appended, its bindings carry the state) and completes by calling `collect.stop(final_state)`, an abortive escape caught by the collection machinery — stop is control flow, not failure (`fail()` there would mean "skip this solution"). Take-first-n is a wrapper clause that calls `collect.stop` after n solutions; a timeout is external cancellation of the producer tree rather than a clause-level signal.
 
 ### Dynamic Scope & Nonlocal Flow
 
 Two primitive pairs implement dynamically-scoped communication between a sender deep in the call stack and a receiver established further up: **`provide`/`use`** for context ("dynamic scope") and **`catch`/`throw`** for nonlocal control flow.
 
-**The effects model.** `provide`/`use` is the language's effect boundary (see [ADR-0011](adr/0011-effects-and-cancellation.md)): all effectful operations — randomness, current time, and ultimately database writes via commands — are handlers provided by an enclosing scope and invoked with `use`; the top level provides the base handlers. Database *reads* are not effects: a task holds a basis checkout (ADR-0008) as a fixed snapshot, and reading against it — including every goal, since a goal is a DB lookup — is pure.
+**The effects model.** `provide`/`use` is the language's effect boundary (see [ADR-0011](adr/0011-effects-and-cancellation.md)): all effectful operations — randomness, current time, and ultimately database writes via commands — are handlers provided by an enclosing scope and invoked with `use`; the top level provides the base handlers. Database *reads* are not effects: a task holds a basis checkout (ADR-0008) as a fixed snapshot, and reading against it — including every predicate, since a predicate is a DB lookup — is pure.
 
-**`provide(clause, [body...])` / `use(goal)`.** `provide` defines a dynamically-scoped goal, accessible via `use` in goals executing in the scope of the body:
+**`provide(clause, [body...])` / `use(predicate)`.** `provide` defines a dynamically-scoped predicate, accessible via `use` in predicates executing in the scope of the body:
 
 ```
 // use a value in a child:
@@ -114,9 +114,9 @@ end, [
 log("D")
 ```
 
-When `use` sends a goal, it is matched against the clauses of enclosing `provide` forms by unification. When one matches, the handler's body runs with the use site's bindings, and control **resumes at the use site** — the log order above is A, B, C, D.
+When `use` sends a predicate, it is matched against the clauses of enclosing `provide` forms by unification. When one matches, the handler's body runs with the use site's bindings, and control **resumes at the use site** — the log order above is A, B, C, D.
 
-**`catch(clause, [body...])` / `throw(goal)`.** `catch` defines a dynamically scoped handler for values produced by `throw` in goals executing in the scope of the body:
+**`catch(clause, [body...])` / `throw(predicate)`.** `catch` defines a dynamically scoped handler for values produced by `throw` in predicates executing in the scope of the body:
 
 ```
 // throw an exit in child
@@ -128,25 +128,25 @@ end, [
     throw(bar("error"))
     // code after this point is unreachable
 ])
-// goals following this run whether or not bar(_) is thrown
+// predicates following this run whether or not bar(_) is thrown
 log("C")
 ```
 
-`throw` sends a goal up the dynamic scope to a matching `catch`; goals after the throw in the sending context are **unreachable**. The handler runs with the thrown goal's bindings, and control **resumes after the catch block** — the log order above is A, B, C. (The throw is shown inside the catch's body scope; a throw thrown where no matching catch encloses it is an unhandled throw — see below.)
+`throw` sends a predicate up the dynamic scope to a matching `catch`; predicates after the throw in the sending context are **unreachable**. The handler runs with the thrown predicate's bindings, and control **resumes after the catch block** — the log order above is A, B, C. (The throw is shown inside the catch's body scope; a throw thrown where no matching catch encloses it is an unhandled throw — see below.)
 
 **Key difference — resume point.** With `provide`, control resumes from the handler back to the **use site**; with `catch`, control resumes from the handler to **after the catch block**. The log orderings in the examples above demonstrate this.
 
-**Sender/receiver matching.** The receiver is matched with the sender via unification. Nesting implies sent goals "bubble up" the chain of receivers; a matching receiver handles the goal. Two behaviors are open (tracked in [DESIGN.md](DESIGN.md) as question 21): receiver-selection order among nested receivers (e.g. innermost-first), and what happens when a matching receiver *fails*. A possible `then`-block design, analogous to `try_then_else`, has been sketched for the failure case — failures in the first block let the error bubble up to the next receiver, while failures in the second block fail "for real" — but this is a sketch under consideration, not a decision.
+**Sender/receiver matching.** The receiver is matched with the sender via unification. Nesting implies sent predicates "bubble up" the chain of receivers; a matching receiver handles the predicate. Two behaviors are open (tracked in [DESIGN.md](DESIGN.md) as question 21): receiver-selection order among nested receivers (e.g. innermost-first), and what happens when a matching receiver *fails*. A possible `then`-block design, analogous to `try_then_else`, has been sketched for the failure case — failures in the first block let the error bubble up to the next receiver, while failures in the second block fail "for real" — but this is a sketch under consideration, not a decision.
 
 **Unhandled context.** Decided (see [ADR-0011](adr/0011-effects-and-cancellation.md)): a `throw` bubbles toward a matching `catch` — which receiver, among nested ones, is still question 21 — **cancelling sibling tasks as it goes**; a throw that reaches the root is unhandled — the whole computation fails and all tasks are torn down. Unmatched `use` behaves symmetrically: it bubbles the same way. In practice programs establish catch-all error boundaries at the top. These primitives remain distinct from the error-taxonomy question (question 4, now minimally decided): `catch`/`throw` here are a control-flow mechanism, not an error-representation scheme.
 
 ### Values as control
 
-`fail`/`throw` are the language's two control signals (the ADR-0011 taxonomy), and `ok`/`fail` reify them as ordinary values so combinators and data structures can carry them. `ok()`/`fail()` exist both as goals — always succeed / always fail — and as values at three arities (boolean, option, result readings). Idiomatically, prefer control flow — plain failure for absence, thrown errors for abnormal conditions; the value forms exist for when failure must be a first-class value. The full design — the value triple, `expect.eq`, and the `boolean`/`option`/`result` lift converters — is specified in [stdlib.md](stdlib.md).
+`fail`/`throw` are the language's two control signals (the ADR-0011 taxonomy), and `ok`/`fail` reify them as ordinary values so combinators and data structures can carry them. `ok()`/`fail()` exist both as predicates — always succeed / always fail — and as values at three arities (boolean, option, result readings). Idiomatically, prefer control flow — plain failure for absence, thrown errors for abnormal conditions; the value forms exist for when failure must be a first-class value. The full design — the value triple, `expect.eq`, and the `boolean`/`option`/`result` lift converters — is specified in [stdlib.md](stdlib.md).
 
 ## Concrete Syntax (sketch)
 
-> **Status.** The **Decided and enforced** subset below is implemented by the concrete-syntax front end (`src/lexer.rs`, `src/parser.rs`); `cargo test` runs doc-example drift tests against it (`parses_language_doc_examples`, `parses_db_notation_examples`). The enforced subset: identifiers are a letter or `_` followed by letters, digits, `_`, or `.` (snake_case, dotted namespaces — as a consequence, `a-b` lexes as subtraction); `_` placeholder; `//` line comments; commas and newlines as interchangeable separators — with one precedence rule: operator lookahead crosses newlines (soft — `a = 1\n+ 2` is one goal) but never a comma (hard — a comma always ends the item, so `foo(1, -2)` is two arguments and `test.eq(a, -b)` is a unary minus on the second argument); `[a, b]` list sugar; `::` + `end` clause literals (anonymous and named); operators as ordinary boxes in prefix position (`a = b` ≡ `=(a, b)`); brace maps with `=>` key-value pairs (bare items are key-only; mixed forms allowed; pairs exist only inside braces); list/map/set comprehensions whose binding slots are clause-head parameter slots — full expressions exactly as clause heads allow, in the pre-`for` slot, the bare map form, and both `k => v` pair sides (ADR-0015); precedence — comparisons are mutually non-associative and bind below `+`/`-`, which bind below `*`/`/`; unary `-` folds into numeric literals — and string escapes (`\"`, `\\`, `\n`, `\t`); and `$`-prefixed hex bytes literals — case-insensitive, `_` separators between digits only, even digit count required, `$` alone the empty bytes value, the printer's canonical form lowercase without separators (ADR-0027). The operator set is **fixed** (see [ADR-0012](adr/0012-fixed-operator-set.md), extended by [ADR-0026](adr/0026-float-semantics.md)): `=` `==` `!=` `<` `>` `<=` `>=`, `+` `-`, `*` `/`, unary `-`; each infix form is sugar over the corresponding box (`a + b` ≡ `+(a, b)`). **Still open**: question #2 (tracked in [DESIGN.md](DESIGN.md)) remains open for aspects not yet implemented or not yet decided (the operator set itself is decided — [ADR-0012](adr/0012-fixed-operator-set.md)).
+> **Status.** The **Decided and enforced** subset below is implemented by the concrete-syntax front end (`src/lexer.rs`, `src/parser.rs`); `cargo test` runs doc-example drift tests against it (`parses_language_doc_examples`, `parses_db_notation_examples`). The enforced subset: identifiers are a letter or `_` followed by letters, digits, `_`, or `.` (snake_case, dotted namespaces — as a consequence, `a-b` lexes as subtraction); `_` placeholder; `//` line comments; commas and newlines as interchangeable separators — with one precedence rule: operator lookahead crosses newlines (soft — `a = 1\n+ 2` is one predicate) but never a comma (hard — a comma always ends the item, so `foo(1, -2)` is two arguments and `test.eq(a, -b)` is a unary minus on the second argument); `[a, b]` list sugar; `::` + `end` clause literals (anonymous and named); operators as ordinary boxes in prefix position (`a = b` ≡ `=(a, b)`); brace maps with `=>` key-value pairs (bare items are key-only; mixed forms allowed; pairs exist only inside braces); list/map/set comprehensions whose binding slots are clause-head parameter slots — full expressions exactly as clause heads allow, in the pre-`for` slot, the bare map form, and both `k => v` pair sides (ADR-0015); precedence — comparisons are mutually non-associative and bind below `+`/`-`, which bind below `*`/`/`; unary `-` folds into numeric literals — and string escapes (`\"`, `\\`, `\n`, `\t`); and `$`-prefixed hex bytes literals — case-insensitive, `_` separators between digits only, even digit count required, `$` alone the empty bytes value, the printer's canonical form lowercase without separators (ADR-0027). The operator set is **fixed** (see [ADR-0012](adr/0012-fixed-operator-set.md), extended by [ADR-0026](adr/0026-float-semantics.md)): `=` `==` `!=` `<` `>` `<=` `>=`, `+` `-`, `*` `/`, unary `-`; each infix form is sugar over the corresponding box (`a + b` ≡ `+(a, b)`). **Still open**: question #2 (tracked in [DESIGN.md](DESIGN.md)) remains open for aspects not yet implemented or not yet decided (the operator set itself is decided — [ADR-0012](adr/0012-fixed-operator-set.md)).
 
 **Literals.** Integers, floats, and strings (double-quoted, with escapes `\"`, `\\`, `\n`, `\t`). Float literals are `digits.digits` — no exponent notation — plus the **reserved literals `inf` and `nan`** (ADR-0026(2)); they are `Float` tokens, so unary minus folds (`-inf`, `-nan` — which canonicalizes to `nan`), and they are not usable as identifiers (`infinity` and `nan.foo` are ordinary idents). Plain identifiers name variables and are **snake_case**; an identifier is a letter or `_` followed by letters, digits, `_`, or `.` — so namespaces are dotted (`foo.bar`). `_` is an unbound placeholder. `//` starts a line comment. (Enforced by `src/lexer.rs`'s ident-character rule, tested by `hyphen_is_an_operator_not_an_ident_char`.)
 
@@ -166,7 +166,7 @@ foo.bar(123, "hello", baz.quux())
 
 **Operators as boxes.** Operators are ordinary boxes in prefix position: `a = b` ≡ `=(a, b)`. The set is **fixed and enumerated** ([ADR-0012](adr/0012-fixed-operator-set.md)); authors cannot define infix operators.
 
-Comparison (mutually non-associative, lowest precedence): `=` (unification), `==` (numeric equality — ADR-0026(7)), `!=`, `<`, `>`, `<=`, `>=`. Additive (left-associative): `+`, `-`. Multiplicative (left-associative): `*`, `/`. Unary `-` folds into numeric literals and otherwise parses as a prefix operator. Comparison forms are two-argument goals: `=` is unification (exact value equality — the value ordering, ADR-0026(6)); the rest are **numeric** goals (`x < y` ≡ `<(x, y)` — ints and floats compared numerically; `a == b` ≡ `==(a, b)` — IEEE value equality, zeros collapse, NaN unequal; a non-numeric operand throws); the additive and multiplicative boxes compute, taking an output argument first (ADR-0006) — `+(sum, a, b)` — so infix arithmetic in expression position is sugar for a splat-hoisted goal call (`a + b` ≡ `@+(a, b)`; splat-before is pure desugaring per [ADR-0013](adr/0013-splat-desugaring.md)), and so is unary minus over a non-literal (`-x` hoists `-(out, x)` — ADR-0026(9)). Precedence, from loosest to tightest: comparisons below additive below multiplicative:
+Comparison (mutually non-associative, lowest precedence): `=` (unification), `==` (numeric equality — ADR-0026(7)), `!=`, `<`, `>`, `<=`, `>=`. Additive (left-associative): `+`, `-`. Multiplicative (left-associative): `*`, `/`. Unary `-` folds into numeric literals and otherwise parses as a prefix operator. Comparison forms are two-argument predicates: `=` is unification (exact value equality — the value ordering, ADR-0026(6)); the rest are **numeric** predicates (`x < y` ≡ `<(x, y)` — ints and floats compared numerically; `a == b` ≡ `==(a, b)` — IEEE value equality, zeros collapse, NaN unequal; a non-numeric operand throws); the additive and multiplicative boxes compute, taking an output argument first (ADR-0006) — `+(sum, a, b)` — so infix arithmetic in expression position is sugar for a splat-hoisted predicate call (`a + b` ≡ `@+(a, b)`; splat-before is pure desugaring per [ADR-0013](adr/0013-splat-desugaring.md)), and so is unary minus over a non-literal (`-x` hoists `-(out, x)` — ADR-0026(9)). Precedence, from loosest to tightest: comparisons below additive below multiplicative:
 
 ```
 a = b + c * d    // ≡ =(a, @+(b, @*(c, d)))
@@ -174,19 +174,19 @@ x < y            // ≡ <(x, y)
 +(sum, 1, 2)     // the box-head form; infix is sugar for it
 ```
 
-**Operators are entities** ([ADR-0024](adr/0024-operator-entities.md)). Each fixed operator is a database entity whose `db.ident` is its symbol — the glossary carries the entries (plus `@`), each with a `db.doc` and executable `test()` assertions written in infix form, and the glossary's drift checks resolve every operator occurrence against them. Symbols are valid `db.ident` values but are **not writable as bare source identifiers** — an operator token outside box-head position is an operator, so using an operator and referring to one never collide. The bare-id box is the operator-as-value: `+()` is the `+` entity as a value, so `apply([sum, 2, 3], +())` ≡ `+(sum, 2, 3)`, and database lookup by the symbol string works too. Comparisons being numeric is deliberate: the standard value ordering (type-tag-first) sorts maps and indexes, and gets its own goal family — `ord.cmp`, `ord.min`, … (question 56) — as will string-comparison predicates following collation rules. Equality is two-goal by design ([ADR-0026](adr/0026-float-semantics.md)): `=` is exact (the value ordering — `nan = nan` succeeds, `-0.0 = 0.0` fails, `x = nan` is the NaN test), `==` is IEEE-strict (`-0.0 == 0.0` succeeds, `nan == nan` fails).
+**Operators are entities** ([ADR-0024](adr/0024-operator-entities.md)). Each fixed operator is a database entity whose `db.ident` is its symbol — the glossary carries the entries (plus `@`), each with a `db.doc` and executable `test()` assertions written in infix form, and the glossary's drift checks resolve every operator occurrence against them. Symbols are valid `db.ident` values but are **not writable as bare source identifiers** — an operator token outside box-head position is an operator, so using an operator and referring to one never collide. The bare-id box is the operator-as-value: `+()` is the `+` entity as a value, so `apply([sum, 2, 3], +())` ≡ `+(sum, 2, 3)`, and database lookup by the symbol string works too. Comparisons being numeric is deliberate: the standard value ordering (type-tag-first) sorts maps and indexes, and gets its own predicate family — `ord.cmp`, `ord.min`, … (question 56) — as will string-comparison predicates following collation rules. Equality is two-predicate by design ([ADR-0026](adr/0026-float-semantics.md)): `=` is exact (the value ordering — `nan = nan` succeeds, `-0.0 = 0.0` fails, `x = nan` is the NaN test), `==` is IEEE-strict (`-0.0 == 0.0` succeeds, `nan == nan` fails).
 
 Arithmetic is numeric with promotion (ADR-0026(4)): int op int stays int — checked, integer overflow throws — and any float operand promotes the computation to f64 and the result to a float; `/` always yields float (IEEE division: `1 / 2` is `0.5`, `6 / 2` is `3.0`; zero divisor yields ±inf, `0 / 0` yields `nan` — ADR-0026(1), no error case). Exact integer division, if wanted, is future stdlib vocabulary.
 
-Comparisons being mutually non-associative means a chain like `a = b = c` is a parse error — write it as a conjunction of goals instead. `+` is int/float only; string concatenation is a stdlib predicate ([ADR-0012](adr/0012-fixed-operator-set.md)):
+Comparisons being mutually non-associative means a chain like `a = b = c` is a parse error — write it as a conjunction of predicates instead. `+` is int/float only; string concatenation is a stdlib predicate ([ADR-0012](adr/0012-fixed-operator-set.md)):
 
 ```
 string.concat(greeting, "hello, ", name)
 ```
 
-The front end stays permissive in prefix position: any operator before an operand parses (as `PrefixOp` for infix-only symbols), and the evaluator rejects operator boxes that don't exist. The box-head carve-out is uniform: an operator followed (across separators) by `(` is always the operator-as-box-head form — including after a complete expression, where the infix ladders end the previous item rather than continuing (`x = 1` then `+(sum, 2, 3)` is two goals; [ADR-0024](adr/0024-operator-entities.md) makes this load-bearing, since operator-headed entries and goal calls are ordinary sequence items). `=>` is map-pair syntax (ADR-0005), not an operator; `@` is the splat prefix ([ADR-0013](adr/0013-splat-desugaring.md)), not part of this set.
+The front end stays permissive in prefix position: any operator before an operand parses (as `PrefixOp` for infix-only symbols), and the evaluator rejects operator boxes that don't exist. The box-head carve-out is uniform: an operator followed (across separators) by `(` is always the operator-as-box-head form — including after a complete expression, where the infix ladders end the previous item rather than continuing (`x = 1` then `+(sum, 2, 3)` is two predicates; [ADR-0024](adr/0024-operator-entities.md) makes this load-bearing, since operator-headed entries and predicate calls are ordinary sequence items). `=>` is map-pair syntax (ADR-0005), not an operator; `@` is the splat prefix ([ADR-0013](adr/0013-splat-desugaring.md)), not part of this set.
 
-**Splat operator.** `@` parses as a prefix operator over a goal call (`@bar(3, 4)`). It is pure desugaring ([ADR-0013](adr/0013-splat-desugaring.md)): `foo(1, 2, @bar(3, 4))` is exactly `bar(out, 3, 4)` — with `out` a compiler-fresh variable, distinct per hoist site — then `foo(1, 2, out)`. The rewrite is freely backtracking (multiple solutions of the lifted goal yield multiple solutions of the enclosing call); failure propagation is identical to the desugared form; sibling splats hoist left-to-right, nested splats innermost-first. Whitespace does not disambiguate: an operator followed (across separators) by `(` is always the operator-as-box-head form, so `@ (x)` is a box, not a splat.
+**Splat operator.** `@` parses as a prefix operator over a predicate call (`@bar(3, 4)`). It is pure desugaring ([ADR-0013](adr/0013-splat-desugaring.md)): `foo(1, 2, @bar(3, 4))` is exactly `bar(out, 3, 4)` — with `out` a compiler-fresh variable, distinct per hoist site — then `foo(1, 2, out)`. The rewrite is freely backtracking (multiple solutions of the lifted predicate yield multiple solutions of the enclosing call); failure propagation is identical to the desugared form; sibling splats hoist left-to-right, nested splats innermost-first. Whitespace does not disambiguate: an operator followed (across separators) by `(` is always the operator-as-box-head form, so `@ (x)` is a box, not a splat.
 
 **Clause literals.** The anonymous form
 
@@ -203,41 +203,41 @@ desugars to `clause([arg1, arg2], [some_goal(arg3, arg2), another_goal(arg1, arg
 some.clause(arg1, arg2):: ... end
 ```
 
-desugars to `clause(some.clause(arg1, arg2), [...goals...])`.
+desugars to `clause(some.clause(arg1, arg2), [...predicates...])`.
 
 **Maps.** Written with braces, and enforced by the front end (see [ADR-0005](adr/0005-map-pair-syntax.md)). A brace collection doubles as map and set: a **bare** item is a key-only entry (a set member); an item written with **`=>`** is a key-value pair. Mixed forms are allowed — `{width() => 10, height() => 20, class("foo"), class("bar")}` — and both sides of a pair are full expressions: `{a + b => c * d}` is one pair item whose key and value are the sum and the product. Separators cut between items, and `=>` is not an operator: outside a brace literal (`a => b`) or nested in a value position (`{a => b => c}`) it is a parse error. Keys are ground at insertion (no bindable variables; `_` placeholders allowed, fresh per occurrence) and box keys compare by entity-id identity — see [ADR-0004](adr/0004-map-keys.md). The parser accepts variables in key position (`{x => 1}` parses); a bindable key is rejected dynamically, when the insertion fails — never at parse time.
 
 **Comprehensions.** List and map comprehensions are collection in expression position — pure desugaring ([ADR-0014](adr/0014-comprehension-desugaring.md)):
 
 ```
-list = [x for goal(y), another_goal(x, y)]
+list = [x for predicate(y), another_goal(x, y)]
 ```
 
 is exactly
 
 ```
 list = @list.collect([x]::
-    goal(y)
+    predicate(y)
     another_goal(x, y)
 end)
 ```
 
-The comprehension body is a comma/newline-separated sequence of goals; it is wrapped in an inline clause whose head is the binding slot. The splat ([ADR-0013](adr/0013-splat-desugaring.md)) hoists the collect call immediately before the enclosing goal, with a fresh variable in the output slot (ADR-0006) and the clause in tail position; `list.collect` always succeeds, so the comprehension has exactly one solution, re-collected under backtracking. Map comprehensions additionally accept a **pair binding**, written with `=>` (ADR-0005):
+The comprehension body is a comma/newline-separated sequence of predicates; it is wrapped in an inline clause whose head is the binding slot. The splat ([ADR-0013](adr/0013-splat-desugaring.md)) hoists the collect call immediately before the enclosing predicate, with a fresh variable in the output slot (ADR-0006) and the clause in tail position; `list.collect` always succeeds, so the comprehension has exactly one solution, re-collected under backtracking. Map comprehensions additionally accept a **pair binding**, written with `=>` (ADR-0005):
 
 ```
-m = {k => v for goal(y), another_goal(x, y)}
+m = {k => v for predicate(y), another_goal(x, y)}
 ```
 
 is exactly
 
 ```
 m = @map.collect([k, v]::
-    goal(y)
+    predicate(y)
     another_goal(x, y)
 end)
 ```
 
-The inline clause takes a two-parameter list — the pair sides, which are full expressions exactly as clause heads allow. **Every comprehension binding slot — the list pre-`for` slot, the bare map form `{x for ...}`, and both sides of the pair form — is exactly a clause-head parameter slot** ([ADR-0015](adr/0015-comprehension-binding-slots.md)): binding grammar, fresh-variable rules, and pattern forms are inherited from clause heads, not redefined. **Free names in the body are clause-local** (pinned by plan): like every inline clause literal, the desugared collect clause scopes its own variables, so a body goal cannot co-refer with an enclosing variable (`y = 5, l = [x for ok(), x = y]` collects `[_]`, not `[5]`) — the capture question is tracked as question 57. So the head may be a general expression:
+The inline clause takes a two-parameter list — the pair sides, which are full expressions exactly as clause heads allow. **Every comprehension binding slot — the list pre-`for` slot, the bare map form `{x for ...}`, and both sides of the pair form — is exactly a clause-head parameter slot** ([ADR-0015](adr/0015-comprehension-binding-slots.md)): binding grammar, fresh-variable rules, and pattern forms are inherited from clause heads, not redefined. **Free names in the body are clause-local** (pinned by plan): like every inline clause literal, the desugared collect clause scopes its own variables, so a body predicate cannot co-refer with an enclosing variable (`y = 5, l = [x for ok(), x = y]` collects `[_]`, not `[5]`) — the capture question is tracked as question 57. So the head may be a general expression:
 
 ```
 list = [n * n for range.to(n, 1, 3)]
@@ -328,15 +328,15 @@ Produces
 ```
 (id, db.ident(), "range.to")
 (id, db.doc(), "half-open range: range.to(min, max) is [min, max); range.to(out, min, max) holds for out in it")
-(id, goal(), clause([out, min, max], [>=(out, min), <(out, max)]))
+(id, predicate(), clause([out, min, max], [>=(out, min), <(out, max)]))
 (id, test(), clause([], [test.ok(range.to(5, 0, 10)), test.fail(range.to(20, 0, 10))]))
 ```
 
 (The clause-valued attr is the point of the example — an attr whose value is a clause. Here the clause body *is* the enumeration primitive: with `out` unbound, `range.to` enumerates; with `out` ground, it tests. See [ADR-0017](adr/0017-range-values-and-goals.md). Note that the real `range.to` is a native builtin — the entry documents it; it does not define it. For a *defining* example see [ADR-0025](adr/0025-db-resident-clauses.md) and the glossary's `example.double`.)
 
-**DB-resident clauses dispatch** ([ADR-0025](adr/0025-db-resident-clauses.md)). A loaded entity's `goal()` attr is executable: when a call's head resolves to an entity carrying a `goal()` clause whose parameter count matches the call arity, the stored clause value reconstructs to runnable IR and runs through the ordinary goal machinery — rename, unify, splice — so loaded predicates recurse and compose with builtins like any session-defined one. Dispatch order is static builtins, then the REPL session's own definitions, then DB-resident clauses, then the does-not-exist throw; a loaded clause is shadowed by a same-named session definition and never shadows a builtin. More than one arity-matching `goal()` clause on one entity throws `db.error.ambiguous_clause` (stage 1 has no clause choicepoints; ADR-0025 stage 2 makes the shape an ordered multi-clause search). `:load` is idempotent — re-loading an edited file replaces the entity's attrs (the retract carried in the same transaction, ADR-0009's discipline) — so the edit-reload-call loop works against the loaded glossary.
+**DB-resident clauses dispatch** ([ADR-0025](adr/0025-db-resident-clauses.md)). A loaded entity's `predicate()` attr is executable: when a call's head resolves to an entity carrying a `predicate()` clause whose parameter count matches the call arity, the stored clause value reconstructs to runnable IR and runs through the ordinary predicate machinery — rename, unify, splice — so loaded predicates recurse and compose with builtins like any session-defined one. Dispatch order is static builtins, then the REPL session's own definitions, then DB-resident clauses, then the does-not-exist throw; a loaded clause is shadowed by a same-named session definition and never shadows a builtin. More than one arity-matching `predicate()` clause on one entity throws `db.error.ambiguous_clause` (stage 1 has no clause choicepoints; ADR-0025 stage 2 makes the shape an ordered multi-clause search). `:load` is idempotent — re-loading an edited file replaces the entity's attrs (the retract carried in the same transaction, ADR-0009's discipline) — so the edit-reload-call loop works against the loaded glossary.
 
-Comprehensions inside clause items compile per their desugaring ([ADR-0014](adr/0014-comprehension-desugaring.md)): the collected call hoists as a stored goal immediately before the enclosing goal, with a fresh unnamed output var spliced into the argument slot — `test.eq([0, 1, 2], [x for range.to(x, 0, 3)])` stores as the body `list.collect(_, [x]:: range.to(x, 0, 3) end)` then `test.eq([0, 1, 2], _)`, the inline clause a `clause` value and `_` a fresh var shared by both slots. Binding slots are comprehension-local (their own clause scope), so a comprehension's `x` never co-refers with an outer `x`.
+Comprehensions inside clause items compile per their desugaring ([ADR-0014](adr/0014-comprehension-desugaring.md)): the collected call hoists as a stored predicate immediately before the enclosing predicate, with a fresh unnamed output var spliced into the argument slot — `test.eq([0, 1, 2], [x for range.to(x, 0, 3)])` stores as the body `list.collect(_, [x]:: range.to(x, 0, 3) end)` then `test.eq([0, 1, 2], _)`, the inline clause a `clause` value and `_` a fresh var shared by both slots. Binding slots are comprehension-local (their own clause scope), so a comprehension's `x` never co-refers with an outer `x`.
 
 ## Invariants
 
@@ -345,30 +345,30 @@ Comprehensions inside clause items compile per their desugaring ([ADR-0014](adr/
 - A clause is itself data (a box), so clauses can be built, inspected, and stored like any value.
 - A map is a sorted map/set; keys are ground at insertion (no bindable variables; `_` placeholders allowed, fresh per occurrence); box keys compare by entity id (ADR-0004).
 - All values admit a total ordering.
-- Collection of a goal's solutions is a join point for the concurrency it spawned.
+- Collection of a predicate's solutions is a join point for the concurrency it spawned.
 
 ## Open Questions
 
-- **Name for "box"**: the term needs to be abstract enough to cover both data and call roles, and unclaimed; alternatives are under consideration (tracked in [DESIGN.md](DESIGN.md) as question 1).
+- **Name for "box"**: **Resolved** ([ADR-0029](adr/0029-goal-renames-to-predicate.md), tracked in [DESIGN.md](DESIGN.md) as question 1) — "box" stays; the data/call duality it carries is documented and stable, and every alternative examined either collides with an existing use, misses one of the two roles, or drags unwanted connotations.
 - **Concrete syntax/notation**: a working concrete-syntax front end now exists (`src/lexer.rs`, `src/parser.rs`) and is enforced by tests (see [Concrete Syntax](#concrete-syntax-sketch) for the enforced subset); the operator set: decided in [ADR-0012](adr/0012-fixed-operator-set.md) — fixed and enumerated, no user-definable infix; the operators are database entities whose idents are their symbols, with docs and executable tests in the glossary (decided in [ADR-0024](adr/0024-operator-entities.md)); the question stays open for the unimplemented remainder (tracked in [DESIGN.md](DESIGN.md) as question 2).
 - **`bytes` literal syntax**: **Resolved** ([ADR-0027](adr/0027-bytes-literal.md), tracked in [DESIGN.md](DESIGN.md) as question 29) and enforced: a `$` prefix followed by an even number of case-insensitive hex digits (`$A9F4_F00F`; `$6869`; `$0100` not `$100`), `_` a visual separator between digits only, and `$` alone the empty bytes value — the zero-digit case, required for printer round-trip (ADR-0022(f)). The printer's canonical form is lowercase hex without separators. `bytes/1` is in the runtime type-check family; the syntax does not decide `pattern.data` byte packing (ADR-0002's separate deferral); the bytes operation family is decided separately ([ADR-0028](adr/0028-bytes-operations.md), stdlib.md "Bytes").
 - **Module/namespace story**: how code is organized and namespaced.
-- **Error taxonomy**: minimally decided in [ADR-0011](adr/0011-effects-and-cancellation.md): **fail** (zero solutions, consumed by control flow) vs. **throw** (abortive escape carrying an arbitrary goal value, dispatched by `catch`). The standard error-value schemas are decided in [ADR-0016](adr/0016-error-value-model.md); classes and stack traces remain deferred to the prototype (tracked in [DESIGN.md](DESIGN.md) as question 4).
+- **Error taxonomy**: minimally decided in [ADR-0011](adr/0011-effects-and-cancellation.md): **fail** (zero solutions, consumed by control flow) vs. **throw** (abortive escape carrying an arbitrary predicate value, dispatched by `catch`). The standard error-value schemas are decided in [ADR-0016](adr/0016-error-value-model.md); classes and stack traces remain deferred to the prototype (tracked in [DESIGN.md](DESIGN.md) as question 4).
 - **Pattern-matching grammar vs. db.idents**: how the pattern-matching syntax interacts with the name↔id indirection (can patterns match on structure? on names?).
 - **Cancellation semantics**: decided in [ADR-0011](adr/0011-effects-and-cancellation.md) — cooperative, observed at effect boundaries ("no further effects after cancellation," no wall-clock bound on pure computation); silent; collectors join after signalling cancellation. Take-first-n and timeouts are defined in terms of `collect_while`/cancellation (tracked in [DESIGN.md](DESIGN.md) as question 6; see also question 19 on `collect_while`).
-- **Name for "goal"**: the Prolog loanword is used differently here — inline clause bodies act as lambdas, which Prolog has no inline form for. A rename is under consideration (tracked in [DESIGN.md](DESIGN.md) as question 18).
-- **`collect_while` semantics**: decided in [ADR-0011](adr/0011-effects-and-cancellation.md): `collect_while(result, init_state, goal)` (ADR-0006 argument order) collects in production order, threads state between solutions, stops via the `collect.stop(final_state)` escape, and cancels-and-joins remaining producers; take-first-n and timeouts are defined in terms of it (tracked in [DESIGN.md](DESIGN.md) as question 19).
+- **Name for "predicate"**: **Resolved** ([ADR-0029](adr/0029-goal-renames-to-predicate.md), tracked in [DESIGN.md](DESIGN.md) as question 18) — renamed from "goal": one family word covering definition, call site, and closure value (the way "function" does in JavaScript); code-as-data collapses Prolog's reason for the predicate/goal split. The sweep renamed the surface (`predicate()` attr, `predicate.builtin`, `apply`'s type-mismatch strings), glossary, docs, ADRs, and engine internals.
+- **`collect_while` semantics**: decided in [ADR-0011](adr/0011-effects-and-cancellation.md): `collect_while(result, init_state, predicate)` (ADR-0006 argument order) collects in production order, threads state between solutions, stops via the `collect.stop(final_state)` escape, and cancels-and-joins remaining producers; take-first-n and timeouts are defined in terms of it (tracked in [DESIGN.md](DESIGN.md) as question 19).
 - **Comprehension grammar**: decided in [ADR-0015](adr/0015-comprehension-binding-slots.md): binding slots are clause-head slots — expressions allowed exactly as clause heads allow, in the pre-`for` slot, the bare map form, and both pair sides (amending [ADR-0005](adr/0005-map-pair-syntax.md)'s bare-identifier restriction); collected value is the head unified with the collect call's fresh argument (desugaring in [ADR-0014](adr/0014-comprehension-desugaring.md), splat in [ADR-0013](adr/0013-splat-desugaring.md)) — question 20 fully resolved (tracked in [DESIGN.md](DESIGN.md) as question 20). Pattern-form questions (nested patterns, structure vs. names) are owned by the separate pattern-matching grammar open question, which is deliberately untracked (no question number).
-- **Enumeration primitive**: decided in [ADR-0017](adr/0017-range-values-and-goals.md): `range.to`/`range.through` *are* the enumeration primitive — one entity, two readings (goal in call position, value in box position, disambiguated by arity); the retired arithmetic range clauses are superseded (see the ADR); conformance needs no new rules (existing schema-membership + `db.shape` composition); infinite ranges iterate only under bounded collection — question 51 resolved (tracked in [DESIGN.md](DESIGN.md) as question 51).
+- **Enumeration primitive**: decided in [ADR-0017](adr/0017-range-values-and-goals.md): `range.to`/`range.through` *are* the enumeration primitive — one entity, two readings (predicate in call position, value in box position, disambiguated by arity); the retired arithmetic range clauses are superseded (see the ADR); conformance needs no new rules (existing schema-membership + `db.shape` composition); infinite ranges iterate only under bounded collection — question 51 resolved (tracked in [DESIGN.md](DESIGN.md) as question 51).
 - **Handler-failure propagation for `provide`/`catch`**: when a receiver clause matches but fails, does control bubble up to the next receiver or does the current execution fail? Would a `then`-block design (analogous to `try_then_else`) distinguish bubble-up failure from real failure? Also, receiver-selection order among nested receivers (e.g. innermost-first) is unsettled. Includes the inline TODO in the provide example (what happens if `check(input)` fails?) (tracked in [DESIGN.md](DESIGN.md) as question 21).
 - **Catch matching for schema heads**: `catch` matches by unification (ADR-0011 decision 5), which is case-exact for box values — a thrown standard error is a box whose head entity is the case schema (e.g. `db.error.type_mismatch`), so a head naming the enum itself (`db.error(err)`) cannot unify. Does `catch` extend to schema-membership matching — matching any thrown value whose head is a member of the named schema? Until decided, enum-wide error filtering (ADR-0016) waits; exact-case and bare-variable catches work (open question 50).
 - **Map unification**: how (and whether) maps unify (`{X => 1} = {a => Y}`); key semantics were decided in [ADR-0004](adr/0004-map-keys.md) but unification was explicitly deferred (tracked in [DESIGN.md](DESIGN.md) as question 31).
 - **Inline-clause free-variable capture**: comprehension and inline-clause bodies are wholly clause-local — free names mint fresh variables that never co-refer with the enclosing scope (pinned by plan: the collect's whole-tree alpha-rename would detach any shared alias, and the glossary loader compiles stored clauses the same way). The consequence: stored-clause vocabulary over arguments is blocked — the stdlib's derived list/map vocabulary (e.g. `map.values` as `[v for map.item(k, v, m)]` inside a stored clause) is engine-side until this is decided, and `apply` throws on a clause *value* (a materialized clause has no IR left to call). Options on the table: stay clause-local (status quo), value-capture at collect/construct time, explicit capture lists (tracked in [DESIGN.md](DESIGN.md) as question 57).
 - **Unhandled context**: decided in [ADR-0011](adr/0011-effects-and-cancellation.md): an uncaught `throw` or unmatched `use` bubbles to the root, failing the whole computation and tearing down all tasks; programs establish catch-all error boundaries at the top (tracked in [DESIGN.md](DESIGN.md) as question 22).
-- **Splat goal-lift operators**: decided in [ADR-0013](adr/0013-splat-desugaring.md): pure desugaring — `foo(1, 2, @bar(3, 4))` is exactly:
+- **Splat predicate-lift operators**: decided in [ADR-0013](adr/0013-splat-desugaring.md): pure desugaring — `foo(1, 2, @bar(3, 4))` is exactly:
 
     ```
     foo(1, 2, @bar(3, 4))    // ≡ bar(out, 3, 4), then foo(1, 2, out)
     ```
 
-    with `out` a compiler-fresh variable (distinct per hoist site; nested splats each get their own). Sibling splats hoist in left-to-right textual order; nested splats hoist innermost-first. The rewrite is freely backtracking — multiple solutions of the lifted goal yield multiple solutions of the enclosing call — and failure propagation is identical to the desugared form. Splat-after is dropped: nothing needed it, and its after-hoisting semantics strained the relational reading; reintroduction would be a new ADR (tracked in [DESIGN.md](DESIGN.md) as question 32).
+    with `out` a compiler-fresh variable (distinct per hoist site; nested splats each get their own). Sibling splats hoist in left-to-right textual order; nested splats hoist innermost-first. The rewrite is freely backtracking — multiple solutions of the lifted predicate yield multiple solutions of the enclosing call — and failure propagation is identical to the desugared form. Splat-after is dropped: nothing needed it, and its after-hoisting semantics strained the relational reading; reintroduction would be a new ADR (tracked in [DESIGN.md](DESIGN.md) as question 32).

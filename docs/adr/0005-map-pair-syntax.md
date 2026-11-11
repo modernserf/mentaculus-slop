@@ -20,7 +20,7 @@ Forces bearing on the fork:
 
 2. **Precedence: separators cut items; the pair arrow spans full expressions.** The `=>` split sits below separators and above the infix layer. Separators (commas/newlines) cut between items first; within an item, the key side and the value side are each full expression-parser results, and `=>` never enters the infix Pratt table. So `{a + b => c * d, e}` has two items: the pair `a + b => c * d` and the bare item `e`. Like the `::` clause marker, the arrow may be preceded by separators, so a key and its `=>` may be split across a newline within one item. This is the only reading under which map literals parse sensibly: binding `=>` tighter than infix would shred `{a + b => c}` into `a + (b => c)` — a nonsensical map. It is stated plainly here so the precedence ladder is unambiguous.
 
-3. **Map comprehensions take a pair binding.** `{k => v for ...goals...}` is collection written in expression position, equivalent to `map.collect(map, [k, v]:: ...goals... end)` — the inline clause takes a two-parameter list, one name for the key and one for the value. The bare form `{x for ...}` is unchanged: key-only collection with a single-identifier binding. *Amended by [ADR-0015](0015-comprehension-binding-slots.md): binding slots are clause-head slots, so the original bare-identifier restriction on both pair sides (and its `{foo(x) => y for ...}` parse error) is lifted — pair sides are full expressions, exactly as clause heads allow.* Broader structured bindings are governed by the clause-head grammar (ADR-0015); pattern-form questions remain open under the pattern-matching grammar question.
+3. **Map comprehensions take a pair binding.** `{k => v for ...predicates...}` is collection written in expression position, equivalent to `map.collect(map, [k, v]:: ...predicates... end)` — the inline clause takes a two-parameter list, one name for the key and one for the value. The bare form `{x for ...}` is unchanged: key-only collection with a single-identifier binding. *Amended by [ADR-0015](0015-comprehension-binding-slots.md): binding slots are clause-head slots, so the original bare-identifier restriction on both pair sides (and its `{foo(x) => y for ...}` parse error) is lifted — pair sides are full expressions, exactly as clause heads allow.* Broader structured bindings are governed by the clause-head grammar (ADR-0015); pattern-form questions remain open under the pattern-matching grammar question.
 
 4. **Key groundness stays dynamic (ADR-0004 reaffirmed).** The parser accepts variables in key position — `{x => 1}` parses. Rejection of *bindable* keys is semantic insertion failure, enforced later by the evaluator, never by the parser. `_` remains legal as a key, fresh per occurrence.
 
@@ -29,7 +29,7 @@ Examples:
 ```
 {width() => 10, height() => 20, class("foo")}    // mixed: pairs and a bare item
 {a + b => c * d}                                 // key and value are full expressions
-{k => v for goal(y), another_goal(x, y)}         // ≡ map.collect(map, [k, v]:: ... end)
+{k => v for predicate(y), another_goal(x, y)}         // ≡ map.collect(map, [k, v]:: ... end)
 {_, _ => 1}                                      // `_` legal as a key; parses
 ```
 
@@ -38,7 +38,7 @@ Parse errors (front end rejects, in the `parser_rejects_malformed` style):
 ```
 a => b                        // `=>` outside braces
 {a => b => c}                 // nested pair in value position
-// `{foo(x) => y for goal(x)}` was listed here as a parse error; it now
+// `{foo(x) => y for predicate(x)}` was listed here as a parse error; it now
 // parses — binding slots are clause-head slots (ADR-0015)
 ```
 

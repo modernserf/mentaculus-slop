@@ -9,7 +9,7 @@
 desugaring over the splat and the collect calls, but deliberately left the
 **binding grammar** open in question #20: whether the pre-`for` slot may be a
 general expression (`[n * n for ...]`) rather than a variable bound by the
-body goals, what the fresh-variable rules are, and whether nested patterns or
+body predicates, what the fresh-variable rules are, and whether nested patterns or
 other structured bindings are allowed. Separately, [ADR-0005](0005-map-pair-syntax.md)
 (decision 3) restricted the map-comprehension pair binding — both sides of
 `{k => v for ...}` must be bare identifiers, with `{foo(x) => y for ...}` as a
@@ -33,8 +33,8 @@ comprehension binding slots, not just the list form.
 
 ```
 list = [n * n for int.between(1, 3, n)]     // list form: expression head
-set  = {x for goal(y)}                      // bare map form: unchanged grammar
-m    = {foo(x) => y for goal(x)}            // pair sides: full expressions
+set  = {x for predicate(y)}                      // bare map form: unchanged grammar
+m    = {foo(x) => y for predicate(x)}            // pair sides: full expressions
 ```
 
 - **(a) One rule, inherited.** The pre-`for` slot, the bare map form's slot,
@@ -42,7 +42,7 @@ m    = {foo(x) => y for goal(x)}            // pair sides: full expressions
   parameter slot accepts — grammar, fresh-variable rules, and pattern forms
   are inherited from clause heads, not redefined for comprehensions.
   `[n * n for int.between(1, 3, n)]` parses, and so does
-  `{foo(x) => y for goal(x)}`.
+  `{foo(x) => y for predicate(x)}`.
 - **(b) Collected value.** The collected value per solution is the collect
   call's fresh argument unified against the head slot; solutions whose head
   cannot be produced contribute nothing. This is the relational filter
@@ -71,7 +71,7 @@ m    = {foo(x) => y for goal(x)}            // pair sides: full expressions
   allow; docs, parser, and future evaluator all point at the same definition.
 - **ADR-0005's pair-form restriction is gone.** The parser's three
   comprehension-identifier checks are lifted; the front end no longer rejects
-  `{foo(x) => y for goal(x)}` or `[n * n for ...]`.
+  `{foo(x) => y for predicate(x)}` or `[n * n for ...]`.
 - **Expression heads compose with ADR-0012's infix sugar in heads**
   (`[a + b for ...]` parses as any other clause-head expression would).
 - Structured-binding ambitions narrower than clause heads are off the table:

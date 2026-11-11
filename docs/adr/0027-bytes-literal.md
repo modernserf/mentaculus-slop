@@ -134,7 +134,7 @@ deferral, not decided by this syntax; image encoding (#26).
 - Implementation pass (front end): lexer, parser, lowering, machine,
   printer, `bytes/1` in the builtin table, round-trip and REPL transcript
   tests — and the doc updates this ADR retires conditions on: language.md's
-  enforced-subset paragraph, the glossary's `bytes()` entry ("no goal form
+  enforced-subset paragraph, the glossary's `bytes()` entry ("no predicate form
   yet" lapses once `bytes/1` exists, in the same pass as the builtin-table
   drift test requires), stdlib.md's runtime-check paragraph, and the
   `NotYetImplemented`/placeholder comments in lower.rs, printer.rs, and

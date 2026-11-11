@@ -81,7 +81,7 @@ Mostly independent of the other tracks; each is a discuss-then-decide row.
 | Item | Status | Blocked by | Unblocks |
 |---|---|---|---|
 | 2.1 Planner statistics stance (#52) | todo (v1 placeholder: shape-class ranking, no stats) | — | better join ordering |
-| 2.2 Pattern vocabulary scope (#53): predicates, negation, aggregation | todo | — | richer queries; ADR if negation/aggregation land |
+| 2.2 Pattern vocabulary scope (#53): filter predicates, negation, aggregation | todo | — | richer queries; ADR if negation/aggregation land |
 | 2.3 AVET non-retro-indexing stance (#55) | todo (observed end-to-end today) | — | index-model closure |
 | 2.4 Self-hosted planner (#54) | todo | T3 (planner as code-in-DB) | — |
 | 2.5 Text index (#33) | todo | T6 storage decisions | search over strings |
@@ -114,7 +114,7 @@ The commit/branch/basis data model exists in `db.rs`; nothing above it does.
 
 | Item | Status | Blocked by | Unblocks |
 |---|---|---|---|
-| 5.1 Branch/commit language surface (goals over refs and bases) | todo | 4.2 (mutations are commands) | user-visible branching |
+| 5.1 Branch/commit language surface (predicates over refs and bases) | todo | 4.2 (mutations are commands) | user-visible branching |
 | 5.2 Merge semantics ADR (#34) | todo | — (discuss/ADR; Pijul/Dolt prior art) | 5.3, collaborative use |
 | 5.3 Undo under branching: residual decisions (#35) — undo as transaction vs. ref op, revert of buried txns | todo | 5.2 (buried-revert explicitly blocked on #34), 4.1 | — |
 | 5.4 Retention/liveness GC (#7): what makes a ref live, when branches/checkouts collect | todo | 5.1 (refs must exist first) | long-lived data |
@@ -129,7 +129,7 @@ The commit/branch/basis data model exists in `db.rs`; nothing above it does.
 ### T7 — Browser vertical slice (ADR-0010 + ADR-0001)
 
 The display protocol is fully decided and transport-independent; nothing
-renders. The first goal is one morph on a board driven by view code.
+renders. The first predicate is one morph on a board driven by view code.
 
 | Item | Status | Blocked by | Unblocks |
 |---|---|---|---|
@@ -148,8 +148,8 @@ renders. The first goal is one morph on a board driven by view code.
 | 8.1 Ordering vocabulary (#56): `ord.*` family, collation string comparison | todo | — (discuss) | generic algorithms, bytes' deferred comparison needs |
 | 8.2 Time model (#40): instant/duration/civil, UUIDv7 interop | todo | — (discuss) | timestamps, scheduling |
 | 8.3 Structured text (#41, resolves #16 rich-text `db.doc`) | todo | — (discuss, then ADR) | rendered docs in the browser (feeds T7) |
-| 8.4 Streams: first-class value vs. goal convention (#48) | todo | T1.2 (producers ride effects) | I/O vocabulary |
-| 8.5 Static analysis / type-compatibility relation (#30) | todo | discuss, then ADR | best-effort static pass over goal bodies |
+| 8.4 Streams: first-class value vs. predicate convention (#48) | todo | T1.2 (producers ride effects) | I/O vocabulary |
+| 8.5 Static analysis / type-compatibility relation (#30) | todo | discuss, then ADR | best-effort static pass over predicate bodies |
 
 ### T9 — Language-design debt & naming
 
@@ -159,7 +159,7 @@ because renames and semantics changes get costlier once code lives in the DB
 
 | Item | Status | Blocked by | Unblocks |
 |---|---|---|---|
-| 9.1 Name for "box" (#1) and "goal" (#18) | todo | — | stable vocabulary before T3/T7 make it pervasive |
+| 9.1 Name for "box" (#1) and "goal" (#18) | **landed** (ADR-0029: box stays; goal → predicate, swept across glossary/docs/code) | — | stable vocabulary before T3/T7 make it pervasive |
 | 9.2 Concrete-syntax remainder (#2) | todo | — | printer/notation closure (#2/#5 notation ownership) |
 | 9.3 Pattern-matching grammar (#5, incl. untracked pattern-form sub-questions) | todo | — | comprehension patterns, clause-head patterns, #2/#5 notation |
 | 9.4 Map unification (#31) — promote the ADR-0022(c) placeholder to a real decision | todo | — | unifier closure |
@@ -170,7 +170,7 @@ because renames and semantics changes get costlier once code lives in the DB
 Waves are preferences, not gates — independent tracks (T2, T8 discuss rows,
 T9) can interleave whenever a blocker stalls.
 
-1. **Wave 1 — decide the cheap gates.** T9 (all rows), T1.1, T2.1–2.3, 5.2.
+1. **Wave 1 — decide the cheap gates.** T9 (9.1 landed; remaining rows), T1.1, T2.1–2.3, 5.2.
    Pure discussion/ADR work; every later track consumes at least one of these.
    Naming (9.1) has a soft deadline before T3.
 2. **Wave 2 — effects.** T1.2–1.5, then 8.4. The engine's biggest missing

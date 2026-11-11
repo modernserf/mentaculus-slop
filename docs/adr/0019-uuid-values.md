@@ -15,7 +15,7 @@ Core idents make this especially natural: `crate::idents::id(name)` is a UUIDv5 
 
 **1. There is no `uuid` primitive value type.** A **uuid value** is a **0-item box whose tag (the box's id) is the uuid itself**. Equality is tag identity — exactly uuid equality; ordering is inherited from the box ordering (id-first); groundness is inherited from boxes. The value kinds are unchanged.
 
-**2. Generation vocabulary (stdlib goals, output-first per ADR-0006).** The checked conversions use the **ok/fail value reading** — they bind `out` to `fail(...)` rather than yielding zero solutions, so callers branch on the value; lift via `result` when control-flow semantics are wanted (the same ruling as `string.utf8.decode`):
+**2. Generation vocabulary (stdlib predicates, output-first per ADR-0006).** The checked conversions use the **ok/fail value reading** — they bind `out` to `fail(...)` rather than yielding zero solutions, so callers branch on the value; lift via `result` when control-flow semantics are wanted (the same ruling as `string.utf8.decode`):
 
 - `uuid.of(out, bytes)` — binds `out` to `ok(uuid)` when `bytes` is exactly 16 bytes, `fail()` otherwise.
 - `uuid.parse(out, s)` — binds `out` to `ok(uuid)` when `s` is the canonical 8-4-4-4-12 RFC 9562 string form, `fail()` on malformed input.
@@ -24,7 +24,7 @@ Core idents make this especially natural: `crate::idents::id(name)` is a UUIDv5 
 
 **3. `uuid.now` is a `use` effect** (ADR-0011/0018 taxonomy): wall-clock access is environment-provided nondeterminism, like randomness and the current time. The root handler is clock-backed; tests provide deterministic handlers via `provide`.
 
-**4. Box-literal syntax cannot denote a uuid box.** Box syntax in the language names its head via `db.ident` — an existing database entity — so there is no literal spelling for an arbitrary-id 0-item box. A uuid box is constructed only by the generation goals above, which is precisely how code builds boxes that do not refer to a preexisting database entity.
+**4. Box-literal syntax cannot denote a uuid box.** Box syntax in the language names its head via `db.ident` — an existing database entity — so there is no literal spelling for an arbitrary-id 0-item box. A uuid box is constructed only by the generation predicates above, which is precisely how code builds boxes that do not refer to a preexisting database entity.
 
 ### Usage sketch
 

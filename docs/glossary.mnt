@@ -4,9 +4,9 @@ value(
     db.schema.extends(db.type())
 )
 int(
-    db.doc("a signed integer. Overloaded by arity: as a type expression, int() matches every int value (database.md § Types); as a goal, int(x) is the runtime check — succeeds iff x derefs to an int value. Never throws: another type fails the goal, as does an unresolved argument — an unbound variable has no type to check yet, so the check is order-sensitive. See stdlib.md \"Primitives\".")
+    db.doc("a signed integer. Overloaded by arity: as a type expression, int() matches every int value (database.md § Types); as a predicate, int(x) is the runtime check — succeeds iff x derefs to an int value. Never throws: another type fails the predicate, as does an unresolved argument — an unbound variable has no type to check yet, so the check is order-sensitive. See stdlib.md \"Primitives\".")
     db.schema(value())
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         test.ok(int(1))
@@ -14,9 +14,9 @@ int(
     end
 )
 float(
-    db.doc("a double precision floating point number. Overloaded by arity: as a type expression, float() matches every float value (database.md § Types); as a goal, float(x) is the runtime check — succeeds iff x derefs to a float value (the int/string/map/box runtime-check family, ADR-0026). Never throws: another type fails the goal, as does an unresolved argument (see int). Float literals: digits.digits plus the reserved inf/nan (ADR-0026(2)).")
+    db.doc("a double precision floating point number. Overloaded by arity: as a type expression, float() matches every float value (database.md § Types); as a predicate, float(x) is the runtime check — succeeds iff x derefs to a float value (the int/string/map/box runtime-check family, ADR-0026). Never throws: another type fails the predicate, as does an unresolved argument (see int). Float literals: digits.digits plus the reserved inf/nan (ADR-0026(2)).")
     db.schema(value())
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         test.ok(float(1.5))
@@ -26,9 +26,9 @@ float(
     end
 )
 string(
-    db.doc("a string. Overloaded by arity: as a type expression, string() matches every string value (database.md § Types); as a goal, string(x) is the runtime check — succeeds iff x derefs to a string value. Never throws: another type fails the goal, as does an unresolved argument (see int). See stdlib.md \"Primitives\".")
+    db.doc("a string. Overloaded by arity: as a type expression, string() matches every string value (database.md § Types); as a predicate, string(x) is the runtime check — succeeds iff x derefs to a string value. Never throws: another type fails the predicate, as does an unresolved argument (see int). See stdlib.md \"Primitives\".")
     db.schema(value())
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         test.ok(string("hello"))
@@ -36,9 +36,9 @@ string(
     end
 )
 bytes(
-    db.doc("a block of binary data. Overloaded by arity: as a type expression, bytes() matches every bytes value (database.md § Types); as a goal, bytes(x) is the runtime check — succeeds iff x derefs to a bytes value (the int/string/map/box runtime-check family). Never throws: another type fails the goal, as does an unresolved argument (see int). Bytes literals: $-prefixed case-insensitive hex with an even digit count, `_` a visual separator between digits, `$` alone the empty bytes value; the printer's canonical form is lowercase without separators (ADR-0027). The operation vocabulary over bytes is decided in ADR-0028. See stdlib.md \"Bytes\".")
+    db.doc("a block of binary data. Overloaded by arity: as a type expression, bytes() matches every bytes value (database.md § Types); as a predicate, bytes(x) is the runtime check — succeeds iff x derefs to a bytes value (the int/string/map/box runtime-check family). Never throws: another type fails the predicate, as does an unresolved argument (see int). Bytes literals: $-prefixed case-insensitive hex with an even digit count, `_` a visual separator between digits, `$` alone the empty bytes value; the printer's canonical form is lowercase without separators (ADR-0027). The operation vocabulary over bytes is decided in ADR-0028. See stdlib.md \"Bytes\".")
     db.schema(value())
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         test.ok(bytes($6869))
@@ -47,9 +47,9 @@ bytes(
     end
 )
 map(
-    db.doc("Immutable sorted map (and set) data structure existing alongside lists and boxes; goals with multiple solutions can be collected into maps. A brace collection holds keys with optional values: an item written with the pair arrow (key => value) carries a value; a bare key-only item is a set member, and mixed forms are allowed. Keys are ground at insertion — a key may contain no bindable (unbound) variables, and inserting one fails the insertion; values may contain variables. The _ placeholder is allowed as a key and each occurrence is fresh and distinct ({_, _} has two items). Box keys compare by database-entity identity: box literals reference existing entities and do not create them, so structurally identical box literals denote the same key ({foo(1), foo(1)} is a one-item set). See ADR-0004. Overloaded by arity: as a type expression, map() matches every map value (database.md § Types); as a goal, map(x) is the runtime check — succeeds iff x derefs to a map value; lists are boxes, not maps, so they fail it. Never throws (see int).")
+    db.doc("Immutable sorted map (and set) data structure existing alongside lists and boxes; predicates with multiple solutions can be collected into maps. A brace collection holds keys with optional values: an item written with the pair arrow (key => value) carries a value; a bare key-only item is a set member, and mixed forms are allowed. Keys are ground at insertion — a key may contain no bindable (unbound) variables, and inserting one fails the insertion; values may contain variables. The _ placeholder is allowed as a key and each occurrence is fresh and distinct ({_, _} has two items). Box keys compare by database-entity identity: box literals reference existing entities and do not create them, so structurally identical box literals denote the same key ({foo(1), foo(1)} is a one-item set). See ADR-0004. Overloaded by arity: as a type expression, map() matches every map value (database.md § Types); as a predicate, map(x) is the runtime check — succeeds iff x derefs to a map value; lists are boxes, not maps, so they fail it. Never throws (see int).")
     db.schema(value())
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         test.ok(map({1, 2, 3}))
@@ -57,9 +57,9 @@ map(
     end
 )
 box(
-    db.doc("Basic compound data structure: an id (database id) plus a list of values. Used for both data and calls. Contested name — see open questions. Overloaded by arity: as a type expression, box() matches any box regardless of shape; as a goal, box(x) is the runtime check with the same reading — succeeds iff x derefs to a box value, any shape, lists included; primitives and maps fail it. box(v, id, items) is the box value's structural view — v unifies with the box whose id is id and whose items are items. v resolved, the goal decomposes: the id slot unifies with the entity reference (the 0-item box form whose head is the id — a compound box value is a value, not an id) and the items slot with the item list, unresolved slots binding and resolved ones checking; decomposing a list yields its list() id. v unresolved, the goal constructs: box(b, range.to(), [0, 10]) binds b to range.to(0, 10); an unresolved id or items slot fails — construction needs a concrete id, so the goal is order-sensitive like the checks. Never throws (see int).")
+    db.doc("Basic compound data structure: an id (database id) plus a list of values. Used for both data and calls. Overloaded by arity: as a type expression, box() matches any box regardless of shape; as a predicate, box(x) is the runtime check with the same reading — succeeds iff x derefs to a box value, any shape, lists included; primitives and maps fail it. box(v, id, items) is the box value's structural view — v unifies with the box whose id is id and whose items are items. v resolved, the predicate decomposes: the id slot unifies with the entity reference (the 0-item box form whose head is the id — a compound box value is a value, not an id) and the items slot with the item list, unresolved slots binding and resolved ones checking; decomposing a list yields its list() id. v unresolved, the predicate constructs: box(b, range.to(), [0, 10]) binds b to range.to(0, 10); an unresolved id or items slot fails — construction needs a concrete id, so the predicate is order-sensitive like the checks. Never throws (see int).")
     db.schema(value())
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         test.ok(box([1,2,3]))
@@ -100,17 +100,17 @@ list(
     end
 )
 clause(
-    db.doc("Head (parameter list) + body (goal list), represented as a \"clause\" box containing two \"list\" boxes. Its box shape is positional: (list-of-parameters, list-of-goals); the parameter types themselves are not fixed, so no db.shape is encoded.")
+    db.doc("Head (parameter list) + body (predicate list), represented as a \"clause\" box containing two \"list\" boxes. Its box shape is positional: (list-of-parameters, list-of-predicates); the parameter types themselves are not fixed, so no db.shape is encoded.")
 )
 
-goal(
+predicate(
     db.doc("An element of a clause's body: a call form that may have multiple solutions, evaluated with backtracking and concurrency.")
     db.schema(db.attr())
-    db.attr.type(goal())
+    db.attr.type(predicate())
 )
-goal.builtin(
-    db.doc("Schema marker for builtin goals: members are implemented natively by the engine — dispatched by the builtins table — not DB-resident clauses (ADR-0025; the test.* assertions are the reverse precedent). Purely documentation, not semantics: nothing consults membership at runtime. The engine's builtin table is the source of truth — a drift test pins exact set equality in both directions, so every builtin is marked and only builtins are; vocabulary documented ahead of its engine is a plain goal() member and takes the marker when it ships native. Name-grained, not arity-grained: arity overloading is per-entity documentation. Extends goal(), so members are goals transitively — members declare db.schema(goal.builtin()) alone, not goal() as well.")
-    db.schema.extends(goal())
+predicate.builtin(
+    db.doc("Schema marker for builtin predicates: members are implemented natively by the engine — dispatched by the builtins table — not DB-resident clauses (ADR-0025; the test.* assertions are the reverse precedent). Purely documentation, not semantics: nothing consults membership at runtime. The engine's builtin table is the source of truth — a drift test pins exact set equality in both directions, so every builtin is marked and only builtins are; vocabulary documented ahead of its engine is a plain predicate() member and takes the marker when it ships native. Name-grained, not arity-grained: arity overloading is per-entity documentation. Extends predicate(), so members are predicates transitively — members declare db.schema(predicate.builtin()) alone, not predicate() as well.")
+    db.schema.extends(predicate())
 )
 
 db.ident(
@@ -217,7 +217,7 @@ db.bytecode.code(
     db.attr.type(bytes())
 )
 db.type(
-    db.doc("Schema marker for type expressions: an entity whose instances may appear in type-expression position — as a db.attr.type value, in goal signatures (future), or as an argument to type.check. Type expressions are data, not programs; see the Types section of [database.md](database.md). Membership need not be declared directly: schemas may extend db.type via db.schema.extends.")
+    db.doc("Schema marker for type expressions: an entity whose instances may appear in type-expression position — as a db.attr.type value, in predicate signatures (future), or as an argument to type.check. Type expressions are data, not programs; see the Types section of [database.md](database.md). Membership need not be declared directly: schemas may extend db.type via db.schema.extends.")
     db.schema(db.schema())
 )
 union(
@@ -233,8 +233,8 @@ map.of(
     db.schema(db.type())
 )
 type.check(
-    db.doc("Goal that checks value conformity: type.check(expr, value) succeeds when value conforms to the type expression expr. Conformity is implemented by walking the declarative type-expression grammar — checking is an ordinary goal callable in-language, while the expression itself stays data that static analysis can compare.")
-    db.schema(goal())
+    db.doc("Predicate that checks value conformity: type.check(expr, value) succeeds when value conforms to the type expression expr. Conformity is implemented by walking the declarative type-expression grammar — checking is an ordinary predicate callable in-language, while the expression itself stays data that static analysis can compare.")
+    db.schema(predicate())
 )
 db.command(
     db.doc("A message that, when approved, produces a database transaction; recorded in the transaction for undo.")
@@ -267,22 +267,22 @@ db.checkout(
     db.schema(db.schema())
 )
 db.datom(
-    db.doc("The planned pattern goal over a checkout's basis view: db.datom(e, a, v) unifies entity, attribute, and value; the engine picks the index per call from the binding shape, completed to all eight shapes — all three bound: EAVT membership probe; attribute and value bound: AVET when the attr declares it (a unique constraint counts), else AEVT range plus value filter; entity and attribute bound: EAVT range on the (e,a) prefix; attribute only: AEVT range; entity bound: EAVT range on the entity prefix; value only or nothing bound: scan. Solutions stream in index order — one per stored datom, so a value asserted in two transactions without an intervening retract matches twice, adjacent in every projection's order (tx is the final key component). Slots are fully-ground-or-free: a partially-ground value term plans as a free slot and unifies per solution, ordinary unification; the attribute slot is the attr uuid (idents resolve at the caller). Unknown attrs and plain misses alike yield zero solutions — fail, never an error. The attribute+value shape reads AVET only from the attr's declaration on (question #55). The low-level index API stays engine-internal; this goal and db.query are its language surface. See ADR-0021.")
-    db.schema(goal.builtin())
+    db.doc("The planned pattern predicate over a checkout's basis view: db.datom(e, a, v) unifies entity, attribute, and value; the engine picks the index per call from the binding shape, completed to all eight shapes — all three bound: EAVT membership probe; attribute and value bound: AVET when the attr declares it (a unique constraint counts), else AEVT range plus value filter; entity and attribute bound: EAVT range on the (e,a) prefix; attribute only: AEVT range; entity bound: EAVT range on the entity prefix; value only or nothing bound: scan. Solutions stream in index order — one per stored datom, so a value asserted in two transactions without an intervening retract matches twice, adjacent in every projection's order (tx is the final key component). Slots are fully-ground-or-free: a partially-ground value term plans as a free slot and unifies per solution, ordinary unification; the attribute slot is the attr uuid (idents resolve at the caller). Unknown attrs and plain misses alike yield zero solutions — fail, never an error. The attribute+value shape reads AVET only from the attr's declaration on (question #55). The low-level index API stays engine-internal; this predicate and db.query are its language surface. See ADR-0021.")
+    db.schema(predicate.builtin())
 )
 db.query(
-    db.doc("The planned query unit: db.query(out, [pattern, ...]) succeeds once per solution of the conjunction of db.datom patterns, out bound to the variable bindings (output first, ADR-0006). Evaluated against one checkout the unit is pure, so the planner may permute patterns within it — the only reordering anywhere, since clause-body goal order is observable (effects interleave; list.collect preserves input order). Solution order is planner-deterministic, not programmer-predictable; sort afterwards when order matters. Patterns are ordinary boxes, so no new concrete syntax. See ADR-0021.")
-    db.schema(goal.builtin())
+    db.doc("The planned query unit: db.query(out, [pattern, ...]) succeeds once per solution of the conjunction of db.datom patterns, out bound to the variable bindings (output first, ADR-0006). Evaluated against one checkout the unit is pure, so the planner may permute patterns within it — the only reordering anywhere, since clause-body predicate order is observable (effects interleave; list.collect preserves input order). Solution order is planner-deterministic, not programmer-predictable; sort afterwards when order matters. Patterns are ordinary boxes, so no new concrete syntax. See ADR-0021.")
+    db.schema(predicate.builtin())
 )
 
 db.transact(
     db.doc("The write stand-in: db.transact([triple, ...]) commits one transaction asserting each [entity, attr, value] triple — 3-item lists, the v1 stand-in notation for the DB-notation triple (no concrete-syntax reading yet, #2) — against the session basis, stamped with an auto-minted UUIDv7 command id (the approval flow is open, #9 — the stand-in approves itself). Entity and attr slots are entity refs; the value slot must be fully ground — a transaction never contains an unbound variable, and assert never binds. Deterministic, single-solution. A wrong shape throws db.error.type_mismatch(\"[entity, attr, value]\", received); a non-ground value throws db.error.type_mismatch(\"ground\", \"var\"); a rejected constraint throws db.error.constraint(entity, attr, constraint) — a rejected transaction writes nothing. Transactions are effects: never rolled back by backtracking, and never visible to an in-flight read (db.datom enumerates a call-time snapshot). Rides no handler machinery; migrates onto the ADR-0011/command-ADR transaction surface with the real approval flow. See ADR-0021, ADR-0022(g).")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 )
 
 db.retract(
     db.doc("The retraction stand-in: db.retract([triple, ...]) commits one transaction retracting each [entity, attr, value] triple — exact value, the mirror of db.transact. Same triple notation, ground discipline, command stamp, error surface, and effect semantics as db.transact. See ADR-0021, ADR-0022(g).")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 )
 
 view(
@@ -304,7 +304,7 @@ screen(
 )
 
 ui.primitive(
-    db.doc("Parent schema for rendering goals: the only way pixels appear on screen; ui.section nodes group and clip them. Views render ui primitives or compose other views; primitives are drawn at absolute positions on the coordinate plane.")
+    db.doc("Parent schema for rendering predicates: the only way pixels appear on screen; ui.section nodes group and clip them. Views render ui primitives or compose other views; primitives are drawn at absolute positions on the coordinate plane.")
     db.schema(db.schema())
 )
 ui.section(
@@ -499,12 +499,12 @@ ui.style.text_color(
 test(
     db.doc("Defines a unit test associated with the entity.")
     db.schema(db.attr())
-    db.attr.type(goal())
+    db.attr.type(predicate())
 )
 
 ok(
-    db.doc("Overloaded by arity. As a goal, ok() always succeeds with exactly one solution. As a value: ok() is the boolean true; ok(value) is an option holding value (Some); ok(value) paired with fail(error) is a result (Ok/Err). See stdlib.md.")
-    db.schema(goal.builtin())
+    db.doc("Overloaded by arity. As a predicate, ok() always succeeds with exactly one solution. As a value: ok() is the boolean true; ok(value) is an option holding value (Some); ok(value) paired with fail(error) is a result (Ok/Err). See stdlib.md.")
+    db.schema(predicate.builtin())
 
     test()::
         test.ok(ok())
@@ -512,8 +512,8 @@ ok(
 )
 
 fail(
-    db.doc("Overloaded by arity. As a goal, fail() always fails (zero solutions). As a value: fail() is the boolean false, the empty option (None), or the error result. Values fail via unification; thrown errors are reified via expect.eq. See stdlib.md.")
-    db.schema(goal.builtin())
+    db.doc("Overloaded by arity. As a predicate, fail() always fails (zero solutions). As a value: fail() is the boolean false, the empty option (None), or the error result. Values fail via unification; thrown errors are reified via expect.eq. See stdlib.md.")
+    db.schema(predicate.builtin())
 
     test()::
         test.fail(fail())
@@ -521,21 +521,21 @@ fail(
 )
 
 log(
-    db.doc("The one effect: log(value) renders value display-style — names over ids, _ for unnamed vars, strings bare (the rendering string.display returns as a string) — one line to the engine's output sink, and succeeds with exactly one solution. Any value renders, including unbound variables; a non-ground map key fails the goal (the one materialization failure). Rides no handler machinery; migration onto the ADR-0011 handler design is future work. See ADR-0022(g).")
-    db.schema(goal.builtin())
+    db.doc("The one effect: log(value) renders value display-style — names over ids, _ for unnamed vars, strings bare (the rendering string.display returns as a string) — one line to the engine's output sink, and succeeds with exactly one solution. Any value renders, including unbound variables; a non-ground map key fails the predicate (the one materialization failure). Rides no handler machinery; migration onto the ADR-0011 handler design is future work. See ADR-0022(g).")
+    db.schema(predicate.builtin())
 )
 
 test.ok(
-    db.doc("Test-only assertion that the wrapped goal succeeds (has at least one solution), producing a unit-test-suitable error on failure — a report(message, span(0, 0, 0)) value. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped goal, try_then_else over the count. See test().")
-    db.schema(goal())
+    db.doc("Test-only assertion that the wrapped predicate succeeds (has at least one solution), producing a unit-test-suitable error on failure — a report(message, span(0, 0, 0)) value. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped predicate, try_then_else over the count. See test().")
+    db.schema(predicate())
 
-    [goal]::
-        list.count(n, goal)
+    [predicate]::
+        list.count(n, predicate)
         try_then_else(
             [>(n, 0)]
             [ok()]
             [
-                string.display(lbl, goal)
+                string.display(lbl, predicate)
                 string.concat(m1, "test.ok: ", lbl)
                 string.concat(m2, m1, " had no solutions")
                 throw(report(m2, span(0, 0, 0)))
@@ -550,15 +550,15 @@ test.ok(
 )
 
 test.fail(
-    db.doc("Test-only assertion that the wrapped goal fails (has zero solutions), producing a unit-test-suitable error on failure — a report(message, span(0, 0, 0)) value carrying the solution count. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped goal, try_then_else over the count. See test().")
-    db.schema(goal())
+    db.doc("Test-only assertion that the wrapped predicate fails (has zero solutions), producing a unit-test-suitable error on failure — a report(message, span(0, 0, 0)) value carrying the solution count. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped predicate, try_then_else over the count. See test().")
+    db.schema(predicate())
 
-    [goal]::
-        list.count(n, goal)
+    [predicate]::
+        list.count(n, predicate)
         try_then_else(
             [>(n, 0)]
             [
-                string.display(lbl, goal)
+                string.display(lbl, predicate)
                 string.display(ns, n)
                 string.concat(m1, "test.fail: ", lbl)
                 string.concat(m2, m1, " had ")
@@ -588,12 +588,12 @@ test.fail(
 
 expect.eq(
     db.doc("Runtime assertion: checks expected against received by unification and throws thrown on mismatch. Directionality: expected may contain variables unifying with ground terms in received; not vice versa. For test-time analogues see test.eq / test.ok / test.fail.")
-    db.schema(goal())
+    db.schema(predicate())
 )
 
 test.eq(
     db.doc("Test-only assertion that expected and received unify, producing a unit-test-suitable error on mismatch — a report(message, span(0, 0, 0)) value rendering both sides. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): try_then_else over =, the report thrown from the else block. Runtime counterpart: expect.eq.")
-    db.schema(goal())
+    db.schema(predicate())
 
     [expected, received]::
         try_then_else(
@@ -618,11 +618,11 @@ test.eq(
 )
 
 boolean(
-    db.doc("Higher-order converter (lift): boolean(out, goal) succeeds with out bound to ok() or fail() according to whether goal succeeds — exactly one solution; a goal yielding multiple solutions throws db.error.multiple_solutions(count), zero solutions yields fail(); a throw inside goal propagates (lifting throws is result's job). The wrapped goal is a plain goal under the test.ok convention — call form, inline clause literal, or a variable carrying either (no value slot: value-producing goals are option/result's). Implemented as a DB-resident clause (ADR-0025's Tier-M shape): list.count over the wrapped goal, try_then_else over the count — the soft cut's per-solution then-flow would otherwise leak the goal's multiplicity into the converter. Current working name.")
-    db.schema(goal())
+    db.doc("Higher-order converter (lift): boolean(out, predicate) succeeds with out bound to ok() or fail() according to whether predicate succeeds — exactly one solution; a predicate yielding multiple solutions throws db.error.multiple_solutions(count), zero solutions yields fail(); a throw inside predicate propagates (lifting throws is result's job). The wrapped predicate is a plain predicate under the test.ok convention — call form, inline clause literal, or a variable carrying either (no value slot: value-producing predicates are option/result's). Implemented as a DB-resident clause (ADR-0025's Tier-M shape): list.count over the wrapped predicate, try_then_else over the count — the soft cut's per-solution then-flow would otherwise leak the predicate's multiplicity into the converter. Current working name.")
+    db.schema(predicate())
 
-    [out, goal]::
-        list.count(n, goal)
+    [out, predicate]::
+        list.count(n, predicate)
         try_then_else(
             [>(n, 1)]
             [throw(db.error.multiple_solutions(n))]
@@ -643,15 +643,15 @@ boolean(
 )
 
 option(
-    db.doc("Higher-order converter (lift): option(out, goal) succeeds with out bound to ok(value) when goal succeeds with exactly one solution binding the value slot, or fail() when goal has zero solutions; multiple solutions throw db.error.multiple_solutions(count); a throw inside goal propagates (result is the reifying lift). The value slot is apply's prepend convention — option runs apply([value], goal): a partial call binds out-first (map.get(m, k) reads map.get(value, m, k), list.first(l) reads list.first(value, l) — ADR-0006's out-first payoff), a 0-item box calls a named clause with the slot (five() reads five(value)); a goal with no open slot misses at the prepended arity — valueless goals are boolean's. Implemented as a DB-resident clause: list.count over the applied goal, try_then_else over the count; the success branch re-runs the applied goal once to bind value (the count enumeration checkpoints state — the collect discipline — so the binding arrives from the re-run; goals must be pure under re-execution). Current working name.")
-    db.schema(goal())
+    db.doc("Higher-order converter (lift): option(out, predicate) succeeds with out bound to ok(value) when predicate succeeds with exactly one solution binding the value slot, or fail() when predicate has zero solutions; multiple solutions throw db.error.multiple_solutions(count); a throw inside predicate propagates (result is the reifying lift). The value slot is apply's prepend convention — option runs apply([value], predicate): a partial call binds out-first (map.get(m, k) reads map.get(value, m, k), list.first(l) reads list.first(value, l) — ADR-0006's out-first payoff), a 0-item box calls a named clause with the slot (five() reads five(value)); a predicate with no open slot misses at the prepended arity — valueless predicates are boolean's. Implemented as a DB-resident clause: list.count over the applied predicate, try_then_else over the count; the success branch re-runs the applied predicate once to bind value (the count enumeration checkpoints state — the collect discipline — so the binding arrives from the re-run; predicates must be pure under re-execution). Current working name.")
+    db.schema(predicate())
 
-    [out, goal]::
-        list.count(n, apply([value], goal))
+    [out, predicate]::
+        list.count(n, apply([value], predicate))
         try_then_else(
             [>(n, 1)]
             [throw(db.error.multiple_solutions(n))]
-            [try_then_else([=(n, 1)], [apply([value], goal), out = ok(value)], [out = fail()])]
+            [try_then_else([=(n, 1)], [apply([value], predicate), out = ok(value)], [out = fail()])]
         )
     end
 
@@ -666,16 +666,16 @@ option(
 )
 
 result(
-    db.doc("Higher-order converter (lift): result(out, goal) succeeds with out bound to ok(value) when goal succeeds with exactly one solution binding the value slot, or fail(error) when goal throws — any thrown value reifies through the catch-all handler, the determinism assertion included (a multi-solution goal reifies as fail(db.error.multiple_solutions(count))); zero solutions yields fail() with no error component. Result always yields exactly one solution. Same structure as option (apply's prepend convention, count then branch) under catch(err:: out = fail(err) end, [...]). Current working name.")
-    db.schema(goal())
+    db.doc("Higher-order converter (lift): result(out, predicate) succeeds with out bound to ok(value) when predicate succeeds with exactly one solution binding the value slot, or fail(error) when predicate throws — any thrown value reifies through the catch-all handler, the determinism assertion included (a multi-solution predicate reifies as fail(db.error.multiple_solutions(count))); zero solutions yields fail() with no error component. Result always yields exactly one solution. Same structure as option (apply's prepend convention, count then branch) under catch(err:: out = fail(err) end, [...]). Current working name.")
+    db.schema(predicate())
 
-    [out, goal]::
+    [out, predicate]::
         catch(err:: out = fail(err) end, [
-            list.count(n, apply([value], goal))
+            list.count(n, apply([value], predicate))
             try_then_else(
                 [>(n, 1)]
                 [throw(db.error.multiple_solutions(n))]
-                [try_then_else([=(n, 1)], [apply([value], goal), out = ok(value)], [out = fail()])]
+                [try_then_else([=(n, 1)], [apply([value], predicate), out = ok(value)], [out = fail()])]
             )
         ])
     end
@@ -694,8 +694,8 @@ result(
 )
 
 =(
-    db.doc("Unification: =(a, b) unifies two values — binds variables, checks equality. Exact value equality — the value ordering, ADR-0026(6): int 1 and float 1.0 are distinct values; -0.0 and 0.0 are distinct (the ordering distinguishes them); nan = nan succeeds (NaN has a fixed placement — x = nan is the NaN test). The IEEE-strict numeric reading is its own goal: 1 == 1.0 and -0.0 == 0.0 succeed, nan == nan fails (see ==); numeric ORDERING is <= (1 <= 1.0 succeeds). Infix a = b is sugar for the box (ADR-0012). Box unification is head-identity with pairwise item unification; map unification is open (question 31).")
-    db.schema(goal.builtin())
+    db.doc("Unification: =(a, b) unifies two values — binds variables, checks equality. Exact value equality — the value ordering, ADR-0026(6): int 1 and float 1.0 are distinct values; -0.0 and 0.0 are distinct (the ordering distinguishes them); nan = nan succeeds (NaN has a fixed placement — x = nan is the NaN test). The IEEE-strict numeric reading is its own predicate: 1 == 1.0 and -0.0 == 0.0 succeed, nan == nan fails (see ==); numeric ORDERING is <= (1 <= 1.0 succeeds). Infix a = b is sugar for the box (ADR-0012). Box unification is head-identity with pairwise item unification; map unification is open (question 31).")
+    db.schema(predicate.builtin())
 
     test()::
         test.ok(1 = 1)
@@ -709,7 +709,7 @@ result(
 
 !=(
     db.doc("Unification negation: !=(a, b) succeeds iff =(a, b) would fail; binds nothing. Infix a != b is sugar for the box (ADR-0012).")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         test.ok(1 != 2)
@@ -719,7 +719,7 @@ result(
 
 <(
     db.doc("Numeric comparison: <(a, b) succeeds iff a < b — ints and floats compared numerically, mixed int/float allowed; a non-numeric operand throws db.error.type_mismatch; a NaN operand fails. Numeric ordering, deliberately not the standard value ordering that sorts map keys and indexes (question 56: the ord.* family covers standard order; string comparison follows its own rules). Infix a < b is sugar for the box (ADR-0012); comparisons are mutually non-associative — a < b < c is a parse error.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         test.ok(1 < 2)
@@ -729,7 +729,7 @@ result(
 
 >(
     db.doc("Numeric comparison: >(a, b) succeeds iff a > b — ints and floats compared numerically; a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (question 56; see <). Infix a > b is sugar for the box (ADR-0012).")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         test.ok(2 > 1)
@@ -739,7 +739,7 @@ result(
 
 <=(
     db.doc("Numeric comparison: <=(a, b) succeeds iff a <= b — ints and floats compared numerically (so 1 <= 1.0); a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (question 56; see <). Infix a <= b is sugar for the box (ADR-0012).")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         test.ok(1 <= 1)
@@ -749,7 +749,7 @@ result(
 
 >=(
     db.doc("Numeric comparison: >=(a, b) succeeds iff a >= b — ints and floats compared numerically; a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (question 56; see <). Infix a >= b is sugar for the box (ADR-0012).")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         test.ok(2 >= 2)
@@ -758,8 +758,8 @@ result(
 )
 
 +(
-    db.doc("Addition: +(sum, a, b) binds sum to a + b (output first, ADR-0006). Operands are numbers — int op int stays int (checked; integer overflow throws — integers have no inf literal), any float operand promotes the computation to f64 and the result to a float (ADR-0026(4)). Infix a + b is sugar for the splat-hoisted goal call @+(a, b) (ADR-0013). Left-associative; binds below * /, above comparisons. + is int/float only — string concatenation is string.concat (ADR-0012). The bare box +() is the operator as a value: apply([sum, 2, 3], +()) ≡ +(sum, 2, 3) (ADR-0024).")
-    db.schema(goal.builtin())
+    db.doc("Addition: +(sum, a, b) binds sum to a + b (output first, ADR-0006). Operands are numbers — int op int stays int (checked; integer overflow throws — integers have no inf literal), any float operand promotes the computation to f64 and the result to a float (ADR-0026(4)). Infix a + b is sugar for the splat-hoisted predicate call @+(a, b) (ADR-0013). Left-associative; binds below * /, above comparisons. + is int/float only — string concatenation is string.concat (ADR-0012). The bare box +() is the operator as a value: apply([sum, 2, 3], +()) ≡ +(sum, 2, 3) (ADR-0024).")
+    db.schema(predicate.builtin())
 
     test()::
         test.eq(3, 1 + 2)
@@ -773,7 +773,7 @@ result(
 
 -(
     db.doc("Subtraction, overloaded by arity (one entity, like ok/fail). Binary: -(difference, a, b) binds difference to a - b (output first, ADR-0006); infix a - b is sugar (ADR-0013); left-associative; int op int stays int (checked; integer overflow throws), any float operand promotes to f64 (ADR-0026(4)). Unary: negative literals fold at parse (-2, -1.5, -inf are literals); prefix -x over a non-literal splat-hoists the negation call -(out, x) (ADR-0026(9) — int stays int with the -i64.MIN overflow throw, float negation is exact), while the bare one-argument call -(x) has no arm and dispatch-misses (negation needs an output slot; apply([out], -(x)) is the explicit form).")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         test.eq(2, 5 - 3)
@@ -786,8 +786,8 @@ result(
 )
 
 *(
-    db.doc("Multiplication: *(product, a, b) binds product to a * b (output first, ADR-0006). Infix a * b is sugar for the splat-hoisted goal call (ADR-0013); left-associative; binds above + -. Operands are numbers — int op int stays int (checked; integer overflow throws), any float operand promotes to f64 and the result to a float (ADR-0026(4); float overflow yields ±inf).")
-    db.schema(goal.builtin())
+    db.doc("Multiplication: *(product, a, b) binds product to a * b (output first, ADR-0006). Infix a * b is sugar for the splat-hoisted predicate call (ADR-0013); left-associative; binds above + -. Operands are numbers — int op int stays int (checked; integer overflow throws), any float operand promotes to f64 and the result to a float (ADR-0026(4); float overflow yields ±inf).")
+    db.schema(predicate.builtin())
 
     test()::
         test.eq(6, 2 * 3)
@@ -798,8 +798,8 @@ result(
 )
 
 /(
-    db.doc("Division: /(quotient, a, b) binds quotient to a / b (output first, ADR-0006) — ALWAYS a float (ADR-0026(3), the ADR-0022(c) pin): operands promote to f64, IEEE division — 1 / 2 is 0.5, 6 / 2 is 3.0. IEEE semantics, no error case (ADR-0026(1)): zero divisor yields ±inf, 0 / 0 yields nan (canonical — nan = nan succeeds; the NaN test is x = nan), float overflow yields ±inf. Non-numeric operands throw db.error.type_mismatch. Exact integer division, if wanted later, is stdlib vocabulary, not an operator. Infix a / b is sugar for the splat-hoisted goal call (ADR-0013); left-associative; binds above + -.")
-    db.schema(goal.builtin())
+    db.doc("Division: /(quotient, a, b) binds quotient to a / b (output first, ADR-0006) — ALWAYS a float (ADR-0026(3), the ADR-0022(c) pin): operands promote to f64, IEEE division — 1 / 2 is 0.5, 6 / 2 is 3.0. IEEE semantics, no error case (ADR-0026(1)): zero divisor yields ±inf, 0 / 0 yields nan (canonical — nan = nan succeeds; the NaN test is x = nan), float overflow yields ±inf. Non-numeric operands throw db.error.type_mismatch. Exact integer division, if wanted later, is stdlib vocabulary, not an operator. Infix a / b is sugar for the splat-hoisted predicate call (ADR-0013); left-associative; binds above + -.")
+    db.schema(predicate.builtin())
 
     test()::
         test.eq(0.5, 1 / 2)
@@ -815,8 +815,8 @@ result(
 )
 
 ==(
-    db.doc("Numeric equality: ==(a, b) succeeds iff a and b are IEEE-equal numbers after int→f64 promotion — the comparison tier's equality member (ADR-0026(7), joining ADR-0012's fixed set). 1 == 1.0 succeeds (promotion; so does 1 <= 1.0 — ordering is the tier's other reading); -0.0 == 0.0 succeeds (zeros collapse — IEEE value equality). nan == nan FAILS (IEEE: NaN is unequal to everything, itself included — the same partiality the ordered comparisons have; the NaN test is x = nan, and exact equality is =, ADR-0026(6)). An unresolved operand fails the goal; a non-numeric operand throws db.error.type_mismatch (the tier discipline). Int×int compares exactly — no promotion precision loss (2^53 + 1 == 2^53 succeeds, the promotion caveat the mixed paths carry). Mutually non-associative: a == b == c is a parse error. Infix a == b is sugar for the box (ADR-0012).")
-    db.schema(goal.builtin())
+    db.doc("Numeric equality: ==(a, b) succeeds iff a and b are IEEE-equal numbers after int→f64 promotion — the comparison tier's equality member (ADR-0026(7), joining ADR-0012's fixed set). 1 == 1.0 succeeds (promotion; so does 1 <= 1.0 — ordering is the tier's other reading); -0.0 == 0.0 succeeds (zeros collapse — IEEE value equality). nan == nan FAILS (IEEE: NaN is unequal to everything, itself included — the same partiality the ordered comparisons have; the NaN test is x = nan, and exact equality is =, ADR-0026(6)). An unresolved operand fails the predicate; a non-numeric operand throws db.error.type_mismatch (the tier discipline). Int×int compares exactly — no promotion precision loss (2^53 + 1 == 2^53 succeeds, the promotion caveat the mixed paths carry). Mutually non-associative: a == b == c is a parse error. Infix a == b is sugar for the box (ADR-0012).")
+    db.schema(predicate.builtin())
 
     test()::
         test.ok(2 == 2)
@@ -830,8 +830,8 @@ result(
 )
 
 apply(
-    db.doc("Calls a goal with additional arguments. When the goal is a clause, the arguments are unified with the clause's parameter list; when the goal is another box (call form), the arguments are prepended to the box's existing items — apply([n], range.to(0, 10)) ≡ range.to(n, 0, 10).")
-    db.schema(goal.builtin())
+    db.doc("Calls a predicate with additional arguments. When the predicate is a clause, the arguments are unified with the clause's parameter list; when the predicate is another box (call form), the arguments are prepended to the box's existing items — apply([n], range.to(0, 10)) ≡ range.to(n, 0, 10).")
+    db.schema(predicate.builtin())
 
     test()::
         apply([sum], string.concat("foo", "bar"))
@@ -841,7 +841,7 @@ apply(
 
 try_then_else(
     db.doc("Soft-cut-style conditional: try_then_else([try...], [then...], [else...]) evaluates the try block; for every try solution the then block proceeds with that solution's bindings; if the try block has no solutions, the else block runs.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         try_then_else([x = 1], [test.eq(x, 1)], [fail()])
@@ -851,7 +851,7 @@ try_then_else(
 
 try_and(
     db.doc("Concurrent conjunction: try_and([try...], [and...]) evaluates both blocks concurrently, allowing multiple solutions; both sides' solution streams are joined at collection.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         try_and([x = 1], [y = 2])
@@ -862,8 +862,8 @@ try_and(
 )
 
 list.collect(
-    db.doc("Collects all solutions to a goal into a list, in input order (deterministically, not completion order); collection is the join point for the goal's concurrent tasks. The comprehension [x for ...goals...] is this call written in expression position — strict desugaring: [x for ...goals...] ≡ @list.collect([x]:: ... end), hoisted by the splat (ADR-0013; ADR-0014).")
-    db.schema(goal.builtin())
+    db.doc("Collects all solutions to a predicate into a list, in input order (deterministically, not completion order); collection is the join point for the predicate's concurrent tasks. The comprehension [x for ...predicates...] is this call written in expression position — strict desugaring: [x for ...predicates...] ≡ @list.collect([x]:: ... end), hoisted by the splat (ADR-0013; ADR-0014).")
+    db.schema(predicate.builtin())
 
     test()::
         list.collect(nums, [x]:: range.to(x, 0, 3) end)
@@ -872,8 +872,8 @@ list.collect(
 )
 
 list.count(
-    db.doc("Counts all solutions to a wrapped goal: list.count(count, goal) enumerates the goal to quiescence (the collect mechanism) and unifies count with the number of solutions — the counting sibling of list.collect: same enumeration, no materialized list. The wrapped goal may be a call form, an inline clause literal (free parameter slots enumerate as fresh variables), or a variable carrying either; a throw inside the wrapped goal propagates as-is. Deterministic — one solution, re-run whole under backtracking. This is the primitive the test.ok/test.fail clauses assert over (ADR-0025's Tier-M migration: succeed-iff-at-least-one and its mirror are try_then_else over the count).")
-    db.schema(goal.builtin())
+    db.doc("Counts all solutions to a wrapped predicate: list.count(count, predicate) enumerates the predicate to quiescence (the collect mechanism) and unifies count with the number of solutions — the counting sibling of list.collect: same enumeration, no materialized list. The wrapped predicate may be a call form, an inline clause literal (free parameter slots enumerate as fresh variables), or a variable carrying either; a throw inside the wrapped predicate propagates as-is. Deterministic — one solution, re-run whole under backtracking. This is the primitive the test.ok/test.fail clauses assert over (ADR-0025's Tier-M migration: succeed-iff-at-least-one and its mirror are try_then_else over the count).")
+    db.schema(predicate.builtin())
 
     test()::
         list.count(n, range.to(x, 0, 3))
@@ -886,8 +886,8 @@ list.count(
 )
 
 list.length(
-    db.doc("The item count of a list: list.length(out, l) unifies out with the number of items (output first, ADR-0006). Input slots are strict — a non-list operand throws db.error.type_mismatch(\"list\", received); out slots unify, binding when unbound and checking when bound. Failure convention for the list/map family: absence, emptiness, and out-of-bounds fail the goal — zero solutions, the ordinary signal, never a throw (stdlib.md 'Lists').")
-    db.schema(goal.builtin())
+    db.doc("The item count of a list: list.length(out, l) unifies out with the number of items (output first, ADR-0006). Input slots are strict — a non-list operand throws db.error.type_mismatch(\"list\", received); out slots unify, binding when unbound and checking when bound. Failure convention for the list/map family: absence, emptiness, and out-of-bounds fail the predicate — zero solutions, the ordinary signal, never a throw (stdlib.md 'Lists').")
+    db.schema(predicate.builtin())
 
     test()::
         list.length(n, [1, 2, 3])
@@ -898,8 +898,8 @@ list.length(
 )
 
 list.first(
-    db.doc("The first item of a list: list.first(out, l). The empty list fails the goal — zero solutions, the ordinary signal; lift via option when a value is wanted.")
-    db.schema(goal.builtin())
+    db.doc("The first item of a list: list.first(out, l). The empty list fails the predicate — zero solutions, the ordinary signal; lift via option when a value is wanted.")
+    db.schema(predicate.builtin())
 
     test()::
         list.first(x, [10, 20])
@@ -909,8 +909,8 @@ list.first(
 )
 
 list.rest(
-    db.doc("All but the first item of a list: list.rest(out, l). The empty list fails the goal; the rest of a one-item list is the empty list [].")
-    db.schema(goal.builtin())
+    db.doc("All but the first item of a list: list.rest(out, l). The empty list fails the predicate; the rest of a one-item list is the empty list [].")
+    db.schema(predicate.builtin())
 
     test()::
         list.rest(r23, [1, 2, 3])
@@ -923,7 +923,7 @@ list.rest(
 
 list.append(
     db.doc("Concatenation: list.append(out, a, b) unifies out with the items of a followed by the items of b. Both list slots are strict (db.error.type_mismatch on a non-list).")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         list.append(ab, [1], [2, 3])
@@ -934,8 +934,8 @@ list.append(
 )
 
 list.at(
-    db.doc("The 0-based item: list.at(out, l, i). Out of bounds or a negative index fails the goal; a non-int index throws db.error.type_mismatch(\"number\", received) (the range-goal bound discipline). The reverse lookup by value is list.index.")
-    db.schema(goal.builtin())
+    db.doc("The 0-based item: list.at(out, l, i). Out of bounds or a negative index fails the predicate; a non-int index throws db.error.type_mismatch(\"number\", received) (the range-predicate bound discipline). The reverse lookup by value is list.index.")
+    db.schema(predicate.builtin())
 
     test()::
         list.at(x, [10, 20, 30], 1)
@@ -948,8 +948,8 @@ list.at(
 )
 
 list.index(
-    db.doc("The 0-based position of the FIRST item equal to the sought value — exact value equality: list.index(out, x, l). Absent fails the goal. The reverse mode of list.at; deterministic, no choicepoint.")
-    db.schema(goal.builtin())
+    db.doc("The 0-based position of the FIRST item equal to the sought value — exact value equality: list.index(out, x, l). Absent fails the predicate. The reverse mode of list.at; deterministic, no choicepoint.")
+    db.schema(predicate.builtin())
 
     test()::
         list.index(i, 20, [10, 20, 20])
@@ -960,8 +960,8 @@ list.index(
 )
 
 list.member(
-    db.doc("Membership, one predicate two readings (the range-goal precedent): list.member(x, l). A resolved x tests (one solution or none, no choicepoint); an unresolved x enumerates the items in order, one solution per unifying item — duplicates preserved, a partially-ground probe binding its variables per candidate. Composes with the collection mechanism: [x for list.member(x, l)].")
-    db.schema(goal.builtin())
+    db.doc("Membership, one predicate two readings (the range-predicate precedent): list.member(x, l). A resolved x tests (one solution or none, no choicepoint); an unresolved x enumerates the items in order, one solution per unifying item — duplicates preserved, a partially-ground probe binding its variables per candidate. Composes with the collection mechanism: [x for list.member(x, l)].")
+    db.schema(predicate.builtin())
 
     test()::
         test.ok(list.member(2, [1, 2, 1]))
@@ -973,7 +973,7 @@ list.member(
 
 list.reverse(
     db.doc("The items in reverse order: list.reverse(out, l).")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         list.reverse(r, [1, 2, 3])
@@ -984,8 +984,8 @@ list.reverse(
 )
 
 list.sort(
-    db.doc("Stable sort by the standard value ordering — the type-tag-first total order that sorts map keys and indexes (glossary value), not the numeric infix comparisons (ADR-0024): list.sort(out, l). The ord.* goal family (question 56) is a separate, still-open vocabulary this operation does not need.")
-    db.schema(goal.builtin())
+    db.doc("Stable sort by the standard value ordering — the type-tag-first total order that sorts map keys and indexes (glossary value), not the numeric infix comparisons (ADR-0024): list.sort(out, l). The ord.* predicate family (question 56) is a separate, still-open vocabulary this operation does not need.")
+    db.schema(predicate.builtin())
 
     test()::
         list.sort(s, [3, 1, 2])
@@ -997,7 +997,7 @@ list.sort(
 
 list.concat(
     db.doc("Flatten one level: list.concat(out, lists) is the items of every item of lists, in order. Every element of lists must itself be a list — a non-list element throws db.error.type_mismatch(\"list\", received).")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         list.concat(flat, [[1], [2, 3], []])
@@ -1008,8 +1008,8 @@ list.concat(
 )
 
 list.map(
-    db.doc("Apply the function clause f to each item in order, collecting its outputs: list.map(out, l, f). f is a two-parameter [out, x]:: clause — the parser.map convention (stdlib.md 'Parsing'), output first: x receives the item, and every solution's out is collected (a multi-solution f contributes all its outputs; an item for which f has zero solutions contributes nothing — the collect filter reading). Any other parameter count fails the goal (the apply length-check reading). f may be an inline clause literal or a variable bound to a stored clause value (the list.collect contract, ADR-0014).")
-    db.schema(goal.builtin())
+    db.doc("Apply the function clause f to each item in order, collecting its outputs: list.map(out, l, f). f is a two-parameter [out, x]:: clause — the parser.map convention (stdlib.md 'Parsing'), output first: x receives the item, and every solution's out is collected (a multi-solution f contributes all its outputs; an item for which f has zero solutions contributes nothing — the collect filter reading). Any other parameter count fails the predicate (the apply length-check reading). f may be an inline clause literal or a variable bound to a stored clause value (the list.collect contract, ADR-0014).")
+    db.schema(predicate.builtin())
 
     test()::
         list.map(squares, [1, 2, 3], [y, x]:: y = x * x end)
@@ -1022,8 +1022,8 @@ list.map(
 )
 
 list.filter(
-    db.doc("Keep the items for which the predicate clause p succeeds: list.filter(out, l, p). p is a one-parameter goal clause [x]:: — x receives the item; the item is kept iff p has at least one solution for it (solutions beyond the first are consumed, the test.ok counting semantics). Any other parameter count fails the goal.")
-    db.schema(goal.builtin())
+    db.doc("Keep the items for which the predicate clause p succeeds: list.filter(out, l, p). p is a one-parameter predicate clause [x]:: — x receives the item; the item is kept iff p has at least one solution for it (solutions beyond the first are consumed, the test.ok counting semantics). Any other parameter count fails the predicate.")
+    db.schema(predicate.builtin())
 
     test()::
         list.filter(big, [1, 2, 3, 4], [x]:: x > 2 end)
@@ -1034,8 +1034,8 @@ list.filter(
 )
 
 map.collect(
-    db.doc("Collects all solutions to a goal into a map. Maps are sorted, not ordered, so input-order preservation does not apply. The comprehension {x for ...goals...} is this call written in expression position, with the goals wrapped in an inline clause; the pair form {k => v for ...goals...} is this call with a two-parameter [k, v] inline clause — a clause head whose two slots are the collected key and value, each accepting whatever a clause head accepts (ADR-0005; ADR-0015). Strict desugaring: {x for ...goals...} ≡ @map.collect([x]:: ... end) and {k => v for ...goals...} ≡ @map.collect([k, v]:: ... end), hoisted by the splat (ADR-0013; ADR-0014).")
-    db.schema(goal.builtin())
+    db.doc("Collects all solutions to a predicate into a map. Maps are sorted, not ordered, so input-order preservation does not apply. The comprehension {x for ...predicates...} is this call written in expression position, with the predicates wrapped in an inline clause; the pair form {k => v for ...predicates...} is this call with a two-parameter [k, v] inline clause — a clause head whose two slots are the collected key and value, each accepting whatever a clause head accepts (ADR-0005; ADR-0015). Strict desugaring: {x for ...predicates...} ≡ @map.collect([x]:: ... end) and {k => v for ...predicates...} ≡ @map.collect([k, v]:: ... end), hoisted by the splat (ADR-0013; ADR-0014).")
+    db.schema(predicate.builtin())
 
     test()::
         map.collect(pairs, [k, v]:: range.to(k, 0, 3), v = k end)
@@ -1044,8 +1044,8 @@ map.collect(
 )
 
 map.length(
-    db.doc("The entry count of a map, set members included: map.length(out, m). The map slot is strict — a non-map operand throws db.error.type_mismatch(\"map\", received). Failure convention for the list/map family: absence and emptiness fail the goal — zero solutions, the ordinary signal, never a throw (stdlib.md 'Maps').")
-    db.schema(goal.builtin())
+    db.doc("The entry count of a map, set members included: map.length(out, m). The map slot is strict — a non-map operand throws db.error.type_mismatch(\"map\", received). Failure convention for the list/map family: absence and emptiness fail the predicate — zero solutions, the ordinary signal, never a throw (stdlib.md 'Maps').")
+    db.schema(predicate.builtin())
 
     test()::
         map.length(n, {1 => 10, 2})
@@ -1057,7 +1057,7 @@ map.length(
 
 map.member(
     db.doc("Presence test, set members included: map.member(k, m). A resolved key tests by exact equality (deterministic — keys are unique); an unresolved key reads existentially — succeeds iff the map has at least one entry, binding nothing (map.member(_, m) is the non-empty test).")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         test.ok(map.member(1, {1 => 10, 2}))
@@ -1070,7 +1070,7 @@ map.member(
 
 map.get(
     db.doc("The option reading of lookup (the ok/fail value triple; the string.utf8.decode precedent — the outcome is a value, so callers branch on it without losing the solution): map.get(out, m, k) unifies out with ok(v) for a pair entry, fail() when k is absent or a key-only set member. Always exactly one solution; distinguish absence from set-membership via map.member. The key must be ground — a non-ground key throws db.error.type_mismatch(\"ground\", \"var\") (the db.transact ground discipline: lookups are pure functions of their inputs).")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         map.get(found, {1 => 10, 2}, 1)
@@ -1084,8 +1084,8 @@ map.get(
 )
 
 map.put(
-    db.doc("Insert or replace: map.put(out, m, k, v) — the map.collect last-wins rule; the value may carry variables. A non-ground key FAILS the goal — ADR-0004's decided insertion rule, not a throw. Maps are immutable: the input map is untouched.")
-    db.schema(goal.builtin())
+    db.doc("Insert or replace: map.put(out, m, k, v) — the map.collect last-wins rule; the value may carry variables. A non-ground key FAILS the predicate — ADR-0004's decided insertion rule, not a throw. Maps are immutable: the input map is untouched.")
+    db.schema(predicate.builtin())
 
     test()::
         m = {1 => 10}
@@ -1102,7 +1102,7 @@ map.put(
 
 map.remove(
     db.doc("The key removed entirely — pair or set member: map.remove(out, m, k). An absent key is a no-op (the input map is returned unchanged). The key must be ground — a non-ground key throws db.error.type_mismatch(\"ground\", \"var\") (the db.transact ground discipline).")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         map.remove(without_pair, {1 => 10, 2 => 20}, 1)
@@ -1115,8 +1115,8 @@ map.remove(
 )
 
 map.item(
-    db.doc("The pair generator in key order, one predicate two readings (the range-goal precedent): map.item(k, v, m). A resolved k is deterministic — at most one solution, the entry's value unified; an absent key or a key-only set member yields nothing (item enumerates pairs only — they have no value; enumerate all keys with map.keys); an unresolved k enumerates pairs whose key unifies, the value slot checking (resolved) or unifying (unresolved) per candidate.")
-    db.schema(goal.builtin())
+    db.doc("The pair generator in key order, one predicate two readings (the range-predicate precedent): map.item(k, v, m). A resolved k is deterministic — at most one solution, the entry's value unified; an absent key or a key-only set member yields nothing (item enumerates pairs only — they have no value; enumerate all keys with map.keys); an unresolved k enumerates pairs whose key unifies, the value slot checking (resolved) or unifying (unresolved) per candidate.")
+    db.schema(predicate.builtin())
 
     test()::
         test.eq([1, 2], [k for map.item(k, v, {2 => 20, 1 => 10})])
@@ -1131,7 +1131,7 @@ map.item(
 
 map.keys(
     db.doc("All keys, set members included, in key order (the standard value ordering of the keys): map.keys(out, m).")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         map.keys(all, {2, 1 => 10})
@@ -1143,7 +1143,7 @@ map.keys(
 
 map.values(
     db.doc("The pair values in key order: map.values(out, m). Set members have no value and contribute nothing (enumerate all keys with map.keys).")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         map.values(vs, {2, 1 => 10})
@@ -1153,7 +1153,7 @@ map.values(
 
 map.items(
     db.doc("Every entry as a [k, v] list in key order, lossless: map.items(out, m). A key-only set member's item is [k, fail()] — the option reading of its absent value, the same fail() map.get returns.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         map.items(items, {2, 1 => 10})
@@ -1163,22 +1163,22 @@ map.items(
 
 collect_while(
     db.doc("Bounded collection: collects solutions in production order — deliberately unlike list.collect's input order — carrying state between solutions. The clause continues by falling through (solution appended, bindings carry the state) and completes by calling collect.stop(final_state), an abortive escape caught by the collection machinery; remaining producers are cancelled and joined before return. Take-first-n is a counting wrapper clause; timeouts are external cancellation (ADR-0011).")
-    db.schema(goal())
+    db.schema(predicate())
 )
 
 provide(
-    db.doc("Defines a dynamically-scoped goal for the scope of its body: provide(clause, [body...]). Goals sent with use from within the body are matched against the clause by unification and, when they match, the handler runs with control resuming at the use site.")
-    db.schema(goal())
+    db.doc("Defines a dynamically-scoped predicate for the scope of its body: provide(clause, [body...]). Goals sent with use from within the body are matched against the clause by unification and, when they match, the handler runs with control resuming at the use site.")
+    db.schema(predicate())
 )
 
 use(
-    db.doc("Sends a goal to enclosing dynamically-scoped definitions (see provide): use(goal). Goals are matched against receivers by unification and control resumes at the use site after a handler succeeds. An unmatched use bubbles to the root and fails the whole computation, like an uncaught throw (ADR-0011). Receiver-selection order among nested receivers (e.g. innermost-first) is unsettled. (Tracked in DESIGN.md as question #21.)")
-    db.schema(goal())
+    db.doc("Sends a predicate to enclosing dynamically-scoped definitions (see provide): use(predicate). Goals are matched against receivers by unification and control resumes at the use site after a handler succeeds. An unmatched use bubbles to the root and fails the whole computation, like an uncaught throw (ADR-0011). Receiver-selection order among nested receivers (e.g. innermost-first) is unsettled. (Tracked in DESIGN.md as question #21.)")
+    db.schema(predicate())
 )
 
 catch(
     db.doc("Defines a dynamically scoped handler for the scope of its body: catch(clause, [body...]). Values thrown with throw from within the body are matched against the clause, the handler runs, and control resumes after the catch block.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         catch(err:: test.eq(err, "boom") end, [throw("boom")])
@@ -1186,8 +1186,8 @@ catch(
 )
 
 throw(
-    db.doc("Sends a goal (typically an error value) up the dynamic scope to a matching catch handler: throw(goal). Goals after the throw in the sending context are unreachable. The throw bubbles toward a matching catch handler — receiver-selection order among nested receivers is question #21 — cancelling sibling tasks as it goes; an uncaught throw reaches the root and fails the whole computation (ADR-0011).")
-    db.schema(goal.builtin())
+    db.doc("Sends a predicate (typically an error value) up the dynamic scope to a matching catch handler: throw(predicate). Goals after the throw in the sending context are unreachable. The throw bubbles toward a matching catch handler — receiver-selection order among nested receivers is question #21 — cancelling sibling tasks as it goes; an uncaught throw reaches the root and fails the whole computation (ADR-0011).")
+    db.schema(predicate.builtin())
 
     test()::
         catch(_:: test.ok(ok()) end, [throw("boom")])
@@ -1195,7 +1195,7 @@ throw(
 )
 
 @(
-    db.doc("Splat: prefix form @goal(args...) lifting a goal call into expression position. Pure desugaring (ADR-0013): foo(1, 2, @bar(3, 4)) is exactly bar(out, 3, 4) — with out a compiler-fresh variable, distinct per hoist site — then foo(1, 2, out). Freely backtracking: multiple solutions of the lifted goal yield multiple solutions of the enclosing call; failure is identical to the desugared form. Sibling splats hoist left-to-right, nested splats innermost-first.")
+    db.doc("Splat: prefix form @predicate(args...) lifting a predicate call into expression position. Pure desugaring (ADR-0013): foo(1, 2, @bar(3, 4)) is exactly bar(out, 3, 4) — with out a compiler-fresh variable, distinct per hoist site — then foo(1, 2, out). Freely backtracking: multiple solutions of the lifted predicate yield multiple solutions of the enclosing call; failure is identical to the desugared form. Sibling splats hoist left-to-right, nested splats innermost-first.")
     db.shape([box()])
 )
 
@@ -1216,67 +1216,67 @@ rect(
 
 point.add(
     db.doc("Translation composition: point.add(out, a, b) binds out to the component-wise sum of points a and b. Point + point only; to move a point by a size use point.translate. Output first (ADR-0006). See stdlib.md 'Geometry'.")
-    db.schema(goal())
+    db.schema(predicate())
 )
 
 point.sub(
     db.doc("Displacement: point.sub(out, a, b) binds out to the component-wise difference a − b — the displacement from b to a, again a point (same predicate serves point−point→point). Output first (ADR-0006). See stdlib.md 'Geometry'.")
-    db.schema(goal())
+    db.schema(predicate())
 )
 
 point.translate(
     db.doc("Moves a point by a size: point.translate(out, p, s) binds out to the point p shifted by size s component-wise. The dedicated point+size operation; point.add stays point+point. Since point and size share the [float(), float()] shape, the distinction is by convention, unenforceable by the engine. Output first (ADR-0006). See stdlib.md 'Geometry'.")
-    db.schema(goal())
+    db.schema(predicate())
 )
 
 size.add(
     db.doc("Component-wise size addition: size.add(out, a, b) binds out to (a.width + b.width, a.height + b.height). Output first (ADR-0006). See stdlib.md 'Geometry'.")
-    db.schema(goal())
+    db.schema(predicate())
 )
 
 size.sub(
     db.doc("Component-wise size subtraction: size.sub(out, a, b) binds out to (a.width − b.width, a.height − b.height); the result may have negative components — non-negative sizes are a convention of use, not an invariant. Output first (ADR-0006). See stdlib.md 'Geometry'.")
-    db.schema(goal())
+    db.schema(predicate())
 )
 
 size.scale(
     db.doc("Component-wise scalar multiply: size.scale(out, s, sz) binds out to (s * sz.width, s * sz.height). Output first (ADR-0006). See stdlib.md 'Geometry'.")
-    db.schema(goal())
+    db.schema(predicate())
 )
 
 rect.contains.point(
-    db.doc("Membership test: rect.contains.point(r, p) is a boolean goal (no out parameter) succeeding iff point p lies within rect r — origin + size, no normalization. See stdlib.md 'Geometry'.")
-    db.schema(goal())
+    db.doc("Membership test: rect.contains.point(r, p) is a boolean predicate (no out parameter) succeeding iff point p lies within rect r — origin + size, no normalization. See stdlib.md 'Geometry'.")
+    db.schema(predicate())
 )
 
 rect.contains.rect(
-    db.doc("Containment test: rect.contains.rect(r, other) is a boolean goal (no out parameter) succeeding iff rect r fully contains rect other — origin + size, no normalization. See stdlib.md 'Geometry'.")
-    db.schema(goal())
+    db.doc("Containment test: rect.contains.rect(r, other) is a boolean predicate (no out parameter) succeeding iff rect r fully contains rect other — origin + size, no normalization. See stdlib.md 'Geometry'.")
+    db.schema(predicate())
 )
 
 rect.intersect(
     db.doc("Intersection: rect.intersect(out, a, b) binds out to ok(rect) holding the overlapping rectangle of a and b, or fail() when they are disjoint (the ok/fail value triple, stdlib.md 'Booleans, options, and results'). No normalization. Output first (ADR-0006). See stdlib.md 'Geometry'.")
-    db.schema(goal())
+    db.schema(predicate())
 )
 
 rect.union(
     db.doc("Bounding box: rect.union(out, a, b) binds out to the smallest rect covering both a and b; always succeeds. No normalization. Output first (ADR-0006). See stdlib.md 'Geometry'.")
-    db.schema(goal())
+    db.schema(predicate())
 )
 
 ui.position.of(
     db.doc("Pure value conversion: ui.position.of(out, p) copies stdlib geometry point p into a ui.position value — identical [float(), float()] shapes, so this is a structural copy, not a protocol-entity creation. Same orientation (top-left origin, y-down): no axis flip. See stdlib.md 'Geometry'.")
-    db.schema(goal())
+    db.schema(predicate())
 )
 
 ui.size.of(
     db.doc("Pure value conversion: ui.size.of(out, s) copies stdlib geometry size s into a ui.size value — identical [float(), float()] shapes, so this is a structural copy. Contrast rect→ui.rect, which is deferred: ui.rect is a display-protocol primitive entity, not a value. See stdlib.md 'Geometry'.")
-    db.schema(goal())
+    db.schema(predicate())
 )
 
 string.concat(
     db.doc("String concatenation: string.concat(out, a, b) binds out to the concatenation of a and b. The language has no string operator: + is int/float only (ADR-0012), so concatenation is a stdlib predicate. UTF-8 is closed under concatenation — the concatenation of valid strings is always valid UTF-8, no re-validation. See stdlib.md 'Strings'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         string.concat(greeting, "hello, ", "world")
@@ -1286,8 +1286,8 @@ string.concat(
 )
 
 string.display(
-    db.doc("Display rendering into a string: string.display(out, value) binds out to value rendered display-style — the log precedent: names over ids, _ for unnamed vars, strings bare. Any value renders, including unbound variables (their display form), so the goal always succeeds. This is the clause-side message builder: the test.ok/test.fail/test.eq clauses label their reports with string.display over the wrapped goal and the mismatched sides (ADR-0025's Tier-M migration).")
-    db.schema(goal.builtin())
+    db.doc("Display rendering into a string: string.display(out, value) binds out to value rendered display-style — the log precedent: names over ids, _ for unnamed vars, strings bare. Any value renders, including unbound variables (their display form), so the predicate always succeeds. This is the clause-side message builder: the test.ok/test.fail/test.eq clauses label their reports with string.display over the wrapped predicate and the mismatched sides (ADR-0025's Tier-M migration).")
+    db.schema(predicate.builtin())
 
     test()::
         string.display(s, 42)
@@ -1299,7 +1299,7 @@ string.display(
 
 string.length(
     db.doc("Grapheme count: string.length(out, s) binds out to the number of grapheme clusters in s — what a user perceives as one character. Segmentation is per UAX #29 as of Unicode 17.0.0 (the accepted version is part of the language contract; the engine pins unicode-segmentation exactly and asserts the pinned version against Cargo.lock). Not the codepoint count, and not the byte count. See stdlib.md 'Strings'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         string.length(n, "hello")
@@ -1318,7 +1318,7 @@ string.length(
 
 string.graphemes(
     db.doc("Grapheme enumeration: string.graphemes(out, s) binds out to the list of 1-grapheme-cluster substrings of s, in order (a list value, not a stream). Segmentation is per UAX #29 as of Unicode 17.0.0 (the engine-side pin is the same language contract string.length rides). Each element is the exact substring its cluster covers — folding string.concat over the elements is the identity; this is the only positional view this pass — no codepoint (string.chars-style) view is provided. See stdlib.md 'Strings'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         string.graphemes(gs, "ab")
@@ -1337,7 +1337,7 @@ string.graphemes(
 
 string.split(
     db.doc("Separator split: string.split(out, s, sep) binds out to the list of pieces of s between occurrences of sep — byte-exact, left-to-right, non-overlapping matches (the only reading under which join inverts split). The piece count is the separator-occurrence count plus one: adjacent separators yield empty middle pieces, a leading/trailing separator yields a leading/trailing empty piece, and an absent separator yields the whole string as the one piece. The empty separator splits between each grapheme — the pieces are the clusters, exactly string.graphemes (the empty string has no graphemes, so it splits to the empty list; clusters, never UTF-16 units). A non-string slot throws db.error.type_mismatch. See stdlib.md 'Strings'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         string.split(parts, "a,b,c", ",")
@@ -1366,7 +1366,7 @@ string.split(
 
 string.join(
     db.doc("Separator join: string.join(out, list, sep) binds out to the list's string items concatenated with sep between neighbors. Strict discipline: a non-list list slot or a non-string sep throws db.error.type_mismatch, and every item must be a string — a non-string item throws (the list.concat item discipline). The empty list joins to the empty string; the empty separator is plain concatenation. Join inverts split: string.join(P, string.split(s, sep), sep) is s for every s and sep — the family's defining property. See stdlib.md 'Strings'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         string.join(s, ["a", "b", "c"], ",")
@@ -1388,7 +1388,7 @@ string.join(
 
 string.trim(
     db.doc("End trim: string.trim(out, s) binds out to s with leading and trailing whitespace removed. Whitespace is the Unicode White_Space property pinned to Unicode 17.0.0 — the same language-contract pin as segmentation. Trim is grapheme-wise: s is segmented first, and a boundary cluster is dropped only when it is entirely White_Space codepoints (a space carrying a combining mark is one cluster and stays). Always succeeds; the empty string trims to itself; interior whitespace is kept. See stdlib.md 'Strings'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         string.trim(t, "  hi  ")
@@ -1407,7 +1407,7 @@ string.trim(
 
 string.trim_start(
     db.doc("Start trim: string.trim_start(out, s) binds out to s with leading whitespace removed — the one-sided form under string.trim's rules (the White_Space property pinned to Unicode 17.0.0, grapheme-wise: a boundary cluster is dropped only when it is entirely White_Space codepoints). Always succeeds. See stdlib.md 'Strings'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         string.trim_start(st, "  hi  ")
@@ -1421,7 +1421,7 @@ string.trim_start(
 
 string.trim_end(
     db.doc("End trim: string.trim_end(out, s) binds out to s with trailing whitespace removed — the one-sided form under string.trim's rules (the White_Space property pinned to Unicode 17.0.0, grapheme-wise: a boundary cluster is dropped only when it is entirely White_Space codepoints). Always succeeds. See stdlib.md 'Strings'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         string.trim_end(en, "  hi  ")
@@ -1434,8 +1434,8 @@ string.trim_end(
 )
 
 string.pad_start(
-    db.doc("Start pad: string.pad_start(out, s, len, pad_str) binds out to s padded on the left with whole grapheme clusters of pad_str, cycled and truncated to fill exactly — width is measured in graphemes (the user-facing unit), and the fill never splits a cluster. len ≤ string.length(s) leaves s unchanged — the goal is total, so a negative len is an ordinary no-op. An empty pad_str with an actual gap fails the goal (the family's emptiness rule). A non-string slot throws db.error.type_mismatch; a non-int len throws type_mismatch('number', received) (the list.at bound discipline). See stdlib.md 'Strings'.")
-    db.schema(goal.builtin())
+    db.doc("Start pad: string.pad_start(out, s, len, pad_str) binds out to s padded on the left with whole grapheme clusters of pad_str, cycled and truncated to fill exactly — width is measured in graphemes (the user-facing unit), and the fill never splits a cluster. len ≤ string.length(s) leaves s unchanged — the predicate is total, so a negative len is an ordinary no-op. An empty pad_str with an actual gap fails the predicate (the family's emptiness rule). A non-string slot throws db.error.type_mismatch; a non-int len throws type_mismatch('number', received) (the list.at bound discipline). See stdlib.md 'Strings'.")
+    db.schema(predicate.builtin())
 
     test()::
         string.pad_start(p, "abc", 5, "xy")
@@ -1454,8 +1454,8 @@ string.pad_start(
 )
 
 string.pad_end(
-    db.doc("End pad: string.pad_end(out, s, len, pad_str) binds out to s padded on the right with whole grapheme clusters of pad_str, cycled and truncated to fill exactly — width is measured in graphemes (the user-facing unit), and the fill never splits a cluster. len ≤ string.length(s) leaves s unchanged — the goal is total, so a negative len is an ordinary no-op. An empty pad_str with an actual gap fails the goal (the family's emptiness rule). A non-string slot throws db.error.type_mismatch; a non-int len throws type_mismatch('number', received) (the list.at bound discipline). See stdlib.md 'Strings'.")
-    db.schema(goal.builtin())
+    db.doc("End pad: string.pad_end(out, s, len, pad_str) binds out to s padded on the right with whole grapheme clusters of pad_str, cycled and truncated to fill exactly — width is measured in graphemes (the user-facing unit), and the fill never splits a cluster. len ≤ string.length(s) leaves s unchanged — the predicate is total, so a negative len is an ordinary no-op. An empty pad_str with an actual gap fails the predicate (the family's emptiness rule). A non-string slot throws db.error.type_mismatch; a non-int len throws type_mismatch('number', received) (the list.at bound discipline). See stdlib.md 'Strings'.")
+    db.schema(predicate.builtin())
 
     test()::
         string.pad_end(e, "abc", 5, "xy")
@@ -1471,7 +1471,7 @@ string.pad_end(
 
 string.utf8.encode(
     db.doc("Text to bytes: string.utf8.encode(out, s) binds out to the UTF-8 bytes of s. Always succeeds — every string is valid UTF-8 by construction (the trivial half of the decided bytes↔text pair; string.utf8.decode is the checked half). A non-string input throws db.error.type_mismatch. See stdlib.md 'Strings'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         string.utf8.encode(bytes, "hi")
@@ -1485,7 +1485,7 @@ string.utf8.encode(
 
 string.utf8.decode(
     db.doc("Bytes to text: string.utf8.decode(out, bytes) binds out to the string when bytes is valid UTF-8, fail() otherwise (the ok/fail value triple — the outcome is a value, so callers branch on it without losing the solution; the map.get precedent). Always exactly one solution for bytes input. The checked half of the bytes↔text conversion; a non-bytes input throws db.error.type_mismatch. See stdlib.md 'Strings'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         string.utf8.decode(out, $6869)
@@ -1499,7 +1499,7 @@ string.utf8.decode(
 
 bytes.length(
     db.doc("The byte count: bytes.length(out, b). Strict bytes input — a non-bytes operand throws db.error.type_mismatch; the out slot unifies (binding when unbound, checking when bound). The byte is the only addressing unit — no secondary view to name (ADR-0028). See stdlib.md 'Bytes'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         bytes.length(n, $6869)
@@ -1511,7 +1511,7 @@ bytes.length(
 
 bytes.concat(
     db.doc("Concatenation, binary — the string.concat mirror: bytes.concat(out, a, b). Both operands strict bytes (a non-bytes operand throws db.error.type_mismatch); the out slot unifies. No + overload — the operator set is fixed and numeric (ADR-0012). Byte-closed trivially; the empty bytes value is the identity both ways (ADR-0028). See stdlib.md 'Bytes'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         bytes.concat(out, $68, $69)
@@ -1525,8 +1525,8 @@ bytes.concat(
 )
 
 bytes.at(
-    db.doc("The 0-based byte as an int in [0, 255]: bytes.at(out, b, i). Negative or ≥ length fails the goal; a non-int index throws db.error.type_mismatch(\"number\", received) (the list.at bound discipline). An int, not a 1-byte bytes value — the one escape hatch from opacity composes with arithmetic directly (ADR-0028). See stdlib.md 'Bytes'.")
-    db.schema(goal.builtin())
+    db.doc("The 0-based byte as an int in [0, 255]: bytes.at(out, b, i). Negative or ≥ length fails the predicate; a non-int index throws db.error.type_mismatch(\"number\", received) (the list.at bound discipline). An int, not a 1-byte bytes value — the one escape hatch from opacity composes with arithmetic directly (ADR-0028). See stdlib.md 'Bytes'.")
+    db.schema(predicate.builtin())
 
     test()::
         bytes.at(first, $6869, 0)
@@ -1540,8 +1540,8 @@ bytes.at(
 )
 
 bytes.slice(
-    db.doc("The half-open [start, end) sub-sequence (the range.to convention): bytes.slice(out, b, start, end). Bounds are checked exactly — a negative bound, end beyond the length, or start > end fails the goal; start = end is the empty bytes value. No clamping: silent clamping is padding, and padding hides intent (ADR-0028). Non-int bounds throw db.error.type_mismatch (the range-goal bound discipline). See stdlib.md 'Bytes'.")
-    db.schema(goal.builtin())
+    db.doc("The half-open [start, end) sub-sequence (the range.to convention): bytes.slice(out, b, start, end). Bounds are checked exactly — a negative bound, end beyond the length, or start > end fails the predicate; start = end is the empty bytes value. No clamping: silent clamping is padding, and padding hides intent (ADR-0028). Non-int bounds throw db.error.type_mismatch (the range-predicate bound discipline). See stdlib.md 'Bytes'.")
+    db.schema(predicate.builtin())
 
     test()::
         bytes.slice(head, $6869, 0, 1)
@@ -1558,7 +1558,7 @@ bytes.slice(
 
 bytes.hex.encode(
     db.doc("Bytes to canonical hex text: bytes.hex.encode(out, b) binds out to lowercase hex, no separators, no $ — the bytes literal's canonical printer digit form rendered as a value (digests, logs, interchange). Always succeeds for bytes input; empty bytes encode to the empty string. The trivial half of the hex pair; bytes.hex.decode is the checked half. See stdlib.md 'Bytes'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         bytes.hex.encode(text, $6869)
@@ -1572,7 +1572,7 @@ bytes.hex.encode(
 
 bytes.hex.decode(
     db.doc("Hex text to bytes, checked: bytes.hex.decode(out, s) binds out to ok(bytes) for a valid even-length hex string, case-insensitive (the literal lexer's acceptance), fail() otherwise — odd length or a non-hex digit; the empty string is ok($). _ is not accepted: separators are authoring sugar in source syntax (ADR-0027), not a property of the encoding. A non-string input throws db.error.type_mismatch (the string.utf8.decode split). See stdlib.md 'Bytes'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         bytes.hex.decode(lower, "6869")
@@ -1590,7 +1590,7 @@ bytes.hex.decode(
 
 bytes.base64.encode(
     db.doc("Bytes to base64 text: bytes.base64.encode(out, b) binds out to the RFC 4648 §4 basic alphabet (A–Z a–z 0–9 + /), =-padded — the browser/data-URL alphabet, the interchange path #26's image work will ride. Always succeeds; empty bytes encode to the empty string. The trivial half of the base64 pair; bytes.base64.decode is the checked half. See stdlib.md 'Bytes'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         bytes.base64.encode(whole, $666f6f)
@@ -1606,7 +1606,7 @@ bytes.base64.encode(
 
 bytes.base64.decode(
     db.doc("Base64 text to bytes, checked: bytes.base64.decode(out, s) binds out to ok(bytes) for valid canonical base64, fail() otherwise. Strict — no whitespace, unpadded input rejected, non-canonical trailing bits rejected (RFC 4648 §3.5's zero-bit tolerance is a MAY; byte-exactness pins the reject, so each accepted string decodes to exactly one bytes value). The empty string is ok($). A non-string input throws db.error.type_mismatch (the string.utf8.decode split). See stdlib.md 'Bytes'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         bytes.base64.decode(whole, "Zm9v")
@@ -1627,20 +1627,20 @@ bytes.base64.decode(
 )
 
 db.error(
-    db.doc("Enum-type schema for the standard error values: a thrown standard error is a box value whose head entity is a case schema and whose items conform to the case's db.shape — no error datoms are stored (ADR-0016). Declares exactly one requirement, db.error.message (goal-typed, implemented per case): the interface-method pattern. Extends db.type() via db.schema.extends, so the enum is a type expression — type.check(db.error(), err) accepts any standard error. Throw carries an arbitrary value (ADR-0011 decision 6): the enum is convention and convenience over that freedom, never engine-enforced. See stdlib.md 'Errors'.")
+    db.doc("Enum-type schema for the standard error values: a thrown standard error is a box value whose head entity is a case schema and whose items conform to the case's db.shape — no error datoms are stored (ADR-0016). Declares exactly one requirement, db.error.message (predicate-typed, implemented per case): the interface-method pattern. Extends db.type() via db.schema.extends, so the enum is a type expression — type.check(db.error(), err) accepts any standard error. Throw carries an arbitrary value (ADR-0011 decision 6): the enum is convention and convenience over that freedom, never engine-enforced. See stdlib.md 'Errors'.")
     db.schema(db.schema())
     db.schema.extends(db.type())
 )
 
 db.error.message(
-    db.doc("The one requirement db.error declares on its cases: a goal-typed attr — each case implements it as a goal [msg, err]:: receiving the error box and binding msg to the human-facing message. Computed at render time, never stored per-value; the interface-method pattern (ADR-0016). goal() is not a type expression in the closed type grammar — the goal-typed attr is the documented exception. See stdlib.md 'Errors'.")
+    db.doc("The one requirement db.error declares on its cases: a predicate-typed attr — each case implements it as a predicate [msg, err]:: receiving the error box and binding msg to the human-facing message. Computed at render time, never stored per-value; the interface-method pattern (ADR-0016). predicate() is not a type expression in the closed type grammar — the predicate-typed attr is the documented exception. See stdlib.md 'Errors'.")
     db.schema(db.attr())
-    db.attr.type(goal())
+    db.attr.type(predicate())
     db.constraint(db.constraint.one())
 )
 
 db.error.does_not_exist(
-    db.doc("Standard error case: a goal was called that has no builtin and no stored clause at its (name, arity) — unknown head and arity miss are the same case (ADR-0022(d) as amended). db.shape([string(), int()]): slot 0 the head name, slot 1 the arity. A db.schema(db.error()) case extending db.error via db.schema.extends, so a does_not_exist value is a db.error for type checking; implements db.error.message. See stdlib.md 'Errors'.")
+    db.doc("Standard error case: a predicate was called that has no builtin and no stored clause at its (name, arity) — unknown head and arity miss are the same case (ADR-0022(d) as amended). db.shape([string(), int()]): slot 0 the head name, slot 1 the arity. A db.schema(db.error()) case extending db.error via db.schema.extends, so a does_not_exist value is a db.error for type checking; implements db.error.message. See stdlib.md 'Errors'.")
     db.schema(db.error())
     db.schema.extends(db.error())
     db.shape([string(), int()])
@@ -1675,7 +1675,7 @@ db.error.unhandled(
 )
 
 db.error.wrapped(
-    db.doc("Standard error case, the cause-chaining wrapper: when an error is raised while handling another error, it is raised as db.error.wrapped(context, error) — slot 0 the context (the error being handled, or any non-error context such as the offending value), slot 1 the wrapped error. Chains are inspected by unification on slots; the wrapper's message goal renders the inner error's message — no walk-the-chain API. A db.schema(db.error()) case extending db.error via db.schema.extends; implements db.error.message. See stdlib.md 'Errors'.")
+    db.doc("Standard error case, the cause-chaining wrapper: when an error is raised while handling another error, it is raised as db.error.wrapped(context, error) — slot 0 the context (the error being handled, or any non-error context such as the offending value), slot 1 the wrapped error. Chains are inspected by unification on slots; the wrapper's message predicate renders the inner error's message — no walk-the-chain API. A db.schema(db.error()) case extending db.error via db.schema.extends; implements db.error.message. See stdlib.md 'Errors'.")
     db.schema(db.error())
     db.schema.extends(db.error())
     db.shape([value(), value()])
@@ -1689,14 +1689,14 @@ db.error.parse(
 )
 
 db.error.ambiguous_clause(
-    db.doc("Standard error case: the dispatch fallback to DB-resident clauses (ADR-0025, stage 1) resolved a (name, arity) to more than one goal() clause on the entity — there are no clause choicepoints yet, so more than one arity-matching clause is thrown as this error rather than silently picking one (the loader's idempotent loads keep honest files at one clause per (entity, arity); hand-written multi-clause entities are the case this catches, and ADR-0025 stage 2's clause choicepoints retire the throw). db.shape([string(), int()]): slot 0 the head name, slot 1 the call arity. A db.schema(db.error()) case extending db.error via db.schema.extends, so an ambiguous_clause value is a db.error for type checking; implements db.error.message. See stdlib.md 'Errors' and ADR-0025.")
+    db.doc("Standard error case: the dispatch fallback to DB-resident clauses (ADR-0025, stage 1) resolved a (name, arity) to more than one predicate() clause on the entity — there are no clause choicepoints yet, so more than one arity-matching clause is thrown as this error rather than silently picking one (the loader's idempotent loads keep honest files at one clause per (entity, arity); hand-written multi-clause entities are the case this catches, and ADR-0025 stage 2's clause choicepoints retire the throw). db.shape([string(), int()]): slot 0 the head name, slot 1 the call arity. A db.schema(db.error()) case extending db.error via db.schema.extends, so an ambiguous_clause value is a db.error for type checking; implements db.error.message. See stdlib.md 'Errors' and ADR-0025.")
     db.schema(db.error())
     db.schema.extends(db.error())
     db.shape([string(), int()])
 )
 
 db.error.multiple_solutions(
-    db.doc("Standard error case: a lift converter (boolean/option) asserted its wrapped goal's determinism and the goal yielded more than one solution — lifting asserts the goal is deterministic, so the multiplicity throws rather than silently truncating to the first solution or leaking into the converter's own solution count (stdlib.md 'Booleans, options, and results'; question #45's resolution made it an error, this case gives the error a value). db.shape([int()]): slot 0 the solution count. result reifies the throw into its fail slot (fail(db.error.multiple_solutions(count))) — it always yields exactly one solution. A db.schema(db.error()) case extending db.error via db.schema.extends, so a multiple_solutions value is a db.error for type checking; implements db.error.message. See stdlib.md 'Errors'.")
+    db.doc("Standard error case: a lift converter (boolean/option) asserted its wrapped predicate's determinism and the predicate yielded more than one solution — lifting asserts the predicate is deterministic, so the multiplicity throws rather than silently truncating to the first solution or leaking into the converter's own solution count (stdlib.md 'Booleans, options, and results'; question #45's resolution made it an error, this case gives the error a value). db.shape([int()]): slot 0 the solution count. result reifies the throw into its fail slot (fail(db.error.multiple_solutions(count))) — it always yields exactly one solution. A db.schema(db.error()) case extending db.error via db.schema.extends, so a multiple_solutions value is a db.error for type checking; implements db.error.message. See stdlib.md 'Errors'.")
     db.schema(db.error())
     db.schema.extends(db.error())
     db.shape([int()])
@@ -1713,8 +1713,8 @@ report(
 )
 
 span.of(
-    db.doc("Position computation: span.of(out, s, offset) computes the line and column of byte offset in string s, binding out to the span. The span conventions (stdlib.md 'Parsing'): LF is the line separator; no normalization (a CR before LF counts as a column byte); a tab counts one byte; offset and column count bytes. Bounds are [0, s.len()] — offset = length is the EOF position (a parse failure can occur at end of input, and the parser family spans the empty input at offset 0); negative or beyond fails the goal — the ordinary zero-solutions signal; callers wanting the exceptional reading lift via option/result. A non-string input throws db.error.type_mismatch; a non-int offset throws the bytes.at bound discipline (type_mismatch number). Output first (ADR-0006). See stdlib.md 'Parsing'.")
-    db.schema(goal.builtin())
+    db.doc("Position computation: span.of(out, s, offset) computes the line and column of byte offset in string s, binding out to the span. The span conventions (stdlib.md 'Parsing'): LF is the line separator; no normalization (a CR before LF counts as a column byte); a tab counts one byte; offset and column count bytes. Bounds are [0, s.len()] — offset = length is the EOF position (a parse failure can occur at end of input, and the parser family spans the empty input at offset 0); negative or beyond fails the predicate — the ordinary zero-solutions signal; callers wanting the exceptional reading lift via option/result. A non-string input throws db.error.type_mismatch; a non-int offset throws the bytes.at bound discipline (type_mismatch number). Output first (ADR-0006). See stdlib.md 'Parsing'.")
+    db.schema(predicate.builtin())
 
     test()::
         span.of(sp, "a\nbc", 2)
@@ -1743,8 +1743,8 @@ parser(
 )
 
 parse.run(
-    db.doc("Run a parser: parse.run(out, p, input) runs parser p on input, binding out per the parser clause contract — ok([value, rest]) exposing the remainder. Whole-input parsing is the idiom parse.run + check the remainder is empty; no separate parse.all sugar this pass. The wrapped clause is invoked through the engine's clause-call mechanism (rename, unify [rest, out] against [input, out], splice), so a throw inside it propagates (ADR-0011) while parse failure stays the ok/fail value. Strict slots: a non-string input throws type_mismatch; a non-parser p throws type_mismatch parser (see parser). Deterministic — at most one solution per input per the parser contract. Combinators compose as goals — hoist each parser.* call, or splat the leaves inline: parser.seq(ps, @parser.literal(\"ab\"), @parser.literal(\"c\")), parse.run(out, ps, s) — the splat supplies the out slot (ADR-0013); a parser.* call written WITH its own out slot nested in an argument slot is its call box — data, not a parser. See stdlib.md 'Parsing'.")
-    db.schema(goal.builtin())
+    db.doc("Run a parser: parse.run(out, p, input) runs parser p on input, binding out per the parser clause contract — ok([value, rest]) exposing the remainder. Whole-input parsing is the idiom parse.run + check the remainder is empty; no separate parse.all sugar this pass. The wrapped clause is invoked through the engine's clause-call mechanism (rename, unify [rest, out] against [input, out], splice), so a throw inside it propagates (ADR-0011) while parse failure stays the ok/fail value. Strict slots: a non-string input throws type_mismatch; a non-parser p throws type_mismatch parser (see parser). Deterministic — at most one solution per input per the parser contract. Combinators compose as predicates — hoist each parser.* call, or splat the leaves inline: parser.seq(ps, @parser.literal(\"ab\"), @parser.literal(\"c\")), parse.run(out, ps, s) — the splat supplies the out slot (ADR-0013); a parser.* call written WITH its own out slot nested in an argument slot is its call box — data, not a parser. See stdlib.md 'Parsing'.")
+    db.schema(predicate.builtin())
 
     test()::
         parser.literal(p, "ab")
@@ -1758,7 +1758,7 @@ parse.run(
 
 parser.succeed(
     db.doc("The trivial parser: parser.succeed(out, value) binds out to a parser consuming nothing and yielding value — always succeeds. The constructed clause is [rest, res]:: res = ok([value, rest]) — pure unification; value is captured as written (a variable stays a variable, fresh per call, so the parser stays deterministic per input). See stdlib.md 'Parsing'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         parser.succeed(p, 42)
@@ -1772,7 +1772,7 @@ parser.succeed(
 
 parser.fail(
     db.doc("The failing parser: parser.fail(out, expected) binds out to a parser that always fails at the current offset with the expected description — out is fail(db.error.parse(span, expected)), a value the combinators branch on, never a throw. The span is computed at run time by span.of over the unconsumed input at offset 0, so the failure lands where the parser ran, including the EOF position (span.of admits offset 0 of the empty string). Strict string expected (db.error.parse's shape slot). See stdlib.md 'Parsing'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         parser.fail(p, "digit")
@@ -1783,7 +1783,7 @@ parser.fail(
 
 parser.literal(
     db.doc("Literal match: parser.literal(out, s) binds out to a parser matching the exact string s (byte-exact, like string equality) and yielding s; on mismatch or input-shorter-than-s the run binds out to fail(db.error.parse(span, s)) at the match start — the expected description is the literal string itself (what was expected). The constructed clause encodes both inputs' UTF-8 bytes and matches a prefix with bytes.slice + =, decoding the remainder through string.utf8.decode — total by construction (a matched prefix ends at a character boundary of valid UTF-8). The empty literal matches without consuming — ok(\"\", rest) with rest the whole input, the identity. Strict string s. See stdlib.md 'Parsing'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         parser.literal(p, "ab")
@@ -1804,8 +1804,8 @@ parser.literal(
 )
 
 parser.map(
-    db.doc("Value transform: parser.map(out, p, f) binds out to a parser running p and applying clause f ([out2, value]:: — the list.map convention, output first: the parsed value lands in f's value slot) to the parsed value. p's failure value passes through unchanged — f runs only on success; a throw inside f propagates; an f whose body has zero solutions fails the parse (the goal-failure reading). An f with any other parameter count fails the goal (the apply length-check reading). Strict parser p; strict clause f (inline clause literal or a variable bound to a stored clause value — the collect-clause forms; f's IR rides inside the constructed parser, so a var-bound f is captured at construction). See stdlib.md 'Parsing'.")
-    db.schema(goal.builtin())
+    db.doc("Value transform: parser.map(out, p, f) binds out to a parser running p and applying clause f ([out2, value]:: — the list.map convention, output first: the parsed value lands in f's value slot) to the parsed value. p's failure value passes through unchanged — f runs only on success; a throw inside f propagates; an f whose body has zero solutions fails the parse (the predicate-failure reading). An f with any other parameter count fails the predicate (the apply length-check reading). Strict parser p; strict clause f (inline clause literal or a variable bound to a stored clause value — the collect-clause forms; f's IR rides inside the constructed parser, so a var-bound f is captured at construction). See stdlib.md 'Parsing'.")
+    db.schema(predicate.builtin())
 
     test()::
         parser.literal(pm, "a")
@@ -1818,8 +1818,8 @@ parser.map(
 )
 
 parser.seq(
-    db.doc("Sequence: parser.seq(out, a, b) binds out to a parser running a then b on a's remainder, yielding [a_value, b_value]. On failure reports whichever parser failed — a's failure value passes through when a fails; when b fails, its failure span is translated by the bytes a consumed (b ran on a suffix), recomputing line/column against this parser's own input — the bubbling-translation rule: every combinator level translates its sub-failures by its own consumption, so a failure's span is always relative to the outermost parse.run input. A sub-parser violating its contract (zero solutions, no failure value) fails the whole parse. Strict parser slots; compose by hoisting the sub-parser goals or splatting them inline (@ — the splat supplies the out slot). See stdlib.md 'Parsing'.")
-    db.schema(goal.builtin())
+    db.doc("Sequence: parser.seq(out, a, b) binds out to a parser running a then b on a's remainder, yielding [a_value, b_value]. On failure reports whichever parser failed — a's failure value passes through when a fails; when b fails, its failure span is translated by the bytes a consumed (b ran on a suffix), recomputing line/column against this parser's own input — the bubbling-translation rule: every combinator level translates its sub-failures by its own consumption, so a failure's span is always relative to the outermost parse.run input. A sub-parser violating its contract (zero solutions, no failure value) fails the whole parse. Strict parser slots; compose by hoisting the sub-parser predicates or splatting them inline (@ — the splat supplies the out slot). See stdlib.md 'Parsing'.")
+    db.schema(predicate.builtin())
 
     test()::
         parser.literal(pa, "a")
@@ -1834,7 +1834,7 @@ parser.seq(
 
 parser.alt(
     db.doc("Alternative: parser.alt(out, a, b) binds out to a parser trying a; if it fails, trying b on the original input. Success passes the winning parser's result through unchanged. On both failing, reports a's error — the first branch's failure value (both sub-parsers run on this parser's own input, so no span translation is needed); furthest-failure/expected-set accumulation is deferred. A sub-parser violating its contract (zero solutions, no failure value) fails the whole parse. Strict parser slots. See stdlib.md 'Parsing'.")
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         parser.literal(pa, "a")
@@ -1850,8 +1850,8 @@ parser.alt(
 )
 
 parser.many(
-    db.doc("Repetition: parser.many(out, p) binds out to a parser matching zero or more p's, collected into a list, stopping at p's first failure — the failure is many's stop signal, not its result: many succeeds with ok([collected, rest]). Progress guard: if p succeeds without consuming input, many binds out to fail(db.error.parse(span, 'parser.many: no progress')) at the stuck offset — the non-termination guard. The constructed clause recurses by re-entering this builtin (a body goal may call any dispatchable head), constructing a fresh parser per iteration. Strict parser p; the empty input yields ok([[], \"\"]). See stdlib.md 'Parsing'.")
-    db.schema(goal.builtin())
+    db.doc("Repetition: parser.many(out, p) binds out to a parser matching zero or more p's, collected into a list, stopping at p's first failure — the failure is many's stop signal, not its result: many succeeds with ok([collected, rest]). Progress guard: if p succeeds without consuming input, many binds out to fail(db.error.parse(span, 'parser.many: no progress')) at the stuck offset — the non-termination guard. The constructed clause recurses by re-entering this builtin (a body predicate may call any dispatchable head), constructing a fresh parser per iteration. Strict parser p; the empty input yields ok([[], \"\"]). See stdlib.md 'Parsing'.")
+    db.schema(predicate.builtin())
 
     test()::
         parser.literal(pm1, "a")
@@ -1876,9 +1876,9 @@ parser.many(
 )
 
 range(
-    db.doc("The range type. A range value is a two-item box [min, max]; range members are range.to and range.through. One entity, two readings — goal in call position, value in box position — disambiguated by arity. See stdlib.md 'Ranges' and ADR-0017.")
+    db.doc("The range type. A range value is a two-item box [min, max]; range members are range.to and range.through. One entity, two readings — predicate in call position, value in box position — disambiguated by arity. See stdlib.md 'Ranges' and ADR-0017.")
     db.schema(db.schema())
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
 
     test()::
         test.eq([x for range(x, range.to(0, 3))], [0, 1, 2])
@@ -1886,9 +1886,9 @@ range(
 )
 
 range.to(
-    db.doc("Half-open range member. Value form: range.to(min, max) is the range [min, max). Goal form: range.to(out, min, max) — out ∈ [min, max); with out unbound it enumerates, with out ground it tests, both by construction of the primitive's definition. A _ bound is permitted in goal position and as a partially-ground value, but iteration over it must be bounded by collect_while or cancellation (ADR-0011). See stdlib.md 'Ranges' and ADR-0017.")
+    db.doc("Half-open range member. Value form: range.to(min, max) is the range [min, max). Predicate form: range.to(out, min, max) — out ∈ [min, max); with out unbound it enumerates, with out ground it tests, both by construction of the primitive's definition. A _ bound is permitted in predicate position and as a partially-ground value, but iteration over it must be bounded by collect_while or cancellation (ADR-0011). See stdlib.md 'Ranges' and ADR-0017.")
     db.schema(range())
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
     db.shape([int(), int()])
 
     test()::
@@ -1899,9 +1899,9 @@ range.to(
 )
 
 range.through(
-    db.doc("Inclusive range member. Goal form: range.through(out, min, max) — out ∈ [min, max], goal-level convenience (≈ range.to(out, min, max+1)). See stdlib.md 'Ranges' and ADR-0017.")
+    db.doc("Inclusive range member. Predicate form: range.through(out, min, max) — out ∈ [min, max], predicate-level convenience (≈ range.to(out, min, max+1)). See stdlib.md 'Ranges' and ADR-0017.")
     db.schema(range())
-    db.schema(goal.builtin())
+    db.schema(predicate.builtin())
     db.shape([int(), int()])
 
     test()::
@@ -1911,37 +1911,37 @@ range.through(
 )
 
 random(
-    db.doc("Use-effect goal: use(random(x)) binds x to a uniform float in [0, 1). No generator value — randomness is an effect like the current time; the environment provides an entropy-backed base handler, and tests provide deterministic handlers via provide (fixed seed or scripted sequence). See stdlib.md 'Random' and ADR-0018.")
-    db.schema(goal())
+    db.doc("Use-effect predicate: use(random(x)) binds x to a uniform float in [0, 1). No generator value — randomness is an effect like the current time; the environment provides an entropy-backed base handler, and tests provide deterministic handlers via provide (fixed seed or scripted sequence). See stdlib.md 'Random' and ADR-0018.")
+    db.schema(predicate())
 )
 
 random.in_range(
-    db.doc("Use-effect goal: use(random.in_range(x, r)) binds x to a uniform int drawn over range value r's members (ADR-0017 range values). Boundaries are inherited from the range value — a stored range is half-open (range.to), so range.to(0, 6) gives a 0..5 die roll. See stdlib.md 'Random' and ADR-0018.")
-    db.schema(goal())
+    db.doc("Use-effect predicate: use(random.in_range(x, r)) binds x to a uniform int drawn over range value r's members (ADR-0017 range values). Boundaries are inherited from the range value — a stored range is half-open (range.to), so range.to(0, 6) gives a 0..5 die roll. See stdlib.md 'Random' and ADR-0018.")
+    db.schema(predicate())
 )
 
 uuid.of(
     db.doc("Checked conversion, bytes to uuid: uuid.of(out, bytes) binds out to ok(uuid) when bytes is exactly 16 bytes, fail() otherwise (the ok/fail value reading, like string.utf8.decode). A uuid value is a 0-item box whose tag is the uuid — there is no uuid primitive type. See stdlib.md 'Uuids' and ADR-0019.")
-    db.schema(goal())
+    db.schema(predicate())
 )
 
 uuid.parse(
     db.doc("Checked conversion, text to uuid: uuid.parse(out, s) binds out to ok(uuid) when s is the canonical 8-4-4-4-12 RFC 9562 string form, fail() on malformed input (the ok/fail value reading, like string.utf8.decode). See stdlib.md 'Uuids' and ADR-0019.")
-    db.schema(goal())
+    db.schema(predicate())
 )
 
 uuid.format(
     db.doc("Uuid to text: uuid.format(out, u) binds out to the canonical 8-4-4-4-12 RFC 9562 string form of u. Always succeeds. See stdlib.md 'Uuids' and ADR-0019.")
-    db.schema(goal())
+    db.schema(predicate())
 )
 
 uuid.now(
-    db.doc("Use-effect goal: use(uuid.now(id)) binds id to a fresh UUIDv7 (uuid::Uuid::now_v7, the same primitive transaction ids use). Nullary — the id argument is the binding destination. Wall-clock access is environment-provided nondeterminism: the root handler is clock-backed, tests provide deterministic handlers via provide. See stdlib.md 'Uuids' and ADR-0019.")
-    db.schema(goal())
+    db.doc("Use-effect predicate: use(uuid.now(id)) binds id to a fresh UUIDv7 (uuid::Uuid::now_v7, the same primitive transaction ids use). Nullary — the id argument is the binding destination. Wall-clock access is environment-provided nondeterminism: the root handler is clock-backed, tests provide deterministic handlers via provide. See stdlib.md 'Uuids' and ADR-0019.")
+    db.schema(predicate())
 )
 
 example.double(
-    db.doc("Working example of DB-resident code: example.double(doubled, original) holds when doubled = original + original. Not stdlib vocabulary — this entry is the load-and-dispatch specimen for ADR-0025: :load the glossary and the goal() attr below dispatches as a user-defined predicate (example.double(d, 21) binds d to 42), while the test() attr runs through the glossary test runner, exercising the same dispatch path.")
+    db.doc("Working example of DB-resident code: example.double(doubled, original) holds when doubled = original + original. Not stdlib vocabulary — this entry is the load-and-dispatch specimen for ADR-0025: :load the glossary and the predicate() attr below dispatches as a user-defined predicate (example.double(d, 21) binds d to 42), while the test() attr runs through the glossary test runner, exercising the same dispatch path.")
     [doubled, original]::
         doubled = original + original
     end

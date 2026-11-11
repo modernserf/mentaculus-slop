@@ -7,7 +7,7 @@
 
 Goals may have multiple solutions, and those solutions are computed
 concurrently. Several control-flow features depend on *stopping* that
-computation — take-first-n, timeouts racing a goal, `collect_while` — but the
+computation — take-first-n, timeouts racing a predicate, `collect_while` — but the
 language has never said what "cancel" means: what guarantees the abandoned
 branches get, whether their observable effects still happen, and how stopping
 interacts with joining.
@@ -45,14 +45,14 @@ Forces:
 
 All effectful operations are dynamically scoped handlers provided by an
 enclosing `provide` and invoked with `use`. Randomness, current time, and —
-ultimately — database writes via commands are effects: `use` sends a goal to
+ultimately — database writes via commands are effects: `use` sends a predicate to
 the enclosing handler, the handler performs it, and control resumes at the use
 site. The top level of a program provides the base handlers.
 
 **Database reads are not effects.** A task holds a *basis checkout*
 (ADR-0008) — a fixed snapshot of the database — and reading against that
 snapshot is a pure function of it. In particular the special case deserves
-stating plainly: **a goal is a DB lookup, and DB lookups are pure**, because
+stating plainly: **a predicate is a DB lookup, and DB lookups are pure**, because
 they read the task's snapshot, not the live database. DB *writes* go through
 commands (the existing design), which are effects performed at the top
 boundary.
@@ -100,7 +100,7 @@ when several nest, is receiver-selection order — deliberately still open as
 question #21),
 **cancelling sibling tasks as it goes** — the throw aborts the whole
 computation below the matching `catch`, not just the sender. When the catch
-matches (by unification), its handler runs with the thrown goal's bindings
+matches (by unification), its handler runs with the thrown predicate's bindings
 and control resumes after the catch block, as already described in
 language.md.
 
@@ -118,7 +118,7 @@ Two signals, no more:
   control flow: `try_then_else` runs the else block, conjunction prunes that
   path, collection skips it. Failing is *normal*; it never escapes a scope by
   itself.
-- **Throw** — an abortive escape carrying an arbitrary goal value, dispatched
+- **Throw** — an abortive escape carrying an arbitrary predicate value, dispatched
   by `catch` via unification (decision 5).
 
 Everything richer — error classes, standard error-value schemas, stack
@@ -129,7 +129,7 @@ taxonomy says what fail and throw are, not how receivers recover.
 
 ### 7. `collect_while` contract
 
-    collect_while(result, init_state, goal)
+    collect_while(result, init_state, predicate)
 
 Argument order follows ADR-0006: the output collection first, the initial
 state second, the producing clause in tail position. The clause is

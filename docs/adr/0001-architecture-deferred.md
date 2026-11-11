@@ -35,5 +35,5 @@ Build the core — language, DB engine, view logic — as a **platform-neutral R
 Choose deployment based on:
 
 1. **Persistence requirements** — how durable and how heavy the database workload is; browser storage (IndexedDB) adequacy.
-2. **Multi-client needs** — whether multi-session/multi-user is a goal.
+2. **Multi-client needs** — whether multi-session/multi-user is a predicate.
 3. **Latency of DB round-trips for interactive morph editing** — whether network-latency transactions are acceptable for live dragging/editing.

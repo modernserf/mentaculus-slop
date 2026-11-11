@@ -1,4 +1,4 @@
-//! The CLI REPL (ADR-0022(f)): the top level is a goal; solutions are
+//! The CLI REPL (ADR-0022(f)): the top level is a predicate; solutions are
 //! enumerated interactively with `;`, REPL reporting rules are SWI-flavored
 //! and the tokens are the language's own control values (language.md "Values
 //! as control"):
@@ -98,14 +98,14 @@ fn evaluate(
             return Ok(());
         }
     };
-    let (goal, named) = match lower::lower(&items, &mut machine.idents) {
+    let (predicate, named) = match lower::lower(&items, &mut machine.idents) {
         Ok(result) => result,
         Err(e) => {
             writeln!(out, "Error: {e}")?;
             return Ok(());
         }
     };
-    let mut sols = machine.ask(goal, named);
+    let mut sols = machine.ask(predicate, named);
     loop {
         match sols.next() {
             Some(Ok(sol)) => {
@@ -322,7 +322,7 @@ mod tests {
 
     #[test]
     fn phase5_acceptance_transcript() {
-        // The phase-5 plan's goal transcript, run against one session: state
+        // The phase-5 plan's predicate transcript, run against one session: state
         // persists across entries (each entry after the first reads state
         // written by earlier ones). One recorded deviation from the plan's
         // text, at the catch entry: the plan expects the re-assert of sea's
@@ -455,7 +455,7 @@ mod tests {
 
     #[test]
     fn phase4_acceptance_transcript() {
-        // The phase-4 plan's goal transcript, verbatim (`;` continues at the
+        // The phase-4 plan's predicate transcript, verbatim (`;` continues at the
         // ` ? ` prompt; blank lines stop single-solution entries; the plan
         // elides the prompts).
         let input = concat!(
@@ -503,7 +503,7 @@ mod tests {
             "> ",
             // entry 4: handler failure — no solution line, fail()
             "fail()\n> ",
-            // entry 5: handler backtracking; post-catch goals re-run per
+            // entry 5: handler backtracking; post-catch predicates re-run per
             // solution; range.to(k, 1, 3) is half-open → k = 1, 2
             "1\nafter\nm = 3\nk = 1\n ? ",
             "2\nafter\nm = 3\nk = 2\n ? ",
@@ -560,7 +560,7 @@ mod tests {
 
     #[test]
     fn phase3_acceptance_transcript() {
-        // The phase-3 plan's goal transcript, verbatim (`;` continues at the
+        // The phase-3 plan's predicate transcript, verbatim (`;` continues at the
         // ` ? ` prompt; blank lines stop single-solution entries; the plan
         // elides the prompts).
         let input = concat!(
@@ -669,7 +669,7 @@ mod tests {
             // phase ④: standard errors render through the native message
             // table (the data rendering was pinned "until standard error
             // rendering lands in ④")
-            "Error: type mismatch: expected goal, received box\n",
+            "Error: type mismatch: expected predicate, received box\n",
             "> ",
         );
         assert_eq!(session(input), expected);
@@ -697,7 +697,7 @@ mod tests {
 
     #[test]
     fn phase2_acceptance_transcript() {
-        // The phase-2 plan's goal transcript, verbatim. (History: the plan's
+        // The phase-2 plan's predicate transcript, verbatim. (History: the plan's
         // original drafting wrote the small-number enumeration examples as
         // if `range.to`'s ceiling were inclusive; ADR-0017 §1 pins it
         // half-open — [min, max) — and the plan's own `range.to(3, 1, 3)` →
@@ -790,7 +790,7 @@ mod tests {
 
     #[test]
     fn acceptance_transcript() {
-        // The plan's goal transcript, verbatim (answers to the ` ? ` prompts
+        // The plan's predicate transcript, verbatim (answers to the ` ? ` prompts
         // are blank lines; the plan's transcript elides the prompts).
         let input = concat!(
             "log(\"Hello, world!\")\n",
@@ -838,7 +838,7 @@ mod tests {
     fn multi_line_clause_literal_uses_continuation_prompt() {
         // `[x]::` ends the line mid-clause (continuation), `log(x)` leaves
         // the `::` unterminated (continuation), `end` completes it. The
-        // clause is inert data in phase 1: it registers no top-level goals,
+        // clause is inert data in phase 1: it registers no top-level predicates,
         // so the solution is a bare `ok()` — the body's `log(x)` never runs.
         let input = "[x]::\nlog(x)\nend\n\n";
         let expected = "> | | ok()\n ? > ";
@@ -1017,10 +1017,10 @@ mod tests {
     #[test]
     fn loaded_clause_dispatches_end_to_end() {
         // ADR-0025 acceptance: the glossary's example.double — a plain
-        // DB-notation entity whose goal() attr is a clause — loads, then
+        // DB-notation entity whose predicate() attr is a clause — loads, then
         // dispatches as a user-defined predicate; and the idempotent loader
         // means a re-load leaves the call working (the edited-clause replace
-        // path keeps exactly one goal() datom on the entity)
+        // path keeps exactly one predicate() datom on the entity)
         let input = format!(
             ":load {}\n\
              example.double(out, 21)\n\
@@ -1067,7 +1067,7 @@ mod tests {
 
     #[test]
     fn phase6_goal_transcript_resolves_through_the_table() {
-        // The phase-6 plan's goal transcript: after `:load`, a written name
+        // The phase-6 plan's predicate transcript: after `:load`, a written name
         // denotes what the database says it denotes — `db.datom(value(),
         // db.doc(), v)` resolves BOTH slots through the session ident
         // table's forward map (pre-phase-6 this query found zero rows: the
