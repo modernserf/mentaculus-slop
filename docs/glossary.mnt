@@ -4,10 +4,9 @@ value(
             "An immutable datum — the value kinds:"
         ])
         text.items([
-            ["primitives: ", int(), ", ", float(), ", ", string(), ", ", bytes()],
-            [box(), " — the compound data and call form"],
-            ["lists"],
-            [map()],
+            ["primitives: ", text.link(int()), ", ", text.link(float()), ", ", text.link(string()), ", ", text.link(bytes())],
+            [text.link(box()), " — the compound data and call form, including ", text.link(list()), " and ", text.link(clause())],
+            [text.link(map())],
             ["database entities"]
         ])
         text.heading(["The total ordering"])
@@ -18,7 +17,7 @@ value(
         ])
         text.para([
             "The top type expression: every value conforms to ",
-            value(),
+            text.link(value()),
             "."
         ])
     ])
@@ -57,7 +56,7 @@ float(
         text.para([
             "Never throws: another type fails the predicate, as does an unresolved argument ",
             "(see ",
-            int(),
+            text.link(int()),
             ")",
             "."
         ])
@@ -88,7 +87,7 @@ string(
             ")",
             "; as a predicate, string(x) is the runtime check — succeeds iff x derefs to a string value. Never throws: another type fails the predicate, as does an unresolved argument ",
             "(see ",
-            int(),
+            text.link(int()),
             ")",
             ". See ",
             text.link("stdlib.md § Primitives", ["Primitives in stdlib.md"]),
@@ -115,7 +114,7 @@ bytes(
         text.para([
             "Never throws: another type fails the predicate, as does an unresolved argument ",
             "(see ",
-            int(),
+            text.link(int()),
             ")",
             "."
         ])
@@ -145,7 +144,7 @@ map(
     db.doc([
         text.para([
             "Immutable sorted map (and set) data structure existing alongside lists and ",
-            box(),
+            text.link(box()),
             "es; predicates with multiple solutions can be collected into maps."
         ])
         text.heading(["Brace collections"])
@@ -170,11 +169,11 @@ map(
         ])
         text.para([
             "Overloaded by arity: as a type expression, ",
-            map(),
+            text.link(map()),
             " matches every map value (",
             text.link("database.md § Types", ["Types in database.md"]),
             "); as a predicate, map(x) is the runtime check — succeeds iff x derefs to a map value; lists are boxes, not maps, so they fail it. Never throws (see ",
-            int(),
+            text.link(int()),
             ")."
         ])
     ])
@@ -193,9 +192,9 @@ box(
         ])
         text.para([
             "Overloaded by arity: as a type expression, ",
-            box(),
+            text.link(box()),
             " matches any box regardless of shape; as a predicate, box(x) is the runtime check with the same reading — succeeds iff x derefs to a box value, any shape, lists included; primitives and ",
-            map(),
+            text.link(map()),
             "s fail it."
         ])
         text.heading(["The structural view"])
@@ -210,7 +209,7 @@ box(
             " binds b to ",
             text.code("range.to(0, 10)"),
             "; an unresolved id or items slot fails — construction needs a concrete id, so the predicate is order-sensitive like the checks. Never throws (see ",
-            int(),
+            text.link(int()),
             ")."
         ])
     ])
@@ -238,17 +237,19 @@ box(
 db.shape(
     db.doc([
         text.para([
-            "The declarative type shape of a box-valued entity: one value, a type expression — written as a list ",
+            "The declarative type shape of a box-valued entity: a type expression written as a list ",
             text.code("[T1, ..., Tn]"),
-            " whose items are, positionally, the types of the box's items. One datom per attr: repeating ",
-            db.shape(),
-            " would mean two independent shapes, so the shape is a single list argument."
+            " whose items are, positionally, the types of the box's items. One datom per arity: the list's length is the arity it governs, so an entity may carry several ",
+            text.link(db.shape()),
+            " datoms — one per arity, at most one per arity; two of the same length are the shape-analog of ",
+            text.link(db.error.ambiguous_clause()),
+            " (ADR-0036)."
         ])
         text.para([
             "Carrying ",
-            db.shape(),
+            text.link(db.shape()),
             " is what makes an entity's instances box values. The expression may contain type variables — a type variable in type position is an ordinary variable, unified at the type level (see ll.cons's ",
-            db.shape(),
+            text.link(db.shape()),
             " in the linked-list example in ",
             text.link("database.md § Types", ["Types in database.md"]),
             ")."
@@ -347,7 +348,7 @@ db.doc(
             "Attribute holding an entity's human-readable definition: a structured-text document. The value is ",
             text.code("union(string(), list.of(text.block()))"),
             " — a bare string is a one-paragraph document, structured blocks opt-in per entry; ",
-            text.of(),
+            text.link(text.of()),
             " normalizes so consumers never branch on the union (",
             text.link("adr/0035-structured-text.md", ["ADR-0035"]),
             ")."
@@ -1185,7 +1186,7 @@ test.ok(
     db.doc([
         text.para([
             "Test-only assertion that the wrapped predicate succeeds (has at least one solution), producing a unit-test-suitable error on failure — a report(message, span(0, 0, 0)) value. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped predicate, a try/then/else block over the count (ADR-0030(6) block syntax). See ",
-            test(),
+            text.link(test()),
             "."
         ])
     ])
@@ -1213,7 +1214,7 @@ test.fail(
     db.doc([
         text.para([
             "Test-only assertion that the wrapped predicate fails (has zero solutions), producing a unit-test-suitable error on failure — a report(message, span(0, 0, 0)) value carrying the solution count. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped predicate, a try/then/else block over the count (ADR-0030(6) block syntax). See ",
-            test(),
+            text.link(test()),
             "."
         ])
     ])
@@ -1393,7 +1394,7 @@ result(
         text.para([
             "The IEEE-strict numeric reading is its own predicate: 1 == 1.0 and -0.0 == 0.0 succeed, nan == nan fails ",
             "(see ",
-            ==(),
+            text.link(==()),
             ")",
             "; numeric ORDERING is <= (1 <= 1.0 succeeds)."
         ])
@@ -2255,7 +2256,7 @@ use(
         text.para([
             "Sends a predicate to enclosing dynamically-scoped definitions ",
             "(see ",
-            provide(),
+            text.link(provide()),
             ")",
             ": use(predicate)."
         ])
@@ -3109,15 +3110,15 @@ db.error(
     db.doc([
         text.para([
             "Enum-type schema for the standard error values: a thrown standard error is a box value whose head entity is a case schema and whose items conform to the case's ",
-            db.shape(),
+            text.link(db.shape()),
             " — no error datoms are stored (",
             text.link("adr/0016-error-value-model.md", ["ADR-0016"]),
             "). Declares exactly one requirement, ",
-            db.error.message(),
+            text.link(db.error.message()),
             " (predicate-typed, implemented per case): the interface-method pattern. Extends ",
-            db.type(),
+            text.link(db.type()),
             " via ",
-            db.schema.extends(),
+            text.link(db.schema.extends()),
             ", so the enum is a type expression — ",
             text.code("type.check(db.error(), err)"),
             " accepts any standard error."
@@ -3130,7 +3131,7 @@ db.error(
             "'s type-member matching): ",
             text.code("catch(db.error(err):: …)"),
             " catches any standard error, the head's single slot binding the whole thrown box — provenance, not conformance; strict shape checks are ",
-            type.check(),
+            text.link(type.check()),
             "'s. See ",
             text.link("stdlib.md § Errors", ["Errors in stdlib.md"]),
             "."
@@ -3484,11 +3485,11 @@ parser(
         ])
         text.para([
             "Runtime acceptance for the parser slots is structural: a box (the list head excluded — a 1-item list is a list, not a parser) whose single item is a ",
-            clause(),
+            text.link(clause()),
             " value with exactly the two ",
             text.code("[rest, out]"),
             " parameters; anything else throws ",
-            db.error.type_mismatch(),
+            text.link(db.error.type_mismatch()),
             "('parser', received) — a wrong type is a throw, while parse failure is the ok/fail value. See ",
             text.link("stdlib.md § Parsing", ["Parsing in stdlib.md"]),
             "."
@@ -3515,7 +3516,7 @@ parse.run(
         text.para([
             "Strict slots: a non-string input throws type_mismatch; a non-parser p throws type_mismatch parser ",
             "(see ",
-            parser(),
+            text.link(parser()),
             ")",
             ". Deterministic — at most one solution per input per the parser contract. Combinators compose as predicates — hoist each parser.* call, or splat the leaves inline: parser.seq(ps, @parser.literal(\"ab\"), @parser.literal(\"c\")), parse.run(out, ps, s) — the splat supplies the out slot ",
             "(",
@@ -3886,15 +3887,15 @@ text.block(
     db.doc([
         text.para([
             "Enum-type schema over the structured-text block cases: a block is a box whose head entity is a case schema and whose items conform to the case's ",
-            db.shape(),
+            text.link(db.shape()),
             " — a structured-text document is a list of blocks. Extends ",
-            db.type(),
+            text.link(db.type()),
             " via ",
-            db.schema.extends(),
+            text.link(db.schema.extends()),
             ", so the enum is a type expression — an inline-content slot typed ",
-            text.inline(),
+            text.link(text.inline()),
             " accepts any case. The ",
-            db.error(),
+            text.link(db.error()),
             " pattern applied to prose. See ",
             text.link("stdlib.md § Structured text", ["Structured text in stdlib.md"]),
             " and ",
@@ -3910,11 +3911,13 @@ text.inline(
     db.doc([
         text.para([
             "Enum-type schema over the structured-text inline markup cases: an inline markup box whose head entity is a case schema and whose items conform to the case's ",
-            db.shape(),
-            ". Inline content is a list of runs — plain strings and these markup boxes; a bare 0-item box in run position is an entity mention, not a markup box. Extends ",
-            db.type(),
+            text.link(db.shape()),
+            ". Inline content is a list of runs — plain strings and these markup boxes; the bare 0-item box is not a run — the entity mention is the label-less ",
+            text.link(text.link()),
+            " form (ADR-0036). Extends ",
+            text.link(db.type()),
             " via ",
-            db.schema.extends(),
+            text.link(db.schema.extends()),
             ". See ",
             text.link("stdlib.md § Structured text", ["Structured text in stdlib.md"]),
             " and ",
@@ -3930,11 +3933,11 @@ text.para(
     db.doc([
         text.para([
             "Paragraph block — the default block: its slot is the paragraph's inline content, a list of runs (plain strings and ",
-            text.inline(),
+            text.link(text.inline()),
             " markup boxes). Head of the block family with ",
-            text.heading(),
+            text.link(text.heading()),
             " and ",
-            text.items(),
+            text.link(text.items()),
             "."
         ])
     ])
@@ -3976,7 +3979,7 @@ text.strong(
     db.doc([
         text.para([
             "Strong-importance run: marks weight above ",
-            text.em(),
+            text.link(text.em()),
             "'s stress — rendered per the view's role-to-style table (semantic, never visual)."
         ])
     ])
@@ -4005,10 +4008,11 @@ text.link(
             text.code("stdlib.md § Bytes"),
             ", ",
             text.code("adr/0027-bytes-literal.md"),
-            ") or an external locator; slot 1 is the label's inline content. No target vocabulary is engine-enforced: a view resolves the targets it knows and renders unknown ones inert."
+            ") or an external locator. Slot 1 is the label's inline content; omitted — the label-less one-slot form — the run is the entity mention and the view synthesizes the label from the target's db.ident (ADR-0036). No target vocabulary is engine-enforced: a view resolves the targets it knows and renders unknown ones inert."
         ])
     ])
     db.schema(text.inline())
+    db.shape([value()])
     db.shape([value(), list.of(union(string(), text.inline()))])
 )
 
@@ -4018,7 +4022,7 @@ text.of(
             "Normalization lift: text.of(out, doc) binds out to the document form of doc — a bare string lifts to a one-paragraph document (",
             text.code("[text.para([s])]"),
             "), a block list passes through unchanged, anything else fails the predicate. Consumers of ",
-            db.doc(),
+            text.link(db.doc()),
             " values normalize first so they never branch on the union (ADR-0035)."
         ])
     ])

@@ -67,8 +67,8 @@ pub const MUST_HAVE_SHAPE: &[&str] = &[
 pub const TEXT_BLOCKS: &[&str] = &["text.para", "text.heading", "text.items"];
 
 /// Structured-text inline markup heads (ADR-0035): the cases of `text.inline`.
-/// A bare 0-item box (any head) is also a legal inline item — the entity
-/// mention, whose head resolution the ident check already covers.
+/// The entity mention is `text.link`'s label-less one-slot form (ADR-0036):
+/// the target is a 0-item box whose head resolution the ident check covers.
 pub const TEXT_INLINES: &[&str] = &["text.em", "text.strong", "text.code", "text.link"];
 
 /// A parsed top-level entry box: its head ident and its items.
@@ -190,18 +190,14 @@ fn box_heads_in(items: &[crate::ast::Spanned<Ast>]) -> Vec<String> {
     out
 }
 
-/// Validate one inline-content list (ADR-0035): items are string runs, inline
-/// markup boxes with well-formed slots, or 0-item boxes (entity mentions —
-/// their head resolution is the ident check's job).
+/// Validate one inline-content list (ADR-0035): items are string runs or
+/// inline markup boxes with well-formed slots (the entity mention is
+/// `text.link`'s label-less form, ADR-0036 — head resolution is the ident
+/// check's job).
 fn validate_inline_list(items: &[crate::ast::Spanned<Ast>], ctx: &str, errors: &mut Vec<String>) {
     for item in items {
         match &item.node {
             Ast::Str(_) => {}
-            Ast::Box { head, items: args } if args.is_empty() => {
-                // Entity mention: the ref-value shape. Any head; resolution
-                // is the ident check's job.
-                let _ = head;
-            }
             Ast::Box { head, items: args } => match head.as_str() {
                 "text.em" | "text.strong" => {
                     if args.len() != 1 {
@@ -227,14 +223,19 @@ fn validate_inline_list(items: &[crate::ast::Spanned<Ast>], ctx: &str, errors: &
                         ));
                     }
                 }
-                "text.link" => {
-                    if args.len() != 2 {
-                        errors.push(format!(
-                            "{ctx}: text.link() takes exactly two values (target, label)"
-                        ));
-                        continue;
+                "text.link" => match args.len() {
+                    // Label-less form: the entity mention (ADR-0036). The
+                    // target must be a 0-item box (no type expression
+                    // distinguishes one — the uuid caveat, ADR-0019); its
+                    // head resolution is the ident check's job.
+                    1 => {
+                        if !matches!(&args[0].node, Ast::Box { items, .. } if items.is_empty()) {
+                            errors.push(format!(
+                                "{ctx}: text.link() with one slot must target a 0-item box (the labeled form takes a label list)"
+                            ));
+                        }
                     }
-                    match &args[1].node {
+                    2 => match &args[1].node {
                         Ast::List(inner) => validate_inline_list(
                             inner,
                             &format!("{ctx}: text.link() label"),
@@ -243,15 +244,18 @@ fn validate_inline_list(items: &[crate::ast::Spanned<Ast>], ctx: &str, errors: &
                         _ => errors.push(format!(
                             "{ctx}: text.link() label slot must be an inline-content list"
                         )),
-                    }
-                }
+                    },
+                    _ => errors.push(format!(
+                        "{ctx}: text.link() takes a target, or a target and a label list"
+                    )),
+                },
                 h => errors.push(format!(
-                    "{ctx}: unknown inline head {h}() (expected {} or a 0-item entity mention)",
+                    "{ctx}: unknown inline head {h}() (expected {})",
                     TEXT_INLINES.join("/")
                 )),
             },
             _ => errors.push(format!(
-                "{ctx}: inline items must be strings, markup boxes, or entity mentions"
+                "{ctx}: inline items must be strings or inline markup boxes"
             )),
         }
     }
@@ -354,6 +358,37 @@ pub fn validate(entries: &[Entry]) -> Result<(), String> {
                         "entry {}'s db.doc must be a string or a block list (ADR-0035)",
                         entry.head
                     )),
+                }
+            }
+        }
+        // 1c. db.shape arities distinct (ADR-0036): a shape datom governs
+        // boxes of one arity — its type list's length — so an entity carries
+        // at most one shape per arity; two of the same length are the
+        // shape-analog of db.error.ambiguous_clause.
+        let mut shape_arities: Vec<usize> = Vec::new();
+        for item in &entry.items {
+            if let Ast::Box { head, items } = &item.node {
+                if head != "db.shape" {
+                    continue;
+                }
+                if items.len() != 1 {
+                    errors.push(format!(
+                        "entry {} has a db.shape item with {} values (expected exactly one type list)",
+                        entry.head,
+                        items.len()
+                    ));
+                    continue;
+                }
+                if let Ast::List(inner) = &items[0].node {
+                    let arity = inner.len();
+                    if shape_arities.contains(&arity) {
+                        errors.push(format!(
+                            "entry {} declares two db.shape datoms of arity {arity} (at most one shape per arity, ADR-0036)",
+                            entry.head
+                        ));
+                    } else {
+                        shape_arities.push(arity);
+                    }
                 }
             }
         }
@@ -662,18 +697,51 @@ mod tests {
         let errs = validate(&entries(text)).unwrap_err();
         assert!(errs.contains("string or a block list"), "{errs}");
         // 6e: well-formed structured docs pass (all three blocks, all
-        // inline forms — string runs, markup, code, link, entity mention)
+        // inline forms — string runs, markup, code, labeled link, the
+        // label-less mention form)
         let mut all = infra();
         all.extend(entries(concat!(
             "foo(db.doc([\n",
             "    text.heading([\"A section\"])\n",
             "    text.para([\"plain \", text.em([\"emphasis\"]), \" and \", text.strong([\"strong\"]),\n",
-            "        \" and \", text.code(\"code(x)\"), \", a mention \", string(), \", and \",\n",
+            "        \" and \", text.code(\"code(x)\"), \", a mention \", text.link(string()), \", and \",\n",
             "        text.link(\"stdlib.md § Bytes\", [\"bytes in stdlib.md\"]), \".\"])\n",
             "    text.items([[\"one\"], [\"two \", text.code(\"2\")]])\n",
             "]))\n",
         )));
         assert!(validate(&all).is_ok(), "6e: {:?}", validate(&all));
+        // 6f (ADR-0036): the bare 0-item box is no longer a run — the
+        // mention must be the label-less text.link form
+        let mut all = infra();
+        all.extend(entries("foo(db.doc([text.para([\"x \", string()])]))\n"));
+        let errs = validate(&all).unwrap_err();
+        assert!(errs.contains("unknown inline head string()"), "{errs}");
+        // 6g: the label-less form's target must be a 0-item box
+        let mut all = infra();
+        all.extend(entries(
+            "foo(db.doc([text.para([text.link(\"doc.md § S\")])]))\n",
+        ));
+        let errs = validate(&all).unwrap_err();
+        assert!(errs.contains("must target a 0-item box"), "{errs}");
+        // 6h: label-less mention of a defined entity passes
+        let mut all = infra();
+        all.extend(entries("foo(db.doc([text.para([text.link(int())])]))\n"));
+        assert!(validate(&all).is_ok(), "6h: {:?}", validate(&all));
+    }
+
+    #[test]
+    fn validator_shape_arities_distinct() {
+        // ADR-0036: at most one db.shape per arity; the infra baseline
+        // carries text.link's arity-1 and arity-2 shapes and passes.
+        assert!(
+            validate(&infra()).is_ok(),
+            "infra with per-arity shapes: {:?}",
+            validate(&infra())
+        );
+        // two same-length shapes are the ambiguous-clause analog
+        let text = concat!("color.rgba(db.doc(\"c\") db.shape([int()]) db.shape([string()]))\n");
+        let errs = validate(&entries(text)).unwrap_err();
+        assert!(errs.contains("two db.shape datoms of arity 1"), "{errs}");
     }
 
     /// Minimal self-contained entry set: infrastructure + every TYPE_CAPABLE
@@ -717,7 +785,7 @@ mod tests {
             "text.em(db.doc(\"tem\") db.schema(text.inline()) db.shape([list.of(union(string(), text.inline()))]))\n",
             "text.strong(db.doc(\"ts\") db.schema(text.inline()) db.shape([list.of(union(string(), text.inline()))]))\n",
             "text.code(db.doc(\"tc\") db.schema(text.inline()) db.shape([string()]))\n",
-            "text.link(db.doc(\"tl\") db.schema(text.inline()) db.shape([value(), list.of(union(string(), text.inline()))]))\n",
+            "text.link(db.doc(\"tl\") db.schema(text.inline()) db.shape([value()]) db.shape([value(), list.of(union(string(), text.inline()))]))\n",
         ))
     }
 

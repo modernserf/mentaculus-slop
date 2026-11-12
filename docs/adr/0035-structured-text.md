@@ -1,6 +1,6 @@
 # ADR-0035: Structured text — block/inline values for `db.doc` and beyond
 
-- **Status**: Accepted
+- **Status**: Accepted (decision 3's bare-0-item-box mention convention was later replaced by the label-less `text.link` form, enabled by `db.shape`'s per-arity shapes — see [ADR-0036](0036-per-arity-shapes.md))
 - **Date**: 2026-11-12
 
 ## Context
@@ -31,7 +31,7 @@ Forces:
 - `text.strong(inlines)` — strong importance.
 - `text.code(string)` — a verbatim run. The slot is a **string**, not inline content: code cannot carry markup, so nesting is structurally impossible rather than conventionally discouraged.
 - `text.link(target, inlines)` — a hyperlink; `target` is an arbitrary value (decision 7), `inlines` the label.
-- **A bare 0-item box in inline position is an entity mention** — the ref-value shape (ADR-0019): a mention of the entity its tag names, its label synthesized by the view from the entity's `db.ident`. This is the compact spelling for the glossary's dominant cross-reference ("the `db.shape` attr" → `db.shape()` inline), and because every box head inside a glossary entry must resolve (the validator's ident-resolution check), **mentions are validated references for free**. Same accepted caveat as uuids: a 0-item box is indistinguishable from any other 0-item box by shape — the convention is positional. One collision is forced by the collection literals: `list()` is the empty list (bracket sugar, ADR-0004's value model), so the `list` entity cannot be mentioned with a 0-item box — its mentions are spelled in prose or as code runs (`map()` is unaffected: brace literals have their own syntax, so `map()` is a genuine mention).
+- `text.link(target)` — the **label-less form is the entity mention**: the target is a 0-item box (the ref-value shape, ADR-0019) naming the entity its tag refers to, its label synthesized by the view from the entity's `db.ident` — the wiki-style `[[target]]` beside the labeled `text.link(target, inlines)`. Declared, not conventional: `db.shape` is per-arity (ADR-0036), so the case carries both shapes. This is the compact spelling for the glossary's dominant cross-reference ("the `db.shape` attr" → `text.link(db.shape())` inline), and because every box head inside a glossary entry must resolve (the validator's ident-resolution check), **mentions are validated references for free**. The bare 0-item box is no longer a run — inline content is exactly the declared union — so no positional reading and no use-vs-mention ambiguity: the bare box was a silent, undeclared member of the slot's union ("any 0-item box"), and wrapping makes the mention a declared case with a checked slot. The collection-literal collision dissolves with the convention: `list()` is the empty list (bracket sugar, ADR-0004's value model) — which *is* a 0-item box whose head names the `list` entity — and in target position the only reading is "target", so `text.link(list())` mentions the `list` entity, which the bare form could never spell; `map()` is unaffected either way (brace literals have their own syntax, so `map()` is a genuine 0-item box). Same accepted caveat as uuids: no type expression distinguishes a 0-item box from any other, so the label-less form's 0-item-box requirement is a validator check, not a shape.
 
 Nesting is by shape, not rule: `em`/`strong`/`link` hold inline content and may contain other inline boxes; authoring convention keeps it shallow (one level, no em-in-em).
 
@@ -48,11 +48,11 @@ Nesting is by shape, not rule: `em`/`strong`/`link` hold inline content and may 
 
 No target vocabulary is engine-enforced: a view resolves the targets it knows and renders unknown ones inert (label content only, no link affordance). The target is data, so new target kinds need no type change.
 
-**8. Relation to views.** The document is data; rendering is a view. The standard **doc view** (view code, not a glossary entity — views are not entities) renders one section per block — the section being ADR-0010's unit of independent re-render and damage tracking — and lays each block's runs as `ui.text` spans; the protocol's published wrap rule does the line breaking, so layout stays view-computed per ADR-0010. Entity mentions and resolvable links render as links (click-through to the target's doc or morph); headings render in the heading style per the view's role→style table. No display-protocol change is required: docs are ordinary values rendered by an ordinary view.
+**8. Relation to views.** The document is data; rendering is a view. The standard **doc view** (view code, not a glossary entity — views are not entities) renders one section per block — the section being ADR-0010's unit of independent re-render and damage tracking — and lays each block's runs as `ui.text` spans; the protocol's published wrap rule does the line breaking, so layout stays view-computed per ADR-0010. Entity mentions and resolvable links render as links (click-through to the target's doc or morph) — the mention's label synthesized from the target entity's `db.ident`; headings render in the heading style per the view's role→style table. No display-protocol change is required: docs are ordinary values rendered by an ordinary view.
 
-**9. Value-model inheritance.** Equality, total ordering, and groundness are inherited — boxes order id-first, lists element-wise, strings byte-wise — so documents sort among stored values and serve as map keys with no new ordering rule. Docs stored in `db.doc` are ground: inline leaves are strings, mentions are 0-item boxes (the ref-value shape), markup boxes carry ground slots.
+**9. Value-model inheritance.** Equality, total ordering, and groundness are inherited — boxes order id-first, lists element-wise, strings byte-wise — so documents sort among stored values and serve as map keys with no new ordering rule. Docs stored in `db.doc` are ground: inline leaves are strings, mention targets are 0-item boxes (the ref-value shape), markup boxes carry ground slots.
 
-**10. Glossary and validation.** The `text.*` entities are glossary entries (the enum schemas `text.block`/`text.inline` extending `db.type()` via `db.schema.extends` — the `db.error` pattern; the case entities with their `db.shape`s; `text.of` as a predicate). The validator (`src/validator.rs`) learns the structured `db.doc` form: string or block list, known block/inline heads, slot arities, string leaves in `code`, inline-content slots well-formed.
+**10. Glossary and validation.** The `text.*` entities are glossary entries (the enum schemas `text.block`/`text.inline` extending `db.type()` via `db.schema.extends` — the `db.error` pattern; the case entities with their `db.shape`s; `text.of` as a predicate). The validator (`src/validator.rs`) learns the structured `db.doc` form: string or block list, known block/inline heads, slot arities, string leaves in `code`, inline-content slots well-formed, the label-less link's target a 0-item box; and per ADR-0036, at most one `db.shape` per arity per entity.
 
 ### Usage sketch
 
@@ -60,12 +60,12 @@ No target vocabulary is engine-enforced: a view resolves the targets it knows an
 db.shape(
     db.doc([
         text.para([
-            "The declarative type shape of a box-valued entity: one value, a type expression."
+            "The declarative type shape of a box-valued entity: one type list per arity."
         ])
         text.para([
-            "One datom per attr: repeating ",
-            db.shape(),
-            " would mean two independent shapes, so the shape is a single list argument."
+            "The list's length is the arity it governs: repeating ",
+            text.link(db.shape()),
+            " means two independent shapes, one per arity — never competing (ADR-0036)."
         ])
         text.para(["See ",
             text.link("database.md § Types", ["Types in database.md"]), "."])
@@ -87,4 +87,6 @@ db.shape(
   - **Visual markup boxes** (`bold(...)`/`italic(...)`): couples the value to one rendering and preempts #23; roles keep docs portable across themes and renders.
   - **Splitting `db.doc` into plain and structured attrs**: one concept, two homes — the union with `text.of` normalization is one attr.
   - **Explicit section-tree blocks**: a heading in a flat sequence carries the same information with one less nesting level; markdown and HTML both start flat.
+  - **The bare 0-item box as the inline mention** (the original decision 3): a positional, undeclared member of the inline slot's declared union — the slot type said `union(string(), text.inline())` while the grammar admitted any 0-item box. Replaced by the label-less `text.link` (ADR-0036), which also made the `list` entity mentionable for the first time.
+  - **A sibling `text.ref(target)` case** for the mention: one concept, two cases, two render paths; the label-less `text.link` is the same concept once `db.shape` is per-arity (ADR-0036).
   - **Level-carrying headings now**: no concrete need; the glossary's sections are single-level, and levels join when a doc needs them.

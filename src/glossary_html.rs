@@ -17,13 +17,14 @@
 //! `<em>`/`<strong>`/`<code>`. Every other attr value renders as a
 //! `<pre><code>` block in concrete syntax.
 //!
-//! Links: a bare 0-item box inline (an entity mention, ADR-0035) and a
-//! `text.link` with a 0-item box target render as in-page `#fragment`
-//! links — but only when the named entity exists in the file (unknown
-//! heads fall back to inert `<code>`). A `text.link` with a string target
-//! (the docs' file-plus-section spelling) renders with the raw target as
-//! `href` and `class="doc"`: broken by design in this pass, marked so a
-//! later pass can find and resolve them.
+//! Links: a `text.link` with a 0-item box target renders as an in-page
+//! `#fragment` link — but only when the named entity exists in the file
+//! (unknown heads fall back to inert `<code>`). The label-less one-slot
+//! form is the entity mention (ADR-0036): its label synthesizes from the
+//! target's head. A `text.link` with a string target (the docs'
+//! file-plus-section spelling) renders with the raw target as `href` and
+//! `class="doc"`: broken by design in this pass, marked so a later pass
+//! can find and resolve them.
 //!
 //! Invocation: `cargo run -- render-glossary [input [output]]` — defaults
 //! `docs/glossary.mnt` → `target/glossary.html` (gitignored with the rest
@@ -273,8 +274,23 @@ fn inline_html(run: &Ast, names: &HashSet<&str>, out: &mut String) {
         Ast::Box { head, items } if head == "text.link" && items.len() == 2 => {
             link_html(&items[0].node, &items[1].node, names, out);
         }
-        // Bare 0-item box: an entity mention (the ref-value shape,
-        // ADR-0019/0035) — link in-page when the entity exists.
+        // Label-less text.link: the entity mention (ADR-0036) — the label
+        // synthesizes from the target's head. In-page when the entity
+        // exists; inert `<code>` otherwise.
+        Ast::Box { head, items } if head == "text.link" && items.len() == 1 => {
+            mention_html(&items[0].node, names, out);
+        }
+        other => {
+            // Not a known inline shape: render as verbatim code rather
+            // than guessing at markup.
+            out.push_str(&format!("<code>{}</code>", esc(&syntax(other))));
+        }
+    }
+}
+
+fn mention_html(target: &Ast, names: &HashSet<&str>, out: &mut String) {
+    match target {
+        // 0-item box target: in-system navigation — in-page when resolvable.
         Ast::Box { head, items } if items.is_empty() => {
             if names.contains(head.as_str()) {
                 out.push_str(&format!(
@@ -285,11 +301,9 @@ fn inline_html(run: &Ast, names: &HashSet<&str>, out: &mut String) {
                 out.push_str(&format!("<code>{0}()</code>", esc(head)));
             }
         }
-        other => {
-            // Not a known inline shape: render as verbatim code rather
-            // than guessing at markup.
-            out.push_str(&format!("<code>{}</code>", esc(&syntax(other))));
-        }
+        // Label synthesis is defined for entity targets only; anything else
+        // renders inert (the validator rejects it in checked-in data).
+        other => out.push_str(&format!("<code>{}</code>", esc(&syntax(other)))),
     }
 }
 
@@ -529,9 +543,9 @@ mod tests {
     fn renders_blocks_inlines_and_mentions() {
         let src = r#"value(
     db.doc([
-        text.para(["datum: ", int(), " and ", text.code("x < y"), ".", text.em("em"), text.strong("s")])
+        text.para(["datum: ", text.link(int()), " and ", text.code("x < y"), ".", text.em("em"), text.strong("s")])
         text.heading(["Ordering"])
-        text.items([["plain"], [float(), " after ", text.code("z")]])
+        text.items([["plain"], [text.link(float()), " after ", text.code("z")]])
     ])
 )
 int(db.doc("n"))

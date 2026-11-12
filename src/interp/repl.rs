@@ -1135,7 +1135,7 @@ mod tests {
         );
         assert!(
             out.ends_with(&concat!(
-                "conforms to \", value(), \".\"])]}\n",
+                "conforms to \", text.link(value()), \".\"])]}\n",
                 "v = _\n",
                 " ? fail()\n",
                 "> ok()\n",

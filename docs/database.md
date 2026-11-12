@@ -105,14 +105,14 @@ A **type expression** is a declarative value — data, not a program — drawn f
 
 Type expressions appear in three places: as `db.attr.type(...)` values, as predicate signatures (future), and as arguments to `type.check`. Entities whose instances may appear in type position are members of the `db.type` schema — declared directly (`db.schema(db.type())` on `union`, `list.of`, `map.of`) or through **schema subsumption**: a schema may extend another via `db.schema.extends` (`value` and `db.schema` extend `db.type`), and membership is transitive through extends edges. `db.schema` membership itself is the metaclass relation — "instances of" — not inheritance; `db.schema.extends` is the inheritance edge. See the [glossary](glossary.mnt).
 
-`db.shape` is **purely positional** and holds **one value**: a type expression written as a list `[T1, ..., Tn]` whose items are the types of the box's items, in order — the same convention as `db.attr.type([int(), int()])`. Carrying `db.shape` is itself the declaration that an entity's instances are box values (there is no separate `shape` schema). The positional grammar has no rest-parameter notation, so variadic shapes (e.g. `list`) are documented in their glossary entries rather than encoded.
+`db.shape` is **purely positional** and holds **one value per arity**: a type expression written as a list `[T1, ..., Tn]` whose items are the types of the box's items, in order — the same convention as `db.attr.type([int(), int()])`. The list's length is the arity it governs, so an entity may carry several `db.shape` datoms — one per arity, at most one per arity (two of the same length are the shape-analog of `db.error.ambiguous_clause` — [ADR-0036](adr/0036-per-arity-shapes.md)). Carrying `db.shape` is itself the declaration that an entity's instances are box values (there is no separate `shape` schema). The positional grammar has no rest-parameter notation, so true-variadic shapes (e.g. `list`) are documented in their glossary entries rather than encoded; per-arity shapes cover the finite case (`text.link`'s optional label, ADR-0035).
 
 #### Matching rules
 
 How a value matches a type expression depends on the kind of value:
 
 1. **Entity values match by schema membership.** `color.transparent()` matches `color()` because it declares `db.schema(color())` — the schema's membership datom is the evidence.
-2. **Box values match by the `db.shape` of the head ident, transitively.** `color.rgba(0, 0, 0, 1.0)` matches `color()` because `color.rgba` declares `db.schema(color())` *and* its `db.shape([int(), int(), int(), float()])` accepts the box's items. `color.rgba("hello")` fails `color()`: the membership datom is present, but the items do not match `color.rgba`'s declared shape.
+2. **Box values match by the `db.shape` of the head ident, transitively.** `color.rgba(0, 0, 0, 1.0)` matches `color()` because `color.rgba` declares `db.schema(color())` *and* its `db.shape([int(), int(), int(), float()])` — the shape whose length matches the box's arity (ADR-0036) — accepts the box's items. `color.rgba("hello")` fails `color()`: the membership datom is present, but the items do not match `color.rgba`'s declared shape. A box whose arity has no shape on its head fails the same way.
 
 The two rules compose: matching `value` against `T` succeeds when `T = value()`, when `T` is a schema ref and `value` is a member (or a conforming box member), when `T` is a constructor/`union(...)` and the item-wise or membership-wise rules apply, or when `T` is a type variable (unifying it).
 
@@ -157,7 +157,7 @@ ll.nil(
 )
 ```
 
-No named shape items are needed: the purely positional grammar suffices — `[t, ll(t)]` puts the type variable and its recursive reference in positions. A `db.shape` datom holds a single value (repeating the attr would mean two independent shapes), so the shape is written as one list argument.
+No named shape items are needed: the purely positional grammar suffices — `[t, ll(t)]` puts the type variable and its recursive reference in positions. A `db.shape` datom holds a single list — one shape per (entity, arity), keyed by the list's length ([ADR-0036](adr/0036-per-arity-shapes.md)) — so the shape is written as one list argument.
 
 ### Code as Data
 
