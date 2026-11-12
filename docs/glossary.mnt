@@ -100,7 +100,7 @@ list(
     end
 )
 clause(
-    db.doc("Head (parameter list) + body (predicate list), represented as a \"clause\" box containing two \"list\" boxes. Its box shape is positional: (list-of-parameters, list-of-predicates); the parameter types themselves are not fixed, so no db.shape is encoded.")
+    db.doc("Head (parameter list) + body (predicate list), represented as a \"clause\" box containing two \"list\" boxes; the serialization value carries a third list of capture pairs (ADR-0033). Its box shape is positional: (list-of-parameters, list-of-predicates, list-of-capture-pairs); the parameter types themselves are not fixed, so no db.shape is encoded. Anonymous clause literals capture lexically (ADR-0033): a free name that resolves in the enclosing scope at lowering is captured as a (slot, caller term) pair — call time aliases slot and caller, so reads see the enclosing binding; named definitions and clause values are environment-free.")
 )
 
 predicate(
@@ -957,6 +957,10 @@ list.member(
         test.fail(list.member(3, [1, 2, 1]))
         test.eq([1, 2, 1], [x for list.member(x, [1, 2, 1])])
         test.eq([1, 5], [a for list.member([a, 2], [[1, 2], [3, 4], [5, 2]])])
+        l = [1, 2, 1]
+        test.eq([1, 2, 1], [x for list.member(x, l)])
+        pairs = [[1, 2], [3, 4], [5, 2]]
+        test.eq([1, 5], [a for list.member([a, 2], pairs)])
     end
 )
 
@@ -1007,6 +1011,10 @@ list.map(
         test.eq(both, [0, 0, 1])
         list.map(kept, [1, 2, 3], [y, x]:: x > 1, y = x end)
         test.eq(kept, [2, 3])
+        k = 10
+        f = [y, x]:: y = x + k end
+        list.map(shifted, [1, 2], f)
+        test.eq(shifted, [11, 12])
     end
 )
 
@@ -1029,6 +1037,8 @@ map.collect(
     test()::
         map.collect(pairs, [k, v]:: range.to(k, 0, 3), v = k end)
         test.eq(pairs, {0 => 0, 1 => 1, 2 => 2})
+        src = {1 => 10, 2 => 20}
+        test.eq({1 => 11, 2 => 21}, {k => v + 1 for map.item(k, v, src)})
     end
 )
 
@@ -1110,6 +1120,9 @@ map.item(
     test()::
         test.eq([1, 2], [k for map.item(k, v, {2 => 20, 1 => 10})])
         test.eq([10, 20], [v for map.item(k, v, {2 => 20, 1 => 10})])
+        m = {2 => 20, 1 => 10}
+        test.eq([1, 2], [k for map.item(k, v, m)])
+        test.eq([10, 20], [v for map.item(k, v, m)])
         map.item(2, found, {1 => 10, 2 => 20})
         test.eq(found, 20)
         test.fail(map.item(2, any_v, {1 => 10, 2}))
@@ -1137,6 +1150,8 @@ map.values(
     test()::
         map.values(vs, {2, 1 => 10})
         test.eq(vs, [10])
+        m = {2, 1 => 10, 3 => 30}
+        test.eq([10, 30], [v for map.item(k, v, m)])
     end
 )
 

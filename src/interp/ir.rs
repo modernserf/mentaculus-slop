@@ -58,7 +58,7 @@ pub enum Term {
         /// value shape `clause(head, predicates)` (language.md § Clause) — and
         /// for bare variable heads (`err::` → `Some(var(err))`). `None` for
         /// anonymous `[params]:: body end` clause literals, whose value form
-        /// stays `clause(params, predicates)`. Predicate-position named definitions
+        /// stays `clause([params], [predicates])`. Predicate-position named definitions
         /// ([`Predicate::Define`]) also carry `head: Some(box(name, params))`, so
         /// the store's clause, its materialized value, and `predicate_value`'s
         /// Define arm all agree on the documented shape. `params` is kept
@@ -71,6 +71,28 @@ pub enum Term {
         head: Option<Box<Term>>,
         params: Vec<Term>,
         body: Vec<Predicate>,
+        /// Lexical capture (ADR-0033), anonymous clause literals only —
+        /// named/bare-head forms are definition-like and capture nothing.
+        /// A free name in the literal that resolves in the enclosing scope
+        /// captures it: the lowerer mints a fresh **slot** variable (kept
+        /// in the clause's own scope under the captured name, so later
+        /// occurrences co-refer) and records the pair
+        /// `(slot, caller_term)` — the slot is clause-owned and renames
+        /// with the tree; the caller term is the enclosing scope's live
+        /// variable and NEVER renames. Call time appends the caller terms
+        /// as extra arguments: unifying slot ↔ caller term aliases them,
+        /// so reads see the enclosing binding and writes go through
+        /// (relational sharing via ordinary call mechanics — the clause
+        /// stays self-contained, and the collect/call alpha-renames need
+        /// no skip set). Materialization drops `captures` and freezes the
+        /// slots (bound → values, unbound → detached trails): the value
+        /// form records the pairs as the clause box's third item, so the
+        /// DB round trip re-links them — `value_to_term`'s id-preserving
+        /// conversion plus `stored_clause_body`'s one-map rename (which
+        /// deliberately includes the caller terms) reconnects captures to
+        /// the consuming clause call's fresh ids.
+        capture_slots: Vec<Term>,
+        captures: Vec<Term>,
     },
 }
 

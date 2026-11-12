@@ -60,20 +60,42 @@ pub fn materialize(subst: &Subst, t: &Term) -> Option<Value> {
             }
             Some(Value::map(m))
         }
-        Term::Clause { head, params, body } => {
-            // language.md § Clause: a clause is a `clause` box of two boxes.
-            // Headful forms (`h(p):: body end` / `err:: body end`) materialize
-            // to `clause(head, [predicates])` — the documented named shape, the
-            // head box folding its params. Anonymous forms stay
-            // `clause([params], [predicates])`.
+        Term::Clause {
+            head,
+            params,
+            body,
+            capture_slots,
+            captures,
+        } => {
+            // language.md § Clause: a clause is a `clause` box of three boxes
+            // (ADR-0033's serialization). Headful forms (`h(p):: body end` /
+            // `err:: body end`) materialize to `clause(head, [predicates],
+            // [captures])` — the documented named shape, the head box folding
+            // its params. Anonymous forms stay `clause([params], [predicates],
+            // [captures])`. The third item is the capture pairs — each a
+            // 2-item list `[slot, caller_term]` — frozen: a bound slot
+            // materializes its binding (a value), an unbound one stays a
+            // detached trail; the caller term materializes the same way.
+            // Data is environment-free: the pairs record the linkage so the
+            // DB round trip can re-link (value_to_term is id-preserving and
+            // stored_clause_body renames the whole reconstruction with one
+            // map), never to carry a live environment.
             let mut gs = im::Vector::new();
             for g in body {
                 gs.push_back(predicate_value(subst, g)?);
             }
+            let mut cs = im::Vector::new();
+            for (slot, term) in capture_slots.iter().zip(captures.iter()) {
+                let (Some(sv), Some(tv)) = (materialize(subst, slot), materialize(subst, term))
+                else {
+                    return None;
+                };
+                cs.push_back(Value::list(vec![sv, tv]));
+            }
             match head {
                 Some(h) => Some(Value::box_(
                     crate::idents::CLAUSE,
-                    vec![materialize(subst, h)?, Value::list(gs)],
+                    vec![materialize(subst, h)?, Value::list(gs), Value::list(cs)],
                 )),
                 None => {
                     let mut ps = im::Vector::new();
@@ -82,7 +104,7 @@ pub fn materialize(subst: &Subst, t: &Term) -> Option<Value> {
                     }
                     Some(Value::box_(
                         crate::idents::CLAUSE,
-                        vec![Value::list(ps), Value::list(gs)],
+                        vec![Value::list(ps), Value::list(gs), Value::list(cs)],
                     ))
                 }
             }
@@ -184,7 +206,13 @@ fn predicate_value(subst: &Subst, g: &Predicate) -> Option<Value> {
             }
             Some(Value::box_(
                 crate::idents::CLAUSE,
-                vec![Value::box_(crate::idents::id(name), ps), Value::list(gs)],
+                vec![
+                    Value::box_(crate::idents::id(name), ps),
+                    Value::list(gs),
+                    // Capture pairs (ADR-0033): definitions are
+                    // definition-like — no captures.
+                    Value::list(im::Vector::new()),
+                ],
             ))
         }
     }
@@ -721,6 +749,8 @@ mod tests {
             head: None,
             params: vec![var("out")],
             body: vec![catch],
+            capture_slots: Vec::new(),
+            captures: Vec::new(),
         };
         // materialize: the catch call box with the handler-as-clause shape
         let v = materialize(&subst, &clause).unwrap();
@@ -794,6 +824,8 @@ mod tests {
         let clause = Term::Clause {
             head: None,
             params: vec![p.clone()],
+            capture_slots: Vec::new(),
+            captures: Vec::new(),
             body: vec![
                 Predicate::Call {
                     head: ">=".into(),
@@ -808,7 +840,11 @@ mod tests {
         let v = materialize(&subst, &clause).unwrap();
         let (id, items) = v.resolve_box().unwrap();
         assert_eq!(id, crate::idents::CLAUSE);
-        assert_eq!(items.len(), 2);
+        assert_eq!(
+            items.len(),
+            3,
+            "params, predicates, capture pairs (ADR-0033)"
+        );
         let (params_head, _) = items[0].resolve_box().unwrap();
         assert_eq!(params_head, crate::idents::LIST);
         // body predicates materialize as their operator boxes
@@ -840,6 +876,8 @@ mod tests {
             head: None,
             params: vec![a.clone()],
             body: vec![if_else],
+            capture_slots: Vec::new(),
+            captures: Vec::new(),
         };
         let v = materialize(&subst, &clause).unwrap();
         let (id, items) = v.resolve_box().unwrap();
@@ -879,12 +917,16 @@ mod tests {
                     head: "ok".into(),
                     args: vec![],
                 }],
+                capture_slots: Vec::new(),
+                captures: Vec::new(),
             },
         };
         let outer = Term::Clause {
             head: None,
             params: vec![x.clone()],
             body: vec![define],
+            capture_slots: Vec::new(),
+            captures: Vec::new(),
         };
         let v = materialize(&subst, &outer).unwrap();
         let (id, items) = v.resolve_box().unwrap();

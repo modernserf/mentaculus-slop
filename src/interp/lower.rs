@@ -133,6 +133,22 @@ struct Lowerer<'t> {
     named: Vec<(String, VarId)>,
     /// Splat hoists pending for the innermost enclosing predicate (ADR-0013).
     hoisted: Vec<Predicate>,
+    /// Lexical capture (ADR-0033), anonymous clause literals only: parallel
+    /// vectors of (capture slot, caller term). The slot is a clause-owned
+    /// variable minted under the captured name (later occurrences of the name
+    /// resolve to it, so co-references share one slot); the caller term is
+    /// the enclosing scope's variable. `lower_clause` drains both from the
+    /// base index — entries pushed while lowering an enclosing clause belong
+    /// to that clause, not this one.
+    capture_slots: Vec<Term>,
+    captures: Vec<Term>,
+    /// Capture-mode flag (anonymous clause literals only) and the scope
+    /// depth at which the capture walk stops — the innermost enclosing
+    /// NAMED definition's scope (definitions are environment-free; an
+    /// inline literal inside a definition captures the definition's locals,
+    /// never the lowering context outside it).
+    capture: bool,
+    named_boundary: usize,
 }
 
 /// The head shape of a clause literal being lowered (phase ④).
@@ -157,6 +173,10 @@ impl<'t> Lowerer<'t> {
             scopes: vec![HashMap::new()],
             named: Vec::new(),
             hoisted: Vec::new(),
+            capture_slots: Vec::new(),
+            captures: Vec::new(),
+            capture: false,
+            named_boundary: 0,
         }
     }
 
@@ -165,8 +185,47 @@ impl<'t> Lowerer<'t> {
     }
 
     /// Resolve (or introduce) the variable for a named ident. Repeated names
-    /// in the same scope share one `VarId`.
+    /// in the same scope share one `VarId`. In capture mode (anonymous clause
+    /// literals, ADR-0033) a top-scope miss walks the enclosing scopes down
+    /// to `named_boundary`: a hit there CAPTURES — the lowerer mints a fresh
+    /// slot into the clause scope under the name (later occurrences resolve
+    /// to the slot, so co-references share it), records the caller term, and
+    /// returns the slot; call time unifies slot ↔ caller term, which is the
+    /// sharing. A full miss mints clause-locally, as before. `_` never
+    /// reaches here (fresh unnamed at the expression arm).
     fn named_var(&mut self, name: &str) -> Term {
+        if let Some(id) = self.scopes.last().expect("at least one scope").get(name) {
+            return Term::Var {
+                name: Some(name.to_string()),
+                id: id.clone(),
+            };
+        }
+        if self.capture && self.scopes.len() - 1 > self.named_boundary {
+            let walk: Vec<Option<VarId>> = self.scopes[self.named_boundary..self.scopes.len() - 1]
+                .iter()
+                .rev()
+                .map(|scope| scope.get(name).cloned())
+                .collect();
+            if let Some(Some(id)) = walk.into_iter().find(|hit| hit.is_some()) {
+                let slot = VarId::fresh();
+                self.scopes
+                    .last_mut()
+                    .expect("at least one scope")
+                    .insert(name.to_string(), slot.clone());
+                self.capture_slots.push(Term::Var {
+                    name: Some(name.to_string()),
+                    id: slot.clone(),
+                });
+                self.captures.push(Term::Var {
+                    name: Some(name.to_string()),
+                    id,
+                });
+                return Term::Var {
+                    name: Some(name.to_string()),
+                    id: slot,
+                };
+            }
+        }
         let scope = self.scopes.last_mut().expect("at least one scope");
         let id = match scope.get(name) {
             Some(id) => id.clone(),
@@ -507,6 +566,25 @@ impl<'t> Lowerer<'t> {
         body: &[Spanned<Ast>],
     ) -> Result<Term, LowerError> {
         self.scopes.push(HashMap::new());
+        // Lexical capture (ADR-0033): anonymous clause literals capture —
+        // free names that resolve in the enclosing scopes alias them. The
+        // capture walk stops at `named_boundary`, the scope depth of the
+        // innermost enclosing NAMED definition (definitions are global and
+        // environment-free: an inline literal inside a definition captures
+        // the definition's locals, never the context the definition was
+        // lowered in). Named and bare-head forms are definition-like and
+        // never capture.
+        let saved_boundary = self.named_boundary;
+        let saved_capture = self.capture;
+        let captures_base = self.captures.len();
+        match head {
+            ClauseHead::Anonymous => self.capture = true,
+            ClauseHead::Named(_) | ClauseHead::Var(_) => {
+                self.capture = false;
+                // The pushed scope's index (len is already post-push).
+                self.named_boundary = self.scopes.len() - 1;
+            }
+        }
         let hoist_base = self.hoisted.len();
         let mut pt = Vec::with_capacity(params.len());
         for p in params {
@@ -523,6 +601,10 @@ impl<'t> Lowerer<'t> {
         }
         fused.extend(param_hoists);
         self.scopes.pop();
+        self.named_boundary = saved_boundary;
+        self.capture = saved_capture;
+        let capture_slots: Vec<Term> = self.capture_slots.drain(captures_base..).collect();
+        let captures: Vec<Term> = self.captures.drain(captures_base..).collect();
         // The head term: `Some(box(name, params))` for named forms (the
         // documented `clause(name(params), predicates)` value shape), `Some(var)`
         // for bare-variable heads, `None` for anonymous forms.
@@ -542,6 +624,8 @@ impl<'t> Lowerer<'t> {
             head: head_term.map(Box::new),
             params: pt,
             body: fused,
+            capture_slots,
+            captures,
         })
     }
 
@@ -556,18 +640,16 @@ impl<'t> Lowerer<'t> {
     /// splats innermost-first, and a comprehension nested inside another
     /// splat composes without new rules.
     ///
-    /// **Free variables are clause-local** (plan pin): `lower_clause` lowers
-    /// the binding and the body predicates in a fresh scope, and the collect's
-    /// alpha-rename at run time covers the whole clause tree — a body predicate
-    /// cannot co-refer with an enclosing variable (`y = 5, l = [x for ok(),
-    /// x = y]` collects `[_]`, not `[5]` — the body's `y` is a fresh,
-    /// never-bound clause var). This matches the direct spelling
-    /// `list.collect(l, [x]:: … end)` exactly (inline clause literals have
-    /// their own scope — phase-② behavior) and is forced by the
-    /// architecture: whole-tree renaming would detach any outer alias.
-    /// ADR-0014's "the body predicates see exactly the enclosing scope" reads as
-    /// "scope = the desugared clause literal's own scope at the point of
-    /// use" — flagged for the next doc pass.
+    /// **Free variables capture** (ADR-0033): the desugared clause literal
+    /// is anonymous, so its free names resolve through the enclosing scopes
+    /// (down to `named_boundary`) and record (slot, caller term) pairs —
+    /// `y = 5, l = [x for ok(), x = y]` collects `[5]`. This is exactly
+    /// ADR-0014's original prose ("the body predicates see exactly the
+    /// enclosing scope at the point of use"), which the interim plan pin
+    /// (clause-local bodies) superseded and this ADR restores. Call time
+    /// aliases slot ↔ caller term, so the collect/call alpha-renames need
+    /// no skip set: the clause stays self-contained (slots rename with the
+    /// tree; caller terms never rename).
     fn lower_comprehension(
         &mut self,
         bindings: &[Spanned<Ast>],
@@ -929,27 +1011,51 @@ mod tests {
     }
 
     #[test]
-    fn comprehension_free_variables_are_clause_local() {
-        // Plan pin: the binding and body predicates lower in lower_clause's
-        // fresh scope, and the collect's alpha-rename covers the whole
-        // clause tree — a body predicate cannot co-refer with an enclosing
-        // variable. `y = 5, l = [x for ok(), x = y]` collects [_], not [5].
+    fn comprehension_free_variables_capture_the_enclosing_scope() {
+        // ADR-0033: a free name in an anonymous clause body that resolves in
+        // the enclosing scope captures it — the lowered clause records a
+        // (slot, caller term) pair, and the body co-refers with the caller's
+        // variable through the slot. `y = 5, l = [x for ok(), x = y]`
+        // collects [5], not [_].
         let (predicate, named) = lower_src("y = 5, l = [x for ok(), x = y]").unwrap();
         let top_y = &named.iter().find(|(n, _)| n == "y").expect("top-level y").1;
         let predicates = flat(&[predicate]);
         let Predicate::Call { args, .. } = &predicates[1] else {
             panic!("expected the collect hoist")
         };
-        let Term::Clause { body, .. } = &args[1] else {
+        let Term::Clause {
+            body,
+            capture_slots,
+            captures,
+            ..
+        } = &args[1]
+        else {
             panic!("expected the inline clause")
         };
+        // The capture pair: slot (clause-owned, named y) + caller term (the
+        // top-level y's VarId).
+        assert_eq!(capture_slots.len(), 1, "one capture: y");
+        let Term::Var {
+            id: slot_y,
+            name: slot_name,
+        } = &capture_slots[0]
+        else {
+            panic!("expected a slot var")
+        };
+        assert_eq!(slot_name.as_deref(), Some("y"));
+        let Term::Var { id: caller_y, .. } = &captures[0] else {
+            panic!("expected a caller term")
+        };
+        assert_eq!(caller_y, top_y, "the caller term is the enclosing y");
+        // The body co-refers with the SLOT (the collect renames slots with
+        // the tree; the caller terms never rename).
         let Predicate::Call { args, .. } = &body[1] else {
             panic!("expected =(x, y)")
         };
         let Term::Var { id: body_y, .. } = &args[1] else {
             panic!("expected a var")
         };
-        assert_ne!(body_y, top_y, "the body's y is a fresh clause var");
+        assert_eq!(body_y, slot_y, "the body's y is the capture slot");
     }
 
     #[test]
@@ -1249,7 +1355,10 @@ mod tests {
         let items = parse_top("[out, min, max]:: out >= min end").unwrap();
         let mut idents = Idents::new();
         let t = lower_term(&items[0], &mut idents).unwrap();
-        let Term::Clause { head, params, body } = t else {
+        let Term::Clause {
+            head, params, body, ..
+        } = t
+        else {
             panic!("expected a clause term")
         };
         assert_eq!(head, None, "anonymous clause literals stay headless");
@@ -1303,7 +1412,10 @@ mod tests {
             panic!("expected Define, got {:?}", predicates[0])
         };
         assert_eq!(name, "double");
-        let Term::Clause { head, params, body } = clause else {
+        let Term::Clause {
+            head, params, body, ..
+        } = clause
+        else {
             panic!("Define carries Term::Clause")
         };
         // phase ④: the stored definition carries its head

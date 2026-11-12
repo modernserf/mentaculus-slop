@@ -88,6 +88,13 @@ Details:
 - **The comprehension's free variables are the hoist site's.** Because the
   desugaring is textual, the body predicates see exactly the enclosing scope at
   the point of use — no capture rules beyond ADR-0013's.
+>
+> **Amendment (2026-11-11, ADR-0033):** this prose is now literally true. An
+> interim plan pin made comprehension bodies clause-local (the collect's
+> alpha-rename was believed to detach shared aliases); ADR-0033's
+> capture-as-extra-arguments mechanism restores the original reading — free
+> names resolve through the enclosing scope at lowering. See
+> [ADR-0033](0033-inline-clause-capture.md).
 - ADR-0005's map pair binding now composes with the splat: `{k => v for ...}`
   is collection in expression position with the same one-mechanism story as
   lists.

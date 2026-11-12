@@ -1093,13 +1093,12 @@ fn term_shape_name(m: &Machine, t: &Term) -> String {
     }
 }
 
-/// The shared predicate-slot check for the collect builtins: `args[1]` must be a
-/// `Term::Clause` — the only callable *value* whose IR survives
-/// materialization (a clause value box cannot round-trip to predicates; callable
-/// clause values wait for the future code-in-DB ADR). Anything else throws
-/// `type_mismatch("predicate", received)`, which makes the comprehension
-/// desugaring (which always synthesizes a clause) the idiomatic form and
-/// keeps `list.collect(l, [x]:: ... end)` direct.
+/// The shared predicate-slot check for the collect builtins: `args[1]` must be
+/// callable — an inline `Term::Clause` literal, or a variable bound to a
+/// stored clause value (reconstructed via `stored_clause_body`, ADR-0033).
+/// Anything else throws `type_mismatch("predicate", received)`, which makes
+/// the comprehension desugaring (which always synthesizes a clause) the
+/// idiomatic form and keeps `list.collect(l, [x]:: ... end)` direct.
 /// The predicate argument of the collect builtins, as `(params, body)` — owned,
 /// since the dynamic path reconstructs. Two accepted forms:
 ///
@@ -1111,9 +1110,23 @@ fn term_shape_name(m: &Machine, t: &Term) -> String {
 ///   Reconstructed via [`stored_clause_body`]; its var ids are allocator-
 ///   fresh (loader-minted, alpha-renamed per write), and the collect
 ///   renames the result anyway (the call_clause discipline).
-fn collect_clause(m: &Machine, t: &Term) -> Result<(Vec<Term>, Vec<Predicate>), Value> {
+fn collect_clause(
+    m: &Machine,
+    t: &Term,
+) -> Result<(Vec<Term>, Vec<Predicate>, Vec<Term>, Vec<Term>), Value> {
     match t {
-        Term::Clause { params, body, .. } => Ok((params.clone(), body.clone())),
+        Term::Clause {
+            params,
+            body,
+            capture_slots,
+            captures,
+            ..
+        } => Ok((
+            params.clone(),
+            body.clone(),
+            capture_slots.clone(),
+            captures.clone(),
+        )),
         _ => {
             let Some(v) = materialize(&m.subst, t) else {
                 // the only None route: a map-shaped arg with a non-ground
@@ -1129,6 +1142,60 @@ fn collect_clause(m: &Machine, t: &Term) -> Result<(Vec<Term>, Vec<Predicate>), 
             }
         }
     }
+}
+
+/// The call-time view of a clause argument (ADR-0033): params, body, and
+/// capture slots alpha-renamed with one map (call_clause's discipline); the
+/// capture caller terms are NOT renamed — they are the enclosing scope's live
+/// variables (for an inline literal) or the already-relinked terms the
+/// clause value's reconstruction produced (for a stored clause value).
+/// `bind` aliases every capture slot with its caller term — the unification
+/// that IS lexical capture: reads see the enclosing binding, writes go
+/// through, and re-collection under backtracking re-binds per solution.
+pub(crate) struct ClauseCall {
+    pub params: Vec<Term>,
+    pub body: Vec<Predicate>,
+    pub captures: Vec<(Term, Term)>, // (renamed slot, caller term)
+}
+
+impl ClauseCall {
+    pub(crate) fn prepare(m: &Machine, t: &Term) -> Result<Self, Value> {
+        let (params, body, cap_slots, cap_terms) = collect_clause(m, t)?;
+        let mut renamed = HashMap::new();
+        let params: Vec<Term> = params
+            .iter()
+            .map(|p| rename_term(&mut renamed, p))
+            .collect();
+        let slots: Vec<Term> = cap_slots
+            .iter()
+            .map(|p| rename_term(&mut renamed, p))
+            .collect();
+        let body: Vec<Predicate> = body
+            .iter()
+            .map(|g| rename_predicate(&mut renamed, g))
+            .collect();
+        Ok(Self {
+            params,
+            body,
+            captures: slots.into_iter().zip(cap_terms).collect(),
+        })
+    }
+}
+
+/// Alias every capture slot with its caller term — the unification that IS
+/// lexical capture (ADR-0033): reads see the enclosing binding, writes go
+/// through, and re-collection under backtracking re-binds per solution.
+pub(crate) fn bind_captures(m: &mut Machine, captures: &[(Term, Term)]) -> Flow {
+    for (slot, term) in captures {
+        let (Some(sv), Some(tv)) = (materialize(&m.subst, slot), materialize(&m.subst, term))
+        else {
+            return Flow::Fail;
+        };
+        if !unify_values(&mut m.subst, &sv, &tv) {
+            return Flow::Fail;
+        }
+    }
+    Flow::Proceed
 }
 
 /// `list.collect/2` — `list.collect(list, predicate)` (ADR-0014's collection
@@ -1156,24 +1223,18 @@ fn collect_clause(m: &Machine, t: &Term) -> Result<(Vec<Term>, Vec<Predicate>), 
 /// fails (`Flow::Fail` — unification-consistent: a one-slot fresh call
 /// against a k-slot head fails to unify).
 pub fn list_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let (params, body) = match collect_clause(m, &args[1]) {
+    let cc = match ClauseCall::prepare(m, &args[1]) {
         Ok(ok) => ok,
         Err(v) => return Flow::Throw(v),
     };
+    let ClauseCall {
+        params,
+        body,
+        captures,
+    } = cc;
     if params.len() != 1 {
         return Flow::Fail;
     }
-    // Alpha-rename the whole clause tree with one map (call_clause's
-    // discipline): the elem alias and the enumerated body share fresh ids.
-    let mut renamed = HashMap::new();
-    let params: Vec<Term> = params
-        .iter()
-        .map(|p| rename_term(&mut renamed, p))
-        .collect();
-    let body: Vec<Predicate> = body
-        .iter()
-        .map(|g| rename_predicate(&mut renamed, g))
-        .collect();
     let elem = Term::Var {
         name: None,
         id: VarId::fresh(),
@@ -1191,6 +1252,11 @@ pub fn list_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flo
         if !unify_values(&mut m.subst, &ev, &hv) {
             return Flow::Fail; // unreachable (both fresh), kept total
         }
+    }
+    // Lexical capture (ADR-0033): alias every capture slot with its caller
+    // term before enumeration.
+    if let Flow::Fail = bind_captures(m, &captures) {
+        return Flow::Fail;
     }
     let mut items = im::Vector::new();
     let enumerated = m.for_each_solution(body, |mch| {
@@ -1229,23 +1295,19 @@ pub fn list_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flo
 /// wins (map semantics; input order is meaningless for maps). Always
 /// succeeds, `{}` on zero solutions.
 pub fn map_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let (params, body) = match collect_clause(m, &args[1]) {
+    let cc = match ClauseCall::prepare(m, &args[1]) {
         Ok(ok) => ok,
         Err(v) => return Flow::Throw(v),
     };
+    let ClauseCall {
+        params,
+        body,
+        captures,
+    } = cc;
     if params.len() != 1 && params.len() != 2 {
         return Flow::Fail;
     }
     let pair_form = params.len() == 2;
-    let mut renamed = HashMap::new();
-    let params: Vec<Term> = params
-        .iter()
-        .map(|p| rename_term(&mut renamed, p))
-        .collect();
-    let body: Vec<Predicate> = body
-        .iter()
-        .map(|g| rename_predicate(&mut renamed, g))
-        .collect();
     let key_elem = Term::Var {
         name: None,
         id: VarId::fresh(),
@@ -1276,6 +1338,11 @@ pub fn map_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
                 return Flow::Fail;
             }
         }
+    }
+    // Lexical capture (ADR-0033): alias every capture slot with its caller
+    // term before enumeration.
+    if let Flow::Fail = bind_captures(m, &captures) {
+        return Flow::Fail;
     }
     let mut map = im::OrdMap::new();
     let enumerated = m.for_each_solution(body, |mch| {
@@ -1329,6 +1396,15 @@ fn value_to_term(v: &Value) -> Result<Term, Value> {
         ValueData::Float(f) => Ok(Term::Float(*f)),
         ValueData::String(s) => Ok(Term::Str(s.clone())),
         ValueData::Bytes(b) => Ok(Term::Bytes(b.clone())),
+        // A clause VALUE stays a plain box here — the generic arm below. Its
+        // inner var trails convert id-verbatim, so when the ENCLOSING
+        // reconstruction (stored_clause_body / stored_predicates) renames the
+        // rebuilt term tree with its one map, a nested clause value's capture
+        // ids co-rename with the consuming clause's params (ADR-0033's
+        // re-link). Turning it into runnable Term::Clause here is neither
+        // needed nor possible: body predicates reconstruct through
+        // stored_predicates, which needs the machine (control constructs
+        // resolve head names through the ident table).
         ValueData::Box { id, items } => {
             let mut out = Vec::with_capacity(items.len());
             for item in items {
@@ -1384,9 +1460,9 @@ fn value_to_term(v: &Value) -> Result<Term, Value> {
 /// - A predicate carried in a var derefs to a box *value* → box form over that
 ///   value (items re-embedded with `value_to_term`, head recovered through
 ///   the reverse-ident table — the reason apply needs it at all); a clause
-///   *value* box throws `type_mismatch("predicate", "clause")` (a materialized
-///   clause value has no IR predicates to call — callable clause values are the
-///   code-in-DB ADR's problem); unbound → `type_mismatch("predicate", "var")`.
+///   *value* box CALLS (ADR-0033): `stored_clause_body` reconstructs the
+///   runnable IR and `call_clause` binds through the params — a clause value
+///   is data, environment-free; unbound → `type_mismatch("predicate", "var")`.
 ///
 /// The args list dispatches at the term level too: a syntactic list's items
 /// are the arg `Term`s (a blanket materialize would strand them as values);
@@ -1394,6 +1470,30 @@ fn value_to_term(v: &Value) -> Result<Term, Value> {
 /// `type_mismatch("list", received)`. In expression position `apply` stays
 /// an inert box; `@apply(...)` hoists a 3-arg call that throws `apply/3
 /// does not exist` at run time (pinned acceptable).
+/// Call a clause *value* (the materialized `clause(...)` box) with the given
+/// args — the ADR-0033 upgrade of apply's old clause-value rejection. The
+/// value reconstructs through [`stored_clause_body`] (params, body, capture
+/// pairs) and calls via `call_clause`: bindings flow through the params only
+/// — a clause value is data, environment-free (its capture caller terms are
+/// frozen values or detached trails from materialization).
+fn call_clause_value(m: &mut Machine, v: &Value, list_items: &[Term]) -> Flow {
+    let (params, body, slots, caps) = match stored_clause_body(m, v) {
+        Ok(ok) => ok,
+        Err(e) => return Flow::Throw(e),
+    };
+    if list_items.len() != params.len() {
+        return Flow::Fail;
+    }
+    let clause = Term::Clause {
+        head: None,
+        params,
+        body,
+        capture_slots: slots,
+        captures: caps,
+    };
+    m.call_clause(&clause, list_items)
+}
+
 pub fn apply2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     // 1. The args list → Vec<Term>.
     let list_items: Vec<Term> = match &args[0] {
@@ -1422,30 +1522,33 @@ pub fn apply2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     };
     // 2. The predicate argument → clause form | box form.
     match &args[1] {
-        Term::Clause { head, params, body } => {
-            // Clause form: explicit length check, THEN call_clause (its zip
-            // truncates silently — see the doc comment).
+        Term::Clause { params, .. } => {
+            // Clause form: explicit length check against the VISIBLE params
+            // (captures ride separately and call_clause appends them —
+            // ADR-0033), THEN call_clause (its zip truncates silently — see
+            // the doc comment).
             if list_items.len() != params.len() {
                 return Flow::Fail;
             }
-            let clause = Term::Clause {
-                head: head.clone(),
-                params: params.clone(),
-                body: body.clone(),
-            };
+            let clause = args[1].clone();
             m.call_clause(&clause, &list_items)
         }
         Term::Box { head, items } => {
             // Box form over the syntactic box: prepend the args, push the
             // rebuilt call.
             // A clause-headed box is a clause VALUE (the materialized shape,
-            // e.g. re-embedded by a wrapped-predicate reconstruction that resolved
-            // the predicate var inside its argument box) — the same rejection the
-            // dynamic arm gives: no IR predicates to call. Without this, the box
-            // form would dispatch the miss `clause/<n+2> does not exist`
-            // instead of the honest type_mismatch.
+            // e.g. re-embedded by a wrapped-predicate reconstruction that
+            // resolved the predicate var inside its argument box) — call it
+            // (ADR-0033): stored_clause_body reconstructs the runnable IR and
+            // bindings flow through the params. A non-clause-shaped box
+            // rejects as the same type_mismatch the old rejection gave.
             if *head == crate::idents::CLAUSE {
-                return Flow::Throw(type_mismatch("predicate", "clause"));
+                let v = match materialize(&m.subst, &args[1]) {
+                    Some(v) => v,
+                    None => return Flow::Fail,
+                };
+                let d = deref_value(&m.subst, &v);
+                return call_clause_value(m, &d, &list_items);
             }
             match m.idents.name(head) {
                 Some(name) => {
@@ -1479,9 +1582,9 @@ pub fn apply2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
             match &*d.0 {
                 ValueData::Box { id, items } => {
                     if *id == crate::idents::CLAUSE {
-                        // A materialized clause value has no IR predicates to
-                        // call (its IR is gone at materialization).
-                        return Flow::Throw(type_mismatch("predicate", "clause"));
+                        // A materialized clause value: reconstruct and call
+                        // (ADR-0033) — bindings through the params only.
+                        return call_clause_value(m, &d, &list_items);
                     }
                     let name = match m.idents.name(id) {
                         Some(n) => n.to_string(),
@@ -1522,7 +1625,7 @@ pub fn apply2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 /// before paying for the full [`stored_clause_body`] reconstruction.
 pub(crate) fn stored_clause_arity(v: &Value) -> Option<usize> {
     let (_, items) = v.resolve_box().ok()?;
-    if items.len() != 2 {
+    if items.len() != 3 {
         return None;
     }
     match &*items[0].0 {
@@ -1555,42 +1658,114 @@ pub(crate) fn stored_clause_arity(v: &Value) -> Option<usize> {
 pub(crate) fn stored_clause_body(
     m: &Machine,
     v: &Value,
-) -> Result<(Vec<Term>, Vec<Predicate>), Value> {
+) -> Result<(Vec<Term>, Vec<Predicate>, Vec<Term>, Vec<Term>), Value> {
     let (id, items) = v
         .resolve_box()
         .map_err(|_| type_mismatch("clause", v.type_name()))?;
-    if id != crate::idents::CLAUSE || items.len() != 2 {
+    if id != crate::idents::CLAUSE || items.len() != 3 {
         return Err(type_mismatch("clause", v.type_name()));
     }
-    let params = match &*items[0].0 {
-        ValueData::Box { id, items } if *id == crate::idents::LIST => items,
-        _ => return Err(type_mismatch("list", items[0].type_name())),
+    // The capture pairs (item 2, ADR-0033's serialization): each a 2-item
+    // list `[slot, caller_term]`. Reconstruction re-links them: var ids
+    // convert verbatim, and a caller term whose id is one of THIS value's
+    // own param ids renames through the same map below — re-attaching the
+    // capture to the consuming clause call's fresh instance. A caller term
+    // whose id is external to the value is a live reference from the
+    // enclosing running clause (the nested-clause case: the enclosing
+    // reconstruction already co-renamed it) — kept verbatim so it keeps
+    // pointing at that live variable.
+    let mut own_param_ids = std::collections::HashSet::new();
+    // Named shape: item 0 is the head box whose FIRST item is the param
+    // list; anonymous shape: item 0 IS the params list.
+    let head_is_list = matches!(&*items[0].0,
+        ValueData::Box { id, .. } if *id == crate::idents::LIST);
+    let param_values: Vec<Value> = if head_is_list {
+        match &*items[0].0 {
+            ValueData::Box { items: hi, .. } => hi.iter().cloned().collect(),
+            _ => unreachable!(),
+        }
+    } else {
+        let (_, hi) = items[0]
+            .resolve_box()
+            .map_err(|_| type_mismatch("clause", v.type_name()))?;
+        match hi.iter().next().map(|v| &*v.0) {
+            Some(ValueData::Box { id: pb, items: pi }) if *pb == crate::idents::LIST => {
+                pi.iter().cloned().collect()
+            }
+            _ => return Err(type_mismatch("clause", v.type_name())),
+        }
     };
+    for p in &param_values {
+        if let ValueData::Var { id: Some(vid), .. } = &*p.0 {
+            own_param_ids.insert(vid.clone());
+        }
+    }
     let predicates = match &*items[1].0 {
         ValueData::Box { id, items } if *id == crate::idents::LIST => items,
         _ => return Err(type_mismatch("list", items[1].type_name())),
     };
-    let mut params_t = Vec::with_capacity(params.len());
-    for p in params {
+    let mut capture_pairs: Vec<(Value, Value)> = Vec::new();
+    match &*items[2].0 {
+        ValueData::Box { id, items } if *id == crate::idents::LIST => {
+            for pair in items {
+                let (_, pi) = pair
+                    .resolve_box()
+                    .map_err(|_| type_mismatch("clause", v.type_name()))?;
+                if pi.len() != 2 {
+                    return Err(type_mismatch("clause", v.type_name()));
+                }
+                capture_pairs.push((pi[0].clone(), pi[1].clone()));
+            }
+        }
+        _ => return Err(type_mismatch("list", items[2].type_name())),
+    }
+    let mut params_t = Vec::with_capacity(param_values.len());
+    for p in &param_values {
         params_t.push(value_to_term(p)?);
+    }
+    let mut slots_t = Vec::with_capacity(capture_pairs.len());
+    let mut caps_t = Vec::with_capacity(capture_pairs.len());
+    for (slot, term) in &capture_pairs {
+        slots_t.push(value_to_term(slot)?);
+        caps_t.push(value_to_term(term)?);
     }
     let mut body = Vec::with_capacity(predicates.len());
     for g in predicates {
         body.extend(stored_predicates(m, g)?);
     }
-    // Alpha-rename to fresh ids with one map — params and body share the
-    // clause scope, so one map preserves every internal co-reference (the
-    // call_clause discipline; see the doc comment above).
+    // Alpha-rename to fresh ids with one map — params, capture slots, and
+    // body share the clause scope, so one map preserves every internal
+    // co-reference (the call_clause discipline). Capture caller terms whose
+    // id is one of this value's own param ids rename through the same map
+    // (the re-link); external ids stay verbatim (see above).
     let mut renamed = HashMap::new();
     let params_t: Vec<Term> = params_t
         .iter()
         .map(|p| rename_term(&mut renamed, p))
         .collect();
+    let slots_t: Vec<Term> = slots_t
+        .iter()
+        .map(|p| rename_term(&mut renamed, p))
+        .collect();
+    let caps_t: Vec<Term> = caps_t
+        .into_iter()
+        .map(|c| {
+            // Re-link: an id this value owns renames through the same map;
+            // an external id stays verbatim (already the enclosing running
+            // clause's live variable).
+            if let Term::Var { id, .. } = &c {
+                if own_param_ids.contains(id) {
+                    return rename_term(&mut renamed, &c);
+                }
+            }
+            c
+        })
+        .collect();
     let body: Vec<Predicate> = body
         .iter()
         .map(|g| rename_predicate(&mut renamed, g))
         .collect();
-    Ok((params_t, body))
+    Ok((params_t, body, slots_t, caps_t))
 }
 
 /// The items of a stored list value, or an honest type_mismatch.
@@ -2641,6 +2816,8 @@ fn construct_parser(m: &mut Machine, out: &Term, params: Vec<Term>, body: Vec<Pr
         head: None,
         params,
         body,
+        capture_slots: Vec::new(),
+        captures: Vec::new(),
     };
     let Some(clause_value) = materialize(&m.subst, &clause) else {
         // Unreachable: the constructed clauses carry no maps (the only
@@ -2683,7 +2860,7 @@ fn parser_operand(m: &Machine, t: &Term) -> Result<(Value, Term), Flow> {
     if stored_clause_arity(&items[0]) != Some(2) {
         return Err(Flow::Throw(type_mismatch("parser", "box")));
     }
-    let (params, body) = match stored_clause_body(m, &items[0]) {
+    let (params, body, capture_slots, captures) = match stored_clause_body(m, &items[0]) {
         Ok(ok) => ok,
         Err(v) => return Err(Flow::Throw(v)),
     };
@@ -2691,6 +2868,8 @@ fn parser_operand(m: &Machine, t: &Term) -> Result<(Value, Term), Flow> {
         head: None,
         params,
         body,
+        capture_slots,
+        captures,
     };
     Ok((v, clause))
 }
@@ -2874,12 +3053,25 @@ pub fn parser_map(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
         Ok(ok) => ok,
         Err(f) => return f,
     };
-    let (f_params, f_body) = match collect_clause(m, &args[2]) {
+    let f_cc = match ClauseCall::prepare(m, &args[2]) {
         Ok(ok) => ok,
         Err(v) => return Flow::Throw(v),
     };
+    let ClauseCall {
+        params: f_params,
+        body: f_body,
+        captures: f_captures,
+    } = f_cc;
     if f_params.len() != 2 {
         return Flow::Fail; // the [out2, value]:: function shape
+    }
+    if !f_captures.is_empty() {
+        // A parser value is frozen data: its embedded clause body runs in a
+        // later parse-run's subst, where the construct-time capture aliasing
+        // would be detached (the parser serialization carries no capture
+        // pairs — ADR-0033's v1 limit). Stored-clause functions (no
+        // captures) work; capturing literals reject honestly.
+        return Flow::Throw(type_mismatch("parser", "clause"));
     }
     let p_term = match value_to_term(&p_value) {
         Ok(t) => t,
@@ -3588,24 +3780,20 @@ pub fn list_map(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
         Ok(items) => items,
         Err(f) => return f,
     };
-    let (params, body) = match collect_clause(m, &args[2]) {
+    let cc = match ClauseCall::prepare(m, &args[2]) {
         Ok(ok) => ok,
         Err(v) => return Flow::Throw(v),
     };
+    let ClauseCall {
+        params,
+        body,
+        captures,
+    } = cc;
     if params.len() != 2 {
         return Flow::Fail; // the [out, x]:: function shape
     }
-    // Alpha-rename with one map (call_clause's discipline), then establish
-    // the two aliases (both fresh → the unifies always succeed).
-    let mut renamed = HashMap::new();
-    let params: Vec<Term> = params
-        .iter()
-        .map(|p| rename_term(&mut renamed, p))
-        .collect();
-    let body: Vec<Predicate> = body
-        .iter()
-        .map(|g| rename_predicate(&mut renamed, g))
-        .collect();
+    // Aliases (both fresh → the unifies always succeed); params/body are
+    // already alpha-renamed by ClauseCall::prepare.
     let out_elem = Term::Var {
         name: None,
         id: VarId::fresh(),
@@ -3633,6 +3821,11 @@ pub fn list_map(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
         if !unify_values(&mut m.subst, &iv, &pv) {
             return Flow::Fail;
         }
+    }
+    // Lexical capture (ADR-0033): alias every capture slot with its caller
+    // term before enumeration.
+    if let Flow::Fail = bind_captures(m, &captures) {
+        return Flow::Fail;
     }
     let mut collected = im::Vector::new();
     for item in items.iter() {
@@ -3666,22 +3859,18 @@ pub fn list_filter(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
         Ok(items) => items,
         Err(f) => return f,
     };
-    let (params, body) = match collect_clause(m, &args[2]) {
+    let cc = match ClauseCall::prepare(m, &args[2]) {
         Ok(ok) => ok,
         Err(v) => return Flow::Throw(v),
     };
+    let ClauseCall {
+        params,
+        body,
+        captures,
+    } = cc;
     if params.len() != 1 {
         return Flow::Fail; // the [x]:: predicate shape
     }
-    let mut renamed = HashMap::new();
-    let params: Vec<Term> = params
-        .iter()
-        .map(|p| rename_term(&mut renamed, p))
-        .collect();
-    let body: Vec<Predicate> = body
-        .iter()
-        .map(|g| rename_predicate(&mut renamed, g))
-        .collect();
     let elem = Term::Var {
         name: None,
         id: VarId::fresh(),
@@ -3696,6 +3885,11 @@ pub fn list_filter(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
         if !unify_values(&mut m.subst, &ev, &pv) {
             return Flow::Fail;
         }
+    }
+    // Lexical capture (ADR-0033): alias every capture slot with its caller
+    // term before enumeration.
+    if let Flow::Fail = bind_captures(m, &captures) {
+        return Flow::Fail;
     }
     let mut kept = im::Vector::new();
     for item in items.iter() {
@@ -5272,8 +5466,12 @@ mod tests {
         // ADR-0025's idempotent load — so they routinely collide with the
         // consuming predicate's live variables; re-embed renames)
         let m = Machine::new();
-        let x = VarId::scoped(0);
-        let min = VarId::scoped(1);
+        // Fresh (not scoped) fixture ids: same counter space as the
+        // reconstruction's fresh ids, so the assert_ne!s below are
+        // deterministic (scoped ids are raw small numbers and can collide
+        // with an early fresh mint).
+        let x = VarId::fresh();
+        let min = VarId::fresh();
         let v = Value::box_(
             crate::idents::CLAUSE,
             vec![
@@ -5294,9 +5492,11 @@ mod tests {
                         vec![Value::int(2), Value::int(0), Value::int(3)],
                     ),
                 ]),
+                // capture pairs (ADR-0033's serialization third item)
+                Value::list(vec![]),
             ],
         );
-        let (params, body) = stored_clause_body(&m, &v).unwrap();
+        let (params, body, _slots, _caps) = stored_clause_body(&m, &v).unwrap();
         assert_eq!(params.len(), 2);
         assert_eq!(body.len(), 2);
         let Predicate::Call { head, args } = &body[0] else {
@@ -5321,7 +5521,7 @@ mod tests {
         let Term::Var { id: param_x, .. } = &params[0] else {
             panic!("expected a var, got {:?}", params[0])
         };
-        assert_eq!(param_x, renamed_x, "params and body share one scope");
+        assert_eq!(*param_x, *renamed_x, "params and body share one scope");
         let Predicate::Call { head, args } = &body[1] else {
             panic!("expected a call, got {:?}", body[1])
         };
@@ -5335,6 +5535,7 @@ mod tests {
             vec![
                 Value::list(vec![]),
                 Value::list(vec![Value::box_(ghost, vec![])]),
+                Value::list(vec![]),
             ],
         );
         let (head, _) = stored_clause_body(&m, &v)
@@ -5347,7 +5548,11 @@ mod tests {
         // honest type_mismatch, not half-understood IR
         let v = Value::box_(
             crate::idents::CLAUSE,
-            vec![Value::list(vec![]), Value::list(vec![Value::int(42)])],
+            vec![
+                Value::list(vec![]),
+                Value::list(vec![Value::int(42)]),
+                Value::list(vec![]),
+            ],
         );
         let err = stored_clause_body(&m, &v).unwrap_err();
         let (head, items) = err.resolve_box().unwrap();

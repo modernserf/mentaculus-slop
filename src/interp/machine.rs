@@ -588,14 +588,26 @@ impl Machine {
     /// queued" — never "a candidate was just bound" (that contract belongs
     /// to generator builtins).
     pub(crate) fn call_clause(&mut self, clause: &Term, args: &[Term]) -> Flow {
-        let Term::Clause { params, body, .. } = clause else {
+        let Term::Clause {
+            params,
+            body,
+            capture_slots,
+            captures,
+            ..
+        } = clause
+        else {
             // Unreachable: the store only holds `Term::Clause` (debug-
             // asserted at `define`). Fail keeps the dispatch total.
             return Flow::Fail;
         };
-        // 1. Alpha-rename the whole clause tree with one map.
+        // 1. Alpha-rename the whole clause tree with one map. Capture slots
+        //    rename like params; the caller terms do not (ADR-0033).
         let mut renamed = HashMap::new();
         let params: Vec<Term> = params
+            .iter()
+            .map(|p| rename_term(&mut renamed, p))
+            .collect();
+        let capture_slots: Vec<Term> = capture_slots
             .iter()
             .map(|p| rename_term(&mut renamed, p))
             .collect();
@@ -603,8 +615,14 @@ impl Machine {
             .iter()
             .map(|g| rename_predicate(&mut renamed, g))
             .collect();
-        // 2. Unify params against the materialized call args.
-        for (p, a) in params.iter().zip(args.iter()) {
+        // 2. Unify params against the materialized call args, then capture
+        //    slots against the caller terms — the aliasing that IS lexical
+        //    capture (reads see the enclosing binding; writes go through).
+        for (p, a) in params
+            .iter()
+            .zip(args.iter())
+            .chain(capture_slots.iter().zip(captures.iter()))
+        {
             let (Some(pv), Some(av)) = (materialize(&self.subst, p), materialize(&self.subst, a))
             else {
                 return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
@@ -669,11 +687,14 @@ impl Machine {
         match matching.as_slice() {
             [] => Ok(None),
             [only] => {
-                let (params, body) = builtins::stored_clause_body(self, only)?;
+                let (params, body, capture_slots, captures) =
+                    builtins::stored_clause_body(self, only)?;
                 Ok(Some(Term::Clause {
                     head: None,
                     params,
                     body,
+                    capture_slots,
+                    captures,
                 }))
             }
             _ => Err(builtins::ambiguous_clause(head, arity)),
@@ -1118,9 +1139,24 @@ pub(crate) fn rename_term(map: &mut HashMap<VarId, VarId>, t: &Term) -> Term {
                 .map(|(k, v)| (rename_term(map, k), v.as_ref().map(|v| rename_term(map, v))))
                 .collect(),
         },
-        Term::Clause { head, params, body } => Term::Clause {
+        Term::Clause {
+            head,
+            params,
+            body,
+            capture_slots,
+            captures,
+        } => Term::Clause {
             head: head.as_ref().map(|h| Box::new(rename_term(map, h))),
             params: params.iter().map(|p| rename_term(map, p)).collect(),
+            // Capture slots are clause-owned — renamed like params. Captures
+            // co-rename through the same map: for a NESTED literal they point
+            // at the enclosing tree's variables, which this same map is
+            // renaming, so co-reference survives. The ROOT literal's captures
+            // are never taken from the renamed copy — call sites read them
+            // from the original clause and append them unrenamed (the caller
+            // terms are the enclosing scope's live variables, ADR-0033).
+            capture_slots: capture_slots.iter().map(|p| rename_term(map, p)).collect(),
+            captures: captures.iter().map(|p| rename_term(map, p)).collect(),
             body: body.iter().map(|g| rename_predicate(map, g)).collect(),
         },
     }
@@ -1725,6 +1761,148 @@ twice.over(
         // a bare variable binds the whole map as usual
         let steps = run("x = {1 => 1}");
         assert_eq!(steps.len(), 1);
+    }
+
+    // ---- ADR-0033: lexical capture for inline clause literals ----
+
+    #[test]
+    fn comprehensions_consume_enclosing_collections() {
+        // the headline case: a comprehension body iterates an enclosing
+        // binding (clause-locality made this impossible)
+        let steps = run("ys = [1, 2, 3], l = [x for list.member(x, ys)]");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            list_binding(steps[0].as_ref().unwrap(), "l"),
+            vec![Value::int(1), Value::int(2), Value::int(3)]
+        );
+        // maps too
+        let steps = run("m = {1 => \"a\", 2 => \"b\"}, vs = [v for map.item(k, v, m)]");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            list_binding(steps[0].as_ref().unwrap(), "vs"),
+            vec![Value::string("a".into()), Value::string("b".into())]
+        );
+    }
+
+    #[test]
+    fn capture_reads_are_order_independent_writes_are_enumeration_local() {
+        // Capture is lexical at LOWER time: a free name captures when it
+        // already resolves in the enclosing scope at the clause's lowering
+        // (a name that first occurs inside the clause is clause-local — the
+        // Prolog rule). READS alias: y is mentioned first, the collect runs
+        // before y = binds, and the capture still reaches the body (the
+        // binding lands outside the enumeration, so it survives)
+        let steps = run("y, l = [x for ok(), x = y], y = 5, y");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "y"), 5);
+        // WRITES are enumeration-local: the collect family restores the
+        // subst after each solution (collection is a side-effect-free fold
+        // into a value), so a body binding of a captured var does not
+        // survive the collect — the caller's y stays an aliased trail
+        let steps = run("y, l = [x for ok(), y = 42], y");
+        assert_eq!(steps.len(), 1);
+        let y = &steps[0]
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|(n, _)| n == "y")
+            .unwrap()
+            .1;
+        assert!(
+            matches!(&*y.0, crate::value::ValueData::Var { .. }),
+            "y = _"
+        );
+        // writes DO survive direct calls (no restore): the apply'd clause
+        // value's capture aliases r, and the body's r = v lands live
+        let steps = run("r, c = [v]:: r = v end, apply([7], c), r");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "r"), 7);
+    }
+
+    #[test]
+    fn stored_definitions_carry_comprehensions_over_their_params() {
+        // the stdlib-vocabulary payoff: a stored (glossary-style) definition
+        // whose comprehension iterates the definition's own argument — the
+        // capture rides the DB round trip (the value form records the pairs)
+        let steps = run(concat!(
+            "values.of(mm, out):: out = [v for map.item(k, v, mm)] end, ",
+            "values.of({1 => 10, 2 => 20}, out)"
+        ));
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            list_binding(steps[0].as_ref().unwrap(), "out"),
+            vec![Value::int(10), Value::int(20)]
+        );
+        // and again with a different map — the capture re-binds per call
+        let steps = run(concat!(
+            "values.of(mm, out):: out = [v for map.item(k, v, mm)] end, ",
+            "values.of({5 => 50}, out)"
+        ));
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            list_binding(steps[0].as_ref().unwrap(), "out"),
+            vec![Value::int(50)]
+        );
+    }
+
+    #[test]
+    fn named_definitions_capture_nothing() {
+        // definitions are global and environment-free: a free name in a
+        // named definition's body stays a fresh local, even when the same
+        // name exists at the lowering site
+        let steps = run("ys = 5, dub(out):: out = ys end, dub(out)");
+        assert_eq!(steps.len(), 1);
+        let out = &steps[0]
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|(n, _)| n == "out")
+            .unwrap()
+            .1;
+        // out = the local ys (unbound), NOT 5
+        assert!(
+            matches!(&*out.0, crate::value::ValueData::Var { .. }),
+            "out = _"
+        );
+    }
+
+    #[test]
+    fn inline_literals_inside_definitions_stop_at_the_boundary() {
+        // an anonymous literal inside a definition captures the definition's
+        // locals (mm below), never the lowering context outside it (ys):
+        // the capture walk stops at the named_boundary
+        let steps = run(concat!(
+            "ys = 5, first.item(mm, out):: out = [v for ok(), v = ys2, v = mm] end, ",
+            "first.item(9, out)"
+        ));
+        assert_eq!(steps.len(), 1);
+        // mm (the param, 9) reaches the body through capture; ys2 (outside
+        // the boundary) does not — it is a fresh local, so the equality
+        // v = ys2 aliases two unbound vars and the collect yields one trail
+        let out = &steps[0]
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|(n, _)| n == "out")
+            .unwrap()
+            .1;
+        let (_, items) = out.resolve_box().unwrap();
+        assert_eq!(items.len(), 1, "one solution of the collect clause");
+    }
+
+    #[test]
+    fn apply_calls_clause_values_through_params_only() {
+        // a var bound to a clause VALUE applies (ADR-0033's apply upgrade):
+        // bindings flow through the params — v unifies with 7, the body's
+        // r CAPTURES the caller's r (mentioned first, so the capture fires;
+        // the value form froze the pair; the reconstruction re-links it),
+        // and the direct call writes through
+        let steps = run("r, c = [v]:: r = v end, apply([7], c), r");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "r"), 7);
+        // arity mismatch fails (the list-unification reading)
+        let steps = run("c = [v]:: ok() end, apply([], c)");
+        assert!(steps.is_empty());
     }
 
     #[test]
@@ -2710,9 +2888,11 @@ twice.over(
         mismatch("apply([], unbound)", "predicate", "var");
         // predicate arg: a var bound to a non-box value
         mismatch("s = \"str\", apply([], s)", "predicate", "string");
-        // predicate arg: a var bound to a clause VALUE box (no IR predicates to call;
-        // callable clause values are the code-in-DB ADR's problem)
-        mismatch("c = [x]:: ok() end, apply([], c)", "predicate", "clause");
+        // predicate arg: a var bound to a clause VALUE box now CALLS
+        // (ADR-0033) — [x]:: with one slot vs. zero args fails the length
+        // check (the list-unification reading)
+        let steps = run("c = [x]:: ok() end, apply([], c)");
+        assert!(steps.is_empty(), "arity mismatch fails, not throws");
         // @apply in expression position hoists a 3-arg call → dispatch miss
         let steps = run("x = @apply([1], ok())");
         assert_eq!(
@@ -2974,14 +3154,21 @@ twice.over(
         assert_eq!(box_head_name(&m, v), "db.error.multiple_solutions");
         let (_, items) = v.resolve_box().unwrap();
         assert_eq!(items[0], Value::int(2), "half-open range: 0, 1");
-        // clause VALUES (not forms) do not apply — apply's documented throw
-        // surfaces as-is (named clauses are the callable-clause route)
+        // clause VALUES apply too (ADR-0033): the lift converter's
+        // apply([value], c) calls the value — bindings through the params
+        // only, no environment (named clauses and stored values are the
+        // environment-free callable forms)
         let (steps, _) = run_loaded("c = [v]:: v = 5 end, option(o, c)");
         assert_eq!(steps.len(), 1);
-        assert_eq!(
-            thrown_message(steps[0].as_ref().unwrap_err()),
-            "type mismatch: expected predicate, received clause"
-        );
+        assert!(steps[0].is_ok());
+        let (_, items) = steps[0]
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|(n, _)| n == "o")
+            .unwrap();
+        let (head, _) = items.resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("ok"));
     }
 
     #[test]
@@ -3346,8 +3533,9 @@ twice.over(
         // the catch CP pushed BELOW the outer enumeration's checkpoint
         // (enclosing the collect call) survives the restore intact — the
         // unwind from the inner collect's body reaches it normally. Only
-        // `outer` is named (the comprehension's m and the catch body's m2
-        // are clause-local to the desugared collect clause).
+        // `outer` is named (the comprehension's m is its binding slot; the
+        // catch body's m2 and the inner collect's x first occur inside
+        // clauses, so they are clause-local — the Prolog rule, ADR-0033).
         let steps = run(concat!(
             "outer = [m for catch(bar(m):: ok() end, ",
             "[list.collect(m2, [x]:: range.to(x, 1, 2), throw(bar(x)) end)])]"

@@ -198,14 +198,30 @@ pub fn load_glossary_into(
                     let mut counter = 0u64;
                     (
                         "predicate".to_string(),
-                        compile_clause(db, &pending, params, body, &mut counter)?,
+                        compile_clause(
+                            db,
+                            &pending,
+                            params,
+                            body,
+                            &mut counter,
+                            &[],
+                            &mut Vec::new(),
+                        )?,
                     )
                 }
                 Ast::BoxClause(name, params, body) => {
                     let mut counter = 0u64;
                     (
                         name.clone(),
-                        compile_clause(db, &pending, params, body, &mut counter)?,
+                        compile_clause(
+                            db,
+                            &pending,
+                            params,
+                            body,
+                            &mut counter,
+                            &[],
+                            &mut Vec::new(),
+                        )?,
                     )
                 }
                 // `err:: body end` — the head is a variable pattern, not a
@@ -426,12 +442,20 @@ fn compile_value(
 /// alpha-renames before unification, so scope-local numbers are safe to
 /// store. Head resolution inside the clause
 /// follows the session rule of ADR-0023(b) — see [`resolve_clause_head`].
+#[allow(clippy::too_many_arguments)]
 fn compile_clause(
     db: &Db,
     pending: &HashMap<String, uuid::Uuid>,
     params: &[Spanned<Ast>],
     body: &[Spanned<Ast>],
     counter: &mut u64,
+    // ADR-0033: the enclosing-scope chain (innermost first) an anonymous
+    // clause literal captures over — empty for definition-level compiles
+    // (definitions are environment-free; the capture walk inside their
+    // bodies stops at this boundary because the chain holds only the
+    // scopes this compile passes down).
+    outer_scopes: &[HashMap<String, crate::value::VarId>],
+    captures: &mut Vec<(Value, Value)>,
 ) -> Result<Value, LoadError> {
     // The var-id counter (ADR-0025): deterministic per-clause-compile
     // numbering, so identical clause text compiles to identical stored
@@ -445,24 +469,24 @@ fn compile_clause(
     // clause compile, continuing through every nesting level.
     let mut scope: HashMap<String, crate::value::VarId> = HashMap::new();
     let mut params_v = im::Vector::new();
+    // Parameter hoists (a computing head like `n * n` or a pair side `v + 1`)
+    // collect here and splice AFTER the body predicates — the interpreter's
+    // end placement, now with a stored-predicate equivalent. Params share the
+    // clause scope (body-bound names co-refer), and the outer chain threads:
+    // a param may capture like any free name.
+    let mut param_hoists = Vec::new();
     for p in params {
-        // Parameter slots have no predicate sequence to splice comprehension
-        // hoists into (the interpreter fuses such hoists at the body's end
-        // — no stored-predicate equivalent here), so a comprehension in a param
-        // is rejected.
-        let mut scratch = Vec::new();
         params_v.push_back(compile_clause_term(
             db,
             pending,
             &mut scope,
             counter,
-            &mut scratch,
+            &mut param_hoists,
+            outer_scopes,
+            captures,
             &p.node,
             p.span,
         )?);
-        if !scratch.is_empty() {
-            return Err(LoadError::UnsupportedExpr { span: p.span });
-        }
     }
     let mut preds_v = im::Vector::new();
     for g in body {
@@ -479,6 +503,8 @@ fn compile_clause(
             &mut scope,
             counter,
             &mut hoisted,
+            outer_scopes,
+            captures,
             &g.node,
             g.span,
         )?;
@@ -487,20 +513,43 @@ fn compile_clause(
         }
         preds_v.push_back(predicate);
     }
+    // End placement: the params' computing hoists run after the body
+    // predicates (the interpreter's clause-head application order).
+    for h in param_hoists {
+        preds_v.push_back(h);
+    }
+    // Capture pairs (ADR-0033): empty for definition-level compiles (the
+    // chain this compile was given is what its nested literals capture over;
+    // the definition itself captures nothing), the recorded pairs for a
+    // capturing literal compile.
+    let mut pairs = im::Vector::new();
+    for (slot, term) in captures.drain(..) {
+        pairs.push_back(Value::list(vec![slot, term]));
+    }
     Ok(Value::box_(
         crate::idents::CLAUSE,
-        vec![Value::list(params_v), Value::list(preds_v)],
+        vec![
+            Value::list(params_v),
+            Value::list(preds_v),
+            Value::list(pairs),
+        ],
     ))
 }
 
 /// A term inside a clause literal: a value with variables allowed and
 /// clause-scope resolution (see [`compile_clause`]).
+#[allow(clippy::too_many_arguments)]
 fn compile_clause_term(
     db: &Db,
     pending: &HashMap<String, uuid::Uuid>,
     scope: &mut HashMap<String, crate::value::VarId>,
     counter: &mut u64,
     hoisted: &mut Vec<Value>,
+    // ADR-0033: the enclosing-scope chain (innermost first) and the pair
+    // sink for this compile — captures append here, the owning clause
+    // compile drains them into its box's third item.
+    outer_scopes: &[HashMap<String, crate::value::VarId>],
+    captures: &mut Vec<(Value, Value)>,
     node: &Ast,
     span: Span,
 ) -> Result<Value, LoadError> {
@@ -520,11 +569,27 @@ fn compile_clause_term(
         // (materialize's convention).
         Ast::Ident(name) if name == "_" => Ok(Value::var_trail("_".into(), next_var(counter))),
         Ast::Ident(name) => {
-            let id = scope.get(name).cloned().unwrap_or_else(|| {
-                let id = next_var(counter);
-                scope.insert(name.clone(), id.clone());
-                id
-            });
+            if let Some(id) = scope.get(name) {
+                return Ok(Value::var_trail(name.clone(), id.clone()));
+            }
+            // ADR-0033 capture: a top-scope miss walks the enclosing-scope
+            // chain (innermost first). A hit captures: the lowerer-minted
+            // slot enters this clause's scope under the name (later
+            // occurrences co-refer), the pair (slot, caller term) records
+            // for the clause box's third item, and the SLOT is returned —
+            // call time unifies slot ↔ caller term. A full miss mints
+            // clause-locally (the Prolog rule).
+            if let Some(id) = outer_scopes.iter().find_map(|s| s.get(name).cloned()) {
+                let slot = next_var(counter);
+                scope.insert(name.clone(), slot.clone());
+                captures.push((
+                    Value::var_trail(name.clone(), slot.clone()),
+                    Value::var_trail(name.clone(), id),
+                ));
+                return Ok(Value::var_trail(name.clone(), slot));
+            }
+            let id = next_var(counter);
+            scope.insert(name.clone(), id.clone());
             Ok(Value::var_trail(name.clone(), id))
         }
         // The catch special form (ADR-0016 §7): predicate-position
@@ -553,14 +618,30 @@ fn compile_clause_term(
                     let mut pat_items = im::Vector::new();
                     for p in params {
                         pat_items.push_back(compile_clause_term(
-                            db, pending, scope, counter, hoisted, &p.node, p.span,
+                            db,
+                            pending,
+                            scope,
+                            counter,
+                            hoisted,
+                            outer_scopes,
+                            captures,
+                            &p.node,
+                            p.span,
                         )?);
                     }
                     Value::box_(
                         crate::idents::CLAUSE,
                         vec![
                             Value::box_(head_id, pat_items),
-                            compile_goal_list(db, pending, scope, counter, body)?,
+                            compile_goal_list(
+                                db,
+                                pending,
+                                scope,
+                                counter,
+                                outer_scopes,
+                                captures,
+                                body,
+                            )?,
                         ],
                     )
                 }
@@ -581,7 +662,15 @@ fn compile_clause_term(
                         crate::idents::CLAUSE,
                         vec![
                             head_var,
-                            compile_goal_list(db, pending, scope, counter, body)?,
+                            compile_goal_list(
+                                db,
+                                pending,
+                                scope,
+                                counter,
+                                outer_scopes,
+                                captures,
+                                body,
+                            )?,
                         ],
                     )
                 }
@@ -600,7 +689,15 @@ fn compile_clause_term(
                 id,
                 vec![
                     handler,
-                    compile_goal_list(db, pending, scope, counter, body_predicates)?,
+                    compile_goal_list(
+                        db,
+                        pending,
+                        scope,
+                        counter,
+                        outer_scopes,
+                        captures,
+                        body_predicates,
+                    )?,
                 ],
             ))
         }
@@ -616,7 +713,15 @@ fn compile_clause_term(
             let id = resolve_clause_head(db, pending, "try_and")?;
             let mut compiled = im::Vector::new();
             for block in blocks {
-                compiled.push_back(compile_goal_list(db, pending, scope, counter, block)?);
+                compiled.push_back(compile_goal_list(
+                    db,
+                    pending,
+                    scope,
+                    counter,
+                    outer_scopes,
+                    captures,
+                    block,
+                )?);
             }
             Ok(Value::box_(id, compiled))
         }
@@ -631,9 +736,33 @@ fn compile_clause_term(
             Ok(Value::box_(
                 id,
                 im::vector![
-                    compile_goal_list(db, pending, scope, counter, try_block)?,
-                    compile_goal_list(db, pending, scope, counter, then_block)?,
-                    compile_goal_list(db, pending, scope, counter, else_items)?,
+                    compile_goal_list(
+                        db,
+                        pending,
+                        scope,
+                        counter,
+                        outer_scopes,
+                        captures,
+                        try_block,
+                    )?,
+                    compile_goal_list(
+                        db,
+                        pending,
+                        scope,
+                        counter,
+                        outer_scopes,
+                        captures,
+                        then_block,
+                    )?,
+                    compile_goal_list(
+                        db,
+                        pending,
+                        scope,
+                        counter,
+                        outer_scopes,
+                        captures,
+                        else_items,
+                    )?,
                 ],
             ))
         }
@@ -642,7 +771,15 @@ fn compile_clause_term(
             let mut compiled = im::Vector::new();
             for item in items {
                 compiled.push_back(compile_clause_term(
-                    db, pending, scope, counter, hoisted, &item.node, item.span,
+                    db,
+                    pending,
+                    scope,
+                    counter,
+                    hoisted,
+                    outer_scopes,
+                    captures,
+                    &item.node,
+                    item.span,
                 )?);
             }
             Ok(Value::box_(id, compiled))
@@ -651,7 +788,15 @@ fn compile_clause_term(
             let mut compiled = im::Vector::new();
             for item in items {
                 compiled.push_back(compile_clause_term(
-                    db, pending, scope, counter, hoisted, &item.node, item.span,
+                    db,
+                    pending,
+                    scope,
+                    counter,
+                    hoisted,
+                    outer_scopes,
+                    captures,
+                    &item.node,
+                    item.span,
                 )?);
             }
             Ok(Value::list(compiled))
@@ -667,8 +812,28 @@ fn compile_clause_term(
         // rhs compiles before the outer hoist pushes.
         Ast::BinaryOp { op, lhs, rhs } => {
             let id = resolve_clause_head(db, pending, op)?;
-            let l = compile_clause_term(db, pending, scope, counter, hoisted, &lhs.node, lhs.span)?;
-            let r = compile_clause_term(db, pending, scope, counter, hoisted, &rhs.node, rhs.span)?;
+            let l = compile_clause_term(
+                db,
+                pending,
+                scope,
+                counter,
+                hoisted,
+                outer_scopes,
+                captures,
+                &lhs.node,
+                lhs.span,
+            )?;
+            let r = compile_clause_term(
+                db,
+                pending,
+                scope,
+                counter,
+                hoisted,
+                outer_scopes,
+                captures,
+                &rhs.node,
+                rhs.span,
+            )?;
             if matches!(op.as_str(), "=" | "==" | "!=" | "<" | ">" | "<=" | ">=") {
                 Ok(Value::box_(id, vec![l, r]))
             } else {
@@ -685,6 +850,8 @@ fn compile_clause_term(
                 scope,
                 counter,
                 hoisted,
+                outer_scopes,
+                captures,
                 &operand.node,
                 operand.span,
             )?;
@@ -717,12 +884,18 @@ fn compile_clause_term(
             predicates,
         } => {
             let out = Value::var_trail("_".into(), next_var(counter));
+            let mut chain = Vec::with_capacity(outer_scopes.len() + 1);
+            chain.push(scope.clone());
+            chain.extend(outer_scopes.iter().cloned());
+            let mut comp_captures: Vec<(Value, Value)> = Vec::new();
             let clause = compile_clause(
                 db,
                 pending,
                 std::slice::from_ref(&**binding),
                 predicates,
                 counter,
+                &chain,
+                &mut comp_captures,
             )?;
             hoisted.push(Value::box_(
                 resolve_clause_head(db, pending, "list.collect")?,
@@ -735,12 +908,18 @@ fn compile_clause_term(
             predicates,
         } => {
             let out = Value::var_trail("_".into(), next_var(counter));
+            let mut chain = Vec::with_capacity(outer_scopes.len() + 1);
+            chain.push(scope.clone());
+            chain.extend(outer_scopes.iter().cloned());
+            let mut comp_captures: Vec<(Value, Value)> = Vec::new();
             let clause = compile_clause(
                 db,
                 pending,
                 std::slice::from_ref(&**binding),
                 predicates,
                 counter,
+                &chain,
+                &mut comp_captures,
             )?;
             hoisted.push(Value::box_(
                 resolve_clause_head(db, pending, "map.collect")?,
@@ -757,7 +936,19 @@ fn compile_clause_term(
             // the pair sides are two clause-head parameter slots (ADR-0015);
             // cloned here only to fit compile_clause's slice-of-nodes shape
             let params = vec![(**key).clone(), (**value).clone()];
-            let clause = compile_clause(db, pending, &params, predicates, counter)?;
+            let mut chain = Vec::with_capacity(outer_scopes.len() + 1);
+            chain.push(scope.clone());
+            chain.extend(outer_scopes.iter().cloned());
+            let mut comp_captures: Vec<(Value, Value)> = Vec::new();
+            let clause = compile_clause(
+                db,
+                pending,
+                &params,
+                predicates,
+                counter,
+                &chain,
+                &mut comp_captures,
+            )?;
             hoisted.push(Value::box_(
                 resolve_clause_head(db, pending, "map.collect")?,
                 vec![out.clone(), clause],
@@ -776,7 +967,15 @@ fn compile_clause_term(
                     crate::ast::MapItem::Bare(key) => {
                         map.insert(
                             compile_clause_term(
-                                db, pending, scope, counter, hoisted, &key.node, key.span,
+                                db,
+                                pending,
+                                scope,
+                                counter,
+                                hoisted,
+                                outer_scopes,
+                                captures,
+                                &key.node,
+                                key.span,
                             )?,
                             None,
                         );
@@ -784,7 +983,15 @@ fn compile_clause_term(
                     crate::ast::MapItem::Pair { key, value } => {
                         map.insert(
                             compile_clause_term(
-                                db, pending, scope, counter, hoisted, &key.node, key.span,
+                                db,
+                                pending,
+                                scope,
+                                counter,
+                                hoisted,
+                                outer_scopes,
+                                captures,
+                                &key.node,
+                                key.span,
                             )?,
                             Some(compile_clause_term(
                                 db,
@@ -792,6 +999,8 @@ fn compile_clause_term(
                                 scope,
                                 counter,
                                 hoisted,
+                                outer_scopes,
+                                captures,
                                 &value.node,
                                 value.span,
                             )?),
@@ -808,28 +1017,46 @@ fn compile_clause_term(
         // The body compiles through `compile_clause` — its own fresh scope
         // (the per-clause-literal rule), hoists spliced into the literal's
         // own body.
-        Ast::ListClause(params, body) => compile_clause(db, pending, params, body, counter),
+        Ast::ListClause(params, body) => {
+            // Anonymous clause literal in value position (ADR-0033): captures
+            // over this scope plus the enclosing chain; compile_clause emits
+            // the pairs as the box's third item.
+            let mut chain = Vec::with_capacity(outer_scopes.len() + 1);
+            chain.push(scope.clone());
+            chain.extend(outer_scopes.iter().cloned());
+            let mut lit_captures: Vec<(Value, Value)> = Vec::new();
+            compile_clause(
+                db,
+                pending,
+                params,
+                body,
+                counter,
+                &chain,
+                &mut lit_captures,
+            )
+        }
         Ast::BoxClause(name, params, body) => {
             // named form: the head box folds its params
             // (`some.clause(x):: … end` → clause(some.clause(x), [predicates]))
             // — its own scope map; the counter threads (distinct ids across
             // nesting levels, one deterministic sequence per top-level clause)
             let mut scope2 = HashMap::new();
+            let mut literal_captures: Vec<(Value, Value)> = Vec::new();
             let mut head_items = im::Vector::new();
+            // Head-param hoists splice at the body's end (end placement).
+            let mut head_hoists = Vec::new();
             for p in params {
-                let mut scratch = Vec::new();
                 head_items.push_back(compile_clause_term(
                     db,
                     pending,
                     &mut scope2,
                     counter,
-                    &mut scratch,
+                    &mut head_hoists,
+                    &[],
+                    &mut Vec::new(),
                     &p.node,
                     p.span,
                 )?);
-                if !scratch.is_empty() {
-                    return Err(LoadError::UnsupportedExpr { span: p.span });
-                }
             }
             let head = Value::box_(resolve_clause_head(db, pending, name)?, head_items);
             let mut body_v = im::Vector::new();
@@ -841,6 +1068,11 @@ fn compile_clause_term(
                     &mut scope2,
                     counter,
                     &mut hoisted2,
+                    // Definition-like: no capture at this literal's own
+                    // level; its nested literals capture over scope2 via
+                    // their own chain construction (ADR-0033's boundary).
+                    &[],
+                    &mut literal_captures,
                     &g.node,
                     g.span,
                 )?;
@@ -849,9 +1081,16 @@ fn compile_clause_term(
                 }
                 body_v.push_back(predicate);
             }
+            for h in head_hoists {
+                body_v.push_back(h);
+            }
+            let mut pairs = im::Vector::new();
+            for (slot, term) in literal_captures.drain(..) {
+                pairs.push_back(Value::list(vec![slot, term]));
+            }
             Ok(Value::box_(
                 crate::idents::CLAUSE,
-                vec![head, Value::list(body_v)],
+                vec![head, Value::list(body_v), Value::list(pairs)],
             ))
         }
         Ast::VarClause(name, body) => {
@@ -859,8 +1098,10 @@ fn compile_clause_term(
             // handler form): the head slot is the pattern var itself; the
             // handler body co-refers with it (one scope, like the
             // interpreter's handler-scope pin) — its own scope map; the
-            // counter threads
+            // counter threads. Definition-like: no capture at this literal's
+            // own level (ADR-0033's boundary).
             let mut scope2 = HashMap::new();
+            let mut literal_captures: Vec<(Value, Value)> = Vec::new();
             let head_var = if name == "_" {
                 Value::var_trail("_".into(), next_var(counter))
             } else {
@@ -877,6 +1118,8 @@ fn compile_clause_term(
                     &mut scope2,
                     counter,
                     &mut hoisted2,
+                    &[],
+                    &mut literal_captures,
                     &g.node,
                     g.span,
                 )?;
@@ -885,9 +1128,13 @@ fn compile_clause_term(
                 }
                 body_v.push_back(predicate);
             }
+            let mut pairs = im::Vector::new();
+            for (slot, term) in literal_captures.drain(..) {
+                pairs.push_back(Value::list(vec![slot, term]));
+            }
             Ok(Value::box_(
                 crate::idents::CLAUSE,
-                vec![head_var, Value::list(body_v)],
+                vec![head_var, Value::list(body_v), Value::list(pairs)],
             ))
         } // The match above is now exhaustive over the Ast: every concrete-
           // syntax node compiles in clause terms except splat (`@predicate(...)` —
@@ -907,13 +1154,24 @@ fn compile_goal_list(
     pending: &HashMap<String, uuid::Uuid>,
     scope: &mut HashMap<String, crate::value::VarId>,
     counter: &mut u64,
+    outer_scopes: &[HashMap<String, crate::value::VarId>],
+    captures: &mut Vec<(Value, Value)>,
     body: &[Spanned<Ast>],
 ) -> Result<Value, LoadError> {
     let mut body_v = im::Vector::new();
     for g in body {
         let mut inner = Vec::new();
-        let predicate =
-            compile_clause_term(db, pending, scope, counter, &mut inner, &g.node, g.span)?;
+        let predicate = compile_clause_term(
+            db,
+            pending,
+            scope,
+            counter,
+            &mut inner,
+            outer_scopes,
+            captures,
+            &g.node,
+            g.span,
+        )?;
         for h in inner {
             body_v.push_back(h);
         }
@@ -1038,7 +1296,7 @@ pub(crate) mod test_runner {
                         "test clause is not runnable: {}",
                         throw_detail(&m, &v)
                     )),
-                    Ok((params, _body)) if !params.is_empty() => {
+                    Ok((params, _body, ..)) if !params.is_empty() => {
                         // the loader's `test()` form compiles to
                         // `clause([], …)`; a parameterized test clause has
                         // no call arguments to unify, so it is not runnable
@@ -1048,7 +1306,7 @@ pub(crate) mod test_runner {
                             params.len()
                         ))
                     }
-                    Ok((_, body)) => {
+                    Ok((_, body, ..)) => {
                         let mut solutions = 0usize;
                         match m.for_each_solution(body, |_| solutions += 1) {
                             Err(v) => Some(throw_detail(&m, &v)),
@@ -1334,7 +1592,14 @@ dbl(
         assert_eq!(predicate_clauses.len(), 1);
         let (head, items) = predicate_clauses[0].resolve_box().unwrap();
         assert_eq!(head, crate::idents::CLAUSE);
-        assert_eq!(items.len(), 2);
+        assert_eq!(
+            items.len(),
+            3,
+            "params, predicates, capture pairs (ADR-0033)"
+        );
+        let (caps_h, caps_i) = items[2].resolve_box().unwrap();
+        assert_eq!(caps_h, crate::idents::LIST);
+        assert!(caps_i.is_empty(), "definitions capture nothing");
         let params = items[0].resolve_box().unwrap().1; // list box
         assert_eq!(params.len(), 3);
         let var_name = |v: &Value| v.resolve_var().unwrap().0.to_string();
@@ -1361,7 +1626,11 @@ dbl(
         assert_eq!(test_clauses.len(), 1);
         let (head, items) = test_clauses[0].resolve_box().unwrap();
         assert_eq!(head, crate::idents::CLAUSE);
-        assert_eq!(items.len(), 2);
+        assert_eq!(
+            items.len(),
+            3,
+            "params, predicates, capture pairs (ADR-0033)"
+        );
         let params = items[0].resolve_box().unwrap().1;
         assert_eq!(params.len(), 0, "`test()` carries no clause params");
         let body = items[1].resolve_box().unwrap().1;
@@ -1554,7 +1823,11 @@ dbl(
         assert_eq!(predicates.len(), 1);
         let (head, items) = predicates[0].resolve_box().unwrap();
         assert_eq!(head, clause);
-        assert_eq!(items.len(), 2);
+        assert_eq!(
+            items.len(),
+            3,
+            "params, predicates, capture pairs (ADR-0033)"
+        );
         let (ph, pitems) = items[0].resolve_box().unwrap();
         assert_eq!(ph, list);
         assert_eq!(pitems.len(), 3, "three parameter vars");

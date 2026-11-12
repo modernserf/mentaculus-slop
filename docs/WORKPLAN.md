@@ -25,8 +25,8 @@ ident resolution (ADR-0023). ADR-0025 stage 1 (DB-resident clauses,
 ## Dependency map
 
 ```
- naming (#1/#18/#2)          language-design ADRs (#3 #5 #21 #31 #50 #57)
-        │ (renames get            │ (#21/#50 gate effects semantics)
+ naming (✓ closed)          language-design ADRs (#3 #21 #50)
+        │                          │ (#21/#50 gate effects semantics)
         │  costlier after         ▼
         │  code-in-DB)      [T1] effects & concurrency (ADR-0011)
         │                        │  gates: random/uuid.now handlers, streams (#48),
@@ -163,14 +163,14 @@ because renames and semantics changes get costlier once code lives in the DB
 | 9.2 Concrete-syntax remainder (#2) | landed (ADR-0030) | — | notation closed |
 | 9.3 Pattern-matching grammar (#5, incl. untracked pattern-form sub-questions) | landed (ADR-0031) | — | comprehension slots inherit the full pattern grammar; #50 (schema-membership matching) and multi-clause dispatch ordering remain open elsewhere |
 | 9.4 Map unification (#31) — promote the ADR-0022(c) placeholder to a real decision | landed (ADR-0032) | — | unifier closed; map patterns (ADR-0031) cite ADR-0032 as their underlying rule |
-| 9.5 Inline-clause free-variable capture (#57) — gates engine-side vs. DB-resident stdlib vocabulary, and `apply` on clause values | todo | — (discuss, then ADR) | stdlib derived vocabulary moving into the glossary |
+| 9.5 Inline-clause free-variable capture (#57) — gates engine-side vs. DB-resident stdlib vocabulary, and `apply` on clause values | landed (ADR-0033) | — | lexical capture landed; the stdlib derived-vocabulary migration into glossary clauses is unblocked (follow-on: T8/T3 era); parser-serialization capture pairs deferred (ADR-0033 decision 6) |
 
 ## Suggested sequencing (waves)
 
 Waves are preferences, not gates — independent tracks (T2, T8 discuss rows,
 T9) can interleave whenever a blocker stalls.
 
-1. **Wave 1 — decide the cheap gates.** T9 (9.1–9.4 landed; remaining rows), T1.1, T2.1–2.3, 5.2.
+1. **Wave 1 — decide the cheap gates.** T9 complete (9.1–9.5 landed), T1.1, T2.1–2.3, 5.2.
    Pure discussion/ADR work; every later track consumes at least one of these.
    Naming (9.1) has a soft deadline before T3.
 2. **Wave 2 — effects.** T1.2–1.5, then 8.4. The engine's biggest missing
