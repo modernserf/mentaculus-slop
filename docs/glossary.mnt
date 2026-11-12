@@ -27,11 +27,11 @@ value(
 int(
     db.doc([
         text.para([
-            "a signed integer. Overloaded by arity: as a type expression, int() matches every int value ",
+            "a signed integer. Overloaded by arity: as a type expression, ", text.code("int()"), " matches every int value ",
             "(",
             text.link("database.md § Types", ["Types in database.md"]),
             ")",
-            "; as a predicate, int(x) is the runtime check — succeeds iff x derefs to an int value. Never throws: another type fails the predicate, as does an unresolved argument — an unbound variable has no type to check yet, so the check is order-sensitive. See ",
+            "; as a predicate, ", text.code("int(x)"), " is the runtime check — succeeds iff x derefs to an int value. Never throws: another type fails the predicate, as does an unresolved argument — an unbound variable has no type to check yet, so the check is order-sensitive. See ",
             text.link("stdlib.md § Primitives", ["Primitives in stdlib.md"]),
             "."
         ])
@@ -47,11 +47,11 @@ int(
 float(
     db.doc([
         text.para([
-            "a double precision floating point number. Overloaded by arity: as a type expression, float() matches every float value ",
+            "a double precision floating point number. Overloaded by arity: as a type expression, ", text.code("float()"), " matches every float value ",
             "(",
             text.link("database.md § Types", ["Types in database.md"]),
             ")",
-            "; as a predicate, float(x) is the runtime check — succeeds iff x derefs to a float value (the int/string/map/box runtime-check family, ADR-0026)."
+            "; as a predicate, ", text.code("float(x)"), " is the runtime check — succeeds iff x derefs to a float value (the int/string/map/box runtime-check family, ADR-0026)."
         ])
         text.para([
             "Never throws: another type fails the predicate, as does an unresolved argument ",
@@ -61,7 +61,7 @@ float(
             "."
         ])
         text.para([
-            "Float literals: digits.digits plus the reserved inf/nan ",
+            "Float literals: ", text.code("digits.digits"), " plus the reserved ", text.code("inf"), "/", text.code("nan"), " ",
             "(",
             text.link("adr/0026-float-semantics.md", ["ADR-0026(2)"]),
             ")",
@@ -81,11 +81,11 @@ float(
 string(
     db.doc([
         text.para([
-            "a string. Overloaded by arity: as a type expression, string() matches every string value ",
+            "a string. Overloaded by arity: as a type expression, ", text.code("string()"), " matches every string value ",
             "(",
             text.link("database.md § Types", ["Types in database.md"]),
             ")",
-            "; as a predicate, string(x) is the runtime check — succeeds iff x derefs to a string value. Never throws: another type fails the predicate, as does an unresolved argument ",
+            "; as a predicate, ", text.code("string(x)"), " is the runtime check — succeeds iff x derefs to a string value. Never throws: another type fails the predicate, as does an unresolved argument ",
             "(see ",
             text.link(int()),
             ")",
@@ -105,11 +105,11 @@ string(
 bytes(
     db.doc([
         text.para([
-            "a block of binary data. Overloaded by arity: as a type expression, bytes() matches every bytes value ",
+            "a block of binary data. Overloaded by arity: as a type expression, ", text.code("bytes()"), " matches every bytes value ",
             "(",
             text.link("database.md § Types", ["Types in database.md"]),
             ")",
-            "; as a predicate, bytes(x) is the runtime check — succeeds iff x derefs to a bytes value (the int/string/map/box runtime-check family)."
+            "; as a predicate, ", text.code("bytes(x)"), " is the runtime check — succeeds iff x derefs to a bytes value (the int/string/map/box runtime-check family)."
         ])
         text.para([
             "Never throws: another type fails the predicate, as does an unresolved argument ",
@@ -119,7 +119,7 @@ bytes(
             "."
         ])
         text.para([
-            "Bytes literals: $-prefixed case-insensitive hex with an even digit count, `_` a visual separator between digits, `$` alone the empty bytes value; the printer's canonical form is lowercase without separators ",
+            "Bytes literals: ", text.code("$"), "-prefixed case-insensitive hex with an even digit count, ", text.code("_"), " a visual separator between digits, ", text.code("$"), " alone the empty bytes value; the printer's canonical form is lowercase without separators ",
             "(",
             text.link("adr/0027-bytes-literal.md", ["ADR-0027"]),
             ")",
@@ -172,7 +172,7 @@ map(
             text.link(map()),
             " matches every map value (",
             text.link("database.md § Types", ["Types in database.md"]),
-            "); as a predicate, map(x) is the runtime check — succeeds iff x derefs to a map value; lists are boxes, not maps, so they fail it. Never throws (see ",
+            "); as a predicate, ", text.code("map(x)"), " is the runtime check — succeeds iff x derefs to a map value; lists are boxes, not maps, so they fail it. Never throws (see ",
             text.link(int()),
             ")."
         ])
@@ -193,13 +193,13 @@ box(
         text.para([
             "Overloaded by arity: as a type expression, ",
             text.link(box()),
-            " matches any box regardless of shape; as a predicate, box(x) is the runtime check with the same reading — succeeds iff x derefs to a box value, any shape, lists included; primitives and ",
+            " matches any box regardless of shape; as a predicate, ", text.code("box(x)"), " is the runtime check with the same reading — succeeds iff x derefs to a box value, any shape, lists included; primitives and ",
             text.link(map()),
             "s fail it."
         ])
         text.heading(["The structural view"])
         text.para([
-            "box(v, id, items) is the box value's structural view — v unifies with the box whose id is id and whose items are items. v resolved, the predicate decomposes: the id slot unifies with the entity reference (the 0-item box form whose head is the id — a compound box value is a value, not an id) and the items slot with the item list, unresolved slots binding and resolved ones checking; decomposing a list yields its ",
+            text.code("box(v, id, items)"), " is the box value's structural view — v unifies with the box whose id is id and whose items are items. v resolved, the predicate decomposes: the id slot unifies with the entity reference (the 0-item box form whose head is the id — a compound box value is a value, not an id) and the items slot with the item list, unresolved slots binding and resolved ones checking; decomposing a list yields its ",
             text.code("list()"),
             " id."
         ])
@@ -261,14 +261,14 @@ db.shape(
 list(
     db.doc([
         text.para([
-            "Immutable, ordered collection value. The square-bracket syntax [a, b] is sugar for list(a, b)."
+            "Immutable, ordered collection value. The square-bracket syntax [a, b] is sugar for ", text.code("list(a, b)"), "."
         ])
         text.para([
-            "Goals collected from concurrent solutions form lists. Its db.shape is variadic — the positional grammar has no rest-parameter notation, so list's shape is documented, not encoded: a list matches list.of(t) when every item matches t ",
+            "Goals collected from concurrent solutions form lists. Its db.shape is variadic — the positional grammar has no rest-parameter notation, so list's shape is documented, not encoded: a list matches ", text.code("list.of(t)"), " when every item matches t ",
             "(",
             text.link("database.md § Types", ["Types in database.md"]),
             ")",
-            ". list(value) succeeds iff value is a list, fails otherwise."
+            ". ", text.code("list(value)"), " succeeds iff value is a list, fails otherwise."
         ])
     ])
 
@@ -321,13 +321,13 @@ predicate.builtin(
             "Schema marker for builtin predicates: members are implemented natively by the engine — dispatched by the builtins table — not DB-resident clauses (ADR-0025; the test.* assertions are the reverse precedent)."
         ])
         text.para([
-            "Purely documentation, not semantics: nothing consults membership at runtime. The engine's builtin table is the source of truth — a drift test pins exact set equality in both directions, so every builtin is marked and only builtins are; vocabulary documented ahead of its engine is a plain predicate() member and takes the marker when it ships native."
+            "Purely documentation, not semantics: nothing consults membership at runtime. The engine's builtin table is the source of truth — a drift test pins exact set equality in both directions, so every builtin is marked and only builtins are; vocabulary documented ahead of its engine is a plain ", text.code("predicate()"), " member and takes the marker when it ships native."
         ])
         text.para([
             "Name-grained, not arity-grained: arity overloading is per-entity documentation."
         ])
         text.para([
-            "Extends predicate(), so members are predicates transitively — members declare db.schema(predicate.builtin()) alone, not predicate() as well."
+            "Extends ", text.code("predicate()"), ", so members are predicates transitively — members declare ", text.code("db.schema(predicate.builtin())"), " alone, not ", text.code("predicate()"), " as well."
         ])
     ])
     db.schema.extends(predicate())
@@ -373,7 +373,7 @@ db.schema(
 db.schema.extends(
     db.doc([
         text.para([
-            "Attr by which one schema extends another: members of the extending schema are thereby members of the extended one — membership is transitive through extends edges. Distinct from db.schema membership, which is the metaclass relation (\"instances of\"), not inheritance. Example: value() extends db.type(), so every entity declaring db.schema(value()) is a type expression."
+            "Attr by which one schema extends another: members of the extending schema are thereby members of the extended one — membership is transitive through extends edges. Distinct from db.schema membership, which is the metaclass relation (\"instances of\"), not inheritance. Example: ", text.code("value()"), " extends ", text.code("db.type()"), ", so every entity declaring ", text.code("db.schema(value())"), " is a type expression."
         ])
     ])
     db.schema(db.attr())
@@ -449,7 +449,7 @@ db.index.aevt(
 db.index.avet(
     db.doc([
         text.para([
-            "attribute→value→entity: value lookup. Opt-in via db.index(db.index.avet()), and automatically enabled by db.constraint.unique()."
+            "attribute→value→entity: value lookup. Opt-in via ", text.code("db.index(db.index.avet())"), ", and automatically enabled by ", text.code("db.constraint.unique()"), "."
         ])
     ])
     db.schema(db.index())
@@ -549,7 +549,7 @@ db.type(
 union(
     db.doc([
         text.para([
-            "Type constructor for a union type: union(int(), string()) matches a value that matches int() or string(). Members are themselves type expressions."
+            "Type constructor for a union type: ", text.code("union(int(), string())"), " matches a value that matches ", text.code("int()"), " or ", text.code("string()"), ". Members are themselves type expressions."
         ])
     ])
     db.schema(db.type())
@@ -557,7 +557,7 @@ union(
 list.of(
     db.doc([
         text.para([
-            "Parameterized type constructor: list.of(t) matches a list whose elements all match t."
+            "Parameterized type constructor: ", text.code("list.of(t)"), " matches a list whose elements all match t."
         ])
     ])
     db.schema(db.type())
@@ -565,7 +565,7 @@ list.of(
 map.of(
     db.doc([
         text.para([
-            "Parameterized type constructor: map.of(k, v) matches a map whose keys match k and whose values match v. Maps double as sets, so there is deliberately no set.of — map.of covers both readings."
+            "Parameterized type constructor: ", text.code("map.of(k, v)"), " matches a map whose keys match k and whose values match v. Maps double as sets, so there is deliberately no set.of — map.of covers both readings."
         ])
     ])
     db.schema(db.type())
@@ -573,7 +573,7 @@ map.of(
 type.check(
     db.doc([
         text.para([
-            "Predicate that checks value conformity: type.check(expr, value) succeeds when value conforms to the type expression expr. Conformity is implemented by walking the declarative type-expression grammar — checking is an ordinary predicate callable in-language, while the expression itself stays data that static analysis can compare."
+            "Predicate that checks value conformity: ", text.code("type.check(expr, value)"), " succeeds when value conforms to the type expression expr. Conformity is implemented by walking the declarative type-expression grammar — checking is an ordinary predicate callable in-language, while the expression itself stays data that static analysis can compare."
         ])
     ])
     db.schema(predicate())
@@ -661,7 +661,7 @@ db.checkout(
 db.datom(
     db.doc([
         text.para([
-            "The planned pattern predicate over a checkout's basis view: db.datom(e, a, v) unifies entity, attribute, and value; the engine picks the index per call from the binding shape, completed to all eight shapes — all three bound: EAVT membership probe; attribute and value bound: AVET when the attr declares it (a unique constraint counts), else AEVT range plus value filter; entity and attribute bound: EAVT range on the (e,a) prefix; attribute only: AEVT range; entity bound: EAVT range on the entity prefix; value only or nothing bound: scan."
+            "The planned pattern predicate over a checkout's basis view: ", text.code("db.datom(e, a, v)"), " unifies entity, attribute, and value; the engine picks the index per call from the binding shape, completed to all eight shapes — all three bound: EAVT membership probe; attribute and value bound: AVET when the attr declares it (a unique constraint counts), else AEVT range plus value filter; entity and attribute bound: EAVT range on the (e,a) prefix; attribute only: AEVT range; entity bound: EAVT range on the entity prefix; value only or nothing bound: scan."
         ])
         text.para([
             "Solutions stream in index order — one per stored datom, so a value asserted in two transactions without an intervening retract matches twice, adjacent in every projection's order (tx is the final key component)."
@@ -680,7 +680,7 @@ db.datom(
 db.query(
     db.doc([
         text.para([
-            "The planned query unit: db.query(out, [pattern, ...]) succeeds once per solution of the conjunction of db.datom patterns, out bound to the variable bindings (output first, ADR-0006)."
+            "The planned query unit: ", text.code("db.query(out, [pattern, ...])"), " succeeds once per solution of the conjunction of db.datom patterns, out bound to the variable bindings (output first, ADR-0006)."
         ])
         text.para([
             "Evaluated against one checkout the unit is pure, so the planner may permute patterns within it — the only reordering anywhere, since clause-body predicate order is observable (effects interleave; list.collect preserves input order)."
@@ -700,13 +700,13 @@ db.query(
 db.transact(
     db.doc([
         text.para([
-            "The write stand-in: db.transact([triple, ...]) commits one transaction asserting each [entity, attr, value] triple — 3-item lists, the v1 stand-in notation for the DB-notation triple (no concrete-syntax reading yet, #2) — against the session basis, stamped with an auto-minted UUIDv7 command id (the approval flow is open, #9 — the stand-in approves itself)."
+            "The write stand-in: ", text.code("db.transact([triple, ...])"), " commits one transaction asserting each ", text.code("[entity, attr, value]"), " triple — 3-item lists, the v1 stand-in notation for the DB-notation triple (no concrete-syntax reading yet, #2) — against the session basis, stamped with an auto-minted UUIDv7 command id (the approval flow is open, #9 — the stand-in approves itself)."
         ])
         text.para([
             "Entity and attr slots are entity refs; the value slot must be fully ground — a transaction never contains an unbound variable, and assert never binds."
         ])
         text.para([
-            "Deterministic, single-solution. A wrong shape throws db.error.type_mismatch(\"[entity, attr, value]\", received); a non-ground value throws db.error.type_mismatch(\"ground\", \"var\"); a rejected constraint throws db.error.constraint(entity, attr, constraint) — a rejected transaction writes nothing."
+            "Deterministic, single-solution. A wrong shape throws ", text.code("db.error.type_mismatch(\"[entity, attr, value]\", received)"), "; a non-ground value throws ", text.code("db.error.type_mismatch(\"ground\", \"var\")"), "; a rejected constraint throws ", text.code("db.error.constraint(entity, attr, constraint)"), " — a rejected transaction writes nothing."
         ])
         text.para([
             "Transactions are effects: never rolled back by backtracking, and never visible to an in-flight read (db.datom enumerates a call-time snapshot). Rides no handler machinery; migrates onto the ADR-0011/command-ADR transaction surface with the real approval flow. See ",
@@ -722,7 +722,7 @@ db.transact(
 db.retract(
     db.doc([
         text.para([
-            "The retraction stand-in: db.retract([triple, ...]) commits one transaction retracting each [entity, attr, value] triple — exact value, the mirror of db.transact. Same triple notation, ground discipline, command stamp, error surface, and effect semantics as db.transact. See ",
+            "The retraction stand-in: ", text.code("db.retract([triple, ...])"), " commits one transaction retracting each ", text.code("[entity, attr, value]"), " triple — exact value, the mirror of db.transact. Same triple notation, ground discipline, command stamp, error surface, and effect semantics as db.transact. See ",
             text.link("adr/0021-query-interface-ownership.md", ["ADR-0021"]),
             " and ",
             text.link("adr/0022-prototype-interpreter-scope.md", ["ADR-0022(g)"]),
@@ -852,10 +852,10 @@ ui.position(
 color(
     db.doc([
         text.para([
-            "A color value referenced by style entities. An instance is a color.rgba(...) value, color.transparent(), or one of the four color.theme slot selectors (color.background(), color.tint(), color.tone(), color.foreground()), resolved against the current theme at draw time."
+            "A color value referenced by style entities. An instance is a ", text.code("color.rgba(...)"), " value, ", text.code("color.transparent()"), ", or one of the four color.theme slot selectors (", text.code("color.background()"), ", ", text.code("color.tint()"), ", ", text.code("color.tone()"), ", ", text.code("color.foreground()"), "), resolved against the current theme at draw time."
         ])
         text.para([
-            "Decided in ADR-0002. As a type expression, a schema ref: entity values match color() by schema membership (declaring db.schema(color())); box values must additionally conform to the member's db.shape — color.rgba(\"hello\") fails color() despite its membership datom. See ",
+            "Decided in ADR-0002. As a type expression, a schema ref: entity values match ", text.code("color()"), " by schema membership (declaring ", text.code("db.schema(color())"), "); box values must additionally conform to the member's db.shape — ", text.code("color.rgba(\"hello\")"), " fails ", text.code("color()"), " despite its membership datom. See ",
             text.link("database.md § Types", ["Types in database.md"]),
             "."
         ])
@@ -865,7 +865,7 @@ color(
 color.rgba(
     db.doc([
         text.para([
-            "An RGBA color value: int channels 0–255 plus float alpha 0.0–1.0; rgba(255,255,255,1.0) is white."
+            "An RGBA color value: int channels 0–255 plus float alpha 0.0–1.0; ", text.code("rgba(255,255,255,1.0)"), " is white."
         ])
     ])
     db.schema(color())
@@ -1048,7 +1048,7 @@ ui.style.stroke_width(
 ui.style.stroke_pattern(
     db.doc([
         text.para([
-            "Stroke pattern for line and rect styling: a bitmask pattern() that tiles across the stroked area (a halftone/pen pattern, not dash lengths — whether a separate dash-length mechanism is needed remains open, question #24)."
+            "Stroke pattern for line and rect styling: a bitmask ", text.code("pattern()"), " that tiles across the stroked area (a halftone/pen pattern, not dash lengths — whether a separate dash-length mechanism is needed remains open, question #24)."
         ])
     ])
     db.schema(db.attr())
@@ -1058,7 +1058,7 @@ ui.style.stroke_pattern(
 ui.style.fill_pattern(
     db.doc([
         text.para([
-            "Fill pattern for ui.rect.style; a pattern() referenced by id. A color.transparent() fill means nothing is drawn; a non-transparent fill without a pattern means a solid, unpatterned fill."
+            "Fill pattern for ui.rect.style; a ", text.code("pattern()"), " referenced by id. A ", text.code("color.transparent()"), " fill means nothing is drawn; a non-transparent fill without a pattern means a solid, unpatterned fill."
         ])
     ])
     db.schema(db.attr())
@@ -1138,7 +1138,7 @@ test(
 ok(
     db.doc([
         text.para([
-            "Overloaded by arity. As a predicate, ok() always succeeds with exactly one solution. As a value: ok() is the boolean true; ok(value) is an option holding value (Some); ok(value) paired with fail(error) is a result (Ok/Err). See ",
+            "Overloaded by arity. As a predicate, ", text.code("ok()"), " always succeeds with exactly one solution. As a value: ", text.code("ok()"), " is the boolean true; ", text.code("ok(value)"), " is an option holding value (Some); ", text.code("ok(value)"), " paired with ", text.code("fail(error)"), " is a result (Ok/Err). See ",
             text.link("stdlib.md", ["stdlib.md"]),
             "."
         ])
@@ -1153,7 +1153,7 @@ ok(
 fail(
     db.doc([
         text.para([
-            "Overloaded by arity. As a predicate, fail() always fails (zero solutions). As a value: fail() is the boolean false, the empty option (None), or the error result. Values fail via unification; thrown errors are reified via expect.eq. See ",
+            "Overloaded by arity. As a predicate, ", text.code("fail()"), " always fails (zero solutions). As a value: ", text.code("fail()"), " is the boolean false, the empty option (None), or the error result. Values fail via unification; thrown errors are reified via expect.eq. See ",
             text.link("stdlib.md", ["stdlib.md"]),
             "."
         ])
@@ -1168,7 +1168,7 @@ fail(
 log(
     db.doc([
         text.para([
-            "The one effect: log(value) renders value display-style — names over ids, _ for unnamed vars, strings bare (the rendering string.display returns as a string) — one line to the engine's output sink, and succeeds with exactly one solution."
+            "The one effect: ", text.code("log(value)"), " renders value display-style — names over ids, ", text.code("_"), " for unnamed vars, strings bare (the rendering string.display returns as a string) — one line to the engine's output sink, and succeeds with exactly one solution."
         ])
         text.para([
             "Any value renders, including unbound variables; a non-ground map key fails the predicate (the one materialization failure)."
@@ -1185,7 +1185,7 @@ log(
 test.ok(
     db.doc([
         text.para([
-            "Test-only assertion that the wrapped predicate succeeds (has at least one solution), producing a unit-test-suitable error on failure — a report(message, span(0, 0, 0)) value. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped predicate, a try/then/else block over the count (ADR-0030(6) block syntax). See ",
+            "Test-only assertion that the wrapped predicate succeeds (has at least one solution), producing a unit-test-suitable error on failure — a ", text.code("report(message, span(0, 0, 0))"), " value. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped predicate, a try/then/else block over the count (ADR-0030(6) block syntax). See ",
             text.link(test()),
             "."
         ])
@@ -1213,7 +1213,7 @@ test.ok(
 test.fail(
     db.doc([
         text.para([
-            "Test-only assertion that the wrapped predicate fails (has zero solutions), producing a unit-test-suitable error on failure — a report(message, span(0, 0, 0)) value carrying the solution count. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped predicate, a try/then/else block over the count (ADR-0030(6) block syntax). See ",
+            "Test-only assertion that the wrapped predicate fails (has zero solutions), producing a unit-test-suitable error on failure — a ", text.code("report(message, span(0, 0, 0))"), " value carrying the solution count. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped predicate, a try/then/else block over the count (ADR-0030(6) block syntax). See ",
             text.link(test()),
             "."
         ])
@@ -1261,7 +1261,7 @@ expect.eq(
 test.eq(
     db.doc([
         text.para([
-            "Test-only assertion that expected and received unify, producing a unit-test-suitable error on mismatch — a report(message, span(0, 0, 0)) value rendering both sides. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): a try/then/else block over = (ADR-0030(6) block syntax), the report thrown from the else block. Runtime counterpart: expect.eq."
+            "Test-only assertion that expected and received unify, producing a unit-test-suitable error on mismatch — a ", text.code("report(message, span(0, 0, 0))"), " value rendering both sides. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): a try/then/else block over ", text.code("="), " (ADR-0030(6) block syntax), the report thrown from the else block. Runtime counterpart: expect.eq."
         ])
     ])
     db.schema(predicate())
@@ -1289,7 +1289,7 @@ test.eq(
 boolean(
     db.doc([
         text.para([
-            "Higher-order converter (lift): boolean(out, predicate) succeeds with out bound to ok() or fail() according to whether predicate succeeds — exactly one solution; a predicate yielding multiple solutions throws db.error.multiple_solutions(count), zero solutions yields fail(); a throw inside predicate propagates (lifting throws is result's job)."
+            "Higher-order converter (lift): ", text.code("boolean(out, predicate)"), " succeeds with out bound to ", text.code("ok()"), " or ", text.code("fail()"), " according to whether predicate succeeds — exactly one solution; a predicate yielding multiple solutions throws ", text.code("db.error.multiple_solutions(count)"), ", zero solutions yields ", text.code("fail()"), "; a throw inside predicate propagates (lifting throws is result's job)."
         ])
         text.para([
             "The wrapped predicate is a plain predicate under the test.ok convention — call form, inline clause literal, or a variable carrying either (no value slot: value-producing predicates are option/result's)."
@@ -1323,10 +1323,10 @@ boolean(
 option(
     db.doc([
         text.para([
-            "Higher-order converter (lift): option(out, predicate) succeeds with out bound to ok(value) when predicate succeeds with exactly one solution binding the value slot, or fail() when predicate has zero solutions; multiple solutions throw db.error.multiple_solutions(count); a throw inside predicate propagates (result is the reifying lift)."
+            "Higher-order converter (lift): ", text.code("option(out, predicate)"), " succeeds with out bound to ", text.code("ok(value)"), " when predicate succeeds with exactly one solution binding the value slot, or ", text.code("fail()"), " when predicate has zero solutions; multiple solutions throw ", text.code("db.error.multiple_solutions(count)"), "; a throw inside predicate propagates (result is the reifying lift)."
         ])
         text.para([
-            "The value slot is apply's prepend convention — option runs apply([value], predicate): a partial call binds out-first (map.get(m, k) reads map.get(value, m, k), list.first(l) reads list.first(value, l) — ADR-0006's out-first payoff), a 0-item box calls a named clause with the slot (five() reads five(value)); a predicate with no open slot misses at the prepended arity — valueless predicates are boolean's."
+            "The value slot is apply's prepend convention — option runs ", text.code("apply([value], predicate)"), ": a partial call binds out-first (", text.code("map.get(m, k)"), " reads ", text.code("map.get(value, m, k)"), ", ", text.code("list.first(l)"), " reads ", text.code("list.first(value, l)"), " — ADR-0006's out-first payoff), a 0-item box calls a named clause with the slot (", text.code("five()"), " reads ", text.code("five(value)"), "); a predicate with no open slot misses at the prepended arity — valueless predicates are boolean's."
         ])
         text.para([
             "Implemented as a DB-resident clause: list.count over the applied predicate, a try/then/else block over the count; the success branch re-runs the applied predicate once to bind value (the count enumeration checkpoints state — the collect discipline — so the binding arrives from the re-run; predicates must be pure under re-execution). Current working name."
@@ -1355,10 +1355,10 @@ option(
 result(
     db.doc([
         text.para([
-            "Higher-order converter (lift): result(out, predicate) succeeds with out bound to ok(value) when predicate succeeds with exactly one solution binding the value slot, or fail(error) when predicate throws — any thrown value reifies through the catch-all handler, the determinism assertion included (a multi-solution predicate reifies as fail(db.error.multiple_solutions(count))); zero solutions yields fail() with no error component."
+            "Higher-order converter (lift): ", text.code("result(out, predicate)"), " succeeds with out bound to ", text.code("ok(value)"), " when predicate succeeds with exactly one solution binding the value slot, or ", text.code("fail(error)"), " when predicate throws — any thrown value reifies through the catch-all handler, the determinism assertion included (a multi-solution predicate reifies as ", text.code("fail(db.error.multiple_solutions(count))"), "); zero solutions yields ", text.code("fail()"), " with no error component."
         ])
         text.para([
-            "Result always yields exactly one solution. Same structure as option (apply's prepend convention, count then branch) under catch(err:: out = fail(err) end, [...]). Current working name."
+            "Result always yields exactly one solution. Same structure as option (apply's prepend convention, count then branch) under ", text.code("catch(err:: out = fail(err) end, [...])"), ". Current working name."
         ])
     ])
     db.schema(predicate())
@@ -1521,14 +1521,14 @@ result(
 +(
     db.doc([
         text.para([
-            "Addition: +(sum, a, b) binds sum to a + b (output first, ADR-0006). Operands are numbers — int op int stays int (checked; integer overflow throws — integers have no inf literal), any float operand promotes the computation to f64 and the result to a float ",
+            "Addition: ", text.code("+(sum, a, b)"), " binds sum to ", text.code("a + b"), " (output first, ADR-0006). Operands are numbers — int op int stays int (checked; integer overflow throws — integers have no inf literal), any float operand promotes the computation to f64 and the result to a float ",
             "(",
             text.link("adr/0026-float-semantics.md", ["ADR-0026(4)"]),
             ")",
             "."
         ])
         text.para([
-            "Infix a + b is sugar for the splat-hoisted predicate call @+(a, b) ",
+            "Infix ", text.code("a + b"), " is sugar for the splat-hoisted predicate call ", text.code("@+(a, b)"), " ",
             "(",
             text.link("adr/0013-splat-desugaring.md", ["ADR-0013"]),
             ")",
@@ -1539,7 +1539,7 @@ result(
             "."
         ])
         text.para([
-            "The bare box +() is the operator as a value: apply([sum, 2, 3], +()) ≡ +(sum, 2, 3) ",
+            "The bare box ", text.code("+()"), " is the operator as a value: ", text.code("apply([sum, 2, 3], +())"), " ≡ ", text.code("+(sum, 2, 3)"), " ",
             "(",
             text.link("adr/0024-operator-entities.md", ["ADR-0024"]),
             ")",
@@ -1561,7 +1561,7 @@ result(
 -(
     db.doc([
         text.para([
-            "Subtraction, overloaded by arity (one entity, like ok/fail). Binary: -(difference, a, b) binds difference to a - b (output first, ADR-0006); infix a - b is sugar ",
+            "Subtraction, overloaded by arity (one entity, like ok/fail). Binary: ", text.code("-(difference, a, b)"), " binds difference to ", text.code("a - b"), " (output first, ADR-0006); infix ", text.code("a - b"), " is sugar ",
             "(",
             text.link("adr/0013-splat-desugaring.md", ["ADR-0013"]),
             ")",
@@ -1572,7 +1572,7 @@ result(
             "."
         ])
         text.para([
-            "Unary: negative literals fold at parse (-2, -1.5, -inf are literals); prefix -x over a non-literal splat-hoists the negation call -(out, x) (ADR-0026(9) — int stays int with the -i64.MIN overflow throw, float negation is exact), while the bare one-argument call -(x) has no arm and dispatch-misses (negation needs an output slot; apply([out], -(x)) is the explicit form)."
+            "Unary: negative literals fold at parse (", text.code("-2"), ", ", text.code("-1.5"), ", ", text.code("-inf"), " are literals); prefix -x over a non-literal splat-hoists the negation call ", text.code("-(out, x)"), " (ADR-0026(9) — int stays int with the ", text.code("-i64.MIN"), " overflow throw, float negation is exact), while the bare one-argument call ", text.code("-(x)"), " has no arm and dispatch-misses (negation needs an output slot; ", text.code("apply([out], -(x))"), " is the explicit form)."
         ])
     ])
     db.schema(predicate.builtin())
@@ -1680,7 +1680,7 @@ result(
 apply(
     db.doc([
         text.para([
-            "Calls a predicate with additional arguments. When the predicate is a clause, the arguments are unified with the clause's parameter list; when the predicate is another box (call form), the arguments are prepended to the box's existing items — apply([n], range.to(0, 10)) ≡ range.to(n, 0, 10)."
+            "Calls a predicate with additional arguments. When the predicate is a clause, the arguments are unified with the clause's parameter list; when the predicate is another box (call form), the arguments are prepended to the box's existing items — ", text.code("apply([n], range.to(0, 10))"), " ≡ ", text.code("range.to(n, 0, 10)"), "."
         ])
     ])
     db.schema(predicate.builtin())
@@ -1697,7 +1697,7 @@ try_then_else(
             "The soft-cut conditional (ADR-0030(6) block syntax): try B1 then B2 [else B3] end evaluates the try block; for every try solution the then block proceeds with that solution's bindings; if the try block has no solutions, the else block runs (the else-less form yields zero solutions)."
         ])
         text.para([
-            "The head here is the construct's serialization box — try_then_else(tryBlock, thenBlock, elseBlock), the stored-clause value shape the machine reconstructs from — not a callable: the construct is source syntax; the call form is retired ",
+            "The head here is the construct's serialization box — ", text.code("try_then_else(tryBlock, thenBlock, elseBlock)"), ", the stored-clause value shape the machine reconstructs from — not a callable: the construct is source syntax; the call form is retired ",
             "(",
             text.link("adr/0030-notation-remainder.md", ["ADR-0030(6)"]),
             ")",
@@ -1722,7 +1722,7 @@ try_and(
             " — allowing multiple solutions; both sides' solution streams are joined at collection."
         ])
         text.para([
-            "The head here is the construct's serialization box — try_and(aBlock, bBlock), the stored-clause value shape the machine reconstructs from — not a callable: the construct is source syntax; the call form is retired ",
+            "The head here is the construct's serialization box — ", text.code("try_and(aBlock, bBlock)"), ", the stored-clause value shape the machine reconstructs from — not a callable: the construct is source syntax; the call form is retired ",
             "(",
             text.link("adr/0030-notation-remainder.md", ["ADR-0030(6)"]),
             ")",
@@ -1745,7 +1745,7 @@ list.collect(
             "Collects all solutions to a predicate into a list, in input order (deterministically, not completion order); collection is the join point for the predicate's concurrent tasks."
         ])
         text.para([
-            "The comprehension [x for ...predicates...] is this call written in expression position — strict desugaring: [x for ...predicates...] ≡ @list.collect([x]:: ... end), hoisted by the splat ",
+            "The comprehension ", text.code("[x for ...predicates...]"), " is this call written in expression position — strict desugaring: ", text.code("[x for ...predicates...]"), " ≡ ", text.code("@list.collect([x]:: ... end)"), ", hoisted by the splat ",
             "(",
             text.link("adr/0013-splat-desugaring.md", ["ADR-0013"]),
             "; ",
@@ -1765,7 +1765,7 @@ list.collect(
 list.count(
     db.doc([
         text.para([
-            "Counts all solutions to a wrapped predicate: list.count(count, predicate) enumerates the predicate to quiescence (the collect mechanism) and unifies count with the number of solutions — the counting sibling of list.collect: same enumeration, no materialized list."
+            "Counts all solutions to a wrapped predicate: ", text.code("list.count(count, predicate)"), " enumerates the predicate to quiescence (the collect mechanism) and unifies count with the number of solutions — the counting sibling of list.collect: same enumeration, no materialized list."
         ])
         text.para([
             "The wrapped predicate may be a call form, an inline clause literal (free parameter slots enumerate as fresh variables), or a variable carrying either; a throw inside the wrapped predicate propagates as-is."
@@ -1789,10 +1789,10 @@ list.count(
 list.length(
     db.doc([
         text.para([
-            "The item count of a list: list.length(out, l) unifies out with the number of items (output first, ADR-0006)."
+            "The item count of a list: ", text.code("list.length(out, l)"), " unifies out with the number of items (output first, ADR-0006)."
         ])
         text.para([
-            "Input slots are strict — a non-list operand throws db.error.type_mismatch(\"list\", received); out slots unify, binding when unbound and checking when bound."
+            "Input slots are strict — a non-list operand throws ", text.code("db.error.type_mismatch(\"list\", received)"), "; out slots unify, binding when unbound and checking when bound."
         ])
         text.para([
             "Failure convention for the list/map family: absence, emptiness, and out-of-bounds fail the predicate — zero solutions, the ordinary signal, never a throw ",
@@ -1815,7 +1815,7 @@ list.length(
 list.first(
     db.doc([
         text.para([
-            "The first item of a list: list.first(out, l). The empty list fails the predicate — zero solutions, the ordinary signal; lift via option when a value is wanted."
+            "The first item of a list: ", text.code("list.first(out, l)"), ". The empty list fails the predicate — zero solutions, the ordinary signal; lift via option when a value is wanted."
         ])
     ])
     db.schema(predicate.builtin())
@@ -1830,7 +1830,7 @@ list.first(
 list.rest(
     db.doc([
         text.para([
-            "All but the first item of a list: list.rest(out, l). The empty list fails the predicate; the rest of a one-item list is the empty list []."
+            "All but the first item of a list: ", text.code("list.rest(out, l)"), ". The empty list fails the predicate; the rest of a one-item list is the empty list []."
         ])
     ])
     db.schema(predicate.builtin())
@@ -1847,7 +1847,7 @@ list.rest(
 list.append(
     db.doc([
         text.para([
-            "Concatenation: list.append(out, a, b) unifies out with the items of a followed by the items of b. Both list slots are strict (db.error.type_mismatch on a non-list)."
+            "Concatenation: ", text.code("list.append(out, a, b)"), " unifies out with the items of a followed by the items of b. Both list slots are strict (db.error.type_mismatch on a non-list)."
         ])
     ])
     db.schema(predicate.builtin())
@@ -1863,7 +1863,7 @@ list.append(
 list.at(
     db.doc([
         text.para([
-            "The 0-based item: list.at(out, l, i). Out of bounds or a negative index fails the predicate; a non-int index throws db.error.type_mismatch(\"number\", received) (the range-predicate bound discipline). The reverse lookup by value is list.index."
+            "The 0-based item: ", text.code("list.at(out, l, i)"), ". Out of bounds or a negative index fails the predicate; a non-int index throws ", text.code("db.error.type_mismatch(\"number\", received)"), " (the range-predicate bound discipline). The reverse lookup by value is list.index."
         ])
     ])
     db.schema(predicate.builtin())
@@ -1881,7 +1881,7 @@ list.at(
 list.index(
     db.doc([
         text.para([
-            "The 0-based position of the FIRST item equal to the sought value — exact value equality: list.index(out, x, l). Absent fails the predicate. The reverse mode of list.at; deterministic, no choicepoint."
+            "The 0-based position of the FIRST item equal to the sought value — exact value equality: ", text.code("list.index(out, x, l)"), ". Absent fails the predicate. The reverse mode of list.at; deterministic, no choicepoint."
         ])
     ])
     db.schema(predicate.builtin())
@@ -1897,13 +1897,13 @@ list.index(
 list.member(
     db.doc([
         text.para([
-            "Membership, one predicate two readings (the range-predicate precedent): list.member(x, l)."
+            "Membership, one predicate two readings (the range-predicate precedent): ", text.code("list.member(x, l)"), "."
         ])
         text.para([
             "A resolved x tests (one solution or none, no choicepoint); an unresolved x enumerates the items in order, one solution per unifying item — duplicates preserved, a partially-ground probe binding its variables per candidate."
         ])
         text.para([
-            "Composes with the collection mechanism: [x for list.member(x, l)]."
+            "Composes with the collection mechanism: [x for ", text.code("list.member(x, l)"), "]."
         ])
     ])
     db.schema(predicate.builtin())
@@ -1923,7 +1923,7 @@ list.member(
 list.reverse(
     db.doc([
         text.para([
-            "The items in reverse order: list.reverse(out, l)."
+            "The items in reverse order: ", text.code("list.reverse(out, l)"), "."
         ])
     ])
     db.schema(predicate.builtin())
@@ -1943,7 +1943,7 @@ list.sort(
             "(",
             text.link("adr/0024-operator-entities.md", ["ADR-0024"]),
             ")",
-            ": list.sort(out, l). The ord.* predicate family (question 56) is a separate, still-open vocabulary this operation does not need."
+            ": ", text.code("list.sort(out, l)"), ". The ord.* predicate family (question 56) is a separate, still-open vocabulary this operation does not need."
         ])
     ])
     db.schema(predicate.builtin())
@@ -1959,7 +1959,7 @@ list.sort(
 list.concat(
     db.doc([
         text.para([
-            "Flatten one level: list.concat(out, lists) is the items of every item of lists, in order. Every element of lists must itself be a list — a non-list element throws db.error.type_mismatch(\"list\", received)."
+            "Flatten one level: ", text.code("list.concat(out, lists)"), " is the items of every item of lists, in order. Every element of lists must itself be a list — a non-list element throws ", text.code("db.error.type_mismatch(\"list\", received)"), "."
         ])
     ])
     db.schema(predicate.builtin())
@@ -1975,7 +1975,7 @@ list.concat(
 list.map(
     db.doc([
         text.para([
-            "Apply the function clause f to each item in order, collecting its outputs: list.map(out, l, f). f is a two-parameter [out, x]:: clause — the parser.map convention ",
+            "Apply the function clause f to each item in order, collecting its outputs: ", text.code("list.map(out, l, f)"), ". f is a two-parameter ", text.code("[out, x]::"), " clause — the parser.map convention ",
             "(",
             text.link("stdlib.md § Parsing", ["Parsing in stdlib.md"]),
             ")",
@@ -2004,7 +2004,7 @@ list.map(
 list.filter(
     db.doc([
         text.para([
-            "Keep the items for which the predicate clause p succeeds: list.filter(out, l, p). p is a one-parameter predicate clause [x]:: — x receives the item; the item is kept iff p has at least one solution for it (solutions beyond the first are consumed, the test.ok counting semantics). Any other parameter count fails the predicate."
+            "Keep the items for which the predicate clause p succeeds: ", text.code("list.filter(out, l, p)"), ". p is a one-parameter predicate clause ", text.code("[x]::"), " — x receives the item; the item is kept iff p has at least one solution for it (solutions beyond the first are consumed, the test.ok counting semantics). Any other parameter count fails the predicate."
         ])
     ])
     db.schema(predicate.builtin())
@@ -2023,7 +2023,7 @@ map.collect(
             "Collects all solutions to a predicate into a map. Maps are sorted, not ordered, so input-order preservation does not apply."
         ])
         text.para([
-            "The comprehension {x for ...predicates...} is this call written in expression position, with the predicates wrapped in an inline clause; the pair form {k => v for ...predicates...} is this call with a two-parameter [k, v] inline clause — a clause head whose two slots are the collected key and value, each accepting whatever a clause head accepts ",
+            "The comprehension ", text.code("{x for ...predicates...}"), " is this call written in expression position, with the predicates wrapped in an inline clause; the pair form ", text.code("{k => v for ...predicates...}"), " is this call with a two-parameter ", text.code("[k, v]"), " inline clause — a clause head whose two slots are the collected key and value, each accepting whatever a clause head accepts ",
             "(",
             text.link("adr/0005-map-pair-syntax.md", ["ADR-0005"]),
             "; ",
@@ -2032,7 +2032,7 @@ map.collect(
             "."
         ])
         text.para([
-            "Strict desugaring: {x for ...predicates...} ≡ @map.collect([x]:: ... end) and {k => v for ...predicates...} ≡ @map.collect([k, v]:: ... end), hoisted by the splat ",
+            "Strict desugaring: ", text.code("{x for ...predicates...}"), " ≡ ", text.code("@map.collect([x]:: ... end)"), " and ", text.code("{k => v for ...predicates...}"), " ≡ ", text.code("@map.collect([k, v]:: ... end)"), ", hoisted by the splat ",
             "(",
             text.link("adr/0013-splat-desugaring.md", ["ADR-0013"]),
             "; ",
@@ -2054,7 +2054,7 @@ map.collect(
 map.length(
     db.doc([
         text.para([
-            "The entry count of a map, set members included: map.length(out, m). The map slot is strict — a non-map operand throws db.error.type_mismatch(\"map\", received). Failure convention for the list/map family: absence and emptiness fail the predicate — zero solutions, the ordinary signal, never a throw ",
+            "The entry count of a map, set members included: ", text.code("map.length(out, m)"), ". The map slot is strict — a non-map operand throws ", text.code("db.error.type_mismatch(\"map\", received)"), ". Failure convention for the list/map family: absence and emptiness fail the predicate — zero solutions, the ordinary signal, never a throw ",
             "(",
             text.link("stdlib.md § Maps", ["Maps in stdlib.md"]),
             ")",
@@ -2074,7 +2074,7 @@ map.length(
 map.member(
     db.doc([
         text.para([
-            "Presence test, set members included: map.member(k, m). A resolved key tests by exact equality (deterministic — keys are unique); an unresolved key reads existentially — succeeds iff the map has at least one entry, binding nothing (map.member(_, m) is the non-empty test)."
+            "Presence test, set members included: ", text.code("map.member(k, m)"), ". A resolved key tests by exact equality (deterministic — keys are unique); an unresolved key reads existentially — succeeds iff the map has at least one entry, binding nothing (", text.code("map.member(_, m)"), " is the non-empty test)."
         ])
     ])
     db.schema(predicate.builtin())
@@ -2091,13 +2091,13 @@ map.member(
 map.get(
     db.doc([
         text.para([
-            "The option reading of lookup (the ok/fail value triple; the string.utf8.decode precedent — the outcome is a value, so callers branch on it without losing the solution): map.get(out, m, k) unifies out with ok(v) for a pair entry, fail() when k is absent or a key-only set member."
+            "The option reading of lookup (the ok/fail value triple; the string.utf8.decode precedent — the outcome is a value, so callers branch on it without losing the solution): ", text.code("map.get(out, m, k)"), " unifies out with ", text.code("ok(v)"), " for a pair entry, ", text.code("fail()"), " when k is absent or a key-only set member."
         ])
         text.para([
             "Always exactly one solution; distinguish absence from set-membership via map.member."
         ])
         text.para([
-            "The key must be ground — a non-ground key throws db.error.type_mismatch(\"ground\", \"var\") (the db.transact ground discipline: lookups are pure functions of their inputs)."
+            "The key must be ground — a non-ground key throws ", text.code("db.error.type_mismatch(\"ground\", \"var\")"), " (the db.transact ground discipline: lookups are pure functions of their inputs)."
         ])
     ])
     db.schema(predicate.builtin())
@@ -2116,7 +2116,7 @@ map.get(
 map.put(
     db.doc([
         text.para([
-            "Insert or replace: map.put(out, m, k, v) — the map.collect last-wins rule; the value may carry variables. A non-ground key FAILS the predicate — ADR-0004's decided insertion rule, not a throw. Maps are immutable: the input map is untouched."
+            "Insert or replace: ", text.code("map.put(out, m, k, v)"), " — the map.collect last-wins rule; the value may carry variables. A non-ground key FAILS the predicate — ADR-0004's decided insertion rule, not a throw. Maps are immutable: the input map is untouched."
         ])
     ])
     db.schema(predicate.builtin())
@@ -2137,7 +2137,7 @@ map.put(
 map.remove(
     db.doc([
         text.para([
-            "The key removed entirely — pair or set member: map.remove(out, m, k). An absent key is a no-op (the input map is returned unchanged). The key must be ground — a non-ground key throws db.error.type_mismatch(\"ground\", \"var\") (the db.transact ground discipline)."
+            "The key removed entirely — pair or set member: ", text.code("map.remove(out, m, k)"), ". An absent key is a no-op (the input map is returned unchanged). The key must be ground — a non-ground key throws ", text.code("db.error.type_mismatch(\"ground\", \"var\")"), " (the db.transact ground discipline)."
         ])
     ])
     db.schema(predicate.builtin())
@@ -2155,7 +2155,7 @@ map.remove(
 map.item(
     db.doc([
         text.para([
-            "The pair generator in key order, one predicate two readings (the range-predicate precedent): map.item(k, v, m)."
+            "The pair generator in key order, one predicate two readings (the range-predicate precedent): ", text.code("map.item(k, v, m)"), "."
         ])
         text.para([
             "A resolved k is deterministic — at most one solution, the entry's value unified; an absent key or a key-only set member yields nothing (item enumerates pairs only — they have no value; enumerate all keys with map.keys); an unresolved k enumerates pairs whose key unifies, the value slot checking (resolved) or unifying (unresolved) per candidate."
@@ -2180,7 +2180,7 @@ map.item(
 map.keys(
     db.doc([
         text.para([
-            "All keys, set members included, in key order (the standard value ordering of the keys): map.keys(out, m)."
+            "All keys, set members included, in key order (the standard value ordering of the keys): ", text.code("map.keys(out, m)"), "."
         ])
     ])
     db.schema(predicate.builtin())
@@ -2196,7 +2196,7 @@ map.keys(
 map.values(
     db.doc([
         text.para([
-            "The pair values in key order: map.values(out, m). Set members have no value and contribute nothing (enumerate all keys with map.keys)."
+            "The pair values in key order: ", text.code("map.values(out, m)"), ". Set members have no value and contribute nothing (enumerate all keys with map.keys)."
         ])
     ])
     db.schema(predicate.builtin())
@@ -2212,7 +2212,7 @@ map.values(
 map.items(
     db.doc([
         text.para([
-            "Every entry as a [k, v] list in key order, lossless: map.items(out, m). A key-only set member's item is [k, fail()] — the option reading of its absent value, the same fail() map.get returns."
+            "Every entry as a ", text.code("[k, v]"), " list in key order, lossless: ", text.code("map.items(out, m)"), ". A key-only set member's item is ", text.code("[k, fail()]"), " — the option reading of its absent value, the same ", text.code("fail()"), " map.get returns."
         ])
     ])
     db.schema(predicate.builtin())
@@ -2229,7 +2229,7 @@ collect_while(
             "Bounded collection: collects solutions in production order — deliberately unlike list.collect's input order — carrying state between solutions."
         ])
         text.para([
-            "The clause continues by falling through (solution appended, bindings carry the state) and completes by calling collect.stop(final_state), an abortive escape caught by the collection machinery; remaining producers are cancelled and joined before return."
+            "The clause continues by falling through (solution appended, bindings carry the state) and completes by calling ", text.code("collect.stop(final_state)"), ", an abortive escape caught by the collection machinery; remaining producers are cancelled and joined before return."
         ])
         text.para([
             "Take-first-n is a counting wrapper clause; timeouts are external cancellation ",
@@ -2245,7 +2245,7 @@ collect_while(
 provide(
     db.doc([
         text.para([
-            "Defines a dynamically-scoped predicate for the scope of its body: provide(clause, [body...]). Goals sent with use from within the body are matched against the clause by unification and, when they match, the handler runs with control resuming at the use site."
+            "Defines a dynamically-scoped predicate for the scope of its body: ", text.code("provide(clause, [body...])"), ". Goals sent with use from within the body are matched against the clause by unification and, when they match, the handler runs with control resuming at the use site."
         ])
     ])
     db.schema(predicate())
@@ -2258,7 +2258,7 @@ use(
             "(see ",
             text.link(provide()),
             ")",
-            ": use(predicate)."
+            ": ", text.code("use(predicate)"), "."
         ])
         text.para([
             "Goals are matched against receivers by unification and control resumes at the use site after a handler succeeds."
@@ -2280,7 +2280,7 @@ use(
 catch(
     db.doc([
         text.para([
-            "Defines a dynamically scoped handler for the scope of its body: catch(clause, [body...]). Values thrown with throw from within the body are matched against the clause, the handler runs, and control resumes after the catch block."
+            "Defines a dynamically scoped handler for the scope of its body: ", text.code("catch(clause, [body...])"), ". Values thrown with throw from within the body are matched against the clause, the handler runs, and control resumes after the catch block."
         ])
     ])
     db.schema(predicate.builtin())
@@ -2293,7 +2293,7 @@ catch(
 throw(
     db.doc([
         text.para([
-            "Sends a predicate (typically an error value) up the dynamic scope to a matching catch handler: throw(predicate)."
+            "Sends a predicate (typically an error value) up the dynamic scope to a matching catch handler: ", text.code("throw(predicate)"), "."
         ])
         text.para([
             "Goals after the throw in the sending context are unreachable. The throw bubbles toward a matching catch handler — receiver-selection order among nested receivers is question #21 — cancelling sibling tasks as it goes; an uncaught throw reaches the root and fails the whole computation ",
@@ -2313,14 +2313,14 @@ throw(
 @(
     db.doc([
         text.para([
-            "Splat: prefix form @predicate(args...) lifting a predicate call into expression position."
+            "Splat: prefix form ", text.code("@predicate(args...)"), " lifting a predicate call into expression position."
         ])
         text.para([
             "Pure desugaring ",
             "(",
             text.link("adr/0013-splat-desugaring.md", ["ADR-0013"]),
             ")",
-            ": foo(1, 2, @bar(3, 4)) is exactly bar(out, 3, 4) — with out a compiler-fresh variable, distinct per hoist site — then foo(1, 2, out)."
+            ": ", text.code("foo(1, 2, @bar(3, 4))"), " is exactly ", text.code("bar(out, 3, 4)"), " — with out a compiler-fresh variable, distinct per hoist site — then ", text.code("foo(1, 2, out)"), "."
         ])
         text.para([
             "Freely backtracking: multiple solutions of the lifted predicate yield multiple solutions of the enclosing call; failure is identical to the desugared form."
@@ -2338,7 +2338,7 @@ point(
             "A stdlib geometry value: a point (x, y) in the abstract coordinate system — top-left origin, y-down, the same orientation as ui.position — so conversion to a UI position never flips axes."
         ])
         text.para([
-            "Structurally a box [float(), float()]; the engine cannot distinguish point from size (same shape), so the point/size separation is by convention."
+            "Structurally a box ", text.code("[float(), float()]"), "; the engine cannot distinguish point from size (same shape), so the point/size separation is by convention."
         ])
         text.para([
             "Distinct from the ui.position display-protocol value; ui.position.of converts. Coordinates are plain floats; non-negativity is a convention of use, not an invariant. See ",
@@ -2352,7 +2352,7 @@ point(
 size(
     db.doc([
         text.para([
-            "A stdlib geometry value: width and height as plain floats — non-negative is a convention of use, not an invariant. Structurally a box [float(), float()], identical to point's shape: the separation is by convention, not engine-checked. Distinct from the ui.size display-protocol value; ui.size.of converts. See ",
+            "A stdlib geometry value: width and height as plain floats — non-negative is a convention of use, not an invariant. Structurally a box ", text.code("[float(), float()]"), ", identical to point's shape: the separation is by convention, not engine-checked. Distinct from the ui.size display-protocol value; ui.size.of converts. See ",
             text.link("stdlib.md § Geometry", ["Geometry in stdlib.md"]),
             "."
         ])
@@ -2363,7 +2363,7 @@ size(
 rect(
     db.doc([
         text.para([
-            "A stdlib geometry value: a rectangle stored as origin + size — db.shape([point(), size()]). No empty/normalized-rect convention: operations do not normalize. Distinct from the ui.rect display-protocol primitive entity (which is a db.schema(ui.primitive()) with no shape); value conversion to ui.rect is deferred, not decided against — see stdlib.md 'Geometry'."
+            "A stdlib geometry value: a rectangle stored as origin + size — ", text.code("db.shape([point(), size()])"), ". No empty/normalized-rect convention: operations do not normalize. Distinct from the ui.rect display-protocol primitive entity (which is a ", text.code("db.schema(ui.primitive())"), " with no shape); value conversion to ui.rect is deferred, not decided against — see stdlib.md 'Geometry'."
         ])
     ])
     db.shape([point(), size()])
@@ -2372,7 +2372,7 @@ rect(
 point.add(
     db.doc([
         text.para([
-            "Translation composition: point.add(out, a, b) binds out to the component-wise sum of points a and b. Point + point only; to move a point by a size use point.translate. Output first ",
+            "Translation composition: ", text.code("point.add(out, a, b)"), " binds out to the component-wise sum of points a and b. Point + point only; to move a point by a size use point.translate. Output first ",
             "(",
             text.link("adr/0006-argument-order.md", ["ADR-0006"]),
             ")",
@@ -2387,7 +2387,7 @@ point.add(
 point.sub(
     db.doc([
         text.para([
-            "Displacement: point.sub(out, a, b) binds out to the component-wise difference a − b — the displacement from b to a, again a point (same predicate serves point−point→point). Output first ",
+            "Displacement: ", text.code("point.sub(out, a, b)"), " binds out to the component-wise difference a − b — the displacement from b to a, again a point (same predicate serves point−point→point). Output first ",
             "(",
             text.link("adr/0006-argument-order.md", ["ADR-0006"]),
             ")",
@@ -2402,7 +2402,7 @@ point.sub(
 point.translate(
     db.doc([
         text.para([
-            "Moves a point by a size: point.translate(out, p, s) binds out to the point p shifted by size s component-wise. The dedicated point+size operation; point.add stays point+point. Since point and size share the [float(), float()] shape, the distinction is by convention, unenforceable by the engine. Output first ",
+            "Moves a point by a size: ", text.code("point.translate(out, p, s)"), " binds out to the point p shifted by size s component-wise. The dedicated point+size operation; point.add stays point+point. Since point and size share the ", text.code("[float(), float()]"), " shape, the distinction is by convention, unenforceable by the engine. Output first ",
             "(",
             text.link("adr/0006-argument-order.md", ["ADR-0006"]),
             ")",
@@ -2417,7 +2417,7 @@ point.translate(
 size.add(
     db.doc([
         text.para([
-            "Component-wise size addition: size.add(out, a, b) binds out to (a.width + b.width, a.height + b.height). Output first ",
+            "Component-wise size addition: ", text.code("size.add(out, a, b)"), " binds out to (a.width + b.width, a.height + b.height). Output first ",
             "(",
             text.link("adr/0006-argument-order.md", ["ADR-0006"]),
             ")",
@@ -2432,7 +2432,7 @@ size.add(
 size.sub(
     db.doc([
         text.para([
-            "Component-wise size subtraction: size.sub(out, a, b) binds out to (a.width − b.width, a.height − b.height); the result may have negative components — non-negative sizes are a convention of use, not an invariant. Output first ",
+            "Component-wise size subtraction: ", text.code("size.sub(out, a, b)"), " binds out to (a.width − b.width, a.height − b.height); the result may have negative components — non-negative sizes are a convention of use, not an invariant. Output first ",
             "(",
             text.link("adr/0006-argument-order.md", ["ADR-0006"]),
             ")",
@@ -2447,7 +2447,7 @@ size.sub(
 size.scale(
     db.doc([
         text.para([
-            "Component-wise scalar multiply: size.scale(out, s, sz) binds out to (s * sz.width, s * sz.height). Output first ",
+            "Component-wise scalar multiply: ", text.code("size.scale(out, s, sz)"), " binds out to (s * sz.width, s * sz.height). Output first ",
             "(",
             text.link("adr/0006-argument-order.md", ["ADR-0006"]),
             ")",
@@ -2462,7 +2462,7 @@ size.scale(
 rect.contains.point(
     db.doc([
         text.para([
-            "Membership test: rect.contains.point(r, p) is a boolean predicate (no out parameter) succeeding iff point p lies within rect r — origin + size, no normalization. See ",
+            "Membership test: ", text.code("rect.contains.point(r, p)"), " is a boolean predicate (no out parameter) succeeding iff point p lies within rect r — origin + size, no normalization. See ",
             text.link("stdlib.md § Geometry", ["Geometry in stdlib.md"]),
             "."
         ])
@@ -2473,7 +2473,7 @@ rect.contains.point(
 rect.contains.rect(
     db.doc([
         text.para([
-            "Containment test: rect.contains.rect(r, other) is a boolean predicate (no out parameter) succeeding iff rect r fully contains rect other — origin + size, no normalization. See ",
+            "Containment test: ", text.code("rect.contains.rect(r, other)"), " is a boolean predicate (no out parameter) succeeding iff rect r fully contains rect other — origin + size, no normalization. See ",
             text.link("stdlib.md § Geometry", ["Geometry in stdlib.md"]),
             "."
         ])
@@ -2484,7 +2484,7 @@ rect.contains.rect(
 rect.intersect(
     db.doc([
         text.para([
-            "Intersection: rect.intersect(out, a, b) binds out to ok(rect) holding the overlapping rectangle of a and b, or fail() when they are disjoint (the ok/fail value triple, stdlib.md 'Booleans, options, and results'). No normalization. Output first ",
+            "Intersection: ", text.code("rect.intersect(out, a, b)"), " binds out to ", text.code("ok(rect)"), " holding the overlapping rectangle of a and b, or ", text.code("fail()"), " when they are disjoint (the ok/fail value triple, stdlib.md 'Booleans, options, and results'). No normalization. Output first ",
             "(",
             text.link("adr/0006-argument-order.md", ["ADR-0006"]),
             ")",
@@ -2499,7 +2499,7 @@ rect.intersect(
 rect.union(
     db.doc([
         text.para([
-            "Bounding box: rect.union(out, a, b) binds out to the smallest rect covering both a and b; always succeeds. No normalization. Output first ",
+            "Bounding box: ", text.code("rect.union(out, a, b)"), " binds out to the smallest rect covering both a and b; always succeeds. No normalization. Output first ",
             "(",
             text.link("adr/0006-argument-order.md", ["ADR-0006"]),
             ")",
@@ -2514,7 +2514,7 @@ rect.union(
 ui.position.of(
     db.doc([
         text.para([
-            "Pure value conversion: ui.position.of(out, p) copies stdlib geometry point p into a ui.position value — identical [float(), float()] shapes, so this is a structural copy, not a protocol-entity creation. Same orientation (top-left origin, y-down): no axis flip. See ",
+            "Pure value conversion: ", text.code("ui.position.of(out, p)"), " copies stdlib geometry point p into a ui.position value — identical ", text.code("[float(), float()]"), " shapes, so this is a structural copy, not a protocol-entity creation. Same orientation (top-left origin, y-down): no axis flip. See ",
             text.link("stdlib.md § Geometry", ["Geometry in stdlib.md"]),
             "."
         ])
@@ -2525,7 +2525,7 @@ ui.position.of(
 ui.size.of(
     db.doc([
         text.para([
-            "Pure value conversion: ui.size.of(out, s) copies stdlib geometry size s into a ui.size value — identical [float(), float()] shapes, so this is a structural copy. Contrast rect→ui.rect, which is deferred: ui.rect is a display-protocol primitive entity, not a value. See ",
+            "Pure value conversion: ", text.code("ui.size.of(out, s)"), " copies stdlib geometry size s into a ui.size value — identical ", text.code("[float(), float()]"), " shapes, so this is a structural copy. Contrast rect→ui.rect, which is deferred: ui.rect is a display-protocol primitive entity, not a value. See ",
             text.link("stdlib.md § Geometry", ["Geometry in stdlib.md"]),
             "."
         ])
@@ -2536,7 +2536,7 @@ ui.size.of(
 string.concat(
     db.doc([
         text.para([
-            "String concatenation: string.concat(out, a, b) binds out to the concatenation of a and b. The language has no string operator: + is int/float only ",
+            "String concatenation: ", text.code("string.concat(out, a, b)"), " binds out to the concatenation of a and b. The language has no string operator: ", text.code("+"), " is int/float only "
             "(",
             text.link("adr/0012-fixed-operator-set.md", ["ADR-0012"]),
             ")",
@@ -2557,7 +2557,7 @@ string.concat(
 string.display(
     db.doc([
         text.para([
-            "Display rendering into a string: string.display(out, value) binds out to value rendered display-style — the log precedent: names over ids, _ for unnamed vars, strings bare."
+            "Display rendering into a string: ", text.code("string.display(out, value)"), " binds out to value rendered display-style — the log precedent: names over ids, ", text.code("_"), " for unnamed vars, strings bare."
         ])
         text.para([
             "Any value renders, including unbound variables (their display form), so the predicate always succeeds."
@@ -2579,7 +2579,7 @@ string.display(
 string.length(
     db.doc([
         text.para([
-            "Grapheme count: string.length(out, s) binds out to the number of grapheme clusters in s — what a user perceives as one character."
+            "Grapheme count: ", text.code("string.length(out, s)"), " binds out to the number of grapheme clusters in s — what a user perceives as one character."
         ])
         text.para([
             "Segmentation is per UAX #29 as of Unicode 17.0.0 (the accepted version is part of the language contract; the engine pins unicode-segmentation exactly and asserts the pinned version against Cargo.lock). Not the codepoint count, and not the byte count. See ",
@@ -2607,7 +2607,7 @@ string.length(
 string.graphemes(
     db.doc([
         text.para([
-            "Grapheme enumeration: string.graphemes(out, s) binds out to the list of 1-grapheme-cluster substrings of s, in order (a list value, not a stream)."
+            "Grapheme enumeration: ", text.code("string.graphemes(out, s)"), " binds out to the list of 1-grapheme-cluster substrings of s, in order (a list value, not a stream)."
         ])
         text.para([
             "Segmentation is per UAX #29 as of Unicode 17.0.0 (the engine-side pin is the same language contract string.length rides)."
@@ -2638,7 +2638,7 @@ string.graphemes(
 string.split(
     db.doc([
         text.para([
-            "Separator split: string.split(out, s, sep) binds out to the list of pieces of s between occurrences of sep — byte-exact, left-to-right, non-overlapping matches (the only reading under which join inverts split)."
+            "Separator split: ", text.code("string.split(out, s, sep)"), " binds out to the list of pieces of s between occurrences of sep — byte-exact, left-to-right, non-overlapping matches (the only reading under which join inverts split)."
         ])
         text.para([
             "The piece count is the separator-occurrence count plus one: adjacent separators yield empty middle pieces, a leading/trailing separator yields a leading/trailing empty piece, and an absent separator yields the whole string as the one piece."
@@ -2679,7 +2679,7 @@ string.split(
 string.join(
     db.doc([
         text.para([
-            "Separator join: string.join(out, list, sep) binds out to the list's string items concatenated with sep between neighbors."
+            "Separator join: ", text.code("string.join(out, list, sep)"), " binds out to the list's string items concatenated with sep between neighbors."
         ])
         text.para([
             "Strict discipline: a non-list list slot or a non-string sep throws db.error.type_mismatch, and every item must be a string — a non-string item throws (the list.concat item discipline)."
@@ -2688,7 +2688,7 @@ string.join(
             "The empty list joins to the empty string; the empty separator is plain concatenation."
         ])
         text.para([
-            "Join inverts split: string.join(P, string.split(s, sep), sep) is s for every s and sep — the family's defining property. See ",
+            "Join inverts split: ", text.code("string.join(P, string.split(s, sep), sep)"), " is s for every s and sep — the family's defining property. See ",
             text.link("stdlib.md § Strings", ["Strings in stdlib.md"]),
             "."
         ])
@@ -2716,7 +2716,7 @@ string.join(
 string.trim(
     db.doc([
         text.para([
-            "End trim: string.trim(out, s) binds out to s with leading and trailing whitespace removed."
+            "End trim: ", text.code("string.trim(out, s)"), " binds out to s with leading and trailing whitespace removed."
         ])
         text.para([
             "Whitespace is the Unicode White_Space property pinned to Unicode 17.0.0 — the same language-contract pin as segmentation."
@@ -2750,7 +2750,7 @@ string.trim(
 string.trim_start(
     db.doc([
         text.para([
-            "Start trim: string.trim_start(out, s) binds out to s with leading whitespace removed — the one-sided form under string.trim's rules (the White_Space property pinned to Unicode 17.0.0, grapheme-wise: a boundary cluster is dropped only when it is entirely White_Space codepoints). Always succeeds. See ",
+            "Start trim: ", text.code("string.trim_start(out, s)"), " binds out to s with leading whitespace removed — the one-sided form under string.trim's rules (the White_Space property pinned to Unicode 17.0.0, grapheme-wise: a boundary cluster is dropped only when it is entirely White_Space codepoints). Always succeeds. See ",
             text.link("stdlib.md § Strings", ["Strings in stdlib.md"]),
             "."
         ])
@@ -2770,7 +2770,7 @@ string.trim_start(
 string.trim_end(
     db.doc([
         text.para([
-            "End trim: string.trim_end(out, s) binds out to s with trailing whitespace removed — the one-sided form under string.trim's rules (the White_Space property pinned to Unicode 17.0.0, grapheme-wise: a boundary cluster is dropped only when it is entirely White_Space codepoints). Always succeeds. See ",
+            "End trim: ", text.code("string.trim_end(out, s)"), " binds out to s with trailing whitespace removed — the one-sided form under string.trim's rules (the White_Space property pinned to Unicode 17.0.0, grapheme-wise: a boundary cluster is dropped only when it is entirely White_Space codepoints). Always succeeds. See ",
             text.link("stdlib.md § Strings", ["Strings in stdlib.md"]),
             "."
         ])
@@ -2790,13 +2790,13 @@ string.trim_end(
 string.pad_start(
     db.doc([
         text.para([
-            "Start pad: string.pad_start(out, s, len, pad_str) binds out to s padded on the left with whole grapheme clusters of pad_str, cycled and truncated to fill exactly — width is measured in graphemes (the user-facing unit), and the fill never splits a cluster. len ≤ string.length(s) leaves s unchanged — the predicate is total, so a negative len is an ordinary no-op."
+            "Start pad: ", text.code("string.pad_start(out, s, len, pad_str)"), " binds out to s padded on the left with whole grapheme clusters of pad_str, cycled and truncated to fill exactly — width is measured in graphemes (the user-facing unit), and the fill never splits a cluster. len ≤ ", text.code("string.length(s)"), " leaves s unchanged — the predicate is total, so a negative len is an ordinary no-op."
         ])
         text.para([
             "An empty pad_str with an actual gap fails the predicate (the family's emptiness rule)."
         ])
         text.para([
-            "A non-string slot throws db.error.type_mismatch; a non-int len throws type_mismatch('number', received) (the list.at bound discipline). See ",
+            "A non-string slot throws db.error.type_mismatch; a non-int len throws ", text.code("type_mismatch('number', received)"), " (the list.at bound discipline). See ",
             text.link("stdlib.md § Strings", ["Strings in stdlib.md"]),
             "."
         ])
@@ -2822,13 +2822,13 @@ string.pad_start(
 string.pad_end(
     db.doc([
         text.para([
-            "End pad: string.pad_end(out, s, len, pad_str) binds out to s padded on the right with whole grapheme clusters of pad_str, cycled and truncated to fill exactly — width is measured in graphemes (the user-facing unit), and the fill never splits a cluster. len ≤ string.length(s) leaves s unchanged — the predicate is total, so a negative len is an ordinary no-op."
+            "End pad: ", text.code("string.pad_end(out, s, len, pad_str)"), " binds out to s padded on the right with whole grapheme clusters of pad_str, cycled and truncated to fill exactly — width is measured in graphemes (the user-facing unit), and the fill never splits a cluster. len ≤ ", text.code("string.length(s)"), " leaves s unchanged — the predicate is total, so a negative len is an ordinary no-op."
         ])
         text.para([
             "An empty pad_str with an actual gap fails the predicate (the family's emptiness rule)."
         ])
         text.para([
-            "A non-string slot throws db.error.type_mismatch; a non-int len throws type_mismatch('number', received) (the list.at bound discipline). See ",
+            "A non-string slot throws db.error.type_mismatch; a non-int len throws ", text.code("type_mismatch('number', received)"), " (the list.at bound discipline). See ",
             text.link("stdlib.md § Strings", ["Strings in stdlib.md"]),
             "."
         ])
@@ -2850,7 +2850,7 @@ string.pad_end(
 string.utf8.encode(
     db.doc([
         text.para([
-            "Text to bytes: string.utf8.encode(out, s) binds out to the UTF-8 bytes of s. Always succeeds — every string is valid UTF-8 by construction (the trivial half of the decided bytes↔text pair; string.utf8.decode is the checked half). A non-string input throws db.error.type_mismatch. See ",
+            "Text to bytes: ", text.code("string.utf8.encode(out, s)"), " binds out to the UTF-8 bytes of s. Always succeeds — every string is valid UTF-8 by construction (the trivial half of the decided bytes↔text pair; string.utf8.decode is the checked half). A non-string input throws db.error.type_mismatch. See ",
             text.link("stdlib.md § Strings", ["Strings in stdlib.md"]),
             "."
         ])
@@ -2870,7 +2870,7 @@ string.utf8.encode(
 string.utf8.decode(
     db.doc([
         text.para([
-            "Bytes to text: string.utf8.decode(out, bytes) binds out to the string when bytes is valid UTF-8, fail() otherwise (the ok/fail value triple — the outcome is a value, so callers branch on it without losing the solution; the map.get precedent)."
+            "Bytes to text: ", text.code("string.utf8.decode(out, bytes)"), " binds out to the string when bytes is valid UTF-8, ", text.code("fail()"), " otherwise (the ok/fail value triple — the outcome is a value, so callers branch on it without losing the solution; the map.get precedent)."
         ])
         text.para([
             "Always exactly one solution for bytes input. The checked half of the bytes↔text conversion; a non-bytes input throws db.error.type_mismatch. See ",
@@ -2893,7 +2893,7 @@ string.utf8.decode(
 bytes.length(
     db.doc([
         text.para([
-            "The byte count: bytes.length(out, b). Strict bytes input — a non-bytes operand throws db.error.type_mismatch; the out slot unifies (binding when unbound, checking when bound). The byte is the only addressing unit — no secondary view to name ",
+            "The byte count: ", text.code("bytes.length(out, b)"), ". Strict bytes input — a non-bytes operand throws db.error.type_mismatch; the out slot unifies (binding when unbound, checking when bound). The byte is the only addressing unit — no secondary view to name ",
             "(",
             text.link("adr/0028-bytes-operations.md", ["ADR-0028"]),
             ")",
@@ -2915,7 +2915,7 @@ bytes.length(
 bytes.concat(
     db.doc([
         text.para([
-            "Concatenation, binary — the string.concat mirror: bytes.concat(out, a, b). Both operands strict bytes (a non-bytes operand throws db.error.type_mismatch); the out slot unifies. No + overload — the operator set is fixed and numeric ",
+            "Concatenation, binary — the string.concat mirror: ", text.code("bytes.concat(out, a, b)"), ". Both operands strict bytes (a non-bytes operand throws db.error.type_mismatch); the out slot unifies. No ", text.code("+"), " overload — the operator set is fixed and numeric ",
             "(",
             text.link("adr/0012-fixed-operator-set.md", ["ADR-0012"]),
             ")",
@@ -2944,7 +2944,7 @@ bytes.concat(
 bytes.at(
     db.doc([
         text.para([
-            "The 0-based byte as an int in [0, 255]: bytes.at(out, b, i). Negative or ≥ length fails the predicate; a non-int index throws db.error.type_mismatch(\"number\", received) (the list.at bound discipline). An int, not a 1-byte bytes value — the one escape hatch from opacity composes with arithmetic directly ",
+            "The 0-based byte as an int in [0, 255]: ", text.code("bytes.at(out, b, i)"), ". Negative or ≥ length fails the predicate; a non-int index throws ", text.code("db.error.type_mismatch(\"number\", received)"), " (the list.at bound discipline). An int, not a 1-byte bytes value — the one escape hatch from opacity composes with arithmetic directly ",
             "(",
             text.link("adr/0028-bytes-operations.md", ["ADR-0028"]),
             ")",
@@ -2969,7 +2969,7 @@ bytes.at(
 bytes.slice(
     db.doc([
         text.para([
-            "The half-open [start, end) sub-sequence (the range.to convention): bytes.slice(out, b, start, end)."
+            "The half-open [start, end) sub-sequence (the range.to convention): ", text.code("bytes.slice(out, b, start, end)"), "."
         ])
         text.para([
             "Bounds are checked exactly — a negative bound, end beyond the length, or start > end fails the predicate; start = end is the empty bytes value."
@@ -3002,7 +3002,7 @@ bytes.slice(
 bytes.hex.encode(
     db.doc([
         text.para([
-            "Bytes to canonical hex text: bytes.hex.encode(out, b) binds out to lowercase hex, no separators, no $ — the bytes literal's canonical printer digit form rendered as a value (digests, logs, interchange). Always succeeds for bytes input; empty bytes encode to the empty string. The trivial half of the hex pair; bytes.hex.decode is the checked half. See ",
+            "Bytes to canonical hex text: ", text.code("bytes.hex.encode(out, b)"), " binds out to lowercase hex, no separators, no ", text.code("$"), " — the bytes literal's canonical printer digit form rendered as a value (digests, logs, interchange). Always succeeds for bytes input; empty bytes encode to the empty string. The trivial half of the hex pair; bytes.hex.decode is the checked half. See ",
             text.link("stdlib.md § Bytes", ["Bytes in stdlib.md"]),
             "."
         ])
@@ -3022,7 +3022,7 @@ bytes.hex.encode(
 bytes.hex.decode(
     db.doc([
         text.para([
-            "Hex text to bytes, checked: bytes.hex.decode(out, s) binds out to ok(bytes) for a valid even-length hex string, case-insensitive (the literal lexer's acceptance), fail() otherwise — odd length or a non-hex digit; the empty string is ok($). _ is not accepted: separators are authoring sugar in source syntax ",
+            "Hex text to bytes, checked: ", text.code("bytes.hex.decode(out, s)"), " binds out to ", text.code("ok(bytes)"), " for a valid even-length hex string, case-insensitive (the literal lexer's acceptance), ", text.code("fail()"), " otherwise — odd length or a non-hex digit; the empty string is ", text.code("ok($)"), ". ", text.code("_"), " is not accepted: separators are authoring sugar in source syntax ",
             "(",
             text.link("adr/0027-bytes-literal.md", ["ADR-0027"]),
             ")",
@@ -3053,7 +3053,7 @@ bytes.hex.decode(
 bytes.base64.encode(
     db.doc([
         text.para([
-            "Bytes to base64 text: bytes.base64.encode(out, b) binds out to the RFC 4648 §4 basic alphabet (A–Z a–z 0–9 + /), =-padded — the browser/data-URL alphabet, the interchange path #26's image work will ride. Always succeeds; empty bytes encode to the empty string. The trivial half of the base64 pair; bytes.base64.decode is the checked half. See ",
+            "Bytes to base64 text: ", text.code("bytes.base64.encode(out, b)"), " binds out to the RFC 4648 §4 basic alphabet (A–Z a–z 0–9 + /), ", text.code("="), "-padded — the browser/data-URL alphabet, the interchange path #26's image work will ride. Always succeeds; empty bytes encode to the empty string. The trivial half of the base64 pair; bytes.base64.decode is the checked half. See ",
             text.link("stdlib.md § Bytes", ["Bytes in stdlib.md"]),
             "."
         ])
@@ -3075,13 +3075,13 @@ bytes.base64.encode(
 bytes.base64.decode(
     db.doc([
         text.para([
-            "Base64 text to bytes, checked: bytes.base64.decode(out, s) binds out to ok(bytes) for valid canonical base64, fail() otherwise."
+            "Base64 text to bytes, checked: ", text.code("bytes.base64.decode(out, s)"), " binds out to ", text.code("ok(bytes)"), " for valid canonical base64, ", text.code("fail()"), " otherwise."
         ])
         text.para([
             "Strict — no whitespace, unpadded input rejected, non-canonical trailing bits rejected (RFC 4648 §3.5's zero-bit tolerance is a MAY; byte-exactness pins the reject, so each accepted string decodes to exactly one bytes value)."
         ])
         text.para([
-            "The empty string is ok($). A non-string input throws db.error.type_mismatch (the string.utf8.decode split). See ",
+            "The empty string is ", text.code("ok($)"), ". A non-string input throws db.error.type_mismatch (the string.utf8.decode split). See ",
             text.link("stdlib.md § Bytes", ["Bytes in stdlib.md"]),
             "."
         ])
@@ -3190,14 +3190,14 @@ db.error(
 db.error.message(
     db.doc([
         text.para([
-            "The one requirement db.error declares on its cases: a predicate-typed attr — each case implements it as a predicate [msg, err]:: receiving the error box and binding msg to the human-facing message."
+            "The one requirement db.error declares on its cases: a predicate-typed attr — each case implements it as a predicate ", text.code("[msg, err]::"), " receiving the error box and binding msg to the human-facing message."
         ])
         text.para([
             "Computed at render time, never stored per-value; the interface-method pattern ",
             "(",
             text.link("adr/0016-error-value-model.md", ["ADR-0016"]),
             ")",
-            ". predicate() is not a type expression in the closed type grammar — the predicate-typed attr is the documented exception. See ",
+            ". ", text.code("predicate()"), " is not a type expression in the closed type grammar — the predicate-typed attr is the documented exception. See ",
             text.link("stdlib.md § Errors", ["Errors in stdlib.md"]),
             "."
         ])
@@ -3210,10 +3210,10 @@ db.error.message(
 db.error.does_not_exist(
     db.doc([
         text.para([
-            "Standard error case: a predicate was called that has no builtin and no stored clause at its (name, arity) — unknown head and arity miss are the same case (ADR-0022(d) as amended). db.shape([string(), int()]): slot 0 the head name, slot 1 the arity."
+            "Standard error case: a predicate was called that has no builtin and no stored clause at its (name, arity) — unknown head and arity miss are the same case (ADR-0022(d) as amended). ", text.code("db.shape([string(), int()])"), ": slot 0 the head name, slot 1 the arity."
         ])
         text.para([
-            "A db.schema(db.error()) case extending db.error via db.schema.extends, so a does_not_exist value is a db.error for type checking; implements db.error.message. See ",
+            "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so a does_not_exist value is a db.error for type checking; implements db.error.message. See ",
             text.link("stdlib.md § Errors", ["Errors in stdlib.md"]),
             "."
         ])
@@ -3226,10 +3226,10 @@ db.error.does_not_exist(
 db.error.not_found(
     db.doc([
         text.para([
-            "Standard error case: a lookup expected to find something found nothing and the zero-solution result was treated as exceptional — the stdlib's fail() convention covers the normal zero-solutions case; this case is for the exceptional reading. db.shape([value()]): slot 0 is the sought value."
+            "Standard error case: a lookup expected to find something found nothing and the zero-solution result was treated as exceptional — the stdlib's ", text.code("fail()"), " convention covers the normal zero-solutions case; this case is for the exceptional reading. ", text.code("db.shape([value()])"), ": slot 0 is the sought value."
         ])
         text.para([
-            "A db.schema(db.error()) case extending db.error via db.schema.extends, so a not_found value is a db.error for type checking; implements db.error.message. See ",
+            "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so a not_found value is a db.error for type checking; implements db.error.message. See ",
             text.link("stdlib.md § Errors", ["Errors in stdlib.md"]),
             "."
         ])
@@ -3242,7 +3242,7 @@ db.error.not_found(
 db.error.type_mismatch(
     db.doc([
         text.para([
-            "Standard error case: a value failed a type expectation — type.check, checked conversions, engine-side shape expectations. db.shape([string(), string()]): expected type name, received type name. A db.schema(db.error()) case extending db.error via db.schema.extends, so a type_mismatch value is a db.error for type checking; implements db.error.message. See ",
+            "Standard error case: a value failed a type expectation — type.check, checked conversions, engine-side shape expectations. ", text.code("db.shape([string(), string()])"), ": expected type name, received type name. A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so a type_mismatch value is a db.error for type checking; implements db.error.message. See ",
             text.link("stdlib.md § Errors", ["Errors in stdlib.md"]),
             "."
         ])
@@ -3265,10 +3265,10 @@ db.error.type_mismatch(
 db.error.constraint(
     db.doc([
         text.para([
-            "Standard error case: a transaction was rejected by a constraint carried on the attribute — the database write stand-ins' constraint throw (db.transact/db.retract, ADR-0022(g) as amended), mirroring the engine's TxError::ConstraintViolation fields as value slots. db.shape([value(), value(), value()]): slot 0 the offending entity, slot 1 the attribute, slot 2 the constraint value (db.constraint.one() / db.constraint.unique())."
+            "Standard error case: a transaction was rejected by a constraint carried on the attribute — the database write stand-ins' constraint throw (db.transact/db.retract, ADR-0022(g) as amended), mirroring the engine's ", text.code("TxError::ConstraintViolation"), " fields as value slots. ", text.code("db.shape([value(), value(), value()])"), ": slot 0 the offending entity, slot 1 the attribute, slot 2 the constraint value (", text.code("db.constraint.one()"), " / ", text.code("db.constraint.unique()"), ")."
         ])
         text.para([
-            "A db.schema(db.error()) case extending db.error via db.schema.extends, so a constraint value is a db.error for type checking; implements db.error.message. See ",
+            "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so a constraint value is a db.error for type checking; implements db.error.message. See ",
             text.link("stdlib.md § Errors", ["Errors in stdlib.md"]),
             "."
         ])
@@ -3281,10 +3281,10 @@ db.error.constraint(
 db.error.unhandled(
     db.doc([
         text.para([
-            "Standard error case, the top-level boundary: what an error boundary raises when an unhandled throw reaches the root (ADR-0011's error-boundary motivation). db.shape([value()]): slot 0 is the original thrown value, which may be any value at all."
+            "Standard error case, the top-level boundary: what an error boundary raises when an unhandled throw reaches the root (ADR-0011's error-boundary motivation). ", text.code("db.shape([value()])"), ": slot 0 is the original thrown value, which may be any value at all."
         ])
         text.para([
-            "A db.schema(db.error()) case extending db.error via db.schema.extends, so an unhandled value is a db.error for type checking; implements db.error.message. See ",
+            "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so an unhandled value is a db.error for type checking; implements db.error.message. See ",
             text.link("stdlib.md § Errors", ["Errors in stdlib.md"]),
             "."
         ])
@@ -3297,13 +3297,13 @@ db.error.unhandled(
 db.error.wrapped(
     db.doc([
         text.para([
-            "Standard error case, the cause-chaining wrapper: when an error is raised while handling another error, it is raised as db.error.wrapped(context, error) — slot 0 the context (the error being handled, or any non-error context such as the offending value), slot 1 the wrapped error."
+            "Standard error case, the cause-chaining wrapper: when an error is raised while handling another error, it is raised as ", text.code("db.error.wrapped(context, error)"), " — slot 0 the context (the error being handled, or any non-error context such as the offending value), slot 1 the wrapped error."
         ])
         text.para([
             "Chains are inspected by unification on slots; the wrapper's message predicate renders the inner error's message — no walk-the-chain API."
         ])
         text.para([
-            "A db.schema(db.error()) case extending db.error via db.schema.extends; implements db.error.message. See ",
+            "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends; implements db.error.message. See ",
             text.link("stdlib.md § Errors", ["Errors in stdlib.md"]),
             "."
         ])
@@ -3325,10 +3325,10 @@ db.error.wrapped(
 db.error.parse(
     db.doc([
         text.para([
-            "Standard error case: a parse failed — raised as fail(db.error.parse(span, expected)) inside combinator flow, a value the combinators branch on, never a throw (ADR-0011 reserves throwing for abortive escapes). db.shape([span(), string()]): slot 0 the span where the failure occurred, slot 1 the expected description."
+            "Standard error case: a parse failed — raised as ", text.code("fail(db.error.parse(span, expected))"), " inside combinator flow, a value the combinators branch on, never a throw (ADR-0011 reserves throwing for abortive escapes). ", text.code("db.shape([span(), string()])"), ": slot 0 the span where the failure occurred, slot 1 the expected description."
         ])
         text.para([
-            "A db.schema(db.error()) case extending db.error via db.schema.extends, so a parse value is a db.error for type checking; implements db.error.message. See ",
+            "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so a parse value is a db.error for type checking; implements db.error.message. See ",
             text.link("stdlib.md § Parsing", ["Parsing in stdlib.md"]),
             "."
         ])
@@ -3341,10 +3341,10 @@ db.error.parse(
 db.error.ambiguous_clause(
     db.doc([
         text.para([
-            "Standard error case: the dispatch fallback to DB-resident clauses (ADR-0025, stage 1) resolved a (name, arity) to more than one predicate() clause on the entity — there are no clause choicepoints yet, so more than one arity-matching clause is thrown as this error rather than silently picking one (the loader's idempotent loads keep honest files at one clause per (entity, arity); hand-written multi-clause entities are the case this catches, and ADR-0025 stage 2's clause choicepoints retire the throw). db.shape([string(), int()]): slot 0 the head name, slot 1 the call arity."
+            "Standard error case: the dispatch fallback to DB-resident clauses (ADR-0025, stage 1) resolved a (name, arity) to more than one ", text.code("predicate()"), " clause on the entity — there are no clause choicepoints yet, so more than one arity-matching clause is thrown as this error rather than silently picking one (the loader's idempotent loads keep honest files at one clause per (entity, arity); hand-written multi-clause entities are the case this catches, and ADR-0025 stage 2's clause choicepoints retire the throw). ", text.code("db.shape([string(), int()])"), ": slot 0 the head name, slot 1 the call arity."
         ])
         text.para([
-            "A db.schema(db.error()) case extending db.error via db.schema.extends, so an ambiguous_clause value is a db.error for type checking; implements db.error.message. See ",
+            "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so an ambiguous_clause value is a db.error for type checking; implements db.error.message. See ",
             text.link("stdlib.md § Errors", ["Errors in stdlib.md"]),
             " and ",
             text.link("adr/0025-db-resident-clauses.md", ["ADR-0025"]),
@@ -3359,10 +3359,10 @@ db.error.ambiguous_clause(
 db.error.multiple_solutions(
     db.doc([
         text.para([
-            "Standard error case: a lift converter (boolean/option) asserted its wrapped predicate's determinism and the predicate yielded more than one solution — lifting asserts the predicate is deterministic, so the multiplicity throws rather than silently truncating to the first solution or leaking into the converter's own solution count (stdlib.md 'Booleans, options, and results'; question #45's resolution made it an error, this case gives the error a value). db.shape([int()]): slot 0 the solution count. result reifies the throw into its fail slot (fail(db.error.multiple_solutions(count))) — it always yields exactly one solution."
+            "Standard error case: a lift converter (boolean/option) asserted its wrapped predicate's determinism and the predicate yielded more than one solution — lifting asserts the predicate is deterministic, so the multiplicity throws rather than silently truncating to the first solution or leaking into the converter's own solution count (stdlib.md 'Booleans, options, and results'; question #45's resolution made it an error, this case gives the error a value). ", text.code("db.shape([int()])"), ": slot 0 the solution count. result reifies the throw into its fail slot (", text.code("fail(db.error.multiple_solutions(count))"), ") — it always yields exactly one solution."
         ])
         text.para([
-            "A db.schema(db.error()) case extending db.error via db.schema.extends, so a multiple_solutions value is a db.error for type checking; implements db.error.message. See ",
+            "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so a multiple_solutions value is a db.error for type checking; implements db.error.message. See ",
             text.link("stdlib.md § Errors", ["Errors in stdlib.md"]),
             "."
         ])
@@ -3375,7 +3375,7 @@ db.error.multiple_solutions(
 span(
     db.doc([
         text.para([
-            "A position in a string: db.shape([int(), int(), int()]) — byte offset (0-based) into the UTF-8 string, line (1-based), column (1-based, counted in bytes)."
+            "A position in a string: ", text.code("db.shape([int(), int(), int()])"), " — byte offset (0-based) into the UTF-8 string, line (1-based), column (1-based, counted in bytes)."
         ])
         text.para([
             "A point, not a range: ranges are two spans and deferred. Conventions: LF is the line separator; no normalization (a CR before LF counts as a column byte); a tab counts one byte — expansion is a rendering concern."
@@ -3392,7 +3392,7 @@ span(
 report(
     db.doc([
         text.para([
-            "A unit-test-suitable diagnostic: db.shape([string(), span()]) — message plus position."
+            "A unit-test-suitable diagnostic: ", text.code("db.shape([string(), span()])"), " — message plus position."
         ])
         text.para([
             "Thrown by the test.ok/test.fail/test.eq assertions on failure (the zero span is the no-position), rendered by the glossary test runner's failure detail."
@@ -3412,7 +3412,7 @@ report(
 span.of(
     db.doc([
         text.para([
-            "Position computation: span.of(out, s, offset) computes the line and column of byte offset in string s, binding out to the span."
+            "Position computation: ", text.code("span.of(out, s, offset)"), " computes the line and column of byte offset in string s, binding out to the span."
         ])
         text.para([
             "The span conventions ",
@@ -3422,7 +3422,7 @@ span.of(
             ": LF is the line separator; no normalization (a CR before LF counts as a column byte); a tab counts one byte; offset and column count bytes."
         ])
         text.para([
-            "Bounds are [0, s.len()] — offset = length is the EOF position (a parse failure can occur at end of input, and the parser family spans the empty input at offset 0); negative or beyond fails the predicate — the ordinary zero-solutions signal; callers wanting the exceptional reading lift via option/result."
+            "Bounds are ", text.code("[0, s.len()]"), " — offset = length is the EOF position (a parse failure can occur at end of input, and the parser family spans the empty input at offset 0); negative or beyond fails the predicate — the ordinary zero-solutions signal; callers wanting the exceptional reading lift via option/result."
         ])
         text.para([
             "A non-string input throws db.error.type_mismatch; a non-int offset throws the bytes.at bound discipline (type_mismatch number). Output first ",
@@ -3455,7 +3455,7 @@ span.of(
 diagnostic(
     db.doc([
         text.para([
-            "A user-facing report item: db.shape([string(), span()]) — message plus position. Not an error: a plain report value tooling produces (parser front ends, expect.*/test.* machinery) and UIs render. Severity levels (error/warning/...) deferred. See ",
+            "A user-facing report item: ", text.code("db.shape([string(), span()])"), " — message plus position. Not an error: a plain report value tooling produces (parser front ends, expect.*/test.* machinery) and UIs render. Severity levels (error/warning/...) deferred. See ",
             text.link("stdlib.md § Parsing", ["Parsing in stdlib.md"]),
             "."
         ])
@@ -3481,7 +3481,7 @@ parser(
             "Deterministic: at most one solution per input — grammar ambiguity and multiple-parse enumeration are not modeled."
         ])
         text.para([
-            "Immutable, so parser values are freely shareable. The combinators below construct the same box form, headed by the reserved parser ident — written parser(...) box literals and engine-constructed values are one value form (the reserved vocabulary's pinned derivation)."
+            "Immutable, so parser values are freely shareable. The combinators below construct the same box form, headed by the reserved parser ident — written ", text.code("parser(...)"), " box literals and engine-constructed values are one value form (the reserved vocabulary's pinned derivation)."
         ])
         text.para([
             "Runtime acceptance for the parser slots is structural: a box (the list head excluded — a 1-item list is a list, not a parser) whose single item is a ",
@@ -3501,7 +3501,7 @@ parser(
 parse.run(
     db.doc([
         text.para([
-            "Run a parser: parse.run(out, p, input) runs parser p on input, binding out per the parser clause contract — ok([value, rest]) exposing the remainder."
+            "Run a parser: ", text.code("parse.run(out, p, input)"), " runs parser p on input, binding out per the parser clause contract — ", text.code("ok([value, rest])"), " exposing the remainder."
         ])
         text.para([
             "Whole-input parsing is the idiom parse.run + check the remainder is empty; no separate parse.all sugar this pass."
@@ -3518,7 +3518,7 @@ parse.run(
             "(see ",
             text.link(parser()),
             ")",
-            ". Deterministic — at most one solution per input per the parser contract. Combinators compose as predicates — hoist each parser.* call, or splat the leaves inline: parser.seq(ps, @parser.literal(\"ab\"), @parser.literal(\"c\")), parse.run(out, ps, s) — the splat supplies the out slot ",
+            ". Deterministic — at most one solution per input per the parser contract. Combinators compose as predicates — hoist each parser.* call, or splat the leaves inline: ", text.code("parser.seq(ps, @parser.literal(\"ab\"), @parser.literal(\"c\"))"), ", ", text.code("parse.run(out, ps, s)"), " — the splat supplies the out slot ",
             "(",
             text.link("adr/0013-splat-desugaring.md", ["ADR-0013"]),
             ")",
@@ -3542,7 +3542,7 @@ parse.run(
 parser.succeed(
     db.doc([
         text.para([
-            "The trivial parser: parser.succeed(out, value) binds out to a parser consuming nothing and yielding value — always succeeds. The constructed clause is [rest, res]:: res = ok([value, rest]) — pure unification; value is captured as written (a variable stays a variable, fresh per call, so the parser stays deterministic per input). See ",
+            "The trivial parser: ", text.code("parser.succeed(out, value)"), " binds out to a parser consuming nothing and yielding value — always succeeds. The constructed clause is ", text.code("[rest, res]:: res = ok([value, rest])"), " — pure unification; value is captured as written (a variable stays a variable, fresh per call, so the parser stays deterministic per input). See ",
             text.link("stdlib.md § Parsing", ["Parsing in stdlib.md"]),
             "."
         ])
@@ -3562,7 +3562,7 @@ parser.succeed(
 parser.fail(
     db.doc([
         text.para([
-            "The failing parser: parser.fail(out, expected) binds out to a parser that always fails at the current offset with the expected description — out is fail(db.error.parse(span, expected)), a value the combinators branch on, never a throw."
+            "The failing parser: ", text.code("parser.fail(out, expected)"), " binds out to a parser that always fails at the current offset with the expected description — out is ", text.code("fail(db.error.parse(span, expected))"), ", a value the combinators branch on, never a throw."
         ])
         text.para([
             "The span is computed at run time by span.of over the unconsumed input at offset 0, so the failure lands where the parser ran, including the EOF position (span.of admits offset 0 of the empty string). Strict string expected (db.error.parse's shape slot). See ",
@@ -3582,13 +3582,13 @@ parser.fail(
 parser.literal(
     db.doc([
         text.para([
-            "Literal match: parser.literal(out, s) binds out to a parser matching the exact string s (byte-exact, like string equality) and yielding s; on mismatch or input-shorter-than-s the run binds out to fail(db.error.parse(span, s)) at the match start — the expected description is the literal string itself (what was expected)."
+            "Literal match: ", text.code("parser.literal(out, s)"), " binds out to a parser matching the exact string s (byte-exact, like string equality) and yielding s; on mismatch or input-shorter-than-s the run binds out to ", text.code("fail(db.error.parse(span, s))"), " at the match start — the expected description is the literal string itself (what was expected)."
         ])
         text.para([
             "The constructed clause encodes both inputs' UTF-8 bytes and matches a prefix with bytes.slice + =, decoding the remainder through string.utf8.decode — total by construction (a matched prefix ends at a character boundary of valid UTF-8)."
         ])
         text.para([
-            "The empty literal matches without consuming — ok(\"\", rest) with rest the whole input, the identity. Strict string s. See ",
+            "The empty literal matches without consuming — ", text.code("ok(\"\", rest)"), " with rest the whole input, the identity. Strict string s. See ",
             text.link("stdlib.md § Parsing", ["Parsing in stdlib.md"]),
             "."
         ])
@@ -3616,7 +3616,7 @@ parser.literal(
 parser.map(
     db.doc([
         text.para([
-            "Value transform: parser.map(out, p, f) binds out to a parser running p and applying clause f ([out2, value]:: — the list.map convention, output first: the parsed value lands in f's value slot) to the parsed value. p's failure value passes through unchanged — f runs only on success; a throw inside f propagates; an f whose body has zero solutions fails the parse (the predicate-failure reading)."
+            "Value transform: ", text.code("parser.map(out, p, f)"), " binds out to a parser running p and applying clause f (", text.code("[out2, value]::"), " — the list.map convention, output first: the parsed value lands in f's value slot) to the parsed value. p's failure value passes through unchanged — f runs only on success; a throw inside f propagates; an f whose body has zero solutions fails the parse (the predicate-failure reading)."
         ])
         text.para([
             "An f with any other parameter count fails the predicate (the apply length-check reading)."
@@ -3642,7 +3642,7 @@ parser.map(
 parser.seq(
     db.doc([
         text.para([
-            "Sequence: parser.seq(out, a, b) binds out to a parser running a then b on a's remainder, yielding [a_value, b_value]."
+            "Sequence: ", text.code("parser.seq(out, a, b)"), " binds out to a parser running a then b on a's remainder, yielding [a_value, b_value]."
         ])
         text.para([
             "On failure reports whichever parser failed — a's failure value passes through when a fails; when b fails, its failure span is translated by the bytes a consumed (b ran on a suffix), recomputing line/column against this parser's own input — the bubbling-translation rule: every combinator level translates its sub-failures by its own consumption, so a failure's span is always relative to the outermost parse.run input."
@@ -3651,7 +3651,7 @@ parser.seq(
             "A sub-parser violating its contract (zero solutions, no failure value) fails the whole parse."
         ])
         text.para([
-            "Strict parser slots; compose by hoisting the sub-parser predicates or splatting them inline (@ — the splat supplies the out slot). See ",
+            "Strict parser slots; compose by hoisting the sub-parser predicates or splatting them inline (", text.code("@"), " — the splat supplies the out slot). See ",
             text.link("stdlib.md § Parsing", ["Parsing in stdlib.md"]),
             "."
         ])
@@ -3672,7 +3672,7 @@ parser.seq(
 parser.alt(
     db.doc([
         text.para([
-            "Alternative: parser.alt(out, a, b) binds out to a parser trying a; if it fails, trying b on the original input."
+            "Alternative: ", text.code("parser.alt(out, a, b)"), " binds out to a parser trying a; if it fails, trying b on the original input."
         ])
         text.para([
             "Success passes the winning parser's result through unchanged. On both failing, reports a's error — the first branch's failure value (both sub-parsers run on this parser's own input, so no span translation is needed); furthest-failure/expected-set accumulation is deferred."
@@ -3701,13 +3701,13 @@ parser.alt(
 parser.many(
     db.doc([
         text.para([
-            "Repetition: parser.many(out, p) binds out to a parser matching zero or more p's, collected into a list, stopping at p's first failure — the failure is many's stop signal, not its result: many succeeds with ok([collected, rest])."
+            "Repetition: ", text.code("parser.many(out, p)"), " binds out to a parser matching zero or more p's, collected into a list, stopping at p's first failure — the failure is many's stop signal, not its result: many succeeds with ", text.code("ok([collected, rest])"), "."
         ])
         text.para([
-            "Progress guard: if p succeeds without consuming input, many binds out to fail(db.error.parse(span, 'parser.many: no progress')) at the stuck offset — the non-termination guard."
+            "Progress guard: if p succeeds without consuming input, many binds out to ", text.code("fail(db.error.parse(span, 'parser.many: no progress'))"), " at the stuck offset — the non-termination guard."
         ])
         text.para([
-            "The constructed clause recurses by re-entering this builtin (a body predicate may call any dispatchable head), constructing a fresh parser per iteration. Strict parser p; the empty input yields ok([[], \"\"]). See ",
+            "The constructed clause recurses by re-entering this builtin (a body predicate may call any dispatchable head), constructing a fresh parser per iteration. Strict parser p; the empty input yields ", text.code("ok([[], \"\"])"), ". See ",
             text.link("stdlib.md § Parsing", ["Parsing in stdlib.md"]),
             "."
         ])
@@ -3757,10 +3757,10 @@ range(
 range.to(
     db.doc([
         text.para([
-            "Half-open range member. Value form: range.to(min, max) is the range [min, max)."
+            "Half-open range member. Value form: ", text.code("range.to(min, max)"), " is the range [min, max)."
         ])
         text.para([
-            "Predicate form: range.to(out, min, max) — out ∈ [min, max); with out unbound it enumerates, with out ground it tests, both by construction of the primitive's definition."
+            "Predicate form: ", text.code("range.to(out, min, max)"), " — out ∈ [min, max); with out unbound it enumerates, with out ground it tests, both by construction of the primitive's definition."
         ])
         text.para([
             "A _ bound is permitted in predicate position and as a partially-ground value, but iteration over it must be bounded by collect_while or cancellation ",
@@ -3788,7 +3788,7 @@ range.to(
 range.through(
     db.doc([
         text.para([
-            "Inclusive range member. Predicate form: range.through(out, min, max) — out ∈ [min, max], predicate-level convenience (≈ range.to(out, min, max+1)). See ",
+            "Inclusive range member. Predicate form: ", text.code("range.through(out, min, max)"), " — out ∈ [min, max], predicate-level convenience (≈ ", text.code("range.to(out, min, max+1)"), "). See ",
             text.link("stdlib.md § Ranges", ["Ranges in stdlib.md"]),
             " and ",
             text.link("adr/0017-range-values-and-goals.md", ["ADR-0017"]),
@@ -3808,7 +3808,7 @@ range.through(
 random(
     db.doc([
         text.para([
-            "Use-effect predicate: use(random(x)) binds x to a uniform float in [0, 1). No generator value — randomness is an effect like the current time; the environment provides an entropy-backed base handler, and tests provide deterministic handlers via provide (fixed seed or scripted sequence). See ",
+            "Use-effect predicate: ", text.code("use(random(x))"), " binds x to a uniform float in [0, 1). No generator value — randomness is an effect like the current time; the environment provides an entropy-backed base handler, and tests provide deterministic handlers via provide (fixed seed or scripted sequence). See ",
             text.link("stdlib.md § Random", ["Random in stdlib.md"]),
             " and ",
             text.link("adr/0018-random-source.md", ["ADR-0018"]),
@@ -3821,7 +3821,7 @@ random(
 random.in_range(
     db.doc([
         text.para([
-            "Use-effect predicate: use(random.in_range(x, r)) binds x to a uniform int drawn over range value r's members (ADR-0017 range values). Boundaries are inherited from the range value — a stored range is half-open (range.to), so range.to(0, 6) gives a 0..5 die roll. See ",
+            "Use-effect predicate: ", text.code("use(random.in_range(x, r))"), " binds x to a uniform int drawn over range value r's members (ADR-0017 range values). Boundaries are inherited from the range value — a stored range is half-open (range.to), so ", text.code("range.to(0, 6)"), " gives a 0..5 die roll. See ",
             text.link("stdlib.md § Random", ["Random in stdlib.md"]),
             " and ",
             text.link("adr/0018-random-source.md", ["ADR-0018"]),
@@ -3834,7 +3834,7 @@ random.in_range(
 uuid.of(
     db.doc([
         text.para([
-            "Checked conversion, bytes to uuid: uuid.of(out, bytes) binds out to ok(uuid) when bytes is exactly 16 bytes, fail() otherwise (the ok/fail value reading, like string.utf8.decode). A uuid value is a 0-item box whose tag is the uuid — there is no uuid primitive type. See ",
+            "Checked conversion, bytes to uuid: ", text.code("uuid.of(out, bytes)"), " binds out to ", text.code("ok(uuid)"), " when bytes is exactly 16 bytes, ", text.code("fail()"), " otherwise (the ok/fail value reading, like string.utf8.decode). A uuid value is a 0-item box whose tag is the uuid — there is no uuid primitive type. See ",
             text.link("stdlib.md § Uuids", ["Uuids in stdlib.md"]),
             " and ",
             text.link("adr/0019-uuid-values.md", ["ADR-0019"]),
@@ -3847,7 +3847,7 @@ uuid.of(
 uuid.parse(
     db.doc([
         text.para([
-            "Checked conversion, text to uuid: uuid.parse(out, s) binds out to ok(uuid) when s is the canonical 8-4-4-4-12 RFC 9562 string form, fail() on malformed input (the ok/fail value reading, like string.utf8.decode). See ",
+            "Checked conversion, text to uuid: ", text.code("uuid.parse(out, s)"), " binds out to ", text.code("ok(uuid)"), " when s is the canonical 8-4-4-4-12 RFC 9562 string form, ", text.code("fail()"), " on malformed input (the ok/fail value reading, like string.utf8.decode). See ",
             text.link("stdlib.md § Uuids", ["Uuids in stdlib.md"]),
             " and ",
             text.link("adr/0019-uuid-values.md", ["ADR-0019"]),
@@ -3860,7 +3860,7 @@ uuid.parse(
 uuid.format(
     db.doc([
         text.para([
-            "Uuid to text: uuid.format(out, u) binds out to the canonical 8-4-4-4-12 RFC 9562 string form of u. Always succeeds. See ",
+            "Uuid to text: ", text.code("uuid.format(out, u)"), " binds out to the canonical 8-4-4-4-12 RFC 9562 string form of u. Always succeeds. See ",
             text.link("stdlib.md § Uuids", ["Uuids in stdlib.md"]),
             " and ",
             text.link("adr/0019-uuid-values.md", ["ADR-0019"]),
@@ -3873,7 +3873,7 @@ uuid.format(
 uuid.now(
     db.doc([
         text.para([
-            "Use-effect predicate: use(uuid.now(id)) binds id to a fresh UUIDv7 (uuid::Uuid::now_v7, the same primitive transaction ids use). Nullary — the id argument is the binding destination. Wall-clock access is environment-provided nondeterminism: the root handler is clock-backed, tests provide deterministic handlers via provide. See ",
+            "Use-effect predicate: ", text.code("use(uuid.now(id))"), " binds id to a fresh UUIDv7 (", text.code("uuid::Uuid::now_v7"), ", the same primitive transaction ids use). Nullary — the id argument is the binding destination. Wall-clock access is environment-provided nondeterminism: the root handler is clock-backed, tests provide deterministic handlers via provide. See ",
             text.link("stdlib.md § Uuids", ["Uuids in stdlib.md"]),
             " and ",
             text.link("adr/0019-uuid-values.md", ["ADR-0019"]),
@@ -4019,7 +4019,7 @@ text.link(
 text.of(
     db.doc([
         text.para([
-            "Normalization lift: text.of(out, doc) binds out to the document form of doc — a bare string lifts to a one-paragraph document (",
+            "Normalization lift: ", text.code("text.of(out, doc)"), " binds out to the document form of doc — a bare string lifts to a one-paragraph document (",
             text.code("[text.para([s])]"),
             "), a block list passes through unchanged, anything else fails the predicate. Consumers of ",
             text.link(db.doc()),
@@ -4047,10 +4047,10 @@ text.of(
 example.double(
     db.doc([
         text.para([
-            "Working example of DB-resident code: example.double(doubled, original) holds when doubled = original + original."
+            "Working example of DB-resident code: ", text.code("example.double(doubled, original)"), " holds when ", text.code("doubled = original + original"), "."
         ])
         text.para([
-            "Not stdlib vocabulary — this entry is the load-and-dispatch specimen for ADR-0025: :load the glossary and the predicate() attr below dispatches as a user-defined predicate (example.double(d, 21) binds d to 42), while the test() attr runs through the glossary test runner, exercising the same dispatch path."
+            "Not stdlib vocabulary — this entry is the load-and-dispatch specimen for ADR-0025: ", text.code(":load"), " the glossary and the ", text.code("predicate()"), " attr below dispatches as a user-defined predicate (", text.code("example.double(d, 21)"), " binds d to 42), while the ", text.code("test()"), " attr runs through the glossary test runner, exercising the same dispatch path."
         ])
     ])
     [doubled, original]::
