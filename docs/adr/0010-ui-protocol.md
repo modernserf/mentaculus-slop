@@ -48,10 +48,10 @@ Re-layout on resize happens **only on gesture commit** — repaint on release, c
 
 ### 4. Gestures: two tiers
 
-| Tier | Examples | Behavior |
-|---|---|---|
-| **Pure-local** | move, resize, scroll, select, drag outline | Executed entirely in the browser; on release, **one semantic event** is committed. |
-| **View-mediated** | text editing, drag-into-snap-preview | The browser **streams coalesced raw events** to the owning view during the gesture. |
+| Tier              | Examples                                   | Behavior                                                                            |
+| ----------------- | ------------------------------------------ | ----------------------------------------------------------------------------------- |
+| **Pure-local**    | move, resize, scroll, select, drag outline | Executed entirely in the browser; on release, **one semantic event** is committed.  |
+| **View-mediated** | text editing, drag-into-snap-preview       | The browser **streams coalesced raw events** to the owning view during the gesture. |
 
 Rule of thumb: if the response is geometric-only, the gesture is pure-local; if the view must react mid-gesture, it is view-mediated.
 

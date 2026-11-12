@@ -1,0 +1,22 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+max_line_length = off
+
+[*.md]
+# Markdown prose is soft-wrapped: paragraphs are single logical lines and the
+# editor wraps them visually. Do not insert hard line breaks into prose.
+max_line_length = off
+trim_trailing_whitespace = false
+
+[*.{mnt,rs,toml}]
+indent_style = space
+indent_size = 4
+
+[*.{json,yml,yaml}]
+indent_style = space
+indent_size = 2

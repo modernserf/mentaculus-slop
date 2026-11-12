@@ -44,11 +44,11 @@ apply([n], range.to(0, 10))  ≡  range.to(n, 0, 10)
 
 Explicit spelling `range(n, my_range)` is the readable membership/iteration form; `apply` keeps working by construction.
 
-**4. `through` is predicate-level convenience only.** The value form does not remember which spelling created it; `range.through(min, max)` as a *value* is avoided. (`through` reads as predicate-level sugar for `to(min, max+1)`.)
+**4. `through` is predicate-level convenience only.** The value form does not remember which spelling created it; `range.through(min, max)` as a _value_ is avoided. (`through` reads as predicate-level sugar for `to(min, max+1)`.)
 
 **5. Infinite ranges.** `range.to(n, 0, _)` is valid in predicate position. In value position, `_` bounds are permitted as a partially-ground value, but iteration over such a value must be bounded by `collect_while` or cancellation (ADR-0011); interpreter-phase confirmation is flagged below. Termination of the ground case (`range.to(5, 0, _)`) is by construction of the enumeration primitive, not an optimization — no steadfastness violation.
 
-**6. Generation semantics.** `range.to`/`range.through` subsume and replace `int.between(min, max, out)`: the range forms *are* the enumeration primitive, defined output-first per ADR-0006, so the old argument-order mismatch dissolves rather than needing reconciliation. Enumeration with an unbound `out` enumerates; with a ground `out` it tests — both by construction of the primitive's definition, no steadfastness issue. ADR-0015's prose references to `int.between` remain as historical record; this ADR notes the supersession.
+**6. Generation semantics.** `range.to`/`range.through` subsume and replace `int.between(min, max, out)`: the range forms _are_ the enumeration primitive, defined output-first per ADR-0006, so the old argument-order mismatch dissolves rather than needing reconciliation. Enumeration with an unbound `out` enumerates; with a ground `out` it tests — both by construction of the primitive's definition, no steadfastness issue. ADR-0015's prose references to `int.between` remain as historical record; this ADR notes the supersession.
 
 **7. No notation change.** The idea of a nominal shape form (`db.shape(range.to(int(), int()))`) is dropped: the discrimination it sought already falls out of membership + shape composition. `db.shape` keeps holding "a list of type expressions, positionally"; the subject (slot types vs. list value type) is fixed by which attr the expression appears under.
 
@@ -80,6 +80,6 @@ collect_while(result, 0, range.to(n, 0, _))  // caller stops it
 - `through`-as-value being avoided means a stored range value is always half-open; inclusive semantics live at the predicate level only.
 - `_` bounds in value position are permitted as partially-ground values, pending interpreter-phase confirmation of the bounded-iteration contract (low risk; revisit when the interpreter lands).
 - Rejected alternatives:
-  - `db.shape(range.to(int(), int()))` nominal sugar — unnecessary; semantics are already discriminating (decision 7).
-  - A separate first-class interval value type distinct from the box form — a new database-ordering case for no gain; ranges-as-values *are* the box form.
-  - Keeping `int.in_range` alongside `range` — two spellings of one relation, with the argument-order confusion ADR-0006 exists to prevent.
+- `db.shape(range.to(int(), int()))` nominal sugar — unnecessary; semantics are already discriminating (decision 7).
+- A separate first-class interval value type distinct from the box form — a new database-ordering case for no gain; ranges-as-values _are_ the box form.
+- Keeping `int.in_range` alongside `range` — two spellings of one relation, with the argument-order confusion ADR-0006 exists to prevent.

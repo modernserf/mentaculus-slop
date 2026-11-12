@@ -10,7 +10,7 @@ Prolog's conventional layouts put caller-supplied inputs before outputs: `length
 Forces bearing on the choice:
 
 - **Assignment-shaped reading.** The primary value being produced (or the primary subject of the clause) belongs where the left-hand side of an assignment goes: first. `add(sum, a, b)` reads as `sum = a + b`; `=(a, b)` reads as `a = b`.
-- **Higher-order predicates in tail position.** Clause-valued arguments — the predicate passed to `list.collect(list, predicate)` or `apply([args], predicate)` — belong at the end, where a block or lambda naturally sits in other languages. `apply([n], range.to(0, 10))` ≡ `range.to(n, 0, 10)` reads left-to-right as "apply n to the range". *(Example updated 2026-09-29 to the range forms of [ADR-0017](0017-range-values-and-goals.md), which retired the original `int.in_range` spelling.)*
+- **Higher-order predicates in tail position.** Clause-valued arguments — the predicate passed to `list.collect(list, predicate)` or `apply([args], predicate)` — belong at the end, where a block or lambda naturally sits in other languages. `apply([n], range.to(0, 10))` ≡ `range.to(n, 0, 10)` reads left-to-right as "apply n to the range". _(Example updated 2026-09-29 to the range forms of [ADR-0017](0017-range-values-and-goals.md), which retired the original `int.in_range` spelling.)_
 - **Left partial application.** With inputs after the output/subject, supplying a prefix of the arguments leaves the output (or the remaining inputs) unfilled: partial application applies to the left, which is the useful direction (`range.to(1, 10)` partially applied from `range.to(n, 1, 10)` waits on the subject).
 - **Existing doc examples already follow this layout.** `list.collect(list, predicate)`, `apply([args], predicate)`, and the examples above were written before the rule was stated; this ADR makes the implicit rule explicit. No example changes are required.
 
@@ -18,16 +18,16 @@ This is intentionally a departure from Prolog convention. It will make direct mi
 
 ## Decision
 
-1. **Outputs and the primary subject come first; caller-supplied inputs come after; clause-valued arguments go in tail position.** `add(sum, a, b)` mirrors `sum = a + b`. "Output *or primary subject*" is the rule: input-only, predicate-style clauses such as `range.to(5, 1, 10)` read as subject-first (`5` is the value being tested) without contradicting the layout. The predicate argument of a higher-order clause is the last argument: `list.collect(list, predicate)`, `apply([args], predicate)`.
+1. **Outputs and the primary subject come first; caller-supplied inputs come after; clause-valued arguments go in tail position.** `add(sum, a, b)` mirrors `sum = a + b`. "Output _or primary subject_" is the rule: input-only, predicate-style clauses such as `range.to(5, 1, 10)` read as subject-first (`5` is the value being tested) without contradicting the layout. The predicate argument of a higher-order clause is the last argument: `list.collect(list, predicate)`, `apply([args], predicate)`.
 
 2. **Partial application applies to the left.** This is a consequence of rule 1, stated so it is discoverable: applying a clause to a prefix of its arguments fills the leading (output/subject) positions. A partially applied clause with its output unfilled is a waiting producer; one with only trailing inputs unfilled is a waiting consumer.
 
 3. **Multi-mode clauses place the most-constructed value before its constituent parts.** When one clause name serves both construction and deconstruction modes, the constructed value is the first argument and the pieces follow — the same layout in both modes:
 
-    ```
-    box(constructed, tag, list)      // structure: build a box from tag and list
-    box(foo(1, 2, 3), tag, list)     // destructure: take a box apart
-    ```
+   ```
+   box(constructed, tag, list)      // structure: build a box from tag and list
+   box(foo(1, 2, 3), tag, list)     // destructure: take a box apart
+   ```
 
 ## Consequences
 

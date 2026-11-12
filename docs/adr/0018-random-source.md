@@ -7,7 +7,7 @@
 
 The standard library sketch (stdlib.md "Foundational types") once proposed "a seeded, splittable, immutable generator value (randomness is an effect per ADR-0011; the value side is undesigned)" — recorded as open question #47: representation, seeding, splitting under immutability.
 
-A generator value would force the language to answer three questions before any program could draw a random number: how a generator is seeded (a seed parameter on every signature that touches randomness), how it splits for independent consumers (a splittable-handle protocol), and how sharing a generator across concurrent tasks behaves under immutability. Each is a real question — but it is a question about *implementing* a random source, not about *using* one.
+A generator value would force the language to answer three questions before any program could draw a random number: how a generator is seeded (a seed parameter on every signature that touches randomness), how it splits for independent consumers (a splittable-handle protocol), and how sharing a generator across concurrent tasks behaves under immutability. Each is a real question — but it is a question about _implementing_ a random source, not about _using_ one.
 
 ADR-0011 already classifies randomness as an effect: it belongs to the `provide`/`use` boundary, like the current time. The environment supplies an entropy-backed base handler; a program reaches it with `use` and never sees a value representing the source itself. Under that reading, the three questions above dissolve rather than need answers — seeding and splitting are decisions made inside the handler implementation, invisible to programs.
 
@@ -42,5 +42,5 @@ use(random.in_range(d, range.to(0, 7)))   // inclusive 0..6: hand the predicate 
 - The concurrency consequence stands: random sequences under concurrent tasks are not reproducible even under a seeded handler. Accepted per decision 4.
 - Supersedes the stdlib.md "Foundational types" generator-value sketch; open question #47 is resolved by this ADR and stdlib.md "Random".
 - Rejected alternatives:
-  - A seeded, splittable, immutable generator value — forces seeding, splitting, and sharing-under-concurrency into every signature that touches randomness; the effect reading dissolves all three (decision 1).
-  - A global mutable RNG with an in-language seed-setting predicate — mutable global state contradicts the effects model and makes reproducibility a program-order hazard instead of a handler choice.
+- A seeded, splittable, immutable generator value — forces seeding, splitting, and sharing-under-concurrency into every signature that touches randomness; the effect reading dissolves all three (decision 1).
+- A global mutable RNG with an in-language seed-setting predicate — mutable global state contradicts the effects model and makes reproducibility a program-order hazard instead of a handler choice.

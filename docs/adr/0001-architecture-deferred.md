@@ -12,13 +12,13 @@ Mentaculus will be mostly implemented in Rust, but the UI is web-based. Two depl
 
 The tradeoffs hinge on where mutable state lives, since all state lives in the database:
 
-| Concern | Server-side DB | Client-side (WASM) DB |
-|---|---|---|
-| Persistence | Server storage, straightforward | Needs IndexedDB (or similar) persistence layer |
-| Sessions | Multi-session / multi-user capable | Single-user, offline-friendly |
-| Storage engine | Full server-side options | Constrained to browser storage APIs |
-| View code execution | Interpreted server-side; client is thin | Runs in-browser, low latency |
-| DB round-trips for interactive morph editing | Network latency on every event | In-process, immediate |
+| Concern                                      | Server-side DB                          | Client-side (WASM) DB                          |
+| -------------------------------------------- | --------------------------------------- | ---------------------------------------------- |
+| Persistence                                  | Server storage, straightforward         | Needs IndexedDB (or similar) persistence layer |
+| Sessions                                     | Multi-session / multi-user capable      | Single-user, offline-friendly                  |
+| Storage engine                               | Full server-side options                | Constrained to browser storage APIs            |
+| View code execution                          | Interpreted server-side; client is thin | Runs in-browser, low latency                   |
+| DB round-trips for interactive morph editing | Network latency on every event          | In-process, immediate                          |
 
 ## Decision
 

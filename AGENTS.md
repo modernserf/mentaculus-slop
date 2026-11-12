@@ -11,6 +11,7 @@ Mentaculus is a retrofantastical virtual computing environment: a Prolog-inspire
 - Each subsystem and cross-cutting doc has four sections: **Purpose**, **Core Concepts**, **Invariants**, **Open Questions**.
 - **Open questions** stay in the owning doc's Open Questions section until resolved. When resolved, either answer them in place or promote them to an ADR, and update the summary table in `DESIGN.md`.
 - The consolidated open-questions table in `DESIGN.md` must stay in sync with the subsystem and cross-cutting docs — every open question appears in both.
+- Markdown is soft-wrapped (paragraphs are single logical lines) and formatted with prettier; see `.editorconfig` and `.prettierrc.json`.
 
 ## ADR Process
 
@@ -21,6 +22,7 @@ When a design fork is decided, record it as an architecture decision record at `
 - `cargo +nightly fmt`
 - `cargo build`
 - `cargo test`
+- `npx prettier --check "**/*.md"` — verify markdown formatting (`--write` to fix)
 
 (The crate depends on `im` (persistent collections) and `uuid`. `cargo test` runs the Mentaculus concrete-syntax front end — lexer, recursive-descent parser, and the glossary DB-notation validator in `src/` — including doc-example drift tests, plus unit tests for the value model (`src/value.rs`) and the in-memory database slice (`src/db.rs`). This section grows as code lands.)
 

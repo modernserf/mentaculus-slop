@@ -26,13 +26,31 @@ fn read_doc(rel: &str) -> String {
     std::fs::read_to_string(repo_path(rel)).unwrap_or_else(|e| panic!("failed to read {rel}: {e}"))
 }
 
+/// True if the line is the header of a 4-column open-questions table
+/// (`| # | Question | ... |`). Tolerant of column padding, since prettier
+/// aligns table pipes.
+fn is_open_question_header(line: &str) -> bool {
+    let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+    cells.len() >= 4 && cells[1] == "#" && cells[2] == "Question"
+}
+
+/// True if the line is a markdown table separator row (`|---|---|` or the
+/// prettier-aligned `| --- | ... |` form).
+fn is_table_separator(line: &str) -> bool {
+    let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+    cells.len() > 2
+        && cells[1..cells.len() - 1]
+            .iter()
+            .all(|c| !c.is_empty() && c.chars().all(|ch| ch == '-' || ch == ':'))
+}
+
 /// Rows of DESIGN.md's consolidated open-questions table as
 /// (number, text, resolved?) in order.
 fn design_open_question_rows(design: &str) -> Vec<(u32, String, bool)> {
     let mut rows = Vec::new();
     let mut in_table = false;
     for line in design.lines() {
-        if line.starts_with("| # | Question") {
+        if is_open_question_header(line) {
             in_table = true;
             continue;
         }
@@ -42,7 +60,7 @@ fn design_open_question_rows(design: &str) -> Vec<(u32, String, bool)> {
         if !line.starts_with("|") {
             break; // table ended
         }
-        if line.starts_with("|--") {
+        if is_table_separator(line) {
             continue; // separator row
         }
         let cells: Vec<&str> = line.split('|').collect();
@@ -402,14 +420,18 @@ fn doc_drift_terms() {
         .expect("DESIGN.md Open Questions table found");
     let row_35 = design_open
         .lines()
-        .find(|l| l.starts_with("| 35 |"))
+        .find(|l| {
+            let cells: Vec<&str> = l.split('|').collect();
+            cells.len() >= 3 && cells[1].trim() == "35"
+        })
         .expect("DESIGN.md open-questions row 35 present");
     assert!(
         row_35.contains("ADR-0009"),
         "DESIGN.md open-questions row 35 does not reference ADR-0009"
     );
+    let row_35_question = row_35.split('|').nth(2).unwrap().trim();
     assert!(
-        row_35.starts_with("| 35 | Undo under branching:"),
+        row_35_question.starts_with("Undo under branching:"),
         "DESIGN.md open-questions row 35 must keep its title"
     );
 
@@ -1133,7 +1155,7 @@ fn design_open_questions_sync() {
     // database.md's Open Questions
     for line in design_open
         .lines()
-        .filter(|l| l.starts_with("| ") && !l.contains("|---"))
+        .filter(|l| l.starts_with("|") && !is_table_separator(l))
     {
         let cells: Vec<&str> = line.split('|').collect();
         if cells.len() < 4 {
@@ -1160,7 +1182,7 @@ fn table_open_question_rows(doc: &str) -> Vec<(u32, String, String)> {
     let mut rows = Vec::new();
     let mut in_table = false;
     for line in doc.lines() {
-        if line.starts_with("| # | Question") {
+        if is_open_question_header(line) {
             in_table = true;
             continue;
         }
@@ -1170,7 +1192,7 @@ fn table_open_question_rows(doc: &str) -> Vec<(u32, String, String)> {
         if !line.starts_with("|") {
             break; // table ended
         }
-        if line.starts_with("|--") {
+        if is_table_separator(line) {
             continue; // separator row
         }
         let cells: Vec<&str> = line.split('|').collect();
@@ -1267,21 +1289,32 @@ fn stdlib_design_sync() {
             &row.1, question,
             "DESIGN.md question {n} text disagrees with stdlib.md"
         );
+        let design_row = design
+            .lines()
+            .find(|l| {
+                // tolerate prettier's column padding: match on the
+                // trimmed first cell, not the exact "| N | " prefix
+                let cells: Vec<&str> = l.split('|').collect();
+                cells.len() >= 4 && cells[1].trim().parse::<u32>() == Ok(*n)
+            })
+            .unwrap_or_default();
         assert_eq!(
-            design
-                .lines()
-                .find(|l| l.starts_with(&format!("| {n} | ")))
-                .map(|l| l.split('|').nth(3).unwrap_or("").trim().to_string())
-                .unwrap_or_default(),
+            design_row
+                .split('|')
+                .nth(3)
+                .unwrap_or("")
+                .trim()
+                .to_string(),
             "stdlib.md",
             "DESIGN.md question {n} must be owned by stdlib.md"
         );
         assert_eq!(
-            design
-                .lines()
-                .find(|l| l.starts_with(&format!("| {n} | ")))
-                .map(|l| l.split('|').nth(4).unwrap_or("").trim().to_string())
-                .unwrap_or_default(),
+            design_row
+                .split('|')
+                .nth(4)
+                .unwrap_or("")
+                .trim()
+                .to_string(),
             *path,
             "DESIGN.md question {n} decision path disagrees with stdlib.md"
         );

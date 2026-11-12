@@ -10,7 +10,7 @@ ADR-0011 (decision 6) fixed the fail/throw taxonomy — `throw` carries an arbit
 The existing machinery already provides the right shape:
 
 - `db.schema` membership is the metaclass "instance of" relation — the enum-case / interface-implementation reading.
-- `db.shape` gives a case's constructor signature, so a case plus a slot list *is* a value.
+- `db.shape` gives a case's constructor signature, so a case plus a slot list _is_ a value.
 - The glossary already carries predicate-typed attrs (`test()`), so a schema can declare a requirement that its cases implement — a method, computed rather than stored.
 
 ## Decision
@@ -20,12 +20,14 @@ The existing machinery already provides the right shape:
 3. **The message is computed, not stored.** `db.error.message` is typed `predicate()`. Each case implements it as a predicate `[msg, err]::` — the error box in, the human-facing message out. This is the interface-method pattern: the base schema declares the attr, each case entity implements it. First predicate-typed attr used this way; the pattern is general, and other schema families may adopt it.
 4. **Cause chaining is a wrapper case, not an attr.** `db.error.wrapped`, `db.shape([value(), value()])`: slot 0 the context — the error being handled, or any non-error context (the offending value, later a span) — slot 1 the wrapped error. The convention: when an error is raised while handling another error, it is raised as `db.error.wrapped(context, error)`. Chains are inspected by unification on slots; the wrapper's message predicate renders the inner error's message, so display-level chain-walking falls out with no walk-the-chain API.
 5. **Initial cases** (the whole initial set; more join when concrete need appears):
-   - `db.error.not_found` — `[value()]`, slot 0 the sought value: a lookup expected to find something found nothing and the zero-solution result was treated as exceptional (`fail()` covers the normal zero-solutions case).
-   - `db.error.type_mismatch` — `[string(), string()]`, expected and received type names: a value failed a type expectation (`type.check`, checked conversions, engine-side shape expectations).
-   - `db.error.unhandled` — `[value()]`, slot 0 the original thrown value: what a top-level error boundary raises when an unhandled throw reaches the root (ADR-0011's error-boundary motivation).
-   - `db.error.wrapped` — `[value(), value()]`: the cause-chaining case (decision 4).
+
+- `db.error.not_found` — `[value()]`, slot 0 the sought value: a lookup expected to find something found nothing and the zero-solution result was treated as exceptional (`fail()` covers the normal zero-solutions case).
+- `db.error.type_mismatch` — `[string(), string()]`, expected and received type names: a value failed a type expectation (`type.check`, checked conversions, engine-side shape expectations).
+- `db.error.unhandled` — `[value()]`, slot 0 the original thrown value: what a top-level error boundary raises when an unhandled throw reaches the root (ADR-0011's error-boundary motivation).
+- `db.error.wrapped` — `[value(), value()]`: the cause-chaining case (decision 4).
+
 6. **Cases join the enum twice**: `db.schema(db.error())` (case-of, the metaclass reading) and `db.schema.extends(db.error())` (values of the case are thereby values of the enum).
-7. **Throw carries any value — unchanged** (ADR-0011 decision 6). The enum is convention and convenience, never engine-enforced; an error thrown by user code may be any value at all. Catching a case is plain unification on the box; a bare-variable head (`catch(err:: ...)`) is the catch-all. Catching the enum as a whole (`catch(db.error(err):: ...)`) cannot be plain unification — the thrown box's head entity is the case, not `db.error`. *(Since resolved by [ADR-0034](0034-receiver-heads.md): receiver heads naming a schema match by family membership — the thrown box's head entity must reach the schema through `db.schema`/`db.schema.extends` edges — binding the whole error box through the head's single slot.)*
+7. **Throw carries any value — unchanged** (ADR-0011 decision 6). The enum is convention and convenience, never engine-enforced; an error thrown by user code may be any value at all. Catching a case is plain unification on the box; a bare-variable head (`catch(err:: ...)`) is the catch-all. Catching the enum as a whole (`catch(db.error(err):: ...)`) cannot be plain unification — the thrown box's head entity is the case, not `db.error`. _(Since resolved by [ADR-0034](0034-receiver-heads.md): receiver heads naming a schema match by family membership — the thrown box's head entity must reach the schema through `db.schema`/`db.schema.extends` edges — binding the whole error box through the head's single slot.)_
 
 ## Consequences
 

@@ -12,7 +12,7 @@ Brace collections in Mentaculus are a single structure that doubles as map and s
 
 Precedent supports restricting key groundness: SWI-Prolog dicts allow variables only in values, never in key positions; SWI's `ordsets` demands ground terms; Prolog's `setof/3` is notorious for duplicate-variable hazards with unbound keys.
 
-This ADR decides key semantics at the *semantics* level only. At the time of writing it did not change the concrete-syntax front end (the lexer had no `=>` token and the parser had no map-pair form yet); enforcement has since landed in [ADR-0005](0005-map-pair-syntax.md). It does not settle map unification.
+This ADR decides key semantics at the _semantics_ level only. At the time of writing it did not change the concrete-syntax front end (the lexer had no `=>` token and the parser had no map-pair form yet); enforcement has since landed in [ADR-0005](0005-map-pair-syntax.md). It does not settle map unification.
 
 ## Decision
 
@@ -20,13 +20,13 @@ This ADR decides key semantics at the *semantics* level only. At the time of wri
 
 2. **`=>` denotes a key-value item; a bare item is key-only.** Mixed forms are allowed — e.g. an EAV-like bag: `{width() => 10, height() => 20, class("foo"), class("bar")}`.
 
-3. **Keys are ground at insertion.** A key must contain no *bindable* (unbound) variables. Inserting a term with a bindable variable in key position **fails the insertion** (predicate failure, consistent with Prolog failure semantics — not a runtime exception; the failure-vs-error taxonomy is question #4 and this ADR explicitly defers that distinction to it). **Values may freely contain variables.**
+3. **Keys are ground at insertion.** A key must contain no _bindable_ (unbound) variables. Inserting a term with a bindable variable in key position **fails the insertion** (predicate failure, consistent with Prolog failure semantics — not a runtime exception; the failure-vs-error taxonomy is question #4 and this ADR explicitly defers that distinction to it). **Values may freely contain variables.**
 
 4. **Placeholders are allowed in key position.** `_` (and multiple `_`s) are permitted as keys; each placeholder occurrence is fresh and distinct — two placeholder keys are never equal. So `{_, _}` is a two-item set.
 
-5. **Box keys compare by database-entity identity.** Every `foo(_)` box literal references the *same* database value (via `db.ident("foo")`); box literals do not create entities. Structurally identical box literals therefore denote the same key and dedupe: `{foo(1), foo(1)}` is a one-item set.
+5. **Box keys compare by database-entity identity.** Every `foo(_)` box literal references the _same_ database value (via `db.ident("foo")`); box literals do not create entities. Structurally identical box literals therefore denote the same key and dedupe: `{foo(1), foo(1)}` is a one-item set.
 
-6. **Rationale from the relational model.** Keying a clause store by (name, arity, [type discriminators]) is exactly Prolog's predicate-indicator plus first-argument indexing. Clause indexing becomes a *user* of this same map primitive with ground summary keys — not a separate mechanism.
+6. **Rationale from the relational model.** Keying a clause store by (name, arity, [type discriminators]) is exactly Prolog's predicate-indicator plus first-argument indexing. Clause indexing becomes a _user_ of this same map primitive with ground summary keys — not a separate mechanism.
 
 The motivating scenario resolves itself under ground keys: `{foo(a), foo(b)}` with `a`/`b` unbound **cannot be constructed at all** — the second insertion fails because `a` is bindable in key position. The would-be contradiction of the set shrinking from two items to one when `a = b` unifies is therefore moot.
 

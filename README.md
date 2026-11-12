@@ -6,9 +6,9 @@ Mentaculus is a retrofantastical virtual computing environment: a Prolog-inspire
 
 Three subsystems, one world:
 
-- **Language** — the medium of code. A *box* is simultaneously a data structure and a call form. Code is data.
+- **Language** — the medium of code. A _box_ is simultaneously a data structure and a call form. Code is data.
 - **Database** — the single source of mutable state, an EAVT transaction log. All mutable state lives here, including source code.
-- **Browser** — where values become visible. *Views* are code that maps values to UI; *morphs* are visible representations of values.
+- **Browser** — where values become visible. _Views_ are code that maps values to UI; _morphs_ are visible representations of values.
 
 Cross-cutting principles:
 

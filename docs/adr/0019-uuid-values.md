@@ -7,7 +7,7 @@
 
 Open question #44 asked whether `uuid` joins the primitive list (`int`, `float`, `string`, `bytes`), and where its operations live. ADR-0007 already made ids UUIDv7 (RFC 9562) everywhere — entity, attribute, and transaction ids — and `db.rs` mints transaction ids with `uuid::Uuid::now_v7()`. But there is no `uuid` value type in the value model.
 
-Adding a seventh primitive variant would grow the value model and its total-ordering code for what is, representationally, already present: a box value is `ValueData::Box { id, items }` (src/value.rs), box ordering compares the id first, and `ground()` already treats boxes as ground. A box with zero items and a uuid tag *is* a uuid value — the representation exists; only the vocabulary and the convention are missing.
+Adding a seventh primitive variant would grow the value model and its total-ordering code for what is, representationally, already present: a box value is `ValueData::Box { id, items }` (src/value.rs), box ordering compares the id first, and `ground()` already treats boxes as ground. A box with zero items and a uuid tag _is_ a uuid value — the representation exists; only the vocabulary and the convention are missing.
 
 Core idents make this especially natural: `crate::idents::id(name)` is a UUIDv5 of the name, so every `db.ident`-named entity's id is already an ordinary uuid value, including every database id.
 
@@ -42,5 +42,5 @@ uuid.format(out, id)           // out: canonical string form
 - Deferred (not rejected): `uuid.time(out, u)` extracting a v7 timestamp (belongs with the `instant` work, #40), `uuid.v5(out, ns, name)` namespaced generation if needed, and a `uuid()` type check if a future engine-level type expression needs one.
 - The `bytes` literal syntax sub-question of #44 stays open under #29 — this ADR resolves only the uuid portion.
 - Rejected alternatives:
-  - A `uuid` primitive value variant — grows the value model and its total-ordering code for a representation boxes already provide; the 0-item-box reading dissolves the question.
-  - Type-expression membership for uuid values — requires engine-level discrimination between 0-item boxes, which shape-based typing cannot express; the checked conversions carry verification instead.
+- A `uuid` primitive value variant — grows the value model and its total-ordering code for a representation boxes already provide; the 0-item-box reading dissolves the question.
+- Type-expression membership for uuid values — requires engine-level discrimination between 0-item boxes, which shape-based typing cannot express; the checked conversions carry verification instead.

@@ -26,13 +26,14 @@ Several engine decisions must also be made on day one that no ADR or open questi
 **(c) Unification and arithmetic pins** (v1 stances; revisitable through their open questions):
 
 - **Occurs check: on.** `im` collections are persistent — cyclic terms cannot be constructed without it, and `X = foo(X)` would loop the walker. The cost is acceptable; there is no flag.
-- **Map unification (placeholder for question #31):** maps unify when both sides are maps with equal key sets; values unify pairwise; a non-ground key fails per ADR-0004; a map against a non-map fails. Question #31 stays open — this is a placeholder so the engine has *a* behavior, not the answer.
->
+- **Map unification (placeholder for question #31):** maps unify when both sides are maps with equal key sets; values unify pairwise; a non-ground key fails per ADR-0004; a map against a non-map fails. Question #31 stays open — this is a placeholder so the engine has _a_ behavior, not the answer.
+
 > **Amendment (2026-11-11, ADR-0032):** the placeholder is ratified as the
 > rule — question #31 is closed. Exact key sets, pairwise value unification,
 > keys that never bind (ground on both sides or the match fails), set members
 > only with set members, map vs. non-map fails. See
 > [ADR-0032](0032-map-unification.md) for the full decision.
+
 - **Numerics are strict:** int and float are distinct; no cross-unification (`1` does not unify with `1.0`). Arithmetic: int op int stays int; any float operand promotes the result to float. `/` always yields float (exact integer division, if wanted later, is a stdlib predicate). Comparisons accept int/float mixed (numeric comparison) and throw `db.error.type_mismatch` on non-numeric operands.
 - **`!=(a, b)` succeeds iff `a` and `b` fail to unify** (the Prolog `\=` reading; also a placeholder stance).
 
@@ -51,7 +52,7 @@ Several engine decisions must also be made on day one that no ADR or open questi
 > from a fixed namespace, not minted UUIDv7 — matching `idents.rs`'s
 > precedent and giving cross-session stability (the "minting UUIDv7" wording
 > above is superseded). Store semantics pinned for the prototype: one clause
-> per (name, arity); a definition *replaces* any prior definition of the same
+> per (name, arity); a definition _replaces_ any prior definition of the same
 > (name, arity) (REPL reconsult reading); a definition whose head collides
 > with a builtin head is rejected at lowering; definitions register
 > left-to-right as entries evaluate. Multi-clause alternatives per (name,
@@ -68,7 +69,7 @@ Several engine decisions must also be made on day one that no ADR or open questi
 > they migrate together with the ident table's write side.
 >
 > **Amendment (2026-11-06, phase-⑥ planning):** the ident table's write side
-> migrates for *resolution*: written names resolve through the session ident
+> migrates for _resolution_: written names resolve through the session ident
 > table's forward map (name → id), a projection of the committed `db.ident`
 > datoms per ADR-0023, demoting the phase-② stance "ident ids come from
 > `idents::id(name)`" to the fallback for unrecorded names (and pinned to the
