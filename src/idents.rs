@@ -90,6 +90,51 @@ pub const ALL: [(&str, uuid::Uuid); 16] = [
     ("fail", FAIL),
 ];
 
+/// Core schema-graph seeds transacted by `Db::new()` as
+/// `(entity, db.schema, entity-ref)` datoms: the `db.schema` metaschema is a
+/// member of itself (the fixed point), the standard error enum `db.error` is
+/// itself a schema, and each standard error case is a member of the enum.
+/// Receiver heads read these edges for type-member matching —
+/// `catch(db.error(err):: …)` catches any standard error (ADR-0034). The
+/// error enum is core because the engine throws those values in a bare
+/// session; every other schema family joins the graph as ordinary data
+/// (`:load`, `db.transact`) and is seen by matching the same way.
+pub const SCHEMA_MEMBERSHIP_SEEDS: &[(&str, &str)] = &[
+    ("db.schema", "db.schema"),
+    ("db.error", "db.schema"),
+    ("db.error.does_not_exist", "db.error"),
+    ("db.error.not_found", "db.error"),
+    ("db.error.type_mismatch", "db.error"),
+    ("db.error.constraint", "db.error"),
+    ("db.error.unhandled", "db.error"),
+    ("db.error.wrapped", "db.error"),
+    ("db.error.parse", "db.error"),
+    ("db.error.ambiguous_clause", "db.error"),
+    ("db.error.multiple_solutions", "db.error"),
+];
+
+/// Core schema-graph seeds transacted as `(entity, db.schema.extends,
+/// entity-ref)` datoms: the metaschema and the error enum extend `db.type`
+/// (their values are thereby type values), and each standard error case
+/// extends the enum — the case's values are the enum's values (ADR-0016
+/// decision 6's "cases join the enum twice"). Extends is the transitivity
+/// edge: a member of a sub-schema is thereby a member of every schema it
+/// extends, which is what makes a sub-enum's cases catchable under the root
+/// enum's receiver head (ADR-0034).
+pub const SCHEMA_EXTENDS_SEEDS: &[(&str, &str)] = &[
+    ("db.schema", "db.type"),
+    ("db.error", "db.type"),
+    ("db.error.does_not_exist", "db.error"),
+    ("db.error.not_found", "db.error"),
+    ("db.error.type_mismatch", "db.error"),
+    ("db.error.constraint", "db.error"),
+    ("db.error.unhandled", "db.error"),
+    ("db.error.wrapped", "db.error"),
+    ("db.error.parse", "db.error"),
+    ("db.error.ambiguous_clause", "db.error"),
+    ("db.error.multiple_solutions", "db.error"),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;

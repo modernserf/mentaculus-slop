@@ -26,8 +26,9 @@
 //! (restoring subst + pending predicates); exhaustion of all choicepoints ends the
 //! stream; a dispatch miss throws does-not-exist (ADR-0022(d) as amended
 //! 2026-11-05); a throw unwinds one choicepoint at a time via
-//! `unwind_throw` — the nearest `Resume::Catch` whose pattern unifies with
-//! the thrown value handles it (restoring that catch's entry state and
+//! `unwind_throw` — the nearest `Resume::Catch` whose receiver head matches
+//! the thrown value handles it (exact unification, or type-member matching
+//! when the head names a schema — ADR-0034; restoring that catch's entry state and
 //! splicing its handler body); an uncaught throw surfaces as `Step::Thrown`
 //! and ends the stream — the root boundary (the REPL's `db.error.unhandled`
 //! wrap) is the caller's job, ADR-0022(h).
@@ -60,7 +61,7 @@ use crate::interp::unify::{
     Subst, deref_value, materialize, resolve_value, unify_term_value, unify_values,
 };
 use crate::value::{Value, VarId};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// One enumeration step of the solution stream.
 #[derive(Debug)]
@@ -102,7 +103,7 @@ enum Resume {
     },
     /// The dynamic-scope handler (phase ④): pushed by `step()`'s `Predicate::Catch`
     /// arm — a snapshot of the catch-entry state (predicates + subst) plus the
-    /// pattern to unify against and the handler body to splice. Consumed at
+    /// receiver head to match against and the handler body to splice. Consumed at
     /// unwind (`unwind_throw` pops it when its handler is consulted — one
     /// event per catch); ordinary backtracking past an exhausted body
     /// restores and keeps popping (the catch is not a generator — it
@@ -988,8 +989,10 @@ impl Machine {
     /// resumed-generator throw. Pop choicepoints one at a time, restoring
     /// each one's predicates + subst BEFORE consulting it:
     ///
-    /// - `Resume::Catch` → unify the pattern against the thrown value via
-    ///   `unify_term_value` — directly, no renaming: the pattern's VarIds are
+    /// - `Resume::Catch` → match the receiver head against the thrown value
+    ///   via `receiver_head_matches` — exact unification for ordinary heads,
+    ///   type-member matching for heads naming a schema (ADR-0034), either
+    ///   way directly, no renaming: the pattern's VarIds are
     ///   the enclosing scope's live ids, so a successful unify's bindings are
     ///   visible to the handler body AND to the predicates after the catch block.
     ///   Unify succeeds → splice the handler body onto the restored deque and
@@ -1023,7 +1026,7 @@ impl Machine {
                     pattern,
                     handler_body,
                 } => {
-                    if unify_term_value(&mut self.subst, &pattern, &v) {
+                    if self.receiver_head_matches(&pattern, &v) {
                         // Caught: splice the handler body onto the FRONT of
                         // the restored deque — the predicates after the catch sit
                         // behind it, so control resumes after the catch block
@@ -1039,6 +1042,91 @@ impl Machine {
                 Resume::Builtin { .. } | Resume::IfElseGuard { .. } => {}
             }
         }
+    }
+
+    /// Receiver-head matching (ADR-0034): does `pattern` — a catch/provide
+    /// handler head — select this event, `v` the thrown value? A box-pattern
+    /// head naming a schema (an entity carrying `db.schema(db.schema())`,
+    /// the metaclass witness ADR-0016 gives `db.error`) matches by **family
+    /// membership**: `v` must be a box whose head entity reaches that schema
+    /// through the schema graph (`schema_family_member` below), and the
+    /// head's single slot — `catch(db.error(err):: …)` — unifies with the
+    /// whole thrown value; a zero-slot head is a pure filter; two or more
+    /// slots never match (a schema is not a constructor). Head matching
+    /// tests provenance, not conformance: a shape-violating case box is
+    /// still a family member — strict conformance is `type.check`'s
+    /// question, spelled in the handler body. Every other head — a
+    /// non-schema ident or a bare variable — is the exact unification
+    /// pattern it always was (ADR-0016 §7). The membership reads are pure
+    /// reads of the session snapshot, so receiver selection stays
+    /// snapshot-deterministic and the family is open: a case transacted at
+    /// runtime is catchable the moment its edges land.
+    fn receiver_head_matches(&mut self, pattern: &Term, v: &Value) -> bool {
+        let Term::Box { head, items } = pattern else {
+            return unify_term_value(&mut self.subst, pattern, v);
+        };
+        if !self.is_schema_entity(*head) {
+            return unify_term_value(&mut self.subst, pattern, v);
+        }
+        if items.len() > 1 {
+            return false; // a schema head is not a constructor: 0 or 1 slots
+        }
+        let crate::value::ValueData::Box { id, .. } = &*deref_value(&self.subst, v).0 else {
+            return false; // only a box has a head entity whose membership could match
+        };
+        if !self.schema_family_member(*id, *head) {
+            return false;
+        }
+        match items.first() {
+            Some(slot) => unify_term_value(&mut self.subst, slot, v),
+            None => true,
+        }
+    }
+
+    /// Is `entity` a schema? The witness is the metaclass edge
+    /// `db.schema(entity, db.schema())` — the same datom ADR-0016 gives
+    /// `db.error` ("the enum is a schema") and the glossary gives the
+    /// metaschema itself (the self-membership fixed point).
+    fn is_schema_entity(&self, entity: uuid::Uuid) -> bool {
+        let metaschema = Value::box_(crate::idents::DB_SCHEMA, Vec::new());
+        self.checkout
+            .attr_values(entity, crate::idents::DB_SCHEMA)
+            .iter()
+            .any(|v| v == &metaschema)
+    }
+
+    /// Does `entity` reach `schema` through the schema graph? First step:
+    /// `db.schema` membership or `db.schema.extends` edges out of `entity`
+    /// (the standard error cases carry both to their enum); further steps:
+    /// extends edges only — the inheritance edge, "membership is transitive
+    /// through extends" (database.md § Types), so a sub-enum's cases reach
+    /// the root enum. Cycle-safe (visited set); an edge value is an entity
+    /// ref (a 0-item box), and any box value contributes its head id.
+    fn schema_family_member(&self, entity: uuid::Uuid, schema: uuid::Uuid) -> bool {
+        let mut frontier = vec![entity];
+        let mut visited = HashSet::from([entity]);
+        let mut first = true;
+        while let Some(node) = frontier.pop() {
+            let mut edges = self
+                .checkout
+                .attr_values(node, crate::idents::DB_SCHEMA_EXTENDS);
+            if first {
+                edges.extend(self.checkout.attr_values(node, crate::idents::DB_SCHEMA));
+                first = false;
+            }
+            for edge in edges {
+                let crate::value::ValueData::Box { id, .. } = &*edge.0 else {
+                    continue; // not an entity ref — no id to walk or match
+                };
+                if *id == schema {
+                    return true;
+                }
+                if visited.insert(*id) {
+                    frontier.push(*id);
+                }
+            }
+        }
+        false
     }
 
     /// Enumerate `predicates` to exhaustion against checkpointed machine state,
@@ -3374,8 +3462,10 @@ twice.over(
 
     #[test]
     fn handler_failure_fails_the_whole_catch() {
-        // the v1 stance under open question #21: the catch contributes zero
-        // solutions; predicates after it do not run; the solution line is fail()
+        // ADR-0034's commitment rule (resolving open question #21): the head
+        // alone selects; a committed receiver's body is an ordinary body —
+        // its failure is ordinary failure, never a retry elsewhere. The
+        // catch contributes zero solutions; predicates after it do not run
         let mut machine = Machine::new();
         let items = parse_top("catch(bar(m):: fail() end, [throw(bar(1))]), log(\"after\")")
             .expect("parse");
@@ -3383,6 +3473,163 @@ twice.over(
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
         let steps: Vec<_> = machine.ask(predicate, named).collect();
         assert!(steps.is_empty(), "a failed catch leaves no solution line");
+    }
+
+    #[test]
+    fn enum_wide_head_catches_every_standard_case() {
+        // ADR-0034's type-member matching (resolving open question #50): a
+        // head naming the db.error schema catches any case box, seeded
+        // core-side so a bare session has the whole enum
+        for (src, expected_head) in [
+            ("throw(db.error.not_found(v))", "db.error.not_found"),
+            (
+                "throw(db.error.type_mismatch(\"list\", \"map\"))",
+                "db.error.type_mismatch",
+            ),
+            ("throw(db.error.unhandled(1))", "db.error.unhandled"),
+            ("throw(db.error.wrapped(\"ctx\", 7))", "db.error.wrapped"),
+            (
+                "throw(db.error.does_not_exist(\"foo\", 2))",
+                "db.error.does_not_exist",
+            ),
+        ] {
+            let steps = run(&format!("catch(db.error(err):: ok() end, [{src}])"));
+            assert_eq!(steps.len(), 1, "{src}: caught, one solution");
+            assert!(
+                steps[0].is_ok(),
+                "{src}: the enum-wide head catches the case"
+            );
+            let _ = expected_head; // head asserted by the binding test below
+        }
+    }
+
+    #[test]
+    fn enum_wide_head_binds_the_whole_error_box() {
+        // the single slot unifies with the WHOLE thrown value — the case
+        // split then happens by ordinary box unification in the handler
+        let steps = run(concat!(
+            "catch(db.error(err):: err = db.error.type_mismatch(exp, got) end, ",
+            "[throw(db.error.type_mismatch(\"list\", \"map\"))])"
+        ));
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(str_binding(b, "exp"), "list");
+        assert_eq!(str_binding(b, "got"), "map");
+    }
+
+    #[test]
+    fn zero_slot_schema_head_filters_without_binding() {
+        let steps = run("catch(db.error():: log(\"err\") end, [throw(db.error.not_found(1))])");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].as_ref().unwrap().len(), 0, "no bindings");
+    }
+
+    #[test]
+    fn two_slot_schema_head_never_matches() {
+        // a schema is not a constructor: `db.error(a, b)` has no item-level
+        // reading, so it matches nothing (documented degenerate form)
+        let steps = run("catch(db.error(a, b):: ok() end, [throw(db.error.not_found(1))])");
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].is_err(), "the degenerate head declines");
+    }
+
+    #[test]
+    fn non_box_throws_pass_schema_heads() {
+        // only boxes have head entities; strings, ints, lists alike bubble
+        // past a schema head to the catch-all or the root
+        let steps = run("catch(db.error(err):: ok() end, [throw(\"boom\")])");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(err_of(&steps), &Value::string("boom".into()));
+    }
+
+    #[test]
+    fn exact_case_head_still_requires_the_exact_case() {
+        // exact-case heads are unchanged: a different case of the same enum
+        // is NOT caught by naming one case (unification stays case-exact)
+        let steps = run(concat!(
+            "catch(db.error.not_found(x):: ok() end, ",
+            "[throw(db.error.type_mismatch(\"list\", \"map\"))])"
+        ));
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].is_err(), "a sibling case is not an exact match");
+    }
+
+    #[test]
+    fn schema_head_slot_is_a_pattern_against_the_whole_value() {
+        // the slot is an ordinary unification position against the whole
+        // thrown value — family filter at the head, exact shape-match in the
+        // slot (the two mechanisms compose)
+        let steps = run(concat!(
+            "catch(db.error(db.error.wrapped(ctx, cause)):: ok() end, ",
+            "[throw(db.error.wrapped(\"ctx\", 7))])"
+        ));
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(str_binding(b, "ctx"), "ctx");
+        assert_eq!(int_binding(b, "cause"), 7);
+    }
+
+    #[test]
+    fn committed_receiver_is_not_retried_by_an_outer_schema_head() {
+        // ADR-0034's commitment rule with two family heads: the inner head
+        // MATCHES, so the inner receiver is committed — its handler's
+        // failure is ordinary failure and the outer db.error head is never
+        // consulted (no bubble-up); the whole computation has zero solutions
+        let mut machine = Machine::new();
+        let items = parse_top(concat!(
+            "catch(db.error(o):: log(\"outer\") end, ",
+            "[catch(db.error(i):: fail() end, [throw(db.error.not_found(1))])])"
+        ))
+        .expect("parse");
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let mut sols = machine.ask(predicate, named);
+        let steps: Vec<_> = sols.by_ref().collect();
+        assert!(steps.is_empty(), "commitment: no retry, no solutions");
+        assert!(sols.take_emitted().is_empty(), "outer handler never ran");
+    }
+
+    #[test]
+    fn transitive_subenum_matches_the_root_enum_head() {
+        // membership is transitive through extends edges: a case of a
+        // user-declared sub-enum is caught by the root enum's head — types
+        // are data, so the edges are ordinary datoms (an open family)
+        let mut machine = Machine::new();
+        let datoms = vec![
+            Datom {
+                entity: crate::idents::id("toy.case"),
+                attribute: crate::idents::DB_SCHEMA,
+                op: Op::Assert,
+                value: Value::box_(crate::idents::id("toy.enum"), Vec::new()),
+                tx: uuid::Uuid::nil(),
+            },
+            Datom {
+                entity: crate::idents::id("toy.enum"),
+                attribute: crate::idents::DB_SCHEMA,
+                op: Op::Assert,
+                value: Value::box_(crate::idents::DB_SCHEMA, Vec::new()),
+                tx: uuid::Uuid::nil(),
+            },
+            Datom {
+                entity: crate::idents::id("toy.enum"),
+                attribute: crate::idents::DB_SCHEMA_EXTENDS,
+                op: Op::Assert,
+                value: Value::box_(crate::idents::id("db.error"), Vec::new()),
+                tx: uuid::Uuid::nil(),
+            },
+        ];
+        machine
+            .db
+            .transact(&mut machine.checkout, uuid::Uuid::nil(), datoms)
+            .expect("sub-enum edges transact");
+        let items =
+            parse_top("catch(db.error(err):: log(err) end, [throw(toy.case(7))])").expect("parse");
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+        let mut sols = machine.ask(predicate, named);
+        let steps: Vec<_> = sols.by_ref().collect();
+        assert_eq!(steps.len(), 1, "the sub-enum case is caught family-wide");
+        assert_eq!(sols.take_emitted(), vec!["toy.case(7)\n"]);
     }
 
     #[test]
@@ -3752,9 +3999,19 @@ twice.over(
             get(b, "e"),
             Value::box_(crate::idents::id("thing.b"), vec![])
         );
-        // scan: 16 (core idents, ok/fail included) + 1 + 3 + 1
+        // scan: 16 (core idents, ok/fail included) + 1 ident-tx command
+        // + 22 core schema-graph seeds (ADR-0034's receiver-head matching
+        // reads them) + 1 schema-tx command + 3 data + 1 data-tx command
         let n = list_binding(runs[5][0].as_ref().unwrap(), "n");
-        assert_eq!(n.len(), 21);
+        assert_eq!(
+            n.len(),
+            16 + 1
+                + crate::idents::SCHEMA_MEMBERSHIP_SEEDS.len()
+                + crate::idents::SCHEMA_EXTENDS_SEEDS.len()
+                + 1
+                + 3
+                + 1
+        );
     }
 
     #[test]

@@ -823,10 +823,14 @@ impl Default for Db {
 impl Db {
     /// A fresh database seeded with the core idents: one `db.ident` datom
     /// per `crate::idents::ALL` entry (entity = the ident's id, value = the
-    /// name string), transacted through the normal path so it gets a tx id
-    /// and lands in the log like any data. The genesis transaction's
-    /// command id is `uuid::Uuid::nil()` — the conventional "no triggering
-    /// command" marker.
+    /// name string), plus the core schema graph — one `db.schema` /
+    /// `db.schema.extends` datom per `SCHEMA_MEMBERSHIP_SEEDS` /
+    /// `SCHEMA_EXTENDS_SEEDS` entry (entity refs, the edges the receiver
+    /// heads' type-member matching walks — ADR-0034; the vocabulary is
+    /// ADR-0016's standard error enum). Both batches transact through the
+    /// normal path so they get a tx id and land in the log like any data.
+    /// The genesis transactions' command id is `uuid::Uuid::nil()` — the
+    /// conventional "no triggering command" marker.
     pub fn new() -> Self {
         let mut db = Self {
             log: BTreeSet::new(),
@@ -844,6 +848,30 @@ impl Db {
             .collect();
         db.transact(&mut Checkout::default(), uuid::Uuid::nil(), seeds)
             .expect("core ident seeding is ground and constraint-clean");
+        let schema_seeds: Vec<Datom> = crate::idents::SCHEMA_MEMBERSHIP_SEEDS
+            .iter()
+            .map(|(entity, schema)| Datom {
+                entity: crate::idents::id(entity),
+                attribute: crate::idents::DB_SCHEMA,
+                op: Op::Assert,
+                value: Value::box_(crate::idents::id(schema), Vec::new()),
+                // overwritten by transact's tx stamping; kept for construction
+                tx: uuid::Uuid::nil(),
+            })
+            .chain(
+                crate::idents::SCHEMA_EXTENDS_SEEDS
+                    .iter()
+                    .map(|(entity, schema)| Datom {
+                        entity: crate::idents::id(entity),
+                        attribute: crate::idents::DB_SCHEMA_EXTENDS,
+                        op: Op::Assert,
+                        value: Value::box_(crate::idents::id(schema), Vec::new()),
+                        tx: uuid::Uuid::nil(),
+                    }),
+            )
+            .collect();
+        db.transact(&mut Checkout::default(), uuid::Uuid::nil(), schema_seeds)
+            .expect("core schema seeding is ground and constraint-clean");
         db
     }
 
@@ -1341,9 +1369,14 @@ mod tests {
         };
         let mut log: Vec<Datom> = db.datoms().cloned().collect();
         // the per-tx command datoms are extras the raw submissions lack,
-        // as are the seeded db.ident datoms from the genesis transaction
+        // as are the genesis seeds — the db.ident name datoms and the core
+        // schema-graph edges (db.schema / db.schema.extends); the random
+        // batches use only the A / BWORK attrs
         log.retain(|d| {
-            d.attribute != crate::idents::DB_TX_COMMAND && d.attribute != crate::idents::DB_IDENT
+            d.attribute != crate::idents::DB_TX_COMMAND
+                && d.attribute != crate::idents::DB_IDENT
+                && d.attribute != crate::idents::DB_SCHEMA
+                && d.attribute != crate::idents::DB_SCHEMA_EXTENDS
         });
         assert_eq!(proj(&log), proj(&expected_datoms));
 

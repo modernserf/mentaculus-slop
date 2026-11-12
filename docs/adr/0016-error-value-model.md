@@ -25,13 +25,13 @@ The existing machinery already provides the right shape:
    - `db.error.unhandled` — `[value()]`, slot 0 the original thrown value: what a top-level error boundary raises when an unhandled throw reaches the root (ADR-0011's error-boundary motivation).
    - `db.error.wrapped` — `[value(), value()]`: the cause-chaining case (decision 4).
 6. **Cases join the enum twice**: `db.schema(db.error())` (case-of, the metaclass reading) and `db.schema.extends(db.error())` (values of the case are thereby values of the enum).
-7. **Throw carries any value — unchanged** (ADR-0011 decision 6). The enum is convention and convenience, never engine-enforced; an error thrown by user code may be any value at all. Catching a case is plain unification on the box; a bare-variable head (`catch(err:: ...)`) is the catch-all. Catching the enum as a whole (`catch(db.error(err):: ...)`) cannot be plain unification — the thrown box's head entity is the case, not `db.error` — and waits on schema-membership matching in `catch` semantics (open question #50, language.md).
+7. **Throw carries any value — unchanged** (ADR-0011 decision 6). The enum is convention and convenience, never engine-enforced; an error thrown by user code may be any value at all. Catching a case is plain unification on the box; a bare-variable head (`catch(err:: ...)`) is the catch-all. Catching the enum as a whole (`catch(db.error(err):: ...)`) cannot be plain unification — the thrown box's head entity is the case, not `db.error`. *(Since resolved by [ADR-0034](0034-receiver-heads.md): receiver heads naming a schema match by family membership — the thrown box's head entity must reach the schema through `db.schema`/`db.schema.extends` edges — binding the whole error box through the head's single slot.)*
 
 ## Consequences
 
 - Error values carry no per-value datoms; message rendering is dispatch on the case entity. Cheap to throw, free to extend.
 - The predicate-typed-attr-as-method pattern is now precedent for other schema families.
 - The attr-form `db.error.cause` is retired before it ships; cause-chaining has a single home (`db.error.wrapped`).
-- Enum-wide `catch` waits on #50; until then, filter by exact case or catch-all-then-match.
+- Enum-wide `catch` is type-member matching in receiver heads (ADR-0034 — the #50 resolution); exact-case and catch-all filtering are unchanged.
 - Diagnostics (message + position for user-facing reporting) remain deferred to #43 (`span`).
 - `predicate()` is not currently a type expression (it does not extend `db.type()`), so `db.attr.type(predicate())` stretches the attr-type notation; the glossary entry encodes it and the validator accepts it. If the validator later strictens type-expression checking, the attr-type grammar may need to grow a predicate-typed-attr form.

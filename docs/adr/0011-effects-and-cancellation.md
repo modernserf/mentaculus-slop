@@ -97,7 +97,9 @@ makes "collection is the join point" (language.md) hold even for early stop.
 
 A `throw` bubbles up from its call site toward a matching `catch` (which one,
 when several nest, is receiver-selection order — deliberately still open as
-question #21),
+question #21; *since resolved by [ADR-0034](0034-receiver-heads.md):
+innermost-first by head match, with head-match commitment and ordinary
+failure for a committed receiver's body*),
 **cancelling sibling tasks as it goes** — the throw aborts the whole
 computation below the matching `catch`, not just the sender. When the catch
 matches (by unification), its handler runs with the thrown predicate's bindings
@@ -125,7 +127,10 @@ Everything richer — error classes, standard error-value schemas, stack
 traces, catch-vs-fail interplay diagnostics — is **deferred to the
 prototype**; this ADR fixes only the two-way split. Note this deliberately
 leaves #21 (what happens when a *matching* handler itself fails) open: the
-taxonomy says what fail and throw are, not how receivers recover.
+taxonomy says what fail and throw are, not how receivers recover. *(Since
+resolved by [ADR-0034](0034-receiver-heads.md): a committed receiver's body
+failure is ordinary failure; decline is spelled with the existing signals —
+rethrow or delegation by re-`use` — never a third one.)*
 
 ### 7. `collect_while` contract
 
@@ -183,6 +188,8 @@ solution's bindings, threading state between solutions.
   distinguish real errors from control flow).
 - **Deferred to the prototype**: error classes and standard error-value
   schemas (the residue of #4), handler-failure propagation and
-  receiver-selection order (#21), and the execution architecture (ADR-0001).
+  receiver-selection order (#21 — *since resolved by
+  [ADR-0034](0034-receiver-heads.md)*), and the execution architecture
+  (ADR-0001).
   Questions #31 (map unification) and #32 (splat semantics) are unrelated to
   this record and remain open.

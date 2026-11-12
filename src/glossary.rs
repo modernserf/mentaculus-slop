@@ -1480,21 +1480,30 @@ dbl(
         let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
         let mut db = Db::new();
         let before = db.datoms().count();
-        let top_level_items = crate::validator::parse_entries(&text)
-            .unwrap()
-            .iter()
-            .map(|e| e.items.len())
-            .sum::<usize>();
         let summary = load(&mut db, &text);
         let delta = db.datoms().count() - before;
-        // one attr datom per top-level item + one db.ident per minted or
-        // registered entity + one db.tx.command datom (identical datoms
-        // would dedup in the BTreeSet log; the glossary has no duplicates)
-        assert_eq!(
-            delta,
-            top_level_items + summary.entities_minted + summary.entities_registered + 1,
-            "summary: {summary:?}, top-level items: {top_level_items}"
-        );
+        // the load's log delta is exactly the idempotence diff — one datom
+        // per staged assert/retract — plus the transaction's own command
+        // datom. Against a fresh (core-seeded) basis the diff also RETRACTS
+        // core schema-graph seed edges where the glossary's minted ids
+        // disagree with the derivations (database-wins, ADR-0023(d):
+        // db.error and db.type are non-reserved names, so the glossary
+        // mints fresh entities and replaces the derivation-id seed edges on
+        // the reserved case entities), and seed datoms the file carries
+        // identically (db.schema's self-membership) skip the assert.
+        assert_eq!(delta, summary.datoms_inserted + 1, "summary: {summary:?}");
+        // and every retract touches only a core-seed schema edge — the load
+        // never retracts anything else from a fresh basis
+        let new_datoms: Vec<&Datom> = db.datoms().skip(before).collect();
+        assert_eq!(new_datoms.len(), delta);
+        for d in &new_datoms {
+            assert!(
+                d.op != Op::Retract
+                    || d.attribute == crate::idents::DB_SCHEMA
+                    || d.attribute == crate::idents::DB_SCHEMA_EXTENDS,
+                "unexpected retract: {d:?}"
+            );
+        }
     }
 
     #[test]

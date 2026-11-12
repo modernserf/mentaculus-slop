@@ -1631,9 +1631,55 @@ bytes.base64.decode(
 )
 
 db.error(
-    db.doc("Enum-type schema for the standard error values: a thrown standard error is a box value whose head entity is a case schema and whose items conform to the case's db.shape — no error datoms are stored (ADR-0016). Declares exactly one requirement, db.error.message (predicate-typed, implemented per case): the interface-method pattern. Extends db.type() via db.schema.extends, so the enum is a type expression — type.check(db.error(), err) accepts any standard error. Throw carries an arbitrary value (ADR-0011 decision 6): the enum is convention and convenience over that freedom, never engine-enforced. See stdlib.md 'Errors'.")
+    db.doc("Enum-type schema for the standard error values: a thrown standard error is a box value whose head entity is a case schema and whose items conform to the case's db.shape — no error datoms are stored (ADR-0016). Declares exactly one requirement, db.error.message (predicate-typed, implemented per case): the interface-method pattern. Extends db.type() via db.schema.extends, so the enum is a type expression — type.check(db.error(), err) accepts any standard error. Throw carries an arbitrary value (ADR-0011 decision 6): the enum is convention and convenience over that freedom, never engine-enforced. Receiver heads naming the enum match family-wide (ADR-0034's type-member matching): catch(db.error(err):: …) catches any standard error, the head's single slot binding the whole thrown box — provenance, not conformance; strict shape checks are type.check's. See stdlib.md 'Errors'.")
     db.schema(db.schema())
     db.schema.extends(db.type())
+
+    test()::
+        catch(db.error(e1):: test.eq(e1, db.error.type_mismatch("list", "map")) end,
+            [throw(db.error.type_mismatch("list", "map"))]),
+        catch(db.error(e2):: test.eq(e2, db.error.not_found(42)) end,
+            [throw(db.error.not_found(42))]),
+        catch(db.error(e3):: test.eq(e3, db.error.wrapped("ctx", db.error.not_found(7))) end,
+            [throw(db.error.wrapped("ctx", db.error.not_found(7)))]),
+        catch(db.error():: filtered = ok() end,
+            [throw(db.error.ambiguous_clause("foo", 2))]),
+        test.eq(filtered, ok())
+    end
+
+    test()::
+        catch(raw:: test.eq(raw, "boom") end,
+            [catch(db.error(err):: fail() end, [throw("boom")])])
+    end
+
+    test()::
+        catch(all::
+            catch(db.error.unhandled(original):: fail() end,
+                [throw(db.error.not_found(42))])
+        end, [
+            ok()
+        ]),
+        test.eq(all, db.error.not_found(42))
+    end
+
+    test()::
+        try
+            catch(db.error(o):: ok() end,
+                [catch(db.error(i):: fail() end, [throw(db.error.not_found(1))])])
+        then fail()
+        else committed = ok()
+        end,
+        test.eq(committed, ok())
+    end
+
+    test()::
+        catch(all::
+            catch(db.error(err):: throw(err) end, [throw(db.error.not_found(3))])
+        end, [
+            ok()
+        ]),
+        test.eq(all, db.error.not_found(3))
+    end
 )
 
 db.error.message(
@@ -1662,6 +1708,16 @@ db.error.type_mismatch(
     db.schema(db.error())
     db.schema.extends(db.error())
     db.shape([string(), string()])
+
+    test()::
+        catch(db.error.type_mismatch(exp, got):: 
+            ok() 
+        end, [
+            throw(db.error.type_mismatch("list", "map"))
+        ])
+        test.eq(exp, "list")
+        test.eq(got, "map")
+    end
 )
 
 db.error.constraint(
@@ -1683,6 +1739,15 @@ db.error.wrapped(
     db.schema(db.error())
     db.schema.extends(db.error())
     db.shape([value(), value()])
+
+    test()::
+        catch(db.error(db.error.wrapped(ctx, cause))::
+            test.eq(ctx, "lookup"),
+            test.eq(cause, db.error.not_found(7))
+        end, [
+            throw(db.error.wrapped("lookup", db.error.not_found(7)))
+        ])
+    end
 )
 
 db.error.parse(

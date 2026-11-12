@@ -18,15 +18,18 @@ prototype interpreter through ADR-0022 phases ①–⑥: DFS kernel + REPL, sess
 clause store, collections/comprehensions, `catch`/`throw` + standard errors,
 `db.datom`/`db.query` + the `db.transact`/`db.retract` write stand-ins, and
 ident resolution (ADR-0023). ADR-0025 stage 1 (DB-resident clauses,
-`db.error.ambiguous_clause`, `:load`) is in.
+`db.error.ambiguous_clause`, `:load`) is in. ADR-0034 (receiver heads: T1.1)
+landed — receiver commitment/selection decided and the catch side enforced
+(type-member matching, the error enum's schema edges seeded core-side);
+`provide`/`use` itself is still T1.2.
 
 **Everything below is documented but not built.**
 
 ## Dependency map
 
 ```
- naming (✓ closed)          language-design ADRs (#3 #21 #50)
-        │                          │ (#21/#50 gate effects semantics)
+ naming (✓ closed)          language-design ADRs (#3)
+        │                          │
         │  costlier after         ▼
         │  code-in-DB)      [T1] effects & concurrency (ADR-0011)
         │                        │  gates: random/uuid.now handlers, streams (#48),
@@ -68,7 +71,7 @@ a documented simplification, not a fork).
 
 | Item | Status | Blocked by | Unblocks |
 |---|---|---|---|
-| 1.1 Handler-failure propagation decision (#21) + enum-wide catch (#50) | todo | — (discuss/ADR) | 1.2 |
+| 1.1 Handler-failure propagation decision (#21) + enum-wide catch (#50) | landed (ADR-0034; catch-side type-member matching enforced, the provide-side contracts pinned for 1.2) | — | 1.2 |
 | 1.2 `provide`/`use` handler machinery | todo | 1.1 | 1.3, 1.4, T8 streams |
 | 1.3 Cancellation + `collect_while` contract | todo | 1.2 | take-first-n, timeouts |
 | 1.4 Concurrent multi-solution kernel | todo | 1.2 | effect interleaving (ADR-0011 contracts) |
@@ -161,7 +164,7 @@ because renames and semantics changes get costlier once code lives in the DB
 |---|---|---|---|
 | 9.1 Name for "box" (#1) and "goal" (#18) | **landed** (ADR-0029: box stays; goal → predicate, swept across glossary/docs/code) | — | stable vocabulary before T3/T7 make it pervasive |
 | 9.2 Concrete-syntax remainder (#2) | landed (ADR-0030) | — | notation closed |
-| 9.3 Pattern-matching grammar (#5, incl. untracked pattern-form sub-questions) | landed (ADR-0031) | — | comprehension slots inherit the full pattern grammar; #50 (schema-membership matching) and multi-clause dispatch ordering remain open elsewhere |
+| 9.3 Pattern-matching grammar (#5, incl. untracked pattern-form sub-questions) | landed (ADR-0031) | — | comprehension slots inherit the full pattern grammar; #50 resolved as a receiver-head-only rule (ADR-0034); multi-clause dispatch ordering remains open elsewhere (ADR-0025 stage 2) |
 | 9.4 Map unification (#31) — promote the ADR-0022(c) placeholder to a real decision | landed (ADR-0032) | — | unifier closed; map patterns (ADR-0031) cite ADR-0032 as their underlying rule |
 | 9.5 Inline-clause free-variable capture (#57) — gates engine-side vs. DB-resident stdlib vocabulary, and `apply` on clause values | landed (ADR-0033) | — | lexical capture landed; the stdlib derived-vocabulary migration into glossary clauses is unblocked (follow-on: T8/T3 era); parser-serialization capture pairs deferred (ADR-0033 decision 6) |
 
