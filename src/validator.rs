@@ -1,8 +1,10 @@
 //! DB-notation semantic checks over the parsed AST — a thin port of the old
-//! string-level glossary lint (glossary open question #17, first slice).
+//! string-level glossary lint (glossary open question #17, first slice), plus
+//! the structured-text check over `db.doc` values (ADR-0035): a bare string
+//! or a well-formed block list.
 //!
-//! Deeper validation (type-expression grammar per ADR-0003, structural shape
-//! conformance) is deliberately deferred to a follow-up pass.
+//! Deeper validation (type-expression grammar per ADR-0003, full structural
+//! shape conformance) is deliberately deferred to a follow-up pass.
 
 use crate::ast::Ast;
 use crate::lexer::Span;
@@ -40,11 +42,34 @@ pub const TYPE_CAPABLE: &[&str] = &[
     "union",
     "list.of",
     "map.of",
+    // The structured-text enums appear in type position inside db.doc's
+    // attr.type union (ADR-0035).
+    "text.block",
+    "text.inline",
 ];
 
 /// Entities that must carry a `db.shape(...)` item. Only presence is checked
 /// this pass; exact structural conformance is the follow-up.
-pub const MUST_HAVE_SHAPE: &[&str] = &["color.rgba", "ui.position"];
+pub const MUST_HAVE_SHAPE: &[&str] = &[
+    "color.rgba",
+    "ui.position",
+    // The structured-text block/inline cases (ADR-0035).
+    "text.para",
+    "text.heading",
+    "text.items",
+    "text.em",
+    "text.strong",
+    "text.code",
+    "text.link",
+];
+
+/// Structured-text block heads (ADR-0035): the cases of the `text.block` enum.
+pub const TEXT_BLOCKS: &[&str] = &["text.para", "text.heading", "text.items"];
+
+/// Structured-text inline markup heads (ADR-0035): the cases of `text.inline`.
+/// A bare 0-item box (any head) is also a legal inline item — the entity
+/// mention, whose head resolution the ident check already covers.
+pub const TEXT_INLINES: &[&str] = &["text.em", "text.strong", "text.code", "text.link"];
 
 /// A parsed top-level entry box: its head ident and its items.
 #[derive(Debug, Clone)]
@@ -165,9 +190,132 @@ fn box_heads_in(items: &[crate::ast::Spanned<Ast>]) -> Vec<String> {
     out
 }
 
+/// Validate one inline-content list (ADR-0035): items are string runs, inline
+/// markup boxes with well-formed slots, or 0-item boxes (entity mentions —
+/// their head resolution is the ident check's job).
+fn validate_inline_list(items: &[crate::ast::Spanned<Ast>], ctx: &str, errors: &mut Vec<String>) {
+    for item in items {
+        match &item.node {
+            Ast::Str(_) => {}
+            Ast::Box { head, items: args } if args.is_empty() => {
+                // Entity mention: the ref-value shape. Any head; resolution
+                // is the ident check's job.
+                let _ = head;
+            }
+            Ast::Box { head, items: args } => match head.as_str() {
+                "text.em" | "text.strong" => {
+                    if args.len() != 1 {
+                        errors.push(format!(
+                            "{ctx}: {}() takes exactly one inline-content list",
+                            head
+                        ));
+                        continue;
+                    }
+                    match &args[0].node {
+                        Ast::List(inner) => {
+                            validate_inline_list(inner, &format!("{ctx}: {head}()"), errors)
+                        }
+                        _ => errors.push(format!(
+                            "{ctx}: {head}() slot must be an inline-content list"
+                        )),
+                    }
+                }
+                "text.code" => {
+                    if args.len() != 1 || !matches!(&args[0].node, Ast::Str(_)) {
+                        errors.push(format!(
+                            "{ctx}: text.code() takes exactly one string (no markup inside code)"
+                        ));
+                    }
+                }
+                "text.link" => {
+                    if args.len() != 2 {
+                        errors.push(format!(
+                            "{ctx}: text.link() takes exactly two values (target, label)"
+                        ));
+                        continue;
+                    }
+                    match &args[1].node {
+                        Ast::List(inner) => validate_inline_list(
+                            inner,
+                            &format!("{ctx}: text.link() label"),
+                            errors,
+                        ),
+                        _ => errors.push(format!(
+                            "{ctx}: text.link() label slot must be an inline-content list"
+                        )),
+                    }
+                }
+                h => errors.push(format!(
+                    "{ctx}: unknown inline head {h}() (expected {} or a 0-item entity mention)",
+                    TEXT_INLINES.join("/")
+                )),
+            },
+            _ => errors.push(format!(
+                "{ctx}: inline items must be strings, markup boxes, or entity mentions"
+            )),
+        }
+    }
+}
+
+/// Validate one block list (ADR-0035): every block is a known block-case box
+/// whose slots are well-formed inline content.
+fn validate_block_list(blocks: &[crate::ast::Spanned<Ast>], ctx: &str, errors: &mut Vec<String>) {
+    for block in blocks {
+        match &block.node {
+            Ast::Box { head, items: args } if head == "text.para" || head == "text.heading" => {
+                if args.len() != 1 {
+                    errors.push(format!(
+                        "{ctx}: {head}() takes exactly one inline-content list"
+                    ));
+                    continue;
+                }
+                match &args[0].node {
+                    Ast::List(inlines) => {
+                        validate_inline_list(inlines, &format!("{ctx}: {head}()"), errors)
+                    }
+                    _ => errors.push(format!(
+                        "{ctx}: {head}() slot must be an inline-content list"
+                    )),
+                }
+            }
+            Ast::Box { head, items: args } if head == "text.items" => {
+                if args.len() != 1 {
+                    errors.push(format!(
+                        "{ctx}: text.items() takes exactly one list of items"
+                    ));
+                    continue;
+                }
+                match &args[0].node {
+                    Ast::List(sections) => {
+                        for s in sections {
+                            match &s.node {
+                                Ast::List(inlines) => validate_inline_list(
+                                    inlines,
+                                    &format!("{ctx}: text.items() item"),
+                                    errors,
+                                ),
+                                _ => errors.push(format!(
+                                    "{ctx}: text.items() items must be inline-content lists"
+                                )),
+                            }
+                        }
+                    }
+                    _ => errors.push(format!("{ctx}: text.items() slot must be a list of items")),
+                }
+            }
+            Ast::Box { head, .. } => errors.push(format!(
+                "{ctx}: unknown block head {head}() (expected {})",
+                TEXT_BLOCKS.join("/")
+            )),
+            _ => errors.push(format!("{ctx}: blocks must be boxes")),
+        }
+    }
+}
+
 /// Validate entries: every entry has `db.doc`; item heads are known; every
 /// referenced ident resolves; type-capable entities are `db.type` members;
-/// shape-required entities carry `db.shape`.
+/// shape-required entities carry `db.shape`; `db.doc` values are strings or
+/// well-formed structured-text block lists (ADR-0035).
 pub fn validate(entries: &[Entry]) -> Result<(), String> {
     let mut errors: Vec<String> = Vec::new();
     let heads: Vec<&str> = entries.iter().map(|e| e.head.as_str()).collect();
@@ -180,6 +328,34 @@ pub fn validate(entries: &[Entry]) -> Result<(), String> {
             .any(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.doc"))
         {
             errors.push(format!("entry {} is missing db.doc", entry.head));
+        }
+        // 1b. db.doc values (ADR-0035): a string, or a well-formed block list.
+        for item in &entry.items {
+            if let Ast::Box { head, items } = &item.node {
+                if head != "db.doc" {
+                    continue;
+                }
+                if items.len() != 1 {
+                    errors.push(format!(
+                        "entry {} has a db.doc item with {} values (expected exactly one)",
+                        entry.head,
+                        items.len()
+                    ));
+                    continue;
+                }
+                match &items[0].node {
+                    Ast::Str(_) => {}
+                    Ast::List(blocks) => validate_block_list(
+                        blocks,
+                        &format!("entry {}'s structured db.doc", entry.head),
+                        &mut errors,
+                    ),
+                    _ => errors.push(format!(
+                        "entry {}'s db.doc must be a string or a block list (ADR-0035)",
+                        entry.head
+                    )),
+                }
+            }
         }
         // 2. every top-level item head is a known attr
         for item in &entry.items {
@@ -457,6 +633,47 @@ mod tests {
         let text = "color.rgba(db.doc(\"c\"))\n";
         let errs = validate(&entries(text)).unwrap_err();
         assert!(errs.contains("lacks a db.shape"), "{errs}");
+
+        // fault 6 (ADR-0035): structured db.doc values are checked
+        // 6a: unknown block head
+        let text = concat!("foo(db.doc([text.paragraph([\"x\"])]))\n");
+        let errs = validate(&entries(text)).unwrap_err();
+        assert!(errs.contains("unknown block head text.paragraph"), "{errs}");
+        // 6b: text.code slot must be a string (here: a markup box, not a string)
+        let mut all = infra();
+        all.extend(entries(
+            "foo(db.doc([text.para([text.code(text.em([\"x\"]))])]))\n",
+        ));
+        let errs = validate(&all).unwrap_err();
+        assert!(
+            errs.contains("text.code() takes exactly one string"),
+            "{errs}"
+        );
+        // 6c: para slot must be an inline-content list
+        let mut all = infra();
+        all.extend(entries("foo(db.doc([text.para(\"plain string\")]))\n"));
+        let errs = validate(&all).unwrap_err();
+        assert!(
+            errs.contains("text.para() slot must be an inline-content list"),
+            "{errs}"
+        );
+        // 6d: db.doc neither string nor list
+        let text = "foo(db.doc(42))\n";
+        let errs = validate(&entries(text)).unwrap_err();
+        assert!(errs.contains("string or a block list"), "{errs}");
+        // 6e: well-formed structured docs pass (all three blocks, all
+        // inline forms — string runs, markup, code, link, entity mention)
+        let mut all = infra();
+        all.extend(entries(concat!(
+            "foo(db.doc([\n",
+            "    text.heading([\"A section\"])\n",
+            "    text.para([\"plain \", text.em([\"emphasis\"]), \" and \", text.strong([\"strong\"]),\n",
+            "        \" and \", text.code(\"code(x)\"), \", a mention \", string(), \", and \",\n",
+            "        text.link(\"stdlib.md § Bytes\", [\"bytes in stdlib.md\"]), \".\"])\n",
+            "    text.items([[\"one\"], [\"two \", text.code(\"2\")]])\n",
+            "]))\n",
+        )));
+        assert!(validate(&all).is_ok(), "6e: {:?}", validate(&all));
     }
 
     /// Minimal self-contained entry set: infrastructure + every TYPE_CAPABLE
@@ -490,6 +707,17 @@ mod tests {
             "db.schema.extends(db.doc(\"se\") db.schema(db.attr()))\n",
             "db.shape(db.doc(\"sh\") db.schema(db.attr()))\n",
             "db.schema(db.doc(\"sc\") db.schema(db.schema()) db.schema(db.attr()) db.schema.attr(db.schema.attr()) db.schema.extends(db.type()))\n",
+            // structured-text vocabulary (ADR-0035): the TYPE_CAPABLE enums
+            // and the shape-required block/inline cases, as valid stubs
+            "text.block(db.doc(\"tb\") db.schema(db.schema()) db.schema.extends(db.type()))\n",
+            "text.inline(db.doc(\"ti\") db.schema(db.schema()) db.schema.extends(db.type()))\n",
+            "text.para(db.doc(\"tp\") db.schema(text.block()) db.shape([list.of(union(string(), text.inline()))]))\n",
+            "text.heading(db.doc(\"th\") db.schema(text.block()) db.shape([list.of(union(string(), text.inline()))]))\n",
+            "text.items(db.doc(\"titems\") db.schema(text.block()) db.shape([list.of(list.of(union(string(), text.inline())))]) )\n",
+            "text.em(db.doc(\"tem\") db.schema(text.inline()) db.shape([list.of(union(string(), text.inline()))]))\n",
+            "text.strong(db.doc(\"ts\") db.schema(text.inline()) db.shape([list.of(union(string(), text.inline()))]))\n",
+            "text.code(db.doc(\"tc\") db.schema(text.inline()) db.shape([string()]))\n",
+            "text.link(db.doc(\"tl\") db.schema(text.inline()) db.shape([value(), list.of(union(string(), text.inline()))]))\n",
         ))
     }
 

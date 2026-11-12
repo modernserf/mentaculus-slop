@@ -1539,16 +1539,58 @@ dbl(
         let value = id_of(&db, "value");
 
         let docs = db.attr_values(int, db_doc);
-        assert_eq!(
-            docs,
-            vec![Value::string(concat!(
-            "a signed integer. Overloaded by arity: as a type expression, int() matches every ",
-            "int value (database.md § Types); as a predicate, int(x) is the runtime check — succeeds ",
-            "iff x derefs to an int value. Never throws: another type fails the predicate, as does an ",
-            "unresolved argument — an unbound variable has no type to check yet, so the check is ",
-            "order-sensitive. See stdlib.md \"Primitives\"."
-        ).to_string())]
+        // int's db.doc is the structured-text form (ADR-0035): one para whose
+        // runs are prose, a parenthesized link to Types in database.md, more
+        // prose, a link to stdlib.md § Primitives, and the period.
+        let list = id_of(&db, "list");
+        let para = id_of(&db, "text.para");
+        let link = id_of(&db, "text.link");
+        let md_link = Value::box_(
+            link,
+            vec![
+                Value::string("database.md § Types".to_string()),
+                Value::box_(
+                    list,
+                    vec![Value::string("Types in database.md".to_string())],
+                ),
+            ],
         );
+        let stdlib_link = Value::box_(
+            link,
+            vec![
+                Value::string("stdlib.md § Primitives".to_string()),
+                Value::box_(
+                    list,
+                    vec![Value::string("Primitives in stdlib.md".to_string())],
+                ),
+            ],
+        );
+        let expected_doc = Value::box_(
+            list,
+            vec![Value::box_(
+                para,
+                vec![Value::box_(
+                    list,
+                    vec![
+                        Value::string(
+                            "a signed integer. Overloaded by arity: as a type expression, int() matches every int value ".to_string(),
+                        ),
+                        Value::string("(".to_string()),
+                        md_link,
+                        Value::string(")".to_string()),
+                        Value::string(concat!(
+                        "; as a predicate, int(x) is the runtime check — succeeds iff x derefs to an ",
+                        "int value. Never throws: another type fails the predicate, as does an unresolved ",
+                        "argument — an unbound variable has no type to check yet, so the check is ",
+                        "order-sensitive. See "
+                    ).to_string()),
+                        stdlib_link,
+                        Value::string(".".to_string()),
+                    ],
+                )],
+            )],
+        );
+        assert_eq!(docs, vec![expected_doc]);
 
         // db.schema items store their item values: box(value, []) — plus the
         // predicate.builtin marker (int is a builtin predicate: the runtime check)

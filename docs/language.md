@@ -334,7 +334,7 @@ entity_name(
 )
 ```
 
-Every glossary entity carries `db.doc`.
+Every glossary entity carries `db.doc`. The `db.doc` value is `union(string(), list.of(text.block()))` (ADR-0035): a bare string is a one-paragraph document, and entries needing sections, lists, or links use the block form — a list of `text.para`/`text.heading`/`text.items` blocks whose inline content mixes plain strings with markup boxes (`text.em`, `text.strong`, `text.code`, `text.link`) and bare 0-item-box entity mentions. The glossary data file itself uses the block form throughout (every entry migrated, ADR-0035's follow-up), including parenthesized cross-references linkified into `text.link` runs; `cargo test` validates the structured form.
 
 Schema parents follow a convention: an entity whose instances are primitive datums declares `db.schema(value())`. An entity whose instances are structured box values declares the `db.shape` attr — a single value, a list of type expressions, positionally describing the box's items; carrying `db.shape` is what makes an entity's instances boxes, and no separate schema is needed.
 

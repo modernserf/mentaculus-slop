@@ -150,7 +150,7 @@ renders. The first predicate is one morph on a board driven by view code.
 |---|---|---|---|
 | 8.1 Ordering vocabulary (#56): `ord.*` family, collation string comparison | todo | — (discuss) | generic algorithms, bytes' deferred comparison needs |
 | 8.2 Time model (#40): instant/duration/civil, UUIDv7 interop | todo | — (discuss) | timestamps, scheduling |
-| 8.3 Structured text (#41, resolves #16 rich-text `db.doc`) | todo | — (discuss, then ADR) | rendered docs in the browser (feeds T7) |
+| 8.3 Structured text (#41, resolves #16 rich-text `db.doc`) | landed (ADR-0035) | — | rendered docs in the browser (feeds T7); glossary `db.doc` entries migrated to the structured form |
 | 8.4 Streams: first-class value vs. predicate convention (#48) | todo | T1.2 (producers ride effects) | I/O vocabulary |
 | 8.5 Static analysis / type-compatibility relation (#30) | todo | discuss, then ADR | best-effort static pass over predicate bodies |
 

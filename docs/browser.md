@@ -11,6 +11,7 @@ The browser is Mentaculus's user interface layer: the part where values become v
 - A **view** is code that produces a user interface for values of a particular type.
 - The relationship between types and views is **many-to-many**.
 - There are views for **primitive values** and for **schemas**.
+- A standard **doc view** renders structured-text documents (values of the `text.*` block/inline vocabulary, [stdlib.md](stdlib.md) "Structured text", ADR-0035) into sections of styled `ui.text` spans — one section per block, the wrap rule breaking lines.
 - Views **handle events** sent from the UI.
 - Views can **render UI primitives** (e.g., text, rectangle, line, image) or **compose other views**.
 

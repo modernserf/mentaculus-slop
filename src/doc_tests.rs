@@ -736,7 +736,10 @@ fn adr_0015_recorded() {
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/glossary.mnt"))
             .expect("can read docs/glossary.mnt");
     assert!(
-        glossary.contains("each accepting whatever a clause head accepts (ADR-0005; ADR-0015)"),
+        glossary.contains("each accepting whatever a clause head accepts")
+            && glossary.contains("text.link(\"adr/0005-map-pair-syntax.md\", [\"ADR-0005\"])")
+            && glossary
+                .contains("text.link(\"adr/0015-comprehension-binding-slots.md\", [\"ADR-0015\"])"),
         "glossary.mnt's map.collect db.doc should use clause-head-slot phrasing (ADR-0015)"
     );
     assert!(
@@ -890,9 +893,15 @@ fn glossary_entry_count() {
     // pad_start/pad_end (White_Space pinned to Unicode 17.0.0, pad
     // widths in graphemes) — native builtins documented executably (the
     // list/map precedent)
+    // 10 more for the structured-text family (stdlib.md "Structured text",
+    // ADR-0035): the enum schemas text.block and text.inline, the block
+    // cases text.para/text.heading/text.items, the inline cases text.em/
+    // text.strong/text.code/text.link, and text.of (the normalization
+    // lift, a DB-resident clause) — db.doc now carries the string-or-
+    // blocks union and the validator checks the structured form
     assert_eq!(
         entries.len(),
-        210,
+        220,
         "glossary entry count changed; update this test deliberately"
     );
 }

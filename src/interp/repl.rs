@@ -1016,13 +1016,13 @@ mod tests {
         // `<box:…>`).
         assert!(
             out.contains(&concat!(
-                "out = {doc => db.doc(), t => int(), v => \"a signed integer. Overloaded by arity"
+                "out = {doc => db.doc(), t => int(), v => [text.para([\"a signed integer. Overloaded by arity"
             )),
             "got: {out}"
         );
         assert!(
             out.contains(&concat!(
-                "Primitives\\\".\"}\n",
+                "text.link(\"stdlib.md § Primitives\", [\"Primitives in stdlib.md\"]), \".\"])]}\n",
                 "doc = _\n",
                 "t = _\n",
                 "v = _\n",
@@ -1130,12 +1130,12 @@ mod tests {
         // the doc value's prose is the living glossary's business — head and
         // tail pinned, middle unpinned (the same stance as the counts)
         assert!(
-            out.contains("> out = {v => \"An immutable datum"),
+            out.contains("> out = {v => [text.para([\"An immutable datum"),
             "got: {out}"
         );
         assert!(
             out.ends_with(&concat!(
-                "conforms to value().\"}\n",
+                "conforms to \", value(), \".\"])]}\n",
                 "v = _\n",
                 " ? fail()\n",
                 "> ok()\n",

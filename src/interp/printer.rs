@@ -151,7 +151,7 @@ pub fn render_display(v: &Value, idents: &Idents) -> String {
 /// with a forced decimal point (`1.0`, `-0.0`), `nan`/`inf`/`-inf` for the
 /// non-finite literals. The negative-literal fold at parse makes `-inf`
 /// and `-0.0` re-parse to the same values.
-fn render_float(f: f64) -> String {
+pub(crate) fn render_float(f: f64) -> String {
     if f.is_nan() {
         return "nan".to_string();
     }
@@ -170,7 +170,7 @@ fn render_float(f: f64) -> String {
 /// separators (the canonical form; `_` is source-only), empty bytes as bare
 /// `$` (the zero-digit case — round-trip closure). One canonical spelling:
 /// parse case-folds, so the rendering always re-parses to the same value.
-fn render_bytes(b: &[u8]) -> String {
+pub(crate) fn render_bytes(b: &[u8]) -> String {
     let mut s = String::with_capacity(1 + 2 * b.len());
     s.push('$');
     for byte in b {
@@ -350,7 +350,7 @@ pub(crate) fn error_message(v: &Value, idents: &Idents) -> Option<String> {
 /// TAB) plus DEL (0x7F), lowercase unpadded hex. Everything else prints as
 /// raw UTF-8: reading is byte-exact, so the printed form re-parses to the
 /// identical string.
-fn quote(s: &str) -> String {
+pub(crate) fn quote(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {

@@ -15,7 +15,8 @@
 mod ast;
 mod db;
 #[cfg_attr(not(test), allow(dead_code))] // db/datom wiring is phase ⑤
-mod glossary; // loaded via the REPL's `:load <path>` and the doc tests
+mod glossary;
+mod glossary_html; // the `render-glossary` CLI subcommand
 mod idents;
 mod interp;
 mod lexer;
@@ -28,8 +29,33 @@ mod value;
 mod doc_tests;
 
 fn main() {
-    if let Err(e) = interp::repl::main_loop() {
-        eprintln!("mentaculus: {e}");
-        std::process::exit(1);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        None => {
+            if let Err(e) = interp::repl::main_loop() {
+                eprintln!("mentaculus: {e}");
+                std::process::exit(1);
+            }
+        }
+        Some("render-glossary") => {
+            let input = args
+                .get(1)
+                .map(String::as_str)
+                .unwrap_or(validator::GLOSSARY_PATH);
+            let output = args
+                .get(2)
+                .map(String::as_str)
+                .unwrap_or(glossary_html::DEFAULT_OUTPUT);
+            if let Err(e) = glossary_html::run(input, output) {
+                eprintln!("mentaculus: {e}");
+                std::process::exit(1);
+            }
+        }
+        Some(other) => {
+            eprintln!(
+                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [render-glossary [input [output]]]; no args starts the REPL)"
+            );
+            std::process::exit(2);
+        }
     }
 }
