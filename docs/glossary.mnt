@@ -1446,7 +1446,7 @@ result(
             "Numeric comparison: <(a, b) succeeds iff a < b — ints and floats compared numerically, mixed int/float allowed; a non-numeric operand throws db.error.type_mismatch; a NaN operand fails."
         ])
         text.para([
-            "Numeric ordering, deliberately not the standard value ordering that sorts map keys and indexes (question 56: the ord.* family covers standard order; string comparison follows its own rules)."
+            "Numeric ordering, deliberately not the standard value ordering that sorts map keys and indexes (the ord.* family — ADR-0037 — covers standard order; string comparison follows its own rules)."
         ])
         text.para([
             "Infix a < b is sugar for the box ",
@@ -1467,7 +1467,7 @@ result(
 >(
     db.doc([
         text.para([
-            "Numeric comparison: >(a, b) succeeds iff a > b — ints and floats compared numerically; a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (question 56; see <). Infix a > b is sugar for the box ",
+            "Numeric comparison: >(a, b) succeeds iff a > b — ints and floats compared numerically; a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (ADR-0037; see <). Infix a > b is sugar for the box ",
             "(",
             text.link("adr/0012-fixed-operator-set.md", ["ADR-0012"]),
             ")",
@@ -1485,7 +1485,7 @@ result(
 <=(
     db.doc([
         text.para([
-            "Numeric comparison: <=(a, b) succeeds iff a <= b — ints and floats compared numerically (so 1 <= 1.0); a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (question 56; see <). Infix a <= b is sugar for the box ",
+            "Numeric comparison: <=(a, b) succeeds iff a <= b — ints and floats compared numerically (so 1 <= 1.0); a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (ADR-0037; see <). Infix a <= b is sugar for the box ",
             "(",
             text.link("adr/0012-fixed-operator-set.md", ["ADR-0012"]),
             ")",
@@ -1503,7 +1503,7 @@ result(
 >=(
     db.doc([
         text.para([
-            "Numeric comparison: >=(a, b) succeeds iff a >= b — ints and floats compared numerically; a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (question 56; see <). Infix a >= b is sugar for the box ",
+            "Numeric comparison: >=(a, b) succeeds iff a >= b — ints and floats compared numerically; a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (ADR-0037; see <). Infix a >= b is sugar for the box ",
             "(",
             text.link("adr/0012-fixed-operator-set.md", ["ADR-0012"]),
             ")",
@@ -1943,7 +1943,7 @@ list.sort(
             "(",
             text.link("adr/0024-operator-entities.md", ["ADR-0024"]),
             ")",
-            ": ", text.code("list.sort(out, l)"), ". The ord.* predicate family (question 56) is a separate, still-open vocabulary this operation does not need."
+            ": ", text.code("list.sort(out, l)"), ". The ord.* predicate family (ADR-0037) names this ordering as predicates; this operation does not need it, and sorting by an alternative ordering is deferred comparator work."
         ])
     ])
     db.schema(predicate.builtin())
@@ -2220,6 +2220,233 @@ map.items(
     test()::
         map.items(items, {2, 1 => 10})
         test.eq(items, [[1, 10], [2, fail()]])
+    end
+)
+
+ord.ordering(
+    db.doc([
+        text.para([
+            "Enum-type schema over the ordering cases: the three-way result of the standard-order comparison is a 0-item box whose head entity is a case — ",
+            text.code("ord.lt()"), ", ", text.code("ord.eq()"), ", or ", text.code("ord.gt()"), " (",
+            text.link("adr/0037-ordering-vocabulary.md", ["ADR-0037"]),
+            "). Extends ",
+            text.link(db.type()),
+            " via ",
+            text.link(db.schema.extends()),
+            ", so the enum is a type expression — ", text.code("type.check(ord.ordering(), o)"), " accepts any ordering value — and a receiver head: ", text.code("ord.ordering(o)::"), " type-member-matches any case. The ",
+            text.link(db.error()),
+            " pattern applied to comparison results. The engine constructs ordering values in a bare session, so the enum and its cases are core-seeded. See ",
+            text.link("stdlib.md § Ordering", ["Ordering in stdlib.md"]),
+            "."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema.extends(db.type())
+)
+
+ord.lt(
+    db.doc([
+        text.para([
+            "Overloaded by arity, the ", text.link(ok()), "/", text.link(fail()), " precedent. As a value: ", text.code("ord.lt()"), " is the ordering case ", text.link(ord.ordering()), " reports when its first operand orders before its second — one of the three 0-item case boxes ", text.code("ord.cmp"), " constructs. As a predicate, ", text.code("ord.lt(a, b)"), " succeeds iff a orders before b under the standard value ordering — the heterogeneous reading the numeric infix comparisons refuse: ints precede strings. See ",
+            text.link("stdlib.md § Ordering", ["Ordering in stdlib.md"]),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+    db.schema(ord.ordering())
+    db.schema.extends(ord.ordering())
+
+    [a, b]::
+        ord.cmp(ord.lt(), a, b)
+    end
+
+    test()::
+        test.ok(ord.lt(1, 2))
+        test.fail(ord.lt(2, 1))
+        test.ok(ord.lt(1, "a"))
+        ord.cmp(o, 1, 2)
+        test.eq(o, ord.lt())
+    end
+)
+
+ord.eq(
+    db.doc([
+        text.para([
+            "Ordering case: ", text.code("ord.eq()"), " is the ", text.link(ord.ordering()), " case ", text.code("ord.cmp"), " reports when its operands order equal — which, by the value model's invariant, is exactly when ", text.code("="), " succeeds (nan = nan included). There is no ord.eq/2 predicate: ", text.code("="), " already is the value-ordering equality. See ",
+            text.link("stdlib.md § Ordering", ["Ordering in stdlib.md"]),
+            "."
+        ])
+    ])
+    db.schema(ord.ordering())
+    db.schema.extends(ord.ordering())
+
+    test()::
+        ord.cmp(o, "x", "x")
+        test.eq(o, ord.eq())
+        ord.cmp(o2, nan, nan)
+        test.eq(o2, ord.eq())
+    end
+)
+
+ord.gt(
+    db.doc([
+        text.para([
+            "Overloaded by arity, the ", text.link(ok()), "/", text.link(fail()), " precedent. As a value: ", text.code("ord.gt()"), " is the ordering case ", text.link(ord.ordering()), " reports when its first operand orders after its second. As a predicate, ", text.code("ord.gt(a, b)"), " succeeds iff a orders after b under the standard value ordering. See ",
+            text.link("stdlib.md § Ordering", ["Ordering in stdlib.md"]),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+    db.schema(ord.ordering())
+    db.schema.extends(ord.ordering())
+
+    [a, b]::
+        ord.cmp(ord.gt(), a, b)
+    end
+
+    test()::
+        test.ok(ord.gt("a", 1))
+        test.fail(ord.gt(1, "a"))
+        test.ok(ord.gt(nan, 1))
+        ord.cmp(o, 2, 1)
+        test.eq(o, ord.gt())
+    end
+)
+
+ord.cmp(
+    db.doc([
+        text.para([
+            "Three-way comparison under the standard value ordering — the type-tag-first total order that sorts map keys, brace collections, index keys, and ", text.code("list.sort"), " output (glossary ", text.link(value()), "), not the numeric infix comparisons (", text.link("adr/0024-operator-entities.md", ["ADR-0024"]), "): ", text.code("ord.cmp(out, a, b)"), " unifies out with the ", text.link(ord.ordering()), " case — ", text.code("ord.lt()"), ", ", text.code("ord.eq()"), ", or ", text.code("ord.gt()"), "."
+        ])
+        text.para([
+            "Exactly one solution for ground inputs — the family is deterministic, no choicepoints, no generator reading. The family has no strict input slots: every value admits the ordering, so there is no type to mismatch — the only failure is an unresolved input (the order-sensitivity discipline: ", text.code("ord.cmp(o, u, 1), u = 0"), " fails; ", text.code("u = 0, ord.cmp(o, u, 1)"), " proceeds). NaN has its fixed placement — ", text.code("ord.cmp(o, nan, 1)"), " is ", text.code("ord.gt()"), ". The type tags order wholesale: all ints precede all floats — ", text.code("ord.cmp(o, 1.5, 2)"), " is ", text.code("ord.gt()"), " (numerically less, tag-wise after; numeric cross-type comparison is the infix operators' business, never this family's). Strings compare by code-point order; collated comparison is a separate family, not an ord.* option. See ",
+            text.link("stdlib.md § Ordering", ["Ordering in stdlib.md"]),
+            "."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        ord.cmp(o1, 1, 2)
+        test.eq(o1, ord.lt())
+        ord.cmp(o2, 1, 1.5)
+        test.eq(o2, ord.lt())
+        ord.cmp(o3, 1.5, 2)
+        test.eq(o3, ord.gt())
+        ord.cmp(o4, 1, "a")
+        test.eq(o4, ord.lt())
+        ord.cmp(o5, nan, nan)
+        test.eq(o5, ord.eq())
+        test.ok(ord.cmp(ord.gt(), 2, 1))
+        test.fail(ord.cmp(ord.lt(), 2, 1))
+    end
+)
+
+ord.min(
+    db.doc([
+        text.para([
+            "The lesser of two values under the standard value ordering: ", text.code("ord.min(out, a, b)"), " — out unifies with a or b. A tie unifies out with the last argument — deterministic by construction, and safe because a tie means the values are ", text.code("="), "-equal, so either unifies. Same failure and determinism discipline as ", text.link(ord.cmp()), ". See ",
+            text.link("stdlib.md § Ordering", ["Ordering in stdlib.md"]),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, a, b]::
+        ord.cmp(o, a, b)
+        try o = ord.lt()
+        then out = a
+        else out = b
+        end
+    end
+
+    test()::
+        test.fail(ord.min(_, _, 1))
+        ord.min(m1, 2, 1)
+        test.eq(m1, 1)
+        ord.min(m2, "a", 1)
+        test.eq(m2, 1)
+        ord.min(m3, 7, 7)
+        test.eq(m3, 7)
+        test.ok(ord.min(1, 1, 2))
+    end
+)
+
+ord.max(
+    db.doc([
+        text.para([
+            "The greater of two values under the standard value ordering: ", text.code("ord.max(out, a, b)"), " — out unifies with a or b. A tie unifies out with the last argument (the ", text.link(ord.min()), " rule). Same failure and determinism discipline as ", text.link(ord.cmp()), ". See ",
+            text.link("stdlib.md § Ordering", ["Ordering in stdlib.md"]),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, a, b]::
+        ord.cmp(o, a, b)
+        try o = ord.gt()
+        then out = a
+        else out = b
+        end
+    end
+
+    test()::
+        test.fail(ord.max(_, _, 1))
+        ord.max(m1, 2, 1)
+        test.eq(m1, 2)
+        ord.max(m2, "a", 1)
+        test.eq(m2, "a")
+        ord.max(m3, 7, 7)
+        test.eq(m3, 7)
+        test.ok(ord.max(2, 1, 2))
+    end
+)
+
+ord.le(
+    db.doc([
+        text.para([
+            "Wrapper predicate: ", text.code("ord.le(a, b)"), " succeeds iff a orders before-or-equal b under the standard value ordering — subject-first, the ", text.link(range.to()), " reading of the argument-order convention. Never throws; the bijection with ", text.link(ord.cmp()), " is exact: ", text.code("ord.le(a, b)"), " iff ", text.code("ord.cmp(o, a, b)"), " succeeds with ", text.code("o = ord.lt()"), " or ", text.code("o = ord.eq()"), ". The tags order wholesale: ", text.code("ord.le(1.0, 1)"), " fails — all floats order after all ints. See ",
+            text.link("stdlib.md § Ordering", ["Ordering in stdlib.md"]),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [a, b]::
+        ord.cmp(o, a, b)
+        o != ord.gt()
+    end
+
+    test()::
+        test.ok(ord.le(1, 2))
+        test.ok(ord.le(1, 1))
+        test.fail(ord.le(2, 1))
+        test.ok(ord.le(1.0, 1.5))
+        test.fail(ord.le(1.0, 1))
+    end
+)
+
+ord.ge(
+    db.doc([
+        text.para([
+            "Wrapper predicate: ", text.code("ord.ge(a, b)"), " succeeds iff a orders after-or-equal b under the standard value ordering — subject-first, the ", text.link(range.to()), " reading of the argument-order convention. Never throws; the bijection with ", text.link(ord.cmp()), " is exact: ", text.code("ord.ge(a, b)"), " iff ", text.code("ord.cmp(o, a, b)"), " succeeds with ", text.code("o = ord.gt()"), " or ", text.code("o = ord.eq()"), ". See ",
+            text.link("stdlib.md § Ordering", ["Ordering in stdlib.md"]),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [a, b]::
+        ord.cmp(o, a, b)
+        o != ord.lt()
+    end
+
+    test()::
+        test.ok(ord.ge(2, 1))
+        test.ok(ord.ge(1, 1))
+        test.fail(ord.ge(1, 2))
+        test.ok(ord.ge("a", 1))
+        test.fail(ord.ge(1, 1.0))
     end
 )
 

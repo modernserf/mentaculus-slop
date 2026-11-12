@@ -342,6 +342,17 @@ pub const HEAD_NAMES: &[&str] = &[
     "map.keys",
     "map.values",
     "map.items",
+    // The ordering vocabulary (stdlib.md "Ordering", ADR-0037): predicates
+    // over the STANDARD value ordering (the type-tag-first total order that
+    // sorts map keys and indexes — not the numeric infix comparisons,
+    // ADR-0024). The family has no strict input slots — every value admits
+    // the ordering, so there is no type to mismatch; only unresolved inputs
+    // fail. `ord.cmp` is the family's one engine head — the primitive the
+    // rest of the family is written over: the wrappers and selectors are
+    // DB-resident glossary clauses (docs/glossary.mnt, the
+    // boolean/option/result path, ADR-0038), and the case heads stay in
+    // VALUE_HEAD_NAMES so the ordering values remain core-seeded.
+    "ord.cmp",
     // The runtime type-check predicates (stdlib.md "Primitives"): the
     // predicate-form mirror of the declarative primitive type expressions
     // (database.md § Types). `float` joined with ADR-0026's literal
@@ -389,6 +400,19 @@ pub const VALUE_HEAD_NAMES: &[&str] = &[
     // values render by name (and so written `parser(...)` box literals
     // resolve to the same pinned derivation id as engine-constructed ones).
     "parser",
+    // The ordering enum's cases (ADR-0037): `ord.lt()`/`ord.eq()`/`ord.gt()`
+    // are the 0-item box values `ord.cmp` constructs — seeded so constructed
+    // ordering values render by name (and so written box literals resolve to
+    // the same pinned derivation ids). These entries are for the VALUE life:
+    // rendering and box-literal legality. The predicate lives of ord.lt/
+    // ord.gt (the ok/fail arity-split precedent) are DB-resident glossary
+    // clauses over ord.cmp (ADR-0038): the heads are reserved through THIS
+    // list, so the loader's reserved-head pass pins those entries to the
+    // same derivations and the stored clauses land on the core-seeded case
+    // entities, dispatching through db_clause.
+    "ord.lt",
+    "ord.eq",
+    "ord.gt",
 ];
 
 /// The reserved vocabulary of ADR-0023(c): a name whose id is pinned to the
@@ -4109,6 +4133,64 @@ pub fn map_items(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     unify_out(m, &args[0], Value::list(items))
 }
 
+// ---- The ordering vocabulary (stdlib.md "Ordering", ADR-0037) ----
+//
+// Predicates over the STANDARD value ordering (the type-tag-first total
+// order in `src/value.rs` — the order that sorts map keys, brace
+// collections, index keys, and `list.sort` output; NOT the numeric infix
+// comparisons, ADR-0024). The family has no strict input slots — every
+// value admits the ordering, so there is no type to mismatch; an unresolved
+// input fails the predicate (the order-sensitivity discipline), and out
+// slots unify. Every member is deterministic: exactly one solution per
+// ground input, no choicepoints, no generator reading.
+//
+// `ord.cmp` is the family's one native member — the primitive that reads
+// the value ordering and constructs the case values. Everything below it
+// (the wrappers, the selectors) is defined IN LANGUAGE as DB-resident
+// glossary clauses over it (docs/glossary.mnt, the boolean/option/result
+// landing path, ADR-0038), dispatched through `db_clause`'s fallback once
+// the glossary is loaded; a bare session can construct and compare ordering
+// values but not ask the wrappers.
+
+/// The ordering value for a `std::cmp::Ordering`: the 0-item case box
+/// (`ord.lt()`/`ord.eq()`/`ord.gt()`) — the ADR-0037 enum, core-seeded
+/// (`idents::SCHEMA_*_SEEDS`), heads in `VALUE_HEAD_NAMES`.
+fn ordering_value(o: std::cmp::Ordering) -> Value {
+    let name = match o {
+        std::cmp::Ordering::Less => "ord.lt",
+        std::cmp::Ordering::Equal => "ord.eq",
+        std::cmp::Ordering::Greater => "ord.gt",
+    };
+    Value::box_(crate::idents::id(name), Vec::new())
+}
+
+/// Materialize + deref one ordering input; `None` on any unresolved
+/// materialization (the family's only failure mode — ADR-0037 decision 4).
+/// An unbound slot derefs to a var-trail value — in a predicate slot that
+/// is an unmaterialized predicate variable, not a storable varref datum
+/// (the `db.query` slot classifier's reading) — so it fails too.
+fn ord_input(m: &Machine, t: &Term) -> Option<Value> {
+    let v = materialize(&m.subst, t)?;
+    let d = deref_value(&m.subst, &v);
+    match &*d.0 {
+        ValueData::Var { .. } => None,
+        _ => Some(d),
+    }
+}
+
+/// `ord.cmp/3` — `ord.cmp(out, a, b)`: out unifies with the ordering value
+/// of `a` against `b` under the standard value ordering — `ord.lt()`/
+/// `ord.eq()`/`ord.gt()`. Exactly one solution for ground inputs; a tie is
+/// `ord.eq()` (which means `=` succeeds — the `src/value.rs` invariant).
+/// The family's one native member (ADR-0038): the wrappers and selectors
+/// are DB-resident glossary clauses over this primitive.
+pub fn ord_cmp(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let (Some(a), Some(b)) = (ord_input(m, &args[1]), ord_input(m, &args[2])) else {
+        return Flow::Fail;
+    };
+    unify_out(m, &args[0], ordering_value(a.cmp(&b)))
+}
+
 // ---- Phase ⑤: the database surface (ADR-0021's middle layer + the write
 //      stand-ins; ADR-0022(g) as amended) ----
 
@@ -5911,6 +5993,123 @@ mod tests {
                     Value::box_(crate::idents::FAIL, Vec::new())
                 ]),
             ])
+        );
+    }
+
+    // ---- The ordering vocabulary (stdlib.md "Ordering", ADR-0037) ----
+
+    /// The ordering case values (the 0-item ADR-0037 enum cases).
+    fn ordv(name: &str) -> Value {
+        Value::box_(crate::idents::id(name), Vec::new())
+    }
+
+    /// The `run` harness over the real glossary — the DB-resident path: the
+    /// ord.* wrappers and selectors are glossary clauses over the native
+    /// `ord.cmp` (ADR-0038, the boolean/option/result landing path), so
+    /// their tests ask against a machine whose basis holds the loaded
+    /// glossary (the run_loaded precedent in machine.rs's tests).
+    fn run_loaded(src: &str) -> Vec<Result<Vec<(String, Value)>, Value>> {
+        let items = parse_top(src).expect("parse failed");
+        let mut machine = Machine::new();
+        let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        crate::glossary::load_glossary_into(&mut machine.db, &mut machine.checkout, &glossary)
+            .expect("glossary load failed");
+        let ident_datoms: Vec<Datom> = machine
+            .checkout
+            .datoms(None, Some(crate::idents::DB_IDENT), None)
+            .collect();
+        for d in ident_datoms {
+            if let Ok(name) = d.value.resolve_string() {
+                machine.idents.register_entity(d.entity, name);
+            }
+        }
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");
+        machine
+            .ask(predicate, named)
+            .map(|s| s.map(|sol| sol.bindings))
+            .collect()
+    }
+
+    #[test]
+    fn ord_cmp_standard_ordering() {
+        // cmp: the three-way enum result, numeric and cross-tag
+        assert_eq!(bound(&run("ord.cmp(o, 1, 2)"), "o"), ordv("ord.lt"));
+        assert_eq!(bound(&run("ord.cmp(o, 2, 1)"), "o"), ordv("ord.gt"));
+        assert_eq!(bound(&run("ord.cmp(o, 1, 1)"), "o"), ordv("ord.eq"));
+        // ints precede floats wholesale (tag order — never numeric across
+        // tags): 1 before 1.5, and 1.5 after 2 despite being numerically less
+        assert_eq!(bound(&run("ord.cmp(o, 1, 1.5)"), "o"), ordv("ord.lt"));
+        assert_eq!(bound(&run("ord.cmp(o, 1.5, 2)"), "o"), ordv("ord.gt"));
+        // the heterogeneous reading the infix operators refuse:
+        // ints precede strings (type-tag-first)
+        assert_eq!(bound(&run("ord.cmp(o, 1, \"a\")"), "o"), ordv("ord.lt"));
+        // NaN's fixed placement: canonical NaN sorts greatest (total_cmp)
+        assert_eq!(bound(&run("ord.cmp(o, nan, 1)"), "o"), ordv("ord.gt"));
+        assert_eq!(bound(&run("ord.cmp(o, nan, nan)"), "o"), ordv("ord.eq"));
+        // out slots check when bound
+        assert_eq!(run("ord.cmp(ord.lt(), 1, 2)").len(), 1);
+        assert!(run("ord.cmp(ord.gt(), 1, 2)").is_empty());
+        // unresolved input fails (the family's only failure mode)
+        assert!(run("ord.cmp(o, u, 1)").is_empty());
+        assert_eq!(run("u = 0, ord.cmp(o, u, 1)").len(), 1);
+    }
+
+    #[test]
+    fn ord_wrappers_are_clauses_over_cmp() {
+        // the DB-resident definitions (docs/glossary.mnt, ADR-0038): the
+        // wrappers and selectors ask the loaded glossary, not this file
+        // min/max: tie takes the FIRST argument (ord-equal means =-equal)
+        assert_eq!(bound(&run_loaded("ord.min(m, 2, 1)"), "m"), Value::int(1));
+        assert_eq!(bound(&run_loaded("ord.max(m, 2, 1)"), "m"), Value::int(2));
+        assert_eq!(
+            bound(&run_loaded("ord.min(m, \"a\", 1)"), "m"),
+            Value::int(1)
+        );
+        assert_eq!(
+            bound(&run_loaded("ord.max(m, \"a\", 1)"), "m"),
+            Value::string("a".into())
+        );
+        assert_eq!(bound(&run_loaded("ord.min(m, 7, 7)"), "m"), Value::int(7));
+        assert!(run_loaded("ord.min(m, u, 1)").is_empty());
+        // a bare session can compare but not ask: the wrappers are glossary
+        // clauses, absent before a load (the does-not-exist throw)
+        assert!(run("ord.lt(1, 2)").into_iter().all(|s| s.is_err()));
+        // the wrappers: subject-first, never throw, heterogeneous reading
+        assert_eq!(run_loaded("ord.lt(1, 2)").len(), 1);
+        assert!(run_loaded("ord.lt(2, 1)").is_empty());
+        assert_eq!(run_loaded("ord.le(1, 1)").len(), 1);
+        assert!(run_loaded("ord.le(2, 1)").is_empty());
+        assert_eq!(run_loaded("ord.gt(\"a\", 1)").len(), 1); // strings after ints
+        assert!(run_loaded("ord.gt(1, \"a\")").is_empty());
+        assert_eq!(run_loaded("ord.ge(2, 2)").len(), 1);
+        assert!(run_loaded("ord.lt(1, u)").is_empty());
+        // no strict input slots: a non-numeric operand is ordinary data
+        assert_eq!(run_loaded("ord.lt(1, \"a\")").len(), 1);
+    }
+
+    #[test]
+    fn ord_enum_type_edges() {
+        // the core-seeded graph (ADR-0037 decision 1): each case joins the
+        // enum twice — db.schema membership and db.schema.extends — and the
+        // enum itself extends db.type (the ADR-0016 decision-6 shape)
+        let cases = ["ord.lt", "ord.eq", "ord.gt"];
+        for case in cases {
+            let runs = run(&format!(
+                "db.datom({case}(), db.schema(), m), db.datom({case}(), db.schema.extends(), m2)"
+            ));
+            assert_eq!(
+                (bound(&runs, "m"), bound(&runs, "m2")),
+                (ordv("ord.ordering"), ordv("ord.ordering"))
+            );
+        }
+        let runs = run(
+            "db.datom(ord.ordering(), db.schema(), s), db.datom(ord.ordering(), db.schema.extends(), t)",
+        );
+        assert_eq!(bound(&runs, "s"), ordv("db.schema"));
+        assert_eq!(
+            bound(&runs, "t"),
+            Value::box_(crate::idents::id("db.type"), Vec::new())
         );
     }
 

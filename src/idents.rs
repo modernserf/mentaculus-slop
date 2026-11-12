@@ -97,7 +97,9 @@ pub const ALL: [(&str, uuid::Uuid); 16] = [
 /// Receiver heads read these edges for type-member matching —
 /// `catch(db.error(err):: …)` catches any standard error (ADR-0034). The
 /// error enum is core because the engine throws those values in a bare
-/// session; every other schema family joins the graph as ordinary data
+/// session; the ordering enum joins for the same reason (ADR-0037 — the
+/// engine constructs `ord.cmp`'s ordering values in a bare session). Every
+/// other schema family joins the graph as ordinary data
 /// (`:load`, `db.transact`) and is seen by matching the same way.
 pub const SCHEMA_MEMBERSHIP_SEEDS: &[(&str, &str)] = &[
     ("db.schema", "db.schema"),
@@ -111,6 +113,13 @@ pub const SCHEMA_MEMBERSHIP_SEEDS: &[(&str, &str)] = &[
     ("db.error.parse", "db.error"),
     ("db.error.ambiguous_clause", "db.error"),
     ("db.error.multiple_solutions", "db.error"),
+    // The ordering enum (ADR-0037): the engine constructs ordering values in
+    // a bare session (ord.cmp's output), so the enum and its three cases
+    // join the core graph — the db.error precedent.
+    ("ord.ordering", "db.schema"),
+    ("ord.lt", "ord.ordering"),
+    ("ord.eq", "ord.ordering"),
+    ("ord.gt", "ord.ordering"),
 ];
 
 /// Core schema-graph seeds transacted as `(entity, db.schema.extends,
@@ -133,6 +142,13 @@ pub const SCHEMA_EXTENDS_SEEDS: &[(&str, &str)] = &[
     ("db.error.parse", "db.error"),
     ("db.error.ambiguous_clause", "db.error"),
     ("db.error.multiple_solutions", "db.error"),
+    // The ordering enum (ADR-0037): extends db.type (the enum is a type
+    // expression), and the cases join twice — each case extends the enum so
+    // its values are the enum's values (the ADR-0016 decision-6 shape).
+    ("ord.ordering", "db.type"),
+    ("ord.lt", "ord.ordering"),
+    ("ord.eq", "ord.ordering"),
+    ("ord.gt", "ord.ordering"),
 ];
 
 #[cfg(test)]

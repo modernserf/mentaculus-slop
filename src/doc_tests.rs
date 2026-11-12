@@ -921,9 +921,16 @@ fn glossary_entry_count() {
     // text.strong/text.code/text.link, and text.of (the normalization
     // lift, a DB-resident clause) — db.doc now carries the string-or-
     // blocks union and the validator checks the structured form
+    // 9 more for the ordering vocabulary (stdlib.md "Ordering", ADR-0037):
+    // the enum schema ord.ordering, the cases ord.lt/ord.eq/ord.gt (ord.lt
+    // and ord.gt doubling as the wrapper predicates — the ok/fail
+    // arity-split precedent), and the predicates ord.cmp/ord.min/ord.max/
+    // ord.le/ord.ge — ord.cmp a native builtin; ord.min/ord.max/ord.le/
+    // ord.ge and the ord.lt/ord.gt predicate readings DB-resident glossary
+    // clauses over it (the boolean/option/result precedent, ADR-0038)
     assert_eq!(
         entries.len(),
-        220,
+        229,
         "glossary entry count changed; update this test deliberately"
     );
 }

@@ -519,6 +519,22 @@ impl Machine {
             ("map.keys", 2) => builtins::map_keys(self, args, cont),
             ("map.values", 2) => builtins::map_values(self, args, cont),
             ("map.items", 2) => builtins::map_items(self, args, cont),
+            // The ordering vocabulary (stdlib.md "Ordering", ADR-0037):
+            // predicates over the STANDARD value ordering — no strict input
+            // slots (every value admits the ordering; only unresolved inputs
+            // fail), out slots unify, deterministic single-solution. The
+            // `ord.lt`/`ord.gt` heads double as the ordering enum's case
+            // values at arity 0 (the ok/fail arity-split precedent).
+            // `ord.cmp` is the family's one native member (ADR-0038) — the
+            // primitive the rest of the family is written over in
+            // docs/glossary.mnt (the boolean/option/result path): the
+            // wrappers and selectors are DB-resident clauses, dispatched
+            // through the db_clause fallback once the glossary is loaded.
+            // Their heads left HEAD_NAMES (the drift test forbids predicate()
+            // clauses on marked heads); ord.lt/ord.gt stay reserved through
+            // VALUE_HEAD_NAMES, whose pinned derivations are exactly where
+            // the loader stores their entries' clauses.
+            ("ord.cmp", 3) => builtins::ord_cmp(self, args, cont),
             // box/3: the box value's structural view (glossary box) —
             // box(v, id, items): decompose when v resolves, construct when
             // it doesn't; never throws.
@@ -645,10 +661,12 @@ impl Machine {
     /// 1. Resolve the head name through the session ident table's forward
     ///    map (read-only — an unrecorded name has no entity, so no stored
     ///    clauses; derivation would mint a phantom). Reserved names resolve
-    ///    to their pinned derivation, which no loader-minted entity carries —
-    ///    so builtin-headed entries' `predicate()` attrs are doubly inert: the
-    ///    builtins dispatch first anyway, and this lookup never even reaches
-    ///    their stored entity.
+    ///    to their pinned derivation — which is exactly where the loader
+    ///    stores a reserved entry's clauses (pass 1 pins reserved heads to
+    ///    the derivation, ADR-0023(c)), so a reserved head reaches its stored
+    ///    clauses here the moment the static table has no arm at its
+    ///    (name, arity): `ord.lt`/2 and `ord.gt`/2, the DB-resident wrapper
+    ///    readings of the ordering case values (ADR-0038).
     /// 2. Read the entity's `predicate()` attr values from the session checkout
     ///    (EAVT order — deterministic). Zero values → `Ok(None)`, the miss
     ///    proceeds unchanged.

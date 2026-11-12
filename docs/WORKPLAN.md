@@ -4,7 +4,7 @@ A living, high-level plan for the documented-but-unimplemented work, structured 
 
 ## Where we are
 
-**Landed:** concrete-syntax front end (`src/lexer.rs`, `src/parser.rs`), value model (`src/value.rs`), in-memory database slice (`src/db.rs`: transactions, constraints, checkouts, the ADR-0008 commit/branch/basis _data model_ — no language surface yet), glossary validator lint (`src/validator.rs`), and the prototype interpreter through ADR-0022 phases ①–⑥: DFS kernel + REPL, session clause store, collections/comprehensions, `catch`/`throw` + standard errors, `db.datom`/`db.query` + the `db.transact`/`db.retract` write stand-ins, and ident resolution (ADR-0023). ADR-0025 stage 1 (DB-resident clauses, `db.error.ambiguous_clause`, `:load`) is in. ADR-0034 (receiver heads: T1.1) landed — receiver commitment/selection decided and the catch side enforced (type-member matching, the error enum's schema edges seeded core-side); `provide`/`use` itself is still T1.2.
+**Landed:** concrete-syntax front end (`src/lexer.rs`, `src/parser.rs`), value model (`src/value.rs`), in-memory database slice (`src/db.rs`: transactions, constraints, checkouts, the ADR-0008 commit/branch/basis _data model_ — no language surface yet), glossary validator lint (`src/validator.rs`), and the prototype interpreter through ADR-0022 phases ①–⑥: DFS kernel + REPL, session clause store, collections/comprehensions, `catch`/`throw` + standard errors, `db.datom`/`db.query` + the `db.transact`/`db.retract` write stand-ins, and ident resolution (ADR-0023). ADR-0025 stage 1 (DB-resident clauses, `db.error.ambiguous_clause`, `:load`) is in. ADR-0034 (receiver heads: T1.1) landed — receiver commitment/selection decided and the catch side enforced (type-member matching, the error enum's schema edges seeded core-side); `provide`/`use` itself is still T1.2. The ordering vocabulary (T8.1, ADR-0037) landed with its implementation — the `ord.*` family over the standard value ordering, with the core-seeded `ord.ordering` enum and executable glossary tests.
 
 **Everything below is documented but not built.**
 
@@ -38,7 +38,7 @@ A living, high-level plan for the documented-but-unimplemented work, structured 
         renderer (ADR-0010) → event vocab (#39) / text editing (#38) → golden tests (#36)
         view execution model (#11) ◄── depends on ADR-0001
 
-   [T8] stdlib breadth: ordering (#56) · time (#40) · structured text (#41→#16)
+   [T8] stdlib breadth: time (#40) · structured text (#41→#16)
         streams (#48) ◄── blocked on T1 (effects)
         static analysis (#30) ◄── blocked on C-track type decisions
 ```
@@ -123,13 +123,13 @@ The display protocol is fully decided and transport-independent; nothing renders
 
 ### T8 — Stdlib breadth
 
-| Item                                                                       | Status            | Blocked by                    | Unblocks                                                                                           |
-| -------------------------------------------------------------------------- | ----------------- | ----------------------------- | -------------------------------------------------------------------------------------------------- |
-| 8.1 Ordering vocabulary (#56): `ord.*` family, collation string comparison | todo              | — (discuss)                   | generic algorithms, bytes' deferred comparison needs                                               |
-| 8.2 Time model (#40): instant/duration/civil, UUIDv7 interop               | todo              | — (discuss)                   | timestamps, scheduling                                                                             |
-| 8.3 Structured text (#41, resolves #16 rich-text `db.doc`)                 | landed (ADR-0035) | —                             | rendered docs in the browser (feeds T7); glossary `db.doc` entries migrated to the structured form |
-| 8.4 Streams: first-class value vs. predicate convention (#48)              | todo              | T1.2 (producers ride effects) | I/O vocabulary                                                                                     |
-| 8.5 Static analysis / type-compatibility relation (#30)                    | todo              | discuss, then ADR             | best-effort static pass over predicate bodies                                                      |
+| Item                                                                           | Status                                                                                                                              | Blocked by                    | Unblocks                                                                                                                         |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 8.1 Ordering vocabulary (#56): `ord.*` family over the standard value ordering | landed (ADR-0037; `ord.ordering` enum, `ord.cmp`/`min`/`max`, wrapper predicates; implemented with glossary tests in the same pass) | —                             | bytes' deferred comparison needs closed; collated string comparison and comparator-driven generics are separate future decisions |
+| 8.2 Time model (#40): instant/duration/civil, UUIDv7 interop                   | todo                                                                                                                                | — (discuss)                   | timestamps, scheduling                                                                                                           |
+| 8.3 Structured text (#41, resolves #16 rich-text `db.doc`)                     | landed (ADR-0035)                                                                                                                   | —                             | rendered docs in the browser (feeds T7); glossary `db.doc` entries migrated to the structured form                               |
+| 8.4 Streams: first-class value vs. predicate convention (#48)                  | todo                                                                                                                                | T1.2 (producers ride effects) | I/O vocabulary                                                                                                                   |
+| 8.5 Static analysis / type-compatibility relation (#30)                        | todo                                                                                                                                | discuss, then ADR             | best-effort static pass over predicate bodies                                                                                    |
 
 ### T9 — Language-design debt & naming
 
@@ -152,7 +152,7 @@ Waves are preferences, not gates — independent tracks (T2, T8 discuss rows, T9
 3. **Wave 3 — code-in-DB.** T3 (3.1 → 3.2 → 3.3 → 3.4). Moves the prototype from session scaffolding to the decided architecture.
 4. **Wave 4 — commands, branching, persistence.** T4 → 5.1 → 5.3 → 5.4; T6 once the command surface has been exercised.
 5. **Wave 5 — browser.** 7.2 can start any time (test-harness renderer); 7.1/7.3/7.4+ follow Wave 4. 7.6 closes ADR-0010's metric contract.
-6. **Wave 6 — breadth & polish.** T2 remainder (2.4, 2.5), T8 remainder (8.1–8.3, 8.5), T7 polish rows (7.7).
+6. **Wave 6 — breadth & polish.** T2 remainder (2.4, 2.5), T8 remainder (8.2, 8.5), T7 polish rows (7.7).
 
 ## Update protocol
 
