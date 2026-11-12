@@ -1675,6 +1675,58 @@ twice.over(
         assert!(steps.is_empty());
     }
 
+    // ---- ADR-0032: map unification (exact key sets, keys never bind) ----
+
+    #[test]
+    fn map_values_unify_pairwise_and_bind() {
+        // value slots bind through = — either side may hold the variable
+        let steps = run("x = {1 => y}, y = 1, x = {1 => 1}");
+        assert_eq!(steps.len(), 1);
+        let steps = run("x = {1 => y}, y = 1, x = {1 => 2}");
+        assert!(steps.is_empty());
+        // several pairs unify in one match
+        let steps = run("{1 => a, 2 => b} = {1 => x, 2 => y}, a = 1, b = 2");
+        assert_eq!(steps.len(), 1);
+    }
+
+    #[test]
+    fn map_keys_never_bind() {
+        // {X => 1} = {a => Y} — question #31's own example — fails: a
+        // bindable key fails the match even against a ground counterpart
+        let steps = run("{x => 1} = {1 => 1}");
+        assert!(steps.is_empty());
+        // symmetric
+        let steps = run("{1 => 1} = {x => 1}");
+        assert!(steps.is_empty());
+    }
+
+    #[test]
+    fn map_key_sets_must_be_exact() {
+        let steps = run("{1 => a, 2 => b} = {1 => 1, 2 => 2}");
+        assert_eq!(steps.len(), 1);
+        // subset matching is rejected
+        let steps = run("{1 => a} = {1 => 1, 2 => 2}");
+        assert!(steps.is_empty());
+    }
+
+    #[test]
+    fn set_members_unify_only_with_set_members() {
+        let steps = run("{1} = {1}");
+        assert_eq!(steps.len(), 1);
+        // an absent value is not a value that unifies with a present one
+        let steps = run("{1} = {1 => 1}");
+        assert!(steps.is_empty());
+    }
+
+    #[test]
+    fn map_against_non_map_fails() {
+        let steps = run("{1 => 1} = foo(1)");
+        assert!(steps.is_empty());
+        // a bare variable binds the whole map as usual
+        let steps = run("x = {1 => 1}");
+        assert_eq!(steps.len(), 1);
+    }
+
     #[test]
     fn arithmetic_modes() {
         // int stays int, output binding

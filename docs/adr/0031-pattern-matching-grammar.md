@@ -59,11 +59,12 @@ v1 handler-scope stance). `_` is the anonymous wildcard, fresh per occurrence.
 
 **(5) Map patterns: exact key sets, ground keys.** A map literal in a pattern
 position matches when both sides are maps with equal key sets and the values
-unify pairwise — the ADR-0022(c) placeholder stance ratified as the pattern
-rule. There is no partial/subset map-matching syntax. Keys must be ground
-(ADR-0004): a pattern key containing a bindable variable (`{k => x}` with `k`
-fresh) parses but the match fails dynamically; `_` in key position is allowed
-and fresh per occurrence.
+unify pairwise — the ADR-0022(c) placeholder stance, since ratified as the
+map-unification rule by [ADR-0032](0032-map-unification.md). There is no
+partial/subset map-matching syntax. Keys must be ground (ADR-0004): a pattern
+key containing a bindable variable (`{k => x}` with `k` fresh) parses but the
+match fails dynamically; `_` in key position is allowed and fresh per
+occurrence.
 
 **(6) Literal patterns are exact.** Strings match byte-exact (no
 normalization). Numerics match strictly — int never matches float (`1` does

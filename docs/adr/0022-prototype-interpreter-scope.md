@@ -27,6 +27,12 @@ Several engine decisions must also be made on day one that no ADR or open questi
 
 - **Occurs check: on.** `im` collections are persistent — cyclic terms cannot be constructed without it, and `X = foo(X)` would loop the walker. The cost is acceptable; there is no flag.
 - **Map unification (placeholder for question #31):** maps unify when both sides are maps with equal key sets; values unify pairwise; a non-ground key fails per ADR-0004; a map against a non-map fails. Question #31 stays open — this is a placeholder so the engine has *a* behavior, not the answer.
+>
+> **Amendment (2026-11-11, ADR-0032):** the placeholder is ratified as the
+> rule — question #31 is closed. Exact key sets, pairwise value unification,
+> keys that never bind (ground on both sides or the match fails), set members
+> only with set members, map vs. non-map fails. See
+> [ADR-0032](0032-map-unification.md) for the full decision.
 - **Numerics are strict:** int and float are distinct; no cross-unification (`1` does not unify with `1.0`). Arithmetic: int op int stays int; any float operand promotes the result to float. `/` always yields float (exact integer division, if wanted later, is a stdlib predicate). Comparisons accept int/float mixed (numeric comparison) and throw `db.error.type_mismatch` on non-numeric operands.
 - **`!=(a, b)` succeeds iff `a` and `b` fail to unify** (the Prolog `\=` reading; also a placeholder stance).
 
