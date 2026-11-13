@@ -1,0 +1,144 @@
+# Mentaculus syntax cheat-sheet
+
+Distilled from `docs/language.md` (authoritative), `docs/database.md`, `docs/stdlib.md`, and the exemplar file `docs/glossary.mnt`. When in doubt, check the docs — doc examples are drift-tested by `cargo test`, so the docs stay honest.
+
+## Lexical rules
+
+- Identifiers: a letter or `_` first, then letters, digits, `_`, or `.` — snake_case, dots name namespaces (`list.collect`, `string.concat`). `a-b` lexes as subtraction, never a name.
+- Six hard keywords, closed set: `end`, `for`, `try`, `then`, `else`, `and`. Mid-keywords and `end` are hard separators — operator lookahead never crosses them.
+- Stropping: a backtick-quoted name (`` `foo-bar` ``, `` `=` ``, `` `end` ``) is legal anywhere an ident is — the canonical form for names the bare charset cannot write.
+- `_` is the anonymous placeholder, fresh per occurrence.
+- Comments: `//` line comments only.
+- Separators: commas and newlines are interchangeable. One precedence rule: operator lookahead crosses newlines (soft — `a = 1` newline `+ 2` is one predicate) but never a comma (hard — `foo(1, -2)` is two arguments, the second a unary minus).
+- Source is UTF-8, LF convention.
+
+## Literals
+
+- Ints: `42`, `1_000` — `_` separators between two digits only.
+- Floats: `digits.digits` — no exponent notation. Reserved literals `inf` and `nan` (unary minus folds: `-inf`; `-nan` canonicalizes to `nan`).
+- Strings: double-quoted; closed escape set `\"`, `\\`, `\n`, `\t`, `\u{...}`; raw UTF-8 including newlines is legal content; byte-exact, no normalization.
+- Bytes: `$` + an even count of hex digits, `_` separators between digits (`$68_69`, `$A9F4_F00F`); `$` alone is the empty bytes value. Printer canonical form: lowercase, no separators.
+
+## Values, boxes, lists, maps
+
+- All values are immutable; observable state change goes only through the database.
+- **Box literal**: `head(arg, ...)` — the parentheses make it a box; a bare ident is a variable. `foo()` is the 0-item box. Box heads resolve to database entities by `db.ident`. A box is both data structure and call form.
+- **List**: `[a, b]` is sugar for `list(a, b)` — lists are boxes, no separate structure.
+- **Map/set**: braces. `{k => v}` is a pair; a bare item is a key-only set member; mixed forms allowed — `{width() => 10, class("foo")}`. `=>` is legal only inside braces (`a => b` outside is a parse error; no `{a => b => c}`).
+- Keys are **ground at insertion**: a bindable (unbound) variable in key position fails the insertion dynamically (it parses fine); `_` is allowed in key position, fresh per occurrence. Values may contain variables.
+- Box keys compare by entity id — structurally identical box literals denote the same key: `{foo(1), foo(1)}` is a one-item set.
+- Maps unify exactly: same key sets, values pairwise; `{a} = {a => 1}` fails; `{X => 1} = {a => Y}` fails (keys never bind).
+- **Type expressions are data** in the same box syntax: `int()`, `float()`, `string()`, `bytes()`, `box()`, `list()`, `map()`, `clause()`, `value()` (the top type), `union(a, b)`, `list.of(t)`, `map.of(k, v)`, plus schema refs by entity name.
+
+## Operators — fixed set, infix is sugar over boxes
+
+- Precedence, loosest to tightest: comparisons, then `+` `-`, then `*` `/` (each group left-associative except comparisons).
+- Comparisons — **mutually non-associative**: `a = b = c` is a parse error; write a conjunction instead.
+- `=` is **unification** — exact value equality (`nan = nan` succeeds — this is the NaN test; `-0.0 = 0.0` fails). `==` is IEEE numeric equality (`-0.0 == 0.0` succeeds, `nan == nan` fails); `!=`, `<`, `>`, `<=`, `>=` are numeric — a non-numeric operand throws.
+- Arithmetic: `a + b` ≡ `@+(a, b)` ≡ splat-hoisted `+(out, a, b)` — the box form puts the output first: `+(sum, 1, 2)`. Any float operand promotes to float; int overflow throws; `/` always yields float (`1 / 2` is `0.5`, `6 / 2` is `3.0`; `0 / 0` is `nan`).
+- No string `+`: concatenation is `string.concat(out, a, b)`.
+- Unary `-` folds into numeric literals; over a non-literal it hoists `-(out, x)`.
+- Operator-as-value: `+()` is the `+` entity as a value — `apply([sum, 2, 3], +())`.
+- An operator followed (across separators) by `(` is always the box-head form — `x = 1` then `+(sum, 2, 3)` is two predicates, not one.
+- **Splat** `@`: `foo(1, @bar(3, 4))` is exactly `bar(out, 3, 4)` then `foo(1, 2, out)` with a fresh var. Freely backtracking; a splat over a non-call fails the load. Whitespace never disambiguates — `@ (x)` is a box.
+
+## Clauses and patterns
+
+- Anonymous literal: `[p1, p2]:: body end` — body is a predicate sequence (newline/comma separated). Named: `some.name(args):: body end`.
+- Repeated free names co-refer: `same.pair(x, x)` is an equality constraint. `_` is fresh per occurrence.
+- Anonymous literals **capture lexically** (a free name that resolves in the enclosing scope at lowering is captured); a name first occurring inside the clause is clause-local. Named definitions are global and capture nothing. Clause values are environment-free.
+- Patterns are ordinary expressions — no separate pattern grammar. Structure matching is term nesting (box/list/map literals, arity must match); name matching is entity-id identity, never strings; literals are exact (`1` never matches `1.0`; strings byte-exact); box-pattern heads are idents — no head wildcards; map patterns match exact key sets with ground keys.
+- **Pattern failure is failure** — zero solutions, consumed by control flow, never a throw.
+
+## Control flow
+
+- Predicates may have multiple solutions; backtracking; solutions are computed concurrently; collecting them joins the spawned tasks.
+- `try B1 and B2 end` — conjunction (sequential in the prototype). `try B1 then B2 [else B3] end` — the soft cut: every try solution flows through then; else runs only on zero solutions; else-less try failure yields zero solutions. A bare `try B1 end` is a parse error; try blocks are predicate-position constructs only.
+- The retired call heads `try_and`/`try_then_else` survive only as stored-clause serialization shapes — never call them.
+- **Comprehensions** (expression position, pure desugaring): `[x for preds]` ≡ `@list.collect([x]:: preds end)`; map forms `{k => v for preds}` and bare `{x for preds}`. Every binding slot is exactly a clause-head parameter slot (full expressions allowed, e.g. `[n * n for range.to(n, 1, 3)]`). Free names capture lexically: `[x for list.member(x, ys)]` iterates an enclosing `ys`. A comprehension has exactly one solution.
+- **Collection**: `list.collect(out, pred)` collects in input order (deterministic); `map.collect` likewise (maps are sorted, so order does not apply); `collect_while(out, init_state, pred)` collects in production order, threads state between solutions, and stops via `collect.stop(final_state)` — an abortive escape, not failure. Collection is the join and cancellation point.
+- **`provide(handler_clause, [body...])` / `use(pred)`** — dynamic scope: control resumes at the use site. **`catch(handler_clause, [body...])` / `throw(value)`** — nonlocal exit: control resumes after the catch block. Receivers are consulted innermost-first; a matching head commits. A receiver head naming a **schema** matches family-wide with one slot unifying the whole value — `catch(db.error(err):: ... end, [...])` catches any standard error.
+- Two signals only: `fail()` (zero solutions — ordinary control flow, use it for absence) and `throw` (abortive escape, for abnormal conditions). `ok()`/`fail()` also exist as values at three arities (boolean / option / result readings) for when failure must be a first-class value.
+
+## Argument order (ADR-0006)
+
+- **Output / primary subject first, inputs after**: `add(sum, a, b)` mirrors `sum = a + b`. Input-only predicates read subject-first: `range.through(5, 1, 10)` tests whether 5 is in range.
+- Clause-valued arguments in **tail position**: `list.collect(list, predicate)`, `apply([args], predicate)`.
+- Partial application applies to the left.
+- Multi-mode clauses put the most-constructed value first: `box(constructed, foo(), [1, 2, 3])` builds, `box(foo(1, 2, 3), tag, list)` destructures.
+
+## DB notation and glossary entries
+
+A `.mnt` file is a sequence of top-level boxes, one per entity. The box head is the entity's `db.ident`; each item is an attr; parens make the attr a box. Every entry carries `db.doc`. Repeated attrs are separate occurrences, never packed into one:
+
+```
+some_entity(
+    some_attr("first value")
+    some_attr("second value")
+)
+```
+
+Schema attrs:
+
+- `db.schema(parent())` — the entity's instances are members of parent; `db.schema.extends(parent())` — transitive extension.
+- `db.shape([t1, t2, ...])` — the positional type shape for box-valued entities; one `db.shape` per arity (carrying it is what makes the entity's instances box values).
+- Primitives declare `db.schema(value())`; builtin predicates declare `db.schema(predicate.builtin())`; DB-resident (defining) predicates declare `db.schema(predicate())`.
+
+A clause item inside an entity becomes the entity's `predicate()` attr — executable via DB dispatch (static builtins first, then session definitions, then DB-resident clauses). A `test()` attr is the entry's unit test, run by the glossary test runner:
+
+```
+example.double(
+    db.doc([
+        text.para([
+            "Working example of DB-resident code: ",
+            text.code("example.double(doubled, original)"),
+            " holds when doubled = original + original."
+        ])
+    ])
+    [doubled, original]::
+        doubled = original + original
+    end
+
+    test()::
+        example.double(d, 21)
+        test.eq(42, d)
+    end
+)
+```
+
+House style in `docs/glossary.mnt`: 4-space indentation for items; blank lines between attrs; `db.doc` in block form with one `text.para` per paragraph (first paragraph defines, later paragraphs add detail and links); cross-references linkified with the parentheses as separate string runs around the `text.link`:
+
+```
+",
+    "(",
+    text.link("adr/0013-splat-desugaring.md", ["ADR-0013"]),
+    ")",
+    "
+```
+
+### `db.doc` text blocks
+
+- Block form (a list): `text.para([runs])` is the default paragraph block; `text.heading([runs])` starts a section (one level, flat sequence — no section tree); `text.items([[runs], [runs]])` is a bullet list — one inline-content list per item.
+- Inline **runs** (inside the brackets): plain strings, `text.em([runs])` (stress), `text.strong([runs])` (weight above em), `text.code("verbatim")` — takes a string, not runs, so markup inside code is impossible — and `text.link(target)` / `text.link(target, [runs])`.
+- `text.link` targets: a 0-item box names an entity — the label-less one-slot form (`text.link(int())`) is the entity mention, label synthesized from its `db.ident`; a string targets a doc in file-plus-section spelling — `text.link("stdlib.md § Lists", ["Lists in stdlib.md"])` or `text.link("adr/0027-bytes-literal.md", ["ADR-0027"])`.
+
+## Testing and validation
+
+- Assertions (DB-resident clauses in the glossary):
+  - `test.ok(pred)` — succeeds iff the wrapped predicate has at least one solution.
+  - `test.fail(pred)` — succeeds iff it has zero solutions (reports the count otherwise).
+  - `test.eq(expected, received)` — unification.
+- All three throw a `report` value on assertion failure; a throw **inside** the wrapped predicate propagates as-is — an error, not an assertion failure. The wrapped predicate may be a call form, an inline clause literal, or a variable carrying either.
+- Runtime counterpart: `expect.eq` (see `docs/stdlib.md`). Input slots of stdlib predicates are strict — a wrong-type operand throws `db.error.type_mismatch`; absence, emptiness, and out-of-bounds **fail** (zero solutions), never throw.
+- `cargo test` is the gate: `parses_db_notation_examples` and `parses_language_doc_examples` keep doc examples parsing; `glossary_test_attrs_pass` runs every glossary `test()` attr; terminology and open-question sync tests keep the docs coherent. Unknown idents in a `.mnt` file fail the load — define entities before referencing them.
+
+## Common pitfalls
+
+- `foo` is a variable; `foo()` is a box. `a-b` is subtraction — stropt for hyphenated names.
+- `=>` only inside braces; a comma always ends an item; `a = b = c` is a parse error.
+- `nan = nan` succeeds but `nan == nan` fails; `1` never matches `1.0` in a pattern.
+- Map keys must be ground at insertion; box keys compare by entity id, not structure.
+- No cut exists — the soft cut is `try/then/else`; every try solution flows through then.
+- An operator followed by `(` is the box-head form, even after a complete expression.
+- A splat over a non-call fails the load; a bare `try B1 end` is a parse error.
+- Comprehension binding slots are clause-local — a comprehension's `x` never co-refers with an outer `x` (but other free names capture lexically).

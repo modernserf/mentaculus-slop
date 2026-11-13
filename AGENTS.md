@@ -29,5 +29,6 @@ When a design fork is decided, record it as an architecture decision record at `
 ## Working Conventions
 
 - Rust edition 2024.
+- When writing or editing Mentaculus code — `.mnt` files, `docs/glossary.mnt` entries, or code examples in docs and ADRs — load and follow the `mentaculus-code` skill (`.agents/skills/mentaculus-code/SKILL.md`).
 - This repository uses **`jj` (jujutsu)**, **not git** — do not assume git-specific workflows, flags, or hooks.
 - **Design before code**: during the current documentation phase, substantive subsystem work begins with the corresponding doc deep-dived and its open questions resolved or ADR'd.
