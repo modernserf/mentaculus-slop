@@ -1,0 +1,40 @@
+# ADR-0040: Planner statistics — per-checkout maintained exact counts
+
+- **Status**: Accepted
+- **Date**: 2026-11-13
+
+## Context
+
+ADR-0021 gave the database a planner: per-pattern index selection from binding shape, plus pattern permutation within a pure `db.query` unit — the only reordering anywhere. The v1 implementation ([`src/interp/builtins.rs`](../../src/interp/builtins.rs), `db_query`) is a fixed **shape-class ranking with no statistics**: rank each pattern by which slots are bound at unit entry, stable-sort, fixed plan. This is the documented placeholder for open question #52: join ordering wants cardinality estimates, and the fork was posed as **per-attr counts as maintained derived data vs. computed on demand**, plus **how estimates go stale across transactions**. Correctness never depends on statistics — only reorder quality does (ADR-0021).
+
+The staleness half of the question, as originally posed, presumes statistics live somewhere shared and must be invalidated as transactions land. The view model dissolves that presumption: every checkout is a materialized index view built by deterministic per-transaction replay ([database.md](../database.md) invariants; ADR-0039 leans on the same property), and the indexes themselves are already per-checkout derived data maintained by that replay. A per-attr count is one more projection of the same fold — there is no separate cache to go stale, because statistics would live in the same per-checkout view layer as the indexes they plan for. The staleness question is not solved; it is answered by construction.
+
+The remaining fork is maintain-on-apply vs. compute-on-demand:
+
+Forces:
+
+- **Computed-on-demand re-pays the scan the planner exists to avoid.** `db.query` plans at every unit entry — calls are not memoized (the plan rides choicepoints as entry-time row snapshots, and a fresh call re-plans). Counting on demand means walking the AEVT range on each attr in the unit at plan time: O(live datoms on the attr) per pattern per call, exactly the cost the indexes were built to escape. For a unit over hot attrs, planning could cost as much as execution.
+- **Maintained counts are O(1) per applied datom and never stale.** A per-checkout map `attr → live-datom count`, incremented on assert and decremented on retract inside `Checkout::apply`, is a deterministic function of the checkout — exact, with no sampling, decay, or histogram machinery. Two checkouts maintain their own counts independently during replay; a branch that never applies a transaction never sees its effects, so "staleness across branches" cannot arise either. Replay determinism (the ADR-0039 argument) covers correctness for free.
+- **Memory is bounded and trivial.** One integer per distinct attr per checkout — O(distinct attrs), not O(datoms). Checkouts already carry four full index projections; a count map is noise.
+- **Exact counts make the planner's determinism contract cleaner.** ADR-0021 guarantees planner-deterministic order: same query + same checkout ⇒ same plan. Statistics that are a pure function of the checkout preserve this by construction; on-demand counts would too (same scan, same result), so this does not discriminate — but maintained counts remove any temptation to time-bound or cache-estimate the computation, which is where a determinism leak would sneak in.
+- **The v1 planner has no measured reorder-quality problem.** Shape-class ranking already separates the decisive cases (probe/range patterns before scans; tight shapes before loose). Statistics only matter when several patterns share a shape class and the wrong pick multiplies intermediate results. Building the maintained counts before that shows up in practice would be speculative machinery with no consumer.
+- **T2.4 (self-hosted planner) needs the shape pinned, not the code built.** ADR-0021's escape hatch is an in-language planner predicate receiving (patterns, exposed statistics). Whether statistics are exposed, and in what form, depends on their canonical shape being settled. The decision — and not its implementation — is the cheap part, and it is cheap precisely because renames and re-shapes get costlier once code lives in the DB (T3) and the planner surface exists (T2.4).
+
+## Decision
+
+**Planner statistics, when added, are per-checkout maintained exact counts — never computed on demand, never shared across checkouts, never estimated.**
+
+- **The canonical statistic is the per-attr live-datom count**: for each attr, the number of live datoms carrying it in the checkout's basis view. Maintained inside `Checkout::apply` alongside the index projections — incremented per asserted datom, decremented per retract — so it is exact at every plan point and a pure function of the basis. The staleness clause of #52 ("how estimates go stale across transactions") is deleted: nothing goes stale, by construction.
+- **No statistics are built now.** The v1 shape-class ranking stays until a measured reorder-quality problem exists. The decision pins the _shape_ (what a statistic is, where it lives, what invariant it satisfies) so that T2.4's planner-exposure question and any future join-order heuristic cite a settled answer instead of reopening #52.
+- **When built, the counts are engine-internal.** They are not a language surface; the ADR-0021 note that a self-hosted planner could receive "exposed statistics" is exactly that — a later, additive surface decision (T2.4), not licensed by this ADR.
+- **Refinements keep the same shape.** Per-attr totals are the v1 statistic; if reorder quality later wants distinct-value estimates, per-value selectivity, or per-(attr, value-class) histograms, they are maintained the same way — updated per applied datom in the same fold, exact per checkout, never sampled or decayed. The decision is about the maintenance model, not the count granularity.
+- **Interlock with ADR-0039: backfill and purge do not touch counts.** Retro-indexing changes _index membership_, not the basis's datom set — the attr's live-datom count is identical before and after a declaration transaction. Conversely, counts are independent of AVET policy entirely (they count datoms, not index entries), so a de-declaration purge leaves them untouched. The two decisions compose without interaction.
+
+## Consequences
+
+- **The maintenance cost is O(1) per applied datom** — a map entry increment/decrement in `Checkout::apply`, amortized into the projection fold the checkout already performs. Memory is one integer per distinct attr per checkout. No invariant beyond "count = number of live datoms on the attr" needs stating, and that one is checkable against a scan in tests.
+- **Planning stays scan-free when statistics land.** Join ordering reads the count map per pattern at unit entry — O(patterns), independent of data size. The on-demand alternative would have made plan time proportional to the attr ranges, a cost profile that scales backwards with query popularity.
+- **The v1 planner is unchanged and this ADR authorizes no code.** `db_query`'s shape-class ranking and its "v1 placeholder for #52" comment stay until the statistics consumer (a join-order heuristic that breaks shape-class ties) is motivated by measurement. When it lands, the comment cites this ADR.
+- **T2.4 inherits a clean question.** The self-hosted planner fork reduces to: expose the per-attr count map (and any later refinements) to an in-language planner predicate, or keep the engine planner permanent. The statistics' canonical shape — exact, per-checkout, maintained, pure function of the basis — is settled, so the exposure decision is about trust and update latency, not about what a statistic even is.
+- **database.md's open question #52 resolves** to this ADR; the planner-statistics paragraph there is rewritten to cite it, and DESIGN.md's consolidated table moves #52 to resolved.
+- **Tests when built**: count exactness against an AEVT-range scan after a mixed assert/retract batch; per-branch independence (two checkouts replaying divergent logs maintain divergent counts); retraction decrements; ADR-0039's backfill/purge leaving counts unchanged.
