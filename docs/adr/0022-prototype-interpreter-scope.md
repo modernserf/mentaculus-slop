@@ -88,7 +88,8 @@ Several engine decisions must also be made on day one that no ADR or open questi
 > `out` unified with the variable bindings as a map keyed by id-carrying
 > variable references; the v1 planner ranks shape classes with no
 > statistics — the placeholder stance for #52; #55's AVET non-retro-indexing
-> is observed end-to-end and unchanged) — plus the **write stand-ins**
+> was observed end-to-end and unchanged until superseded by ADR-0039
+> (retro-indexing on declaration)) — plus the **write stand-ins**
 > `db.transact/1` and `db.retract/1`: native builtins, one transaction per
 > call, auto-minted UUIDv7 command id (the stand-in approves itself — the
 > placeholder stance for #9 until the command/approval ADR lands). The
