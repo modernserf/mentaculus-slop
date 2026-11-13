@@ -1,0 +1,231 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Mentaculus",
+  "scopeName": "source.mentaculus",
+  "uuid": "fb37e0e9-b478-403f-b905-b4f4817a9edb",
+  "fileTypes": [
+    "mnt"
+  ],
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#stropped-head"
+    },
+    {
+      "include": "#stropped-ident"
+    },
+    {
+      "include": "#bytes"
+    },
+    {
+      "include": "#reserved-float"
+    },
+    {
+      "include": "#float"
+    },
+    {
+      "include": "#integer"
+    },
+    {
+      "include": "#keyword"
+    },
+    {
+      "include": "#placeholder"
+    },
+    {
+      "include": "#ident-head"
+    },
+    {
+      "include": "#ident"
+    },
+    {
+      "include": "#fat-arrow"
+    },
+    {
+      "include": "#clause-colon"
+    },
+    {
+      "include": "#operator-two-char"
+    },
+    {
+      "include": "#operator-one-char"
+    },
+    {
+      "include": "#punctuation"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "comment": "// line comments — the only comment form (ADR-0030). Matched before the `/` operator so `//` is never division. Runs to end of line.",
+      "match": "(//)[^\n]*",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.comment.mentaculus"
+        }
+      },
+      "name": "comment.line.double-slash.mentaculus"
+    },
+    "string": {
+      "comment": "Double-quoted strings. Raw newlines are legal content (byte-exact reading, ADR-0030), so the body may span lines — an unterminated string consumes the rest of the file, exactly as the lexer does.",
+      "name": "string.quoted.double.mentaculus",
+      "begin": "\"",
+      "end": "\"",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.mentaculus"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.mentaculus"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#string-escape"
+        }
+      ]
+    },
+    "string-escape": {
+      "comment": "The closed escape set: \\\" \\\\ \\n \\t and \\u{...} (braced Unicode scalar). Unknown escapes are parse errors, not highlight-relevant.",
+      "patterns": [
+        {
+          "name": "constant.character.escape.mentaculus",
+          "match": "\\\\[\"\\\\nt]"
+        },
+        {
+          "name": "constant.character.escape.mentaculus",
+          "match": "\\\\u\\{[0-9a-fA-F]+\\}"
+        }
+      ]
+    },
+    "stropped-head": {
+      "comment": "Stropped identifier in head position (ADR-0030(7)): backticks around anything but backtick/newline, followed by separators then `(`. The parens are what mark a box literal, so this colors like a box head.",
+      "match": "(`)([^`\n]+)(`)(?=\\s*\\()",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.identifier.mentaculus"
+        },
+        "2": {
+          "name": "entity.name.function.mentaculus"
+        },
+        "3": {
+          "name": "punctuation.definition.identifier.mentaculus"
+        }
+      }
+    },
+    "stropped-ident": {
+      "comment": "Stropped identifier in any other position — a variable or value reference.",
+      "match": "(`)([^`\n]+)(`)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.identifier.mentaculus"
+        },
+        "2": {
+          "name": "variable.other.mentaculus"
+        },
+        "3": {
+          "name": "punctuation.definition.identifier.mentaculus"
+        }
+      }
+    },
+    "bytes": {
+      "comment": "`$`-prefixed hex bytes literal (ADR-0027): `$` alone is the empty bytes value; `_` separators between hex digits. Permissive where the lexer errors (odd digit counts, misplaced `_`).",
+      "match": "\\$(?:[0-9a-fA-F]+(?:_[0-9a-fA-F]+)*)?",
+      "name": "constant.numeric.hex.mentaculus"
+    },
+    "reserved-float": {
+      "comment": "Reserved float literals `inf`/`nan` (ADR-0026(2)) — Float tokens, not idents; `nan.foo` and `infinity` stay ordinary identifiers via the negative lookahead.",
+      "match": "\\b(?:inf|nan)(?![\\w.])",
+      "name": "constant.numeric.float.mentaculus"
+    },
+    "float": {
+      "comment": "Float literal: digits.digits with `_` separators (ADR-0030(3)); no exponent notation.",
+      "match": "\\b\\d(?:_?\\d)*\\.\\d(?:_?\\d)*\\b",
+      "name": "constant.numeric.float.mentaculus"
+    },
+    "integer": {
+      "comment": "Integer literal with `_` separators between digits.",
+      "match": "\\b\\d(?:_?\\d)*\\b",
+      "name": "constant.numeric.integer.mentaculus"
+    },
+    "keyword": {
+      "comment": "The closed hard-keyword set (ADR-0030(5)): end, for, try, then, else, and. Guarded by src/lexer.rs KEYWORDS via the Rust drift test; the lookahead keeps `end.foo` and `try_one` ordinary identifiers.",
+      "match": "\\b(?:end|for|try|then|else|and)(?![\\w.])",
+      "name": "keyword.control.mentaculus"
+    },
+    "placeholder": {
+      "comment": "`_` the anonymous wildcard, fresh per occurrence. `\\b_\\b` leaves `_1` and `foo_bar` to the ident rules.",
+      "match": "\\b_\\b",
+      "name": "variable.language.mentaculus"
+    },
+    "ident-head": {
+      "comment": "Identifier in box-head/call position: an ident followed by separators then `(`. The parens are what mark a box literal, so this is the presentation heuristic for head vs. variable — token-level only, never a resolution.",
+      "match": "[A-Za-z_][A-Za-z0-9_.]*(?=\\s*\\()",
+      "name": "entity.name.function.mentaculus"
+    },
+    "ident": {
+      "comment": "Bare identifier in variable/value position: letter or `_`, then letters, digits, `_`, or `.` (dotted namespaces).",
+      "match": "[A-Za-z_][A-Za-z0-9_.]*",
+      "name": "variable.other.mentaculus"
+    },
+    "fat-arrow": {
+      "comment": "`=>` map-pair syntax (ADR-0005) — a separator, not an operator.",
+      "match": "=>",
+      "name": "punctuation.separator.key-value.mentaculus"
+    },
+    "clause-colon": {
+      "comment": "`::` clause-literal head/body separator.",
+      "match": "::",
+      "name": "punctuation.separator.clause.mentaculus"
+    },
+    "operator-two-char": {
+      "comment": "Two-char operators before their one-char prefixes (maximal munch, mirroring the lexer): == != <= >=",
+      "match": "==|!=|<=|>=",
+      "name": "keyword.operator.mentaculus"
+    },
+    "operator-one-char": {
+      "comment": "The fixed single-char operator set (ADR-0012, ADR-0024): = < > * / + - @. `/` lands here only because #comment matched first.",
+      "match": "[=<>*/+\\-@]",
+      "name": "keyword.operator.mentaculus"
+    },
+    "punctuation": {
+      "comment": "Delimiters and commas. Bracket colorization itself is driven by language-configuration.json, not these scopes.",
+      "patterns": [
+        {
+          "match": "\\(",
+          "name": "punctuation.section.group.begin.mentaculus"
+        },
+        {
+          "match": "\\)",
+          "name": "punctuation.section.group.end.mentaculus"
+        },
+        {
+          "match": "\\[",
+          "name": "punctuation.section.brackets.begin.mentaculus"
+        },
+        {
+          "match": "\\]",
+          "name": "punctuation.section.brackets.end.mentaculus"
+        },
+        {
+          "match": "\\{",
+          "name": "punctuation.section.braces.begin.mentaculus"
+        },
+        {
+          "match": "\\}",
+          "name": "punctuation.section.braces.end.mentaculus"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.sequence.mentaculus"
+        }
+      ]
+    }
+  }
+}

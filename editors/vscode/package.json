@@ -1,0 +1,47 @@
+{
+  "name": "mentaculus",
+  "displayName": "Mentaculus",
+  "description": "Token-level syntax highlighting for Mentaculus (.mnt) files — TextMate grammar, no language server.",
+  "version": "0.0.1",
+  "publisher": "mentaculus",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.70.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "mentaculus",
+        "aliases": [
+          "Mentaculus",
+          "mentaculus"
+        ],
+        "extensions": [
+          ".mnt"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "mentaculus",
+        "scopeName": "source.mentaculus",
+        "path": "./syntaxes/mentaculus.tmLanguage.json"
+      }
+    ]
+  },
+  "scripts": {
+    "test": "npm run test:assertions && npm run test:snapshots",
+    "test:assertions": "vscode-tmgrammar-test -g syntaxes/mentaculus.tmLanguage.json \"tests/*.test.mnt\"",
+    "test:snapshots": "vscode-tmgrammar-snap -g syntaxes/mentaculus.tmLanguage.json \"tests/snap/*.mnt\"",
+    "test:snapshots:update": "vscode-tmgrammar-snap --updateSnapshot -g syntaxes/mentaculus.tmLanguage.json \"tests/snap/*.mnt\"",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "vscode-tmgrammar-test": "^0.1.3"
+  }
+}

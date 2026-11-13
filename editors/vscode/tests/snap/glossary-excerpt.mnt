@@ -1,0 +1,130 @@
+value(
+    db.doc([
+        text.para([
+            "An immutable datum — the value kinds:"
+        ])
+        text.items([
+            ["primitives: ", text.link(int()), ", ", text.link(float()), ", ", text.link(string()), ", ", text.link(bytes())],
+            [text.link(box()), " — the compound data and call form, including ", text.link(list()), " and ", text.link(clause())],
+            [text.link(map())],
+            ["database entities"]
+        ])
+        text.heading(["The total ordering"])
+        text.para([
+            "All values admit a total ordering — type-tag-first (values of different types order by type tag), with NaN given a fixed placement (IEEE totalOrder-style), since stored values serve as map and index keys. See ",
+            text.link("database.md § Values and groundness", ["Values and groundness in database.md"]),
+            "."
+        ])
+        text.para([
+            "The top type expression: every value conforms to ",
+            text.link(value()),
+            "."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema.extends(db.type())
+)
+int(
+    db.doc([
+        text.para([
+            "a signed integer. Overloaded by arity: as a type expression, ", text.code("int()"), " matches every int value ",
+            "(",
+            text.link("database.md § Types", ["Types in database.md"]),
+            ")",
+            "; as a predicate, ", text.code("int(x)"), " is the runtime check — succeeds iff x derefs to an int value. Never throws: another type fails the predicate, as does an unresolved argument — an unbound variable has no type to check yet, so the check is order-sensitive. See ",
+            text.link("stdlib.md § Primitives", ["Primitives in stdlib.md"]),
+            "."
+        ])
+    ])
+    db.schema(value())
+    db.schema(predicate.builtin())
+
+    test()::
+        test.ok(int(1))
+        test.fail(int("hello"))
+    end
+)
+float(
+    db.doc([
+        text.para([
+            "a double precision floating point number. Overloaded by arity: as a type expression, ", text.code("float()"), " matches every float value ",
+            "(",
+            text.link("database.md § Types", ["Types in database.md"]),
+            ")",
+            "; as a predicate, ", text.code("float(x)"), " is the runtime check — succeeds iff x derefs to a float value (the int/string/map/box runtime-check family, ADR-0026)."
+        ])
+        text.para([
+            "Never throws: another type fails the predicate, as does an unresolved argument ",
+            "(see ",
+            text.link(int()),
+            ")",
+            "."
+        ])
+        text.para([
+            "Float literals: ", text.code("digits.digits"), " plus the reserved ", text.code("inf"), "/", text.code("nan"), " ",
+            "(",
+            text.link("adr/0026-float-semantics.md", ["ADR-0026(2)"]),
+            ")",
+            "."
+        ])
+    ])
+    db.schema(value())
+    db.schema(predicate.builtin())
+
+    test()::
+        test.ok(float(1.5))
+        test.ok(float(inf))
+        test.fail(float(1))
+        test.fail(float("hello"))
+    end
+)
+string(
+    db.doc([
+        text.para([
+            "a string. Overloaded by arity: as a type expression, ", text.code("string()"), " matches every string value ",
+            "(",
+            text.link("database.md § Types", ["Types in database.md"]),
+            ")",
+            "; as a predicate, ", text.code("string(x)"), " is the runtime check — succeeds iff x derefs to a string value. Never throws: another type fails the predicate, as does an unresolved argument ",
+            "(see ",
+            text.link(int()),
+            ")",
+            ". See ",
+            text.link("stdlib.md § Primitives", ["Primitives in stdlib.md"]),
+            "."
+        ])
+    ])
+    db.schema(value())
+    db.schema(predicate.builtin())
+
+    test()::
+        test.ok(string("hello"))
+        test.fail(string(1))
+    end
+)
+bytes(
+    db.doc([
+        text.para([
+            "a block of binary data. Overloaded by arity: as a type expression, ", text.code("bytes()"), " matches every bytes value ",
+            "(",
+            text.link("database.md § Types", ["Types in database.md"]),
+            ")",
+            "; as a predicate, ", text.code("bytes(x)"), " is the runtime check — succeeds iff x derefs to a bytes value (the int/string/map/box runtime-check family)."
+        ])
+        text.para([
+            "Never throws: another type fails the predicate, as does an unresolved argument ",
+            "(see ",
+            text.link(int()),
+            ")",
+            "."
+        ])
+        text.para([
+            "Bytes literals: ", text.code("$"), "-prefixed case-insensitive hex with an even digit count, ", text.code("_"), " a visual separator between digits, ", text.code("$"), " alone the empty bytes value; the printer's canonical form is lowercase without separators ",
+            "(",
+            text.link("adr/0027-bytes-literal.md", ["ADR-0027"]),
+            ")",
+            "."
+        ])
+        text.para([
+            "The operation vocabulary over bytes is decided in ADR-0028. See ",
+            text.link("stdlib.md § Bytes", ["Bytes in stdlib.md"]),

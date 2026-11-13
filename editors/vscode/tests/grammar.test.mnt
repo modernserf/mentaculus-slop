@@ -1,0 +1,152 @@
+// SYNTAX TEST "source.mentaculus" "every token kind, ADR-0042 scope scheme"
+
+// a line comment is the only comment form
+// <- comment.line.double-slash.mentaculus punctuation.definition.comment.mentaculus
+//                            ^^^^^^^^^^^^ comment.line.double-slash.mentaculus
+
+entity_name(
+// <---------- entity.name.function.mentaculus
+    db.doc("a doc with \"quotes\" and \n and \t and \u{2764}")
+//  ^^^^^^ entity.name.function.mentaculus
+//         ^ punctuation.definition.string.begin.mentaculus
+//                     ^^ constant.character.escape.mentaculus
+//                             ^^ constant.character.escape.mentaculus
+//                                    ^^ constant.character.escape.mentaculus
+//                                           ^^ constant.character.escape.mentaculus
+//                                                  ^^^^^^^^ constant.character.escape.mentaculus
+//                                                          ^ punctuation.definition.string.end.mentaculus
+    db.schema(value())
+//  ^^^^^^^^^ entity.name.function.mentaculus
+//            ^^^^^ entity.name.function.mentaculus
+
+    test()::
+//  ^^^^ entity.name.function.mentaculus
+//      ^ punctuation.section.group.begin.mentaculus
+//       ^ punctuation.section.group.end.mentaculus
+//        ^^ punctuation.separator.clause.mentaculus
+    [out, min, max]::
+//  ^ punctuation.section.brackets.begin.mentaculus
+//   ^^^ variable.other.mentaculus
+//      ^ punctuation.separator.sequence.mentaculus
+//        ^^^ variable.other.mentaculus
+//           ^ punctuation.separator.sequence.mentaculus
+//             ^^^ variable.other.mentaculus
+//                ^ punctuation.section.brackets.end.mentaculus
+//                 ^^ punctuation.separator.clause.mentaculus
+        out >= min
+        out < max
+    end
+//  ^^^ keyword.control.mentaculus
+
+    x = a + b * c - d / e
+//  ^ variable.other.mentaculus
+//    ^ keyword.operator.mentaculus
+//        ^ keyword.operator.mentaculus
+//            ^ keyword.operator.mentaculus
+//                ^ keyword.operator.mentaculus
+//                    ^ keyword.operator.mentaculus
+    p == q != r <= s >= t < u > v
+//    ^^ keyword.operator.mentaculus
+//         ^^ keyword.operator.mentaculus
+//              ^^ keyword.operator.mentaculus
+//                   ^^ keyword.operator.mentaculus
+//                        ^ keyword.operator.mentaculus
+//                            ^ keyword.operator.mentaculus
+    n = -42
+//      ^ keyword.operator.mentaculus
+//       ^^ constant.numeric.integer.mentaculus
+
+    big = 1_000.000_1
+//        ^^^^^^^^^^^ constant.numeric.float.mentaculus
+    small = 1.5
+//          ^^^ constant.numeric.float.mentaculus
+    count = 1_000
+//          ^^^^^ constant.numeric.integer.mentaculus
+    f1 = inf
+//       ^^^ constant.numeric.float.mentaculus
+    f2 = -nan
+//       ^ keyword.operator.mentaculus
+//        ^^^ constant.numeric.float.mentaculus
+    not_floors = nan.foo(infinity)
+//               ^^^^^^^ entity.name.function.mentaculus
+//                       ^^^^^^^^ variable.other.mentaculus
+
+    bytes = $0f_1e
+//          ^^^^^^ constant.numeric.hex.mentaculus
+    empty = $
+//          ^ constant.numeric.hex.mentaculus
+    caps = $aB
+//         ^^^ constant.numeric.hex.mentaculus
+
+    `try` = `foo-bar`
+//  ^ punctuation.definition.identifier.mentaculus
+//   ^^^ variable.other.mentaculus
+//      ^ punctuation.definition.identifier.mentaculus
+    `plus`(sum, 1, 2)
+//   ^^^^ entity.name.function.mentaculus
+//  ^ punctuation.definition.identifier.mentaculus
+//         ^^^ variable.other.mentaculus
+
+    _ = 1
+//  ^ variable.language.mentaculus
+    _1 = 2
+//  ^^ variable.other.mentaculus
+    foo_bar = 3
+//  ^^^ variable.other.mentaculus
+
+    try
+//  ^^^ keyword.control.mentaculus
+        producer(x)
+//      ^^^^^^^^ entity.name.function.mentaculus
+    and
+//  ^^^ keyword.control.mentaculus
+        producer2(y)
+//      ^^^^^^^^^ entity.name.function.mentaculus
+    then
+//  ^^^^ keyword.control.mentaculus
+        ok()
+//      ^^ entity.name.function.mentaculus
+    else
+//  ^^^^ keyword.control.mentaculus
+        fail()
+//      ^^^^ entity.name.function.mentaculus
+    end
+//  ^^^ keyword.control.mentaculus
+
+    try_one(1)
+//  ^^^^^^^ entity.name.function.mentaculus - keyword.control.mentaculus
+    end.foo = 1
+//  ^^^^^^^ variable.other.mentaculus - keyword.control.mentaculus
+
+    m = {k => v, bare, width() => 10}
+//      ^ punctuation.section.braces.begin.mentaculus
+//       ^ variable.other.mentaculus
+//         ^^ punctuation.separator.key-value.mentaculus
+//            ^ variable.other.mentaculus
+//             ^ punctuation.separator.sequence.mentaculus
+//               ^^^^ variable.other.mentaculus
+//                   ^ punctuation.separator.sequence.mentaculus
+//                     ^^^^^ entity.name.function.mentaculus
+//                             ^^ punctuation.separator.key-value.mentaculus
+//                                ^^ constant.numeric.integer.mentaculus
+//                                  ^ punctuation.section.braces.end.mentaculus
+
+    list = [x for ok(), x < 3]
+//         ^ punctuation.section.brackets.begin.mentaculus
+//          ^ variable.other.mentaculus
+//            ^^^ keyword.control.mentaculus
+//                ^^ entity.name.function.mentaculus
+//                        ^ keyword.operator.mentaculus
+//                          ^ constant.numeric.integer.mentaculus
+//                           ^ punctuation.section.brackets.end.mentaculus
+    out = @+(sum, 1, 2)
+//        ^ keyword.operator.mentaculus
+//         ^ keyword.operator.mentaculus
+//           ^^^ variable.other.mentaculus
+
+    s = "raw
+//      ^ punctuation.definition.string.begin.mentaculus
+//       ^^^ string.quoted.double.mentaculus
+string"
+// <----- string.quoted.double.mentaculus
+//    ^ punctuation.definition.string.end.mentaculus

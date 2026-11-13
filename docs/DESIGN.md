@@ -152,6 +152,7 @@ Cross-cutting docs:
 - [0041 — Pattern vocabulary scope: filter patterns (pointwise-builtin boxes) join the planned unit with a place-after-binders rule, negation and aggregation stay user-space — decided, not deferred](adr/0041-pattern-vocabulary-scope.md)
 - [0029 — Naming the callable: "goal" renames to "predicate"; "box" stays](adr/0029-goal-renames-to-predicate.md)
 - [0030 — Notation remainder: closed surfaces (escapes, `_` separators, source conventions, the six-keyword set), control-construct blocks retiring the try call forms, wide backtick stropping, DB notation as the stored-source format, and the printer's round-trip contracts (question #2 resolved)](adr/0030-notation-remainder.md)
+- [0042 — VSCode token-level syntax highlighting: TextMate grammar over `.mnt`, the head-position heuristic, no namespace hardcoding, both-sides drift discipline](adr/0042-vscode-syntax-highlighting.md)
 
 ## Open Questions
 

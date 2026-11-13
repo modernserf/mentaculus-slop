@@ -1,0 +1,64 @@
+// synthetic snapshot fixture: every token kind in one file
+
+entity_name(
+    db.doc("a doc with \"quotes\" and \n and \t and \u{2764}")
+    db.schema(value())
+
+    some.clause(out, min):: // named clause literal
+        out >= min
+        out < max
+    end
+
+    test()::
+        x = a + b * c - d / e
+        p == q != r <= s >= t < u > v
+        n = -42
+        big = 1_000.000_1
+        count = 1_000
+        f1 = inf
+        f2 = -nan
+        bytes = $0f_1e
+        empty = $
+        `try` = `foo-bar`
+        `plus`(sum, 1, 2)
+        _ = 1
+        _1 = 2
+        foo_bar = 3
+    end
+)
+
+other_entity(
+    db.doc([
+        text.para([
+            "a multi-line doc string that mentions ",
+            text.code("int()"), " and ", text.link(float()), "."
+        ])
+        text.items([
+            ["one: ", text.link(box()), " and ", text.link(list())],
+            [text.link(map())],
+            ["database entities"]
+        ])
+        text.heading(["A heading"])
+    ])
+    db.schema(db.schema())
+    db.schema.extends(db.type())
+
+    test()::
+        try
+            producer(x)
+        and
+            producer2(y)
+        then
+            ok()
+        else
+            fail()
+        end
+        try_one(1)
+        end.foo = 1
+        nan.foo(infinity)
+        m = {k => v, bare, width() => 10}
+        list = [x for ok(), x < 3]
+        out = @+(sum, 1, 2)
+        apply([choice, 1, 2], [x, y, z]:: x = z end)
+    end
+)

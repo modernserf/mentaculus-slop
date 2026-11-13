@@ -1,0 +1,1095 @@
+>value(
+#^^^^^ source.mentaculus entity.name.function.mentaculus
+#     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+>    db.doc([
+#^^^^ source.mentaculus
+#    ^^^^^^ source.mentaculus entity.name.function.mentaculus
+#          ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#           ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>        text.para([
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                 ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                  ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>            "An immutable datum — the value kinds:"
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                  ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+>        ])
+#^^^^^^^^ source.mentaculus
+#        ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#         ^ source.mentaculus punctuation.section.group.end.mentaculus
+>        text.items([
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                  ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                   ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>            ["primitives: ", text.link(int()), ", ", text.link(float()), ", ", text.link(string()), ", ", text.link(bytes())],
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#              ^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                          ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                           ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                            ^ source.mentaculus
+#                             ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                      ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                       ^^^ source.mentaculus entity.name.function.mentaculus
+#                                          ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                           ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                            ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                             ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                              ^ source.mentaculus
+#                                               ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                ^^ source.mentaculus string.quoted.double.mentaculus
+#                                                  ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                   ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                    ^ source.mentaculus
+#                                                     ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                              ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                               ^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                    ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                     ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                      ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                       ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                        ^ source.mentaculus
+#                                                                         ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                          ^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                             ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                              ^ source.mentaculus
+#                                                                               ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                                        ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                                         ^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                                               ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                                                ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                                 ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                                  ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                                   ^ source.mentaculus
+#                                                                                                    ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                                     ^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                       ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                        ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                                         ^ source.mentaculus
+#                                                                                                          ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                                                                   ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                                                                    ^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                                                                         ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                                                                          ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                                                           ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                                                            ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#                                                                                                                             ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            [text.link(box()), " — the compound data and call form, including ", text.link(list()), " and ", text.link(clause())],
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+#             ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                      ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                       ^^^ source.mentaculus entity.name.function.mentaculus
+#                          ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                           ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                            ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                             ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                              ^ source.mentaculus
+#                               ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                ^ source.mentaculus
+#                                                                                 ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                                          ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                                           ^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                                               ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                                                ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                                 ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                                  ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                                   ^ source.mentaculus
+#                                                                                                    ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                                     ^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                          ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                           ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                                            ^ source.mentaculus
+#                                                                                                             ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                                                                      ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                                                                       ^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                                                                             ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                                                                              ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                                                               ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                                                                ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#                                                                                                                                 ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            [text.link(map())],
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+#             ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                      ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                       ^^^ source.mentaculus entity.name.function.mentaculus
+#                          ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                           ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                            ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                             ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#                              ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            ["database entities"]
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#              ^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                               ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+>        ])
+#^^^^^^^^ source.mentaculus
+#        ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#         ^ source.mentaculus punctuation.section.group.end.mentaculus
+>        text.heading(["The total ordering"])
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                    ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                     ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+#                      ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                       ^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                         ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                          ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#                                           ^ source.mentaculus punctuation.section.group.end.mentaculus
+>        text.para([
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                 ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                  ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>            "All values admit a total ordering — type-tag-first (values of different types order by type tag), with NaN given a fixed placement (IEEE totalOrder-style), since stored values serve as map and index keys. See ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                                                                                                                                              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                                                                                                                                               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            text.link("database.md § Values and groundness", ["Values and groundness in database.md"]),
+#^^^^^^^^^^^^ source.mentaculus
+#            ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                          ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                           ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                            ^ source.mentaculus
+#                                                             ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+#                                                              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                   ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                    ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#                                                                                                     ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                                      ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "."
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+>        ])
+#^^^^^^^^ source.mentaculus
+#        ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#         ^ source.mentaculus punctuation.section.group.end.mentaculus
+>        text.para([
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                 ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                  ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>            "The top type expression: every value conforms to ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            text.link(value()),
+#^^^^^^^^^^^^ source.mentaculus
+#            ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^^^^^ source.mentaculus entity.name.function.mentaculus
+#                           ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                            ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                             ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                              ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "."
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+>        ])
+#^^^^^^^^ source.mentaculus
+#        ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#         ^ source.mentaculus punctuation.section.group.end.mentaculus
+>    ])
+#^^^^ source.mentaculus
+#    ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#     ^ source.mentaculus punctuation.section.group.end.mentaculus
+>    db.schema(db.schema())
+#^^^^ source.mentaculus
+#    ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#             ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#              ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                       ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                        ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                         ^ source.mentaculus punctuation.section.group.end.mentaculus
+>    db.schema.extends(db.type())
+#^^^^ source.mentaculus
+#    ^^^^^^^^^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                             ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                              ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                               ^ source.mentaculus punctuation.section.group.end.mentaculus
+>)
+#^ source.mentaculus punctuation.section.group.end.mentaculus
+>int(
+#^^^ source.mentaculus entity.name.function.mentaculus
+#   ^ source.mentaculus punctuation.section.group.begin.mentaculus
+>    db.doc([
+#^^^^ source.mentaculus
+#    ^^^^^^ source.mentaculus entity.name.function.mentaculus
+#          ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#           ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>        text.para([
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                 ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                  ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>            "a signed integer. Overloaded by arity: as a type expression, ", text.code("int()"), " matches every int value ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                          ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                           ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                            ^ source.mentaculus
+#                                                                             ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                                      ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                                       ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                        ^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                             ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                              ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                                ^ source.mentaculus
+#                                                                                                 ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                                           ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                                            ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "(",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            text.link("database.md § Types", ["Types in database.md"]),
+#^^^^^^^^^^^^ source.mentaculus
+#            ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                       ^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                          ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                           ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                            ^ source.mentaculus
+#                                             ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+#                                              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                               ^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                   ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                    ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#                                                                     ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                      ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            ")",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "; as a predicate, ", text.code("int(x)"), " is the runtime check — succeeds iff x derefs to an int value. Never throws: another type fails the predicate, as does an unresolved argument — an unbound variable has no type to check yet, so the check is order-sensitive. See ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                               ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                 ^ source.mentaculus
+#                                  ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                           ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                             ^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                   ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                    ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                     ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                      ^ source.mentaculus
+#                                                       ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                                                                                                                                                                                                           ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                                                                                                                                                                                                            ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            text.link("stdlib.md § Primitives", ["Primitives in stdlib.md"]),
+#^^^^^^^^^^^^ source.mentaculus
+#            ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                       ^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                             ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                              ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                               ^ source.mentaculus
+#                                                ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+#                                                 ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                  ^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                         ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                          ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#                                                                           ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                            ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "."
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+>        ])
+#^^^^^^^^ source.mentaculus
+#        ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#         ^ source.mentaculus punctuation.section.group.end.mentaculus
+>    ])
+#^^^^ source.mentaculus
+#    ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#     ^ source.mentaculus punctuation.section.group.end.mentaculus
+>    db.schema(value())
+#^^^^ source.mentaculus
+#    ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#             ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#              ^^^^^ source.mentaculus entity.name.function.mentaculus
+#                   ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                    ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.end.mentaculus
+>    db.schema(predicate.builtin())
+#^^^^ source.mentaculus
+#    ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#             ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#              ^^^^^^^^^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                               ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                 ^ source.mentaculus punctuation.section.group.end.mentaculus
+>
+>    test()::
+#^^^^ source.mentaculus
+#    ^^^^ source.mentaculus entity.name.function.mentaculus
+#        ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#         ^ source.mentaculus punctuation.section.group.end.mentaculus
+#          ^^ source.mentaculus punctuation.separator.clause.mentaculus
+>        test.ok(int(1))
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#               ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                ^^^ source.mentaculus entity.name.function.mentaculus
+#                   ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                    ^ source.mentaculus constant.numeric.integer.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                      ^ source.mentaculus punctuation.section.group.end.mentaculus
+>        test.fail(int("hello"))
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                 ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                  ^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                       ^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                             ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                              ^ source.mentaculus punctuation.section.group.end.mentaculus
+>    end
+#^^^^ source.mentaculus
+#    ^^^ source.mentaculus keyword.control.mentaculus
+>)
+#^ source.mentaculus punctuation.section.group.end.mentaculus
+>float(
+#^^^^^ source.mentaculus entity.name.function.mentaculus
+#     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+>    db.doc([
+#^^^^ source.mentaculus
+#    ^^^^^^ source.mentaculus entity.name.function.mentaculus
+#          ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#           ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>        text.para([
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                 ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                  ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>            "a double precision floating point number. Overloaded by arity: as a type expression, ", text.code("float()"), " matches every float value ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                  ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                   ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                                    ^ source.mentaculus
+#                                                                                                     ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                                                              ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                                                               ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                                                ^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                                       ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                                        ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                                                         ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                                                          ^ source.mentaculus
+#                                                                                                                           ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                                                                       ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                                                                        ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "(",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            text.link("database.md § Types", ["Types in database.md"]),
+#^^^^^^^^^^^^ source.mentaculus
+#            ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                       ^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                          ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                           ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                            ^ source.mentaculus
+#                                             ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+#                                              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                               ^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                   ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                    ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#                                                                     ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                      ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            ")",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "; as a predicate, ", text.code("float(x)"), " is the runtime check — succeeds iff x derefs to a float value (the int/string/map/box runtime-check family, ADR-0026)."
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                               ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                 ^ source.mentaculus
+#                                  ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                           ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                             ^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                     ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                      ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                       ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                        ^ source.mentaculus
+#                                                         ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                                                                                                 ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+>        ])
+#^^^^^^^^ source.mentaculus
+#        ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#         ^ source.mentaculus punctuation.section.group.end.mentaculus
+>        text.para([
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                 ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                  ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>            "Never throws: another type fails the predicate, as does an unresolved argument ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                             ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "(see ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                  ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                   ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            text.link(int()),
+#^^^^^^^^^^^^ source.mentaculus
+#            ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^^^ source.mentaculus entity.name.function.mentaculus
+#                         ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                          ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                           ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                            ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            ")",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "."
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+>        ])
+#^^^^^^^^ source.mentaculus
+#        ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#         ^ source.mentaculus punctuation.section.group.end.mentaculus
+>        text.para([
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                 ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                  ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>            "Float literals: ", text.code("digits.digits"), " plus the reserved ", text.code("inf"), "/", text.code("nan"), " ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                             ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                              ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                               ^ source.mentaculus
+#                                ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                         ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                          ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                           ^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                        ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                         ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                          ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                           ^ source.mentaculus
+#                                                            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                             ^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                 ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                  ^ source.mentaculus
+#                                                                                   ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                                            ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                                             ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                              ^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                 ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                  ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                                   ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                                    ^ source.mentaculus
+#                                                                                                     ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                                      ^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                       ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                        ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                                         ^ source.mentaculus
+#                                                                                                          ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                                                                   ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                                                                    ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                                                     ^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                                        ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                                         ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                                                          ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                                                           ^ source.mentaculus
+#                                                                                                                            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                                                             ^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                                              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                                               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "(",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            text.link("adr/0026-float-semantics.md", ["ADR-0026(2)"]),
+#^^^^^^^^^^^^ source.mentaculus
+#            ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                  ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                   ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                    ^ source.mentaculus
+#                                                     ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+#                                                      ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                       ^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                  ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                   ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#                                                                    ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                     ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            ")",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "."
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+>        ])
+#^^^^^^^^ source.mentaculus
+#        ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#         ^ source.mentaculus punctuation.section.group.end.mentaculus
+>    ])
+#^^^^ source.mentaculus
+#    ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#     ^ source.mentaculus punctuation.section.group.end.mentaculus
+>    db.schema(value())
+#^^^^ source.mentaculus
+#    ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#             ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#              ^^^^^ source.mentaculus entity.name.function.mentaculus
+#                   ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                    ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.end.mentaculus
+>    db.schema(predicate.builtin())
+#^^^^ source.mentaculus
+#    ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#             ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#              ^^^^^^^^^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                               ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                 ^ source.mentaculus punctuation.section.group.end.mentaculus
+>
+>    test()::
+#^^^^ source.mentaculus
+#    ^^^^ source.mentaculus entity.name.function.mentaculus
+#        ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#         ^ source.mentaculus punctuation.section.group.end.mentaculus
+#          ^^ source.mentaculus punctuation.separator.clause.mentaculus
+>        test.ok(float(1.5))
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#               ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                ^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^^^ source.mentaculus constant.numeric.float.mentaculus
+#                         ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                          ^ source.mentaculus punctuation.section.group.end.mentaculus
+>        test.ok(float(inf))
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#               ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                ^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^^^ source.mentaculus constant.numeric.float.mentaculus
+#                         ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                          ^ source.mentaculus punctuation.section.group.end.mentaculus
+>        test.fail(float(1))
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                 ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                  ^^^^^ source.mentaculus entity.name.function.mentaculus
+#                       ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                        ^ source.mentaculus constant.numeric.integer.mentaculus
+#                         ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                          ^ source.mentaculus punctuation.section.group.end.mentaculus
+>        test.fail(float("hello"))
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                 ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                  ^^^^^ source.mentaculus entity.name.function.mentaculus
+#                       ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                        ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                         ^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                               ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                ^ source.mentaculus punctuation.section.group.end.mentaculus
+>    end
+#^^^^ source.mentaculus
+#    ^^^ source.mentaculus keyword.control.mentaculus
+>)
+#^ source.mentaculus punctuation.section.group.end.mentaculus
+>string(
+#^^^^^^ source.mentaculus entity.name.function.mentaculus
+#      ^ source.mentaculus punctuation.section.group.begin.mentaculus
+>    db.doc([
+#^^^^ source.mentaculus
+#    ^^^^^^ source.mentaculus entity.name.function.mentaculus
+#          ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#           ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>        text.para([
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                 ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                  ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>            "a string. Overloaded by arity: as a type expression, ", text.code("string()"), " matches every string value ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                  ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                   ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                    ^ source.mentaculus
+#                                                                     ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                              ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                               ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                ^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                        ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                         ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                          ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                           ^ source.mentaculus
+#                                                                                            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                                         ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                                          ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "(",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            text.link("database.md § Types", ["Types in database.md"]),
+#^^^^^^^^^^^^ source.mentaculus
+#            ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                       ^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                          ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                           ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                            ^ source.mentaculus
+#                                             ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+#                                              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                               ^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                   ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                    ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#                                                                     ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                      ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            ")",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "; as a predicate, ", text.code("string(x)"), " is the runtime check — succeeds iff x derefs to a string value. Never throws: another type fails the predicate, as does an unresolved argument ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                               ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                 ^ source.mentaculus
+#                                  ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                           ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                             ^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                      ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                       ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                        ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                         ^ source.mentaculus
+#                                                          ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                                                                                                                           ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                                                                                                                            ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "(see ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                  ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                   ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            text.link(int()),
+#^^^^^^^^^^^^ source.mentaculus
+#            ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^^^ source.mentaculus entity.name.function.mentaculus
+#                         ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                          ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                           ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                            ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            ")",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            ". See ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                   ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                    ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            text.link("stdlib.md § Primitives", ["Primitives in stdlib.md"]),
+#^^^^^^^^^^^^ source.mentaculus
+#            ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                       ^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                             ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                              ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                               ^ source.mentaculus
+#                                                ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+#                                                 ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                  ^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                         ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                          ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#                                                                           ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                            ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "."
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+>        ])
+#^^^^^^^^ source.mentaculus
+#        ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#         ^ source.mentaculus punctuation.section.group.end.mentaculus
+>    ])
+#^^^^ source.mentaculus
+#    ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#     ^ source.mentaculus punctuation.section.group.end.mentaculus
+>    db.schema(value())
+#^^^^ source.mentaculus
+#    ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#             ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#              ^^^^^ source.mentaculus entity.name.function.mentaculus
+#                   ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                    ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.end.mentaculus
+>    db.schema(predicate.builtin())
+#^^^^ source.mentaculus
+#    ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#             ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#              ^^^^^^^^^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                               ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                 ^ source.mentaculus punctuation.section.group.end.mentaculus
+>
+>    test()::
+#^^^^ source.mentaculus
+#    ^^^^ source.mentaculus entity.name.function.mentaculus
+#        ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#         ^ source.mentaculus punctuation.section.group.end.mentaculus
+#          ^^ source.mentaculus punctuation.separator.clause.mentaculus
+>        test.ok(string("hello"))
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#               ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                ^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                      ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                       ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                        ^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                             ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                              ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                               ^ source.mentaculus punctuation.section.group.end.mentaculus
+>        test.fail(string(1))
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                 ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                  ^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                        ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                         ^ source.mentaculus constant.numeric.integer.mentaculus
+#                          ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                           ^ source.mentaculus punctuation.section.group.end.mentaculus
+>    end
+#^^^^ source.mentaculus
+#    ^^^ source.mentaculus keyword.control.mentaculus
+>)
+#^ source.mentaculus punctuation.section.group.end.mentaculus
+>bytes(
+#^^^^^ source.mentaculus entity.name.function.mentaculus
+#     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+>    db.doc([
+#^^^^ source.mentaculus
+#    ^^^^^^ source.mentaculus entity.name.function.mentaculus
+#          ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#           ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>        text.para([
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                 ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                  ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>            "a block of binary data. Overloaded by arity: as a type expression, ", text.code("bytes()"), " matches every bytes value ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                 ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                  ^ source.mentaculus
+#                                                                                   ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                                            ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                                             ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                              ^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                     ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                      ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                                       ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                                        ^ source.mentaculus
+#                                                                                                         ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                                                     ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                                                      ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "(",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            text.link("database.md § Types", ["Types in database.md"]),
+#^^^^^^^^^^^^ source.mentaculus
+#            ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                       ^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                          ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                           ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                            ^ source.mentaculus
+#                                             ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+#                                              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                               ^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                   ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                    ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#                                                                     ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                      ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            ")",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "; as a predicate, ", text.code("bytes(x)"), " is the runtime check — succeeds iff x derefs to a bytes value (the int/string/map/box runtime-check family)."
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                               ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                 ^ source.mentaculus
+#                                  ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                           ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                             ^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                     ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                      ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                       ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                        ^ source.mentaculus
+#                                                         ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                                                                                       ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+>        ])
+#^^^^^^^^ source.mentaculus
+#        ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#         ^ source.mentaculus punctuation.section.group.end.mentaculus
+>        text.para([
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                 ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                  ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>            "Never throws: another type fails the predicate, as does an unresolved argument ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                             ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "(see ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                  ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                   ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            text.link(int()),
+#^^^^^^^^^^^^ source.mentaculus
+#            ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^^^ source.mentaculus entity.name.function.mentaculus
+#                         ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                          ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                           ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                            ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            ")",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "."
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+>        ])
+#^^^^^^^^ source.mentaculus
+#        ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#         ^ source.mentaculus punctuation.section.group.end.mentaculus
+>        text.para([
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                 ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                  ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>            "Bytes literals: ", text.code("$"), "-prefixed case-insensitive hex with an even digit count, ", text.code("_"), " a visual separator between digits, ", text.code("$"), " alone the empty bytes value; the printer's canonical form is lowercase without separators ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                             ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                              ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                               ^ source.mentaculus
+#                                ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                         ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                          ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                           ^ source.mentaculus string.quoted.double.mentaculus
+#                                            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                             ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                              ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                               ^ source.mentaculus
+#                                                ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                          ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                           ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                                            ^ source.mentaculus
+#                                                                                                             ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                                                                      ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                                                                       ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                                                        ^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                                         ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                                          ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                                                           ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                                                            ^ source.mentaculus
+#                                                                                                                             ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                                                                                  ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                                                                                   ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                                                                                                    ^ source.mentaculus
+#                                                                                                                                                                     ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                                                                                                                                                                              ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                                                                                                                                                                               ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                                                                                                                ^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                                                                                                 ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                                                                                                  ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                                                                                                                                   ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                                                                                                                                                    ^ source.mentaculus
+#                                                                                                                                                                                     ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                                                                                                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                                                                                                                                                                                                                                 ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                                                                                                                                                                                                                                  ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "(",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            text.link("adr/0027-bytes-literal.md", ["ADR-0027"]),
+#^^^^^^^^^^^^ source.mentaculus
+#            ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                       ^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                 ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                                  ^ source.mentaculus
+#                                                   ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+#                                                    ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                                     ^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                             ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                              ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#                                                               ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            ")",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#               ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            "."
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^ source.mentaculus string.quoted.double.mentaculus
+#              ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+>        ])
+#^^^^^^^^ source.mentaculus
+#        ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#         ^ source.mentaculus punctuation.section.group.end.mentaculus
+>        text.para([
+#^^^^^^^^ source.mentaculus
+#        ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                 ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                  ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+>            "The operation vocabulary over bytes is decided in ADR-0028. See ",
+#^^^^^^^^^^^^ source.mentaculus
+#            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                                             ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                              ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>            text.link("stdlib.md § Bytes", ["Bytes in stdlib.md"]),
+#^^^^^^^^^^^^ source.mentaculus
+#            ^^^^^^^^^ source.mentaculus entity.name.function.mentaculus
+#                     ^ source.mentaculus punctuation.section.group.begin.mentaculus
+#                      ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                       ^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                        ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                         ^ source.mentaculus punctuation.separator.sequence.mentaculus
+#                                          ^ source.mentaculus
+#                                           ^ source.mentaculus punctuation.section.brackets.begin.mentaculus
+#                                            ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.begin.mentaculus
+#                                             ^^^^^^^^^^^^^^^^^^ source.mentaculus string.quoted.double.mentaculus
+#                                                               ^ source.mentaculus string.quoted.double.mentaculus punctuation.definition.string.end.mentaculus
+#                                                                ^ source.mentaculus punctuation.section.brackets.end.mentaculus
+#                                                                 ^ source.mentaculus punctuation.section.group.end.mentaculus
+#                                                                  ^ source.mentaculus punctuation.separator.sequence.mentaculus
+>

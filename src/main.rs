@@ -14,6 +14,8 @@
 
 mod ast;
 mod db;
+#[cfg(test)]
+mod editor_grammar;
 #[cfg_attr(not(test), allow(dead_code))] // db/datom wiring is phase ⑤
 mod glossary;
 mod glossary_html; // the `render-glossary` CLI subcommand
