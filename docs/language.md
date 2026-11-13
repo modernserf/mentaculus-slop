@@ -404,6 +404,8 @@ Produces
 
 Comprehensions inside clause items compile per their desugaring ([ADR-0014](adr/0014-comprehension-desugaring.md)): the collected call hoists as a stored predicate immediately before the enclosing predicate, with a fresh unnamed output var spliced into the argument slot — `test.eq([0, 1, 2], [x for range.to(x, 0, 3)])` stores as the body `list.collect(_, [x]:: range.to(x, 0, 3) end)` then `test.eq([0, 1, 2], _)`, the inline clause a `clause` value and `_` a fresh var shared by both slots. Binding slots are comprehension-local (their own clause scope), so a comprehension's `x` never co-refers with an outer `x`.
 
+Splats inside clause items compile per their desugaring ([ADR-0013](adr/0013-splat-desugaring.md)), mirroring the interpreter's lowering shape-for-shape: `test.eq(5, @+(2, 3))` stores as the body `+(out, 2, 3)` then `test.eq(5, out)`, `out` a fresh unnamed var in the clause's scope shared by both slots. The splatted call is written without its output slot — `@predicate(args...)` supplies it as the first argument — and the hoist splices immediately before the enclosing predicate, sibling splats left-to-right and nested splats innermost-first; a splat in a parameter slot (`[out, @dbl(x)]:: … end`) fuses to the end of the stored body, the lowering's clause-head placement. A splat over a non-call fails the load (the lowering's `SplatNotACall`), so a splatted non-call never stores as silently-wrong data; failure and backtracking behavior of the stored form are by construction those of the desugared predicate sequence.
+
 ## Invariants
 
 - Values never mutate; all observable state change goes through the database.

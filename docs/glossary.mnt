@@ -2557,6 +2557,28 @@ throw(
         ])
     ])
     db.shape([box()])
+
+    test()::
+        test.eq(5, @+(2, 3))
+    end
+
+    test()::
+        test.eq(@+(1, 1), @*(2, 1))
+    end
+
+    test()::
+        test.fail(list.member(4, [1, 2, 3]))
+        test.eq(0, @list.count(list.member(m, [])))
+    end
+
+    test()::
+        test.eq([0, 1, 2], @list.collect([m]:: range.to(m, 0, 3) end))
+        test.eq([1, 2, 1], @list.collect([m]:: list.member(m, [1, 2, 1]) end))
+    end
+
+    test()::
+        test.eq(42, @example.double(21))
+    end
 )
 
 point(

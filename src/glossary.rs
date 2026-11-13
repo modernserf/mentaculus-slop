@@ -17,7 +17,10 @@
 //! with clause-scoped fresh variables — see [`compile_clause`] — and
 //! comprehensions inside them compile per their desugaring (ADR-0014): the
 //! collect call hoists as a preceding stored predicate, a fresh unnamed output
-//! var spliced into the argument slot.
+//! var spliced into the argument slot. Splats compile per ADR-0013 under the
+//! same hoist discipline (the splatted call lifts to a preceding stored
+//! predicate under a fresh unnamed var), so stored clauses match the
+//! interpreter's lowering shape-for-shape.
 //!
 //! Entity ids minted here are fresh `uuid::Uuid::now_v7()` values — they are
 //! NOT recomputable from the name (unlike the core idents' UUIDv5 scheme), so
@@ -57,11 +60,17 @@ pub enum LoadError {
         name: String,
         span: Span,
     },
-    /// A value expression this loader does not yet compile. In value
-    /// position (attr values): bare idents, clause literals, comprehensions,
-    /// operators. Inside clause-literal terms: brace maps, nested clause
-    /// literals, comprehensions.
+    /// A value expression this loader does not yet compile — attr values are
+    /// data, so value position rejects bare idents, clause literals,
+    /// comprehensions, and operators (the splat included: it compiles only
+    /// in clause-literal terms, the ADR-0013 arm).
     UnsupportedExpr {
+        span: Span,
+    },
+    /// A splat (`@`) over something other than a predicate call — the
+    /// lowering's `SplatNotACall` (interp/lower.rs), mirrored: ADR-0013
+    /// defines splat only over predicate calls.
+    SplatNotACall {
         span: Span,
     },
     Transact(TxError),
@@ -78,10 +87,11 @@ impl LoadError {
             }
             LoadError::UnknownIdent { name, .. } => format!("undefined ident {name}"),
             LoadError::UnsupportedExpr { .. } => {
-                "unsupported expression (comprehensions compile only inside clause literals; \
-                 brace maps and nested clause literals do not compile as clause terms yet)"
+                "unsupported expression (attr values are data: bare idents, clause literals, \
+                 comprehensions, and operators do not compile in value position)"
                     .to_string()
             }
+            LoadError::SplatNotACall { .. } => "splat (@) must wrap a predicate call".to_string(),
             LoadError::BareHeadItem { .. } => {
                 "bare-head clause literal (`err:: … end`) is not an entry item — \
                  it is the catch handler form (ADR-0016)"
@@ -99,6 +109,7 @@ impl LoadError {
             LoadError::NotAnAttrBox { span }
             | LoadError::UnknownIdent { span, .. }
             | LoadError::UnsupportedExpr { span }
+            | LoadError::SplatNotACall { span }
             | LoadError::BareHeadItem { span } => Some(*span),
             LoadError::Transact(_) => None,
         }
@@ -842,6 +853,58 @@ fn compile_clause_term(
                 Ok(out)
             }
         }
+        // The splat (ADR-0013): `@predicate(args...)` hoists the call with a
+        // fresh unnamed output var — this clause's scope, the comprehension
+        // arm's precedent — spliced into the call's first argument slot, then
+        // substitutes the var. Item operands compile first, so sibling splats
+        // land left-to-right and nested splats innermost-first (the BinaryOp
+        // arm's discipline), matching the interpreter's `splat` lowering
+        // shape-for-shape. A splat over a non-call compiles the operand first
+        // (its own hoists and errors surface) and then rejects — the lowering's
+        // `SplatNotACall` — so a splatted non-call fails the load instead of
+        // storing silently-wrong data. `@catch(h, [g])` stores the plain
+        // `catch(out, h, [g])` call box: the handler compiles through the
+        // clause-literal arms (the lowering's clause-literal precedent), and
+        // catch has no dispatch arm (machine.rs) — the pinned dispatch-miss,
+        // identical here. The `@(...)` operator-as-box-head form (the parser's
+        // carve-out: an operator followed by `(` is a box) never reaches this
+        // arm — it stores as the inert box, both here and in the lowering.
+        Ast::PrefixOp { op, operand } if op == "@" => match &operand.node {
+            Ast::Box { head, items } => {
+                let out = Value::var_trail("_".into(), next_var(counter));
+                let mut args = im::Vector::new();
+                args.push_back(out.clone());
+                for item in items {
+                    args.push_back(compile_clause_term(
+                        db,
+                        pending,
+                        scope,
+                        counter,
+                        hoisted,
+                        outer_scopes,
+                        captures,
+                        &item.node,
+                        item.span,
+                    )?);
+                }
+                hoisted.push(Value::box_(resolve_clause_head(db, pending, head)?, args));
+                Ok(out)
+            }
+            _ => {
+                compile_clause_term(
+                    db,
+                    pending,
+                    scope,
+                    counter,
+                    hoisted,
+                    outer_scopes,
+                    captures,
+                    &operand.node,
+                    operand.span,
+                )?;
+                Err(LoadError::SplatNotACall { span })
+            }
+        },
         Ast::PrefixOp { op, operand } => {
             let id = resolve_clause_head(db, pending, op)?;
             let t = compile_clause_term(
@@ -858,7 +921,8 @@ fn compile_clause_term(
             // Unary minus is the output-first negation call (ADR-0026(9)):
             // prefix `-x` splat-hoists -(out, x) — the additive/multiplicative
             // arm's discipline, mirrored so stored clauses match interpreter
-            // lowering. Other prefix operators stay inert 1-item boxes.
+            // lowering. The splat (`@`) has its own arm above. Every other
+            // prefix operator stays an inert 1-item box.
             if op == "-" {
                 let out = Value::var_trail("_".into(), next_var(counter));
                 hoisted.push(Value::box_(id, vec![out.clone(), t]));
@@ -1137,10 +1201,11 @@ fn compile_clause_term(
                 vec![head_var, Value::list(body_v), Value::list(pairs)],
             ))
         } // The match above is now exhaustive over the Ast: every concrete-
-          // syntax node compiles in clause terms except splat (`@predicate(...)` —
-          // the operator-as-box-head parse gives a plain box whose head has no
-          // dispatchable builtin). A new Ast variant fails compilation here,
-          // forcing an explicit compile_clause_term decision.
+          // syntax node compiles in clause terms — splat included (the
+          // ADR-0013 arm above; the inert `@(...)` box-head form is the
+          // generic Box arm, per the parser's carve-out). A new Ast variant
+          // fails compilation here, forcing an explicit compile_clause_term
+          // decision.
     }
 }
 
@@ -1986,6 +2051,282 @@ dbl(
             Value::var_trail("_".into(), out_slot.clone()),
             "the output var is unnamed (the fresh_unnamed precedent)"
         );
+    }
+
+    // ---- Splat compilation (ADR-0013 in stored-predicate form) ----
+
+    const SPLAT_FIXTURE: &str = r#"
+predicate(db.doc("the predicate attr"))
+db.doc(db.doc("the doc attr"))
+test(db.doc("the test attr"))
+probe(
+    db.doc("identity, for the splat tests: probe(out, x) holds when out = x")
+    [out, x]::
+        out = x
+    end
+)
+splat.basic(
+    db.doc("expression-position splat")
+    test()::
+        =(@probe(9), 9)
+    end
+)
+splat.siblings(
+    db.doc("two sibling splats in one call")
+    [r]::
+        pair(@probe(1), @probe(2))
+    end
+)
+splat.nested(
+    db.doc("a splat inside a splat")
+    [r]::
+        pair(@probe(@probe(1)))
+    end
+)
+splat.operator(
+    db.doc("splat over an operator box head")
+    [r]::
+        =(@+(2, 3), 5)
+    end
+)
+splat.whole(
+    db.doc("a splat as the whole item")
+    [r]::
+        @+(2, 3)
+    end
+)
+splat.composed(
+    db.doc("a comprehension beside a splat")
+    [r]::
+        pair(@probe(1), [m for probe(m, 0)])
+    end
+)
+splat.param(
+    db.doc("a splat in a parameter slot")
+    [out, @probe(x)]::
+        out = x
+    end
+)
+"#;
+
+    /// The stored body list of an entity's single clause-valued attr.
+    fn stored_body(db: &Db, entity: &str, attr: &str) -> Vec<Value> {
+        let clauses = db.attr_values(id_of(db, entity), id_of(db, attr));
+        assert_eq!(clauses.len(), 1, "one {attr} clause on {entity}");
+        let (_, items) = clauses[0].resolve_box().unwrap();
+        let (_, body) = items[1].resolve_box().unwrap();
+        body.iter().cloned().collect()
+    }
+
+    /// The var slot of a stored var value, asserting its name (splat output
+    /// vars are the unnamed `_` like every loader fresh var; named params
+    /// keep their source name).
+    fn var_slot(v: &Value, expect_name: &str) -> crate::value::VarId {
+        match &*v.0 {
+            crate::value::ValueData::Var { name, id: Some(id) } => {
+                assert_eq!(name, expect_name, "{v:?}");
+                id.clone()
+            }
+            other => panic!("expected var {expect_name}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn splats_compile_to_hoisted_calls() {
+        // ADR-0013's rewrite in stored form: `=(@probe(9), 9)` compiles to the
+        // hoisted probe call (fresh unnamed output var in the first slot) then
+        // the enclosing predicate with the same var substituted — the
+        // interpreter's lowering shape-for-shape. The hoisted head resolves
+        // through the pending map (probe's minted entry id), the splat's
+        // fresh var is the deterministic counter's next id.
+        let mut db = Db::new();
+        load(&mut db, SPLAT_FIXTURE);
+        let body = stored_body(&db, "splat.basic", "test");
+        assert_eq!(body.len(), 2, "{body:?}");
+        let (probe_head, probe_args) = body[0].resolve_box().unwrap();
+        assert_eq!(probe_head, id_of(&db, "probe"));
+        assert_eq!(probe_args.len(), 2);
+        let slot = var_slot(&probe_args[0], "_");
+        assert_eq!(slot.as_u64(), 0, "the splat's fresh var, minted first");
+        assert_eq!(probe_args[1], Value::int(9));
+        let (eq_head, eq_args) = body[1].resolve_box().unwrap();
+        // `=` is reserved: the hoisted-substituting predicate resolves to the
+        // pinned derivation, same id the engine constructs with
+        assert_eq!(eq_head, crate::idents::id("="));
+        assert_eq!(eq_args[0], Value::var_trail("_".into(), slot.clone()));
+        assert_eq!(eq_args[1], Value::int(9));
+    }
+
+    #[test]
+    fn sibling_and_nested_splats_hoist_in_order() {
+        // Sibling splats land left-to-right, nested splats innermost-first —
+        // the lowering's textual order, pinned here against the loader's
+        // deterministic var-id sequence (params first, then each splat's
+        // output var in encounter order).
+        let mut db = Db::new();
+        load(&mut db, SPLAT_FIXTURE);
+
+        // pair(@probe(1), @probe(2)) → probe(t1, 1), probe(t2, 2), pair(t1, t2)
+        let body = stored_body(&db, "splat.siblings", "predicate");
+        assert_eq!(body.len(), 3, "{body:?}");
+        let t1 = {
+            let (head, args) = body[0].resolve_box().unwrap();
+            assert_eq!(head, id_of(&db, "probe"));
+            assert_eq!(args[1], Value::int(1));
+            var_slot(&args[0], "_")
+        };
+        let t2 = {
+            let (head, args) = body[1].resolve_box().unwrap();
+            assert_eq!(head, id_of(&db, "probe"));
+            assert_eq!(args[1], Value::int(2));
+            var_slot(&args[0], "_")
+        };
+        let (pair_head, pair_args) = body[2].resolve_box().unwrap();
+        assert_eq!(
+            pair_head,
+            crate::idents::id("pair"),
+            "unrecorded heads take the derivation"
+        );
+        assert_eq!(pair_args[0], Value::var_trail("_".into(), t1.clone()));
+        assert_eq!(pair_args[1], Value::var_trail("_".into(), t2.clone()));
+        assert_eq!(t1.as_u64(), 1);
+        assert_eq!(t2.as_u64(), 2);
+
+        // pair(@probe(@probe(1))) → probe(t2, 1), probe(t1, t2), pair(t1) —
+        // the inner splat's hoist lands first though its var minted second
+        let body = stored_body(&db, "splat.nested", "predicate");
+        assert_eq!(body.len(), 3, "{body:?}");
+        let t2 = {
+            let (head, args) = body[0].resolve_box().unwrap();
+            assert_eq!(head, id_of(&db, "probe"));
+            assert_eq!(args[1], Value::int(1));
+            var_slot(&args[0], "_")
+        };
+        let t1 = {
+            let (head, args) = body[1].resolve_box().unwrap();
+            assert_eq!(head, id_of(&db, "probe"));
+            assert_eq!(
+                var_slot(&args[1], "_"),
+                t2,
+                "the outer splat consumed the inner splat's output"
+            );
+            var_slot(&args[0], "_")
+        };
+        let (pair_head, pair_args) = body[2].resolve_box().unwrap();
+        assert_eq!(pair_head, crate::idents::id("pair"));
+        assert_eq!(
+            pair_args,
+            im::vector![Value::var_trail("_".into(), t1.clone())]
+        );
+        assert_eq!(t1.as_u64(), 1, "the outer splat's var minted first");
+        assert_eq!(t2.as_u64(), 2, "the inner splat's var minted second");
+    }
+
+    #[test]
+    fn splat_placements_match_the_lowering() {
+        // Operator box heads, whole-item splats, comprehensions under splats,
+        // and parameter-slot splats — each stores exactly the interpreter's
+        // lowering shape.
+        let mut db = Db::new();
+        load(&mut db, SPLAT_FIXTURE);
+
+        // =(@+(2, 3), 5) → +(t, 2, 3), =(t, 5); `+` is reserved, so the
+        // hoisted head is the derivation id the arithmetic builtin dispatches by
+        let body = stored_body(&db, "splat.operator", "predicate");
+        assert_eq!(body.len(), 2);
+        let (plus_head, plus_args) = body[0].resolve_box().unwrap();
+        assert_eq!(plus_head, crate::idents::id("+"));
+        assert_eq!(plus_args[1], Value::int(2));
+        assert_eq!(plus_args[2], Value::int(3));
+        let slot = var_slot(&plus_args[0], "_");
+        let (eq_head, eq_args) = body[1].resolve_box().unwrap();
+        assert_eq!(eq_head, crate::idents::id("="));
+        assert_eq!(eq_args[0], Value::var_trail("_".into(), slot.clone()));
+        assert_eq!(eq_args[1], Value::int(5));
+
+        // @+(2, 3) as the whole item: the lift IS the predicate — the hoisted
+        // call, then the discarded fresh var trailing as a trivially-true item
+        // (the whole-item comprehension's stored shape)
+        let body = stored_body(&db, "splat.whole", "predicate");
+        assert_eq!(body.len(), 2, "{body:?}");
+        let (head, args) = body[0].resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("+"));
+        let slot = var_slot(&args[0], "_");
+        assert_eq!(body[1], Value::var_trail("_".into(), slot));
+
+        // pair(@probe(1), [m for probe(m, 0)]): sibling hoists share one
+        // chain — the splat lands first (left-to-right), the comprehension's
+        // collect second (ADR-0013/0014 compose on the same hoist chain),
+        // then the enclosing pair with both fresh vars
+        let body = stored_body(&db, "splat.composed", "predicate");
+        assert_eq!(body.len(), 3, "{body:?}");
+        let splat_slot = {
+            let (head, args) = body[0].resolve_box().unwrap();
+            assert_eq!(head, id_of(&db, "probe"));
+            assert_eq!(args[1], Value::int(1));
+            var_slot(&args[0], "_")
+        };
+        let (collect_head, collect_args) = body[1].resolve_box().unwrap();
+        assert_eq!(collect_head, crate::idents::id("list.collect"));
+        let collect_slot = var_slot(&collect_args[0], "_");
+        let (pair_head, pair_args) = body[2].resolve_box().unwrap();
+        assert_eq!(pair_head, crate::idents::id("pair"));
+        assert_eq!(pair_args[0], Value::var_trail("_".into(), splat_slot));
+        assert_eq!(pair_args[1], Value::var_trail("_".into(), collect_slot));
+
+        // [out, @probe(x)]:: out = x end: the param splat's hoist fuses to
+        // the END of the stored body (the lowering's clause-head placement)
+        let body = stored_body(&db, "splat.param", "predicate");
+        assert_eq!(body.len(), 2, "{body:?}");
+        let (eq_head, eq_args) = body[0].resolve_box().unwrap();
+        assert_eq!(eq_head, crate::idents::id("="));
+        let out = var_slot(&eq_args[0], "out");
+        let x = var_slot(&eq_args[1], "x");
+        let (probe_head, probe_args) = body[1].resolve_box().unwrap();
+        assert_eq!(probe_head, id_of(&db, "probe"));
+        assert_eq!(
+            var_slot(&probe_args[0], "_").as_u64(),
+            1,
+            "param hoist var, after out"
+        );
+        assert_eq!(probe_args[1], Value::var_trail("x".into(), x.clone()));
+        assert_eq!(out.as_u64(), 0);
+        assert_eq!(x.as_u64(), 2);
+    }
+
+    #[test]
+    fn splat_over_a_non_call_fails_the_load() {
+        // ADR-0013 defines splat over predicate calls only: `@x` compiles its
+        // operand first, then rejects — the lowering's SplatNotACall, so a
+        // splatted non-call fails the load instead of storing wrong data.
+        let text = concat!(
+            "db.doc(db.doc(\"doc\"))\n",
+            "probe(db.doc(\"p\") test():: =(@x, 1) end)\n",
+        );
+        let err = load_glossary(&mut Db::new(), text).unwrap_err();
+        assert_eq!(err.message(), "splat (@) must wrap a predicate call");
+        assert!(matches!(err, LoadError::SplatNotACall { .. }));
+        // splat over a list literal is the same rejection (only a call box
+        // lifts — the comprehension form is its own node)
+        let text = concat!(
+            "db.doc(db.doc(\"doc\"))\n",
+            "probe(db.doc(\"p\") test():: =(@[1, 2], 1) end)\n",
+        );
+        assert!(matches!(
+            load_glossary(&mut Db::new(), text),
+            Err(LoadError::SplatNotACall { .. })
+        ));
+    }
+
+    #[test]
+    fn splat_fixture_reload_is_idempotent() {
+        // the deterministic counter makes identical splat text compile to
+        // identical stored values, so a re-load contributes no datoms (the
+        // ADR-0025 idempotence filter's untouched-side rule)
+        let mut db = Db::new();
+        load(&mut db, SPLAT_FIXTURE);
+        let second = load(&mut db, SPLAT_FIXTURE);
+        assert_eq!(second.datoms_inserted, 0);
     }
 
     #[test]
