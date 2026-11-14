@@ -23,6 +23,15 @@ Several engine decisions must also be made on day one that no ADR or open questi
 
 **(b) The kernel is a depth-first backtracking enumerator with sequential conjunction.** Multi-solution predicates yield solutions by DFS; try/and is ordinary conjunction for now (the ADR-0030(6) block syntax). This is a documented simplification, not a semantic fork: the decided contracts are preserved — `list.collect`'s input order is exactly what DFS produces, and in pure programs (no effects) solution interleaving is unobservable. When effects land, ADR-0011's machinery (concurrent producers, cancellation at effect boundaries, production-order `collect_while`) is implemented over the same kernel. v1 programs must not rely on interleaving or cancellation.
 
+> **Amendment (2026-11-14, ADR-0045):** the DFS-only stance is superseded — the
+> prototype kernel becomes ADR-0045's task table plus cooperative
+> effect-boundary scheduler, with pure-program observational equivalence as the
+> invariant replacing this bullet's simplification. "Sequential conjunction"
+> survives narrowed: conjunction goals stay left-to-right; sibling _solutions_
+> of a goal are the concurrent units. The v1 caveat "programs must not rely on
+> interleaving or cancellation" retires as T1.3/T1.4 land. The decided
+> contracts above stand unchanged.
+
 **(c) Unification and arithmetic pins** (v1 stances; revisitable through their open questions):
 
 - **Occurs check: on.** `im` collections are persistent — cyclic terms cannot be constructed without it, and `X = foo(X)` would loop the walker. The cost is acceptable; there is no flag.

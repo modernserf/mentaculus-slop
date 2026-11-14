@@ -159,7 +159,7 @@ fn parses_language_doc_examples() {
         // Application: box call form
         "apply([n], range.to(0, 10))",
         // provide/use (verbatim, multi-line, with comment)
-        "log(\"A\")\nuse(foo(result, \"input\"))\nlog(\"C\")\n\nprovide(foo(result, input)::\n    log(\"B\")\n    check(input) // TODO: what happens if this fails?\n    result = \"result\"\nend, [\n    // code in this scope can `use(foo(result, input))`\n])\nlog(\"D\")",
+        "log(\"A\")\nuse(foo(result, \"input\"))\nlog(\"C\")\n\nprovide(foo(result, input)::\n    log(\"B\")\n    check(input) // a failure here is ordinary failure (ADR-0034): the `use` of foo\n                 // below has zero solutions, and the provide body prunes — D never logs\n    result = \"result\"\nend, [\n    // code in this scope can `use(foo(result, input))`\n])\nlog(\"D\")",
         // catch/throw (verbatim)
         "catch(bar(message)::\n    log(\"B\")\nend, [\n    // code in this scope can `throw(bar(error))`\n    log(\"A\")\n    throw(bar(\"error\"))\n    // code after this point is unreachable\n])\nlog(\"C\")",
         // try/then/else (ADR-0030(6)): instantiated from the block syntax

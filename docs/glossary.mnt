@@ -2459,6 +2459,9 @@ collect_while(
             "The clause continues by falling through (solution appended, bindings carry the state) and completes by calling ", text.code("collect.stop(final_state)"), ", an abortive escape caught by the collection machinery; remaining producers are cancelled and joined before return."
         ])
         text.para([
+            "Signature: ", text.code("collect_while(result, final_state, init_state, predicate)"), " — outputs first, the clause in tail position (ADR-0006); the final state is a named output slot, refining ADR-0011's three-argument spelling before implementation (ADR-0044). A collection has exactly one solution and re-collects under backtracking from the initial state."
+        ])
+        text.para([
             "Take-first-n is a counting wrapper clause; timeouts are external cancellation ",
             "(",
             text.link("adr/0011-effects-and-cancellation.md", ["ADR-0011"]),
@@ -2473,6 +2476,9 @@ provide(
     db.doc([
         text.para([
             "Defines a dynamically-scoped predicate for the scope of its body: ", text.code("provide(clause, [body...])"), ". Goals sent with use from within the body are matched against the clause by unification and, when they match, the handler runs with control resuming at the use site."
+        ])
+        text.para([
+            "Receivers are consulted innermost-first by head match; a matching head commits the receiver, and its body is searched at the use site (ADR-0034, ADR-0044): each handler-body solution is one solution of the use, exhaustion is ordinary failure, and delegation to outer receivers is spelled by re-use. The receiver is visible only within the body's dynamic extent. The engine's root base handlers (log, random, random.in_range, uuid.now) are shadowed innermost-first by a user provide."
         ])
     ])
     db.schema(predicate())
@@ -2491,14 +2497,14 @@ use(
             "Goals are matched against receivers by unification and control resumes at the use site after a handler succeeds."
         ])
         text.para([
+            "Receivers are consulted innermost-first by head match; a matching head commits the receiver, and its committed body is searched at the use site — each handler-body solution is one solution of the use; exhaustion is ordinary failure, and delegation to outer receivers is spelled by re-use (ADR-0034, ADR-0044)."
+        ])
+        text.para([
             "An unmatched use bubbles to the root and fails the whole computation, like an uncaught throw ",
             "(",
             text.link("adr/0011-effects-and-cancellation.md", ["ADR-0011"]),
             ")",
-            "."
-        ])
-        text.para([
-            "Receiver-selection order among nested receivers (e.g. innermost-first) is unsettled. (Tracked in DESIGN.md as question #21.)"
+            " — at the root boundary it renders ", text.code("db.error.unhandled"), " with the sent predicate in slot 0 (ADR-0044)."
         ])
     ])
     db.schema(predicate())
@@ -2523,7 +2529,7 @@ throw(
             "Sends a predicate (typically an error value) up the dynamic scope to a matching catch handler: ", text.code("throw(predicate)"), "."
         ])
         text.para([
-            "Goals after the throw in the sending context are unreachable. The throw bubbles toward a matching catch handler — receiver-selection order among nested receivers is question #21 — cancelling sibling tasks as it goes; an uncaught throw reaches the root and fails the whole computation ",
+            "Goals after the throw in the sending context are unreachable. The throw bubbles toward a matching catch handler — receivers consulted innermost-first by head match (ADR-0034) — cancelling sibling tasks as it goes; an uncaught throw reaches the root and fails the whole computation ",
             "(",
             text.link("adr/0011-effects-and-cancellation.md", ["ADR-0011"]),
             ")",
@@ -4062,6 +4068,9 @@ random(
             " and ",
             text.link("adr/0018-random-source.md", ["ADR-0018"]),
             "."
+        ])
+        text.para([
+            "The base handler is a root-provided native; a user provide shadows it innermost-first (ADR-0044)."
         ])
     ])
     db.schema(predicate())

@@ -23,7 +23,7 @@ The existing machinery already provides the right shape:
 
 - `db.error.not_found` — `[value()]`, slot 0 the sought value: a lookup expected to find something found nothing and the zero-solution result was treated as exceptional (`fail()` covers the normal zero-solutions case).
 - `db.error.type_mismatch` — `[string(), string()]`, expected and received type names: a value failed a type expectation (`type.check`, checked conversions, engine-side shape expectations).
-- `db.error.unhandled` — `[value()]`, slot 0 the original thrown value: what a top-level error boundary raises when an unhandled throw reaches the root (ADR-0011's error-boundary motivation).
+- `db.error.unhandled` — `[value()]`, slot 0 the original thrown value: what a top-level error boundary raises when an unhandled throw reaches the root (ADR-0011's error-boundary motivation). _(Since extended by [ADR-0044](0044-effect-handler-machinery.md): an unmatched `use` reaching the root renders the same case, slot 0 carrying the sent predicate.)_
 - `db.error.wrapped` — `[value(), value()]`: the cause-chaining case (decision 4).
 
 6. **Cases join the enum twice**: `db.schema(db.error())` (case-of, the metaclass reading) and `db.schema.extends(db.error())` (values of the case are thereby values of the enum).

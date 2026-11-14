@@ -51,7 +51,7 @@ Stopping a collection — `collect_while`'s stop condition, take-first-n, a time
 
 A `throw` bubbles up from its call site toward a matching `catch` (which one, when several nest, is receiver-selection order — deliberately still open as question #21; _since resolved by [ADR-0034](0034-receiver-heads.md): innermost-first by head match, with head-match commitment and ordinary failure for a committed receiver's body_), **cancelling sibling tasks as it goes** — the throw aborts the whole computation below the matching `catch`, not just the sender. When the catch matches (by unification), its handler runs with the thrown predicate's bindings and control resumes after the catch block, as already described in language.md.
 
-An **unhandled throw** is one that bubbles to the root: the whole computation fails and all tasks are torn down. **Unmatched `use` behaves symmetrically** — a `use` with no enclosing `provide` bubbles the same way. In practice, programs establish catch-all error boundaries at the top and treat reaching the root as a bug.
+An **unhandled throw** is one that bubbles to the root: the whole computation fails and all tasks are torn down. **Unmatched `use` behaves symmetrically** — a `use` with no enclosing `provide` bubbles the same way. _(Since pinned by [ADR-0044](0044-effect-handler-machinery.md): the raw send services no `catch` on the way out — at the root boundary it renders `db.error.unhandled`, slot 0 carrying the sent predicate.)_ In practice, programs establish catch-all error boundaries at the top and treat reaching the root as a bug.
 
 ### 6. Minimal taxonomy: fail vs. throw
 
@@ -66,7 +66,7 @@ Everything richer — error classes, standard error-value schemas, stack traces,
 
 collect_while(result, init_state, predicate)
 
-Argument order follows ADR-0006: the output collection first, the initial state second, the producing clause in tail position. The clause is state-carrying: each solution receives the accumulated state and the next solution's bindings, threading state between solutions.
+Argument order follows ADR-0006: the output collection first, the initial state second, the producing clause in tail position. _(Since refined by [ADR-0044](0044-effect-handler-machinery.md): the signature is `collect_while(result, final_state, init_state, predicate)` — the final state is a named output slot per ADR-0006's outputs-first order; the three-argument spelling never ships.)_ The clause is state-carrying: each solution receives the accumulated state and the next solution's bindings, threading state between solutions.
 
 - **Production order.** Solutions are collected in the order the producer produces them — deliberately different from `list.collect`'s input order (which is deterministic by construction position). `collect_while` is for streams where production order _is_ the meaningful order (take the first n events, stop at a timeout); the divergence from `list.collect` is intentional and docs should call it out.
 - **Stop condition.** The clause signals **continuation** by falling through: its solution is appended and the state (its final bindings) carries to the next iteration. It signals **completion** by calling `collect.stop(final_state)`, which throws an abortive escape (decision 5's throw) caught by the collection machinery; the final state and the collection so far become the result. Stop is _control flow_, not failure — `fail()` at the stop position means "skip this solution and keep going," which is exactly why stop cannot be spelled as failure.
