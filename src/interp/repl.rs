@@ -139,15 +139,19 @@ fn evaluate(
                 for line in sols.take_emitted() {
                     out.write_all(line.as_bytes())?;
                 }
-                // The root boundary wrap (ADR-0022(h)): the thrown value
-                // becomes db.error.unhandled(payload), then renders through
-                // the native message table — a standard error's own message,
-                // a non-standard payload bare. The wrap is a boundary
-                // concern: the kernel returns the raw payload (a future
-                // programmatic boundary does the same wrap). Emitted-log
-                // drain stays ahead of the Error line (global evaluation
-                // order).
-                let wrapped = Value::box_(crate::idents::id("db.error.unhandled"), vec![v]);
+                // The root boundary wrap (ADR-0022(h) + ADR-0044 decision 4):
+                // the thrown value becomes db.error.unhandled(payload); an
+                // unmatched use arrives as the reserved bubble marker, which
+                // unwraps so the SENT PREDICATE is the payload (decision 4's
+                // rendering — "forgot the handler" stays loud, with the send
+                // in slot 0). Either way it renders through the native
+                // message table — a standard error's own message, a
+                // non-standard payload bare. The wrap is a boundary concern:
+                // the kernel returns the raw payload (a future programmatic
+                // boundary does the same wrap). Emitted-log drain stays ahead
+                // of the Error line (global evaluation order).
+                let payload = crate::interp::machine::unmatched_use_payload(&v);
+                let wrapped = Value::box_(crate::idents::id("db.error.unhandled"), vec![payload]);
                 let msg = printer::error_message(&wrapped, sols.idents())
                     .unwrap_or_else(|| printer::render_display(&wrapped, sols.idents()));
                 writeln!(out, "Error: {msg}")?;
@@ -585,6 +589,30 @@ mod tests {
         // solution, not an Error line
         let input = "catch(err:: log(err) end, [log(\"before\"), throw(7)])\n\n";
         let expected = "> before\n7\nerr = 7\n ? > ";
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
+    fn unmatched_use_renders_the_sent_predicate_at_the_boundary() {
+        // ADR-0044 decision 4: the reserved bubble marker unwraps at the
+        // root boundary — db.error.unhandled carries the SENT predicate in
+        // slot 0 (the sent box renders display-style, non-standard payload
+        // bare). A catch in scope must not intercept it (channels stay
+        // separate), so the wrap happens with the catch still enclosing.
+        let input = "catch(err:: log(err) end, [use(nope(1))])\n";
+        let expected = "> Error: nope(1)\n> ";
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
+    fn provided_log_shadows_the_base_handler_at_the_repl() {
+        // ADR-0044 decision 3 end-to-end: the user provide intercepts the
+        // send innermost-first; the handler's own log send skips self (the
+        // servicing exclusion) and reaches the native base handler. The
+        // handler head's pattern var is enclosing-scope, so the solution
+        // reports x = 5 (the intercepted value, never printed by the base).
+        let input = "provide(log(x):: log(\"user\") ok() end, [log(5)])\n\n";
+        let expected = "> user\nx = 5\n ? > ";
         assert_eq!(session(input), expected);
     }
 

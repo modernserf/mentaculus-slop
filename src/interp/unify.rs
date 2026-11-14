@@ -182,6 +182,44 @@ fn predicate_value(subst: &Subst, g: &Predicate) -> Option<Value> {
                 ],
             ))
         }
+        Predicate::Provide {
+            pattern,
+            handler_body,
+            body,
+        } => {
+            // A Provide inside a clause viewed as *data* materializes as its
+            // call box — `provide(clause(patternValue, [handler predicate
+            // values]), [body predicate values])` — the Catch arm's shape,
+            // send-side (ADR-0034/0044). It never *runs* from a value.
+            let pv = materialize(subst, pattern)?;
+            let mut hb = im::Vector::new();
+            for g in handler_body {
+                hb.push_back(predicate_value(subst, g)?);
+            }
+            let mut bs = im::Vector::new();
+            for g in body {
+                bs.push_back(predicate_value(subst, g)?);
+            }
+            Some(Value::box_(
+                crate::idents::id("provide"),
+                vec![
+                    Value::box_(crate::idents::CLAUSE, vec![pv, Value::list(hb)]),
+                    Value::list(bs),
+                ],
+            ))
+        }
+        Predicate::HandlerExit { .. } => {
+            // Unreachable: the marker exists only inside a running send
+            // splice, never in clause data (lowering never produces it —
+            // the Witness discipline).
+            debug_assert!(false, "HandlerExit in clause data");
+            None
+        }
+        Predicate::ProvideExit { .. } => {
+            // Same discipline as HandlerExit.
+            debug_assert!(false, "ProvideExit in clause data");
+            None
+        }
         Predicate::Define { name, clause } => {
             // A definition inside a clause viewed as *data* materializes as
             // its documented box (language.md § Clause literals — the named

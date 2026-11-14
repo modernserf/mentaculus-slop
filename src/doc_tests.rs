@@ -138,6 +138,13 @@ fn push_ref(refs: &mut Vec<(u32, String, bool)>, entry: &str) {
     }
 }
 
+/// language.md § Dynamic Scope's provide example — verbatim, shared by
+/// the parse snapshot and the execution test so the two can never drift.
+const PROVIDE_EXAMPLE: &str = "// the parent provides; the child — code executing in the provide\n// body's scope — uses:\nprovide(foo(result, input)::\n    log(\"B\")\n    check(input) // a failure here is ordinary failure (ADR-0034): the `use` of foo\n                 // below has zero solutions, and the provide body prunes — D never logs\n    result = \"result\"\nend, [\n    // code in this scope (the child) can `use(foo(result, input))`:\n    log(\"A\")\n    use(foo(result, \"input\"))\n    log(\"C\")\n])\nlog(\"D\")";
+
+/// language.md § Dynamic Scope's catch example — verbatim, same sharing.
+const CATCH_EXAMPLE: &str = "// throw an exit in child\ncatch(bar(message)::\n    log(\"B\")\nend, [\n    // code in this scope can `throw(bar(error))`\n    log(\"A\")\n    throw(bar(\"error\"))\n    // code after this point is unreachable\n])\n// predicates following this run whether or not bar(_) is thrown\nlog(\"C\")";
+
 #[test]
 fn parses_language_doc_examples() {
     // Concrete snippets embedded verbatim from docs/language.md so syntax
@@ -158,10 +165,10 @@ fn parses_language_doc_examples() {
         "apply([choice, 1, 2], [x, y, z]::\n    x = z\nend)",
         // Application: box call form
         "apply([n], range.to(0, 10))",
-        // provide/use (verbatim, multi-line, with comment)
-        "log(\"A\")\nuse(foo(result, \"input\"))\nlog(\"C\")\n\nprovide(foo(result, input)::\n    log(\"B\")\n    check(input) // a failure here is ordinary failure (ADR-0034): the `use` of foo\n                 // below has zero solutions, and the provide body prunes — D never logs\n    result = \"result\"\nend, [\n    // code in this scope can `use(foo(result, input))`\n])\nlog(\"D\")",
-        // catch/throw (verbatim)
-        "catch(bar(message)::\n    log(\"B\")\nend, [\n    // code in this scope can `throw(bar(error))`\n    log(\"A\")\n    throw(bar(\"error\"))\n    // code after this point is unreachable\n])\nlog(\"C\")",
+        // provide/use (verbatim — shared with the execution test below)
+        PROVIDE_EXAMPLE,
+        // catch/throw (verbatim — shared with the execution test below)
+        CATCH_EXAMPLE,
         // try/then/else (ADR-0030(6)): instantiated from the block syntax
         "try try_one() then then_two() else else_three() end",
         // Collection / comprehensions
@@ -220,6 +227,57 @@ fn parses_language_doc_examples() {
         parse_top("a = b = c").is_err(),
         "chained comparison `a = b = c` must be a parse error (ADR-0012)"
     );
+}
+
+/// The dynamic-scope examples execute (ADR-0044's "the log-ordering examples
+/// become fully decidable"): the language.md § Dynamic Scope blocks run on
+/// the machine and produce their stated orderings. The provide example's
+/// `check(input)` stand-in is defined two ways over the same verbatim text —
+/// succeeding for the A,B,C,D pass; failing for the ADR-0034 pass, where the
+/// use has zero solutions and the provide body prunes (D never logs).
+#[test]
+fn provide_and_catch_examples_execute() {
+    let run = |definitions: &[&str], src: &str| -> (Vec<String>, usize) {
+        let mut machine = crate::interp::machine::Machine::new();
+        for def_src in definitions {
+            let items = parse_top(def_src).expect("definition parses");
+            let (p, named) = crate::interp::lower::lower(&items, &mut machine.idents)
+                .expect("definition lowers");
+            let mut sols = machine.ask(p, named);
+            assert!(sols.next().is_some(), "definition yields one solution");
+        }
+        let items = parse_top(src).expect("example parses");
+        let (p, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("example lowers");
+        let mut sols = machine.ask(p, named);
+        let mut solutions = 0usize;
+        for s in sols.by_ref() {
+            assert!(s.is_ok(), "example throws: {s:?}");
+            solutions += 1;
+        }
+        (sols.take_emitted(), solutions)
+    };
+    fn trimmed(log: &[String]) -> Vec<&str> {
+        log.iter().map(|l| l.trim_end()).collect()
+    }
+
+    // Success: the handler body runs with the use site's bindings and
+    // control resumes at the use site — A, B, C, D.
+    let (log, solutions) = run(&["check(input):: input = \"input\" end"], PROVIDE_EXAMPLE);
+    assert_eq!(trimmed(&log), vec!["A", "B", "C", "D"]);
+    assert_eq!(solutions, 1);
+
+    // Handler failure: the use has zero solutions, the provide body prunes —
+    // D never logs (ADR-0034 decision 3, ADR-0044 decision 1).
+    let (log, solutions) = run(&["check(input):: fail() end"], PROVIDE_EXAMPLE);
+    assert_eq!(trimmed(&log), vec!["A", "B"]);
+    assert_eq!(solutions, 0);
+
+    // Catch: the handler runs and control resumes after the catch block —
+    // A, B, C (the throw makes the sender's remainder unreachable).
+    let (log, solutions) = run(&[], CATCH_EXAMPLE);
+    assert_eq!(trimmed(&log), vec!["A", "B", "C"]);
+    assert_eq!(solutions, 1);
 }
 
 #[test]

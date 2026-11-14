@@ -165,4 +165,46 @@ pub enum Predicate {
         handler_body: Vec<Predicate>,
         body: Vec<Predicate>,
     },
+    /// The dynamic-scope effect handler (`provide(handler, [body])`, language.md
+    /// § Dynamic Scope, ADR-0034/0044) — the send-side mirror of
+    /// [`Predicate::Catch`]. `pattern` is the handler's head pattern;
+    /// `handler_body` and `body` lower in the **enclosing scope** (the Catch
+    /// precedent — they co-refer with surrounding predicates). Running it
+    /// registers a provide receiver — visible to sends (`use`, effectful
+    /// builtins) occurring within the body's dynamic extent — pushes the
+    /// extent choicepoint (its pop deregisters the receiver: ADR-0044
+    /// decision 2's extent rule rides the machine's frames), then executes
+    /// `body`. Unlike the consumed Catch, the receiver stays registered
+    /// across events; a committed handler body is spliced at the SEND site
+    /// (the splice is literal — no state restore, ADR-0044 decision 1), so
+    /// its solutions are the send's solutions and its bindings are visible
+    /// after the resume point. Skip-self while a handler body runs is the
+    /// machine's servicing exclusion, not a pop (a running receiver is not
+    /// its own receiver — ADR-0034 rule 2).
+    Provide {
+        pattern: Term,
+        handler_body: Vec<Predicate>,
+        body: Vec<Predicate>,
+    },
+    /// Internal only (the [`Predicate::Witness`] precedent): spliced by the
+    /// send path after a committed handler body; running it ends that body
+    /// execution's servicing exclusion, so the continuation after the resume
+    /// point — the provide body's own code — finds the receiver again.
+    /// Backtracking into the handler body re-enters through choicepoints
+    /// whose servicing snapshots re-carry the exclusion (restored on pop),
+    /// so delegation inside re-entered solutions still skips self. Never
+    /// appears in stored IR (lowering never produces it).
+    HandlerExit {
+        receiver: u64,
+    },
+    /// Internal only (the [`Predicate::HandlerExit`] precedent): spliced by
+    /// the Provide arm after the provide body; running it deregisters the
+    /// body's receiver — forward completion ends the extent (ADR-0044
+    /// decision 2), so a send later in the same conjunction is out of scope.
+    /// The backward direction (backtrack/unwind past the form) is the
+    /// choicepoints' receiver snapshots; re-entry through body choicepoints
+    /// re-carries the registration. Never appears in stored IR.
+    ProvideExit {
+        receiver: u64,
+    },
 }

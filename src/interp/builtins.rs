@@ -307,6 +307,14 @@ pub const HEAD_NAMES: &[&str] = &[
     "parser.many",
     "catch",
     "throw",
+    // T1.2 (ADR-0034/0044) joins the dynamic-scope pair's send side:
+    // `use` dispatches (a runtime builtin — the sent predicate may be bound
+    // at run time); `provide` never does (lowering rewrites its
+    // predicate-position calls first — the catch precedent, and its stored-
+    // clause serialization shape below). Both feed the lowering collision
+    // check and seed the printer.
+    "provide",
+    "use",
     // Phase ⑤ (ADR-0022(g) as amended): the database surface. `db.datom`
     // dispatches as a row-walking generator (the Cont::DatomRows state);
     // `db.query` as the planned unit (Cont::QueryJoin); `db.transact`/
@@ -775,17 +783,19 @@ pub fn fail0(_m: &mut Machine, _args: &[Term], _cont: Option<&Cont>) -> Flow {
     Flow::Fail
 }
 
-/// `log/1` — the one effect: deref the argument, render it display-style,
-/// one line to the machine's output sink; proceed. Materialization failure
-/// (non-ground map key) is predicate failure.
+/// `log/1` — the base log effect (ADR-0044 decision 3): the call sends
+/// `log(value)` through the receiver chain. The native root handler renders
+/// display-style to the output sink (the ADR-0022(g) stand-in's behavior,
+/// now delivered through the machinery), and a user
+/// `provide(log(x):: ... end, [...])` shadows it innermost-first — ADR-0018's
+/// deterministic-testing mechanism needs nothing new. Materialization
+/// failure (non-ground map key) is predicate failure (unchanged).
 pub fn log1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let v = match materialize(&m.subst, &args[0]) {
         Some(v) => v,
         None => return Flow::Fail,
     };
-    let line = printer::render_display(&v, &m.idents);
-    m.emit(format!("{line}\n"));
-    Flow::Proceed
+    m.send(crate::value::Value::box_(crate::idents::id("log"), vec![v]))
 }
 
 /// `throw/1` — `throw(value)` (ADR-0011 decision 6: the payload is an
@@ -807,6 +817,22 @@ pub fn log1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 pub fn throw1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     match materialize(&m.subst, &args[0]) {
         Some(v) => Flow::Throw(v),
+        None => Flow::Fail, // non-ground map key: predicate failure (ADR-0004)
+    }
+}
+
+/// `use/1` — send a predicate to the dynamically-scoped receivers
+/// (language.md § Dynamic Scope, ADR-0034/0044). A runtime builtin like
+/// `throw` — the sent predicate may be computed or variable-bound at run
+/// time. A committed handler's solutions are the use's solutions (the
+/// splice is literal, ADR-0044 decision 1); an unmatched send bubbles as
+/// the reserved marker (decision 4) — the machine's unwind path services it
+/// with no catch, and the root boundary renders `db.error.unhandled(sent)`.
+/// Materialization failure (non-ground map key) is predicate failure — the
+/// throw1 precedent.
+pub fn use1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    match materialize(&m.subst, &args[0]) {
+        Some(sent) => m.send(sent),
         None => Flow::Fail, // non-ground map key: predicate failure (ADR-0004)
     }
 }
@@ -1886,6 +1912,34 @@ fn stored_predicates(m: &Machine, v: &Value) -> Result<Vec<Predicate>, Value> {
                 handler_body.extend(stored_predicates(m, g)?);
             }
             Ok(vec![Predicate::Catch {
+                pattern: value_to_term(&citems[0])?,
+                handler_body,
+                body: block(1)?,
+            }])
+        }
+        "provide" => {
+            // T1.2 (ADR-0034/0044): the send-side mirror of the catch arm —
+            // `provide(clause(patternValue, [handler predicate values]),
+            // [body predicate values])`. Never runs from a value alone; the
+            // reconstruction is the loader's read side.
+            if items.len() != 2 {
+                return Err(type_mismatch(
+                    "provide handler and body",
+                    &items.len().to_string(),
+                ));
+            }
+            let (cid, citems) = items[0]
+                .resolve_box()
+                .map_err(|_| type_mismatch("clause", items[0].type_name()))?;
+            if cid != crate::idents::CLAUSE || citems.len() != 2 {
+                return Err(type_mismatch("clause", items[0].type_name()));
+            }
+            let list = stored_list(&citems[1])?;
+            let mut handler_body = Vec::with_capacity(list.len());
+            for g in list.iter() {
+                handler_body.extend(stored_predicates(m, g)?);
+            }
+            Ok(vec![Predicate::Provide {
                 pattern: value_to_term(&citems[0])?,
                 handler_body,
                 body: block(1)?,

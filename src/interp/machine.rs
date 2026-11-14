@@ -113,14 +113,53 @@ enum Resume {
         pattern: Term,
         handler_body: Vec<Predicate>,
     },
+    /// The provide receiver's extent marker (ADR-0044): pushed when a
+    /// `Predicate::Provide` registers its receiver — the CP snapshot (pending
+    /// predicates + subst + receiver stack as of the provide entry, taken
+    /// BEFORE the registration) is the extent boundary. Popped by ordinary
+    /// backtracking past an exhausted provide body (contributes nothing —
+    /// the provide is not a generator) and discarded by unwind past it (a
+    /// throw aborts the body): either pop restores the pre-registration
+    /// receiver stack, deregistering the receiver. Forward completion is
+    /// the [`Predicate::ProvideExit`] marker's job — the receiver stack is
+    /// snapshot/restored, not truncated, so re-entry through backtracking
+    /// re-carries the registration (a body generator's re-entry keeps its
+    /// receiver visible).
+    ProvideBody,
 }
 
 /// A suspended alternative: the predicates still to prove, the subst as of the
-/// choice, and the generator re-entry.
+/// choice, the generator re-entry, and the receiver-state snapshots (see the
+/// field comments).
 struct ChoicePoint {
     predicates: VecDeque<Predicate>,
     subst: Subst,
     resume: Resume,
+    /// The receiver stack as of the choice (persistent vector — the clone is
+    /// O(1)). Restored on pop, so provide-receiver deregistration (ADR-0044
+    /// decision 2's extent rule) rides every pop path and re-entry through
+    /// backtracking re-carries the registrations that were live at the
+    /// choice.
+    receivers: im::Vector<Receiver>,
+    /// The servicing exclusion as of the choice — restored on pop, so
+    /// re-entering a handler body through backtracking keeps skipping self
+    /// (delegation inside re-entered handler solutions still terminates).
+    servicing: Vec<u64>,
+}
+
+/// A registered provide receiver (ADR-0034/0044): the handler head pattern
+/// and body, plus the registration serial — the servicing exclusion's
+/// handle and the `HandlerExit` marker's payload. Native base handlers (log
+/// — `random`/`random.in_range`/`uuid.now` join with T1.5) are NOT frames:
+/// the send path falls through to them after the stack walk misses, so user
+/// provides shadow innermost-first and delegation reaches the native
+/// handler (ADR-0044 decision 3) with no extent bookkeeping for
+/// always-live context.
+#[derive(Clone)]
+struct Receiver {
+    id: u64,
+    pattern: Term,
+    handler_body: Vec<Predicate>,
 }
 
 pub struct Machine {
@@ -177,6 +216,31 @@ pub struct Machine {
     /// one writer (tests capture it); the REPL drains at each yield point,
     /// which preserves ordering against solution lines.
     emitted: VecDeque<String>,
+    /// Registered provide receivers, innermost at the end (T1.2,
+    /// ADR-0034/0044). A persistent vector: choicepoints snapshot it O(1)
+    /// and restore on pop, so extents ride the machine's frames — a
+    /// receiver's registration is live exactly while its provide body
+    /// executes (forward completion deregisters via the spliced
+    /// [`Predicate::ProvideExit`] marker; backtrack/unwind restore the
+    /// pre-registration snapshots; re-entry through body choicepoints
+    /// restores the registration). NOT checkpointed per collection beyond
+    /// the save/restore in `for_each_solution` — dynamic scope crosses
+    /// embedded enumerations (a `use` inside a collect body must find outer
+    /// receivers).
+    receivers: im::Vector<Receiver>,
+    /// Registration serial for receivers — monotonic within a machine,
+    /// never reused (an id's exclusion can never outlive its receiver).
+    next_receiver: u64,
+    /// The servicing exclusion (ADR-0034 rule 2 — a running receiver is not
+    /// its own receiver): ids of receivers whose handler bodies are
+    /// currently executing, stacked by nested delegation. The send path
+    /// skips every id here — read transitively, a delegation chain
+    /// terminates among in-flight handlers and a committed receiver is
+    /// never re-entered mid-service. A handler body's entry pushes its id;
+    /// the spliced [`Predicate::HandlerExit`] marker pops it when the body
+    /// completes; choicepoints snapshot the whole exclusion (restored on
+    /// pop) so re-entered handler solutions skip self again.
+    servicing: Vec<u64>,
     /// Dynamically-registered builtins — test-only in phase 1 (the static
     /// table dispatches by match; a generator builtin needs registration).
     #[cfg(test)]
@@ -230,6 +294,9 @@ impl Machine {
             witness_seen: std::collections::HashSet::new(),
             next_witness: 0,
             emitted: VecDeque::new(),
+            receivers: im::Vector::new(),
+            next_receiver: 0,
+            servicing: Vec::new(),
             #[cfg(test)]
             registered: std::collections::HashMap::new(),
         };
@@ -366,6 +433,11 @@ impl Machine {
         self.subst = Subst::default();
         self.predicates = VecDeque::from([predicate]);
         self.choicepoints.clear();
+        // Receiver state is per-enumeration: no frame from a prior ask can
+        // survive (their CPs were cleared, but the stacks themselves need the
+        // reset — a stale receiver would service this entry's sends).
+        self.receivers = im::Vector::new();
+        self.servicing.clear();
         self.emitted.clear();
         self.named = named;
         self.resuming = false;
@@ -382,6 +454,93 @@ impl Machine {
     /// normal dispatch path, so generators compose through apply).
     pub(crate) fn push_goal_front(&mut self, g: Predicate) {
         self.predicates.push_front(g);
+    }
+
+    /// Push a choicepoint, snapshotting the receiver extent + servicing
+    /// exclusion as of the choice (ADR-0044 decision 2: extents ride the
+    /// machine's frames). The one construction site for every choicepoint —
+    /// the per-choice snapshots cannot be forgotten at any of the push
+    /// arms.
+    fn push_choicepoint(&mut self, predicates: VecDeque<Predicate>, subst: Subst, resume: Resume) {
+        self.choicepoints.push(ChoicePoint {
+            predicates,
+            subst,
+            resume,
+            receivers: self.receivers.clone(),
+            servicing: self.servicing.clone(),
+        });
+    }
+
+    /// Pop one choicepoint, restoring its predicates + subst AND the
+    /// snapshotted receiver stack (provide-receiver deregistration, ADR-0044
+    /// decision 2) and servicing exclusion (so re-entering a handler body
+    /// through backtracking keeps skipping self). Both pop paths — ordinary
+    /// backtracking and throw unwinding — go through here.
+    fn pop_choicepoint(&mut self) -> Option<ChoicePoint> {
+        let cp = self.choicepoints.pop()?;
+        self.receivers = cp.receivers.clone();
+        self.servicing = cp.servicing.clone();
+        Some(cp)
+    }
+
+    /// The send path (T1.2, ADR-0034 selection + ADR-0044 machinery): consult
+    /// provide receivers innermost-first, skipping the servicing exclusion; a
+    /// head match COMMITS the receiver — its handler body is spliced at the
+    /// send site (the splice is literal: no state restore, the send site's
+    /// subst and pending predicates stay, ADR-0044 decision 1), each handler
+    /// solution is one send solution, and a [`Predicate::HandlerExit`]
+    /// marker after the body ends the servicing exclusion when the body
+    /// completes, so the continuation after the resume point finds the
+    /// receiver again. No match on the stack falls through to the native
+    /// base handlers (ADR-0044 decision 3 — root-provided natives, shadowed
+    /// innermost-first by user provides, reachable by delegation because the
+    /// fallthrough is not a frame). Still no match: the send is unmatched —
+    /// the reserved bubble marker (decision 4) unwinds past every catch and
+    /// renders `db.error.unhandled(sent)` at the root boundary.
+    pub(crate) fn send(&mut self, sent: Value) -> Flow {
+        for idx in (0..self.receivers.len()).rev() {
+            let (id, pattern) = {
+                let r = &self.receivers[idx];
+                (r.id, r.pattern.clone())
+            };
+            // Skip-self is transitive: every in-flight handler body is
+            // skipped, so delegation chains terminate and a committed
+            // receiver is never re-entered mid-service (ADR-0034 rule 2
+            // read across nesting).
+            if self.servicing.contains(&id) {
+                continue;
+            }
+            if !self.receiver_head_matches(&pattern, &sent) {
+                continue; // declines — the search continues outward
+            }
+            // Committed: splice the body ++ exit marker at the send site.
+            // The receiver stays registered (unlike the consumed catch) —
+            // its extent is the provide body's, and subsequent sends inside
+            // that extent find it again.
+            let handler_body = self.receivers[idx].handler_body.clone();
+            self.servicing.push(id);
+            // Splice body ++ exit marker, built back-to-front (the IfElse
+            // arm's discipline): the marker lands BEHIND the body, so it
+            // runs when the body's solution completes.
+            self.predicates
+                .push_front(Predicate::HandlerExit { receiver: id });
+            for g in handler_body.into_iter().rev() {
+                self.predicates.push_front(g);
+            }
+            return Flow::Proceed;
+        }
+        // Native base handlers (ADR-0044 decision 3). T1.2 ships the log
+        // base handler — display-style render to the output sink, the
+        // ADR-0022(g) stand-in's behavior delivered through the receiver
+        // chain. random/random.in_range/uuid.now join with T1.5.
+        if let crate::value::ValueData::Box { id, items } = &*sent.0 {
+            if *id == crate::idents::id("log") && items.len() == 1 {
+                let line = crate::interp::printer::render_display(&items[0], &self.idents);
+                self.emit(format!("{line}\n"));
+                return Flow::Proceed;
+            }
+        }
+        Flow::Throw(unmatched_use_marker(sent))
     }
 
     /// Dispatch one call. Static builtin table first, then the session
@@ -483,6 +642,11 @@ impl Machine {
             ("parser.alt", 3) => builtins::parser_alt(self, args, cont),
             ("parser.many", 2) => builtins::parser_many(self, args, cont),
             ("throw", 1) => builtins::throw1(self, args, cont),
+            // T1.2 (ADR-0034/0044): `use` dispatches (a runtime builtin like
+            // `throw` — the sent predicate may be computed or variable-bound
+            // at run time); `provide` has NO arm (lowering rewrites its
+            // predicate-position calls first — the catch precedent).
+            ("use", 1) => builtins::use1(self, args, cont),
             // Phase ⑤: the database surface (ADR-0021's middle layer + the
             // write stand-ins). `db.datom` is a row-walking generator;
             // `db.query` the planned unit (data-in/data-out); `db.transact`/
@@ -784,14 +948,15 @@ impl Machine {
                         // else block splices in front of the same remaining
                         // predicates — else runs at the IfElse's position.
                         let remaining = self.predicates.clone();
-                        self.choicepoints.push(ChoicePoint {
-                            predicates: remaining,
-                            subst: before,
-                            resume: Resume::IfElseGuard {
+                        let subst = before;
+                        self.push_choicepoint(
+                            remaining,
+                            subst,
+                            Resume::IfElseGuard {
                                 else_predicates,
                                 owner,
                             },
-                        });
+                        );
                         for g in then_predicates.into_iter().rev() {
                             self.predicates.push_front(g);
                         }
@@ -807,6 +972,72 @@ impl Machine {
                         // `owner`. Deterministic — no dispatch, no
                         // choicepoint.
                         self.witness_seen.insert(owner);
+                    }
+                    Predicate::HandlerExit { receiver } => {
+                        // Internal marker (never in stored IR): the send path
+                        // splices it after a committed handler body; running
+                        // it ends that body execution's servicing exclusion,
+                        // so the continuation after the resume point — the
+                        // provide body's own code — finds the receiver again
+                        // (ADR-0044 decision 1). Backtracking into the body
+                        // re-enters through choicepoints whose servicing
+                        // snapshots re-carry the exclusion (restored by
+                        // `pop_choicepoint`), so delegation inside re-entered
+                        // solutions still skips self. The guard matches the
+                        // TOP of the stack: nested delegation pops its own id
+                        // only. Deterministic — no dispatch, no choicepoint.
+                        if self.servicing.last() == Some(&receiver) {
+                            self.servicing.pop();
+                        }
+                    }
+                    Predicate::Provide {
+                        pattern,
+                        handler_body,
+                        body,
+                    } => {
+                        // The dynamic-scope effect handler (language.md
+                        // § Dynamic Scope, ADR-0034/0044): push the extent
+                        // choicepoint FIRST (its receivers snapshot is the
+                        // pre-registration stack — its pop deregisters), then
+                        // register the receiver, then splice body ++ exit
+                        // marker (the marker handles forward completion — a
+                        // send after the provide call is out of the extent;
+                        // ADR-0044 decision 2). Backtrack/unwind past the form
+                        // restore the pre-registration snapshot; re-entry
+                        // through body choicepoints restores the registration.
+                        // Deterministic at entry — no dispatch, no choicepoint
+                        // of its own; the receiver persists across events
+                        // (unlike the consumed catch), and skip-self while its
+                        // handler runs is the servicing exclusion's job.
+                        let id = self.next_receiver;
+                        self.next_receiver += 1;
+                        let (predicates, subst) = (self.predicates.clone(), self.subst.clone());
+                        self.push_choicepoint(predicates, subst, Resume::ProvideBody);
+                        self.receivers.push_back(Receiver {
+                            id,
+                            pattern,
+                            handler_body,
+                        });
+                        // Body ++ ProvideExit, built back-to-front: the
+                        // marker lands BEHIND the body.
+                        self.predicates
+                            .push_front(Predicate::ProvideExit { receiver: id });
+                        for g in body.into_iter().rev() {
+                            self.predicates.push_front(g);
+                        }
+                    }
+                    Predicate::ProvideExit { receiver } => {
+                        // Internal marker (never in stored IR): spliced by
+                        // the Provide arm after the body; running it
+                        // deregisters the receiver — forward completion ends
+                        // the extent (ADR-0044 decision 2), so a send later
+                        // in the same conjunction does not find it. Innermost
+                        // check: nested provides exit LIFO. Re-entry through
+                        // backtracking restores the registration via the body
+                        // choicepoints' receiver snapshots.
+                        if self.receivers.back().map(|r| r.id) == Some(receiver) {
+                            self.receivers.pop_back();
+                        }
                     }
                     Predicate::Catch {
                         pattern,
@@ -833,14 +1064,15 @@ impl Machine {
                         // keeps popping: the catch contributes nothing further
                         // (it is not a generator). Deterministic at entry —
                         // no dispatch.
-                        self.choicepoints.push(ChoicePoint {
-                            predicates: self.predicates.clone(),
-                            subst: self.subst.clone(),
-                            resume: Resume::Catch {
+                        let (predicates, subst) = (self.predicates.clone(), self.subst.clone());
+                        self.push_choicepoint(
+                            predicates,
+                            subst,
+                            Resume::Catch {
                                 pattern,
                                 handler_body,
                             },
-                        });
+                        );
                         for g in body.into_iter().rev() {
                             self.predicates.push_front(g);
                         }
@@ -878,11 +1110,12 @@ impl Machine {
                                 break 'run;
                             }
                             Flow::Choice(cont) => {
-                                self.choicepoints.push(ChoicePoint {
-                                    predicates: self.predicates.clone(),
-                                    subst: before,
-                                    resume: Resume::Builtin { head, args, cont },
-                                });
+                                let (predicates, subst) = (self.predicates.clone(), before);
+                                self.push_choicepoint(
+                                    predicates,
+                                    subst,
+                                    Resume::Builtin { head, args, cont },
+                                );
                             }
                             Flow::Throw(v) => match self.unwind_throw(v) {
                                 // Caught: the handler body is spliced onto the
@@ -920,7 +1153,7 @@ impl Machine {
     /// unwind entry point — the same handler search as a builtin throw).
     fn backtrack(&mut self) -> Backtrack {
         loop {
-            let Some(cp) = self.choicepoints.pop() else {
+            let Some(cp) = self.pop_choicepoint() else {
                 return Backtrack::Exhausted;
             };
             self.predicates = cp.predicates;
@@ -932,6 +1165,15 @@ impl Machine {
                     // it during unwind, so a caught throw never reaches this
                     // arm). The catch is not a generator — it contributes
                     // nothing further; keep popping outward.
+                    continue;
+                }
+                Resume::ProvideBody => {
+                    // Ordinary backtracking past an exhausted provide body:
+                    // contributes nothing further (the provide is not a
+                    // generator). The receiver deregistration already
+                    // happened in pop_choicepoint's truncation — this pop IS
+                    // the extent boundary (ADR-0044 decision 2). Keep popping
+                    // outward.
                     continue;
                 }
                 Resume::IfElseGuard {
@@ -984,15 +1226,16 @@ impl Machine {
                         Flow::Proceed => return Backtrack::Resumed, // exhausted cleanly
                         Flow::Fail => continue,                     // backtrack further out
                         Flow::Choice(next) => {
-                            self.choicepoints.push(ChoicePoint {
-                                predicates: self.predicates.clone(),
-                                subst: before,
-                                resume: Resume::Builtin {
+                            let (predicates, subst) = (self.predicates.clone(), before);
+                            self.push_choicepoint(
+                                predicates,
+                                subst,
+                                Resume::Builtin {
                                     head,
                                     args,
                                     cont: next,
                                 },
-                            });
+                            );
                             return Backtrack::Resumed;
                         }
                         Flow::Throw(v) => return self.unwind_throw(v),
@@ -1034,11 +1277,20 @@ impl Machine {
     /// from caught throws are harmless and cleared by the next `ask`.
     fn unwind_throw(&mut self, v: Value) -> Backtrack {
         loop {
-            let Some(cp) = self.choicepoints.pop() else {
+            let Some(cp) = self.pop_choicepoint() else {
                 return Backtrack::Thrown(v);
             };
             self.predicates = cp.predicates;
             self.subst = cp.subst;
+            // An unmatched use's bubble (ADR-0044 decision 4) services no
+            // catch: the reserved marker passes every receiver — catches
+            // serve throws, provides serve sends, the channels stay separate
+            // under the taxonomy. The truncations pop_choicepoint performed
+            // on the way past are correct: the bubble aborts every body it
+            // crosses, provides included.
+            if is_unmatched_use(&v) {
+                continue;
+            }
             match cp.resume {
                 Resume::Catch {
                     pattern,
@@ -1057,7 +1309,7 @@ impl Machine {
                     // No match: keep popping (the CP is consumed — one event
                     // per catch).
                 }
-                Resume::Builtin { .. } | Resume::IfElseGuard { .. } => {}
+                Resume::Builtin { .. } | Resume::IfElseGuard { .. } | Resume::ProvideBody => {}
             }
         }
     }
@@ -1183,6 +1435,17 @@ impl Machine {
         let saved_choicepoints = std::mem::take(&mut self.choicepoints);
         let saved_subst = self.subst.clone();
         let saved_resuming = self.resuming;
+        // The servicing exclusion and the receiver stack are checkpointed:
+        // a send inside the enumeration splices a handler body in the
+        // temporary state (pushing an id); without the restore, the
+        // exclusion would leak past the collection's exit into the caller's
+        // state, and a receiver registered inside could leak past its form's
+        // extent. Both restores are O(1) (a Vec swap and a persistent-vector
+        // clone). Dynamic scope still crosses the enumeration: receivers
+        // registered OUTSIDE are visible inside (the saved stack is
+        // restored, not cleared).
+        let saved_servicing = std::mem::take(&mut self.servicing);
+        let saved_receivers = self.receivers.clone();
         self.resuming = false;
         let result = loop {
             match self.step() {
@@ -1195,6 +1458,8 @@ impl Machine {
         self.choicepoints = saved_choicepoints;
         self.subst = saved_subst;
         self.resuming = saved_resuming;
+        self.servicing = saved_servicing;
+        self.receivers = saved_receivers;
         result
     }
 
@@ -1218,6 +1483,39 @@ impl Default for Machine {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Is `v` the unmatched-use bubble marker? (ADR-0044 decision 4 — the
+/// reserved tag: the pinned derivation of an engine-reserved name, carrying
+/// the sent predicate in slot 0. `unwind_throw` never services it with a
+/// catch; the root boundary unwraps it via [`unmatched_use_payload`].)
+fn is_unmatched_use(v: &Value) -> bool {
+    matches!(
+        &*v.0,
+        crate::value::ValueData::Box { id, items }
+            if *id == crate::idents::id("db.unhandled.use") && items.len() == 1
+    )
+}
+
+/// The unmatched-use bubble marker (ADR-0044 decision 4): a reserved-tag box
+/// carrying the sent predicate in slot 0.
+fn unmatched_use_marker(sent: Value) -> Value {
+    Value::box_(crate::idents::id("db.unhandled.use"), vec![sent])
+}
+
+/// The root boundary's view of a thrown value (ADR-0044 decision 4): an
+/// unmatched use arrives as the reserved bubble marker — unwrap it so the
+/// SENT PREDICATE is what `db.error.unhandled` carries; any other thrown
+/// value passes through unchanged.
+pub(crate) fn unmatched_use_payload(v: &Value) -> Value {
+    if let crate::value::ValueData::Box { id, items } = &*v.0 {
+        if *id == crate::idents::id("db.unhandled.use")
+            && let Some(sent) = items.front()
+        {
+            return sent.clone();
+        }
+    }
+    v.clone()
 }
 
 /// Alpha-rename an IR term for a clause call (also the collect builtins'
@@ -1272,13 +1570,13 @@ pub(crate) fn rename_term(map: &mut HashMap<VarId, VarId>, t: &Term) -> Term {
 /// clause term too, so a definition registered from inside a called clause
 /// carries only fresh per-call ids (idempotent under replace semantics).
 /// An `IfElse` alpha-renames all three block vectors with the shared map —
-/// clause calls rename it like anything else. A `Catch` renames its pattern
-/// and both predicate vectors with the shared map: enclosing-scope co-reference
-/// is exactly what the shared map preserves (the handler's pattern and body
-/// co-refer with the catch's body and the predicates after it — one call-level
-/// renaming keeps them co-referential). `Witness` never appears in
-/// stored IR (it is machine-synthesized inside a running IfElse splice), so
-/// its arm is a trivial identity for match totality.
+/// clause calls rename it like anything else. A `Catch`/`Provide` renames its
+/// pattern and both predicate vectors with the shared map: enclosing-scope co-
+/// reference is exactly what the shared map preserves (the handler's pattern
+/// and body co-refer with the construct's body and the predicates after it —
+/// one call-level renaming keeps them co-referential). `Witness`/`HandlerExit`
+/// never appear in stored IR (machine-synthesized inside a running splice), so
+/// their arms are trivial identities for match totality.
 pub(crate) fn rename_predicate(map: &mut HashMap<VarId, VarId>, g: &Predicate) -> Predicate {
     match g {
         Predicate::Call { head, args } => Predicate::Call {
@@ -1322,6 +1620,33 @@ pub(crate) fn rename_predicate(map: &mut HashMap<VarId, VarId>, g: &Predicate) -
                 .map(|g| rename_predicate(map, g))
                 .collect(),
             body: body.iter().map(|g| rename_predicate(map, g)).collect(),
+        },
+        Predicate::Provide {
+            pattern,
+            handler_body,
+            body,
+        } => Predicate::Provide {
+            // The Catch arm's discipline: pattern, handler body, and provide
+            // body rename with the SHARED map — enclosing-scope co-reference
+            // is exactly what one call-level renaming preserves (the
+            // handler's pattern co-refers with the provide body's variables
+            // and the predicates after the provide call).
+            pattern: rename_term(map, pattern),
+            handler_body: handler_body
+                .iter()
+                .map(|g| rename_predicate(map, g))
+                .collect(),
+            body: body.iter().map(|g| rename_predicate(map, g)).collect(),
+        },
+        Predicate::HandlerExit { receiver } => Predicate::HandlerExit {
+            // Never in stored IR (the Witness discipline): machine-
+            // synthesized inside a running send splice; trivial identity for
+            // match totality.
+            receiver: *receiver,
+        },
+        Predicate::ProvideExit { receiver } => Predicate::ProvideExit {
+            // Same discipline as HandlerExit.
+            receiver: *receiver,
         },
     }
 }
@@ -1408,6 +1733,255 @@ mod tests {
     /// box, and its message text is unchanged from the string era.
     fn thrown_message(v: &Value) -> String {
         crate::interp::printer::error_message(v, &Idents::new()).unwrap_or_else(|| thrown_string(v))
+    }
+
+    /// Run a snippet, returning (solutions, emitted log lines) — the effects
+    /// tests' window on the receiver machinery (T1.2). Log lines carry their
+    /// trailing newline (the output sink's record format).
+    fn run_with_log(src: &str) -> (Vec<Result<Vec<(String, Value)>, Value>>, Vec<String>) {
+        let items = parse_top(src).expect("parse failed");
+        let mut machine = Machine::new();
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");
+        let mut sols = machine.ask(predicate, named);
+        let mut out = Vec::new();
+        for s in sols.by_ref() {
+            out.push(s.map(|sol| sol.bindings));
+        }
+        (out, sols.take_emitted())
+    }
+
+    fn log_lines(lines: &[String]) -> Vec<&str> {
+        lines.iter().map(|l| l.trim_end()).collect()
+    }
+
+    fn solution_count(results: &[Result<Vec<(String, Value)>, Value>]) -> usize {
+        results.iter().map(|r| if r.is_ok() { 1 } else { 0 }).sum()
+    }
+
+    /// Assert the result list is exactly one Err carrying the unmatched-use
+    /// bubble marker (ADR-0044 decision 4), returning the unwrapped sent
+    /// predicate.
+    fn assert_unmatched_use(results: &[Result<Vec<(String, Value)>, Value>]) -> Value {
+        assert_eq!(results.len(), 1, "one thrown step");
+        let Err(v) = &results[0] else {
+            panic!("expected the unmatched-use marker, got a solution")
+        };
+        assert!(
+            matches!(&*v.0, crate::value::ValueData::Box { id, .. }
+                if *id == crate::idents::id("db.unhandled.use")),
+            "expected the reserved bubble marker, got {v:?}"
+        );
+        crate::interp::machine::unmatched_use_payload(v)
+    }
+
+    // ---- T1.2: the provide/use receiver machinery (ADR-0034/0044) ----
+
+    #[test]
+    fn resume_at_use_site_the_abcd_order() {
+        // The language.md § Dynamic Scope example (the doc-example
+        // graduation runs the same text in doc_tests.rs): the handler body
+        // runs with the use site's bindings and control resumes at the use
+        // site — A, B, C, D.
+        let (results, emitted) = run_with_log(concat!(
+            "provide(foo(result, input)::\n",
+            "    log(\"B\")\n",
+            "    result = \"result\"\n",
+            "end, [\n",
+            "    log(\"A\")\n",
+            "    use(foo(result, \"input\"))\n",
+            "    log(\"C\")\n",
+            "] )\n",
+            "log(\"D\")"
+        ));
+        assert_eq!(log_lines(&emitted), vec!["A", "B", "C", "D"]);
+        assert_eq!(solution_count(&results), 1);
+    }
+
+    #[test]
+    fn handler_failure_is_ordinary_failure_at_the_use_site() {
+        // ADR-0034 decision 3 / ADR-0044 decision 1: a committed handler's
+        // body failure gives the use zero solutions, consumed by ordinary
+        // control flow — the provide body prunes, D never logs, and nothing
+        // retries elsewhere (commitment never re-opens).
+        let (results, emitted) = run_with_log(concat!(
+            "provide(h(x):: fail() end, [\n",
+            "    log(\"A\")\n",
+            "    use(h(1))\n",
+            "    log(\"D\")\n",
+            "])"
+        ));
+        assert_eq!(log_lines(&emitted), vec!["A"]);
+        assert_eq!(solution_count(&results), 0);
+    }
+
+    #[test]
+    fn handler_bodies_are_searched_multi_solution() {
+        // ADR-0044 decision 1: the splice is literal — each handler-body
+        // solution is one solution of the send, in DFS order; bindings made
+        // in the handler flow into the continuation.
+        let (results, _emitted) = run_with_log(concat!(
+            "provide(h(x)::\n",
+            "    range.to(i, 1, 3)\n",
+            "    x = i * 10\n",
+            "end, [use(h(y))])"
+        ));
+        assert_eq!(solution_count(&results), 2);
+        let ys: Vec<i64> = results
+            .iter()
+            .filter_map(|r| r.as_ref().ok())
+            .map(|b| int_binding(b, "y"))
+            .collect();
+        assert_eq!(ys, vec![10, 20]);
+    }
+
+    #[test]
+    fn backtracking_reenters_the_committed_handler_body() {
+        // The searched-handler rule across backtracking: the continuation
+        // runs per handler solution; its failure re-enters the committed
+        // body for the next solution (never re-selection — the outer
+        // receiver is not consulted on exhaustion, ADR-0044 decision 1).
+        let (results, emitted) = run_with_log(concat!(
+            "provide(h(x):: range.to(x, 1, 3) end, [\n",
+            "    provide(outer(x):: log(\"reselect\") end, [ok()])\n",
+            "    use(h(y))\n",
+            "    log(\"after\")\n",
+            "    fail()\n",
+            "])"
+        ));
+        // Two handler solutions, each logging "after" once; the outer
+        // receiver never services anything (exhaustion is failure, not
+        // re-selection).
+        assert_eq!(log_lines(&emitted), vec!["after", "after"]);
+        assert_eq!(solution_count(&results), 0);
+    }
+
+    #[test]
+    fn delegation_skips_the_running_receiver() {
+        // ADR-0034 rules 2+4: a provide handler delegates by useing the same
+        // predicate again — the running receiver is not its own receiver, so
+        // the outer one services the delegated send.
+        let (results, emitted) = run_with_log(concat!(
+            "provide(h(x):: log(\"outer\") end, [\n",
+            "    provide(h(x):: log(\"inner\") use(h(x)) end, [use(h(1))])\n",
+            "])"
+        ));
+        assert_eq!(log_lines(&emitted), vec!["inner", "outer"]);
+        assert_eq!(solution_count(&results), 1);
+    }
+
+    #[test]
+    fn delegation_inside_reentered_handler_solutions_still_skips_self() {
+        // The servicing exclusion survives backtracking INTO the handler
+        // body: solution 2's delegation use must still skip the running
+        // receiver (the choicepoint servicing snapshot), or the inner
+        // provide would service its own delegation and never terminate.
+        let (results, emitted) = run_with_log(concat!(
+            "provide(h(x):: log(\"outer\") end, [\n",
+            "    provide(h(x):: range.to(i, 1, 3) use(h(x)) end, [use(h(1))])\n",
+            "])"
+        ));
+        assert_eq!(log_lines(&emitted), vec!["outer", "outer"]);
+        assert_eq!(solution_count(&results), 2);
+    }
+
+    #[test]
+    fn nested_handler_splices_service_in_order() {
+        // One handler body sending to another receiver: the inner send
+        // commits the next receiver that matches (skip-self only excludes
+        // the running one), runs to ITS resume point inside the outer
+        // handler's execution, and control unwinds naturally.
+        let (results, emitted) = run_with_log(concat!(
+            "provide(k(x):: log(\"k\") end, [\n",
+            "    provide(j(x):: use(k(x)) log(\"j-done\") end, [use(j(1))])\n",
+            "])"
+        ));
+        assert_eq!(log_lines(&emitted), vec!["k", "j-done"]);
+        assert_eq!(solution_count(&results), 1);
+    }
+
+    #[test]
+    fn receiver_extent_ends_with_the_provide_body() {
+        // ADR-0044 decision 2: the receiver is visible only within its
+        // body's execution — a send after the provide completes is unmatched.
+        let results = run(concat!("provide(h(x):: ok() end, [ok()])\n", "use(h(1))"));
+        let sent = assert_unmatched_use(&results);
+        assert!(
+            matches!(&*sent.0, crate::value::ValueData::Box { id, .. }
+                if *id == crate::idents::id("h")),
+            "the marker's payload is the sent predicate, got {sent:?}"
+        );
+    }
+
+    #[test]
+    fn catch_never_services_a_use() {
+        // ADR-0044 decision 4: the unmatched-use bubble services no catch on
+        // the way out — catches serve throws, provides serve sends, the
+        // channels stay separate.
+        let results = run("catch(err:: log(\"caught\") end, [use(h(1))])");
+        assert_unmatched_use(&results);
+    }
+
+    #[test]
+    fn user_provide_shadows_the_log_base_handler() {
+        // ADR-0044 decision 3: the root base handlers are shadowed
+        // innermost-first; the user handler's OWN log send skips self (the
+        // servicing exclusion) and reaches the native base handler.
+        let (_results, emitted) = run_with_log(concat!(
+            "provide(log(x):: log(\"user\") ok() end, [log(5)])"
+        ));
+        assert_eq!(log_lines(&emitted), vec!["user"]);
+    }
+
+    #[test]
+    fn log_reaches_the_native_base_handler_through_the_channel() {
+        // The ADR-0022(g) stand-in's behavior on the machinery: log/1 sends
+        // and the native root handler renders — including from inside an
+        // embedded enumeration, where dynamic scope crosses the collect's
+        // checkpoint boundary (the receivers stack survives the save/restore).
+        let (results, emitted) = run_with_log("L = [x for range.to(x, 1, 3) log(\"iter\")]");
+        assert_eq!(log_lines(&emitted), vec!["iter", "iter"]);
+        assert_eq!(solution_count(&results), 1);
+    }
+
+    #[test]
+    fn bindings_flow_through_the_splice() {
+        // ADR-0044 decision 1: the handler head unifies with the sent value
+        // in the send site's environment — the output-slot idiom
+        // (`use(h(y))` binding y) is this rule, not a special case.
+        let (results, _emitted) = run_with_log("provide(h(x):: x = 42 end, [use(h(y))])");
+        assert_eq!(solution_count(&results), 1);
+        assert_eq!(int_binding(results[0].as_ref().unwrap(), "y"), 42);
+    }
+
+    #[test]
+    fn schema_heads_match_provide_sends_by_family() {
+        // ADR-0034 decision 5 applies symmetrically to provides: a head
+        // naming a schema matches family membership, the single slot unifies
+        // with the whole sent value.
+        let (results, emitted) = run_with_log(concat!(
+            "provide(db.error(err):: log(\"family\") err = err end, [\n",
+            "    use(db.error.not_found(\"x\"))\n",
+            "])"
+        ));
+        assert_eq!(log_lines(&emitted), vec!["family"]);
+        assert_eq!(solution_count(&results), 1);
+    }
+
+    #[test]
+    fn unhandled_throw_still_renders_the_thrown_value() {
+        // Boundary discipline unchanged for throws: the raw payload rides
+        // out (the ADR-0022(h) wrap); only the use bubble unwraps.
+        let results = run("throw(boom(7))");
+        assert_eq!(results.len(), 1);
+        let Err(v) = &results[0] else {
+            panic!("expected the throw")
+        };
+        assert!(
+            matches!(&*v.0, crate::value::ValueData::Box { id, .. }
+                if *id == crate::idents::id("boom")),
+            "the raw thrown value surfaces, got {v:?}"
+        );
     }
 
     #[test]

@@ -135,19 +135,18 @@ Two primitive pairs implement dynamically-scoped communication between a sender 
 **`provide(clause, [body...])` / `use(predicate)`.** `provide` defines a dynamically-scoped predicate, accessible via `use` in predicates executing in the scope of the body:
 
 ```
-// use a value in a child:
-log("A")
-use(foo(result, "input"))
-log("C")
-
-// provide a value in a parent:
+// the parent provides; the child — code executing in the provide
+// body's scope — uses:
 provide(foo(result, input)::
     log("B")
     check(input) // a failure here is ordinary failure (ADR-0034): the `use` of foo
                  // below has zero solutions, and the provide body prunes — D never logs
     result = "result"
 end, [
-    // code in this scope can `use(foo(result, input))`
+    // code in this scope (the child) can `use(foo(result, input))`:
+    log("A")
+    use(foo(result, "input"))
+    log("C")
 ])
 log("D")
 ```

@@ -2481,7 +2481,7 @@ provide(
             "Receivers are consulted innermost-first by head match; a matching head commits the receiver, and its body is searched at the use site (ADR-0034, ADR-0044): each handler-body solution is one solution of the use, exhaustion is ordinary failure, and delegation to outer receivers is spelled by re-use. The receiver is visible only within the body's dynamic extent. The engine's root base handlers (log, random, random.in_range, uuid.now) are shadowed innermost-first by a user provide."
         ])
     ])
-    db.schema(predicate())
+    db.schema(predicate.builtin())
 )
 
 use(
@@ -2507,7 +2507,7 @@ use(
             " — at the root boundary it renders ", text.code("db.error.unhandled"), " with the sent predicate in slot 0 (ADR-0044)."
         ])
     ])
-    db.schema(predicate())
+    db.schema(predicate.builtin())
 )
 
 catch(

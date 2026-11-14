@@ -68,6 +68,12 @@ pub enum LowerError {
     /// matching is unification on the thrown value, and a param list is not
     /// a pattern. Rendered like [`LowerError::ControlConstructPosition`].
     CatchShape(&'static str),
+    /// A malformed `provide(handler, [body...])` predicate (T1.2, ADR-0034/0044):
+    /// the same shape rules as [`LowerError::CatchShape`] — wrong argument
+    /// count, a body that is not a list literal, a handler that is not a
+    /// clause literal, or a headless (anonymous `[params]::`) handler.
+    /// Rendered like [`LowerError::ControlConstructPosition`].
+    ProvideShape(&'static str),
     /// A predicate-position bare-head clause literal (`err:: body end`): a bare
     /// head has no (name, arity) store key (ADR-0022(e)), so it cannot
     /// define. Expression position is fine (inert headful data).
@@ -83,6 +89,7 @@ impl std::fmt::Display for LowerError {
                 write!(f, "try block constructs are predicate-position only")
             }
             Self::CatchShape(reason) => write!(f, "malformed catch: {reason}"),
+            Self::ProvideShape(reason) => write!(f, "malformed provide: {reason}"),
             Self::BareHeadDefinition => {
                 write!(f, "bare-headed clause literal cannot be defined")
             }
@@ -427,7 +434,7 @@ impl<'t> Lowerer<'t> {
             // try_and/try_then_else call heads, which become ordinary
             // nameable idents); the try blocks arrive as dedicated AST
             // variants (the keyword syntax, ADR-0030(6)).
-            Ast::Box { head, items } if head == "catch" => {
+            Ast::Box { head, items } if head == "catch" || head == "provide" => {
                 self.lower_control_construct(head, items)
             }
             Ast::TryAnd { blocks } => self.lower_try_and(blocks),
@@ -666,10 +673,10 @@ impl<'t> Lowerer<'t> {
         Ok(out)
     }
 
-    /// Predicate-position control-construct dispatch for `catch` (the one
-    /// surviving call form — ADR-0030(6)): `catch(handler, [body...])`
-    /// (language.md § Dynamic Scope). The try blocks arrive as AST variants
-    /// via [`Lowerer::lower_try_and`] / [`Lowerer::lower_try_then_else`].
+    /// Predicate-position control-construct dispatch: `catch(handler,
+    /// [body...])` and `provide(handler, [body...])` (language.md § Dynamic
+    /// Scope). The try blocks arrive as AST variants via
+    /// [`Lowerer::lower_try_and`] / [`Lowerer::lower_try_then_else`].
     fn lower_control_construct(
         &mut self,
         head: &str,
@@ -678,7 +685,10 @@ impl<'t> Lowerer<'t> {
         if head == "catch" {
             return self.lower_catch(items);
         }
-        unreachable!("only catch reaches lower_control_construct")
+        if head == "provide" {
+            return self.lower_provide(items);
+        }
+        unreachable!("only catch/provide reach lower_control_construct")
     }
 
     /// Lower a set of block bodies (each a list of predicate items) in the
@@ -819,6 +829,87 @@ impl<'t> Lowerer<'t> {
         // the one term-shaped lowering here).
         let mut out: Vec<Predicate> = self.hoisted.drain(..).collect();
         out.push(Predicate::Catch {
+            pattern,
+            handler_body,
+            body,
+        });
+        Ok(out)
+    }
+
+    /// Predicate-position `provide(handler, [body...])` (language.md § Dynamic
+    /// Scope, ADR-0034/0044) — the send-side mirror of [`Self::lower_catch`]:
+    /// the handler is a headful clause literal (`foo(result, input):: ... end`)
+    /// or a bare variable (`h:: ... end` — the catch-all provide); the body is
+    /// a list literal. **Nothing pushes a scope** (the catch handler-scope
+    /// pin): the head pattern, the handler body, and the provide body all
+    /// lower in the CURRENT scope, so pattern variables co-refer with the
+    /// provide body's and the enclosing predicates' variables. A headless
+    /// (anonymous `[params]::`) handler is a [`LowerError::ProvideShape`] —
+    /// there is no head pattern to unify against. Malformed forms (wrong
+    /// arity, non-list body, non-clause handler) are likewise
+    /// [`LowerError::ProvideShape`]. A splat hoist raised while lowering the
+    /// head pattern flushes before the provide predicate (the catch
+    /// precedent).
+    fn lower_provide(&mut self, items: &[Spanned<Ast>]) -> Result<Vec<Predicate>, LowerError> {
+        let malformed = || LowerError::ProvideShape("provide expects provide(handler, [body...])");
+        if items.len() != 2 {
+            return Err(malformed());
+        }
+        // Item 0: the handler — head pattern + handler body, current scope.
+        let (pattern, handler_body) = match &items[0].node {
+            Ast::BoxClause(head, params, body) => {
+                let head_id = self.register(head);
+                let mut pat_items = Vec::with_capacity(params.len());
+                for p in params {
+                    pat_items.push(self.lower_expr(p)?);
+                }
+                let mut hb = Vec::new();
+                for item in body {
+                    hb.extend(self.lower_goal_item(item)?);
+                }
+                (
+                    Term::Box {
+                        head: head_id,
+                        items: pat_items,
+                    },
+                    hb,
+                )
+            }
+            Ast::VarClause(name, body) => {
+                let pattern = if name == "_" {
+                    self.fresh_unnamed()
+                } else {
+                    self.named_var(name)
+                };
+                let mut hb = Vec::new();
+                for item in body {
+                    hb.extend(self.lower_goal_item(item)?);
+                }
+                (pattern, hb)
+            }
+            Ast::ListClause(_, _) => {
+                return Err(LowerError::ProvideShape(
+                    "provide handler needs a head pattern (headful clause or bare variable)",
+                ));
+            }
+            _ => return Err(malformed()),
+        };
+        // Item 1: the provide body — a list literal, elements lower as
+        // predicate items in the current scope. This body's execution IS the
+        // receiver's dynamic extent (ADR-0044 decision 2).
+        let Ast::List(body_items) = &items[1].node else {
+            return Err(LowerError::ProvideShape(
+                "provide body must be a list literal",
+            ));
+        };
+        let mut body = Vec::with_capacity(body_items.len());
+        for g in body_items {
+            body.extend(self.lower_goal_item(g)?);
+        }
+        // Flush any hoists the head pattern raised before the provide
+        // predicate (the catch arm's flush).
+        let mut out: Vec<Predicate> = self.hoisted.drain(..).collect();
+        out.push(Predicate::Provide {
             pattern,
             handler_body,
             body,
