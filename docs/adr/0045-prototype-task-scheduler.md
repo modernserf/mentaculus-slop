@@ -30,7 +30,7 @@ One OS thread; no preemption; no async runtime. A task runs until it terminates,
 - **Pure programs cannot observe the scheduler.** No sends means no switching; execution is exactly today's DFS. Existing DFS-order tests are the acceptance criterion (decision 5).
 - **Effectful programs get real interleaving.** Sibling branches' sends interleave deterministically — the observable content of "solutions are computed concurrently", and the work plan's T1.4 deliverable.
 
-Cancellation flag checks follow the same geography: a send is not serviced for a cancelled task — the task terminates there (ADR-0011 decision 2), which is also the stand-ins' check (ADR-0044 decision 7). The backtracking/quantum reaping ADR-0011 mentions as a liveness optimization is not built: an abandoned pure producer runs to termination and its discarded results are unobservable; join waits, correctly. Reaping quanta are future optimization, not semantics.
+Cancellation flag checks follow the same geography: a send is not serviced for a cancelled task — the task terminates there (ADR-0011 decision 2), which is also the stand-ins' check (ADR-0044 decision 7). The backtracking/quantum reaping ADR-0011 mentions as a liveness optimization is not built: an abandoned pure producer runs to termination and its discarded results are unobservable; join waits, correctly. Reaping quanta are future optimization, not semantics. One clarification pinned with the machinery (T1.3): **join drops cancelled tasks** — ADR-0011 decision 4's "the task is dropped" — a parked producer a collector no longer drives is removed, not stepped to termination. The no-reaping stance governs tasks in the scheduler's rotation that cancellation has NOT reached; drop-at-cancellation is what keeps take-first-n over an infinite pure producer (`range.to(n, 0, _)`, ADR-0017 §5's advertised use) terminating instead of diverging inside the join.
 
 ### 3. Handlers execute inline in the sending task — effects never cross task boundaries
 
@@ -52,7 +52,7 @@ A task clones the basis checkout at spawn (persistent collections — effectivel
 
 ### 7. Timeouts are scheduled cancellations; no timeout vocabulary this wave
 
-A racing deadline is implemented as a scheduled cancellation — the scheduler observes the deadline at yield points and cancels the losing tree (ADR-0011 decision 7: a timeout is external cancellation, not a clause-level signal). A pure computation past its deadline cannot be stopped — the no-wall-clock-bound rule stands. User-facing timeout/duration vocabulary is not designed (the time family, question #40, owns `duration`); this wave lands the mechanism and its tests, not the surface.
+A racing deadline is implemented as a scheduled cancellation — the scheduler observes the deadline at yield points and cancels the losing tree (ADR-0011 decision 7: a timeout is external cancellation, not a clause-level signal). A pure computation past its deadline cannot be stopped — the no-wall-clock-bound rule stands. User-facing timeout/duration vocabulary is not designed (the time family, question #40, owns `duration`); this wave lands the mechanism and its tests, not the surface. _(Since landed (T1.3): the mechanism is in the prototype — the deadline arms at scheduler level, sends/write stand-ins/collect yield points observe it, and the deterministic poles (already-past → partial and silent; far-future → full) are tested. It becomes per-task when the task table lands.)_
 
 ## Consequences
 

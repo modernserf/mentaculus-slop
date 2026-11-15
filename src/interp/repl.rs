@@ -617,6 +617,16 @@ mod tests {
     }
 
     #[test]
+    fn collect_while_binds_result_and_final_state_at_the_repl() {
+        // T1.3 surface round-trip: the bounded collection is one solution
+        // binding both outputs; the stop escape renders nothing.
+        let input =
+            "collect_while(result, final, 0, [s0, x, s]:: s0 < 3, x = s0, s = s0 + 1 end)\n\n";
+        let expected = "> result = [0, 1, 2]\nfinal = 3\n ? > ";
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
     fn phase3_acceptance_transcript() {
         // The phase-3 plan's predicate transcript, verbatim (`;` continues at the
         // ` ? ` prompt; blank lines stop single-solution entries; the plan

@@ -71,13 +71,13 @@
 
 use crate::db::{ConstraintKind, Datom, Op, TxError};
 use crate::interp::ir::{Predicate, Term};
-use crate::interp::machine::{Machine, rename_predicate, rename_term};
+use crate::interp::machine::{Machine, Step, rename_predicate, rename_term};
 use crate::interp::printer;
 use crate::interp::unify::{
     Subst, deref_value, materialize, resolve_value, resolved, unify_term_value, unify_values,
 };
 use crate::value::{Value, ValueData, VarId};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Result of dispatching one builtin call.
@@ -97,6 +97,15 @@ pub enum Flow {
     /// matching `catch` handler (phase ④), or surfaces at the root if no
     /// handler matches.
     Throw(Value),
+    /// Cancellation observed at an effect boundary (ADR-0011 decision 2,
+    /// ADR-0044 decision 7): the running task is cancelled — the whole task
+    /// terminates here with no solutions, no error, and no servicing. Unlike
+    /// `Fail` there is no backtracking (every branch of a cancelled task dies
+    /// with it); unlike `Throw` nothing unwinds to a handler (cancellation is
+    /// silent, ADR-0011 decision 3). The drive loops turn it into
+    /// [`Step::Cancelled`]; collectors see their producer die and complete
+    /// with partial results (the collector itself is not cancelled).
+    Cancelled,
 }
 
 /// Builtin-private state carried across a choicepoint's resumes.
@@ -315,6 +324,12 @@ pub const HEAD_NAMES: &[&str] = &[
     // check and seed the printer.
     "provide",
     "use",
+    // T1.3 (ADR-0011 decision 7, ADR-0044 decision 5): the bounded
+    // collection and its completion escape. `collect.stop` is the reserved
+    // tag — engine-spelled (the escape box's head), user-callable only to
+    // complete a collection from inside its producer.
+    "collect_while",
+    "collect.stop",
     // Phase ⑤ (ADR-0022(g) as amended): the database surface. `db.datom`
     // dispatches as a row-walking generator (the Cont::DatomRows state);
     // `db.query` as the planned unit (Cont::QueryJoin); `db.transact`/
@@ -837,6 +852,301 @@ pub fn use1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     }
 }
 
+/// A `for_each_solution` error is either a body throw (propagate as-is) or
+/// the cancellation sentinel (the task died at an effect boundary — the
+/// builtin terminates the calling task silently, T1.3).
+fn propagate_or_cancel(v: Value) -> Flow {
+    if crate::interp::machine::is_cancelled(&v) {
+        Flow::Cancelled
+    } else {
+        Flow::Throw(v)
+    }
+}
+
+/// `collect.stop/1` — the bounded collection's completion escape (ADR-0011
+/// decision 7, ADR-0044 decision 5): an abortive escape carrying the final
+/// state, thrown from inside a `collect_while` producer and caught by the
+/// collection machinery. Stop is control flow, not failure — `fail()` at
+/// the stop position means "skip this solution and keep going" — so the
+/// escape rides the throw channel as a reserved-tag box (`collect.stop`
+/// headed, one slot). The payload is deep-resolved AT THROW TIME: the
+/// unwind restores earlier substs on its way out, and the final state must
+/// be the producer's bindings as of the stop. A deliberate `catch` against
+/// the reserved tag remains possible (ADR-0011 decision 7's error-boundary
+/// reading); any other interception is impossible — ordinary heads cannot
+/// construct the reserved tag. Outside a collection the escape surfaces at
+/// the root boundary like any uncaught throw (`db.error.unhandled`).
+pub fn collect_stop(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let Some(v) = materialize(&m.subst, &args[0]) else {
+        return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
+    };
+    let final_state = resolve_value(&m.subst, &v);
+    Flow::Throw(Value::box_(
+        crate::idents::id("collect.stop"),
+        vec![final_state],
+    ))
+}
+
+/// `collect_while/4` — `collect_while(result, final_state, init_state,
+/// predicate)` (ADR-0011 decision 7, ADR-0044 decision 5): bounded
+/// collection in PRODUCTION ORDER, threading state between solutions, and
+/// stopping when the producer has enough — the collection machinery's
+/// answer to `list.collect`'s input-order totality.
+///
+/// The producer clause takes exactly three parameters `[state0, item,
+/// state]` (ADR-0044 decision 5's pinned shape): `state0` receives the
+/// accumulated state at each call, `item`'s final materialization is what
+/// gets appended, and `state`'s final materialization carries as the next
+/// call's state. Other parameter counts fail (the list.collect arity
+/// precedent). The drive:
+///
+/// - Each call is a fresh rename of the producer body, driven to
+///   quiescence; every falling-through solution is appended (deep-resolved
+///   at solution time) and the carried state is updated from that
+///   solution's `state` slot. `fail()` inside the producer skips a
+///   solution and keeps going (stop is control flow, not failure).
+/// - A call that yields ZERO solutions completes the collection normally:
+///   `final_state` is the carried state (the `init_state` if nothing was
+///   ever produced).
+/// - `collect.stop(final)` anywhere in the producer completes the
+///   collection early: `final_state` is the stop payload, the collection
+///   so far is the result, and remaining production is dropped (join —
+///   under the pull model the parked producer is simply never driven
+///   again; ADR-0011 decision 4's "the task is dropped").
+/// - Cancellation (or a past deadline — the same observation) at any
+///   effect boundary or solution yield terminates the PRODUCER silently;
+///   the collector completes with partial results and its own cancel state
+///   is untouched (ADR-0011 decision 3; the flag rides the checkpoint).
+/// - Any other throw abandons the collection and propagates.
+///
+/// The collection is one solution and re-collects under backtracking
+/// (ADR-0044 decision 6, the comprehension precedent): the builtin is
+/// deterministic, and a choicepoint recorded before the call replays it
+/// whole — effects performed inside the producer are not undone, so an
+/// effectful producer re-effects per replay.
+pub fn collect_while(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let cc = match ClauseCall::prepare(m, &args[3]) {
+        Ok(ok) => ok,
+        Err(v) => return Flow::Throw(v),
+    };
+    if cc.params.len() != 3 {
+        return Flow::Fail; // the [state0, item, state] producer shape
+    }
+    let init = match materialize(&m.subst, &args[2]) {
+        Some(v) => resolve_value(&m.subst, &v),
+        None => return Flow::Fail, // non-ground map key: predicate failure
+    };
+
+    // Checkpoint the caller (the for_each_solution discipline — the
+    // collector parks while the producer drives). The cancel flag rides the
+    // checkpoint: a cancelled producer never cancels its collector.
+    let saved_predicates = std::mem::replace(&mut m.predicates, VecDeque::new());
+    let saved_choicepoints = std::mem::take(&mut m.choicepoints);
+    let saved_subst = m.subst.clone();
+    let saved_resuming = m.resuming;
+    let saved_servicing = std::mem::take(&mut m.servicing);
+    let saved_receivers = m.receivers.clone();
+    let saved_cancel = m.cancel;
+    m.resuming = false;
+
+    enum Outcome {
+        /// Exhaustion or stop: the collection completed (stop carries an
+        /// explicit final state in `final_state`).
+        Completed,
+        /// The producer was cancelled (flag or past deadline): partial
+        /// results, silent — the collector itself is not cancelled.
+        Cancelled,
+        /// Any other throw abandons the collection and propagates.
+        Thrown(Value),
+    }
+
+    let mut items = im::Vector::new();
+    let mut carried = init;
+    let mut final_state: Option<Value> = None;
+    let mut outcome = Outcome::Completed;
+
+    'drive: loop {
+        // The yield point before each producer call: deadline observation —
+        // an already-past deadline performs nothing (the per-solution check
+        // below covers the rest).
+        if m.observe_deadline() {
+            outcome = Outcome::Cancelled;
+            break 'drive;
+        }
+        // Fresh rename per call — fresh ids, so prior calls' bindings are
+        // never consulted. Caller terms in the captures are NOT renamed by
+        // this pass (ADR-0033's caller terms are the enclosing scope's live
+        // variables).
+        let mut map = HashMap::new();
+        let params: Vec<Term> = cc.params.iter().map(|p| rename_term(&mut map, p)).collect();
+        let body: Vec<Predicate> = cc
+            .body
+            .iter()
+            .map(|g| rename_predicate(&mut map, g))
+            .collect();
+        let cap_slots: Vec<Term> = cc
+            .captures
+            .iter()
+            .map(|(s, _)| rename_term(&mut map, s))
+            .collect();
+        let state0 = Term::Var {
+            name: None,
+            id: VarId::fresh(),
+        };
+        let item = Term::Var {
+            name: None,
+            id: VarId::fresh(),
+        };
+        let state_out = Term::Var {
+            name: None,
+            id: VarId::fresh(),
+        };
+        // Alias the fresh machinery vars to the renamed head slots (both
+        // sides fresh — these unifies always succeed; a materialization
+        // failure is a map-shaped head with a non-ground key, which cannot
+        // be produced at all), then the accumulated state onto state0.
+        {
+            let shapes = [
+                materialize(&m.subst, &state0),
+                materialize(&m.subst, &params[0]),
+                materialize(&m.subst, &item),
+                materialize(&m.subst, &params[1]),
+                materialize(&m.subst, &state_out),
+                materialize(&m.subst, &params[2]),
+            ];
+            if let [
+                Some(s0v),
+                Some(p0v),
+                Some(iv),
+                Some(p1v),
+                Some(sv),
+                Some(p2v),
+            ] = shapes
+            {
+                if !unify_values(&mut m.subst, &s0v, &p0v)
+                    || !unify_values(&mut m.subst, &iv, &p1v)
+                    || !unify_values(&mut m.subst, &sv, &p2v)
+                    || !unify_term_value(&mut m.subst, &state0, &carried)
+                {
+                    // unreachable (all fresh, carried ground), kept total
+                    break 'drive;
+                }
+            } else {
+                break 'drive; // the head cannot be produced — completes empty
+            }
+        }
+        // Lexical capture (ADR-0033): re-bind per call — each call is a
+        // fresh invocation of the clause.
+        let captures: Vec<(Term, Term)> = cap_slots
+            .into_iter()
+            .zip(cc.captures.iter().map(|(_, t)| t.clone()))
+            .collect();
+        if let Flow::Fail = bind_captures(m, &captures) {
+            break 'drive; // the call cannot be made — collection completes
+        }
+        // Load the call: the renamed body becomes the pending deque (the
+        // checkpoint emptied it), `resuming` false — a fresh call, not a
+        // backtrack.
+        m.predicates = body.into();
+        m.resuming = false;
+
+        let mut produced = 0usize;
+        // Drive THIS call to quiescence: every falling-through solution is
+        // appended and updates the carried state; `fail()` skipped it and
+        // the DFS continues (stop is control flow, not failure).
+        loop {
+            match m.step() {
+                Step::Solution(_) => {
+                    if let Some(iv) = materialize(&m.subst, &item) {
+                        items.push_back(resolve_value(&m.subst, &iv));
+                    }
+                    if let Some(sv) = materialize(&m.subst, &state_out) {
+                        carried = resolve_value(&m.subst, &sv);
+                    }
+                    produced += 1;
+                    // The per-solution yield point: deadline observation.
+                    if m.observe_deadline() {
+                        outcome = Outcome::Cancelled;
+                        break 'drive;
+                    }
+                }
+                Step::Fail => {
+                    // The call is spent. Zero solutions → the producer is
+                    // done (exhaustion completes the collection, ADR-0044
+                    // decision 6's shape); otherwise the next call runs
+                    // with the carried state.
+                    if produced == 0 {
+                        break 'drive;
+                    }
+                    break;
+                }
+                Step::Thrown(v) => {
+                    if crate::interp::machine::is_collect_stop(&v) {
+                        // Early completion: the stop payload (deep-resolved
+                        // at throw time) is the final state; the collection
+                        // so far is the result. Remaining production is
+                        // dropped — the parked producer is never driven
+                        // again (ADR-0011 decision 4's join).
+                        let crate::value::ValueData::Box { items: slot, .. } = &*v.0 else {
+                            unreachable!("is_collect_stop checked the shape")
+                        };
+                        final_state = slot.front().cloned();
+                    } else if crate::interp::machine::is_cancelled(&v) {
+                        // A cancelled task's sentinel surfaced through the
+                        // throw channel (the for_each_solution path):
+                        // silent, partial.
+                        outcome = Outcome::Cancelled;
+                    } else {
+                        outcome = Outcome::Thrown(v);
+                    }
+                    break 'drive;
+                }
+                Step::Cancelled => {
+                    // The producer died at an effect boundary: silent,
+                    // partial results.
+                    outcome = Outcome::Cancelled;
+                    break 'drive;
+                }
+            }
+        }
+    }
+
+    // Restore the collector (its own cancel flag returns to its own value).
+    m.predicates = saved_predicates;
+    m.choicepoints = saved_choicepoints;
+    m.subst = saved_subst;
+    m.resuming = saved_resuming;
+    m.servicing = saved_servicing;
+    m.receivers = saved_receivers;
+    m.cancel = saved_cancel;
+
+    match outcome {
+        Outcome::Thrown(v) => Flow::Throw(v),
+        Outcome::Completed | Outcome::Cancelled => {
+            // Stop's payload overrides; otherwise the carried state (the
+            // last fall-through's state slot; the init_state if nothing was
+            // produced — and on cancellation the state as of the last
+            // fall-through, "returns what was collected").
+            let fin = final_state.unwrap_or_else(|| carried.clone());
+            let out = match materialize(&m.subst, &args[0]) {
+                Some(v) => v,
+                None => return Flow::Fail, // non-ground map key: predicate failure
+            };
+            let fout = match materialize(&m.subst, &args[1]) {
+                Some(v) => v,
+                None => return Flow::Fail,
+            };
+            if unify_values(&mut m.subst, &out, &Value::list(items))
+                && unify_values(&mut m.subst, &fout, &fin)
+            {
+                Flow::Proceed
+            } else {
+                Flow::Fail
+            }
+        }
+    }
+}
+
 /// The test-only two-solution generator (`__test.gen/1`): yields 1 then 2 on
 /// its argument across successive resumes. Registered under `#[cfg(test)]` in
 /// `Machine::new`; it keeps proving that the DFS kernel's snapshot/restore and
@@ -1319,7 +1629,7 @@ pub fn list_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flo
         }
     });
     if let Err(v) = enumerated {
-        return Flow::Throw(v);
+        return propagate_or_cancel(v);
     }
     let out = match materialize(&m.subst, &args[0]) {
         Some(v) => v,
@@ -1419,7 +1729,7 @@ pub fn map_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
         map.insert(kv, vv);
     });
     if let Err(v) = enumerated {
-        return Flow::Throw(v);
+        return propagate_or_cancel(v);
     }
     let out = match materialize(&m.subst, &args[0]) {
         Some(v) => v,
@@ -2038,7 +2348,7 @@ pub fn list_count(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
     };
     let mut solutions = 0usize;
     match m.for_each_solution(body, |_| solutions += 1) {
-        Err(v) => Flow::Throw(v),
+        Err(v) => propagate_or_cancel(v),
         Ok(()) => {
             let out = match materialize(&m.subst, &args[0]) {
                 Some(v) => v,
@@ -3919,7 +4229,7 @@ pub fn list_map(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
             }
         });
         if let Err(v) = enumerated {
-            return Flow::Throw(v);
+            return propagate_or_cancel(v);
         }
         m.subst = snap;
     }
@@ -3979,7 +4289,7 @@ pub fn list_filter(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
         let mut solutions = 0usize;
         let enumerated = m.for_each_solution(body.clone(), |_| solutions += 1);
         if let Err(v) = enumerated {
-            return Flow::Throw(v);
+            return propagate_or_cancel(v);
         }
         m.subst = snap;
         if solutions >= 1 {
@@ -4762,6 +5072,14 @@ fn constraint_ident(kind: ConstraintKind) -> uuid::Uuid {
 /// writes nothing; transactions are effects and are never rolled back by
 /// backtracking.
 pub fn db_write(m: &mut Machine, args: &[Term], _cont: Option<&Cont>, op: Op) -> Flow {
+    // The write stand-ins observe cancellation (ADR-0044 decision 7): a
+    // cancelled task performs no further transactions. The flag (or a past
+    // deadline — the same observation) checked before committing terminates
+    // the calling task's evaluation with no transaction, no solutions, and
+    // no error — cancellation is silent (ADR-0011 decision 3).
+    if m.observe_deadline() {
+        return Flow::Cancelled;
+    }
     let Some(v) = materialize(&m.subst, &args[0]) else {
         return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
     };

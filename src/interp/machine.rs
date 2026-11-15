@@ -69,6 +69,11 @@ pub enum Step {
     Solution(Solution),
     Fail,
     Thrown(Value),
+    /// The running task was cancelled at an effect boundary (ADR-0011
+    /// decision 2, ADR-0044 decision 7): silent termination — no solutions,
+    /// no error, nothing services it. Drive loops end the stream; collectors
+    /// complete with partial results.
+    Cancelled,
 }
 
 /// One solution: the named top-level variables, deref'd, in display
@@ -131,7 +136,7 @@ enum Resume {
 /// A suspended alternative: the predicates still to prove, the subst as of the
 /// choice, the generator re-entry, and the receiver-state snapshots (see the
 /// field comments).
-struct ChoicePoint {
+pub(crate) struct ChoicePoint {
     predicates: VecDeque<Predicate>,
     subst: Subst,
     resume: Resume,
@@ -156,7 +161,7 @@ struct ChoicePoint {
 /// handler (ADR-0044 decision 3) with no extent bookkeeping for
 /// always-live context.
 #[derive(Clone)]
-struct Receiver {
+pub(crate) struct Receiver {
     id: u64,
     pattern: Term,
     handler_body: Vec<Predicate>,
@@ -165,8 +170,11 @@ struct Receiver {
 pub struct Machine {
     pub(crate) subst: Subst,
     pub(crate) idents: Idents,
-    predicates: VecDeque<Predicate>,
-    choicepoints: Vec<ChoicePoint>,
+    // Execution state the collection machinery (builtins' `collect_while`)
+    // checkpoints and drives directly — crate-visible for that seam, like
+    // `subst`.
+    pub(crate) predicates: VecDeque<Predicate>,
+    pub(crate) choicepoints: Vec<ChoicePoint>,
     named: Vec<(String, VarId)>,
     /// The session clause store (ADR-0022(e) as amended): one clause per
     /// (name, arity); a definition replaces any prior one. Values are always
@@ -191,7 +199,7 @@ pub struct Machine {
     /// True once a step has begun: the next step must *backtrack* (not
     /// re-run the exhausted predicate deque, which would spuriously re-solve).
     /// Reset by `ask`.
-    resuming: bool,
+    pub(crate) resuming: bool,
     /// The owner-tagged witness set (phase ③): the IfElse `step()` arm
     /// allocates a fresh serial per execution (`next_witness`) and splices
     /// `Predicate::Witness { owner }` after the try predicates; the Witness arm inserts
@@ -227,7 +235,7 @@ pub struct Machine {
     /// the save/restore in `for_each_solution` — dynamic scope crosses
     /// embedded enumerations (a `use` inside a collect body must find outer
     /// receivers).
-    receivers: im::Vector<Receiver>,
+    pub(crate) receivers: im::Vector<Receiver>,
     /// Registration serial for receivers — monotonic within a machine,
     /// never reused (an id's exclusion can never outlive its receiver).
     next_receiver: u64,
@@ -240,7 +248,27 @@ pub struct Machine {
     /// the spliced [`Predicate::HandlerExit`] marker pops it when the body
     /// completes; choicepoints snapshot the whole exclusion (restored on
     /// pop) so re-entered handler solutions skip self again.
-    servicing: Vec<u64>,
+    pub(crate) servicing: Vec<u64>,
+    /// The running task's cancellation flag (T1.3, ADR-0011 decision 2 /
+    /// ADR-0044 decision 7). Under the pull model the "running task" is the
+    /// machine's inline execution state — producers park/restore around
+    /// their driving (the `for_each_solution` save/restore discipline), and
+    /// the flag rides those checkpoints, so a cancelled PRODUCER never
+    /// cancels its COLLECTOR. The task table materializes in T1.4 (ADR-0045
+    /// decision 1), and the flag moves into `Task` then. Set by the
+    /// scheduler's deadline observation and read at every effect boundary:
+    /// a send is not serviced for a cancelled task (it terminates there),
+    /// and the write stand-ins commit no transaction (decision 7).
+    pub(crate) cancel: bool,
+    /// The scheduled-cancellation deadline (ADR-0045 decision 7): the
+    /// scheduler observes it at yield points — sends, write stand-ins, and
+    /// the collect machinery's solution boundaries — and cancels the losing
+    /// tree. Mechanism only this wave: no language surface (the time family,
+    /// question #40, owns `duration`); tests arm it through
+    /// [`Machine::arm_deadline`]. Scheduler-level configuration, not
+    /// checkpointed with task state (an armed deadline governs whatever
+    /// runs while it is armed).
+    deadline: Option<std::time::Instant>,
     /// Dynamically-registered builtins — test-only in phase 1 (the static
     /// table dispatches by match; a generator builtin needs registration).
     #[cfg(test)]
@@ -252,6 +280,11 @@ enum Backtrack {
     Resumed,
     Exhausted,
     Thrown(Value),
+    /// Cancellation observed while re-entering a resumed generator
+    /// (defensive: the drive loops check the flag before stepping, so this
+    /// is unreachable today — kept total so a future yield point cannot
+    /// silently resume a cancelled task).
+    Cancelled,
 }
 
 impl Machine {
@@ -297,6 +330,8 @@ impl Machine {
             receivers: im::Vector::new(),
             next_receiver: 0,
             servicing: Vec::new(),
+            cancel: false,
+            deadline: None,
             #[cfg(test)]
             registered: std::collections::HashMap::new(),
         };
@@ -443,10 +478,35 @@ impl Machine {
         self.resuming = false;
         self.witness_seen.clear();
         self.next_witness = 0;
+        // Per-query task state: each ask is a fresh root task (the deadline
+        // is scheduler-level configuration and deliberately survives).
+        self.cancel = false;
         Solutions {
             machine: self,
             done: false,
         }
+    }
+
+    /// Arm (or clear) the scheduled-cancellation deadline (ADR-0045 decision
+    /// 7): the mechanism behind timeout races, with no language surface this
+    /// wave. Observed at yield points — sends, write stand-ins, and the
+    /// collect machinery's solution boundaries — by cancelling the running
+    /// task's tree (silent, partial results where a collector is driving).
+    pub fn arm_deadline(&mut self, deadline: Option<std::time::Instant>) {
+        self.deadline = deadline;
+    }
+
+    /// The scheduler's deadline observation at a yield point (ADR-0045
+    /// decision 7): past the deadline → cancel the running task and report
+    /// the boundary. Returns `true` when the task is now cancelled and the
+    /// caller must terminate it silently (`Flow::Cancelled`).
+    pub(crate) fn observe_deadline(&mut self) -> bool {
+        if let Some(d) = self.deadline {
+            if std::time::Instant::now() >= d {
+                self.cancel = true;
+            }
+        }
+        self.cancel
     }
 
     /// Push one predicate onto the FRONT of the pending deque — used by `apply`'s
@@ -498,6 +558,14 @@ impl Machine {
     /// the reserved bubble marker (decision 4) unwinds past every catch and
     /// renders `db.error.unhandled(sent)` at the root boundary.
     pub(crate) fn send(&mut self, sent: Value) -> Flow {
+        // Cancellation is observed at effect boundaries (ADR-0011 decision
+        // 2): a send is not serviced for a cancelled task — the task
+        // terminates here, the pending send never runs. Deadline first (the
+        // scheduler observes it at yield points — ADR-0045 decision 7), then
+        // the flag itself (set by the collectors or an earlier observation).
+        if self.observe_deadline() {
+            return Flow::Cancelled;
+        }
         for idx in (0..self.receivers.len()).rev() {
             let (id, pattern) = {
                 let r = &self.receivers[idx];
@@ -654,6 +722,13 @@ impl Machine {
             // self-approved (ADR-0022(g) as amended).
             ("db.datom", 3) => builtins::db_datom(self, args, cont),
             ("db.query", 2) => builtins::db_query(self, args, cont),
+            // T1.3: the bounded collection (ADR-0011 decision 7, ADR-0044
+            // decision 5) and its completion escape. `collect.stop` throws
+            // the reserved-tag escape; the collection machinery recognizes
+            // it (is_collect_stop), and a deliberate catch against the tag
+            // remains possible (ADR-0011 decision 7).
+            ("collect_while", 4) => builtins::collect_while(self, args, cont),
+            ("collect.stop", 1) => builtins::collect_stop(self, args, cont),
             ("db.transact", 1) => builtins::db_write(self, args, cont, Op::Assert),
             ("db.retract", 1) => builtins::db_write(self, args, cont, Op::Retract),
             // The list and map operation vocabulary (stdlib.md
@@ -888,11 +963,16 @@ impl Machine {
     /// that exhausts all choicepoints, or a throw. On re-entry after a
     /// solution, resume by *backtracking* — re-running the exhausted predicate
     /// deque would spuriously re-solve.
-    fn step(&mut self) -> Step {
+    /// One enumeration step. Crate-visible: the collection machinery
+    /// (`collect_while`) drives it solution-by-solution with per-solution
+    /// interception (append/carry/stop/cancel), which `for_each_solution`'s
+    /// exhaustive callback cannot express.
+    pub(crate) fn step(&mut self) -> Step {
         if self.resuming {
             match self.backtrack() {
                 Backtrack::Exhausted => return Step::Fail,
                 Backtrack::Thrown(v) => return Step::Thrown(v),
+                Backtrack::Cancelled => return Step::Cancelled,
                 Backtrack::Resumed => {}
             }
         }
@@ -1109,6 +1189,7 @@ impl Machine {
                                 failed = true;
                                 break 'run;
                             }
+                            Flow::Cancelled => return Step::Cancelled,
                             Flow::Choice(cont) => {
                                 let (predicates, subst) = (self.predicates.clone(), before);
                                 self.push_choicepoint(
@@ -1124,6 +1205,8 @@ impl Machine {
                                 // behind it).
                                 Backtrack::Resumed => {}
                                 Backtrack::Thrown(v) => return Step::Thrown(v),
+                                // unreachable (unwind_throw never returns it), kept total
+                                Backtrack::Cancelled => return Step::Cancelled,
                                 Backtrack::Exhausted => {
                                     unreachable!("unwind_throw never returns Exhausted")
                                 }
@@ -1140,6 +1223,7 @@ impl Machine {
             match self.backtrack() {
                 Backtrack::Exhausted => return Step::Fail,
                 Backtrack::Thrown(v) => return Step::Thrown(v),
+                Backtrack::Cancelled => return Step::Cancelled,
                 Backtrack::Resumed => continue,
             }
         }
@@ -1225,6 +1309,7 @@ impl Machine {
                     match self.dispatch(&head, &args, Some(&cont)) {
                         Flow::Proceed => return Backtrack::Resumed, // exhausted cleanly
                         Flow::Fail => continue,                     // backtrack further out
+                        Flow::Cancelled => return Backtrack::Cancelled,
                         Flow::Choice(next) => {
                             let (predicates, subst) = (self.predicates.clone(), before);
                             self.push_choicepoint(
@@ -1446,12 +1531,19 @@ impl Machine {
         // restored, not cleared).
         let saved_servicing = std::mem::take(&mut self.servicing);
         let saved_receivers = self.receivers.clone();
+        // The cancel flag rides the checkpoint too (T1.3): a cancelled
+        // PRODUCER must not cancel its COLLECTOR — the collector sees
+        // `Step::Cancelled`, completes with partial results, and the restore
+        // returns the flag to the caller's value (ADR-0011 decision 3's
+        // silence is per-task, and the collector is a different task).
+        let saved_cancel = self.cancel;
         self.resuming = false;
         let result = loop {
             match self.step() {
                 Step::Solution(_) => f(self),
                 Step::Fail => break Ok(()),
                 Step::Thrown(v) => break Err(v),
+                Step::Cancelled => break Err(cancelled_marker()),
             }
         };
         self.predicates = saved_predicates;
@@ -1460,6 +1552,7 @@ impl Machine {
         self.resuming = saved_resuming;
         self.servicing = saved_servicing;
         self.receivers = saved_receivers;
+        self.cancel = saved_cancel;
         result
     }
 
@@ -1501,6 +1594,35 @@ fn is_unmatched_use(v: &Value) -> bool {
 /// carrying the sent predicate in slot 0.
 fn unmatched_use_marker(sent: Value) -> Value {
     Value::box_(crate::idents::id("db.unhandled.use"), vec![sent])
+}
+
+/// The cancellation sentinel (T1.3): how [`Machine::for_each_solution`] and
+/// the collect machinery report a cancelled task to their builtin callers —
+/// a reserved-tag box (the unmatched-use marker's discipline), never
+/// user-visible: every caller converts it to [`Flow::Cancelled`] (silent
+/// task termination), never to a catch-serviced throw.
+pub(crate) fn cancelled_marker() -> Value {
+    Value::box_(crate::idents::id("db.cancelled"), vec![])
+}
+
+/// Is `v` the cancellation sentinel?
+pub(crate) fn is_cancelled(v: &Value) -> bool {
+    matches!(
+        &*v.0,
+        crate::value::ValueData::Box { id, items }
+            if *id == crate::idents::id("db.cancelled") && items.is_empty()
+    )
+}
+
+/// Is `v` the `collect.stop` completion escape (ADR-0011 decision 7)? A box
+/// headed by the reserved `collect.stop` ident, one slot carrying the final
+/// state (deep-resolved at throw time by [`builtins::collect_stop`]).
+pub(crate) fn is_collect_stop(v: &Value) -> bool {
+    matches!(
+        &*v.0,
+        crate::value::ValueData::Box { id, items }
+            if *id == crate::idents::id("collect.stop") && items.len() == 1
+    )
 }
 
 /// The root boundary's view of a thrown value (ADR-0044 decision 4): an
@@ -1688,6 +1810,12 @@ impl Iterator for Solutions<'_> {
             Step::Thrown(v) => {
                 self.done = true;
                 Some(Err(v))
+            }
+            // Cancellation is silent (ADR-0011 decision 3): the stream ends
+            // like an exhaustion — no error is reported.
+            Step::Cancelled => {
+                self.done = true;
+                None
             }
         }
     }
@@ -5129,5 +5257,209 @@ twice.over(
         // written in entry 1 is still readable through the session basis)
         let sols = run_entry(&mut machine, "db.datom(e, db.ident(), \"fresh.name\")");
         assert_eq!(sols.len(), 1);
+    }
+
+    // ===== T1.3: cancellation + collect_while (ADR-0011 decision 7,
+    // ADR-0044 decisions 5–7, ADR-0045 decisions 2/7) =====
+
+    fn int_list(bindings: &[(String, Value)], name: &str) -> Vec<i64> {
+        list_binding(bindings, name)
+            .into_iter()
+            .map(|v| v.resolve_int().expect("int item"))
+            .collect()
+    }
+
+    /// Exhaustion completes the collection (ADR-0044 decision 6's shape): a
+    /// finite counting producer yields every solution; final_state is the
+    /// last carried state; the item depends on the threaded state.
+    #[test]
+    fn collect_while_exhaustion_completes_with_the_carried_state() {
+        let results =
+            run("collect_while(result, final, 0, [s0, x, s]:: s0 < 3, x = s0, s = s0 + 1 end)");
+        assert_eq!(results.len(), 1);
+        let b = results[0].as_ref().expect("one solution");
+        assert_eq!(int_list(b, "result"), vec![0, 1, 2]);
+        assert_eq!(int_binding(b, "final"), 3);
+    }
+
+    /// Production order across calls: each call is driven to quiescence (a
+    /// multi-solution call appends all its solutions in DFS order) before
+    /// the next call runs with the carried state — deliberately unlike
+    /// list.collect's input order (ADR-0011 decision 7).
+    #[test]
+    fn collect_while_appends_in_production_order_across_calls() {
+        let results = run(
+            "collect_while(result, final, 0, [s0, x, s]:: s0 < 2, range.to(x, 0, 2), s = s0 + 1 end)",
+        );
+        assert_eq!(results.len(), 1);
+        let b = results[0].as_ref().expect("one solution");
+        assert_eq!(int_list(b, "result"), vec![0, 1, 0, 1]);
+        assert_eq!(int_binding(b, "final"), 2);
+    }
+
+    /// fail() in the producer skips a candidate and keeps going — stop is
+    /// control flow, failure is skipping (ADR-0011 decision 7).
+    #[test]
+    fn collect_while_fail_skips_a_candidate_and_continues() {
+        let results = run(
+            "collect_while(result, final, 0, [s0, x, s]:: s0 < 2, range.to(x, 0, 3), x != s0, s = s0 + 1 end)",
+        );
+        assert_eq!(results.len(), 1);
+        let b = results[0].as_ref().expect("one solution");
+        // call 1 (s0=0): x=0 skipped, 1 and 2 appended; call 2 (s0=1): x=1
+        // skipped, 0 and 2 appended; call 3 fails the guard → complete.
+        assert_eq!(int_list(b, "result"), vec![1, 2, 0, 2]);
+        assert_eq!(int_binding(b, "final"), 2);
+    }
+
+    /// collect.stop(final) completes early: the stop payload is the final
+    /// state, the collection so far is the result, and the interrupted
+    /// call's in-progress solution is not appended (ADR-0011 decision 7).
+    #[test]
+    fn collect_while_stops_early_via_the_reserved_escape() {
+        let results = run(
+            "collect_while(result, final, 0, [s0, x, s]:: x = s0, s = s0 + 1, try s >= 3 then collect.stop(s) else ok() end end)",
+        );
+        assert_eq!(results.len(), 1);
+        let b = results[0].as_ref().expect("one solution");
+        assert_eq!(int_list(b, "result"), vec![0, 1]);
+        assert_eq!(int_binding(b, "final"), 3);
+    }
+
+    /// One solution, re-collected under backtracking (ADR-0044 decision 6,
+    /// the comprehension precedent): an outer generator replays the
+    /// collection whole, with captures re-read per replay (ADR-0033).
+    #[test]
+    fn collect_while_is_one_solution_and_recollects_under_backtracking() {
+        let results = run(
+            "range.to(k, 1, 3), collect_while(result, final, 0, [s0, x, s]:: s0 < 1, x = s0 + k, s = s0 + 1 end)",
+        );
+        assert_eq!(results.len(), 2);
+        assert_eq!(int_list(results[0].as_ref().unwrap(), "result"), vec![1]);
+        assert_eq!(int_list(results[1].as_ref().unwrap(), "result"), vec![2]);
+    }
+
+    /// Take-first-n is a counting wrapper clause over collect_while
+    /// (ADR-0011 decision 7's derived primitive): the state counts, and
+    /// collect.stop fires at n — which is also the infinite-producer
+    /// termination story (the generator never fails; the wrapper stops it,
+    /// and the machinery never makes the next call).
+    #[test]
+    fn take_first_n_is_a_counting_wrapper_clause() {
+        let results = run(
+            "gen(prev, item, next):: item = prev, next = prev + 1 end\n            collect_while(result, final, 0, [c0, x, c]:: gen(c0, x, c), try c > 3 then collect.stop(c0) else ok() end end)",
+        );
+        assert_eq!(results.len(), 1);
+        let b = results[0].as_ref().expect("one solution");
+        assert_eq!(int_list(b, "result"), vec![0, 1, 2]);
+        assert_eq!(int_binding(b, "final"), 3);
+    }
+
+    /// Any other throw abandons the collection and propagates — the
+    /// machinery is not a catch-all (the fail/throw split, ADR-0011).
+    #[test]
+    fn collect_while_propagates_a_non_stop_throw() {
+        let results = run(
+            "catch(err:: payload = err end, [collect_while(result, final, 0, [s0, x, s]:: throw(\"boom\"), x = s0, s = s0 + 1 end)])",
+        );
+        assert_eq!(results.len(), 1);
+        let b = results[0].as_ref().expect("caught, one solution");
+        assert_eq!(thrown_string(&get(b, "payload")), "boom");
+    }
+
+    /// Timeout = scheduled cancellation (ADR-0045 decision 7): an
+    /// already-past deadline cancels the producer at the drive's first
+    /// yield — the collection returns what it has (nothing), silently (no
+    /// throw), and the collector completes. Deterministic: no wall-clock
+    /// race.
+    #[test]
+    fn deadline_cancels_the_producer_silently_and_returns_partial() {
+        let items =
+            parse_top("collect_while(result, final, 0, [s0, x, s]:: x = s0, s = s0 + 1 end)")
+                .expect("parse failed");
+        let mut machine = Machine::new();
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");
+        machine.arm_deadline(Some(std::time::Instant::now()));
+        let results: Vec<_> = machine
+            .ask(predicate, named)
+            .map(|s| s.map(|sol| sol.bindings))
+            .collect();
+        assert_eq!(results.len(), 1);
+        let b = results[0].as_ref().expect("collector completes");
+        assert!(int_list(b, "result").is_empty());
+        assert_eq!(int_binding(b, "final"), 0);
+    }
+
+    /// A cancelled send is not serviced (ADR-0011 decision 2): with the
+    /// deadline past, the producer's `log` effect terminates the task at
+    /// the boundary — nothing is emitted, nothing thrown.
+    #[test]
+    fn cancelled_send_is_not_serviced() {
+        let items = parse_top(
+            "collect_while(result, final, 0, [s0, x, s]:: x = s0, log(x), s = s0 + 1 end)",
+        )
+        .expect("parse failed");
+        let mut machine = Machine::new();
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");
+        machine.arm_deadline(Some(std::time::Instant::now()));
+        let results: Vec<_> = machine
+            .ask(predicate, named)
+            .map(|s| s.map(|sol| sol.bindings))
+            .collect();
+        assert_eq!(results.len(), 1);
+        let b = results[0].as_ref().expect("collector completes");
+        assert!(int_list(b, "result").is_empty());
+        assert!(machine.emitted.is_empty());
+    }
+
+    /// A far-future deadline never fires: the full collection (the
+    /// deadline mechanism's other deterministic pole).
+    #[test]
+    fn far_future_deadline_does_not_fire() {
+        let items = parse_top(
+            "collect_while(result, final, 0, [s0, x, s]:: s0 < 3, x = s0, s = s0 + 1 end)",
+        )
+        .expect("parse failed");
+        let mut machine = Machine::new();
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");
+        machine.arm_deadline(Some(
+            std::time::Instant::now() + std::time::Duration::from_secs(3600),
+        ));
+        let results: Vec<_> = machine
+            .ask(predicate, named)
+            .map(|s| s.map(|sol| sol.bindings))
+            .collect();
+        assert_eq!(results.len(), 1);
+        let b = results[0].as_ref().expect("one solution");
+        assert_eq!(int_list(b, "result"), vec![0, 1, 2]);
+        assert_eq!(int_binding(b, "final"), 3);
+    }
+
+    /// The write stand-ins observe cancellation (ADR-0044 decision 7): a
+    /// cancelled task commits no transaction — the checkout is unchanged
+    /// and the evaluation is silent (zero solutions, no error).
+    #[test]
+    fn write_stand_ins_observe_cancellation() {
+        let items = parse_top("db.transact([[thing.e(), attr.k(), 1]])").expect("parse failed");
+        let mut machine = Machine::new();
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");
+        machine.arm_deadline(Some(std::time::Instant::now()));
+        let results: Vec<_> = machine
+            .ask(predicate, named)
+            .map(|s| s.map(|sol| sol.bindings))
+            .collect();
+        // Silent termination: no solutions, no throw — and no datom.
+        assert!(results.is_empty());
+        assert!(
+            machine
+                .checkout
+                .datoms(None, None, None)
+                .find(|d| d.attribute == crate::idents::id("attr.k"))
+                .is_none()
+        );
     }
 }

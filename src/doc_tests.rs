@@ -986,9 +986,11 @@ fn glossary_entry_count() {
     // ord.le/ord.ge — ord.cmp a native builtin; ord.min/ord.max/ord.le/
     // ord.ge and the ord.lt/ord.gt predicate readings DB-resident glossary
     // clauses over it (the boolean/option/result precedent, ADR-0038)
+    // 1 more for the bounded collection's completion escape (collect.stop,
+    // T1.3 — ADR-0011 decision 7's reserved tag as a predicate.builtin head)
     assert_eq!(
         entries.len(),
-        229,
+        230,
         "glossary entry count changed; update this test deliberately"
     );
 }

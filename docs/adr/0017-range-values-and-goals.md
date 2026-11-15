@@ -68,9 +68,15 @@ range.through(10, 1, 10)
 // value form + apply prepend:
 apply([n], range.to(0, 10))  ≡  range.to(n, 0, 10)
 
-// infinite range, bounded collection:
-collect_while(result, 0, range.to(n, 0, _))  // caller stops it
+// infinite range, bounded collection (ADR-0044's refined signature and
+// pinned producer shape — the state slots are wildcards here):
+collect_while(result, final, 0, [_, n, _]:: range.to(n, 0, _) end)  // caller stops it
 ```
+
+> **Since amended (T1.3):** the example above carries ADR-0044's four-argument
+> signature; the original three-argument spelling
+> (`collect_while(result, 0, range.to(n, 0, _))`) predates the signature
+> refinement and never shipped.
 
 ## Consequences
 

@@ -2456,7 +2456,7 @@ collect_while(
             "Bounded collection: collects solutions in production order — deliberately unlike list.collect's input order — carrying state between solutions."
         ])
         text.para([
-            "The clause continues by falling through (solution appended, bindings carry the state) and completes by calling ", text.code("collect.stop(final_state)"), ", an abortive escape caught by the collection machinery; remaining producers are cancelled and joined before return."
+            "The producer clause takes exactly three parameters [state0, item, state]: state0 receives the accumulated state at each call, item's final materialization is appended per falling-through solution, and state's final materialization carries as the next call's state. The clause continues by falling through and completes either by exhaustion — a call yielding zero solutions ends the collection, with final_state the carried state — or by calling ", text.code("collect.stop(final_state)"), ", an abortive escape caught by the collection machinery; remaining production is dropped and joined before return."
         ])
         text.para([
             "Signature: ", text.code("collect_while(result, final_state, init_state, predicate)"), " — outputs first, the clause in tail position (ADR-0006); the final state is a named output slot, refining ADR-0011's three-argument spelling before implementation (ADR-0044). A collection has exactly one solution and re-collects under backtracking from the initial state."
@@ -2469,7 +2469,37 @@ collect_while(
             "."
         ])
     ])
-    db.schema(predicate())
+    db.schema(predicate.builtin())
+
+    test()::
+        collect_while(result, final, 0, [s0, x, s]:: s0 < 3, x = s0, s = s0 + 1 end)
+        test.eq(result, [0, 1, 2])
+        test.eq(final, 3)
+    end
+
+    test()::
+        collect_while(result, final, 0, [c0, x, c]:: c = c0 + 1, x = c0, try c > 3 then collect.stop(c0) else ok() end end)
+        test.eq(result, [0, 1, 2])
+        test.eq(final, 3)
+    end
+)
+
+collect.stop(
+    db.doc([
+        text.para([
+            "The bounded collection's completion escape: ", text.code("collect.stop(final)"), " throws an abortive escape carrying the final state, caught by the enclosing collect_while machinery — stop is control flow, not failure (fail() at the stop position means skip this solution and keep going)."
+        ])
+        text.para([
+            "The escape rides a reserved tag: ordinary heads cannot construct it, so it cannot be intercepted accidentally; a deliberate catch against the reserved tag remains possible (ADR-0011 decision 7). Outside a collection it surfaces at the root like any uncaught throw. The interrupted call contributes nothing — its item is never appended — so a producer stops the call after the item it wants to keep and names the carried count as the final state."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        collect_while(result, final, 0, [s0, x, s]:: x = s0, s = s0 + 1, try s >= 3 then collect.stop(s) else ok() end end)
+        test.eq(result, [0, 1])
+        test.eq(final, 3)
+    end
 )
 
 provide(
