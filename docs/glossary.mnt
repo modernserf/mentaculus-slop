@@ -51,7 +51,7 @@ float(
             "(",
             text.link("database.md § Types", ["Types in database.md"]),
             ")",
-            "; as a predicate, ", text.code("float(x)"), " is the runtime check — succeeds iff x derefs to a float value (the int/string/map/box runtime-check family, ADR-0026)."
+            "; as a predicate, ", text.code("float(x)"), " is the runtime check — succeeds iff x derefs to a float value (the int/string/map/box runtime-check family, ", text.link("adr/0026-float-semantics.md", ["ADR-0026"]), ")."
         ])
         text.para([
             "Never throws: another type fails the predicate, as does an unresolved argument ",
@@ -126,7 +126,7 @@ bytes(
             "."
         ])
         text.para([
-            "The operation vocabulary over bytes is decided in ADR-0028. See ",
+            "The operation vocabulary over bytes is decided in ", text.link("adr/0028-bytes-operations.md", ["ADR-0028"]), ". See ",
             text.link("stdlib.md § Bytes", ["Bytes in stdlib.md"]),
             "."
         ])
@@ -243,7 +243,7 @@ db.shape(
             text.link(db.shape()),
             " datoms — one per arity, at most one per arity; two of the same length are the shape-analog of ",
             text.link(db.error.ambiguous_clause()),
-            " (ADR-0036)."
+            " (", text.link("adr/0036-per-arity-shapes.md", ["ADR-0036"]), ")."
         ])
         text.para([
             "Carrying ",
@@ -318,7 +318,7 @@ predicate(
 predicate.builtin(
     db.doc([
         text.para([
-            "Schema marker for builtin predicates: members are implemented natively by the engine — dispatched by the builtins table — not DB-resident clauses (ADR-0025; the test.* assertions are the reverse precedent)."
+            "Schema marker for builtin predicates: members are implemented natively by the engine — dispatched by the builtins table — not DB-resident clauses (", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025"]), "; the test.* assertions are the reverse precedent)."
         ])
         text.para([
             "Purely documentation, not semantics: nothing consults membership at runtime. The engine's builtin table is the source of truth — a drift test pins exact set equality in both directions, so every builtin is marked and only builtins are; vocabulary documented ahead of its engine is a plain ", text.code("predicate()"), " member and takes the marker when it ships native."
@@ -538,7 +538,7 @@ db.type(
             "Schema marker for type expressions: an entity whose instances may appear in type-expression position — as a db.attr.type value, in predicate signatures (future), or as an argument to type.check."
         ])
         text.para([
-            "Type expressions are data, not programs; see the Types section of [database.md](database.md)."
+            "Type expressions are data, not programs; see ", text.link("database.md § Types", ["Types in database.md"]), "."
         ])
         text.para([
             "Membership need not be declared directly: schemas may extend db.type via db.schema.extends."
@@ -680,7 +680,7 @@ db.datom(
 db.query(
     db.doc([
         text.para([
-            "The planned query unit: ", text.code("db.query(out, [pattern, ...])"), " succeeds once per solution of the conjunction of db.datom patterns, out bound to the variable bindings (output first, ADR-0006)."
+            "The planned query unit: ", text.code("db.query(out, [pattern, ...])"), " succeeds once per solution of the conjunction of db.datom patterns, out bound to the variable bindings (output first, ", text.link("adr/0006-argument-order.md", ["ADR-0006"]), ")."
         ])
         text.para([
             "Evaluated against one checkout the unit is pure, so the planner may permute patterns within it — the only reordering anywhere, since clause-body predicate order is observable (effects interleave; list.collect preserves input order)."
@@ -709,7 +709,7 @@ db.transact(
             "Deterministic, single-solution. A wrong shape throws ", text.code("db.error.type_mismatch(\"[entity, attr, value]\", received)"), "; a non-ground value throws ", text.code("db.error.type_mismatch(\"ground\", \"var\")"), "; a rejected constraint throws ", text.code("db.error.constraint(entity, attr, constraint)"), " — a rejected transaction writes nothing."
         ])
         text.para([
-            "Transactions are effects: never rolled back by backtracking, and never visible to an in-flight read (db.datom enumerates a call-time snapshot). Rides no handler machinery; migrates onto the ADR-0011/command-ADR transaction surface with the real approval flow. See ",
+            "Transactions are effects: never rolled back by backtracking, and never visible to an in-flight read (db.datom enumerates a call-time snapshot). Rides no handler machinery; migrates onto the ", text.link("adr/0011-effects-and-cancellation.md", ["ADR-0011"]), "/command-ADR transaction surface with the real approval flow. See ",
             text.link("adr/0021-query-interface-ownership.md", ["ADR-0021"]),
             " and ",
             text.link("adr/0022-prototype-interpreter-scope.md", ["ADR-0022(g)"]),
@@ -803,7 +803,7 @@ ui.size(
 ui.capture(
     db.doc([
         text.para([
-            "The set of event kinds a ui.section will receive. The event-kind vocabulary and the encoding of the capture set are open (see ADR-0010 follow-ups); no db.schema or db.shape is encoded."
+            "The set of event kinds a ui.section will receive. The event-kind vocabulary and the encoding of the capture set are open (see ", text.link("adr/0010-ui-protocol.md", ["ADR-0010"]), " follow-ups); no db.schema or db.shape is encoded."
         ])
     ])
 )
@@ -855,7 +855,7 @@ color(
             "A color value referenced by style entities. An instance is a ", text.code("color.rgba(...)"), " value, ", text.code("color.transparent()"), ", or one of the four color.theme slot selectors (", text.code("color.background()"), ", ", text.code("color.tint()"), ", ", text.code("color.tone()"), ", ", text.code("color.foreground()"), "), resolved against the current theme at draw time."
         ])
         text.para([
-            "Decided in ADR-0002. As a type expression, a schema ref: entity values match ", text.code("color()"), " by schema membership (declaring ", text.code("db.schema(color())"), "); box values must additionally conform to the member's db.shape — ", text.code("color.rgba(\"hello\")"), " fails ", text.code("color()"), " despite its membership datom. See ",
+            "Decided in ", text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]), ". As a type expression, a schema ref: entity values match ", text.code("color()"), " by schema membership (declaring ", text.code("db.schema(color())"), "); box values must additionally conform to the member's db.shape — ", text.code("color.rgba(\"hello\")"), " fails ", text.code("color()"), " despite its membership datom. See ",
             text.link("database.md § Types", ["Types in database.md"]),
             "."
         ])
@@ -1174,7 +1174,7 @@ log(
             "Any value renders, including unbound variables; a non-ground map key fails the predicate (the one materialization failure)."
         ])
         text.para([
-            "Rides the receiver chain as a root-provided native base handler (ADR-0044 decision 3); a user provide of log/1 shadows it innermost-first, and the handler's own log sends skip self and reach the native. See ",
+            "Rides the receiver chain as a root-provided native base handler (", text.link("adr/0044-effect-handler-machinery.md", ["ADR-0044 decision 3"]), "); a user provide of log/1 shadows it innermost-first, and the handler's own log sends skip self and reach the native. See ",
             text.link("adr/0044-effect-handler-machinery.md", ["ADR-0044"]),
             "."
         ])
@@ -1185,7 +1185,7 @@ log(
 test.ok(
     db.doc([
         text.para([
-            "Test-only assertion that the wrapped predicate succeeds (has at least one solution), producing a unit-test-suitable error on failure — a ", text.code("report(message, span(0, 0, 0))"), " value. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped predicate, a try/then/else block over the count (ADR-0030(6) block syntax). See ",
+            "Test-only assertion that the wrapped predicate succeeds (has at least one solution), producing a unit-test-suitable error on failure — a ", text.code("report(message, span(0, 0, 0))"), " value. Implemented as a DB-resident clause (", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025's Tier-M migration"]), "): list.count over the wrapped predicate, a try/then/else block over the count (", text.link("adr/0030-notation-remainder.md", ["ADR-0030(6)"]), " block syntax). See ",
             text.link(test()),
             "."
         ])
@@ -1213,7 +1213,7 @@ test.ok(
 test.fail(
     db.doc([
         text.para([
-            "Test-only assertion that the wrapped predicate fails (has zero solutions), producing a unit-test-suitable error on failure — a ", text.code("report(message, span(0, 0, 0))"), " value carrying the solution count. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): list.count over the wrapped predicate, a try/then/else block over the count (ADR-0030(6) block syntax). See ",
+            "Test-only assertion that the wrapped predicate fails (has zero solutions), producing a unit-test-suitable error on failure — a ", text.code("report(message, span(0, 0, 0))"), " value carrying the solution count. Implemented as a DB-resident clause (", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025's Tier-M migration"]), "): list.count over the wrapped predicate, a try/then/else block over the count (", text.link("adr/0030-notation-remainder.md", ["ADR-0030(6)"]), " block syntax). See ",
             text.link(test()),
             "."
         ])
@@ -1261,7 +1261,7 @@ expect.eq(
 test.eq(
     db.doc([
         text.para([
-            "Test-only assertion that expected and received unify, producing a unit-test-suitable error on mismatch — a ", text.code("report(message, span(0, 0, 0))"), " value rendering both sides. Implemented as a DB-resident clause (ADR-0025's Tier-M migration): a try/then/else block over ", text.code("="), " (ADR-0030(6) block syntax), the report thrown from the else block. Runtime counterpart: expect.eq."
+            "Test-only assertion that expected and received unify, producing a unit-test-suitable error on mismatch — a ", text.code("report(message, span(0, 0, 0))"), " value rendering both sides. Implemented as a DB-resident clause (", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025's Tier-M migration"]), "): a try/then/else block over ", text.code("="), " (", text.link("adr/0030-notation-remainder.md", ["ADR-0030(6)"]), " block syntax), the report thrown from the else block. Runtime counterpart: expect.eq."
         ])
     ])
     db.schema(predicate())
@@ -1295,7 +1295,7 @@ boolean(
             "The wrapped predicate is a plain predicate under the test.ok convention — call form, inline clause literal, or a variable carrying either (no value slot: value-producing predicates are option/result's)."
         ])
         text.para([
-            "Implemented as a DB-resident clause (ADR-0025's Tier-M shape): list.count over the wrapped predicate, a try/then/else block over the count — the soft cut's per-solution then-flow would otherwise leak the predicate's multiplicity into the converter. Current working name."
+            "Implemented as a DB-resident clause (", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025's Tier-M shape"]), "): list.count over the wrapped predicate, a try/then/else block over the count — the soft cut's per-solution then-flow would otherwise leak the predicate's multiplicity into the converter. Current working name."
         ])
     ])
     db.schema(predicate())
@@ -1326,7 +1326,7 @@ option(
             "Higher-order converter (lift): ", text.code("option(out, predicate)"), " succeeds with out bound to ", text.code("ok(value)"), " when predicate succeeds with exactly one solution binding the value slot, or ", text.code("fail()"), " when predicate has zero solutions; multiple solutions throw ", text.code("db.error.multiple_solutions(count)"), "; a throw inside predicate propagates (result is the reifying lift)."
         ])
         text.para([
-            "The value slot is apply's prepend convention — option runs ", text.code("apply([value], predicate)"), ": a partial call binds out-first (", text.code("map.get(m, k)"), " reads ", text.code("map.get(value, m, k)"), ", ", text.code("list.first(l)"), " reads ", text.code("list.first(value, l)"), " — ADR-0006's out-first payoff), a 0-item box calls a named clause with the slot (", text.code("five()"), " reads ", text.code("five(value)"), "); a predicate with no open slot misses at the prepended arity — valueless predicates are boolean's."
+            "The value slot is apply's prepend convention — option runs ", text.code("apply([value], predicate)"), ": a partial call binds out-first (", text.code("map.get(m, k)"), " reads ", text.code("map.get(value, m, k)"), ", ", text.code("list.first(l)"), " reads ", text.code("list.first(value, l)"), " — ", text.link("adr/0006-argument-order.md", ["ADR-0006"]), "'s out-first payoff), a 0-item box calls a named clause with the slot (", text.code("five()"), " reads ", text.code("five(value)"), "); a predicate with no open slot misses at the prepended arity — valueless predicates are boolean's."
         ])
         text.para([
             "Implemented as a DB-resident clause: list.count over the applied predicate, a try/then/else block over the count; the success branch re-runs the applied predicate once to bind value (the count enumeration checkpoints state — the collect discipline — so the binding arrives from the re-run; predicates must be pure under re-execution). Current working name."
@@ -1389,7 +1389,7 @@ result(
 =(
     db.doc([
         text.para([
-            "Unification: =(a, b) unifies two values — binds variables, checks equality. Exact value equality — the value ordering, ADR-0026(6): int 1 and float 1.0 are distinct values; -0.0 and 0.0 are distinct (the ordering distinguishes them); nan = nan succeeds (NaN has a fixed placement — x = nan is the NaN test)."
+            "Unification: =(a, b) unifies two values — binds variables, checks equality. Exact value equality — the value ordering, ", text.link("adr/0026-float-semantics.md", ["ADR-0026(6)"]), ": int 1 and float 1.0 are distinct values; -0.0 and 0.0 are distinct (the ordering distinguishes them); nan = nan succeeds (NaN has a fixed placement — x = nan is the NaN test)."
         ])
         text.para([
             "The IEEE-strict numeric reading is its own predicate: 1 == 1.0 and -0.0 == 0.0 succeed, nan == nan fails ",
@@ -1446,7 +1446,7 @@ result(
             "Numeric comparison: <(a, b) succeeds iff a < b — ints and floats compared numerically, mixed int/float allowed; a non-numeric operand throws db.error.type_mismatch; a NaN operand fails."
         ])
         text.para([
-            "Numeric ordering, deliberately not the standard value ordering that sorts map keys and indexes (the ord.* family — ADR-0037 — covers standard order; string comparison follows its own rules)."
+            "Numeric ordering, deliberately not the standard value ordering that sorts map keys and indexes (the ord.* family — ", text.link("adr/0037-ordering-vocabulary.md", ["ADR-0037"]), " — covers standard order; string comparison follows its own rules)."
         ])
         text.para([
             "Infix a < b is sugar for the box ",
@@ -1467,7 +1467,7 @@ result(
 >(
     db.doc([
         text.para([
-            "Numeric comparison: >(a, b) succeeds iff a > b — ints and floats compared numerically; a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (ADR-0037; see <). Infix a > b is sugar for the box ",
+            "Numeric comparison: >(a, b) succeeds iff a > b — ints and floats compared numerically; a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (", text.link("adr/0037-ordering-vocabulary.md", ["ADR-0037"]), "; see <). Infix a > b is sugar for the box ",
             "(",
             text.link("adr/0012-fixed-operator-set.md", ["ADR-0012"]),
             ")",
@@ -1485,7 +1485,7 @@ result(
 <=(
     db.doc([
         text.para([
-            "Numeric comparison: <=(a, b) succeeds iff a <= b — ints and floats compared numerically (so 1 <= 1.0); a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (ADR-0037; see <). Infix a <= b is sugar for the box ",
+            "Numeric comparison: <=(a, b) succeeds iff a <= b — ints and floats compared numerically (so 1 <= 1.0); a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (", text.link("adr/0037-ordering-vocabulary.md", ["ADR-0037"]), "; see <). Infix a <= b is sugar for the box ",
             "(",
             text.link("adr/0012-fixed-operator-set.md", ["ADR-0012"]),
             ")",
@@ -1503,7 +1503,7 @@ result(
 >=(
     db.doc([
         text.para([
-            "Numeric comparison: >=(a, b) succeeds iff a >= b — ints and floats compared numerically; a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (ADR-0037; see <). Infix a >= b is sugar for the box ",
+            "Numeric comparison: >=(a, b) succeeds iff a >= b — ints and floats compared numerically; a non-numeric operand throws db.error.type_mismatch. Numeric ordering, not the standard value ordering (", text.link("adr/0037-ordering-vocabulary.md", ["ADR-0037"]), "; see <). Infix a >= b is sugar for the box ",
             "(",
             text.link("adr/0012-fixed-operator-set.md", ["ADR-0012"]),
             ")",
@@ -1521,7 +1521,7 @@ result(
 +(
     db.doc([
         text.para([
-            "Addition: ", text.code("+(sum, a, b)"), " binds sum to ", text.code("a + b"), " (output first, ADR-0006). Operands are numbers — int op int stays int (checked; integer overflow throws — integers have no inf literal), any float operand promotes the computation to f64 and the result to a float ",
+            "Addition: ", text.code("+(sum, a, b)"), " binds sum to ", text.code("a + b"), " (output first, ", text.link("adr/0006-argument-order.md", ["ADR-0006"]), "). Operands are numbers — int op int stays int (checked; integer overflow throws — integers have no inf literal), any float operand promotes the computation to f64 and the result to a float ",
             "(",
             text.link("adr/0026-float-semantics.md", ["ADR-0026(4)"]),
             ")",
@@ -1561,7 +1561,7 @@ result(
 -(
     db.doc([
         text.para([
-            "Subtraction, overloaded by arity (one entity, like ok/fail). Binary: ", text.code("-(difference, a, b)"), " binds difference to ", text.code("a - b"), " (output first, ADR-0006); infix ", text.code("a - b"), " is sugar ",
+            "Subtraction, overloaded by arity (one entity, like ok/fail). Binary: ", text.code("-(difference, a, b)"), " binds difference to ", text.code("a - b"), " (output first, ", text.link("adr/0006-argument-order.md", ["ADR-0006"]), "); infix ", text.code("a - b"), " is sugar ",
             "(",
             text.link("adr/0013-splat-desugaring.md", ["ADR-0013"]),
             ")",
@@ -1572,7 +1572,7 @@ result(
             "."
         ])
         text.para([
-            "Unary: negative literals fold at parse (", text.code("-2"), ", ", text.code("-1.5"), ", ", text.code("-inf"), " are literals); prefix -x over a non-literal splat-hoists the negation call ", text.code("-(out, x)"), " (ADR-0026(9) — int stays int with the ", text.code("-i64.MIN"), " overflow throw, float negation is exact), while the bare one-argument call ", text.code("-(x)"), " has no arm and dispatch-misses (negation needs an output slot; ", text.code("apply([out], -(x))"), " is the explicit form)."
+            "Unary: negative literals fold at parse (", text.code("-2"), ", ", text.code("-1.5"), ", ", text.code("-inf"), " are literals); prefix -x over a non-literal splat-hoists the negation call ", text.code("-(out, x)"), " (", text.link("adr/0026-float-semantics.md", ["ADR-0026(9)"]), " — int stays int with the ", text.code("-i64.MIN"), " overflow throw, float negation is exact), while the bare one-argument call ", text.code("-(x)"), " has no arm and dispatch-misses (negation needs an output slot; ", text.code("apply([out], -(x))"), " is the explicit form)."
         ])
     ])
     db.schema(predicate.builtin())
@@ -1590,11 +1590,11 @@ result(
 *(
     db.doc([
         text.para([
-            "Multiplication: *(product, a, b) binds product to a * b (output first, ADR-0006). Infix a * b is sugar for the splat-hoisted predicate call ",
+            "Multiplication: *(product, a, b) binds product to a * b (output first, ", text.link("adr/0006-argument-order.md", ["ADR-0006"]), "). Infix a * b is sugar for the splat-hoisted predicate call ",
             "(",
             text.link("adr/0013-splat-desugaring.md", ["ADR-0013"]),
             ")",
-            "; left-associative; binds above + -. Operands are numbers — int op int stays int (checked; integer overflow throws), any float operand promotes to f64 and the result to a float (ADR-0026(4); float overflow yields ±inf)."
+            "; left-associative; binds above + -. Operands are numbers — int op int stays int (checked; integer overflow throws), any float operand promotes to f64 and the result to a float (", text.link("adr/0026-float-semantics.md", ["ADR-0026(4)"]), "; float overflow yields ±inf)."
         ])
     ])
     db.schema(predicate.builtin())
@@ -1610,7 +1610,7 @@ result(
 /(
     db.doc([
         text.para([
-            "Division: /(quotient, a, b) binds quotient to a / b (output first, ADR-0006) — ALWAYS a float (ADR-0026(3), the ADR-0022(c) pin): operands promote to f64, IEEE division — 1 / 2 is 0.5, 6 / 2 is 3.0."
+            "Division: /(quotient, a, b) binds quotient to a / b (output first, ", text.link("adr/0006-argument-order.md", ["ADR-0006"]), ") — ALWAYS a float (", text.link("adr/0026-float-semantics.md", ["ADR-0026(3)"]), ", the ", text.link("adr/0022-prototype-interpreter-scope.md", ["ADR-0022(c)"]), " pin): operands promote to f64, IEEE division — 1 / 2 is 0.5, 6 / 2 is 3.0."
         ])
         text.para([
             "IEEE semantics, no error case ",
@@ -1648,7 +1648,7 @@ result(
 ==(
     db.doc([
         text.para([
-            "Numeric equality: ==(a, b) succeeds iff a and b are IEEE-equal numbers after int→f64 promotion — the comparison tier's equality member (ADR-0026(7), joining ADR-0012's fixed set). 1 == 1.0 succeeds (promotion; so does 1 <= 1.0 — ordering is the tier's other reading); -0.0 == 0.0 succeeds (zeros collapse — IEEE value equality). nan == nan FAILS (IEEE: NaN is unequal to everything, itself included — the same partiality the ordered comparisons have; the NaN test is x = nan, and exact equality is =, ADR-0026(6))."
+            "Numeric equality: ==(a, b) succeeds iff a and b are IEEE-equal numbers after int→f64 promotion — the comparison tier's equality member (", text.link("adr/0026-float-semantics.md", ["ADR-0026(7)"]), ", joining ", text.link("adr/0012-fixed-operator-set.md", ["ADR-0012"]), "'s fixed set). 1 == 1.0 succeeds (promotion; so does 1 <= 1.0 — ordering is the tier's other reading); -0.0 == 0.0 succeeds (zeros collapse — IEEE value equality). nan == nan FAILS (IEEE: NaN is unequal to everything, itself included — the same partiality the ordered comparisons have; the NaN test is x = nan, and exact equality is =, ", text.link("adr/0026-float-semantics.md", ["ADR-0026(6)"]), "))."
         ])
         text.para([
             "An unresolved operand fails the predicate; a non-numeric operand throws db.error.type_mismatch (the tier discipline)."
@@ -1694,7 +1694,7 @@ apply(
 try_then_else(
     db.doc([
         text.para([
-            "The soft-cut conditional (ADR-0030(6) block syntax): try B1 then B2 [else B3] end evaluates the try block; for every try solution the then block proceeds with that solution's bindings; if the try block has no solutions, the else block runs (the else-less form yields zero solutions)."
+            "The soft-cut conditional (", text.link("adr/0030-notation-remainder.md", ["ADR-0030(6)"]), " block syntax): try B1 then B2 [else B3] end evaluates the try block; for every try solution the then block proceeds with that solution's bindings; if the try block has no solutions, the else block runs (the else-less form yields zero solutions)."
         ])
         text.para([
             "The head here is the construct's serialization box — ", text.code("try_then_else(tryBlock, thenBlock, elseBlock)"), ", the stored-clause value shape the machine reconstructs from — not a callable: the construct is source syntax; the call form is retired ",
@@ -1715,7 +1715,7 @@ try_then_else(
 try_and(
     db.doc([
         text.para([
-            "Concurrent conjunction (ADR-0030(6) block syntax): try B1 and B2 end evaluates both blocks concurrently — in the prototype, sequentially ",
+            "Concurrent conjunction (", text.link("adr/0030-notation-remainder.md", ["ADR-0030(6)"]), " block syntax): try B1 and B2 end evaluates both blocks concurrently — in the prototype, sequentially ",
             "(",
             text.link("adr/0022-prototype-interpreter-scope.md", ["ADR-0022(b)"]),
             ")",
@@ -1771,7 +1771,7 @@ list.count(
             "The wrapped predicate may be a call form, an inline clause literal (free parameter slots enumerate as fresh variables), or a variable carrying either; a throw inside the wrapped predicate propagates as-is."
         ])
         text.para([
-            "Deterministic — one solution, re-run whole under backtracking. This is the primitive the test.ok/test.fail clauses assert over (ADR-0025's Tier-M migration: succeed-iff-at-least-one and its mirror are try/then/else blocks over the count)."
+            "Deterministic — one solution, re-run whole under backtracking. This is the primitive the test.ok/test.fail clauses assert over (", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025's Tier-M migration"]), ": succeed-iff-at-least-one and its mirror are try/then/else blocks over the count)."
         ])
     ])
     db.schema(predicate.builtin())
@@ -1789,7 +1789,7 @@ list.count(
 list.length(
     db.doc([
         text.para([
-            "The item count of a list: ", text.code("list.length(out, l)"), " unifies out with the number of items (output first, ADR-0006)."
+            "The item count of a list: ", text.code("list.length(out, l)"), " unifies out with the number of items (output first, ", text.link("adr/0006-argument-order.md", ["ADR-0006"]), ")."
         ])
         text.para([
             "Input slots are strict — a non-list operand throws ", text.code("db.error.type_mismatch(\"list\", received)"), "; out slots unify, binding when unbound and checking when bound."
@@ -1943,7 +1943,7 @@ list.sort(
             "(",
             text.link("adr/0024-operator-entities.md", ["ADR-0024"]),
             ")",
-            ": ", text.code("list.sort(out, l)"), ". The ord.* predicate family (ADR-0037) names this ordering as predicates; this operation does not need it, and sorting by an alternative ordering is deferred comparator work."
+            ": ", text.code("list.sort(out, l)"), ". The ord.* predicate family (", text.link("adr/0037-ordering-vocabulary.md", ["ADR-0037"]), ") names this ordering as predicates; this operation does not need it, and sorting by an alternative ordering is deferred comparator work."
         ])
     ])
     db.schema(predicate.builtin())
@@ -1982,7 +1982,7 @@ list.map(
             ", output first: x receives the item, and every solution's out is collected (a multi-solution f contributes all its outputs; an item for which f has zero solutions contributes nothing — the collect filter reading)."
         ])
         text.para([
-            "Any other parameter count fails the predicate (the apply length-check reading). f may be an inline clause literal or a variable bound to a stored clause value (the list.collect contract, ADR-0014)."
+            "Any other parameter count fails the predicate (the apply length-check reading). f may be an inline clause literal or a variable bound to a stored clause value (the list.collect contract, ", text.link("adr/0014-comprehension-desugaring.md", ["ADR-0014"]), ")."
         ])
     ])
     db.schema(predicate.builtin())
@@ -2116,7 +2116,7 @@ map.get(
 map.put(
     db.doc([
         text.para([
-            "Insert or replace: ", text.code("map.put(out, m, k, v)"), " — the map.collect last-wins rule; the value may carry variables. A non-ground key FAILS the predicate — ADR-0004's decided insertion rule, not a throw. Maps are immutable: the input map is untouched."
+            "Insert or replace: ", text.code("map.put(out, m, k, v)"), " — the map.collect last-wins rule; the value may carry variables. A non-ground key FAILS the predicate — ", text.link("adr/0004-map-keys.md", ["ADR-0004"]), "'s decided insertion rule, not a throw. Maps are immutable: the input map is untouched."
         ])
     ])
     db.schema(predicate.builtin())
@@ -2459,7 +2459,7 @@ collect_while(
             "The producer clause takes exactly three parameters [state0, item, state]: state0 receives the accumulated state at each call, item's final materialization is appended per falling-through solution, and state's final materialization carries as the next call's state. The clause continues by falling through and completes either by exhaustion — a call yielding zero solutions ends the collection, with final_state the carried state — or by calling ", text.code("collect.stop(final_state)"), ", an abortive escape caught by the collection machinery; remaining production is dropped and joined before return."
         ])
         text.para([
-            "Signature: ", text.code("collect_while(result, final_state, init_state, predicate)"), " — outputs first, the clause in tail position (ADR-0006); the final state is a named output slot, refining ADR-0011's three-argument spelling before implementation (ADR-0044). A collection has exactly one solution and re-collects under backtracking from the initial state."
+            "Signature: ", text.code("collect_while(result, final_state, init_state, predicate)"), " — outputs first, the clause in tail position (", text.link("adr/0006-argument-order.md", ["ADR-0006"]), "); the final state is a named output slot, refining ", text.link("adr/0011-effects-and-cancellation.md", ["ADR-0011"]), "'s three-argument spelling before implementation (", text.link("adr/0044-effect-handler-machinery.md", ["ADR-0044"]), "). A collection has exactly one solution and re-collects under backtracking from the initial state."
         ])
         text.para([
             "Take-first-n is a counting wrapper clause; timeouts are external cancellation ",
@@ -2490,7 +2490,7 @@ collect.stop(
             "The bounded collection's completion escape: ", text.code("collect.stop(final)"), " throws an abortive escape carrying the final state, caught by the enclosing collect_while machinery — stop is control flow, not failure (fail() at the stop position means skip this solution and keep going)."
         ])
         text.para([
-            "The escape rides a reserved tag: ordinary heads cannot construct it, so it cannot be intercepted accidentally; a deliberate catch against the reserved tag remains possible (ADR-0011 decision 7). Outside a collection it surfaces at the root like any uncaught throw. The interrupted call contributes nothing — its item is never appended — so a producer stops the call after the item it wants to keep and names the carried count as the final state."
+            "The escape rides a reserved tag: ordinary heads cannot construct it, so it cannot be intercepted accidentally; a deliberate catch against the reserved tag remains possible (", text.link("adr/0011-effects-and-cancellation.md", ["ADR-0011 decision 7"]), "). Outside a collection it surfaces at the root like any uncaught throw. The interrupted call contributes nothing — its item is never appended — so a producer stops the call after the item it wants to keep and names the carried count as the final state."
         ])
     ])
     db.schema(predicate.builtin())
@@ -2508,7 +2508,7 @@ collect.take(
             "Take-first-n over a producer: ", text.code("collect.take(result, final_state, init_state, n, producer)"), " appends the first n produced items, in production order, and binds final_state to the rest — the producer's state positioned after the taken items, the resumption point (a subsequent take from that state continues the stream). Exactly min(n, available) pulls are made: the count is checked before each pull, so an infinite producer terminates after n pulls, and a producer shorter than n ends the collection by exhaustion. n = 0 collects nothing and binds final_state to init_state."
         ])
         text.para([
-            "Derived vocabulary — a DB-resident clause over ", text.code("collect_while"), " and ", text.code("collect.stop"), ", no engine code: the internal state pairs the count with the producer's state, and completion via stop or exhaustion both yield a [count, rest] pair the wrapper destructures. The producer convention is the language's stream story — no first-class stream value (ADR-0046); take-first-n was a documented wrapper pattern before it was named (ADR-0011 decision 7, ADR-0044 decision 5)."
+            "Derived vocabulary — a DB-resident clause over ", text.code("collect_while"), " and ", text.code("collect.stop"), ", no engine code: the internal state pairs the count with the producer's state, and completion via stop or exhaustion both yield a [count, rest] pair the wrapper destructures. The producer convention is the language's stream story — no first-class stream value (", text.link("adr/0046-streams-producer-convention.md", ["ADR-0046"]), "); take-first-n was a documented wrapper pattern before it was named (", text.link("adr/0011-effects-and-cancellation.md", ["ADR-0011 decision 7"]), ", ", text.link("adr/0044-effect-handler-machinery.md", ["ADR-0044 decision 5"]), ")."
         ])
     ])
     db.schema(predicate())
@@ -2560,7 +2560,7 @@ provide(
             "Defines a dynamically-scoped predicate for the scope of its body: ", text.code("provide(clause, [body...])"), ". Goals sent with use from within the body are matched against the clause by unification and, when they match, the handler runs with control resuming at the use site."
         ])
         text.para([
-            "Receivers are consulted innermost-first by head match; a matching head commits the receiver, and its body is searched at the use site (ADR-0034, ADR-0044): each handler-body solution is one solution of the use, exhaustion is ordinary failure, and delegation to outer receivers is spelled by re-use. The receiver is visible only within the body's dynamic extent. The engine's root base handlers (log, random, random.in_range, uuid.now) are shadowed innermost-first by a user provide."
+            "Receivers are consulted innermost-first by head match; a matching head commits the receiver, and its body is searched at the use site (", text.link("adr/0034-receiver-heads.md", ["ADR-0034"]), ", ", text.link("adr/0044-effect-handler-machinery.md", ["ADR-0044"]), "): each handler-body solution is one solution of the use, exhaustion is ordinary failure, and delegation to outer receivers is spelled by re-use. The receiver is visible only within the body's dynamic extent. The engine's root base handlers (log, random, random.in_range, uuid.now) are shadowed innermost-first by a user provide."
         ])
     ])
     db.schema(predicate.builtin())
@@ -2579,14 +2579,14 @@ use(
             "Goals are matched against receivers by unification and control resumes at the use site after a handler succeeds."
         ])
         text.para([
-            "Receivers are consulted innermost-first by head match; a matching head commits the receiver, and its committed body is searched at the use site — each handler-body solution is one solution of the use; exhaustion is ordinary failure, and delegation to outer receivers is spelled by re-use (ADR-0034, ADR-0044)."
+            "Receivers are consulted innermost-first by head match; a matching head commits the receiver, and its committed body is searched at the use site — each handler-body solution is one solution of the use; exhaustion is ordinary failure, and delegation to outer receivers is spelled by re-use (", text.link("adr/0034-receiver-heads.md", ["ADR-0034"]), ", ", text.link("adr/0044-effect-handler-machinery.md", ["ADR-0044"]), ")."
         ])
         text.para([
             "An unmatched use bubbles to the root and fails the whole computation, like an uncaught throw ",
             "(",
             text.link("adr/0011-effects-and-cancellation.md", ["ADR-0011"]),
             ")",
-            " — at the root boundary it renders ", text.code("db.error.unhandled"), " with the sent predicate in slot 0 (ADR-0044)."
+            " — at the root boundary it renders ", text.code("db.error.unhandled"), " with the sent predicate in slot 0 (", text.link("adr/0044-effect-handler-machinery.md", ["ADR-0044"]), ")."
         ])
     ])
     db.schema(predicate.builtin())
@@ -2611,7 +2611,7 @@ throw(
             "Sends a predicate (typically an error value) up the dynamic scope to a matching catch handler: ", text.code("throw(predicate)"), "."
         ])
         text.para([
-            "Goals after the throw in the sending context are unreachable. The throw bubbles toward a matching catch handler — receivers consulted innermost-first by head match (ADR-0034) — cancelling sibling tasks as it goes; an uncaught throw reaches the root and fails the whole computation ",
+            "Goals after the throw in the sending context are unreachable. The throw bubbles toward a matching catch handler — receivers consulted innermost-first by head match (", text.link("adr/0034-receiver-heads.md", ["ADR-0034"]), ") — cancelling sibling tasks as it goes; an uncaught throw reaches the root and fails the whole computation ",
             "(",
             text.link("adr/0011-effects-and-cancellation.md", ["ADR-0011"]),
             ")",
@@ -2700,7 +2700,7 @@ size(
 rect(
     db.doc([
         text.para([
-            "A stdlib geometry value: a rectangle stored as origin + size — ", text.code("db.shape([point(), size()])"), ". No empty/normalized-rect convention: operations do not normalize. Distinct from the ui.rect display-protocol primitive entity (which is a ", text.code("db.schema(ui.primitive())"), " with no shape); value conversion to ui.rect is deferred, not decided against — see stdlib.md 'Geometry'."
+            "A stdlib geometry value: a rectangle stored as origin + size — ", text.code("db.shape([point(), size()])"), ". No empty/normalized-rect convention: operations do not normalize. Distinct from the ui.rect display-protocol primitive entity (which is a ", text.code("db.schema(ui.primitive())"), " with no shape); value conversion to ui.rect is deferred, not decided against — see ", text.link("stdlib.md § Geometry", ["Geometry in stdlib.md"]), "."
         ])
     ])
     db.shape([point(), size()])
@@ -2821,7 +2821,7 @@ rect.contains.rect(
 rect.intersect(
     db.doc([
         text.para([
-            "Intersection: ", text.code("rect.intersect(out, a, b)"), " binds out to ", text.code("ok(rect)"), " holding the overlapping rectangle of a and b, or ", text.code("fail()"), " when they are disjoint (the ok/fail value triple, stdlib.md 'Booleans, options, and results'). No normalization. Output first ",
+            "Intersection: ", text.code("rect.intersect(out, a, b)"), " binds out to ", text.code("ok(rect)"), " holding the overlapping rectangle of a and b, or ", text.code("fail()"), " when they are disjoint (the ok/fail value triple, ", text.link("stdlib.md § Booleans, options, and results", ["Booleans, options, and results in stdlib.md"]), "). No normalization. Output first ",
             "(",
             text.link("adr/0006-argument-order.md", ["ADR-0006"]),
             ")",
@@ -2900,7 +2900,7 @@ string.display(
             "Any value renders, including unbound variables (their display form), so the predicate always succeeds."
         ])
         text.para([
-            "This is the clause-side message builder: the test.ok/test.fail/test.eq clauses label their reports with string.display over the wrapped predicate and the mismatched sides (ADR-0025's Tier-M migration)."
+            "This is the clause-side message builder: the test.ok/test.fail/test.eq clauses label their reports with string.display over the wrapped predicate and the mismatched sides (", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025's Tier-M migration"]), ")."
         ])
     ])
     db.schema(predicate.builtin())
@@ -3547,7 +3547,7 @@ db.error.message(
 db.error.does_not_exist(
     db.doc([
         text.para([
-            "Standard error case: a predicate was called that has no builtin and no stored clause at its (name, arity) — unknown head and arity miss are the same case (ADR-0022(d) as amended). ", text.code("db.shape([string(), int()])"), ": slot 0 the head name, slot 1 the arity."
+            "Standard error case: a predicate was called that has no builtin and no stored clause at its (name, arity) — unknown head and arity miss are the same case (", text.link("adr/0022-prototype-interpreter-scope.md", ["ADR-0022(d) as amended"]), "). ", text.code("db.shape([string(), int()])"), ": slot 0 the head name, slot 1 the arity."
         ])
         text.para([
             "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so a does_not_exist value is a db.error for type checking; implements db.error.message. See ",
@@ -3602,7 +3602,7 @@ db.error.type_mismatch(
 db.error.constraint(
     db.doc([
         text.para([
-            "Standard error case: a transaction was rejected by a constraint carried on the attribute — the database write stand-ins' constraint throw (db.transact/db.retract, ADR-0022(g) as amended), mirroring the engine's ", text.code("TxError::ConstraintViolation"), " fields as value slots. ", text.code("db.shape([value(), value(), value()])"), ": slot 0 the offending entity, slot 1 the attribute, slot 2 the constraint value (", text.code("db.constraint.one()"), " / ", text.code("db.constraint.unique()"), ")."
+            "Standard error case: a transaction was rejected by a constraint carried on the attribute — the database write stand-ins' constraint throw (db.transact/db.retract, ", text.link("adr/0022-prototype-interpreter-scope.md", ["ADR-0022(g) as amended"]), "), mirroring the engine's ", text.code("TxError::ConstraintViolation"), " fields as value slots. ", text.code("db.shape([value(), value(), value()])"), ": slot 0 the offending entity, slot 1 the attribute, slot 2 the constraint value (", text.code("db.constraint.one()"), " / ", text.code("db.constraint.unique()"), ")."
         ])
         text.para([
             "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so a constraint value is a db.error for type checking; implements db.error.message. See ",
@@ -3618,7 +3618,7 @@ db.error.constraint(
 db.error.unhandled(
     db.doc([
         text.para([
-            "Standard error case, the top-level boundary: what an error boundary raises when an unhandled throw reaches the root (ADR-0011's error-boundary motivation). ", text.code("db.shape([value()])"), ": slot 0 is the original thrown value, which may be any value at all."
+            "Standard error case, the top-level boundary: what an error boundary raises when an unhandled throw reaches the root (", text.link("adr/0011-effects-and-cancellation.md", ["ADR-0011"]), "'s error-boundary motivation). ", text.code("db.shape([value()])"), ": slot 0 is the original thrown value, which may be any value at all."
         ])
         text.para([
             "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so an unhandled value is a db.error for type checking; implements db.error.message. See ",
@@ -3662,7 +3662,7 @@ db.error.wrapped(
 db.error.parse(
     db.doc([
         text.para([
-            "Standard error case: a parse failed — raised as ", text.code("fail(db.error.parse(span, expected))"), " inside combinator flow, a value the combinators branch on, never a throw (ADR-0011 reserves throwing for abortive escapes). ", text.code("db.shape([span(), string()])"), ": slot 0 the span where the failure occurred, slot 1 the expected description."
+            "Standard error case: a parse failed — raised as ", text.code("fail(db.error.parse(span, expected))"), " inside combinator flow, a value the combinators branch on, never a throw (", text.link("adr/0011-effects-and-cancellation.md", ["ADR-0011"]), " reserves throwing for abortive escapes). ", text.code("db.shape([span(), string()])"), ": slot 0 the span where the failure occurred, slot 1 the expected description."
         ])
         text.para([
             "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so a parse value is a db.error for type checking; implements db.error.message. See ",
@@ -3678,7 +3678,7 @@ db.error.parse(
 db.error.ambiguous_clause(
     db.doc([
         text.para([
-            "Standard error case: the dispatch fallback to DB-resident clauses (ADR-0025, stage 1) resolved a (name, arity) to more than one ", text.code("predicate()"), " clause on the entity — there are no clause choicepoints yet, so more than one arity-matching clause is thrown as this error rather than silently picking one (the loader's idempotent loads keep honest files at one clause per (entity, arity); hand-written multi-clause entities are the case this catches, and ADR-0025 stage 2's clause choicepoints retire the throw). ", text.code("db.shape([string(), int()])"), ": slot 0 the head name, slot 1 the call arity."
+            "Standard error case: the dispatch fallback to DB-resident clauses (", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025, stage 1"]), ") resolved a (name, arity) to more than one ", text.code("predicate()"), " clause on the entity — there are no clause choicepoints yet, so more than one arity-matching clause is thrown as this error rather than silently picking one (the loader's idempotent loads keep honest files at one clause per (entity, arity); hand-written multi-clause entities are the case this catches, and ", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025 stage 2"]), "'s clause choicepoints retire the throw). ", text.code("db.shape([string(), int()])"), ": slot 0 the head name, slot 1 the call arity."
         ])
         text.para([
             "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so an ambiguous_clause value is a db.error for type checking; implements db.error.message. See ",
@@ -3696,7 +3696,7 @@ db.error.ambiguous_clause(
 db.error.multiple_solutions(
     db.doc([
         text.para([
-            "Standard error case: a lift converter (boolean/option) asserted its wrapped predicate's determinism and the predicate yielded more than one solution — lifting asserts the predicate is deterministic, so the multiplicity throws rather than silently truncating to the first solution or leaking into the converter's own solution count (stdlib.md 'Booleans, options, and results'; question #45's resolution made it an error, this case gives the error a value). ", text.code("db.shape([int()])"), ": slot 0 the solution count. result reifies the throw into its fail slot (", text.code("fail(db.error.multiple_solutions(count))"), ") — it always yields exactly one solution."
+            "Standard error case: a lift converter (boolean/option) asserted its wrapped predicate's determinism and the predicate yielded more than one solution — lifting asserts the predicate is deterministic, so the multiplicity throws rather than silently truncating to the first solution or leaking into the converter's own solution count (", text.link("stdlib.md § Booleans, options, and results", ["Booleans, options, and results in stdlib.md"]), "; question #45's resolution made it an error, this case gives the error a value). ", text.code("db.shape([int()])"), ": slot 0 the solution count. result reifies the throw into its fail slot (", text.code("fail(db.error.multiple_solutions(count))"), ") — it always yields exactly one solution."
         ])
         text.para([
             "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so a multiple_solutions value is a db.error for type checking; implements db.error.message. See ",
@@ -3738,7 +3738,7 @@ report(
             "Not an error: a plain report value, distinct from the db.error enum — a test failure is not an abortive escape."
         ])
         text.para([
-            "Constructed by the test clauses themselves (ADR-0025's Tier-M migration). See ",
+            "Constructed by the test clauses themselves (", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025's Tier-M migration"]), "). See ",
             text.link("stdlib.md § Runtime vs. test assertions", ["Runtime vs. test assertions in stdlib.md"]),
             "."
         ])
@@ -4152,7 +4152,7 @@ random(
             "."
         ])
         text.para([
-            "The base handler is a root-provided native; a user provide shadows it innermost-first (ADR-0044). The bare call reaches the channel identically — the spelling is presentation, not semantics (ADR-0044 decision 3)."
+            "The base handler is a root-provided native; a user provide shadows it innermost-first (", text.link("adr/0044-effect-handler-machinery.md", ["ADR-0044"]), "). The bare call reaches the channel identically — the spelling is presentation, not semantics (", text.link("adr/0044-effect-handler-machinery.md", ["ADR-0044 decision 3"]), ")."
         ])
     ])
     db.schema(predicate.builtin())
@@ -4165,7 +4165,7 @@ random(
 random.in_range(
     db.doc([
         text.para([
-            "Use-effect predicate: ", text.code("use(random.in_range(x, r))"), " binds x to a uniform int drawn over range value r's members (ADR-0017 range values). Boundaries are inherited from the range value — a stored range is half-open (range.to), so ", text.code("range.to(0, 6)"), " gives a 0..5 die roll. An empty range fails — no member to draw, absence is failure — and an infinite range throws type_mismatch: no uniform draw exists over unbounded members. The bare call reaches the channel identically — the spelling is presentation, not semantics (ADR-0044 decision 3). See ",
+            "Use-effect predicate: ", text.code("use(random.in_range(x, r))"), " binds x to a uniform int drawn over range value r's members (", text.link("adr/0017-range-values-and-goals.md", ["ADR-0017 range values"]), "). Boundaries are inherited from the range value — a stored range is half-open (range.to), so ", text.code("range.to(0, 6)"), " gives a 0..5 die roll. An empty range fails — no member to draw, absence is failure — and an infinite range throws type_mismatch: no uniform draw exists over unbounded members. The bare call reaches the channel identically — the spelling is presentation, not semantics (", text.link("adr/0044-effect-handler-machinery.md", ["ADR-0044 decision 3"]), "). See ",
             text.link("stdlib.md § Random", ["Random in stdlib.md"]),
             " and ",
             text.link("adr/0018-random-source.md", ["ADR-0018"]),
@@ -4222,7 +4222,7 @@ uuid.format(
 uuid.now(
     db.doc([
         text.para([
-            "Use-effect predicate: ", text.code("use(uuid.now(id))"), " binds id to a fresh UUIDv7 (", text.code("uuid::Uuid::now_v7"), ", the same primitive transaction ids use). Nullary — the id argument is the binding destination. Wall-clock access is environment-provided nondeterminism: the root handler is clock-backed, tests provide deterministic handlers via provide. The bare call reaches the channel identically — the spelling is presentation, not semantics (ADR-0044 decision 3). See ",
+            "Use-effect predicate: ", text.code("use(uuid.now(id))"), " binds id to a fresh UUIDv7 (", text.code("uuid::Uuid::now_v7"), ", the same primitive transaction ids use). Nullary — the id argument is the binding destination. Wall-clock access is environment-provided nondeterminism: the root handler is clock-backed, tests provide deterministic handlers via provide. The bare call reaches the channel identically — the spelling is presentation, not semantics (", text.link("adr/0044-effect-handler-machinery.md", ["ADR-0044 decision 3"]), "). See ",
             text.link("stdlib.md § Uuids", ["Uuids in stdlib.md"]),
             " and ",
             text.link("adr/0019-uuid-values.md", ["ADR-0019"]),
@@ -4267,7 +4267,7 @@ text.inline(
             text.link(db.shape()),
             ". Inline content is a list of runs — plain strings and these markup boxes; the bare 0-item box is not a run — the entity mention is the label-less ",
             text.link(text.link()),
-            " form (ADR-0036). Extends ",
+            " form (", text.link("adr/0036-per-arity-shapes.md", ["ADR-0036"]), "). Extends ",
             text.link(db.type()),
             " via ",
             text.link(db.schema.extends()),
@@ -4361,7 +4361,7 @@ text.link(
             text.code("stdlib.md § Bytes"),
             ", ",
             text.code("adr/0027-bytes-literal.md"),
-            ") or an external locator. Slot 1 is the label's inline content; omitted — the label-less one-slot form — the run is the entity mention and the view synthesizes the label from the target's db.ident (ADR-0036). No target vocabulary is engine-enforced: a view resolves the targets it knows and renders unknown ones inert."
+            ") or an external locator. Slot 1 is the label's inline content; omitted — the label-less one-slot form — the run is the entity mention and the view synthesizes the label from the target's db.ident (", text.link("adr/0036-per-arity-shapes.md", ["ADR-0036"]), "). No target vocabulary is engine-enforced: a view resolves the targets it knows and renders unknown ones inert."
         ])
     ])
     db.schema(text.inline())
@@ -4376,7 +4376,7 @@ text.of(
             text.code("[text.para([s])]"),
             "), a block list passes through unchanged, anything else fails the predicate. Consumers of ",
             text.link(db.doc()),
-            " values normalize first so they never branch on the union (ADR-0035)."
+            " values normalize first so they never branch on the union (", text.link("adr/0035-structured-text.md", ["ADR-0035"]), ")."
         ])
     ])
     db.schema(predicate())
@@ -4403,7 +4403,7 @@ example.double(
             "Working example of DB-resident code: ", text.code("example.double(doubled, original)"), " holds when ", text.code("doubled = original + original"), "."
         ])
         text.para([
-            "Not stdlib vocabulary — this entry is the load-and-dispatch specimen for ADR-0025: ", text.code(":load"), " the glossary and the ", text.code("predicate()"), " attr below dispatches as a user-defined predicate (", text.code("example.double(d, 21)"), " binds d to 42), while the ", text.code("test()"), " attr runs through the glossary test runner, exercising the same dispatch path."
+            "Not stdlib vocabulary — this entry is the load-and-dispatch specimen for ", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025"]), ": ", text.code(":load"), " the glossary and the ", text.code("predicate()"), " attr below dispatches as a user-defined predicate (", text.code("example.double(d, 21)"), " binds d to 42), while the ", text.code("test()"), " attr runs through the glossary test runner, exercising the same dispatch path."
         ])
     ])
     [doubled, original]::
