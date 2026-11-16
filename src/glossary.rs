@@ -167,14 +167,27 @@ pub fn load_glossary_into(
         if crate::interp::builtins::is_reserved(&entry.head) {
             let id = crate::idents::id(&entry.head);
             pending.insert(entry.head.clone(), id);
-            datoms.push(Datom {
-                entity: id,
-                attribute: crate::idents::DB_IDENT,
-                op: Op::Assert,
-                value: Value::string(entry.head.clone()),
-                tx: uuid::Uuid::nil(),
-            });
-            registered += 1;
+            // The registration is stable metadata (identical across loads) —
+            // but the core vocabulary is ALSO seeded by `Db::new()` at every
+            // boot, so the datom may already be live: emit only when absent,
+            // or a re-load would stack duplicate datoms for `db.datom` to
+            // match twice (the idempotence filter's concern, one pass
+            // earlier). The ADR-0048 stage-3 seeding of `predicate` is what
+            // surfaced this — the first reserved head whose ident datom the
+            // reload fixtures re-load against.
+            let already = db
+                .entities_by_value(crate::idents::DB_IDENT, &Value::string(entry.head.clone()))
+                .contains(&id);
+            if !already {
+                datoms.push(Datom {
+                    entity: id,
+                    attribute: crate::idents::DB_IDENT,
+                    op: Op::Assert,
+                    value: Value::string(entry.head.clone()),
+                    tx: uuid::Uuid::nil(),
+                });
+                registered += 1;
+            }
         } else if let Some(id) = id_existing(db, &pending, &entry.head) {
             pending.insert(entry.head.clone(), id);
         } else {

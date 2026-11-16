@@ -36,6 +36,10 @@ pub const DB_CONSTRAINT: uuid::Uuid = uuid::uuid!("ed30e743-e05e-593f-8b3f-46afe
 /// `db.constraint.one` — constraint value: at most one value per
 /// entity/attr, enforced by explicit retraction (ADR-0009).
 pub const DB_CONSTRAINT_ONE: uuid::Uuid = uuid::uuid!("df22c821-a7ca-5e48-b362-0bf7ae521784");
+/// `predicate` — attribute holding a clause value: the code-in-DB attr the
+/// dispatch fallback executes (ADR-0025; ADR-0048). Core-seeded since
+/// stage 3: definitions transact in a bare session, before any glossary load.
+pub const PREDICATE: uuid::Uuid = uuid::uuid!("89029206-54e0-5939-8881-61a3693f4c6e");
 /// `db.constraint.unique` — constraint value: value unique across entities,
 /// enforced by lookup-before-commit via AVET.
 pub const DB_CONSTRAINT_UNIQUE: uuid::Uuid = uuid::uuid!("47827c7a-3aed-56b9-9b55-853a827cefe9");
@@ -71,8 +75,9 @@ pub const FAIL: uuid::Uuid = uuid::uuid!("b0bd6219-d853-5884-a4b1-4c82ce5e9beb")
 
 /// Every core ident as (name, id) pairs — the single source the seeding
 /// loop and tests iterate. Adding an ident later is one const plus one row.
-pub const ALL: [(&str, uuid::Uuid); 16] = [
+pub const ALL: [(&str, uuid::Uuid); 17] = [
     ("db.ident", DB_IDENT),
+    ("predicate", PREDICATE),
     ("list", LIST),
     ("clause", CLAUSE),
     ("splat", SPLAT),

@@ -2218,10 +2218,54 @@ fn stored_list(v: &Value) -> Result<&im::Vector<Value>, Value> {
 ///   head slot is the pattern (a bare var for the catch-all `err::` form, a
 ///   head box folding its params otherwise) → `Predicate::Catch`.
 fn stored_predicates(m: &Machine, v: &Value) -> Result<Vec<Predicate>, Value> {
-    if let ValueData::Box { id, .. } = &*v.0 {
+    if let ValueData::Box { id, items } = &*v.0 {
         if *id == crate::idents::CLAUSE {
-            // A clause value in predicate position would be a registration
-            // (`Predicate::Define`) — out of scope for stored predicates.
+            // The define-in-data serialization (predicate_value's Define arm):
+            // `clause(name(params), [predicates], [])` — a nested definition
+            // stored with its enclosing clause's body. Reconstruct to
+            // `Predicate::Define`: execution transacts it exactly when the
+            // enclosing body reaches it — the store-era semantics, now
+            // through the definition transaction (ADR-0048, stage 3). Any
+            // other clause value in predicate position stays the honest
+            // mismatch (a clause value is not callable — dispatch's job).
+            if items.len() == 3 {
+                if let ValueData::Box {
+                    id: name_id,
+                    items: name_items,
+                } = &*items[0].0
+                {
+                    if *name_id != crate::idents::LIST {
+                        let pairs = stored_list(&items[2])?;
+                        if !pairs.is_empty() {
+                            // Definitions are definition-like — no captures
+                            // (predicate_value's Define arm emits none).
+                            return Err(type_mismatch("predicate value", "clause"));
+                        }
+                        let name = m.idents.name(name_id).ok_or_else(|| {
+                            does_not_exist(&format!("<box:{name_id}>"), name_items.len())
+                        })?;
+                        let params: Vec<Term> = name_items
+                            .iter()
+                            .map(value_to_term)
+                            .collect::<Result<Vec<_>, _>>()?;
+                        let body_list = stored_list(&items[1])?;
+                        let mut body = Vec::with_capacity(body_list.len());
+                        for g in body_list.iter() {
+                            body.extend(stored_predicates(m, g)?);
+                        }
+                        return Ok(vec![Predicate::Define {
+                            name: name.to_string(),
+                            clause: Term::Clause {
+                                head: None,
+                                params,
+                                body,
+                                capture_slots: Vec::new(),
+                                captures: Vec::new(),
+                            },
+                        }]);
+                    }
+                }
+            }
             return Err(type_mismatch("predicate value", "clause"));
         }
     }
@@ -5102,7 +5146,7 @@ pub fn db_query(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
 /// write stand-ins, but `db.rs` runs the requiredness check inside
 /// `Db::transact`'s `check_constraints` — a declaration that strands an
 /// existing member surfaces here (exercised by test).
-fn constraint_ident(kind: ConstraintKind) -> uuid::Uuid {
+pub(crate) fn constraint_ident(kind: ConstraintKind) -> uuid::Uuid {
     match kind {
         ConstraintKind::One => crate::idents::DB_CONSTRAINT_ONE,
         ConstraintKind::Unique => crate::idents::DB_CONSTRAINT_UNIQUE,
@@ -5188,7 +5232,11 @@ pub fn db_write(m: &mut Machine, args: &[Term], _cont: Option<&Cont>, op: Op) ->
         }
         triples.push((e, a, rv));
     }
-    match m.transact(op, triples) {
+    let triples = triples
+        .into_iter()
+        .map(|(entity, attribute, value)| (op, entity, attribute, value))
+        .collect();
+    match m.transact(triples) {
         Ok(_) => Flow::Proceed,
         Err(TxError::NonGroundValue { .. }) => Flow::Throw(type_mismatch("ground", "var")),
         Err(TxError::ConstraintViolation {

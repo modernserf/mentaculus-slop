@@ -284,12 +284,6 @@ pub struct Machine {
     pub(crate) predicates: VecDeque<Predicate>,
     pub(crate) choicepoints: Vec<ChoicePoint>,
     named: Vec<(String, VarId)>,
-    /// The session clause store (ADR-0022(e) as amended): one clause per
-    /// (name, arity); a definition replaces any prior one. Values are always
-    /// `Term::Clause`. Session state — survives `ask`, not rolled back by
-    /// backtracking; migrates into the database with the ident table when
-    /// code-in-DB wires in.
-    clauses: std::collections::HashMap<(String, usize), Term>,
     /// The session database (phase ⑤, ADR-0022(g) as amended): the log plus
     /// one live `Checkout` — the session basis, booted through `Db::new()`'s
     /// core-ident seeding and persisted across REPL entries. This is the log's
@@ -552,7 +546,6 @@ impl Machine {
             predicates: VecDeque::new(),
             choicepoints: Vec::new(),
             named: Vec::new(),
-            clauses: std::collections::HashMap::new(),
             db,
             checkout,
             resuming: false,
@@ -622,38 +615,27 @@ impl Machine {
     /// drive resolution (ADR-0023(c), guarded in `register_entity`).
     pub(crate) fn transact(
         &mut self,
-        op: Op,
-        triples: Vec<(uuid::Uuid, uuid::Uuid, Value)>,
+        triples: Vec<(Op, uuid::Uuid, uuid::Uuid, Value)>,
     ) -> Result<TxId, TxError> {
-        let is_ident = |(_, a, _): &(uuid::Uuid, uuid::Uuid, Value)| *a == crate::idents::DB_IDENT;
-        let to_pair = |t: &(uuid::Uuid, uuid::Uuid, Value)| {
-            t.2.resolve_string().ok().map(|s| (t.0, s.to_string()))
-        };
-        let (assert_idents, retract_idents): (
-            Vec<(uuid::Uuid, String)>,
-            Vec<(uuid::Uuid, String)>,
-        ) = match op {
-            Op::Assert => (
-                triples
-                    .iter()
-                    .filter(|t| is_ident(t))
-                    .filter_map(to_pair)
-                    .collect(),
-                Vec::new(),
-            ),
-            Op::Retract => (
-                Vec::new(),
-                triples
-                    .iter()
-                    .filter(|t| is_ident(t))
-                    .filter_map(to_pair)
-                    .collect(),
-            ),
-        };
+        // Per-triple ops: a definition's transaction asserts the new clause
+        // and carries the retracts of the arity family it replaces (the
+        // ADR-0009 carry-the-retract discipline — one transaction, mixed ops).
+        let mut assert_idents: Vec<(uuid::Uuid, String)> = Vec::new();
+        let mut retract_idents: Vec<(uuid::Uuid, String)> = Vec::new();
+        for (op, entity, attribute, value) in &triples {
+            if *attribute == crate::idents::DB_IDENT {
+                if let Ok(s) = value.resolve_string() {
+                    match op {
+                        Op::Assert => assert_idents.push((*entity, s.to_string())),
+                        Op::Retract => retract_idents.push((*entity, s.to_string())),
+                    }
+                }
+            }
+        }
         let cmd_id = uuid::Uuid::now_v7();
         let datoms: Vec<Datom> = triples
             .into_iter()
-            .map(|(entity, attribute, value)| Datom {
+            .map(|(op, entity, attribute, value)| Datom {
                 entity,
                 attribute,
                 op,
@@ -687,22 +669,116 @@ impl Machine {
         self.registered.insert((head.to_string(), arity), f);
     }
 
-    /// Register a named clause into the session store (ADR-0022(e) as
-    /// amended): replace semantics — one clause per (name, arity); a
-    /// redefinition of the same (name, arity) discards the prior body.
-    /// `clause` must be a `Term::Clause`.
-    ///
-    /// Clause-staleness edge, accepted (ADR-0023(e)): the body lowered at
-    /// definition time and baked the head ids resolved *then* — a definition
-    /// written before a `:load` or a `db.ident` re-point keeps the old
-    /// resolution until redefined. Code-in-DB (store source and re-lower)
-    /// subsumes this; nothing is built for it here.
-    pub fn define(&mut self, name: &str, arity: usize, clause: Term) {
-        debug_assert!(
-            matches!(clause, Term::Clause { .. }),
-            "Define carries Term::Clause"
-        );
-        self.clauses.insert((name.to_string(), arity), clause);
+    /// The definition transaction (ADR-0048, stage 3 — defines transact; the
+    /// session store retired): one self-approved command asserting the
+    /// clause value on the `predicate()` attr and carrying the retracts of
+    /// the arity family it replaces — **define replaces the arity family**,
+    /// the store's replace semantics being what survived unification. An
+    /// unrecorded head gains its `db.ident` record (create-by-writing
+    /// formalized — the name resolves to its v5 derivation, ADR-0023(b), and
+    /// the record names that same id), as do any missing dotted prefixes
+    /// (bare namespace nodes; ADR-0047's existence constraint satisfied
+    /// batch-locally in the same transaction). A value identical to an
+    /// existing arity-matching clause is left untouched — a re-assert would
+    /// double-match `db.datom`, and a same-value retract + re-assert in one
+    /// transaction ends retracted (TEAV orders Assert before Retract;
+    /// ADR-0025's load-diff rule). The transaction is an effect: never
+    /// rolled back by backtracking, binds no variables (the clause carries
+    /// its own scope; calls alpha-rename it fresh). TxErrors surface as
+    /// standard throw values — the caller unwinds them, catchable like any
+    /// builtin throw. The ADR-0023(e) staleness edge closes by construction:
+    /// the definition lowers at define time and re-lowers on re-definition
+    /// and re-load; a rename (re-point) flows through re-definition only —
+    /// no clause-rewrite machinery.
+    fn define_transact(&mut self, name: &str, clause: &Term) -> Result<(), Value> {
+        let Term::Clause {
+            params,
+            body: clause_body,
+            capture_slots: clause_capture_slots,
+            captures: clause_captures,
+            ..
+        } = clause
+        else {
+            // Unreachable via lowering (the run arm debug-asserts the same
+            // invariant); release skips the definition rather than panicking.
+            debug_assert!(false, "Define carries a non-clause term");
+            return Ok(());
+        };
+        let arity = params.len();
+        // Store the HEADLESS form — `clause(params, predicates, capture-pairs)`,
+        // the loader's definition serialization (language.md § Glossary entry
+        // format). The lowered term carries its head (the name box) for
+        // display; the stored form's params list is the arity carrier, and
+        // stored_clause_body reconstructs from exactly this shape.
+        let headless = Term::Clause {
+            head: None,
+            params: params.clone(),
+            body: clause_body.clone(),
+            capture_slots: clause_capture_slots.clone(),
+            captures: clause_captures.clone(),
+        };
+        let Some(value) = materialize(&self.subst, &headless) else {
+            // The serialization exceeded the stored form's grammar — the one
+            // real case is a map pattern with a bindable key (materialize's
+            // ADR-0004 insertion rule; ADR-0025's "no brace maps as terms
+            // yet" stored-form limit, now shared by the define path). Reject
+            // the definition loudly — the groundness throw, the write
+            // stand-ins' precedent: a transaction never contains an unbound
+            // var, and a non-ground map key is exactly that (the silent-skip
+            // alternative would strand the name with no clauses).
+            return Err(builtins::type_mismatch("ground", "var"));
+        };
+        let entity = self
+            .idents
+            .resolve(name)
+            .unwrap_or_else(|| crate::idents::id(name));
+        let mut triples: Vec<(Op, uuid::Uuid, uuid::Uuid, Value)> = Vec::new();
+        if self.idents.resolve(name).is_none() {
+            triples.push((
+                Op::Assert,
+                entity,
+                crate::idents::DB_IDENT,
+                Value::string(name.to_string()),
+            ));
+        }
+        let mut stem = name;
+        while let Some(dot) = stem.rfind('.') {
+            stem = &stem[..dot];
+            if self.idents.resolve(stem).is_none() {
+                triples.push((
+                    Op::Assert,
+                    crate::idents::id(stem),
+                    crate::idents::DB_IDENT,
+                    Value::string(stem.to_string()),
+                ));
+            }
+        }
+        let predicate_attr = crate::idents::PREDICATE;
+        let mut identical = false;
+        for existing in self.view.attr_values(entity, predicate_attr) {
+            if builtins::stored_clause_arity(&existing) == Some(arity) {
+                if existing == value {
+                    identical = true;
+                } else {
+                    triples.push((Op::Retract, entity, predicate_attr, existing));
+                }
+            }
+        }
+        if !identical {
+            triples.push((Op::Assert, entity, predicate_attr, value));
+        }
+        self.transact(triples).map(|_| ()).map_err(|e| match e {
+            TxError::NonGroundValue { .. } => builtins::type_mismatch("ground", "var"),
+            TxError::ConstraintViolation {
+                entity,
+                attribute,
+                constraint,
+            } => builtins::constraint_violation(
+                entity,
+                attribute,
+                builtins::constraint_ident(constraint),
+            ),
+        })
     }
 
     pub(crate) fn emit(&mut self, line: String) {
@@ -1566,18 +1642,13 @@ impl Machine {
             ("map", 1) => builtins::type_check("map", self, args),
             ("box", 1) => builtins::type_check("box", self, args),
             _ => {
-                // Session clause store before the test-registered builtins
-                // (a clause can shadow a registered test builtin; it can
-                // never shadow a static one — lowering rejects the head).
-                if let Some(clause) = self.clauses.get(&(head.to_string(), args.len())).cloned() {
-                    return self.call_clause(&clause, args);
-                }
                 // DB-resident clauses (ADR-0025, stage 1; multi-clause ADR-0048
-                // stage 2): the store's miss falls back to the session checkout
-                // before the registered stand-ins and the throw. Precedence is
-                // pinned: static builtins, then session defines, then loaded
-                // code. More than one arity-matching clause is the ordered
-                // multi-clause search — no silent pick, no throw.
+                // stage 2; the session store retired, stage 3): the builtins'
+                // miss falls back to the session checkout before the
+                // registered stand-ins and the throw. Precedence is pinned:
+                // static builtins, then loaded code. More than one
+                // arity-matching clause is the ordered multi-clause search —
+                // no silent pick, no throw.
                 if let Some(clauses) = self.db_clauses(head, args.len()) {
                     return self.call_db_clauses(clauses, args, cont);
                 }
@@ -1590,8 +1661,8 @@ impl Machine {
         }
     }
 
-    /// Call a clause from the session store (or through `apply`'s clause
-    /// form): **rename, unify, splice — no choicepoint.** This is the
+    /// Call a clause through the DB dispatch's splice (or through `apply`'s
+    /// clause form): **rename, unify, splice — no choicepoint.** This is the
     /// phase-② load-bearing mechanism:
     ///
     /// 1. Alpha-rename the clause — one map covering every `VarId` in the
@@ -1672,7 +1743,8 @@ impl Machine {
     }
 
     /// The dispatch fallback to DB-resident clauses (ADR-0025, stage 1) —
-    /// code-in-DB's execution half. Runs after the session store misses:
+    /// code-in-DB's execution half. Runs after the static builtins miss (the
+    /// session store retired as a dispatch source — ADR-0048, stage 3):
     ///
     /// 1. Resolve the head name through the session ident table's forward
     ///    map (read-only — an unrecorded name has no entity, so no stored
@@ -1702,10 +1774,7 @@ impl Machine {
     /// `test()` attr is dispatch-inert — it stays the test runner's domain.
     fn db_clauses(&mut self, head: &str, arity: usize) -> Option<Vec<Value>> {
         let entity = self.idents.resolve(head)?;
-        // The `predicate` attr id: loader-minted (not a core ident), so it only
-        // resolves once a glossary load has synced the ident table. Before
-        // any load there is nothing to find — the miss proceeds.
-        let predicate_attr = self.idents.resolve("predicate")?;
+        let predicate_attr = crate::idents::PREDICATE;
         let stored = self.view.attr_values(entity, predicate_attr);
         let matching: Vec<Value> = stored
             .into_iter()
@@ -1973,23 +2042,26 @@ impl Machine {
                         }
                     }
                     Predicate::Define { name, clause } => {
-                        // A definition registers into the session store and
-                        // succeeds with exactly one solution. Deterministic,
-                        // so no choicepoint — and not rolled back by
-                        // backtracking: the store is session state, like
-                        // `log`'s stdout (ADR-0022(e) as amended). Replace
-                        // semantics make nested/repeated registration
-                        // idempotent. No subst snapshot either: registration
-                        // binds no variables (the clause carries its own
-                        // scope; calls alpha-rename it fresh).
-                        let Term::Clause { params, .. } = &clause else {
-                            // Unreachable via lowering (`define` debug-
-                            // asserts the same invariant); release skips
-                            // the registration rather than panicking.
-                            debug_assert!(false, "Define carries a non-clause term: {clause:?}");
-                            continue;
-                        };
-                        self.define(&name, params.len(), clause);
+                        // Stage 3 (ADR-0048): the definition transacts — one
+                        // self-approved command in the write stand-ins' mold
+                        // (auto-minted UUIDv7 command id, cancellation
+                        // observed first, ADR-0044 decision 7; never rolled
+                        // back by backtracking; binds no variables — the
+                        // clause carries its own scope, calls alpha-rename it
+                        // fresh). Succeeds with exactly one solution.
+                        if self.observe_deadline() {
+                            return Step::Cancelled;
+                        }
+                        match self.define_transact(&name, &clause) {
+                            Ok(()) => {}
+                            Err(v) => match self.unwind_throw(v) {
+                                Backtrack::Resumed => {}
+                                Backtrack::Thrown(v) => return Step::Thrown(v),
+                                Backtrack::Cancelled => return Step::Cancelled,
+                                // unreachable (unwind_throw neither exhausts nor parks), kept total
+                                Backtrack::Exhausted | Backtrack::Parked => {}
+                            },
+                        }
                     }
                     Predicate::Call { head, args } => {
                         // Snapshot before the call (O(1) im clones): a
@@ -3476,16 +3548,21 @@ span.b(
     }
 
     #[test]
-    fn session_store_shadows_the_db_clause() {
+    fn define_replaces_the_loaded_arity_family() {
         let mut m = machine_loaded(DISPATCH_FIXTURE);
-        // the Define registers the session clause; the call that follows
-        // dispatches against the store, not the loaded predicate() attr
+        // the REPL define transacts (ADR-0048 stage 3): the fixture's
+        // arity-2 clause is retracted in the same transaction, the new
+        // clause asserted — replace-the-arity-family, not a shadow
         let steps = ask_on(
             &mut m,
             "double.it(n, out):: out = n end, double.it(out, 21)",
         );
         assert_eq!(steps.len(), 1);
         assert_eq!(int_binding(steps[0].as_ref().unwrap(), "out"), 21);
+        // the replaced family is gone: the new body answers arity-2 calls
+        let steps = ask_on(&mut m, "double.it(out, 5)");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "out"), 5);
     }
 
     #[test]
@@ -3517,7 +3594,7 @@ span.b(
         let donor = m.idents.resolve("twice.over").unwrap();
         let predicate_attr = m.idents.resolve("predicate").unwrap();
         let donor_clause = m.checkout.attr_values(donor, predicate_attr).pop().unwrap();
-        m.transact(Op::Assert, vec![(target, predicate_attr, donor_clause)])
+        m.transact(vec![(Op::Assert, target, predicate_attr, donor_clause)])
             .expect("transact failed");
         // both clauses are 2-param; the call matches both — clause 1's
         // solutions, then clause 2's (clause-index order, ADR-0048)
@@ -3562,7 +3639,7 @@ span.b(
         let donor = m.idents.resolve("span.b").unwrap();
         let predicate_attr = m.idents.resolve("predicate").unwrap();
         let donor_clause = m.checkout.attr_values(donor, predicate_attr)[0].clone();
-        m.transact(Op::Assert, vec![(target, predicate_attr, donor_clause)])
+        m.transact(vec![(Op::Assert, target, predicate_attr, donor_clause)])
             .expect("transact failed");
         // clause 1 enumerates 0, 1, 2; clause 2 binds 90 — clause-index order
         // is the outermost ordering key (ADR-0048 decision 1), so the inner
@@ -3646,10 +3723,18 @@ span.b(
         // a different key set fails
         let steps = run("grab.m({1 => v}, out):: ok() end, grab.m({2 => 5}, out)");
         assert!(steps.is_empty());
-        // a bindable pattern key fails the match dynamically (ADR-0004):
-        // bare `k` in key position is a fresh variable
-        let steps = run("grab.m({k => v}, out):: ok() end, grab.m({1 => 5}, out)");
-        assert!(steps.is_empty());
+        // a bindable pattern key fails the MATCH dynamically (ADR-0004) —
+        // but the stored form cannot carry it: keys ground at insertion, so
+        // the definition transaction rejects with the groundness throw (the
+        // stored-form grammar limit, ADR-0025's "no brace maps as terms yet",
+        // now shared by the define path — ADR-0048's deviation note). The
+        // ground-key map patterns above store and match exactly.
+        let steps = run("grab.m({k => v}, out):: ok() end");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            thrown_message(steps[0].as_ref().unwrap_err()),
+            "type mismatch: expected ground, received var"
+        );
     }
 
     #[test]
@@ -4004,8 +4089,9 @@ span.b(
 
     #[test]
     fn redefinition_replaces_the_prior_clause() {
-        // replace semantics (REPL reconsult reading): the store holds one
-        // clause per (name, arity); a call sees only the latest body
+        // replace semantics (REPL reconsult reading, ADR-0048 stage 3): the
+        // definition transaction retracts the arity family it replaces; a
+        // call sees only the latest body
         let mut machine = Machine::new();
         for src in ["d(x, y):: y = x + x end", "d(x, y):: y = x * x end"] {
             let items = parse_top(src).expect("parse");
@@ -4014,8 +4100,16 @@ span.b(
             let sols: Vec<_> = machine.ask(predicate, named).collect();
             assert_eq!(sols.len(), 1);
         }
-        assert_eq!(machine.clauses.len(), 1, "replace, not accumulate");
-        let items = parse_top("d(3, y)").expect("parse");
+        // exactly one stored clause for d/2 — replace, not accumulate
+        let entity = machine
+            .idents
+            .resolve("d")
+            .expect("ident recorded by the define");
+        let stored = machine
+            .checkout
+            .attr_values(entity, crate::idents::PREDICATE);
+        assert_eq!(stored.len(), 1);
+        let items = crate::parser::parse_top("d(3, y)").expect("parse");
         let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
         let sols: Vec<_> = machine.ask(predicate, named).collect();
@@ -4117,10 +4211,27 @@ span.b(
             thrown_message(steps[0].as_ref().unwrap_err()),
             "oops/1 does not exist"
         );
-        // definitions register left-to-right as predicates evaluate: the one
-        // after the throw is never reached
-        assert!(machine.clauses.contains_key(&("boom".to_string(), 1)));
-        assert!(!machine.clauses.contains_key(&("helper".to_string(), 1)));
+        // definitions transact left-to-right as predicates evaluate (effects,
+        // ADR-0048 stage 3): the one after the throw is never reached — no
+        // stored clause on helper's entity (the lowerer registers the name,
+        // so resolution alone proves nothing)
+        let boom = machine.idents.resolve("boom").expect("boom defined");
+        assert!(
+            !machine
+                .checkout
+                .attr_values(boom, crate::idents::PREDICATE)
+                .is_empty()
+        );
+        let helper = machine
+            .idents
+            .resolve("helper")
+            .expect("name registered at lowering");
+        assert!(
+            machine
+                .checkout
+                .attr_values(helper, crate::idents::PREDICATE)
+                .is_empty()
+        );
     }
 
     #[test]
@@ -5869,13 +5980,14 @@ span.b(
             get(b, "e"),
             Value::box_(crate::idents::id("thing.b"), vec![])
         );
-        // scan: 16 (core idents, ok/fail included) + 1 ident-tx command
+        // scan: 17 (core idents — predicate joined at ADR-0048 stage 3's
+        // defines-transact seeding, ok/fail included) + 1 ident-tx command
         // + 22 core schema-graph seeds (ADR-0034's receiver-head matching
         // reads them) + 1 schema-tx command + 3 data + 1 data-tx command
         let n = list_binding(runs[5][0].as_ref().unwrap(), "n");
         assert_eq!(
             n.len(),
-            16 + 1
+            17 + 1
                 + crate::idents::SCHEMA_MEMBERSHIP_SEEDS.len()
                 + crate::idents::SCHEMA_EXTENDS_SEEDS.len()
                 + 1
@@ -6785,5 +6897,30 @@ span.b(
             results.is_empty(),
             "silent termination: no solutions, no throw"
         );
+    }
+}
+
+#[test]
+fn tmp_probe_map_pattern() {
+    let src = "grab.m({k => v}, out):: ok() end, grab.m({1 => 5}, out)";
+    let items = crate::parser::parse_top(src).expect("parse");
+    let mut machine = Machine::new();
+    let (predicate, named) =
+        crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
+    let sols: Vec<_> = machine.ask(predicate, named).collect();
+    eprintln!("map-probe steps: {}", sols.len());
+    for s in &sols {
+        eprintln!(
+            "  {:?}",
+            s.as_ref().map(|sol| sol.bindings.clone()).unwrap_err()
+        );
+    }
+    let e = machine.idents.resolve("grab.m").unwrap();
+    let vals = machine.checkout.attr_values(e, crate::idents::PREDICATE);
+    eprintln!("stored grab.m: {}", vals.len());
+    if let Some(v) = vals.first() {
+        if let Ok((_, items)) = v.resolve_box() {
+            eprintln!("params value: {:?}", &items[0]);
+        }
     }
 }
