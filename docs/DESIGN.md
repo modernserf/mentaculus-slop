@@ -158,6 +158,7 @@ Cross-cutting docs:
 - [0045 — Prototype execution architecture: the task table and the cooperative effect-boundary scheduler, inline (never queued) handler execution, construction-order slotting, a deterministic non-contractual schedule, and pure-program observational equivalence as the invariant replacing ADR-0022(b)'s DFS-only stance](adr/0045-prototype-task-scheduler.md)
 - [0046 — Streams: the producer convention (no first-class stream value) — a producer is a `[state0, item, state]` clause value, the pull protocol is `apply` (zero solutions is exhaustion), `collect_while`/`collect.stop` stay the only builtin consumers with derived consumers as glossary clauses (`collect.take` names take-first-n and binds the rest), environment-sourced sequences are effect-backed producers, reopen triggers named (stored mid-stream state; multiplexed events)](adr/0046-streams-producer-convention.md)
 - [0047 — Namespaces: flat dotted names with parent-existence, structured by the `db.namespace` ref attr; no module-aware dispatch; files uninterpreted transport](adr/0047-namespaces.md)
+- [0048 — The code-in-DB landing: ordered multi-clause dispatch (clause alternatives as ADR-0045 tasks, `db.error.ambiguous_clause` retired), defines-transact with the session store retired, the message-table migration to `db.error.message` clause attrs with core-seeded bare-session parity, and the clause value as the bytecode cache's source of record](adr/0048-code-in-db-landing.md)
 
 ## Open Questions
 

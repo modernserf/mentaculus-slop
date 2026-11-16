@@ -28,6 +28,8 @@ Forces to balance:
 
 **(e) Clause-store sharp edge, accepted.** Clause bodies lower at definition time and bake the head ids they resolved then; a definition written before a `:load` or a re-point keeps the old resolution until redefined. The clause store stays session-side with its owning ADR (ADR-0022(e) unchanged there) — code-in-DB's store-source-and-re-lower subsumes the edge, so nothing is built for it now beyond a code comment.
 
+> **Amendment (2026-11-16, wave-3 planning):** the edge's closure is pinned in [ADR-0048](0048-code-in-db-landing.md): defines lower at define time and re-lower on re-definition and re-load; a rename (re-point) flows through re-definition only — (d)'s orphaning stays the accepted semantics, and no clause-rewrite machinery is built.
+
 **(f) The glossary loader is unchanged.** Its `id_existing` (pending map → core idents → stored `db.ident` datoms) already implements database-backed resolution against the database, and the ids it mints gain their denotations through the same forward sync as any other committed record.
 
 ## Consequences

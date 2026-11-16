@@ -24,6 +24,8 @@ Three forces shape the fix:
 
 Landed (stage 1): the dispatch fallback, the idempotent loader, the `db.error.ambiguous_clause` case, and the `example.double` glossary entry as the load-and-dispatch specimen — `:load docs/glossary.mnt`, then `example.double(out, 21)` binds `out` to 42, and the entry's `test()` attr runs through the glossary test runner over the same dispatch path.
 
+> **Amendment (2026-11-16, wave-3 planning):** stages 2 and 3 are decided in detail in [ADR-0048](0048-code-in-db-landing.md), which supersedes this ADR's sketches where they differ: clause alternatives are ADR-0045-forked tasks (not the sketched `Resume::Clause` choicepoint — it predates the task-table kernel), define replaces the arity family (the store's replace semantics is what unifies), the session store retires as a dispatch source rather than becoming a cache, and `db.error.ambiguous_clause` retires with its thrower.
+
 ### 1. Dispatch fallback (the bridge)
 
 Dispatch order becomes: **static builtins → session store → DB clauses → does-not-exist miss.** The DB arm, on store miss:
