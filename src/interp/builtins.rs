@@ -155,13 +155,6 @@ pub enum Cont {
     /// per resume; the list/map generators below don't need that — the
     /// machine re-dispatches with the same call args, so the probe terms are
     /// always at hand.)
-    ///
-    /// `list.member/2` enumeration state (stdlib.md "Lists"): the
-    /// call-time item snapshot plus the index of the next unyielded item.
-    /// Lists are immutable values, so the snapshot needs no pin — it can
-    /// never go stale. The probe term is NOT carried: resume dispatch re-derives
-    /// it from the call args against the restored subst (unbound again), the
-    /// same re-materialization the range generators do.
     QueryJoin {
         patterns: Vec<PatternPlan>,
         indices: Vec<usize>,
@@ -169,10 +162,22 @@ pub enum Cont {
         out: Term,
         vars: Vec<(String, VarId)>,
     },
-    /// `list.member/2` enumeration state: the call-time item snapshot (an
-    /// immutable value — never stale) plus the index of the next unyielded
-    /// item. The probe term rides in the dispatch args (the machine passes
-    /// the same call args on resume).
+    /// DB-resident clause alternatives (ADR-0048, stage 2): the entity's
+    /// arity-matching `predicate()` clauses, snapshotted at dispatch — the
+    /// DatomRows pin: a transaction committed while this choicepoint is
+    /// live never contributes clauses to it — plus the index of the next
+    /// untried clause. The call args ride in the `Resume::Builtin`
+    /// choicepoint (the generator resume contract); each resume re-enters
+    /// dispatch, which walks `clauses[next..]` in index order —
+    /// clause-index order is the outermost ordering key (ADR-0048
+    /// decision 1).
+    DbClauses { clauses: Vec<Value>, next: usize },
+    /// `list.member/2` enumeration state (stdlib.md "Lists"): the
+    /// call-time item snapshot plus the index of the next unyielded item.
+    /// Lists are immutable values, so the snapshot needs no pin — it can
+    /// never go stale. The probe term is NOT carried: resume dispatch re-derives
+    /// it from the call args against the restored subst (unbound again), the
+    /// same re-materialization the range generators do.
     ListItems {
         items: im::Vector<Value>,
         next: usize,
@@ -413,11 +418,6 @@ pub const VALUE_HEAD_NAMES: &[&str] = &[
     // Phase ⑤: the constraint-rejection case (an error *value*, never
     // callable — thrown by the write stand-ins over `TxError::ConstraintViolation`).
     "db.error.constraint",
-    // ADR-0025 (stage 1): the DB-resident-clause dispatch fallback resolved a
-    // (name, arity) to more than one stored `predicate()` clause — an error *value*,
-    // never callable (stage 2's clause choicepoints replace the throw with
-    // ordered multi-clause semantics; until then there is no silent pick).
-    "db.error.ambiguous_clause",
     // The test surface's diagnostic value, constructed by the test builtins
     // (never callable): `report(message, span())` — glossary `report`,
     // `db.shape([string(), span()])`. `span` rides along because the test
@@ -440,7 +440,7 @@ pub const VALUE_HEAD_NAMES: &[&str] = &[
     // clauses over ord.cmp (ADR-0038): the heads are reserved through THIS
     // list, so the loader's reserved-head pass pins those entries to the
     // same derivations and the stored clauses land on the core-seeded case
-    // entities, dispatching through db_clause.
+    // entities, dispatching through db_clauses.
     "ord.lt",
     "ord.eq",
     "ord.gt",
@@ -474,17 +474,6 @@ pub fn is_reserved(name: &str) -> bool {
 pub fn does_not_exist(head: &str, arity: usize) -> Value {
     Value::box_(
         crate::idents::id("db.error.does_not_exist"),
-        vec![Value::string(head.to_string()), Value::int(arity as i64)],
-    )
-}
-
-/// ADR-0025 (stage 1): the dispatch fallback to DB-resident clauses found
-/// more than one `predicate()` attr whose param count matches the call — thrown
-/// rather than silently picking one. Same slot shape as
-/// [`does_not_exist`]: `db.error.ambiguous_clause(name, arity)`.
-pub fn ambiguous_clause(head: &str, arity: usize) -> Value {
-    Value::box_(
-        crate::idents::id("db.error.ambiguous_clause"),
         vec![Value::string(head.to_string()), Value::int(arity as i64)],
     )
 }
@@ -1215,6 +1204,7 @@ pub fn test_gen(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
         // conts are unreachable here (kept total).
         Some(Cont::DatomRows { .. })
         | Some(Cont::QueryJoin { .. })
+        | Some(Cont::DbClauses { .. })
         | Some(Cont::ListItems { .. })
         | Some(Cont::MapItems { .. }) => return Flow::Fail,
     };
@@ -1246,6 +1236,7 @@ pub fn test_gen3(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
         Some(Cont::TestGen(_)) | Some(Cont::Range { .. }) => return Flow::Fail,
         Some(Cont::DatomRows { .. })
         | Some(Cont::QueryJoin { .. })
+        | Some(Cont::DbClauses { .. })
         | Some(Cont::ListItems { .. })
         | Some(Cont::MapItems { .. }) => return Flow::Fail,
     };
@@ -4583,7 +4574,7 @@ pub fn map_items(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 // the value ordering and constructs the case values. Everything below it
 // (the wrappers, the selectors) is defined IN LANGUAGE as DB-resident
 // glossary clauses over it (docs/glossary.mnt, the boolean/option/result
-// landing path, ADR-0038), dispatched through `db_clause`'s fallback once
+// landing path, ADR-0038), dispatched through `db_clauses`'s fallback once
 // the glossary is loaded; a bare session can construct and compare ordering
 // values but not ask the wrappers.
 

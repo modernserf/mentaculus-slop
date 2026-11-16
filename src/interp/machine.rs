@@ -1104,8 +1104,20 @@ impl Machine {
     /// below the child (the DFS hand-off); an unwind through it cancels the
     /// child's subtree (the alternatives a throw discards). Called from both
     /// fork sites — `step()`'s fresh-call Choice and `backtrack()`'s
-    /// resumed-generator re-entry Choice.
-    fn fork_alternative(&mut self, head: &str, args: &[Term], cont: Cont, before: Subst) {
+    /// resumed-generator re-entry Choice. `predicates` is the birth
+    /// continuation the child resumes with — the CALL SITE's pre-dispatch
+    /// snapshot, taken before `dispatch` could splice anything: a
+    /// DB-clause alternative forks after the first clause's body landed on
+    /// the deque, and the child must start from the clean call-site
+    /// continuation, never the spliced pair (ADR-0048 stage 2).
+    fn fork_alternative(
+        &mut self,
+        head: &str,
+        args: &[Term],
+        cont: Cont,
+        before: Subst,
+        predicates: VecDeque<Predicate>,
+    ) {
         let child_branch = {
             let mut parent = self.task_branch.clone();
             if self.task_virgin && !parent.is_empty() {
@@ -1132,7 +1144,7 @@ impl Machine {
         self.task_virgin = false;
         let mut cps = self.choicepoints.clone();
         cps.push(ChoicePoint {
-            predicates: self.predicates.clone(),
+            predicates: predicates.clone(),
             subst: before.clone(),
             resume: Resume::Builtin {
                 head: head.to_string(),
@@ -1158,7 +1170,7 @@ impl Machine {
             branch: child_branch,
             virgin: true,
             detoured: false,
-            predicates: self.predicates.clone(),
+            predicates,
             choicepoints: birth_cp,
             // Born resuming: the first step backtracks into the birth CP,
             // whose snapshots overwrite these — but they carry the
@@ -1533,7 +1545,7 @@ impl Machine {
             // primitive the rest of the family is written over in
             // docs/glossary.mnt (the boolean/option/result path): the
             // wrappers and selectors are DB-resident clauses, dispatched
-            // through the db_clause fallback once the glossary is loaded.
+            // through the db_clauses fallback once the glossary is loaded.
             // Their heads left HEAD_NAMES (the drift test forbids predicate()
             // clauses on marked heads); ord.lt/ord.gt stay reserved through
             // VALUE_HEAD_NAMES, whose pinned derivations are exactly where
@@ -1560,14 +1572,14 @@ impl Machine {
                 if let Some(clause) = self.clauses.get(&(head.to_string(), args.len())).cloned() {
                     return self.call_clause(&clause, args);
                 }
-                // DB-resident clauses (ADR-0025, stage 1): the store's miss
-                // falls back to the session checkout before the registered
-                // stand-ins and the throw. Precedence is pinned: static
-                // builtins, then session defines, then loaded code.
-                match self.db_clause(head, args.len()) {
-                    Ok(Some(clause)) => return self.call_clause(&clause, args),
-                    Ok(None) => {}
-                    Err(v) => return Flow::Throw(v),
+                // DB-resident clauses (ADR-0025, stage 1; multi-clause ADR-0048
+                // stage 2): the store's miss falls back to the session checkout
+                // before the registered stand-ins and the throw. Precedence is
+                // pinned: static builtins, then session defines, then loaded
+                // code. More than one arity-matching clause is the ordered
+                // multi-clause search — no silent pick, no throw.
+                if let Some(clauses) = self.db_clauses(head, args.len()) {
+                    return self.call_db_clauses(clauses, args, cont);
                 }
                 #[cfg(test)]
                 if let Some(&f) = self.registered.get(&(head.to_string(), args.len())) {
@@ -1672,56 +1684,80 @@ impl Machine {
     ///    (name, arity): `ord.lt`/2 and `ord.gt`/2, the DB-resident wrapper
     ///    readings of the ordering case values (ADR-0038).
     /// 2. Read the entity's `predicate()` attr values from the session checkout
-    ///    (EAVT order — deterministic). Zero values → `Ok(None)`, the miss
-    ///    proceeds unchanged.
-    /// 3. Keep the clauses whose stored param count equals the call arity;
-    ///    none → miss (the (name, arity) convention — a value-arity call on
-    ///    a predicate entity misses exactly like a builtin's). One → reconstruct
-    ///    runnable IR (`stored_clause_body` — the read side of the loader's
-    ///    compile, control constructs included) and hand the clause to
-    ///    `call_clause`: rename, unify, splice. Recursion is free — the
-    ///    spliced body's calls dispatch again through here.
-    /// 4. More than one arity match → throw `db.error.ambiguous_clause` —
-    ///    no silent pick. The data model admits repeated `predicate()` attrs (the
-    ///    multi-clause predicate shape) but the kernel has no clause
-    ///    choicepoint yet; stage 2 replaces this throw with ordered
-    ///    multi-clause semantics. The idempotent loader (also ADR-0025)
-    ///    keeps honest files at one clause per (entity, arity), so the
-    ///    throw only fires on hand-written multi-clause entities.
+    ///    (EAVT order — deterministic) and keep those whose stored param
+    ///    count equals the call arity. Zero → `None`, the miss proceeds
+    ///    unchanged (the (name, arity) convention — a value-arity call on a
+    ///    predicate entity misses exactly like a builtin's).
+    /// 3. The ordered multi-clause search (ADR-0048, stage 2): the first
+    ///    matching clause splices through `call_clause` and — more clauses
+    ///    remaining — yields `Flow::Choice(Cont::DbClauses)`; the fork
+    ///    machinery (T1.4) installs the alternative, one parked child per
+    ///    remaining clause. Clause-index order is the outermost ordering
+    ///    key; the schedule is the deterministic non-contractual one
+    ///    (ADR-0045 decision 5). Recursion is free — the spliced body's
+    ///    calls dispatch again through here.
     ///
     /// No caching in this slice: reconstruction is deterministic, and the
     /// bytecode cache (ADR-0007, source-hash keyed) is a later layer. The
     /// `test()` attr is dispatch-inert — it stays the test runner's domain.
-    fn db_clause(&mut self, head: &str, arity: usize) -> Result<Option<Term>, Value> {
-        let Some(entity) = self.idents.resolve(head) else {
-            return Ok(None);
-        };
+    fn db_clauses(&mut self, head: &str, arity: usize) -> Option<Vec<Value>> {
+        let entity = self.idents.resolve(head)?;
         // The `predicate` attr id: loader-minted (not a core ident), so it only
         // resolves once a glossary load has synced the ident table. Before
         // any load there is nothing to find — the miss proceeds.
-        let Some(predicate_attr) = self.idents.resolve("predicate") else {
-            return Ok(None);
-        };
+        let predicate_attr = self.idents.resolve("predicate")?;
         let stored = self.view.attr_values(entity, predicate_attr);
-        let matching: Vec<&Value> = stored
-            .iter()
+        let matching: Vec<Value> = stored
+            .into_iter()
             .filter(|v| builtins::stored_clause_arity(v) == Some(arity))
             .collect();
-        match matching.as_slice() {
-            [] => Ok(None),
-            [only] => {
-                let (params, body, capture_slots, captures) =
-                    builtins::stored_clause_body(self, only)?;
-                Ok(Some(Term::Clause {
+        if matching.is_empty() {
+            None
+        } else {
+            Some(matching)
+        }
+    }
+
+    /// Run the ordered multi-clause search (ADR-0048, stage 2). Fresh entry
+    /// (`cont == None`) walks the clauses in index order; the first whose
+    /// head unifies against the call args splices and — more clauses
+    /// remaining — yields `Flow::Choice(Cont::DbClauses)` for the fork
+    /// machinery to install (the generator contract: the first solution
+    /// stays with the running task, the alternative forks as a parked
+    /// child). Resume walks from the continuation's `next`. Every clause
+    /// attempt snapshots the subst and restores it on failure — a failing
+    /// head unification is control flow (the call_clause discipline), and
+    /// partial bindings must not leak into the next clause's attempt.
+    fn call_db_clauses(&mut self, clauses: Vec<Value>, args: &[Term], cont: Option<&Cont>) -> Flow {
+        let start = match cont {
+            Some(Cont::DbClauses { next, .. }) => *next,
+            _ => 0,
+        };
+        for (i, stored) in clauses.iter().enumerate().skip(start) {
+            let before = self.subst.clone();
+            let clause = match builtins::stored_clause_body(self, stored) {
+                Ok((params, body, capture_slots, captures)) => Term::Clause {
                     head: None,
                     params,
                     body,
                     capture_slots,
                     captures,
-                }))
+                },
+                Err(e) => return Flow::Throw(e),
+            };
+            if matches!(self.call_clause(&clause, args), Flow::Proceed) {
+                return if i + 1 < clauses.len() {
+                    Flow::Choice(Cont::DbClauses {
+                        clauses: clauses.clone(),
+                        next: i + 1,
+                    })
+                } else {
+                    Flow::Proceed
+                };
             }
-            _ => Err(builtins::ambiguous_clause(head, arity)),
+            self.subst = before;
         }
+        Flow::Fail
     }
 
     /// Advance the stream by one step: run predicates until a solution, a failure
@@ -1956,12 +1992,18 @@ impl Machine {
                         self.define(&name, params.len(), clause);
                     }
                     Predicate::Call { head, args } => {
-                        // Snapshot before the call (O(1) im clone): a
+                        // Snapshot before the call (O(1) im clones): a
                         // choicepoint must rewind to the state as it was
                         // BEFORE the builtin bound anything, or the resumed
                         // generator would re-unify against its own first
-                        // solution. Non-choice calls just drop the snapshot.
+                        // solution; and the pending-deque snapshot is the
+                        // birth continuation a Choice's fork installs (the
+                        // subst snapshot alone would let a DB-clause fork
+                        // inherit the first clause's spliced body —
+                        // ADR-0048 stage 2). Non-choice calls just drop the
+                        // snapshots.
                         let before = self.subst.clone();
+                        let pending = self.predicates.clone();
                         match self.dispatch(&head, &args, None) {
                             Flow::Proceed => {}
                             Flow::Fail => {
@@ -1974,7 +2016,7 @@ impl Machine {
                                 // sibling solutions of one goal are the
                                 // concurrent units — the alternative forks a
                                 // parked child task; see `fork_alternative`.
-                                self.fork_alternative(&head, &args, cont, before);
+                                self.fork_alternative(&head, &args, cont, before, pending);
                             }
                             Flow::Throw(v) => match self.unwind_throw(v) {
                                 // Caught: the handler body is spliced onto the
@@ -2123,7 +2165,13 @@ impl Machine {
                     // the run loop enforces with its `before` clone. A choicepoint
                     // recorded after the resume bound its Nth solution would make the
                     // N+1th revisit re-unify against the still-bound output var and
-                    // silently drop every later solution.
+                    // silently drop every later solution. `pending` is the restored
+                    // continuation captured before the resume dispatch — a DB-clause
+                    // resume splices the next clause's body onto the deque, and the
+                    // fork's child must start from the clean continuation (generators
+                    // splice nothing, so for them this is the deque they always forked
+                    // with).
+                    let pending = self.predicates.clone();
                     let before = self.subst.clone();
                     match self.dispatch(&head, &args, Some(&cont)) {
                         Flow::Proceed => return Backtrack::Resumed, // exhausted cleanly
@@ -2134,7 +2182,7 @@ impl Machine {
                             // sibling child (T1.4) — no choicepoint is
                             // pushed: this task keeps exactly its one
                             // alternative, the sibling takes the next.
-                            self.fork_alternative(&head, &args, next, before);
+                            self.fork_alternative(&head, &args, next, before, pending);
                             return Backtrack::Resumed;
                         }
                         Flow::Throw(v) => return self.unwind_throw(v),
@@ -3341,9 +3389,33 @@ chain.b(
     end
 )
 twice.over(
-    db.doc("a second 2-param clause — the ambiguous-clause test's donor")
+    db.doc("a second 2-param clause — the clause-order test's donor")
     [out, n]::
         out = n * n
+    end
+)
+literal.head(
+    db.doc("two clauses; the first head requires the literal 0")
+    [out, 0]::
+        out = "zero"
+    end
+    [out, n]::
+        out = n
+    end
+)
+spans(
+    db.doc("enumerates 0, 1, 2 — the clause-order test's first clause")
+    [x]::
+        range.to(x, 0, 3)
+    end
+)
+span.b(
+    db.doc("two single-param clauses — the clause-order test's donor")
+    [x]::
+        x = 90
+    end
+    [x]::
+        x = 91
     end
 )
 "#;
@@ -3434,12 +3506,12 @@ twice.over(
     }
 
     #[test]
-    fn ambiguous_goal_attrs_throw_the_standard_error() {
-        // two predicate() attrs of the same arity on one entity: stage 1 throws
-        // rather than silently picking one (the loader keeps honest files at
-        // one clause per (entity, arity), so this shape is hand-written —
-        // transacted directly, as stage 2's clause choicepoints will make
-        // legal)
+    fn multi_clause_entities_search_in_clause_order() {
+        // two predicate() attrs of the same arity on one entity: stage 2's
+        // ordered search (ADR-0048) — the first match splices, the rest ride
+        // out as forked alternatives. The shape is hand-written here
+        // (transacted directly); the loader produces it from repeated clause
+        // items (example.flip in the glossary exercises that path).
         let mut m = machine_loaded(DISPATCH_FIXTURE);
         let target = m.idents.resolve("double.it").unwrap();
         let donor = m.idents.resolve("twice.over").unwrap();
@@ -3447,17 +3519,60 @@ twice.over(
         let donor_clause = m.checkout.attr_values(donor, predicate_attr).pop().unwrap();
         m.transact(Op::Assert, vec![(target, predicate_attr, donor_clause)])
             .expect("transact failed");
-        // both clauses are 2-param; the call matches both
+        // both clauses are 2-param; the call matches both — clause 1's
+        // solutions, then clause 2's (clause-index order, ADR-0048)
         let steps = ask_on(&mut m, "double.it(out, 1)");
-        let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
-        assert_eq!(head, crate::idents::id("db.error.ambiguous_clause"));
-        assert_eq!(items[0], Value::string("double.it".into()));
-        assert_eq!(items[1], Value::int(2));
-        // and the message table renders it
-        assert_eq!(
-            thrown_message(steps[0].as_ref().unwrap_err()),
-            "double.it/2 is ambiguous: multiple clauses"
-        );
+        assert_eq!(steps.len(), 2);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "out"), 2); // 1 + 1
+        assert_eq!(int_binding(steps[1].as_ref().unwrap(), "out"), 1); // 1 * 1
+    }
+
+    #[test]
+    fn head_pattern_failure_falls_through_to_the_next_clause() {
+        let mut m = machine_loaded(DISPATCH_FIXTURE);
+        // clause 1's head requires the literal 0; the call arg 7 fails that
+        // unification — control flow, not a miss — and clause 2 runs
+        let steps = ask_on(&mut m, "literal.head(out, 7)");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "out"), 7);
+        // with arg 0 both clauses match: clause 1's solution first, then
+        // clause 2's (clause-index order)
+        let steps = ask_on(&mut m, "literal.head(out, 0)");
+        assert_eq!(steps.len(), 2);
+        let outs: Vec<Value> = steps
+            .iter()
+            .map(|s| {
+                s.as_ref()
+                    .unwrap()
+                    .iter()
+                    .find(|(n, _)| n == "out")
+                    .expect("out bound")
+                    .1
+                    .clone()
+            })
+            .collect();
+        assert_eq!(outs[0], Value::string("zero".into()));
+        assert_eq!(outs[1], Value::int(0));
+    }
+
+    #[test]
+    fn clause_alternatives_compose_with_inner_generators() {
+        let mut m = machine_loaded(DISPATCH_FIXTURE);
+        let target = m.idents.resolve("spans").unwrap();
+        let donor = m.idents.resolve("span.b").unwrap();
+        let predicate_attr = m.idents.resolve("predicate").unwrap();
+        let donor_clause = m.checkout.attr_values(donor, predicate_attr)[0].clone();
+        m.transact(Op::Assert, vec![(target, predicate_attr, donor_clause)])
+            .expect("transact failed");
+        // clause 1 enumerates 0, 1, 2; clause 2 binds 90 — clause-index order
+        // is the outermost ordering key (ADR-0048 decision 1), so the inner
+        // generator's solutions all precede the second clause's
+        let steps = ask_on(&mut m, "spans(x)");
+        let xs: Vec<i64> = steps
+            .iter()
+            .map(|s| int_binding(s.as_ref().unwrap(), "x"))
+            .collect();
+        assert_eq!(xs, [0, 1, 2, 90]);
     }
 
     #[test]

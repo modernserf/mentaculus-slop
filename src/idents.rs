@@ -111,7 +111,6 @@ pub const SCHEMA_MEMBERSHIP_SEEDS: &[(&str, &str)] = &[
     ("db.error.unhandled", "db.error"),
     ("db.error.wrapped", "db.error"),
     ("db.error.parse", "db.error"),
-    ("db.error.ambiguous_clause", "db.error"),
     ("db.error.multiple_solutions", "db.error"),
     // The ordering enum (ADR-0037): the engine constructs ordering values in
     // a bare session (ord.cmp's output), so the enum and its three cases
@@ -140,7 +139,6 @@ pub const SCHEMA_EXTENDS_SEEDS: &[(&str, &str)] = &[
     ("db.error.unhandled", "db.error"),
     ("db.error.wrapped", "db.error"),
     ("db.error.parse", "db.error"),
-    ("db.error.ambiguous_clause", "db.error"),
     ("db.error.multiple_solutions", "db.error"),
     // The ordering enum (ADR-0037): extends db.type (the enum is a type
     // expression), and the cases join twice — each case extends the enum so

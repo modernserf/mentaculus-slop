@@ -938,9 +938,10 @@ fn glossary_entry_count() {
     // constraint throw joined the enum, ADR-0022(g) as amended).
     // 10 more for the operator entities (ADR-0024) — the fixed set as
     // symbol-headed entries: = != < > <= >= + - * /
-    // 2 more for ADR-0025 stage 1: db.error.ambiguous_clause (the stage-1
-    // multiple-clause throw) and example.double (the load-and-dispatch
-    // specimen — not stdlib vocabulary, deliberately present)
+    // 2 more for ADR-0025/0048: example.double (the load-and-dispatch
+    // specimen) and example.flip (the multi-clause ordered-search specimen —
+    // neither stdlib vocabulary, deliberately present; the stage-1
+    // db.error.ambiguous_clause case retired with its thrower in ADR-0048)
     // 3 more for ADR-0025's Tier-M migration: list.count and string.display
     // (the primitives the test.* clauses assert over) and report (the
     // diagnostic value the test clauses construct — previously native-only,

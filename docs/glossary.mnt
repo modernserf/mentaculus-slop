@@ -241,9 +241,11 @@ db.shape(
             text.code("[T1, ..., Tn]"),
             " whose items are, positionally, the types of the box's items. One datom per arity: the list's length is the arity it governs, so an entity may carry several ",
             text.link(db.shape()),
-            " datoms — one per arity, at most one per arity; two of the same length are the shape-analog of ",
-            text.link(db.error.ambiguous_clause()),
-            " (", text.link("adr/0036-per-arity-shapes.md", ["ADR-0036"]), ")."
+            " datoms — one per arity, at most one per arity; two of the same length are an ambiguity — the shape-analog of the multi-clause dispatch ambiguity, rejected rather than silently picked (",
+            text.link("adr/0036-per-arity-shapes.md", ["ADR-0036"]),
+            "; the ambiguous-clause error case retired with its thrower when multi-clause dispatch became an ordered search, ",
+            text.link("adr/0048-code-in-db-landing.md", ["ADR-0048"]),
+            ")."
         ])
         text.para([
             "Carrying ",
@@ -3485,7 +3487,7 @@ db.error(
         catch(db.error(e3):: test.eq(e3, db.error.wrapped("ctx", db.error.not_found(7))) end,
             [throw(db.error.wrapped("ctx", db.error.not_found(7)))]),
         catch(db.error():: filtered = ok() end,
-            [throw(db.error.ambiguous_clause("foo", 2))]),
+            [throw(db.error.multiple_solutions(3))]),
         test.eq(filtered, ok())
     end
 
@@ -3673,24 +3675,6 @@ db.error.parse(
     db.schema(db.error())
     db.schema.extends(db.error())
     db.shape([span(), string()])
-)
-
-db.error.ambiguous_clause(
-    db.doc([
-        text.para([
-            "Standard error case: the dispatch fallback to DB-resident clauses (", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025, stage 1"]), ") resolved a (name, arity) to more than one ", text.code("predicate()"), " clause on the entity — there are no clause choicepoints yet, so more than one arity-matching clause is thrown as this error rather than silently picking one (the loader's idempotent loads keep honest files at one clause per (entity, arity); hand-written multi-clause entities are the case this catches, and ", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025 stage 2"]), "'s clause choicepoints retire the throw). ", text.code("db.shape([string(), int()])"), ": slot 0 the head name, slot 1 the call arity."
-        ])
-        text.para([
-            "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so an ambiguous_clause value is a db.error for type checking; implements db.error.message. See ",
-            text.link("stdlib.md § Errors", ["Errors in stdlib.md"]),
-            " and ",
-            text.link("adr/0025-db-resident-clauses.md", ["ADR-0025"]),
-            "."
-        ])
-    ])
-    db.schema(db.error())
-    db.schema.extends(db.error())
-    db.shape([string(), int()])
 )
 
 db.error.multiple_solutions(
@@ -4412,5 +4396,30 @@ example.double(
     test()::
         example.double(d, 21)
         test.eq(42, d)
+    end
+)
+
+example.flip(
+    db.doc([
+        text.para([
+            "Working example of a multi-clause DB-resident predicate: two ", text.code("predicate()"), " clauses on one entity, dispatched as an ordered search (", text.link("adr/0048-code-in-db-landing.md", ["ADR-0048, stage 2"]), ") — ", text.code("example.flip(out, face)"), " holds when face is 0 and out is ", text.code("\"heads\""), ", or face is 1 and out is ", text.code("\"tails\""), "."
+        ])
+        text.para([
+            "Not stdlib vocabulary — the multi-clause specimen beside ", text.link(example.double()), ": the first clause's head requires the literal 0 (a head pattern — patterns are expressions in unification positions, ADR-0031), the second any face; enumeration yields both clauses' solutions in clause-index order."
+        ])
+    ])
+    [out, 0]::
+        out = "heads"
+    end
+    [out, 1]::
+        out = "tails"
+    end
+    test()::
+        example.flip(h, 0)
+        test.eq("heads", h)
+        example.flip(t, 1)
+        test.eq("tails", t)
+        test.eq(["heads", "tails"], [w for example.flip(w, f)])
+        test.fail(example.flip(_, 2))
     end
 )

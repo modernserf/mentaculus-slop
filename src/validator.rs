@@ -363,8 +363,10 @@ pub fn validate(entries: &[Entry]) -> Result<(), String> {
         }
         // 1c. db.shape arities distinct (ADR-0036): a shape datom governs
         // boxes of one arity — its type list's length — so an entity carries
-        // at most one shape per arity; two of the same length are the
-        // shape-analog of db.error.ambiguous_clause.
+        // at most one shape per arity; two of the same length are an
+        // ambiguity — rejected, never silently picked (the multi-clause
+        // dispatch ambiguity's shape-analog; ADR-0048 retired the error case
+        // with its thrower, the rule stands).
         let mut shape_arities: Vec<usize> = Vec::new();
         for item in &entry.items {
             if let Ast::Box { head, items } = &item.node {
@@ -738,7 +740,8 @@ mod tests {
             "infra with per-arity shapes: {:?}",
             validate(&infra())
         );
-        // two same-length shapes are the ambiguous-clause analog
+        // two same-length shapes are the ambiguity analog (rejected, never
+        // silently picked)
         let text = concat!("color.rgba(db.doc(\"c\") db.shape([int()]) db.shape([string()]))\n");
         let errs = validate(&entries(text)).unwrap_err();
         assert!(errs.contains("two db.shape datoms of arity 1"), "{errs}");
