@@ -78,6 +78,7 @@ Membership is evaluated **per transaction**: a transaction's own `db.index` / `d
 - When writing a box in a code editor, you write the `db.ident`; it is stored as the id.
 - Implication for refactoring: renames are metadata edits (repoint the ident), not code rewrites.
 - **Prototype realization** ([ADR-0023](adr/0023-ident-resolution.md)): the session ident table is a bidirectional projection of the committed `db.ident` datoms — written names resolve through its forward map (an unrecorded name falls back to its UUIDv5 derivation), the reserved vocabulary stays pinned to its derivation, and re-points/retractions re-sync at each session mutation point (last-writer-wins per name in-session; the boot/`:load` sync walks order by entity — ADR-0023(d)).
+- **Namespaces** ([ADR-0047](adr/0047-namespaces.md)): dotted names are a naming convention, not modules — resolution stays flat (the record for `foo.bar.baz` is one string), and structure is data: members carry `db.namespace(parent)`, a ref value reverse-enumerable through VAET and coherence-checked against the ident string, and one constraint — `db.constraint.namespace()` — requires every proper prefix of an asserted or re-pointed ident record to be a recorded ident, verified batch-local at commit (loader/validator-enforced until the constraint machinery lands). `db.ident` declares AVET as the constraint's lookup substrate (the high-cardinality-string AVET use alongside `db.bytecode.source`).
 
 ### Types
 
