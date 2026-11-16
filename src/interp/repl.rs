@@ -627,6 +627,30 @@ mod tests {
     }
 
     #[test]
+    fn provided_random_shadows_the_base_handler_at_the_repl() {
+        // T1.5 end-to-end (ADR-0018 decision 4): the deterministic handler
+        // scoped over the body; both spellings draw from it; the value
+        // flows to the solution bindings through the splice.
+        let input = "provide(random(x):: x = 0.42 end, [random(a), use(random(b))])\n\n";
+        // The handler head's pattern var is enclosing-scope too, so it joins
+        // the solution report (the provided_log_shadows precedent).
+        let expected = "> x = 0.42\na = 0.42\nb = 0.42\n ? > ";
+        assert_eq!(session(input), expected);
+    }
+
+    #[test]
+    fn random_and_uuid_now_draw_at_the_repl() {
+        // T1.5 surface round-trip: the base handlers draw through the
+        // channel; the uuid box renders as the <box:id> placeholder (the
+        // standing printer exemption — box-literal syntax cannot denote a
+        // uuid box, ADR-0019 decision 4).
+        let input = "use(random.in_range(d, range.to(0, 6))), int(d)\n\nuse(uuid.now(id))\n\n";
+        let out = session(input);
+        assert!(out.contains("d = "), "die-roll solution line: {out}");
+        assert!(out.contains("id = <box:"), "uuid box line: {out}");
+    }
+
+    #[test]
     fn phase3_acceptance_transcript() {
         // The phase-3 plan's predicate transcript, verbatim (`;` continues at the
         // ` ? ` prompt; blank lines stop single-solution entries; the plan

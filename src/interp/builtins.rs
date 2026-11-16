@@ -233,6 +233,14 @@ pub const HEAD_NAMES: &[&str] = &[
     "ok",
     "fail",
     "log",
+    // T1.5 (ADR-0018/0019/0044 decision 3): the entropy/clock base
+    // handlers. Dispatch sends through the channel (log's mechanic); the
+    // heads are reserved so a user clause definition can never split-brain
+    // the effect (a provide shadows the base handler instead). Both feed
+    // the lowering collision check and seed the printer.
+    "random",
+    "random.in_range",
+    "uuid.now",
     "range.to",
     "range.through",
     "range",
@@ -850,6 +858,61 @@ pub fn use1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
         Some(sent) => m.send(sent),
         None => Flow::Fail, // non-ground map key: predicate failure (ADR-0004)
     }
+}
+
+/// `random/1` — the base random effect (ADR-0018, ADR-0044 decision 3): the
+/// call sends `random(out)` through the receiver chain, exactly `log`'s
+/// mechanic — programs cannot tell the spellings apart (`use(random(x))` is
+/// the docs' canonical form), and a user-provided `random/1` intercepts
+/// both. The native root handler draws from the machine's entropy-backed
+/// source. Materialization failure (non-ground map key) is predicate
+/// failure (the log1 precedent).
+pub fn random1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let v = match materialize(&m.subst, &args[0]) {
+        Some(v) => v,
+        None => return Flow::Fail,
+    };
+    m.send(crate::value::Value::box_(
+        crate::idents::id("random"),
+        vec![v],
+    ))
+}
+
+/// `random.in_range/2` — the bounded random effect (ADR-0018 decisions
+/// 2–3): sends `random.in_range(out, r)` through the channel; the native
+/// root handler reads the range value (ADR-0017 §4/§5 discipline), fails
+/// on empty (ADR-0044 decision 3), throws on infinite (no uniform draw),
+/// and draws uniformly over members. A user-provided handler intercepts —
+/// the deterministic-testing mechanism (ADR-0018 decision 4).
+pub fn random_in_range2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let out = match materialize(&m.subst, &args[0]) {
+        Some(v) => v,
+        None => return Flow::Fail,
+    };
+    let r = match materialize(&m.subst, &args[1]) {
+        Some(v) => v,
+        None => return Flow::Fail,
+    };
+    m.send(crate::value::Value::box_(
+        crate::idents::id("random.in_range"),
+        vec![out, r],
+    ))
+}
+
+/// `uuid.now/1` — the clock effect (ADR-0019 decision 3): sends
+/// `uuid.now(out)` through the channel; the native root handler stamps a
+/// fresh UUIDv7 (the transaction-id primitive) as a 0-item box — there is
+/// no uuid primitive type, the box tag is the uuid. Nullary effect: the
+/// argument is the binding destination, not an input.
+pub fn uuid_now1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let v = match materialize(&m.subst, &args[0]) {
+        Some(v) => v,
+        None => return Flow::Fail,
+    };
+    m.send(crate::value::Value::box_(
+        crate::idents::id("uuid.now"),
+        vec![v],
+    ))
 }
 
 /// A `for_each_solution` error is either a body throw (propagate as-is) or

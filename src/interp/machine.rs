@@ -60,7 +60,7 @@ use crate::interp::printer::Idents;
 use crate::interp::unify::{
     Subst, deref_value, materialize, resolve_value, unify_term_value, unify_values,
 };
-use crate::value::{Value, VarId};
+use crate::value::{Value, ValueData, VarId};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// One enumeration step of the solution stream.
@@ -154,8 +154,8 @@ pub(crate) struct ChoicePoint {
 
 /// A registered provide receiver (ADR-0034/0044): the handler head pattern
 /// and body, plus the registration serial — the servicing exclusion's
-/// handle and the `HandlerExit` marker's payload. Native base handlers (log
-/// — `random`/`random.in_range`/`uuid.now` join with T1.5) are NOT frames:
+/// handle and the `HandlerExit` marker's payload. Native base handlers
+/// (log, random, random.in_range, uuid.now — T1.5) are NOT frames:
 /// the send path falls through to them after the stack walk misses, so user
 /// provides shadow innermost-first and delegation reaches the native
 /// handler (ADR-0044 decision 3) with no extent bookkeeping for
@@ -269,10 +269,75 @@ pub struct Machine {
     /// checkpointed with task state (an armed deadline governs whatever
     /// runs while it is armed).
     deadline: Option<std::time::Instant>,
+    /// The draw source behind the `random`/`random.in_range` base handlers
+    /// (T1.5, ADR-0018): entropy-seeded at machine construction, advanced
+    /// per draw. Handler-internal state — never checkpointed with execution
+    /// state (a draw performed stays performed; ADR-0044 decision 6's
+    /// no-rollback rule) and never exposed to programs (ADR-0018 decision
+    /// 1 — no generator value, seeding/splitting are handler concerns).
+    rng: Rng,
     /// Dynamically-registered builtins — test-only in phase 1 (the static
     /// table dispatches by match; a generator builtin needs registration).
     #[cfg(test)]
     registered: std::collections::HashMap<(String, usize), BuiltinFn>,
+}
+
+/// The entropy-backed draw source (ADR-0018): a splitmix64 PRNG seeded from
+/// the random bits of two fresh UUIDv7 draws at construction (bytes 8..16
+/// are pure rand_a/rand_b). Implementation detail of the base handlers —
+/// programs observe only that draws are unpredictable, which is all
+/// "entropy-backed" promises; a deterministic `provide`d handler is the
+/// reproducibility mechanism (ADR-0018 decision 4), not a seed knob.
+struct Rng {
+    state: u64,
+}
+
+impl Rng {
+    fn from_entropy() -> Self {
+        let mix = |u: uuid::Uuid| {
+            u64::from_le_bytes(u.as_bytes()[8..16].try_into().expect("uuid is 16 bytes"))
+        };
+        let mut rng = Rng {
+            state: mix(uuid::Uuid::now_v7()) ^ mix(uuid::Uuid::now_v7()),
+        };
+        if rng.state == 0 {
+            // splitmix64's forbidden state (the addend maps it back to 0)
+            rng.state = 0xA076_1D64_78BD_642F;
+        }
+        rng
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// Uniform f64 in [0, 1): the high 53 mantissa bits — every representable
+    /// multiple of 2^-53 in range, none outside.
+    fn next_unit_f64(&mut self) -> f64 {
+        (self.next_u64() >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
+    }
+
+    /// Uniform i64 in [min, max) by rejection sampling on 64-bit draws —
+    /// unbiased across the full i64 span (the count is computed in u128,
+    /// so `min = i64::MIN, max = i64::MAX` works).
+    fn next_i64_in(&mut self, min: i64, max: i64) -> i64 {
+        debug_assert!(
+            min < max,
+            "empty range is the caller's failure (ADR-0044 decision 3)"
+        );
+        let count = (max as i128 - min as i128) as u128;
+        let zone = (u64::MAX as u128 / count) * count; // largest multiple of count ≤ u64::MAX
+        loop {
+            let x = self.next_u64() as u128;
+            if x < zone {
+                return (min as i128 + (x % count) as i128) as i64;
+            }
+        }
+    }
 }
 
 /// Outcome of rewinding to the most recent choicepoint.
@@ -332,6 +397,7 @@ impl Machine {
             servicing: Vec::new(),
             cancel: false,
             deadline: None,
+            rng: Rng::from_entropy(),
             #[cfg(test)]
             registered: std::collections::HashMap::new(),
         };
@@ -597,18 +663,122 @@ impl Machine {
             }
             return Flow::Proceed;
         }
-        // Native base handlers (ADR-0044 decision 3). T1.2 ships the log
-        // base handler — display-style render to the output sink, the
-        // ADR-0022(g) stand-in's behavior delivered through the receiver
-        // chain. random/random.in_range/uuid.now join with T1.5.
+        // Native base handlers (ADR-0044 decision 3): the four root-provided
+        // natives, shadowed innermost-first by user provides (the walk above)
+        // and reachable by delegation because this fallthrough is not a
+        // frame. Heads match BY NAME through the session ident table (the
+        // range_member precedent — machine-baked UUIDv5 and glossary-stored
+        // v7 provenances both resolve to the same name, so sends from stored
+        // clauses reach the base handlers too). A failed draw unification is
+        // ordinary failure — the send has zero solutions (pattern failure is
+        // failure, ADR-0031); the draw checks live after the name checks so
+        // no ident borrow is held across the subst/rng mutation.
         if let crate::value::ValueData::Box { id, items } = &*sent.0 {
-            if *id == crate::idents::id("log") && items.len() == 1 {
+            // log — display-style render to the output sink, the ADR-0022(g)
+            // stand-in's behavior delivered through the receiver chain.
+            if self.idents.name(id) == Some("log") && items.len() == 1 {
                 let line = crate::interp::printer::render_display(&items[0], &self.idents);
                 self.emit(format!("{line}\n"));
                 return Flow::Proceed;
             }
+            // random — uniform float in [0, 1) (ADR-0018 decision 2).
+            if self.idents.name(id) == Some("random") && items.len() == 1 {
+                let out = deref_value(&self.subst, &items[0]);
+                let draw = Value::float(self.rng.next_unit_f64());
+                return if unify_values(&mut self.subst, &out, &draw) {
+                    Flow::Proceed
+                } else {
+                    Flow::Fail
+                };
+            }
+            // random.in_range — uniform int over a finite range value's
+            // members (ADR-0018 decision 3): boundaries belong to the range
+            // value (stored ranges are half-open `range.to` boxes), empty
+            // fails (ADR-0044 decision 3), an infinite range throws (no
+            // uniform draw over unbounded members — domain error, not
+            // absence).
+            if self.idents.name(id) == Some("random.in_range") && items.len() == 2 {
+                let out = deref_value(&self.subst, &items[0]);
+                let rv = deref_value(&self.subst, &items[1]);
+                let (min, max) = match self.range_value_bounds(&rv) {
+                    Ok(bounds) => bounds,
+                    Err(throw) => return Flow::Throw(throw),
+                };
+                let Some(max) = max else {
+                    return Flow::Throw(crate::interp::builtins::type_mismatch(
+                        "finite range",
+                        rv.type_name(),
+                    ));
+                };
+                if min >= max {
+                    return Flow::Fail; // no member to draw — absence is failure
+                }
+                let draw = Value::int(self.rng.next_i64_in(min, max));
+                return if unify_values(&mut self.subst, &out, &draw) {
+                    Flow::Proceed
+                } else {
+                    Flow::Fail
+                };
+            }
+            // uuid.now — a fresh UUIDv7 as a 0-item box (ADR-0019: no uuid
+            // primitive; the box tag is the uuid).
+            if self.idents.name(id) == Some("uuid.now") && items.len() == 1 {
+                let out = deref_value(&self.subst, &items[0]);
+                let fresh = Value::box_(uuid::Uuid::now_v7(), Vec::new());
+                return if unify_values(&mut self.subst, &out, &fresh) {
+                    Flow::Proceed
+                } else {
+                    Flow::Fail
+                };
+            }
         }
         Flow::Throw(unmatched_use_marker(sent))
+    }
+
+    /// Read a range value's bounds (ADR-0017 §4/§5): a `range.to`-headed
+    /// two-item box, `min` a ground int (an unbound min has no enumeration
+    /// start — the pinned `range/2` stance), `max` an int or unbound
+    /// (unbound = infinite ceiling). `Err` carries the throw value; the
+    /// head/item discipline is `range/2`'s (`range_member`), matched by
+    /// name for provenance symmetry.
+    fn range_value_bounds(&self, rv: &Value) -> Result<(i64, Option<i64>), Value> {
+        let ValueData::Box { id, items } = &*rv.0 else {
+            return Err(crate::interp::builtins::type_mismatch(
+                "range",
+                rv.type_name(),
+            ));
+        };
+        if self.idents.name(id) != Some("range.to") || items.len() != 2 {
+            return Err(crate::interp::builtins::type_mismatch(
+                "range",
+                rv.type_name(),
+            ));
+        }
+        let min_v = deref_value(&self.subst, &items[0]);
+        let min = match &*min_v.0 {
+            ValueData::Int(x) => *x,
+            ValueData::Var { .. } => {
+                return Err(crate::interp::builtins::type_mismatch("number", "var"));
+            }
+            _ => {
+                return Err(crate::interp::builtins::type_mismatch(
+                    "range",
+                    rv.type_name(),
+                ));
+            }
+        };
+        let max_v = deref_value(&self.subst, &items[1]);
+        let max = match &*max_v.0 {
+            ValueData::Int(x) => Some(*x),
+            ValueData::Var { .. } => None, // infinite ceiling (ADR-0017 §5)
+            _ => {
+                return Err(crate::interp::builtins::type_mismatch(
+                    "range",
+                    rv.type_name(),
+                ));
+            }
+        };
+        Ok((min, max))
     }
 
     /// Dispatch one call. Static builtin table first, then the session
@@ -640,6 +810,17 @@ impl Machine {
             ("ok", 0) => builtins::ok0(self, args, cont),
             ("fail", 0) => builtins::fail0(self, args, cont),
             ("log", 1) => builtins::log1(self, args, cont),
+            // T1.5 (ADR-0018/0019/0044): the entropy/clock base handlers
+            // join `log` on the channel — each dispatches as a builtin that
+            // sends through it (log's mechanic; ADR-0044 decision 3's
+            // "programs cannot tell" ruling generalized). The actual draw/
+            // stamp lives in `send`'s native fallthrough, so a user-provided
+            // `random/1`/`random.in_range/2`/`uuid.now/1` intercepts the
+            // bare spelling too, and the heads stay reserved engine
+            // vocabulary (no user clause can split-brain the effect).
+            ("random", 1) => builtins::random1(self, args, cont),
+            ("random.in_range", 2) => builtins::random_in_range2(self, args, cont),
+            ("uuid.now", 1) => builtins::uuid_now1(self, args, cont),
             ("range.to", 3) => builtins::range_to(self, args, cont),
             ("range.through", 3) => builtins::range_through(self, args, cont),
             ("range", 2) => builtins::range_member(self, args, cont),
@@ -5460,6 +5641,180 @@ twice.over(
                 .datoms(None, None, None)
                 .find(|d| d.attribute == crate::idents::id("attr.k"))
                 .is_none()
+        );
+    }
+
+    // ===== T1.5: the entropy/clock base handlers (ADR-0018, ADR-0019,
+    // ADR-0044 decision 3) =====
+
+    fn float_binding(bindings: &[(String, Value)], name: &str) -> f64 {
+        let v = &bindings.iter().find(|(n, _)| n == name).expect("binding").1;
+        match &*v.0 {
+            crate::value::ValueData::Float(f) => *f,
+            other => panic!("expected float for {name}, got {other:?}"),
+        }
+    }
+
+    /// ADR-0018 decision 2: `random(out)` binds a uniform float in [0, 1).
+    /// Both spellings ride the same send — the bare call dispatches to a
+    /// builtin that forwards through the channel, `log`'s mechanic
+    /// (ADR-0044 decision 3's "programs cannot tell" ruling).
+    #[test]
+    fn random_binds_a_unit_float_through_either_spelling() {
+        for src in ["random(x)", "use(random(x))"] {
+            let (results, _emitted) = run_with_log(src);
+            assert_eq!(solution_count(&results), 1, "src: {src}");
+            let f = float_binding(results[0].as_ref().unwrap(), "x");
+            assert!((0.0..1.0).contains(&f), "draw out of [0, 1): {f}");
+        }
+    }
+
+    /// ADR-0018 decisions 2–3: the draw is an int over the range value's
+    /// members, boundaries inherited from the value (stored ranges are
+    /// half-open `range.to` boxes) — `range.to(0, 6)` is a 0..5 die roll;
+    /// the inclusive 0..6 draw is the widened half-open value. A ground
+    /// out slot tests by unification.
+    #[test]
+    fn random_in_range_draws_over_the_range_members() {
+        let (results, _emitted) = run_with_log(concat!(
+            "use(random.in_range(d, range.to(0, 6)))\n",
+            "int(d)\n",
+            "d >= 0, d < 6"
+        ));
+        assert_eq!(
+            solution_count(&results),
+            1,
+            "die roll draws an int in [0, 6)"
+        );
+        let (results, _emitted) = run_with_log(concat!(
+            "use(random.in_range(d, range.to(0, 7)))\n",
+            "int(d)\n",
+            "d >= 0, d <= 6"
+        ));
+        assert_eq!(
+            solution_count(&results),
+            1,
+            "widened value is the inclusive 0..6 draw"
+        );
+        // Ground out: unification against the draw — an impossible member
+        // fails the send, a possible one succeeds.
+        let (results, _emitted) = run_with_log("use(random.in_range(0, range.to(0, 1)))");
+        assert_eq!(solution_count(&results), 1, "0 is a member of [0, 1)");
+        let (results, _emitted) = run_with_log("use(random.in_range(1, range.to(0, 1)))");
+        assert_eq!(solution_count(&results), 0, "1 is not a member of [0, 1)");
+    }
+
+    /// ADR-0044 decision 3's pinned contract: an empty range fails — no
+    /// member to draw, absence is failure under the fail/throw split. The
+    /// unpinned companion (pinned here and in the ADR's since-note): an
+    /// infinite range throws — no uniform draw exists over unbounded
+    /// members, and a domain error is louder than a silent empty result.
+    #[test]
+    fn random_in_range_empty_fails_and_infinite_throws() {
+        let (results, _emitted) = run_with_log("use(random.in_range(d, range.to(5, 5)))");
+        assert_eq!(solution_count(&results), 0, "empty range: zero solutions");
+        let items = parse_top("use(random.in_range(d, range.to(0, _)))").expect("parse failed");
+        let mut machine = Machine::new();
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");
+        let results: Vec<_> = machine
+            .ask(predicate, named)
+            .map(|s| s.map(|sol| sol.bindings))
+            .collect();
+        assert_eq!(results.len(), 1, "one thrown step");
+        let Err(v) = &results[0] else {
+            panic!("expected the infinite-range throw")
+        };
+        assert!(
+            matches!(&*v.0, crate::value::ValueData::Box { id, .. }
+                if *id == crate::idents::id("db.error.type_mismatch")),
+            "expected type_mismatch, got {v:?}"
+        );
+    }
+
+    /// A non-range second argument throws (the `range/2` discipline the
+    /// base handler follows) — and the throw unwinds from the send site,
+    /// so an enclosing catch services it.
+    #[test]
+    fn random_in_range_non_range_throws_from_the_send_site() {
+        let (results, _emitted) = run_with_log(concat!(
+            "catch(db.error(e):: ok() end, [use(random.in_range(d, 5))])"
+        ));
+        assert_eq!(
+            solution_count(&results),
+            1,
+            "the enum-wide boundary catches it"
+        );
+    }
+
+    /// ADR-0019: `uuid.now(out)` binds a fresh UUIDv7 as a 0-item box; two
+    /// draws differ (freshness), the box is ground and ordered like any
+    /// box (id-first).
+    #[test]
+    fn uuid_now_binds_fresh_distinct_zero_item_boxes() {
+        let (results, _emitted) = run_with_log("use(uuid.now(a)) use(uuid.now(b)) a != b");
+        assert_eq!(solution_count(&results), 1);
+        let b = results[0].as_ref().unwrap();
+        for name in ["a", "b"] {
+            let v = &b.iter().find(|(n, _)| n == name).expect("binding").1;
+            let crate::value::ValueData::Box { items, .. } = &*v.0 else {
+                panic!("expected a box for {name}, got {v:?}")
+            };
+            assert!(items.is_empty(), "{name} is a 0-item box");
+        }
+    }
+
+    /// ADR-0018 decision 4's mechanism: a provided handler shadows the
+    /// base handler innermost-first — the deterministic-test story needs
+    /// nothing new. The handler head unifies with the whole sent value,
+    /// so a generator handler makes the send a generator (ADR-0044
+    /// decision 1).
+    #[test]
+    fn provided_random_shadows_the_base_handler() {
+        let (results, _emitted) = run_with_log(concat!(
+            "provide(random(x):: x = 0.42 end, [random(a), use(random(b))])"
+        ));
+        assert_eq!(
+            solution_count(&results),
+            1,
+            "both spellings hit the provide"
+        );
+        let b = results[0].as_ref().unwrap();
+        assert_eq!(float_binding(b, "a"), 0.42);
+        assert_eq!(float_binding(b, "b"), 0.42);
+    }
+
+    /// ADR-0019 decision 3's mechanism: a provided `uuid.now/1` shadows
+    /// the clock — the deterministic stamp is an ordinary source-box value
+    /// (box-literal syntax cannot denote a uuid box, so tests stamp with a
+    /// named 0-item box instead).
+    #[test]
+    fn provided_uuid_now_shadows_the_clock() {
+        let (results, _emitted) =
+            run_with_log("provide(uuid.now(id):: id = stamp() end, [use(uuid.now(x))])");
+        assert_eq!(solution_count(&results), 1);
+        let b = results[0].as_ref().unwrap();
+        let expected = Value::box_(crate::idents::id("stamp"), Vec::new());
+        assert_eq!(b.iter().find(|(n, _)| n == "x").unwrap().1, expected);
+    }
+
+    /// Cancellation is observed at the effect boundary before any draw
+    /// (ADR-0011 decision 2): with the deadline past, `random` draws
+    /// nothing and the task terminates silently.
+    #[test]
+    fn cancelled_send_draws_nothing() {
+        let items = parse_top("use(random(x))").expect("parse failed");
+        let mut machine = Machine::new();
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");
+        machine.arm_deadline(Some(std::time::Instant::now()));
+        let results: Vec<_> = machine
+            .ask(predicate, named)
+            .map(|s| s.map(|sol| sol.bindings))
+            .collect();
+        assert!(
+            results.is_empty(),
+            "silent termination: no solutions, no throw"
         );
     }
 }

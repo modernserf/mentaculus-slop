@@ -1174,8 +1174,8 @@ log(
             "Any value renders, including unbound variables; a non-ground map key fails the predicate (the one materialization failure)."
         ])
         text.para([
-            "Rides no handler machinery; migration onto the ADR-0011 handler design is future work. See ",
-            text.link("adr/0022-prototype-interpreter-scope.md", ["ADR-0022(g)"]),
+            "Rides the receiver chain as a root-provided native base handler (ADR-0044 decision 3); a user provide of log/1 shadows it innermost-first, and the handler's own log sends skip self and reach the native. See ",
+            text.link("adr/0044-effect-handler-machinery.md", ["ADR-0044"]),
             "."
         ])
     ])
@@ -4100,23 +4100,32 @@ random(
             "."
         ])
         text.para([
-            "The base handler is a root-provided native; a user provide shadows it innermost-first (ADR-0044)."
+            "The base handler is a root-provided native; a user provide shadows it innermost-first (ADR-0044). The bare call reaches the channel identically — the spelling is presentation, not semantics (ADR-0044 decision 3)."
         ])
     ])
-    db.schema(predicate())
+    db.schema(predicate.builtin())
+
+    test()::
+        test.ok([x]:: use(random(x)), float(x), x >= 0.0, x < 1.0 end)
+    end
 )
 
 random.in_range(
     db.doc([
         text.para([
-            "Use-effect predicate: ", text.code("use(random.in_range(x, r))"), " binds x to a uniform int drawn over range value r's members (ADR-0017 range values). Boundaries are inherited from the range value — a stored range is half-open (range.to), so ", text.code("range.to(0, 6)"), " gives a 0..5 die roll. See ",
+            "Use-effect predicate: ", text.code("use(random.in_range(x, r))"), " binds x to a uniform int drawn over range value r's members (ADR-0017 range values). Boundaries are inherited from the range value — a stored range is half-open (range.to), so ", text.code("range.to(0, 6)"), " gives a 0..5 die roll. An empty range fails — no member to draw, absence is failure — and an infinite range throws type_mismatch: no uniform draw exists over unbounded members. The bare call reaches the channel identically — the spelling is presentation, not semantics (ADR-0044 decision 3). See ",
             text.link("stdlib.md § Random", ["Random in stdlib.md"]),
             " and ",
             text.link("adr/0018-random-source.md", ["ADR-0018"]),
             "."
         ])
     ])
-    db.schema(predicate())
+    db.schema(predicate.builtin())
+
+    test()::
+        test.fail(use(random.in_range(x, range.to(0, 0))))
+        test.ok([d]:: use(random.in_range(d, range.to(0, 6))), int(d), d >= 0, d < 6 end)
+    end
 )
 
 uuid.of(
@@ -4161,14 +4170,18 @@ uuid.format(
 uuid.now(
     db.doc([
         text.para([
-            "Use-effect predicate: ", text.code("use(uuid.now(id))"), " binds id to a fresh UUIDv7 (", text.code("uuid::Uuid::now_v7"), ", the same primitive transaction ids use). Nullary — the id argument is the binding destination. Wall-clock access is environment-provided nondeterminism: the root handler is clock-backed, tests provide deterministic handlers via provide. See ",
+            "Use-effect predicate: ", text.code("use(uuid.now(id))"), " binds id to a fresh UUIDv7 (", text.code("uuid::Uuid::now_v7"), ", the same primitive transaction ids use). Nullary — the id argument is the binding destination. Wall-clock access is environment-provided nondeterminism: the root handler is clock-backed, tests provide deterministic handlers via provide. The bare call reaches the channel identically — the spelling is presentation, not semantics (ADR-0044 decision 3). See ",
             text.link("stdlib.md § Uuids", ["Uuids in stdlib.md"]),
             " and ",
             text.link("adr/0019-uuid-values.md", ["ADR-0019"]),
             "."
         ])
     ])
-    db.schema(predicate())
+    db.schema(predicate.builtin())
+
+    test()::
+        test.ok([a, b]:: use(uuid.now(a)), use(uuid.now(b)), box(a), box(b), a != b end)
+    end
 )
 
 text.block(
