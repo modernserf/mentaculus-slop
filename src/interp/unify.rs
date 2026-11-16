@@ -155,6 +155,13 @@ fn predicate_value(subst: &Subst, g: &Predicate) -> Option<Value> {
             debug_assert!(false, "Witness in clause data");
             None
         }
+        Predicate::Yield => {
+            // Unreachable: the marker exists only inside a running send
+            // splice, never in clause data (lowering never produces it —
+            // the Witness discipline).
+            debug_assert!(false, "Yield in clause data");
+            None
+        }
         Predicate::Catch {
             pattern,
             handler_body,

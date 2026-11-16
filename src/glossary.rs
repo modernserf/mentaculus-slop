@@ -1324,6 +1324,10 @@ pub(crate) mod test_runner {
         let mut m = Machine::new();
         crate::glossary::load_glossary_into(&mut m.db, &mut m.checkout, text)
             .unwrap_or_else(|e| panic!("glossary load failed: {e:?}"));
+        // The direct load bypassed the write stand-ins, so the running
+        // task's read snapshot must be advanced by hand (ADR-0045 decision
+        // 6's own-write rule — the loader IS this machine's writer).
+        m.view = m.checkout.clone();
         // the `:load` walk: sync every db.ident datom into the session
         // ident table so stored clause values' v7 head ids resolve by name
         for d in m
@@ -1371,16 +1375,16 @@ pub(crate) mod test_runner {
                             params.len()
                         ))
                     }
-                    Ok((_, body, ..)) => {
-                        let mut solutions = 0usize;
-                        match m.for_each_solution(body, |_| solutions += 1) {
-                            Err(v) => Some(throw_detail(&m, &v)),
-                            Ok(()) if solutions == 0 => {
+                    Ok((_, body, ..)) => match m.for_each_solution(body, Vec::new()) {
+                        Err(v) => Some(throw_detail(&m, &v)),
+                        Ok(entries) => {
+                            if entries.is_empty() {
                                 Some("test clause had no solutions".to_string())
+                            } else {
+                                None
                             }
-                            Ok(()) => None,
                         }
-                    }
+                    },
                 };
                 TestOutcome {
                     entity,

@@ -2502,6 +2502,58 @@ collect.stop(
     end
 )
 
+collect.take(
+    db.doc([
+        text.para([
+            "Take-first-n over a producer: ", text.code("collect.take(result, final_state, init_state, n, producer)"), " appends the first n produced items, in production order, and binds final_state to the rest — the producer's state positioned after the taken items, the resumption point (a subsequent take from that state continues the stream). Exactly min(n, available) pulls are made: the count is checked before each pull, so an infinite producer terminates after n pulls, and a producer shorter than n ends the collection by exhaustion. n = 0 collects nothing and binds final_state to init_state."
+        ])
+        text.para([
+            "Derived vocabulary — a DB-resident clause over ", text.code("collect_while"), " and ", text.code("collect.stop"), ", no engine code: the internal state pairs the count with the producer's state, and completion via stop or exhaustion both yield a [count, rest] pair the wrapper destructures. The producer convention is the language's stream story — no first-class stream value (ADR-0046); take-first-n was a documented wrapper pattern before it was named (ADR-0011 decision 7, ADR-0044 decision 5)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [result, final_state, init_state, n, producer]::
+        try n > 0
+        then collect_while(result, carried, [0, init_state], [cs0, item, cs]::
+                cs0 = [c0, sub0]
+                try c0 >= n
+                then collect.stop([c0, sub0])
+                else ok()
+                end
+                apply([sub0, item, sub], producer)
+                cs = [c0 + 1, sub]
+            end),
+            carried = [_, final_state]
+        else result = [], final_state = init_state
+        end
+    end
+
+    test()::
+        collect.take(taken, rest, 0, 2, [s0, x, s]:: x = s0, s = s0 + 1 end)
+        test.eq(taken, [0, 1])
+        test.eq(rest, 2)
+    end
+
+    test()::
+        collect.take(resumed, rest2, 2, 2, [s0, x, s]:: x = s0, s = s0 + 1 end)
+        test.eq(resumed, [2, 3])
+        test.eq(rest2, 4)
+    end
+
+    test()::
+        collect.take(taken, rest, 0, 5, [s0, x, s]:: x = s0, s = s0 + 1, x < 3 end)
+        test.eq(taken, [0, 1, 2])
+        test.eq(rest, 3)
+    end
+
+    test()::
+        collect.take(none, rest, 7, 0, [s0, x, s]:: x = s0, s = s0 + 1 end)
+        test.eq(none, [])
+        test.eq(rest, 7)
+    end
+)
+
 provide(
     db.doc([
         text.para([

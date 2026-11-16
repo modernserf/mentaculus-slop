@@ -71,7 +71,7 @@
 
 use crate::db::{ConstraintKind, Datom, Op, TxError};
 use crate::interp::ir::{Predicate, Term};
-use crate::interp::machine::{Machine, Step, rename_predicate, rename_term};
+use crate::interp::machine::{Machine, rename_predicate, rename_term};
 use crate::interp::printer;
 use crate::interp::unify::{
     Subst, deref_value, materialize, resolve_value, resolved, unify_term_value, unify_values,
@@ -1107,67 +1107,57 @@ pub fn collect_while(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Fl
         if let Flow::Fail = bind_captures(m, &captures) {
             break 'drive; // the call cannot be made — collection completes
         }
-        // Load the call: the renamed body becomes the pending deque (the
-        // checkpoint emptied it), `resuming` false — a fresh call, not a
-        // backtrack.
-        m.predicates = body.into();
-        m.resuming = false;
-
+        // Drive THIS call through the scheduler (T1.4): `for_each_solution`
+        // installs the renamed body as the running task's pending predicates
+        // and runs the drive — the call's generator alternatives fork parked
+        // child tasks whose solutions land in this call-drive's sink,
+        // slotting by branch. Production order within a call IS the branch
+        // order (ADR-0045 decision 4); the call order itself is this loop's,
+        // and production order is calls × solutions (ADR-0044 decision 5's
+        // corollary).
         let mut produced = 0usize;
-        // Drive THIS call to quiescence: every falling-through solution is
-        // appended and updates the carried state; `fail()` skipped it and
-        // the DFS continues (stop is control flow, not failure).
-        loop {
-            match m.step() {
-                Step::Solution(_) => {
-                    if let Some(iv) = materialize(&m.subst, &item) {
-                        items.push_back(resolve_value(&m.subst, &iv));
+        match m.for_each_solution(body, vec![item.clone(), state_out.clone()]) {
+            Err(v) => {
+                if crate::interp::machine::is_collect_stop(&v) {
+                    // Early completion: the stop payload (deep-resolved
+                    // at throw time) is the final state; the collection
+                    // so far is the result. Remaining production is
+                    // dropped — the parked producer is never driven
+                    // again (ADR-0011 decision 4's join).
+                    let crate::value::ValueData::Box { items: slot, .. } = &*v.0 else {
+                        unreachable!("is_collect_stop checked the shape")
+                    };
+                    final_state = slot.front().cloned();
+                } else if crate::interp::machine::is_cancelled(&v) {
+                    // A cancelled task's sentinel surfaced through the
+                    // throw channel: silent, partial.
+                    outcome = Outcome::Cancelled;
+                } else {
+                    outcome = Outcome::Thrown(v);
+                }
+                break 'drive;
+            }
+            Ok(entries) => {
+                // Falling-through solutions in branch order: append each
+                // item; the carried state updates per solution, so the
+                // LAST entry's state slot carries (the DFS reading).
+                for (_, values) in entries {
+                    let mut it = values.into_iter();
+                    if let Some(Some(iv)) = it.next() {
+                        items.push_back(iv);
                     }
-                    if let Some(sv) = materialize(&m.subst, &state_out) {
-                        carried = resolve_value(&m.subst, &sv);
+                    if let Some(Some(sv)) = it.next() {
+                        carried = sv;
                     }
                     produced += 1;
-                    // The per-solution yield point: deadline observation.
-                    if m.observe_deadline() {
-                        outcome = Outcome::Cancelled;
-                        break 'drive;
-                    }
                 }
-                Step::Fail => {
-                    // The call is spent. Zero solutions → the producer is
-                    // done (exhaustion completes the collection, ADR-0044
-                    // decision 6's shape); otherwise the next call runs
-                    // with the carried state.
-                    if produced == 0 {
-                        break 'drive;
-                    }
-                    break;
-                }
-                Step::Thrown(v) => {
-                    if crate::interp::machine::is_collect_stop(&v) {
-                        // Early completion: the stop payload (deep-resolved
-                        // at throw time) is the final state; the collection
-                        // so far is the result. Remaining production is
-                        // dropped — the parked producer is never driven
-                        // again (ADR-0011 decision 4's join).
-                        let crate::value::ValueData::Box { items: slot, .. } = &*v.0 else {
-                            unreachable!("is_collect_stop checked the shape")
-                        };
-                        final_state = slot.front().cloned();
-                    } else if crate::interp::machine::is_cancelled(&v) {
-                        // A cancelled task's sentinel surfaced through the
-                        // throw channel (the for_each_solution path):
-                        // silent, partial.
-                        outcome = Outcome::Cancelled;
-                    } else {
-                        outcome = Outcome::Thrown(v);
-                    }
-                    break 'drive;
-                }
-                Step::Cancelled => {
-                    // The producer died at an effect boundary: silent,
-                    // partial results.
-                    outcome = Outcome::Cancelled;
+                // Exhaustion completes the collection (ADR-0044 decision
+                // 6's shape) unless solutions were produced — the next
+                // call runs with the carried state. Cancellation at a
+                // solution yield arrives as the sentinel above; the
+                // per-solution deadline observation is the task scheduler's
+                // now (run_task's Solution arm).
+                if produced == 0 {
                     break 'drive;
                 }
             }
@@ -1682,17 +1672,22 @@ pub fn list_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flo
         return Flow::Fail;
     }
     let mut items = im::Vector::new();
-    let enumerated = m.for_each_solution(body, |mch| {
-        // Shallow materialize, deep-resolved: unbound heads stay var trails
-        // (no filter on lists); interiors bound after the head aliased show
-        // their final bindings (the solution-display semantics). None
-        // contributes nothing (the filter above).
-        if let Some(v) = materialize(&mch.subst, &elem) {
-            items.push_back(resolve_value(&mch.subst, &v));
-        }
-    });
+    let enumerated = m.for_each_solution(body, vec![elem.clone()]);
     if let Err(v) = enumerated {
         return propagate_or_cancel(v);
+    }
+    // The captures arrive sorted by branch (ADR-0045 decision 4): lexicographic
+    // branch order IS DFS order, so input order holds regardless of completion
+    // order — the slots become load-bearing exactly when the producer's
+    // branches interleave through effect-boundary detours. The shallow
+    // materialize/deep-resolve happened at capture time in the completing
+    // task's subst: unbound heads stayed var trails (no filter on lists); the
+    // `None` route (a map-shaped head with a non-ground inner key, ADR-0004)
+    // contributed nothing.
+    for (_, values) in enumerated.unwrap() {
+        if let Some(Some(v)) = values.into_iter().next() {
+            items.push_back(v);
+        }
     }
     let out = match materialize(&m.subst, &args[0]) {
         Some(v) => v,
@@ -1768,31 +1763,42 @@ pub fn map_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
         return Flow::Fail;
     }
     let mut map = im::OrdMap::new();
-    let enumerated = m.for_each_solution(body, |mch| {
-        // Key: materialize, deep-resolve (a var-bound key chases to its
+    let interest = if pair_form {
+        vec![key_elem.clone(), value_elem.clone()]
+    } else {
+        vec![key_elem.clone()]
+    };
+    let enumerated = m.for_each_solution(body, interest);
+    if let Err(v) = enumerated {
+        return propagate_or_cancel(v);
+    }
+    // Captures sorted by branch (ADR-0045 decision 4) — the DFS order, so
+    // "the last solution wins" for duplicate keys matches the sequential
+    // semantics. Key/value filters are the capture-time rules below.
+    for (_, values) in enumerated.unwrap() {
+        let mut it = values.into_iter();
+        // Key: captured deep-resolved (a var-bound key chased to its
         // binding), then ground-check (non-ground → skip — ADR-0004; the
-        // skip is observable, not a whole-collect failure).
-        let Some(kv) = materialize(&mch.subst, &key_elem) else {
-            return;
+        // skip is observable, not a whole-collect failure). The var trails
+        // left after the deep resolve are unbound ids, so the check against
+        // the restored caller subst answers identically.
+        let Some(Some(kv)) = it.next() else {
+            continue;
         };
-        let kv = resolve_value(&mch.subst, &kv);
-        if !resolved(&mch.subst, &kv) {
-            return;
+        if !resolved(&m.subst, &kv) {
+            continue;
         }
-        // Value: materialize (None → skip); may carry var trails.
+        // Value: captured (None → skip); may carry var trails.
         let vv = if pair_form {
-            match materialize(&mch.subst, &value_elem) {
-                Some(v) => Some(resolve_value(&mch.subst, &v)),
-                None => return,
+            match it.next() {
+                Some(Some(v)) => Some(v),
+                _ => continue,
             }
         } else {
             None
         };
         // Duplicate keys: the last solution wins.
         map.insert(kv, vv);
-    });
-    if let Err(v) = enumerated {
-        return propagate_or_cancel(v);
     }
     let out = match materialize(&m.subst, &args[0]) {
         Some(v) => v,
@@ -2409,20 +2415,21 @@ pub fn list_count(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
         Ok(body) => body,
         Err(v) => return Flow::Throw(v),
     };
-    let mut solutions = 0usize;
-    match m.for_each_solution(body, |_| solutions += 1) {
-        Err(v) => propagate_or_cancel(v),
-        Ok(()) => {
-            let out = match materialize(&m.subst, &args[0]) {
-                Some(v) => v,
-                None => return Flow::Fail,
-            };
-            if unify_term_value(&mut m.subst, &args[0], &Value::int(solutions as i64)) {
-                Flow::Proceed
-            } else {
-                let _ = out;
-                Flow::Fail
-            }
+    let enumerated = m.for_each_solution(body, Vec::new());
+    let solutions = match enumerated {
+        Err(v) => return propagate_or_cancel(v),
+        Ok(entries) => entries.len(),
+    };
+    {
+        let out = match materialize(&m.subst, &args[0]) {
+            Some(v) => v,
+            None => return Flow::Fail,
+        };
+        if unify_term_value(&mut m.subst, &args[0], &Value::int(solutions as i64)) {
+            Flow::Proceed
+        } else {
+            let _ = out;
+            Flow::Fail
         }
     }
 }
@@ -4286,13 +4293,14 @@ pub fn list_map(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
             m.subst = snap;
             continue; // unreachable (fresh var vs stored value), kept total
         }
-        let enumerated = m.for_each_solution(body.clone(), |mch| {
-            if let Some(v) = materialize(&mch.subst, &out_elem) {
-                collected.push_back(resolve_value(&mch.subst, &v));
-            }
-        });
+        let enumerated = m.for_each_solution(body.clone(), vec![out_elem.clone()]);
         if let Err(v) = enumerated {
             return propagate_or_cancel(v);
+        }
+        for (_, values) in enumerated.unwrap() {
+            if let Some(Some(v)) = values.into_iter().next() {
+                collected.push_back(v);
+            }
         }
         m.subst = snap;
     }
@@ -4349,11 +4357,11 @@ pub fn list_filter(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
             m.subst = snap;
             continue;
         }
-        let mut solutions = 0usize;
-        let enumerated = m.for_each_solution(body.clone(), |_| solutions += 1);
-        if let Err(v) = enumerated {
-            return propagate_or_cancel(v);
-        }
+        let enumerated = m.for_each_solution(body.clone(), Vec::new());
+        let solutions = match enumerated {
+            Err(v) => return propagate_or_cancel(v),
+            Ok(entries) => entries.len(),
+        };
         m.subst = snap;
         if solutions >= 1 {
             kept.push_back(item.clone());
@@ -4746,7 +4754,7 @@ pub fn db_datom(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
                 return Flow::Fail;
             };
             let vp = v_probe(vc);
-            let rows: Vec<Datom> = m.checkout.datoms(ep, ap, vp.as_ref()).collect();
+            let rows: Vec<Datom> = m.view.datoms(ep, ap, vp.as_ref()).collect();
             (
                 rows,
                 0usize,
@@ -5027,7 +5035,7 @@ pub fn db_query(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
                 let rows: Vec<Datom> = match (ea_probe(ec), ea_probe(ac)) {
                     (Ok(ep), Ok(ap)) => {
                         let vp = v_probe(vc);
-                        m.checkout.datoms(ep, ap, vp.as_ref()).collect()
+                        m.view.datoms(ep, ap, vp.as_ref()).collect()
                     }
                     _ => Vec::new(),
                 };

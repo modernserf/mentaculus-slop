@@ -990,7 +990,7 @@ fn glossary_entry_count() {
     // T1.3 — ADR-0011 decision 7's reserved tag as a predicate.builtin head)
     assert_eq!(
         entries.len(),
-        230,
+        231,
         "glossary entry count changed; update this test deliberately"
     );
 }

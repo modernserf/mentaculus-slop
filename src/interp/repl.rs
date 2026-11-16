@@ -525,9 +525,13 @@ mod tests {
             // entry 4: handler failure — no solution line, fail()
             "fail()\n> ",
             // entry 5: handler backtracking; post-catch predicates re-run per
-            // solution; range.to(k, 1, 3) is half-open → k = 1, 2
-            "1\nafter\nm = 3\nk = 1\n ? ",
-            "2\nafter\nm = 3\nk = 2\n ? ",
+            // solution; range.to(k, 1, 3) is half-open → k = 1, 2. The pinned
+            // effect-boundary schedule (ADR-0045 decisions 2/5): the k=1
+            // branch logs, its parked k=2 sibling steps at the boundary, then
+            // the two continuations (after) — logs batch ahead of the
+            // branch-ordered solutions.
+            "1\n2\nafter\nafter\nm = 3\nk = 1\n ? ",
+            "m = 3\nk = 2\n ? ",
             "fail()\n> ",
             // entry 6: throw over the soft cut — else suppressed; the
             // handler body writes the enclosing x
@@ -827,9 +831,14 @@ mod tests {
             "x = 1\n ? ",
             "x = 2\n ? ",
             "fail()\n> ", // (reads range.to(x, 1, 4), log(x))
-            "1\nx = 1\n ? ",
-            "2\nx = 2\n ? ",
-            "3\nx = 3\n ? ",
+            // The pinned effect-boundary schedule (ADR-0045 decisions 2/5):
+            // each branch's log emits at its boundary; the parked siblings
+            // step before the sender resumes, so the three logs batch ahead
+            // of the branch-ordered solutions (x = 1 is the sender's, [1]
+            // sorts first).
+            "1\n2\n3\nx = 1\n ? ",
+            "x = 2\n ? ",
+            "x = 3\n ? ",
             "fail()\n> ", // (reads r = ...)
             "r = range.to(0, 11)\nn = 9\n ? ",
             "r = range.to(0, 11)\nn = 10\n ? ",

@@ -30,7 +30,11 @@ Several engine decisions must also be made on day one that no ADR or open questi
 > survives narrowed: conjunction goals stay left-to-right; sibling _solutions_
 > of a goal are the concurrent units. The v1 caveat "programs must not rely on
 > interleaving or cancellation" retires as T1.3/T1.4 land. The decided
-> contracts above stand unchanged.
+> contracts above stand unchanged. _(Since landed (T1.4): the concurrent
+> kernel is the prototype's kernel — the equivalence criterion held (the
+> pre-existing suite passed on the task table unchanged), and the four
+> effect-ordering tests that pinned DFS log sequences were re-pinned to the
+> deterministic schedule per ADR-0045 decision 5's non-contractual ruling.)_
 
 **(c) Unification and arithmetic pins** (v1 stances; revisitable through their open questions):
 

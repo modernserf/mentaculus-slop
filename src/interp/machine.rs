@@ -66,7 +66,10 @@ use std::collections::{HashMap, HashSet, VecDeque};
 /// One enumeration step of the solution stream.
 #[derive(Debug)]
 pub enum Step {
-    Solution(Solution),
+    /// A solution was produced; the payload is delivered by
+    /// `run_task`'s capture (branch-slotted into the sink), so the
+    /// step result itself carries nothing.
+    Solution,
     Fail,
     Thrown(Value),
     /// The running task was cancelled at an effect boundary (ADR-0011
@@ -74,6 +77,14 @@ pub enum Step {
     /// no error, nothing services it. Drive loops end the stream; collectors
     /// complete with partial results.
     Cancelled,
+    /// The serviced-send boundary (T1.4, ADR-0045 decision 2): the task
+    /// parks and the scheduler may step other ready tasks before resuming
+    /// it. Only [`Machine::run_task`] sees this; the drive loops never do.
+    Yield,
+    /// Backtracking reached a fork choicepoint: the task was parked below
+    /// its forked child in the table (already captured — `backtrack` did
+    /// it). The scheduler drives the child's chain first, DFS order.
+    Parked,
 }
 
 /// One solution: the named top-level variables, deref'd, in display
@@ -85,7 +96,7 @@ pub struct Solution {
 }
 
 /// How to re-enter a suspended construct when its choicepoint is revisited.
-#[derive(Debug)]
+#[derive(Clone)]
 enum Resume {
     Builtin {
         head: String,
@@ -131,11 +142,24 @@ enum Resume {
     /// re-carries the registration (a body generator's re-entry keeps its
     /// receiver visible).
     ProvideBody,
+    /// The fork bookkeeping (T1.4, ADR-0045 decision 1): pushed on the
+    /// FORKER's stack when a generator alternative forks a parked child
+    /// task. The child carries the alternative; this CP records WHERE the
+    /// fork sits in the forker's dynamic extent. Ordinary backtracking
+    /// popping it parks the task directly below the child in the scheduler
+    /// table, so the LIFO policy drives the child's whole chain before this
+    /// task resumes popping (DFS order preserved). Throw-unwinding popping
+    /// it CANCELS the child's subtree — the alternatives stacked above a
+    /// matching catch die with the throw (ADR-0011 decision 5's "the throw
+    /// aborts the whole computation below the matching catch", the DFS
+    /// choicepoint-pop discard reading made structural).
+    Fork { child: u64 },
 }
 
 /// A suspended alternative: the predicates still to prove, the subst as of the
 /// choice, the generator re-entry, and the receiver-state snapshots (see the
 /// field comments).
+#[derive(Clone)]
 pub(crate) struct ChoicePoint {
     predicates: VecDeque<Predicate>,
     subst: Subst,
@@ -167,12 +191,96 @@ pub(crate) struct Receiver {
     handler_body: Vec<Predicate>,
 }
 
+/// A parked task (T1.4, ADR-0045 decision 1): one solution-branch's suspended
+/// execution state, held by the scheduler's table while another task runs.
+/// Forked children are born "resuming" into their birth generator's re-entry
+/// (the choicepoint stack clone carries the re-entry as its top CP), so the
+/// first `step` backtracks straight into the generator — exactly the state a
+/// DFS choicepoint snapshot would have restored, held in a table cell instead
+/// of a stack frame.
+pub(crate) struct ParkedTask {
+    id: u64,
+    /// The branch path: the alternative index taken at every fork site along
+    /// the path, in the order the sites were encountered. The SLOT KEY
+    /// (ADR-0045 decision 4): solutions sort lexicographically by branch, and
+    /// the lex order is exactly DFS order — the input-order contract for
+    /// `list.collect`, the production order for `collect_while`.
+    branch: Vec<u32>,
+    /// Born-resuming and not yet past its birth generator's re-entry: the
+    /// task's first fork re-forks its BIRTH site, so the child's branch
+    /// INCREMENTS the last element instead of appending (the alternative
+    /// index at the birth site is already the last element).
+    virgin: bool,
+    /// Parked at a send boundary, awaiting its detour's turn: excluded from
+    /// other detours' ready snapshots and from the base-policy pick (its
+    /// resumption belongs to its own detour — the sender runs last there).
+    /// Cleared for fork births and fork-boundary parks; set by the Yield
+    /// park.
+    detoured: bool,
+    predicates: VecDeque<Predicate>,
+    choicepoints: Vec<ChoicePoint>,
+    subst: Subst,
+    resuming: bool,
+    receivers: im::Vector<Receiver>,
+    servicing: Vec<u64>,
+    cancel: bool,
+    /// The task-lifetime read snapshot (ADR-0045 decision 6): a clone of the
+    /// spawning task's view taken at fork. The task reads the database
+    /// through it for its whole life, so a write committed by another task
+    /// while this one is parked never becomes visible to it — the
+    /// call-time-snapshot semantics made structural.
+    snapshot: Checkout,
+    /// The drive whose enumeration consumes this task's solutions (forks
+    /// inherit the innermost active drive at fork time).
+    sink: u64,
+}
+
+/// One drive (T1.4): an enumeration being scheduled — the root query's
+/// solution stream, or one collect family's producer drive. The drive owns a
+/// sink (who collects the solutions), the interest terms whose bindings are
+/// captured per solution, the inherited deadline, and the two abort channels:
+/// a producer's unmatched throw (delivered to the drive's Rust frame, which
+/// re-raises it gracefully — the DFS `Step::Thrown` path) and a cancellation
+/// observed at a yield point (partial results, silent).
+struct Drive {
+    sink: u64,
+    /// The root query drive captures whole named solutions; collect drives
+    /// capture their interest terms' resolved values.
+    root: bool,
+    interest: Vec<Term>,
+    deadline: Option<std::time::Instant>,
+    captured: Vec<(Vec<u32>, Sunk)>,
+    thrown: Option<Value>,
+    cancelled: bool,
+}
+
+/// One solution's capture, delivered to the drive's owner.
+enum Sunk {
+    /// The named top-level bindings (root drive).
+    Root(Solution),
+    /// The interest terms, deep-resolved at capture time in the completing
+    /// task's subst (`None` where materialization failed — the map-key
+    /// filter; the owning builtin applies its own per-slot rules).
+    Vars(Vec<Option<Value>>),
+}
+
+/// One open detour (ADR-0045 decision 2): a sender parked at an effect
+/// boundary, plus the ready tasks that will step (in construction order)
+/// before it resumes. The sender rides LAST in `pending` — running it last
+/// IS the resumption.
+struct Detour {
+    sink: u64,
+    pending: VecDeque<u64>,
+}
+
 pub struct Machine {
     pub(crate) subst: Subst,
     pub(crate) idents: Idents,
     // Execution state the collection machinery (builtins' `collect_while`)
     // checkpoints and drives directly — crate-visible for that seam, like
-    // `subst`.
+    // `subst`. These flat fields ARE the running task's execution state
+    // (T1.4): the scheduler loads a parked task's state here to run it and
+    // captures the fields back on park.
     pub(crate) predicates: VecDeque<Predicate>,
     pub(crate) choicepoints: Vec<ChoicePoint>,
     named: Vec<(String, VarId)>,
@@ -200,6 +308,54 @@ pub struct Machine {
     /// re-run the exhausted predicate deque, which would spuriously re-solve).
     /// Reset by `ask`.
     pub(crate) resuming: bool,
+    // ---- running-task identity + task-scoped state (T1.4) ----
+    /// The running task's id (table allocation order).
+    task_id: u64,
+    /// The running task's branch path — the slot key for its solutions.
+    task_branch: Vec<u32>,
+    /// The running task's virgin flag: born-resuming and not yet past its
+    /// birth generator's re-entry (its first fork re-forks the birth site —
+    /// the child's branch increments the last element rather than appending).
+    task_virgin: bool,
+    /// The running task's read snapshot (ADR-0045 decision 6): every
+    /// database READ dispatches through this checkout, never the session
+    /// writer. Cloned from the spawning task at fork; advanced to the fresh
+    /// session basis after the task's OWN write (a task sees the log as of
+    /// its spawn plus its own writes — other tasks' writes stay invisible).
+    pub(crate) view: Checkout,
+    /// The running task's sink: the drive that consumes its solutions.
+    task_sink: u64,
+    /// The scheduler's table of parked tasks (T1.4). LIFO is the base
+    /// policy (ADR-0045 decision 2: depth-first with switching) — the most
+    /// recently forked alternative is the next branch DFS would have taken,
+    /// so pure programs run in exactly the DFS order. The fork discipline
+    /// (a forker parks below its child) keeps this true through control
+    /// constructs as well.
+    tasks: Vec<ParkedTask>,
+    next_task: u64,
+    /// Persistent fork registry (task id → parent id), surviving task death:
+    /// cancellation walks it, so a dead intermediate task's descendants are
+    /// still found (the table's own parent links would strand them).
+    parents: std::collections::HashMap<u64, Option<u64>>,
+    /// Open detours (ADR-0045 decision 2), stack-nested: each holds the
+    /// ready tasks that step — in construction order — before its parked
+    /// sender resumes (the sender rides last in `pending`). Only the innermost
+    /// detour of the running drive is ever processed.
+    detours: Vec<Detour>,
+    /// The active drives (T1.4): the root query's stream, plus one per
+    /// running collect family drive. Stack-nested — a collect drive runs
+    /// inside its collector's `run_task`.
+    drives: Vec<Drive>,
+    next_sink: u64,
+    /// The IfElse guard decisions, SHARED across tasks (T1.4): a guard
+    /// choicepoint is cloned into every forked branch, but the else decision
+    /// belongs to the IfElse EXECUTION, not to a branch — exactly one branch
+    /// (the first to reach its clone on the way out) decides and records the
+    /// owner serial here; every later pop of a clone contributes nothing.
+    /// Shared witness_set + shared decisions + per-execution owner serials
+    /// keep nested constructs from polluting each other (the same owner
+    /// scoping as before — a nested IfElse allocates its own serial).
+    guard_decided: std::collections::HashSet<u32>,
     /// The owner-tagged witness set (phase ③): the IfElse `step()` arm
     /// allocates a fresh serial per execution (`next_witness`) and splices
     /// `Predicate::Witness { owner }` after the try predicates; the Witness arm inserts
@@ -213,7 +369,12 @@ pub struct Machine {
     /// never reused; entries are consumed when their guard pops, and the set
     /// is cleared by `ask`. Not checkpointed by `for_each_solution` — owner
     /// scoping makes cross-construct pollution structurally impossible (see
-    /// that fn's doc).
+    /// that fn's doc). T1.4: the set is MACHINE-GLOBAL, not per-task state —
+    /// a try's candidates run in forked sibling branches, and the guard's
+    /// decision (made by whichever branch reaches its guard clone first)
+    /// must see every branch's candidates: a sibling that succeeded inserted
+    /// its witness here before the deciding branch's clone-pop, else would
+    /// wrongly run.
     witness_seen: std::collections::HashSet<u32>,
     /// Allocator for `witness_seen` owner serials. Reset by `ask` along with
     /// the set — choicepoints (guards included) do not survive an ask, so no
@@ -260,15 +421,15 @@ pub struct Machine {
     /// a send is not serviced for a cancelled task (it terminates there),
     /// and the write stand-ins commit no transaction (decision 7).
     pub(crate) cancel: bool,
-    /// The scheduled-cancellation deadline (ADR-0045 decision 7): the
-    /// scheduler observes it at yield points — sends, write stand-ins, and
-    /// the collect machinery's solution boundaries — and cancels the losing
-    /// tree. Mechanism only this wave: no language surface (the time family,
-    /// question #40, owns `duration`); tests arm it through
-    /// [`Machine::arm_deadline`]. Scheduler-level configuration, not
-    /// checkpointed with task state (an armed deadline governs whatever
-    /// runs while it is armed).
-    deadline: Option<std::time::Instant>,
+    /// The scheduled-cancellation deadline (ADR-0045 decision 7), armed at
+    /// machine level and INHERITED by every drive at creation: the
+    /// mechanism behind timeout races, with no language surface (the time
+    /// family, question #40, owns `duration`). Observed per task at yield
+    /// points — sends, write stand-ins, and every task's solution
+    /// boundary — by cancelling the losing task (silent, partial results
+    /// where a collector is driving). Tests arm it through
+    /// [`Machine::arm_deadline`].
+    armed_deadline: Option<std::time::Instant>,
     /// The draw source behind the `random`/`random.in_range` base handlers
     /// (T1.5, ADR-0018): entropy-seeded at machine construction, advanced
     /// per draw. Handler-internal state — never checkpointed with execution
@@ -350,6 +511,11 @@ enum Backtrack {
     /// is unreachable today — kept total so a future yield point cannot
     /// silently resume a cancelled task).
     Cancelled,
+    /// Backtracking reached a fork boundary (T1.4): the task was captured
+    /// and parked below its forked child in the table — the scheduler drives
+    /// the child's chain first (DFS hand-off). `step` maps this to
+    /// `Step::Parked`; `run_task` returns without re-capturing.
+    Parked,
 }
 
 impl Machine {
@@ -379,6 +545,7 @@ impl Machine {
         }
         let db = Db::new();
         let checkout = db.checkout();
+        let view = checkout.clone();
         let mut machine = Self {
             subst: Subst::default(),
             idents,
@@ -389,6 +556,18 @@ impl Machine {
             db,
             checkout,
             resuming: false,
+            task_id: 0,
+            task_branch: Vec::new(),
+            task_virgin: true,
+            view,
+            task_sink: 0,
+            tasks: Vec::new(),
+            next_task: 1,
+            parents: std::collections::HashMap::from([(0, None)]),
+            detours: Vec::new(),
+            drives: Vec::new(),
+            next_sink: 0,
+            guard_decided: std::collections::HashSet::new(),
             witness_seen: std::collections::HashSet::new(),
             next_witness: 0,
             emitted: VecDeque::new(),
@@ -396,7 +575,7 @@ impl Machine {
             next_receiver: 0,
             servicing: Vec::new(),
             cancel: false,
-            deadline: None,
+            armed_deadline: None,
             rng: Rng::from_entropy(),
             #[cfg(test)]
             registered: std::collections::HashMap::new(),
@@ -491,6 +670,13 @@ impl Machine {
             for (id, name) in retract_idents {
                 self.idents.retract_entity(id, &name);
             }
+            // The writing task's read snapshot advances to the fresh basis
+            // (ADR-0045 decision 6): a task sees the log as of its spawn
+            // plus its own writes — its own post-write reads observe them
+            // (the call-time-snapshot behavior), while tasks parked before
+            // the write keep their spawn snapshot and never see it. Forks
+            // made after the write inherit the advanced view.
+            self.view = self.checkout.clone();
         }
         result
     }
@@ -543,31 +729,62 @@ impl Machine {
         self.named = named;
         self.resuming = false;
         self.witness_seen.clear();
+        self.guard_decided.clear();
         self.next_witness = 0;
-        // Per-query task state: each ask is a fresh root task (the deadline
-        // is scheduler-level configuration and deliberately survives).
+        // Per-query task state (T1.4): each ask is a fresh root task on a
+        // fresh table, under a fresh root drive. The armed deadline (set
+        // before the ask) is inherited by the drive at creation.
+        self.tasks.clear();
+        self.detours.clear();
+        self.drives.clear();
+        self.next_task = 1;
+        self.parents.clear();
+        self.parents.insert(0, None);
+        let sink = self.next_sink;
+        self.next_sink += 1;
+        self.drives.push(Drive {
+            sink,
+            root: true,
+            interest: Vec::new(),
+            deadline: self.armed_deadline,
+            captured: Vec::new(),
+            thrown: None,
+            cancelled: false,
+        });
+        self.task_id = 0;
+        self.task_branch = Vec::new();
+        self.task_virgin = true;
+        self.view = self.checkout.clone();
+        self.task_sink = sink;
         self.cancel = false;
+        // The root task enters the scheduler's table: the drive loop runs
+        // table tasks, and the root query is task 0's evaluation.
+        let root = self.capture_task();
+        self.tasks.push(root);
         Solutions {
             machine: self,
             done: false,
+            sink,
         }
     }
 
     /// Arm (or clear) the scheduled-cancellation deadline (ADR-0045 decision
     /// 7): the mechanism behind timeout races, with no language surface this
-    /// wave. Observed at yield points — sends, write stand-ins, and the
-    /// collect machinery's solution boundaries — by cancelling the running
-    /// task's tree (silent, partial results where a collector is driving).
+    /// wave. Every drive created while armed inherits the deadline, and each
+    /// task observes it at yield points — sends, write stand-ins, and
+    /// solution boundaries — cancelling the losing task (silent, partial
+    /// results where a collector is driving).
     pub fn arm_deadline(&mut self, deadline: Option<std::time::Instant>) {
-        self.deadline = deadline;
+        self.armed_deadline = deadline;
     }
 
     /// The scheduler's deadline observation at a yield point (ADR-0045
-    /// decision 7): past the deadline → cancel the running task and report
-    /// the boundary. Returns `true` when the task is now cancelled and the
-    /// caller must terminate it silently (`Flow::Cancelled`).
+    /// decision 7): past the running drive's inherited deadline → cancel the
+    /// running task and report the boundary. Returns `true` when the task is
+    /// now cancelled and the caller must terminate it silently
+    /// (`Flow::Cancelled`).
     pub(crate) fn observe_deadline(&mut self) -> bool {
-        if let Some(d) = self.deadline {
+        if let Some(d) = self.drives.last().and_then(|d| d.deadline) {
             if std::time::Instant::now() >= d {
                 self.cancel = true;
             }
@@ -582,6 +799,286 @@ impl Machine {
         self.predicates.push_front(g);
     }
 
+    // ---- task table mechanics (T1.4, ADR-0045 decision 1) ----
+
+    /// Capture the running task's full state into a [`ParkedTask`], keeping
+    /// its identity, branch, sink, and snapshot. The flat fields ARE the
+    /// running task's state, so this is a pure snapshot of them.
+    fn capture_task(&self) -> ParkedTask {
+        ParkedTask {
+            id: self.task_id,
+            branch: self.task_branch.clone(),
+            virgin: self.task_virgin,
+            detoured: false,
+            predicates: self.predicates.clone(),
+            choicepoints: self.choicepoints.clone(),
+            subst: self.subst.clone(),
+            resuming: self.resuming,
+            receivers: self.receivers.clone(),
+            servicing: self.servicing.clone(),
+            cancel: self.cancel,
+            snapshot: self.view.clone(),
+            sink: self.task_sink,
+        }
+    }
+
+    /// Load a parked task into the flat execution fields and run it.
+    fn load_task(&mut self, t: ParkedTask) {
+        self.task_id = t.id;
+        self.task_branch = t.branch;
+        self.task_virgin = t.virgin;
+        self.predicates = t.predicates;
+        self.choicepoints = t.choicepoints;
+        self.subst = t.subst;
+        self.resuming = t.resuming;
+        self.receivers = t.receivers;
+        self.servicing = t.servicing;
+        self.cancel = t.cancel;
+        self.view = t.snapshot;
+        self.task_sink = t.sink;
+    }
+
+    /// Cancel a task and its whole descendant subtree (ADR-0011 decision 5's
+    /// sibling cancellation, and unwind's fork-discarding): removed from the
+    /// table, silently — cancellation has no observable trace (ADR-0011
+    /// decision 3). Parent chains read the persistent registry (`parents`),
+    /// so descendants of already-dead intermediate tasks are found too.
+    fn cancel_subtree(&mut self, id: u64) {
+        loop {
+            let Some(next) = self
+                .tasks
+                .iter()
+                .find(|t| self.descends_from(t.id, id))
+                .map(|t| t.id)
+            else {
+                break;
+            };
+            self.tasks.retain(|t| t.id != next);
+        }
+    }
+
+    /// Is `id`'s task `root` itself or one of its descendants? Walks the
+    /// persistent parent registry (dead tasks included).
+    fn descends_from(&self, id: u64, root: u64) -> bool {
+        let mut cur = id;
+        for _ in 0..self.parents.len() + 1 {
+            if cur == root {
+                return true;
+            }
+            match self.parents.get(&cur) {
+                Some(&Some(p)) => cur = p,
+                Some(&None) | None => return false,
+            }
+        }
+        false
+    }
+
+    /// Run one parked task to its next yield (T1.4 scheduler core). The
+    /// yield events: a solution (captured into the task's sink, task done),
+    /// failure/exhaustion (task done), an unmatched throw (recorded on the
+    /// task's drive — the drive's Rust frame re-raises it gracefully, the
+    /// DFS `Step::Thrown` path), cancellation (task dropped, silent), a
+    /// send boundary (parked into a fresh detour — the sender rides last,
+    /// so the ready tasks step before it resumes), and a fork-handoff
+    /// backtracking parking (already captured by `backtrack`).
+    fn run_task(&mut self, t: ParkedTask) {
+        self.load_task(t);
+        loop {
+            match self.step() {
+                Step::Yield => {
+                    // The effect boundary (ADR-0045 decision 2): park the
+                    // sender into a fresh detour — the ready tasks (this
+                    // drive's table tasks, in construction order) ride
+                    // ahead of it, so they step before the sender resumes.
+                    let detour = Detour {
+                        sink: self.task_sink,
+                        // The ready tasks: this drive's table tasks NOT
+                        // already parked at a send boundary (those await
+                        // their own detours — sweeping them up here would
+                        // double-schedule an outer sender).
+                        pending: self
+                            .tasks
+                            .iter()
+                            .filter(|t| t.sink == self.task_sink && !t.detoured)
+                            .map(|t| t.id)
+                            .collect(),
+                    };
+                    let mut sender = self.capture_task();
+                    sender.detoured = true;
+                    self.detours.push(detour);
+                    if let Some(d) = self.detours.last_mut() {
+                        d.pending.push_back(sender.id);
+                    }
+                    self.tasks.push(sender);
+                    return;
+                }
+                Step::Solution => {
+                    // A task's solution is its last act: capture it into
+                    // the sink and drop the task (ADR-0045 decision 1 —
+                    // sibling solutions are the concurrent units, one
+                    // solution each). The per-solution deadline
+                    // observation is a yield point for COLLECT producers
+                    // only (T1.3's mechanism — a producer between
+                    // solutions observes the armed deadline, the
+                    // deterministic poles tested there); a ROOT task's
+                    // solution delivers unconditionally, because a pure
+                    // query observes nothing (ADR-0045 decision 2: a
+                    // computation past its deadline is stopped at effect
+                    // boundaries, and the root has none between its
+                    // solution and delivery).
+                    let in_collect = self
+                        .drives
+                        .iter()
+                        .find(|d| d.sink == self.task_sink)
+                        .is_some_and(|d| !d.root);
+                    if in_collect && self.observe_deadline() {
+                        self.finish_cancelled();
+                        return;
+                    }
+                    self.deliver_solution();
+                    return;
+                }
+                Step::Fail => return,
+                Step::Cancelled => {
+                    self.finish_cancelled();
+                    return;
+                }
+                Step::Parked => return, // already captured by backtrack
+                Step::Thrown(v) => {
+                    // The task's own stack exhausted without a matching
+                    // catch (unwind_throw popped it clean, cancelling the
+                    // forked alternatives along the way — ADR-0011
+                    // decision 5). The throw is recorded on the task's
+                    // drive: the drive's Rust frame (the Solutions
+                    // iterator or the collect builtin) re-raises it
+                    // through the ordinary `Step::Thrown` path, so every
+                    // Rust-level checkpoint unwinds gracefully.
+                    let sink = self.task_sink;
+                    for d in self.drives.iter_mut() {
+                        if d.sink == sink {
+                            d.thrown = Some(v);
+                            d.cancelled = false;
+                            break;
+                        }
+                    }
+                    self.cancel_drive(sink);
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Record cancellation on the running task's drive and drop the task
+    /// (silent — ADR-0011 decision 3).
+    fn finish_cancelled(&mut self) {
+        let sink = self.task_sink;
+        for d in self.drives.iter_mut() {
+            if d.sink == sink {
+                d.cancelled = true;
+                break;
+            }
+        }
+    }
+
+    /// Cancel every live table task of one drive (the tree below a throw —
+    /// ADR-0011 decision 5's "the whole computation below the matching
+    /// catch" — and the tasks a stop/cancelled collection abandons).
+    fn cancel_drive(&mut self, sink: u64) {
+        self.tasks.retain(|t| t.sink != sink);
+        self.detours.retain(|d| d.sink != sink);
+    }
+
+    /// Capture the running task's solution into its drive's buffer,
+    /// slotting by branch (ADR-0045 decision 4).
+    fn deliver_solution(&mut self) {
+        let branch = self.task_branch.clone();
+        let sink = self.task_sink;
+        let Some(idx) = self.drives.iter().position(|d| d.sink == sink) else {
+            return;
+        };
+        let sunk = if self.drives[idx].root {
+            Sunk::Root(self.collect_solution())
+        } else {
+            let interest = self.drives[idx].interest.clone();
+            let values = interest
+                .iter()
+                .map(|t| materialize(&self.subst, t).map(|v| resolve_value(&self.subst, &v)))
+                .collect();
+            Sunk::Vars(values)
+        };
+        self.drives[idx].captured.push((branch, sunk));
+    }
+
+    /// The scheduler loop (T1.4): run this drive's tasks — innermost detour
+    /// first (its pending list, sender last), then the base policy (LIFO =
+    /// depth-first, ADR-0045 decision 2) — until `until` fires or the drive
+    /// reaches quiescence (no live tasks, no open detours). Returns `true`
+    /// when `until` fired, `false` at quiescence.
+    fn drive(&mut self, sink: u64, until: &dyn Fn(&Self) -> bool) -> bool {
+        loop {
+            let thrown = self
+                .drives
+                .iter()
+                .find(|d| d.sink == sink)
+                .is_some_and(|d| d.thrown.is_some());
+            // `until` may not fire while this drive still has an open
+            // detour: the parked senders' solutions are pending, and they
+            // sort EARLIER by branch than what just arrived (a detour's
+            // sender resumed last). Completing the detour chain first keeps
+            // every delivery a coherent batch.
+            let detours_open = self.detours.iter().any(|d| d.sink == sink);
+            if thrown || (until(self) && !detours_open) {
+                return true;
+            }
+            // Innermost detour of THIS drive first (a nested drive's detour
+            // sits on top only while that drive's loop is running — which
+            // suspends this loop — so the top detour here is always ours).
+            if let Some(d) = self.detours.last() {
+                if d.sink == sink {
+                    let front_live = d.pending.front().copied();
+                    match front_live {
+                        Some(tid) => {
+                            let pos = self.tasks.iter().position(|t| t.id == tid);
+                            match pos {
+                                Some(i) => {
+                                    let t = self.tasks.remove(i);
+                                    self.run_task(t);
+                                }
+                                None => {
+                                    // A dead task in the pending list (a
+                                    // sibling's throw cancelled it, or it
+                                    // completed during a nested detour):
+                                    // skip it.
+                                    if let Some(d) = self.detours.last_mut() {
+                                        d.pending.pop_front();
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                        None => {
+                            self.detours.pop();
+                            continue;
+                        }
+                    }
+                }
+            }
+            // Base policy: LIFO among this drive's parked tasks — the most
+            // recently forked alternative is the branch DFS takes next.
+            // Detour-parked senders are not candidates: their resumption
+            // belongs to their detour.
+            let Some(i) = self
+                .tasks
+                .iter()
+                .rposition(|t| t.sink == sink && !t.detoured)
+            else {
+                return false; // quiescence
+            };
+            let t = self.tasks.remove(i);
+            self.run_task(t);
+        }
+    }
+
     /// Push a choicepoint, snapshotting the receiver extent + servicing
     /// exclusion as of the choice (ADR-0044 decision 2: extents ride the
     /// machine's frames). The one construction site for every choicepoint —
@@ -594,6 +1091,85 @@ impl Machine {
             resume,
             receivers: self.receivers.clone(),
             servicing: self.servicing.clone(),
+        });
+    }
+
+    /// The fork (T1.4, ADR-0045 decision 1): a generator alternative becomes
+    /// a parked child task. The FIRST solution stays with the running task
+    /// (it continues past the call); the alternative forks as a child born
+    /// resuming into the generator's re-entry — exactly the state a DFS
+    /// choicepoint would have restored, held in the scheduler's table
+    /// instead of a stack frame. The forker keeps a `Resume::Fork`
+    /// choicepoint for unwind bookkeeping: its ordinary backtrack parks
+    /// below the child (the DFS hand-off); an unwind through it cancels the
+    /// child's subtree (the alternatives a throw discards). Called from both
+    /// fork sites — `step()`'s fresh-call Choice and `backtrack()`'s
+    /// resumed-generator re-entry Choice.
+    fn fork_alternative(&mut self, head: &str, args: &[Term], cont: Cont, before: Subst) {
+        let child_branch = {
+            let mut parent = self.task_branch.clone();
+            if self.task_virgin && !parent.is_empty() {
+                // Birth-site re-fork: the alternative index at the birth
+                // generator is already the path's last element — the child
+                // takes the next one (the parent keeps its own).
+                *parent.last_mut().expect("non-empty") += 1;
+                parent
+            } else {
+                // A fresh fork site: the parent records its own
+                // (implicit-first) alternative, the child takes the second.
+                parent.push(1);
+                let mut child = parent.clone();
+                *child.last_mut().expect("just pushed") += 1;
+                child
+            }
+        };
+        // Commit the parent's updated path (the fresh-site case recorded its
+        // implicit alternative; the birth re-fork left the parent's path
+        // untouched).
+        if !(self.task_virgin && !self.task_branch.is_empty()) {
+            self.task_branch.push(1);
+        }
+        self.task_virgin = false;
+        let mut cps = self.choicepoints.clone();
+        cps.push(ChoicePoint {
+            predicates: self.predicates.clone(),
+            subst: before.clone(),
+            resume: Resume::Builtin {
+                head: head.to_string(),
+                args: args.to_vec(),
+                cont: cont.clone(),
+            },
+            receivers: self.receivers.clone(),
+            servicing: self.servicing.clone(),
+        });
+        let birth_cp = cps;
+        let child_id = self.next_task;
+        self.next_task += 1;
+        let sink = self.drives.last().map(|d| d.sink).unwrap_or(self.task_sink);
+        let child_subst = before.clone();
+        self.parents.insert(child_id, Some(self.task_id));
+        self.push_choicepoint(
+            self.predicates.clone(),
+            before,
+            Resume::Fork { child: child_id },
+        );
+        self.tasks.push(ParkedTask {
+            id: child_id,
+            branch: child_branch,
+            virgin: true,
+            detoured: false,
+            predicates: self.predicates.clone(),
+            choicepoints: birth_cp,
+            // Born resuming: the first step backtracks into the birth CP,
+            // whose snapshots overwrite these — but they carry the
+            // choice-time state honestly regardless.
+            subst: child_subst,
+            resuming: true,
+            receivers: self.receivers.clone(),
+            servicing: self.servicing.clone(),
+            cancel: false,
+            snapshot: self.view.clone(),
+            sink,
         });
     }
 
@@ -647,15 +1223,19 @@ impl Machine {
             if !self.receiver_head_matches(&pattern, &sent) {
                 continue; // declines — the search continues outward
             }
-            // Committed: splice the body ++ exit marker at the send site.
-            // The receiver stays registered (unlike the consumed catch) —
-            // its extent is the provide body's, and subsequent sends inside
-            // that extent find it again.
+            // Committed: splice the body ++ exit marker ++ yield marker at
+            // the send site. The receiver stays registered (unlike the
+            // consumed catch) — its extent is the provide body's, and
+            // subsequent sends inside that extent find it again. The yield
+            // marker (T1.4) sits BEHIND the exit marker: the boundary is
+            // reached after the handler body runs to its resume point
+            // (ADR-0045 decision 3's inline execution), not at the splice.
             let handler_body = self.receivers[idx].handler_body.clone();
             self.servicing.push(id);
-            // Splice body ++ exit marker, built back-to-front (the IfElse
-            // arm's discipline): the marker lands BEHIND the body, so it
-            // runs when the body's solution completes.
+            // Splice body ++ exit ++ yield, built back-to-front (the IfElse
+            // arm's discipline): each push_front lands BEFORE the previous,
+            // so the final front-to-back order is body, exit, yield.
+            self.predicates.push_front(Predicate::Yield);
             self.predicates
                 .push_front(Predicate::HandlerExit { receiver: id });
             for g in handler_body.into_iter().rev() {
@@ -679,17 +1259,19 @@ impl Machine {
             if self.idents.name(id) == Some("log") && items.len() == 1 {
                 let line = crate::interp::printer::render_display(&items[0], &self.idents);
                 self.emit(format!("{line}\n"));
+                self.predicates.push_front(Predicate::Yield);
                 return Flow::Proceed;
             }
             // random — uniform float in [0, 1) (ADR-0018 decision 2).
             if self.idents.name(id) == Some("random") && items.len() == 1 {
                 let out = deref_value(&self.subst, &items[0]);
                 let draw = Value::float(self.rng.next_unit_f64());
-                return if unify_values(&mut self.subst, &out, &draw) {
-                    Flow::Proceed
+                if unify_values(&mut self.subst, &out, &draw) {
+                    self.predicates.push_front(Predicate::Yield);
+                    return Flow::Proceed;
                 } else {
-                    Flow::Fail
-                };
+                    return Flow::Fail;
+                }
             }
             // random.in_range — uniform int over a finite range value's
             // members (ADR-0018 decision 3): boundaries belong to the range
@@ -714,22 +1296,24 @@ impl Machine {
                     return Flow::Fail; // no member to draw — absence is failure
                 }
                 let draw = Value::int(self.rng.next_i64_in(min, max));
-                return if unify_values(&mut self.subst, &out, &draw) {
-                    Flow::Proceed
+                if unify_values(&mut self.subst, &out, &draw) {
+                    self.predicates.push_front(Predicate::Yield);
+                    return Flow::Proceed;
                 } else {
-                    Flow::Fail
-                };
+                    return Flow::Fail;
+                }
             }
             // uuid.now — a fresh UUIDv7 as a 0-item box (ADR-0019: no uuid
             // primitive; the box tag is the uuid).
             if self.idents.name(id) == Some("uuid.now") && items.len() == 1 {
                 let out = deref_value(&self.subst, &items[0]);
                 let fresh = Value::box_(uuid::Uuid::now_v7(), Vec::new());
-                return if unify_values(&mut self.subst, &out, &fresh) {
-                    Flow::Proceed
+                if unify_values(&mut self.subst, &out, &fresh) {
+                    self.predicates.push_front(Predicate::Yield);
+                    return Flow::Proceed;
                 } else {
-                    Flow::Fail
-                };
+                    return Flow::Fail;
+                }
             }
         }
         Flow::Throw(unmatched_use_marker(sent))
@@ -1118,7 +1702,7 @@ impl Machine {
         let Some(predicate_attr) = self.idents.resolve("predicate") else {
             return Ok(None);
         };
-        let stored = self.checkout.attr_values(entity, predicate_attr);
+        let stored = self.view.attr_values(entity, predicate_attr);
         let matching: Vec<&Value> = stored
             .iter()
             .filter(|v| builtins::stored_clause_arity(v) == Some(arity))
@@ -1154,6 +1738,7 @@ impl Machine {
                 Backtrack::Exhausted => return Step::Fail,
                 Backtrack::Thrown(v) => return Step::Thrown(v),
                 Backtrack::Cancelled => return Step::Cancelled,
+                Backtrack::Parked => return Step::Parked,
                 Backtrack::Resumed => {}
             }
         }
@@ -1233,6 +1818,19 @@ impl Machine {
                         // `owner`. Deterministic — no dispatch, no
                         // choicepoint.
                         self.witness_seen.insert(owner);
+                    }
+                    Predicate::Yield => {
+                        // Internal marker (never in stored IR): the serviced-
+                        // send boundary (ADR-0045 decision 2) — run_task
+                        // parks the task and steps the ready tasks before
+                        // resuming it. Deterministic — no dispatch, no
+                        // choicepoint. The pending deque still has work (the
+                        // continuation after the resume point), so the flag
+                        // clears: the task's next step CONTINUES the run
+                        // loop rather than backtracking (resuming=true means
+                        // "the last step ended at a solution").
+                        self.resuming = false;
+                        return Step::Yield;
                     }
                     Predicate::HandlerExit { receiver } => {
                         // Internal marker (never in stored IR): the send path
@@ -1372,12 +1970,11 @@ impl Machine {
                             }
                             Flow::Cancelled => return Step::Cancelled,
                             Flow::Choice(cont) => {
-                                let (predicates, subst) = (self.predicates.clone(), before);
-                                self.push_choicepoint(
-                                    predicates,
-                                    subst,
-                                    Resume::Builtin { head, args, cont },
-                                );
+                                // The fork point (T1.4, ADR-0045 decision 1):
+                                // sibling solutions of one goal are the
+                                // concurrent units — the alternative forks a
+                                // parked child task; see `fork_alternative`.
+                                self.fork_alternative(&head, &args, cont, before);
                             }
                             Flow::Throw(v) => match self.unwind_throw(v) {
                                 // Caught: the handler body is spliced onto the
@@ -1388,6 +1985,9 @@ impl Machine {
                                 Backtrack::Thrown(v) => return Step::Thrown(v),
                                 // unreachable (unwind_throw never returns it), kept total
                                 Backtrack::Cancelled => return Step::Cancelled,
+                                // unreachable: unwind never parks (its fork arm
+                                // cancels, it never backtracks into one)
+                                Backtrack::Parked => unreachable!("unwind never parks"),
                                 Backtrack::Exhausted => {
                                     unreachable!("unwind_throw never returns Exhausted")
                                 }
@@ -1397,7 +1997,7 @@ impl Machine {
                 }
             }
             if !failed {
-                return Step::Solution(self.collect_solution());
+                return Step::Solution;
             }
             // Backtrack: most recent choicepoint first (restore subst +
             // pending predicates), re-entering its generator.
@@ -1405,6 +2005,7 @@ impl Machine {
                 Backtrack::Exhausted => return Step::Fail,
                 Backtrack::Thrown(v) => return Step::Thrown(v),
                 Backtrack::Cancelled => return Step::Cancelled,
+                Backtrack::Parked => return Step::Parked,
                 Backtrack::Resumed => continue,
             }
         }
@@ -1461,6 +2062,23 @@ impl Machine {
                     // else; when it FAILS (its own then+else failed after its
                     // try succeeded), only the INNER serial is marked and the
                     // outer else correctly runs (the witness-leak regression).
+                    //
+                    // T1.4: the guard CP is CLONED into every forked branch
+                    // (forks snapshot the stack), but the else decision
+                    // belongs to the IfElse EXECUTION, not to a branch —
+                    // exactly one branch (the first to reach a clone on the
+                    // way out — under the base policy, the last alternative's
+                    // task) decides and records the owner in the SHARED
+                    // `guard_decided` set; every later clone pop contributes
+                    // nothing. The shared witness set makes the decision
+                    // read all branches' candidates (branches insert their
+                    // own witnesses as they run).
+                    if self.guard_decided.contains(&owner) {
+                        // Another branch already decided this IfElse:
+                        // contribute nothing; keep popping outward.
+                        continue;
+                    }
+                    self.guard_decided.insert(owner);
                     if self.witness_seen.remove(&owner) {
                         // The try block produced at least one candidate:
                         // else is suppressed — even if the then block then
@@ -1480,6 +2098,26 @@ impl Machine {
                     }
                     return Backtrack::Resumed;
                 }
+                Resume::Fork { child } => {
+                    // Ordinary backtracking into a fork boundary (T1.4):
+                    // this task's own alternative is spent — the parked
+                    // child IS the next branch DFS would take. Park directly
+                    // BELOW the child in the table: the LIFO base policy
+                    // then drives the child's whole chain (everything it
+                    // forks parks above it) before this task resumes
+                    // popping — the DFS order, restated as table positions.
+                    // (The child is live here: a throw would have cancelled
+                    // it through this CP's unwind arm, and its chain dying
+                    // leaves this task as the table top.)
+                    let parked = self.capture_task();
+                    let pos = self
+                        .tasks
+                        .iter()
+                        .position(|t| t.id == child)
+                        .unwrap_or(self.tasks.len());
+                    self.tasks.insert(pos, parked);
+                    return Backtrack::Parked;
+                }
                 Resume::Builtin { head, args, cont } => {
                     // Snapshot BEFORE the resume dispatch binds — the same invariant
                     // the run loop enforces with its `before` clone. A choicepoint
@@ -1492,16 +2130,11 @@ impl Machine {
                         Flow::Fail => continue,                     // backtrack further out
                         Flow::Cancelled => return Backtrack::Cancelled,
                         Flow::Choice(next) => {
-                            let (predicates, subst) = (self.predicates.clone(), before);
-                            self.push_choicepoint(
-                                predicates,
-                                subst,
-                                Resume::Builtin {
-                                    head,
-                                    args,
-                                    cont: next,
-                                },
-                            );
+                            // The birth re-entry's next alternative forks a
+                            // sibling child (T1.4) — no choicepoint is
+                            // pushed: this task keeps exactly its one
+                            // alternative, the sibling takes the next.
+                            self.fork_alternative(&head, &args, next, before);
                             return Backtrack::Resumed;
                         }
                         Flow::Throw(v) => return self.unwind_throw(v),
@@ -1575,6 +2208,17 @@ impl Machine {
                     // No match: keep popping (the CP is consumed — one event
                     // per catch).
                 }
+                Resume::Fork { child } => {
+                    // Unwinding past a fork boundary (T1.4, ADR-0011
+                    // decision 5): the alternative the child carries dies
+                    // with the throw — the DFS choicepoint-pop discard
+                    // reading, made structural. The child's whole descendant
+                    // subtree cancels silently; the unwind keeps popping
+                    // (outer forks' children cancel the same way, until a
+                    // matching catch stops the unwind — everything below it
+                    // dies, nothing above it is touched).
+                    self.cancel_subtree(child);
+                }
                 Resume::Builtin { .. } | Resume::IfElseGuard { .. } | Resume::ProvideBody => {}
             }
         }
@@ -1625,7 +2269,7 @@ impl Machine {
     /// metaschema itself (the self-membership fixed point).
     fn is_schema_entity(&self, entity: uuid::Uuid) -> bool {
         let metaschema = Value::box_(crate::idents::DB_SCHEMA, Vec::new());
-        self.checkout
+        self.view
             .attr_values(entity, crate::idents::DB_SCHEMA)
             .iter()
             .any(|v| v == &metaschema)
@@ -1641,13 +2285,14 @@ impl Machine {
     fn schema_family_member(&self, entity: uuid::Uuid, schema: uuid::Uuid) -> bool {
         let mut frontier = vec![entity];
         let mut visited = HashSet::from([entity]);
+        // (edges read from the running task's view — snapshot-pure)
         let mut first = true;
         while let Some(node) = frontier.pop() {
             let mut edges = self
                 .checkout
                 .attr_values(node, crate::idents::DB_SCHEMA_EXTENDS);
             if first {
-                edges.extend(self.checkout.attr_values(node, crate::idents::DB_SCHEMA));
+                edges.extend(self.view.attr_values(node, crate::idents::DB_SCHEMA));
                 first = false;
             }
             for edge in edges {
@@ -1692,41 +2337,69 @@ impl Machine {
     /// limit (the clause-call path avoids native recursion via the deque;
     /// embedded enumeration inherently nests). Depth = comprehension
     /// nesting depth, fine for v1.
+    /// Drive an embedded predicate list to quiescence, capturing every
+    /// solution's interest-term bindings (T1.4). This is the collect
+    /// family's producer drive: the CALLER's execution state is checkpointed,
+    /// the producer is installed as the running task's pending predicates,
+    /// and the SCHEDULER runs — the producer's generator alternatives fork
+    /// parked child tasks (ADR-0045 decision 1) whose solutions land in this
+    /// drive's sink, slotting by branch (decision 4: lexicographic branch
+    /// order is DFS order, so input order holds regardless of completion
+    /// order). Returns the captures sorted by branch; the owning builtin
+    /// applies its own per-slot filters.
+    ///
+    /// The checkpoint discipline is the historical one, extended: predicates,
+    /// choicepoints, subst, resuming, the servicing exclusion, the receiver
+    /// stack (dynamic scope crosses embedded enumerations — a `use` inside a
+    /// collect body must find outer receivers — but neither the exclusion nor
+    /// a body-registered receiver may leak past the drive), and the cancel
+    /// flag (a cancelled PRODUCER must not cancel its COLLECTOR). The view
+    /// (read snapshot) is the running task's and does not change across the
+    /// drive — the producer forks inherit it at fork time.
     pub(crate) fn for_each_solution(
         &mut self,
         predicates: Vec<Predicate>,
-        mut f: impl FnMut(&Self),
-    ) -> Result<(), Value> {
+        interest: Vec<Term>,
+    ) -> Result<Vec<(Vec<u32>, Vec<Option<Value>>)>, Value> {
         let saved_predicates = std::mem::replace(&mut self.predicates, predicates.into());
         let saved_choicepoints = std::mem::take(&mut self.choicepoints);
         let saved_subst = self.subst.clone();
         let saved_resuming = self.resuming;
-        // The servicing exclusion and the receiver stack are checkpointed:
-        // a send inside the enumeration splices a handler body in the
-        // temporary state (pushing an id); without the restore, the
-        // exclusion would leak past the collection's exit into the caller's
-        // state, and a receiver registered inside could leak past its form's
-        // extent. Both restores are O(1) (a Vec swap and a persistent-vector
-        // clone). Dynamic scope still crosses the enumeration: receivers
-        // registered OUTSIDE are visible inside (the saved stack is
-        // restored, not cleared).
         let saved_servicing = std::mem::take(&mut self.servicing);
         let saved_receivers = self.receivers.clone();
-        // The cancel flag rides the checkpoint too (T1.3): a cancelled
-        // PRODUCER must not cancel its COLLECTOR — the collector sees
-        // `Step::Cancelled`, completes with partial results, and the restore
-        // returns the flag to the caller's value (ADR-0011 decision 3's
-        // silence is per-task, and the collector is a different task).
         let saved_cancel = self.cancel;
+        // The running task's IDENTITY fields ride the checkpoint too: the
+        // drive loads parked tasks (mutating id/branch/virgin/sink/view),
+        // and the caller must resume as exactly the task it was.
+        let saved_id = self.task_id;
+        let saved_branch = self.task_branch.clone();
+        let saved_virgin = self.task_virgin;
+        let saved_sink = self.task_sink;
+        let saved_view = self.view.clone();
         self.resuming = false;
-        let result = loop {
-            match self.step() {
-                Step::Solution(_) => f(self),
-                Step::Fail => break Ok(()),
-                Step::Thrown(v) => break Err(v),
-                Step::Cancelled => break Err(cancelled_marker()),
-            }
-        };
+        let sink = self.next_sink;
+        self.next_sink += 1;
+        self.drives.push(Drive {
+            sink,
+            root: false,
+            interest,
+            deadline: self.armed_deadline,
+            captured: Vec::new(),
+            thrown: None,
+            cancelled: false,
+        });
+        // The running task becomes this drive's agent: its pending predicates
+        // are the producer body, and its solutions belong to the collect
+        // drive. Parked into the table under the collect sink, the scheduler
+        // runs it exactly like any other task (its forks inherit the sink);
+        // the branch path it carries is the collector's own, which is the
+        // DFS position of the producer's inline solutions. The caller's real
+        // state is restored after quiescence below.
+        self.task_sink = sink;
+        let agent = self.capture_task();
+        self.tasks.push(agent);
+        self.drive(sink, &|_| false);
+        let drive = self.drives.pop().expect("drive stack underflow");
         self.predicates = saved_predicates;
         self.choicepoints = saved_choicepoints;
         self.subst = saved_subst;
@@ -1734,7 +2407,39 @@ impl Machine {
         self.servicing = saved_servicing;
         self.receivers = saved_receivers;
         self.cancel = saved_cancel;
-        result
+        self.task_id = saved_id;
+        self.task_branch = saved_branch;
+        self.task_virgin = saved_virgin;
+        self.task_sink = saved_sink;
+        self.view = saved_view;
+        debug_assert!(
+            self.tasks.iter().all(|t| t.sink != sink),
+            "drive quiescence left tasks behind"
+        );
+        if let Some(v) = drive.thrown {
+            // A producer's unmatched throw: the drive's remaining tasks were
+            // cancelled at record time; the caller re-raises through the
+            // ordinary Flow::Throw path (the DFS contract — a body throw
+            // propagates out of the enumeration).
+            return Err(v);
+        }
+        if drive.cancelled {
+            // The producer died at an effect boundary (flag or past
+            // deadline): silent — the collector completes with partial
+            // results via the cancellation sentinel, which every caller
+            // converts to `Flow::Cancelled` (ADR-0011 decision 3; the
+            // collector itself is NOT cancelled — the flag was restored).
+            return Err(cancelled_marker());
+        }
+        let mut captured = drive.captured;
+        captured.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(captured
+            .into_iter()
+            .map(|(branch, sunk)| match sunk {
+                Sunk::Root(_) => unreachable!("collect drives never capture root solutions"),
+                Sunk::Vars(values) => (branch, values),
+            })
+            .collect())
     }
 
     fn collect_solution(&self) -> Solution {
@@ -1912,6 +2617,7 @@ pub(crate) fn rename_predicate(map: &mut HashMap<VarId, VarId>, g: &Predicate) -
                 .collect(),
         },
         Predicate::Witness { owner } => Predicate::Witness { owner: *owner },
+        Predicate::Yield => Predicate::Yield,
         Predicate::Catch {
             pattern,
             handler_body,
@@ -1961,6 +2667,9 @@ pub(crate) fn rename_predicate(map: &mut HashMap<VarId, VarId>, g: &Predicate) -
 pub struct Solutions<'m> {
     machine: &'m mut Machine,
     done: bool,
+    /// The root drive's sink (fixed at ask time — the running task's sink
+    /// field changes as the scheduler loads tasks).
+    sink: u64,
 }
 
 impl<'m> Solutions<'m> {
@@ -1982,21 +2691,47 @@ impl Iterator for Solutions<'_> {
         if self.done {
             return None;
         }
-        match self.machine.step() {
-            Step::Solution(s) => Some(Ok(s)),
-            Step::Fail => {
-                self.done = true;
-                None
+        let sink = self.sink;
+        loop {
+            // Surface a root-level unmatched throw first (the drive's abort
+            // channel): the whole enumeration ends with the error — the DFS
+            // `Step::Thrown` contract.
+            if let Some(d) = self.machine.drives.iter_mut().find(|d| d.sink == sink) {
+                if let Some(v) = d.thrown.take() {
+                    self.done = true;
+                    return Some(Err(v));
+                }
+                // Deliver the lex-least buffered solution: slotting makes
+                // this the branch-earliest pending solution (ADR-0045
+                // decision 4) — the REPL's `;` order is the DFS order.
+                if !d.captured.is_empty() {
+                    let mut best = 0;
+                    for (i, (branch, _)) in d.captured.iter().enumerate() {
+                        if branch < &d.captured[best].0 {
+                            best = i;
+                        }
+                    }
+                    let (_, sunk) = d.captured.remove(best);
+                    let Some(solution) = (match sunk {
+                        Sunk::Root(s) => Some(s),
+                        Sunk::Vars(_) => None,
+                    }) else {
+                        continue;
+                    };
+                    return Some(Ok(solution));
+                }
             }
-            Step::Thrown(v) => {
+            // Drive the root task tree until a solution or throw arrives —
+            // or quiescence ends the stream (cancellation included: the
+            // stream ends silently, ADR-0011 decision 3).
+            let got = self.machine.drive(sink, &|m| {
+                m.drives
+                    .iter()
+                    .any(|d| d.sink == sink && !d.captured.is_empty())
+            });
+            if !got {
                 self.done = true;
-                Some(Err(v))
-            }
-            // Cancellation is silent (ADR-0011 decision 3): the stream ends
-            // like an exhaustion — no error is reported.
-            Step::Cancelled => {
-                self.done = true;
-                None
+                return None;
             }
         }
     }
@@ -2006,6 +2741,115 @@ impl Iterator for Solutions<'_> {
 mod tests {
     use super::*;
     use crate::parser::parse_top;
+
+    /// ---- T1.4: the concurrent kernel (ADR-0045) ----
+
+    /// Sibling branches interleave through the effect channel under the
+    /// pinned schedule: each branch logs at its start, runs pure work, logs
+    /// again — the parked siblings step at the first branch's send boundary,
+    /// so the second logs batch after all the firsts. The LOG ORDER is the
+    /// deterministic schedule (decision 2), and the RESULT is still
+    /// construction-ordered (decision 4's slotting: branch order = DFS
+    /// order, regardless of completion order) — the one deliverable the DFS
+    /// kernel could not produce.
+    #[test]
+    fn sibling_branches_interleave_effects_but_results_stay_slot_ordered() {
+        let (steps, logs) = run_with_log(concat!(
+            "list.collect(xs, [x]:: range.to(x, 1, 4), log(x), ok(), log(x * 10) end)"
+        ));
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        assert_eq!(
+            b.iter().find(|(n, _)| n == "xs").map(|(_, v)| v.clone()),
+            Some(Value::list(im::Vector::from(vec![
+                Value::int(1),
+                Value::int(2),
+                Value::int(3)
+            ])))
+        );
+        assert_eq!(logs, vec!["1\n", "2\n", "3\n", "30\n", "20\n", "10\n"]);
+    }
+
+    /// A throw in one branch cancels its sibling subtree silently
+    /// (ADR-0011 decision 5): the k=2 branch throws after logging; its
+    /// parked k=3 child (forked from the same generator) is cancelled — its
+    /// log never runs — and the collection abandons, propagating the throw.
+    #[test]
+    fn a_branch_throw_cancels_parked_siblings_and_abandons_the_collection() {
+        let (steps, logs) = run_with_log(concat!(
+            "list.collect(xs, [x]:: range.to(x, 1, 4), x = 2, log(\"boom\"), throw(\"stop\") end)"
+        ));
+        assert_eq!(steps.len(), 1);
+        assert_eq!(thrown_string(steps[0].as_ref().unwrap_err()), "stop");
+        // Only the throwing branch's log ran; the cancelled k=3 child's
+        // effect never happened (ADR-0011 decision 3 — cancellation is
+        // silent and unobservable by the cancelled).
+        assert_eq!(logs, vec!["boom\n"]);
+    }
+
+    /// Per-task read snapshots (ADR-0045 decision 6): a branch parked at a
+    /// send boundary reads its spawn snapshot when it resumes — another
+    /// branch's write committed during the detour stays invisible. The k=1
+    /// branch parks at its log; the detour runs the k=2 branch, which
+    /// transacts; the k=1 branch's subsequent read finds nothing.
+    #[test]
+    fn a_parked_branch_never_sees_another_tasks_write() {
+        let (steps, logs) = run_with_log(concat!(
+            "list.collect(xs, [x]:: range.to(x, 1, 3), log(\"go\"), ",
+            "try x = 1, db.datom(thing.one(), attr.n(), v), log([\"read\", v]) then ok() ",
+            "else db.transact([[thing.one(), attr.n(), x]]) end end)"
+        ));
+        assert_eq!(steps.len(), 1);
+        let b = steps[0].as_ref().unwrap();
+        // Both branches complete: the parked branch's datom finds nothing in
+        // its spawn snapshot, so its try-block fails and its else fires
+        // (transacting x = 1) — the branch still completes through the else.
+        assert_eq!(
+            b.iter().find(|(n, _)| n == "xs").map(|(_, v)| v.clone()),
+            Some(Value::list(im::Vector::from(vec![
+                Value::int(1),
+                Value::int(2)
+            ])))
+        );
+        // The discriminator: no "read" line — the parked branch's read saw
+        // its spawn snapshot, not the detour-committed write. (Had the write
+        // leaked, the datom would have matched and logged ["read", 2].)
+        assert_eq!(logs, vec!["go\n", "go\n"]);
+    }
+
+    /// The else decision is shared across forked branches (T1.4): a try
+    /// whose candidates all fail runs the else block EXACTLY ONCE, even
+    /// though every branch carries a clone of the guard choicepoint — the
+    /// first branch to reach its clone decides, the shared decided-set
+    /// suppresses the rest.
+    #[test]
+    fn the_else_decision_runs_once_across_forked_branches() {
+        let (steps, logs) = run_with_log(concat!(
+            "try range.to(x, 1, 4), fail() then ok() else log(\"else\") end"
+        ));
+        assert_eq!(steps.len(), 1);
+        assert_eq!(logs, vec!["else\n"]);
+    }
+
+    /// The witness set is shared across forked branches too (T1.4): one
+    /// candidate succeeding suppresses else even when the DECIDING branch is
+    /// a sibling whose own candidate failed — the deciding branch (parked
+    /// below the succeeded candidate's fork) reaches its guard clone only
+    /// after that sibling inserted its witness into the shared set. With
+    /// per-task witness sets the clone would predate the sibling's witness
+    /// and else would wrongly run.
+    #[test]
+    fn a_sibling_success_suppresses_else_even_when_the_decider_failed() {
+        let (steps, logs) = run_with_log(concat!(
+            "try range.to(x, 1, 4), ok() then fail() else log(\"else\") end"
+        ));
+        // Both candidates ran their witnesses, both then-blocks failed, the
+        // guard suppressed else — zero solutions, zero logs.
+        assert_eq!(steps.len(), 0);
+        assert_eq!(logs, Vec::<String>::new());
+    }
+
+    /// ---- general machinery ----
 
     /// Lower + run a source snippet, collecting (bindings | throw) per step.
     fn run(src: &str) -> Vec<Result<Vec<(String, Value)>, Value>> {
@@ -3128,11 +3972,16 @@ twice.over(
         let mut sols = machine.ask(predicate, named);
         let steps: Vec<_> = sols.by_ref().collect();
         assert!(steps.is_empty());
-        // DFS: count(2) explores k = 0, 1; each k re-runs count(1) with its
-        // own k = 0, 1 — count(2) AND count(1) generators both re-enter
+        // DFS explores the same tree; the LOG SEQUENCE follows the pinned
+        // effect-boundary schedule (ADR-0045 decisions 2/5): count(2)'s k=0
+        // branch logs 2, its parked k=1 sibling steps at the boundary (the
+        // second 2) — each branch's count(1) then logs its two candidates
+        // depth-first. Deterministic, but non-contractual: only the
+        // solution set (empty — count(0) always fails) is language
+        // contract.
         assert_eq!(
             sols.take_emitted(),
-            vec!["2\n", "1\n", "1\n", "2\n", "1\n", "1\n"]
+            vec!["2\n", "2\n", "1\n", "1\n", "1\n", "1\n"]
         );
     }
 
@@ -4553,9 +5402,14 @@ twice.over(
             let b = &step.as_ref().unwrap().bindings;
             assert_eq!((int_binding(b, "m"), int_binding(b, "k")), (m, k));
         }
+        // The schedule is the pinned base policy (ADR-0045 decisions 2/5):
+        // the handler's k=1 branch logs, then its parked k=2 sibling steps
+        // at the boundary (logs 2), then the sender's continuation (after)
+        // and the sibling's continuation (after). Deterministic, but
+        // non-contractual — only the solution set and slot order are.
         assert_eq!(
             sols.take_emitted(),
-            vec!["1\n", "after\n", "2\n", "after\n"]
+            vec!["1\n", "2\n", "after\n", "after\n"]
         );
     }
 

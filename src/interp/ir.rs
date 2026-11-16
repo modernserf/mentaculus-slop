@@ -207,4 +207,16 @@ pub enum Predicate {
     ProvideExit {
         receiver: u64,
     },
+    /// Internal only (the [`Predicate::Witness`] precedent): spliced by the
+    /// send path after a serviced send — immediately for the native base
+    /// handlers, behind the spliced handler body's [`Predicate::HandlerExit`]
+    /// for a provided handler. Running it is the task's yield at the effect
+    /// boundary (ADR-0045 decision 2): the task parks and the scheduler may
+    /// step other ready tasks before resuming it — the one switching point.
+    /// A task that performs no serviced send never yields here, so pure
+    /// programs are execution-identical to the DFS kernel (ADR-0045
+    /// decision 5's observational equivalence). Re-entering a handler body
+    /// through backtracking re-runs the marker per handler solution (the
+    /// choicepoints' deque snapshots carry it). Never appears in stored IR.
+    Yield,
 }
