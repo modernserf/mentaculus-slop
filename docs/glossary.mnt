@@ -4964,4 +4964,160 @@ test.screenshot(
         scene = demo.scene()
         file_path = "docs/screenshots/demo.bmp"
     end
+    [scene, file_path]::
+        scene = demo.doc.scene()
+        file_path = "docs/screenshots/doc.bmp"
+    end
+)
+
+ui.doc.style.body(
+    db.doc([
+        text.para([
+            "The doc view's body role style: the bundled face at 8px, foreground. The role-to-style table is glossary data on purpose — markup is semantic, never visual (see ",
+            text.code("text.em"),
+            "): restyling the doc view means editing these entities, not the view."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face("harness")
+    ui.style.font_size(8.0)
+    ui.style.text_color(color.foreground())
+)
+
+ui.doc.style.heading(
+    db.doc([
+        text.para([
+            "The doc view's heading role style: the bundled face at 2× (16px, the integer cell zoom), foreground. One heading level per ",
+            text.code("text.heading"),
+            "'s own ruling."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face("harness")
+    ui.style.font_size(16.0)
+    ui.style.text_color(color.foreground())
+)
+
+ui.doc.style.code(
+    db.doc([
+        text.para([
+            "The doc view's code role style: the bundled face at 8px, tone — the retro-terminal color. Verbatim strings wrap physically like any text (the wrap rule breaks on spaces of the flattened line); verbatim-ness is presentation, not wrapping semantics."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face("harness")
+    ui.style.font_size(8.0)
+    ui.style.text_color(color.tone())
+)
+
+ui.doc.style.link(
+    db.doc([
+        text.para([
+            "The doc view's link role style: the bundled face at 8px, tone, plus the provisional underline (",
+            text.code("ui.doc.style.underline"),
+            ") — the link affordance the face cannot express any other way."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face("harness")
+    ui.style.font_size(8.0)
+    ui.style.text_color(color.tone())
+)
+
+ui.doc.style.underline(
+    db.doc([
+        text.para([
+            "The doc view's link underline: a 1px tone line along the cell's last row, drawn per link fragment (provisional — the face has no underline attribute; the line is the affordance)."
+        ])
+    ])
+    db.schema(ui.line.style())
+    ui.style.stroke_color(color.tone())
+    ui.style.stroke_width(1.0)
+)
+
+ui.doc.style.marker(
+    db.doc([
+        text.para([
+            "The doc view's item bullet: a 3px foreground dash at the item's first line — drawn, not typeset, because the bundled face has no bullet glyph. Provisional: a face with more glyphs could typeset the bullet instead."
+        ])
+    ])
+    db.schema(ui.line.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(1.0)
+)
+
+ui.doc.view(
+    db.doc([
+        text.para([
+            "The standard doc view: ",
+            text.code("ui.doc.view(out, doc, width)"),
+            " lays a normalized document (the block list — callers lift bare strings with ",
+            text.link(text.of()),
+            " first) out as an element tree: one ",
+            text.code("ui.section"),
+            " per block (",
+            text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
+            "'s pinned sentence), lines broken by the wrap rule extended to runs — the block flattens to (grapheme, role) pairs, words split on spaces of the concatenated text, each line re-merges into same-role fragments."
+        ])
+        text.para([
+            "The role-to-style table is glossary data (",
+            text.code("ui.doc.style.*"),
+            "): body/em/strong foreground (identity styling — the bundled face has no bold/italic), code and links tone, links underlined with a drawn 1px line. ",
+            text.code("text.link"),
+            "'s entity targets synthesize their labels from ",
+            text.code("db.ident"),
+            "; unresolved names render inert. Layout constants: 8px body cells, 16px headings, one-cell block gaps (headings take an extra), 16px item indent with a drawn 3px bullet dash — pinned by the doc golden (docs/screenshots/doc.bmp). Engine-side because run-aware wrapping is hot layout (the Tier-K stance): the measurement/wrap primitives it uses internally are the future in-language surface."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        ui.doc.view(tree, [text.para(["hi there"])], 80.0)
+    end
+)
+
+demo.doc.scene(
+    db.doc([
+        text.para([
+            "The doc golden's scene: reads ",
+            text.link(text.link()),
+            "'s own ",
+            text.code("db.doc"),
+            " by query (",
+            text.code("db.datom"),
+            "), normalizes it with ",
+            text.code("text.of"),
+            ", lays it with ",
+            text.code("ui.doc.view"),
+            " at a 260px column, and frames the result on a card — the first end-to-end ride of the view pipeline over real database state. Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data."
+        ])
+    ])
+    [out]::
+        db.datom(text.link(), db.doc(), doc)
+        text.of(blocks, doc)
+        ui.doc.view(rendered, blocks, 260.0)
+        out = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(300.0, 230.0)
+                ui.section.theme() => demo.theme.classic()
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(12.0, 10.0)
+                    ui.rect.size() => ui.size(276.0, 210.0)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(18.0, 16.0)
+                        ui.section.size() => ui.size(260.0, 198.0)
+                    },
+                    [rendered]
+                )
+            ]
+        )
+    end
 )

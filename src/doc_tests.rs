@@ -998,9 +998,13 @@ fn glossary_entry_count() {
     // pattern, five styles, gradient image; elements themselves are values,
     // not entities), the demo.scene view clause whose solution is the
     // element tree, and the test.screenshot manifest
+    // 8 more for the standard doc view (wave 4 item 7.8): the six
+    // ui.doc.style.* role-table entities, the ui.doc.view builtin predicate,
+    // and the demo.doc.scene golden scene — the doc golden pins the doc
+    // view's layout (run-aware wrap, role table, link underlines)
     assert_eq!(
         entries.len(),
-        257,
+        265,
         "glossary entry count changed; update this test deliberately"
     );
 }

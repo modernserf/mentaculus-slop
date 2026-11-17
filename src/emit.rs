@@ -864,7 +864,6 @@ pub fn render_eyeball(path: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::scene::Id;
 
     fn demo_machine() -> Machine {
         let text =
@@ -876,14 +875,18 @@ mod tests {
     fn manifest_solves_through_dispatch() {
         let mut m = demo_machine();
         let goldens = manifest(&mut m).expect("manifest solves");
-        assert_eq!(goldens.len(), 1);
-        assert_eq!(goldens[0].path, "docs/screenshots/demo.bmp");
-        // the scene ref names a real entity: it carries the demo.scene ident
-        let name = Value::string("demo.scene".into());
         assert_eq!(
-            m.checkout.entities_by_value(crate::idents::DB_IDENT, &name),
-            vec![goldens[0].scene]
+            goldens.iter().map(|g| g.path.as_str()).collect::<Vec<_>>(),
+            vec!["docs/screenshots/demo.bmp", "docs/screenshots/doc.bmp"]
         );
+        // each scene ref names a real entity: it carries the named ident
+        for (golden, name) in goldens.iter().zip(["demo.scene", "demo.doc.scene"]) {
+            assert_eq!(
+                m.checkout
+                    .entities_by_value(crate::idents::DB_IDENT, &Value::string(name.into())),
+                vec![golden.scene]
+            );
+        }
     }
 
     #[test]

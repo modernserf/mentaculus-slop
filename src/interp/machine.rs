@@ -1608,6 +1608,12 @@ impl Machine {
             // builtins — no hidden helpers (see builtins.rs's family note).
             ("span.of", 3) => builtins::span_of(self, args, cont),
             ("parse.run", 3) => builtins::parse_run(self, args, cont),
+            // The standard doc view (browser.md "Views"; wave 4 item 7.8):
+            // db.doc structured text laid out as an element tree — one
+            // section per block (browser.md's pinned sentence), the wrap
+            // rule extended to runs, styles resolved from the ui.doc.style.*
+            // role table at draw time.
+            ("ui.doc.view", 3) => builtins::ui_doc_view(self, args, cont),
             ("parser.succeed", 2) => builtins::parser_succeed(self, args, cont),
             ("parser.fail", 2) => builtins::parser_fail(self, args, cont),
             ("parser.literal", 2) => builtins::parser_literal(self, args, cont),

@@ -400,6 +400,13 @@ pub const HEAD_NAMES: &[&str] = &[
     "bytes",
     "map",
     "box",
+    // The standard doc view (browser.md "Views"; wave 4 item 7.8): db.doc
+    // structured text (ADR-0035) laid out as an element tree — the view-side
+    // currency the reference compositor paints. One engine head: run-aware
+    // wrapping (words span run boundaries) is hot layout, and the role
+    // styles it references are glossary data (ui.doc.style.*), so the head
+    // is reserved exactly like ord.cmp's.
+    "ui.doc.view",
 ];
 
 /// Extra head names constructed by the engine as values (not callables):
@@ -5248,6 +5255,551 @@ pub fn db_write(m: &mut Machine, args: &[Term], _cont: Option<&Cont>, op: Op) ->
             attribute,
             constraint_ident(constraint),
         )),
+    }
+}
+
+// The standard doc view (`ui.doc.view(out, doc, width)` — browser.md
+// "Views"; wave 4 item 7.8): db.doc structured text (ADR-0035) laid out as
+// an element tree — one section per block, `ui.text` fragments positioned
+// per line, the protocol wrap rule (greedy, break on spaces) extended to
+// runs: the block's inline content flattens to (grapheme, role) pairs, words
+// split on spaces of the concatenated text, and each line re-merges into
+// same-role fragments. Markup is semantic: the role-to-style table is
+// glossary data (`ui.doc.style.*`, resolved at draw time like any style),
+// em/strong are identity styling (the bundled face has no bold/italic
+// variants), code and links ride the tone slot, and links underline
+// provisionally (a 1px line at the cell's last row). `text.link`'s
+// entity targets synthesize their labels from `db.ident` (ADR-0035);
+// unresolved names render as the empty label — inert per the vocabulary's
+// own ruling. Layout constants are pinned by the doc golden
+// (docs/screenshots/doc.bmp).
+
+const DOC_CELL: f64 = 8.0;
+const DOC_GAP: f64 = 8.0;
+const DOC_HEADING_EXTRA: f64 = 8.0;
+const DOC_ITEM_INDENT: f64 = 16.0;
+const DOC_BULLET_LEN: f64 = 3.0;
+const DOC_UNDERLINE_ROW: f64 = 7.0;
+const DOC_HEADING_CELL: f64 = 16.0; // the bundled face at 2× — integer zoom
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum DocRole {
+    Body,
+    Code,
+    Link,
+}
+
+#[derive(Clone, Debug)]
+struct DocGlyph {
+    g: String,
+    role: DocRole,
+}
+
+enum DocBlock {
+    Para(Vec<DocGlyph>),
+    Heading(Vec<DocGlyph>),
+    Items(Vec<Vec<DocGlyph>>),
+}
+
+/// The glossary ids the view's output references — element heads, the
+/// property attrs its props maps key on, the block/inline vocabulary, and
+/// the role-style table. Resolved per call from the session's `db.ident`
+/// records (ADR-0023: database wins); a bare session without the glossary
+/// throws `does_not_exist`.
+struct DocVocab {
+    section: uuid::Uuid,
+    text: uuid::Uuid,
+    line: uuid::Uuid,
+    rect: uuid::Uuid,
+    ui_position: uuid::Uuid,
+    ui_size: uuid::Uuid,
+    section_position: uuid::Uuid,
+    section_size: uuid::Uuid,
+    text_position: uuid::Uuid,
+    text_style: uuid::Uuid,
+    line_style_attr: uuid::Uuid,
+    rect_position: uuid::Uuid,
+    rect_size: uuid::Uuid,
+    rect_style: uuid::Uuid,
+    para: uuid::Uuid,
+    heading: uuid::Uuid,
+    items: uuid::Uuid,
+    code: uuid::Uuid,
+    em: uuid::Uuid,
+    strong: uuid::Uuid,
+    link: uuid::Uuid,
+    style_body: uuid::Uuid,
+    style_heading: uuid::Uuid,
+    style_code: uuid::Uuid,
+    style_link: uuid::Uuid,
+    style_underline: uuid::Uuid,
+    style_marker: uuid::Uuid,
+}
+
+fn doc_vocab(m: &Machine) -> Result<DocVocab, Flow> {
+    let get = |name: &str| -> Result<uuid::Uuid, Flow> {
+        m.checkout
+            .entities_by_value(crate::idents::DB_IDENT, &Value::string(name.to_string()))
+            .first()
+            .copied()
+            .ok_or_else(|| Flow::Throw(does_not_exist("ui.doc.view", 3)))
+    };
+    Ok(DocVocab {
+        section: get("ui.section")?,
+        text: get("ui.text")?,
+        line: get("ui.line")?,
+        rect: get("ui.rect")?,
+        ui_position: get("ui.position")?,
+        ui_size: get("ui.size")?,
+        section_position: get("ui.section.position")?,
+        section_size: get("ui.section.size")?,
+        text_position: get("ui.text.position")?,
+        text_style: get("ui.text.style")?,
+        line_style_attr: get("ui.line.style")?,
+        rect_position: get("ui.rect.position")?,
+        rect_size: get("ui.rect.size")?,
+        rect_style: get("ui.rect.style")?,
+        para: get("text.para")?,
+        heading: get("text.heading")?,
+        items: get("text.items")?,
+        code: get("text.code")?,
+        em: get("text.em")?,
+        strong: get("text.strong")?,
+        link: get("text.link")?,
+        style_body: get("ui.doc.style.body")?,
+        style_heading: get("ui.doc.style.heading")?,
+        style_code: get("ui.doc.style.code")?,
+        style_link: get("ui.doc.style.link")?,
+        style_underline: get("ui.doc.style.underline")?,
+        style_marker: get("ui.doc.style.marker")?,
+    })
+}
+
+fn doc_pos(vocab: &DocVocab, x: f64, y: f64) -> Value {
+    Value::box_(vocab.ui_position, vec![Value::float(x), Value::float(y)])
+}
+
+/// A props map keyed by property attr refs.
+fn doc_props(props: Vec<(uuid::Uuid, Value)>) -> Value {
+    let mut map = im::OrdMap::new();
+    for (k, v) in props {
+        map = map.update(Value::box_(k, Vec::new()), Some(v));
+    }
+    Value::map(map)
+}
+
+/// `ui.text` element: one positioned fragment in one style.
+fn doc_text_el(vocab: &DocVocab, x: f64, y: f64, style: uuid::Uuid, text: &str) -> Value {
+    Value::box_(
+        vocab.text,
+        vec![
+            doc_props(vec![
+                (vocab.text_position, doc_pos(vocab, x, y)),
+                (vocab.text_style, Value::box_(style, Vec::new())),
+            ]),
+            Value::string(text.to_string()),
+        ],
+    )
+}
+
+/// `ui.line` element: the underline/bullet workhorse.
+fn doc_line_el(vocab: &DocVocab, x0: f64, y: f64, x1: f64, style: uuid::Uuid) -> Value {
+    Value::box_(
+        vocab.line,
+        vec![
+            doc_props(vec![(
+                vocab.line_style_attr,
+                Value::box_(style, Vec::new()),
+            )]),
+            doc_pos(vocab, x0, y),
+            doc_pos(vocab, x1, y),
+        ],
+    )
+}
+
+/// A block section at `(0, y)` sized `(width, h)` over `children`.
+fn doc_block_el(vocab: &DocVocab, y: f64, width: f64, h: f64, children: Vec<Value>) -> Value {
+    Value::box_(
+        vocab.section,
+        vec![
+            doc_props(vec![
+                (vocab.section_position, doc_pos(vocab, 0.0, y)),
+                (
+                    vocab.section_size,
+                    Value::box_(vocab.ui_size, vec![Value::float(width), Value::float(h)]),
+                ),
+            ]),
+            Value::list(children),
+        ],
+    )
+}
+
+/// Flattens one inline-content value into (grapheme, role) glyphs. `role`
+/// is the enclosing role: em/strong are identity (inherit), code forces
+/// Code (verbatim), link forces Link for its label runs.
+fn doc_flatten_inline(
+    m: &mut Machine,
+    v: &Value,
+    role: DocRole,
+    vocab: &DocVocab,
+    out: &mut Vec<DocGlyph>,
+) -> Result<(), Flow> {
+    match &*v.0 {
+        // the plain run — the common case
+        ValueData::String(s) => {
+            for g in s.graphemes(true) {
+                out.push(DocGlyph {
+                    g: g.to_string(),
+                    role,
+                });
+            }
+            Ok(())
+        }
+        ValueData::Box { id, items } => {
+            let owned = items.into_iter().collect::<Vec<_>>();
+            if *id == vocab.code {
+                let Some(slot) = owned.first() else {
+                    return Err(Flow::Throw(type_mismatch(
+                        "text.code with a string slot",
+                        "0 items",
+                    )));
+                };
+                let s = slot
+                    .resolve_string()
+                    .map_err(|_| Flow::Throw(type_mismatch("string", slot.type_name())))?;
+                for g in s.graphemes(true) {
+                    out.push(DocGlyph {
+                        g: g.to_string(),
+                        role: DocRole::Code,
+                    });
+                }
+                return Ok(());
+            }
+            if *id == vocab.link {
+                return match owned.len() {
+                    1 => {
+                        let label = doc_link_target_label(m, &owned[0])?;
+                        for g in label.graphemes(true) {
+                            out.push(DocGlyph {
+                                g: g.to_string(),
+                                role: DocRole::Link,
+                            });
+                        }
+                        Ok(())
+                    }
+                    2 => doc_flatten_list(m, &owned[1], DocRole::Link, vocab, out),
+                    n => Err(Flow::Throw(type_mismatch(
+                        "text.link with 1 or 2 items",
+                        &n.to_string(),
+                    ))),
+                };
+            }
+            if *id == vocab.em || *id == vocab.strong {
+                // identity styling: content inherits the enclosing role
+                let Some(slot) = owned.first() else {
+                    return Err(Flow::Throw(type_mismatch("inline content", "0 items")));
+                };
+                return doc_flatten_list(m, slot, role, vocab, out);
+            }
+            Err(Flow::Throw(type_mismatch("inline content", v.type_name())))
+        }
+        _ => Err(Flow::Throw(type_mismatch("inline content", v.type_name()))),
+    }
+}
+
+/// `text.link`'s one-slot form: the label is synthesized from the target —
+/// a 0-item box targets an entity (label = its `db.ident` name), a string
+/// targets a document (label = the locator itself). Unresolved names give
+/// the empty label: the run renders nothing — inert, per the vocabulary.
+fn doc_link_target_label(m: &mut Machine, target: &Value) -> Result<String, Flow> {
+    match &*target.0 {
+        ValueData::Box { id, items } if items.is_empty() => {
+            Ok(m.idents.name(id).map(str::to_string).unwrap_or_default())
+        }
+        ValueData::String(s) => Ok(s.clone()),
+        _ => Err(Flow::Throw(type_mismatch(
+            "link target",
+            target.type_name(),
+        ))),
+    }
+}
+
+/// A block's inline content: a list of inline-content values.
+fn doc_flatten_list(
+    m: &mut Machine,
+    v: &Value,
+    role: DocRole,
+    vocab: &DocVocab,
+    out: &mut Vec<DocGlyph>,
+) -> Result<(), Flow> {
+    let (id, items) = v
+        .resolve_box()
+        .map_err(|_| Flow::Throw(type_mismatch("inline content list", v.type_name())))?;
+    if id != crate::idents::LIST {
+        return Err(Flow::Throw(type_mismatch(
+            "inline content list",
+            v.type_name(),
+        )));
+    }
+    for it in items {
+        doc_flatten_inline(m, &it, role, vocab, out)?;
+    }
+    Ok(())
+}
+
+/// Parses the normalized document (block list) into typed blocks.
+fn doc_blocks(m: &mut Machine, doc: &Value, vocab: &DocVocab) -> Result<Vec<DocBlock>, Flow> {
+    let (head, items) = doc
+        .resolve_box()
+        .map_err(|_| Flow::Throw(type_mismatch("document block list", doc.type_name())))?;
+    if head != crate::idents::LIST {
+        return Err(Flow::Throw(type_mismatch(
+            "document block list",
+            doc.type_name(),
+        )));
+    }
+    let mut blocks = Vec::new();
+    for b in items {
+        let (bh, bitems) = b
+            .resolve_box()
+            .map_err(|_| Flow::Throw(type_mismatch("document block", b.type_name())))?;
+        let owned = bitems.into_iter().collect::<Vec<_>>();
+        if bh == vocab.para || bh == vocab.heading {
+            let Some(slot) = owned.first() else {
+                return Err(Flow::Throw(type_mismatch("document block", "0 items")));
+            };
+            let mut glyphs = Vec::new();
+            doc_flatten_list(m, slot, DocRole::Body, vocab, &mut glyphs)?;
+            blocks.push(if bh == vocab.para {
+                DocBlock::Para(glyphs)
+            } else {
+                DocBlock::Heading(glyphs)
+            });
+        } else if bh == vocab.items {
+            let Some(slot) = owned.first() else {
+                return Err(Flow::Throw(type_mismatch("document block", "0 items")));
+            };
+            let (ih, iitems) = slot
+                .resolve_box()
+                .map_err(|_| Flow::Throw(type_mismatch("item list", slot.type_name())))?;
+            if ih != crate::idents::LIST {
+                return Err(Flow::Throw(type_mismatch("item list", slot.type_name())));
+            }
+            let mut parsed = Vec::new();
+            for item in iitems {
+                let mut glyphs = Vec::new();
+                doc_flatten_list(m, &item, DocRole::Body, vocab, &mut glyphs)?;
+                parsed.push(glyphs);
+            }
+            blocks.push(DocBlock::Items(parsed));
+        } else {
+            return Err(Flow::Throw(type_mismatch("document block", b.type_name())));
+        }
+    }
+    Ok(blocks)
+}
+
+/// The wrap rule extended to runs (the reference `wrap`'s greedy contract,
+/// over concatenated text): words split on U+0020, a word joins the line
+/// iff line + space + word fits the column in cells, an over-long word
+/// overflows alone on its own line. Word separators carry the preceding
+/// glyph's role; empty words are boundaries, never content.
+fn doc_wrap(glyphs: &[DocGlyph], cell: f64, width: f64) -> Vec<Vec<DocGlyph>> {
+    let capacity = (width / cell).floor().max(1.0) as usize;
+    let mut words: Vec<Vec<DocGlyph>> = vec![Vec::new()];
+    for g in glyphs {
+        if g.g == " " {
+            if !words.last().unwrap().is_empty() {
+                words.push(Vec::new());
+            }
+        } else {
+            words.last_mut().unwrap().push(g.clone());
+        }
+    }
+    words.retain(|w| !w.is_empty());
+    let mut lines: Vec<Vec<DocGlyph>> = Vec::new();
+    let mut cur: Vec<DocGlyph> = Vec::new();
+    for w in words {
+        if cur.is_empty() {
+            cur = w;
+        } else if cur.len() + 1 + w.len() <= capacity {
+            let role = cur.last().unwrap().role;
+            cur.push(DocGlyph {
+                g: " ".to_string(),
+                role,
+            });
+            cur.extend(w);
+        } else {
+            lines.push(std::mem::take(&mut cur));
+            cur = w;
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    lines
+}
+
+/// Merges a line's glyphs into same-role fragments.
+fn doc_fragments(line: &[DocGlyph]) -> Vec<(String, DocRole)> {
+    let mut frags: Vec<(String, DocRole)> = Vec::new();
+    for g in line {
+        match frags.last_mut() {
+            Some((s, r)) if *r == g.role => s.push_str(&g.g),
+            _ => frags.push((g.g.clone(), g.role)),
+        }
+    }
+    frags
+}
+
+/// One laid-out line of fragments at `(x0, y)` — link fragments underline.
+fn doc_line_elements(
+    vocab: &DocVocab,
+    line: &[DocGlyph],
+    x0: f64,
+    y: f64,
+    cell: f64,
+    text_style: uuid::Uuid,
+) -> Vec<Value> {
+    let mut els = Vec::new();
+    let mut x = x0;
+    for (frag, role) in doc_fragments(line) {
+        let w = frag.graphemes(true).count() as f64 * cell;
+        els.push(doc_text_el(vocab, x, y, text_style, &frag));
+        if role == DocRole::Link {
+            let style = vocab.style_underline;
+            els.push(doc_line_el(
+                vocab,
+                x,
+                y + DOC_UNDERLINE_ROW,
+                x + w - 1.0,
+                style,
+            ));
+        }
+        x += w;
+    }
+    els
+}
+
+/// Lays one block out as a section at `(0, y)`; returns the element and the
+/// block's height.
+fn doc_layout_block(vocab: &DocVocab, block: &DocBlock, y: f64, width: f64) -> (Value, f64) {
+    match block {
+        DocBlock::Para(glyphs) => {
+            let lines = doc_wrap(glyphs, DOC_CELL, width);
+            let h = lines.len() as f64 * DOC_CELL;
+            let mut els = Vec::new();
+            for (i, line) in lines.iter().enumerate() {
+                els.extend(doc_line_elements(
+                    vocab,
+                    line,
+                    0.0,
+                    i as f64 * DOC_CELL,
+                    DOC_CELL,
+                    vocab.style_body,
+                ));
+            }
+            (doc_block_el(vocab, y, width, h, els), h)
+        }
+        DocBlock::Heading(glyphs) => {
+            let lines = doc_wrap(glyphs, DOC_HEADING_CELL, width);
+            let h = lines.len() as f64 * DOC_HEADING_CELL;
+            let mut els = Vec::new();
+            for (i, line) in lines.iter().enumerate() {
+                els.extend(doc_line_elements(
+                    vocab,
+                    line,
+                    0.0,
+                    i as f64 * DOC_HEADING_CELL,
+                    DOC_HEADING_CELL,
+                    vocab.style_heading,
+                ));
+            }
+            (doc_block_el(vocab, y, width, h, els), h)
+        }
+        DocBlock::Items(items) => {
+            let mut els = Vec::new();
+            let mut iy = 0.0;
+            for item in items {
+                // the bullet marker: a short dash at the first line's mid
+                els.push(doc_line_el(
+                    vocab,
+                    0.0,
+                    iy + 3.0,
+                    DOC_BULLET_LEN - 1.0,
+                    vocab.style_marker,
+                ));
+                let lines = doc_wrap(item, DOC_CELL, width - DOC_ITEM_INDENT);
+                for (i, line) in lines.iter().enumerate() {
+                    els.extend(doc_line_elements(
+                        vocab,
+                        line,
+                        DOC_ITEM_INDENT,
+                        iy + i as f64 * DOC_CELL,
+                        DOC_CELL,
+                        vocab.style_body,
+                    ));
+                }
+                iy += lines.len() as f64 * DOC_CELL;
+            }
+            (doc_block_el(vocab, y, width, iy, els), iy)
+        }
+    }
+}
+
+/// `ui.doc.view/3` — `ui.doc.view(out, doc, width)`: `doc` is the
+/// *normalized* document form (a block list; callers lift bare strings with
+/// `text.of` first, ADR-0035), `width` the column in logical pixels. Binds
+/// `out` to one `ui.section` element — position (0,0), size
+/// `(width, computed height)`, children one section per block — ready to
+/// splice into a parent's children list.
+pub fn ui_doc_view(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let Some(doc) = materialize(&m.subst, &args[1]) else {
+        return Flow::Fail;
+    };
+    let doc = deref_value(&m.subst, &doc);
+    let Some(wv) = materialize(&m.subst, &args[2]) else {
+        return Flow::Fail;
+    };
+    let wv = deref_value(&m.subst, &wv);
+    let ValueData::Float(width) = &*wv.0 else {
+        return Flow::Throw(type_mismatch("float", wv.type_name()));
+    };
+    if !width.is_finite() || *width < 0.0 {
+        return Flow::Throw(type_mismatch("non-negative float width", "out of range"));
+    }
+    let width = *width;
+    let vocab = match doc_vocab(m) {
+        Ok(v) => v,
+        Err(f) => return f,
+    };
+    let blocks = match doc_blocks(m, &doc, &vocab) {
+        Ok(b) => b,
+        Err(f) => return f,
+    };
+    let mut children = Vec::new();
+    let mut y = 0.0;
+    let total = blocks.len();
+    for (i, block) in blocks.iter().enumerate() {
+        if i > 0 {
+            y += DOC_GAP;
+            if matches!(block, DocBlock::Heading(_)) {
+                y += DOC_HEADING_EXTRA;
+            }
+        }
+        let (el, h) = doc_layout_block(&vocab, block, y, width);
+        children.push(el);
+        y += h;
+    }
+    let _ = total;
+    let root = doc_block_el(&vocab, 0.0, width, y, children);
+    let Some(out) = materialize(&m.subst, &args[0]) else {
+        return Flow::Fail;
+    };
+    if unify_values(&mut m.subst, &out, &root) {
+        Flow::Proceed
+    } else {
+        Flow::Fail
     }
 }
 
