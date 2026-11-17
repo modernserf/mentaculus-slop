@@ -13,6 +13,9 @@ use std::collections::{HashMap, HashSet};
 
 /// Attrs/items an entry may use. Item heads must be in this set.
 pub const KNOWN_ITEMS: &[&str] = &[
+    // The meta-attrs every entry may use. Instance-data item heads (a demo
+    // scene entity carrying `ui.rect.position(...)` values) instead ride the
+    // defined-entry rule at check 2 — no listing here, ever.
     "db.constraint",
     "db.doc",
     "db.error.message",
@@ -395,10 +398,13 @@ pub fn validate(entries: &[Entry]) -> Result<(), String> {
                 }
             }
         }
-        // 2. every top-level item head is a known attr
+        // 2. every top-level item head is a known meta-attr or a defined
+        // entry — the latter admits instance data (a scene entity carrying
+        // its attr values as items); unknown heads still fail, and check 3
+        // independently requires every referenced ident to resolve
         for item in &entry.items {
             match item_head(&item.node) {
-                Some(h) if KNOWN_ITEMS.contains(&h.as_str()) => {}
+                Some(h) if KNOWN_ITEMS.contains(&h.as_str()) || heads.contains(&h.as_str()) => {}
                 Some(h) => errors.push(format!(
                     "entry {} uses unknown item head {}()",
                     entry.head, h

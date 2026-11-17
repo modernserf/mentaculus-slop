@@ -11,7 +11,10 @@
 //! ([`font`]), draw-time theme resolution (ADR-0002), and the pinned outset/
 //! inset stroke geometry (module [`raster`] docs).
 //!
-//! Deliberately out of scope here, with their owners:
+//! The Mentaculus-side counterpart — scene entities → message log — lives in
+//! [`crate::emit`]; the demo scene it emits is glossary data (`demo.*`), and
+//! the screenshot manifest pins the rendered bytes. Deliberately out of
+//! scope here, with their owners:
 //! - events back to Mentaculus — the capture-set vocabulary is 7.4 (the
 //!   scene type already carries capture sets, unconsumed);
 //! - view execution (who *emits* these messages from view code) — 7.3;
@@ -269,11 +272,14 @@ impl Compositor {
     }
 }
 
-/// The demo scene: one retro card exercising every primitive — theme slots,
-/// inset-stroked rounded rect, rule line, the glossary's worked-example
-/// outset line, wrapped text through the protocol wrap rule, a classic-Mac
-/// 50% pattern fill, and an image — plus a nested clipped section.
-pub fn demo_scene() -> Vec<Message> {
+/// A compositor-stress fixture: one retro card exercising every primitive —
+/// theme slots, inset-stroked rounded rect, rule line, the glossary's
+/// worked-example outset line, wrapped text through the protocol wrap rule,
+/// a classic-Mac 50% pattern fill, and an image — plus a nested clipped
+/// section. Test-only: the real demo scene is glossary data, emitted by
+/// [`crate::emit`].
+#[cfg(test)]
+fn fixture_log() -> Vec<Message> {
     use scene::*;
     let card = 1;
     let content = 2;
@@ -410,8 +416,9 @@ pub fn demo_scene() -> Vec<Message> {
     log
 }
 
-/// An 8×6 RGBA gradient for the demo (provisional image encoding, DESIGN.md
-/// #26).
+/// An 8×6 RGBA gradient for the fixture (provisional raw encoding pending
+/// DESIGN.md #26).
+#[cfg(test)]
 fn gradient_image() -> Image {
     let (w, h) = (8u32, 6u32);
     let mut pixels = Vec::with_capacity((w * h * 4) as usize);
@@ -430,28 +437,6 @@ fn gradient_image() -> Image {
         height: h,
         pixels,
     }
-}
-
-/// Paints [`demo_scene`] and writes a BMP — the `render-demo` subcommand, so
-/// the harness's output is directly eyeballable.
-pub fn render_demo(path: &str) -> Result<(), String> {
-    let mut comp = Compositor::new();
-    let log = demo_scene();
-    comp.apply_log(&log);
-    let fb = comp.paint(Size::new(160.0, 110.0), 4);
-    let warnings = comp.take_warnings();
-    for w in &warnings {
-        eprintln!("warning: {w}");
-    }
-    std::fs::write(path, fb.to_bmp(Theme::classic().background))
-        .map_err(|e| format!("writing {path}: {e}"))?;
-    println!(
-        "wrote {path} ({}×{} device px, {} messages)",
-        fb.width,
-        fb.height,
-        log.len()
-    );
-    Ok(())
 }
 
 #[cfg(test)]
@@ -778,7 +763,7 @@ mod tests {
     fn delta_messages_converge_to_the_one_shot_scene() {
         // Building the demo scene in one shot vs. arriving via replace +
         // reorder deltas must paint identically.
-        let log = demo_scene();
+        let log = fixture_log();
         let mut one_shot = Compositor::new();
         one_shot.apply_log(&log);
 
@@ -813,7 +798,7 @@ mod tests {
 
     #[test]
     fn replay_is_deterministic_across_compositors() {
-        let log = demo_scene();
+        let log = fixture_log();
         let mut a = Compositor::new();
         let mut b = Compositor::new();
         a.apply_log(&log);
@@ -866,9 +851,9 @@ mod tests {
     }
 
     #[test]
-    fn demo_scene_paints_clean() {
+    fn fixture_paints_clean() {
         let mut comp = Compositor::new();
-        comp.apply_log(&demo_scene());
+        comp.apply_log(&fixture_log());
         let fb = comp.paint(Size::new(160.0, 110.0), 4);
         assert_eq!((fb.width, fb.height), (640, 440));
         assert!(

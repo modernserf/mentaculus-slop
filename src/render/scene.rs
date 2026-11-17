@@ -97,9 +97,11 @@ pub struct Theme {
 }
 
 impl Theme {
-    /// The palette the demo scene paints with — a classic light theme:
+    /// The palette the fixture and tests paint with — a classic light theme:
     /// background white, tint yellow, tone indigo, foreground black
-    /// (ADR-0002's example).
+    /// (ADR-0002's example). The real demo scene's theme is glossary data
+    /// (`demo.theme.classic`).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn classic() -> Self {
         Theme {
             background: Rgba::new(255, 255, 255, 1.0),
@@ -141,6 +143,7 @@ pub struct Pattern {
 impl Pattern {
     /// Builds from one bit per logical pixel, row-major, `true` = paint —
     /// the form tests and callers write most naturally.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn from_bits(size: u32, bits: &[bool]) -> Self {
         assert_eq!(
             bits.len(),

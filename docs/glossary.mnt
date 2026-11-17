@@ -791,8 +791,18 @@ ui.section(
         text.para([
             "Sections are the unit of independent re-render and damage tracking, and are strictly lower-level than morphs: the protocol does not know what a morph is."
         ])
+        text.para([
+            "The element-value form: ",
+            text.code("ui.section(props, children)"),
+            " — a props map keyed by property attrs and the ordered children (sections and primitives in painter's order; within one section, primitives precede child sections, which is the order the harness paints). The per-arity ",
+            text.code("db.shape"),
+            " (",
+            text.link("adr/0036-per-arity-shapes.md", ["ADR-0036"]),
+            ") makes the literal a typed box value."
+        ])
     ])
     db.schema(db.schema())
+    db.shape([map(), list.of(value())])
 )
 ui.size(
     db.doc([
@@ -814,32 +824,56 @@ ui.text(
         text.para([
             "Renders one line of text, anchored at its position's top-left corner. No wrapping, multi-style runs, or alignment — those are delegated to higher-level views/components."
         ])
+        text.para([
+            "The element-value form: ",
+            text.code("ui.text(props, string)"),
+            " — the string is positional, the rest rides the props map."
+        ])
     ])
     db.schema(ui.primitive())
+    db.shape([map(), string()])
 )
 ui.line(
     db.doc([
         text.para([
             "Renders a stroked line between two positions. The stroke is drawn outset: a line from (0,0) to (10,0) with a 3px stroke fills the rectangle (0,0) to (12,2) — the stroke extends outward from the segment, not centered on it."
         ])
+        text.para([
+            "The element-value form: ",
+            text.code("ui.line(props, from, to)"),
+            " — the endpoints are positional (a line's identity), the styling rides the props map."
+        ])
     ])
     db.schema(ui.primitive())
+    db.shape([map(), ui.position(), ui.position()])
 )
 ui.rect(
     db.doc([
         text.para([
             "Renders a rectangle. The stroke is drawn inset: the outline occupies the border-box interior, so the stated corners bound the drawn pixels (unlike SVG, whose default stroke is centered on the path)."
         ])
+        text.para([
+            "The element-value form: ",
+            text.code("ui.rect(props)"),
+            " — position, size, and styling all ride the props map (a rect's geometry is its border-box)."
+        ])
     ])
     db.schema(ui.primitive())
+    db.shape([map()])
 )
 ui.image(
     db.doc([
         text.para([
             "Renders an image, anchored at its position's top-left corner."
         ])
+        text.para([
+            "The element-value form: ",
+            text.code("ui.image(props)"),
+            " — position and the image ref ride the props map."
+        ])
     ])
     db.schema(ui.primitive())
+    db.shape([map()])
 )
 
 ui.position(
@@ -4464,5 +4498,470 @@ example.flip(
         test.eq("tails", t)
         test.eq(["heads", "tails"], [w for example.flip(w, f)])
         test.fail(example.flip(_, 2))
+    end
+)
+
+ui.section.position(
+    db.doc([
+        text.para([
+            "The position of a ",
+            text.code("ui.section"),
+            " entity: where the section's top-left corner sits in its parent's coordinate frame, as a ",
+            text.code("ui.position"),
+            " value (",
+            text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
+            ")."
+        ])
+        text.para([
+            "Provisional harness vocabulary (wave 4 item 7.2): the instance-level attrs the reference compositor's scene entities carry — the view runtime (7.3) may revise the encoding."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.position())
+    db.constraint(db.constraint.one())
+)
+
+ui.section.size(
+    db.doc([
+        text.para([
+            "The size of a ",
+            text.code("ui.section"),
+            " entity as a ",
+            text.code("ui.size"),
+            " value; children clip to it (",
+            text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
+            "). Provisional harness vocabulary — see ",
+            text.code("ui.section.position"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.size())
+    db.constraint(db.constraint.one())
+)
+
+ui.section.theme(
+    db.doc([
+        text.para([
+            "The ",
+            text.code("color.theme"),
+            " entity a scene resolves its theme-slot colors against. Provisional: how the active theme is chosen globally is open (DESIGN.md question #28) — a per-scene attr is one of that question's own options; the reference compositor reads it off the scene's root section."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(color.theme())
+    db.constraint(db.constraint.one())
+)
+
+ui.text.position(
+    db.doc([
+        text.para([
+            "Where a ",
+            text.code("ui.text"),
+            " entity's cell sits, in its section's local frame; the glyph cell anchors at its top-left corner. Provisional harness vocabulary — see ",
+            text.code("ui.section.position"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.position())
+    db.constraint(db.constraint.one())
+)
+
+ui.text.style(
+    db.doc([
+        text.para([
+            "The ",
+            text.code("ui.text.style"),
+            " entity a ",
+            text.code("ui.text"),
+            " entity renders with — shared by id across elements, per the style-entity invariant. Provisional harness vocabulary — see ",
+            text.code("ui.section.position"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.text.style())
+    db.constraint(db.constraint.one())
+)
+
+ui.text.string(
+    db.doc([
+        text.para([
+            "The string a ",
+            text.code("ui.text"),
+            " entity renders: one line, no wrapping — the wrap rule is view-side (",
+            text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
+            " decision 3), so a wrapped paragraph is several ",
+            text.code("ui.text"),
+            " entities. Provisional harness vocabulary — see ",
+            text.code("ui.section.position"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+
+ui.line.from(
+    db.doc([
+        text.para([
+            "Where a ",
+            text.code("ui.line"),
+            " entity's stroked segment starts, in its section's local frame; the stroke is outset per the glossary's ",
+            text.code("ui.line"),
+            " entry. Provisional harness vocabulary — see ",
+            text.code("ui.section.position"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.position())
+    db.constraint(db.constraint.one())
+)
+
+ui.line.to(
+    db.doc([
+        text.para([
+            "Where a ",
+            text.code("ui.line"),
+            " entity's stroked segment ends. Provisional harness vocabulary — see ",
+            text.code("ui.section.position"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.position())
+    db.constraint(db.constraint.one())
+)
+
+ui.line.style(
+    db.doc([
+        text.para([
+            "The ",
+            text.code("ui.line.style"),
+            " entity a ",
+            text.code("ui.line"),
+            " entity strokes with. Provisional harness vocabulary — see ",
+            text.code("ui.section.position"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.line.style())
+    db.constraint(db.constraint.one())
+)
+
+ui.rect.position(
+    db.doc([
+        text.para([
+            "Where a ",
+            text.code("ui.rect"),
+            " entity's top-left corner sits, in its section's local frame. Provisional harness vocabulary — see ",
+            text.code("ui.section.position"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.position())
+    db.constraint(db.constraint.one())
+)
+
+ui.rect.size(
+    db.doc([
+        text.para([
+            "The size of a ",
+            text.code("ui.rect"),
+            " entity; its inset stroke and fill occupy this border-box. Provisional harness vocabulary — see ",
+            text.code("ui.section.position"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.size())
+    db.constraint(db.constraint.one())
+)
+
+ui.rect.style(
+    db.doc([
+        text.para([
+            "The ",
+            text.code("ui.rect.style"),
+            " entity a ",
+            text.code("ui.rect"),
+            " entity renders with. Provisional harness vocabulary — see ",
+            text.code("ui.section.position"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.rect.style())
+    db.constraint(db.constraint.one())
+)
+
+ui.image.position(
+    db.doc([
+        text.para([
+            "Where an ",
+            text.code("ui.image"),
+            " entity's top-left corner sits, in its section's local frame; image pixels draw one per logical pixel. Provisional harness vocabulary — see ",
+            text.code("ui.section.position"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.position())
+    db.constraint(db.constraint.one())
+)
+
+ui.image.image(
+    db.doc([
+        text.para([
+            "The ",
+            text.code("image"),
+            " entity an ",
+            text.code("ui.image"),
+            " entity draws. Provisional harness vocabulary — see ",
+            text.code("ui.section.position"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(image())
+    db.constraint(db.constraint.one())
+)
+
+image.size(
+    db.doc([
+        text.para([
+            "Provisional harness encoding pending question #26 (the image encoding is undecided): an image's pixel dimensions as [width, height], in logical pixels — one image pixel per logical pixel at draw time."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type([int(), int()])
+    db.constraint(db.constraint.one())
+)
+
+image.data(
+    db.doc([
+        text.para([
+            "Provisional harness encoding pending question #26: an image's pixels as raw RGBA8 bytes, row-major, top-left first — four bytes per pixel. A real encoding (PNG, or bytes plus metadata) supersedes this."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(bytes())
+    db.constraint(db.constraint.one())
+)
+
+demo.theme.classic(
+    db.doc([
+        text.para([
+            "The demo scene's ",
+            text.code("color.theme"),
+            ": a classic light palette — background white, tint yellow, tone indigo, foreground black (",
+            text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
+            "'s example). Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data."
+        ])
+    ])
+    db.schema(color.theme())
+    color.background(color.rgba(255, 255, 255, 1.0))
+    color.tint(color.rgba(255, 255, 0, 1.0))
+    color.tone(color.rgba(75, 75, 130, 1.0))
+    color.foreground(color.rgba(0, 0, 0, 1.0))
+)
+
+demo.pattern.gray50(
+    db.doc([
+        text.para([
+            "The demo scene's 50% gray: an 8×8 checkerboard ",
+            text.code("pattern"),
+            " — the classic Mac dither, one logical pixel per cell. Byte packing is row-major, rows byte-aligned, MSB-first (see the glossary's ",
+            text.code("pattern"),
+            " entry), so the rows alternate ",
+            text.code("$55"),
+            " and ",
+            text.code("$AA"),
+            "."
+        ])
+    ])
+    db.schema(pattern())
+    pattern.size([8, 8])
+    pattern.data($55AA55AA55AA55AA)
+)
+
+demo.style.card(
+    db.doc([
+        text.para([
+            "The demo scene's card style: background fill, 2px tone stroke, 6px rounded corners — the demo window's chrome. Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.tone())
+    ui.style.stroke_width(2.0)
+    ui.style.corner_radius([6.0, 6.0])
+    ui.style.fill_color(color.background())
+)
+
+demo.style.swatch(
+    db.doc([
+        text.para([
+            "The demo scene's pattern swatch style: tint fill modulated by the 50% gray pattern, 1px foreground stroke — exercising ",
+            text.code("ui.style.fill_pattern"),
+            " in the golden screenshot."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(1.0)
+    ui.style.fill_color(color.tint())
+    ui.style.fill_pattern(demo.pattern.gray50())
+)
+
+demo.style.body(
+    db.doc([
+        text.para([
+            "The demo scene's text style: the harness's bundled bitmap face at 8px, foreground color. The face name is whatever the harness publishes — the bundled 8×8 bitmap font is the only one."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face("harness")
+    ui.style.font_size(8.0)
+    ui.style.text_color(color.foreground())
+)
+
+demo.style.rule(
+    db.doc([
+        text.para([
+            "The demo scene's horizontal-rule style: 2px tone stroke."
+        ])
+    ])
+    db.schema(ui.line.style())
+    ui.style.stroke_color(color.tone())
+    ui.style.stroke_width(2.0)
+)
+
+demo.style.example(
+    db.doc([
+        text.para([
+            "The demo scene's worked-example style: a 3px foreground stroke — drawn as the glossary's ",
+            text.code("ui.line"),
+            " worked example, (0,0) to (10,0), whose outset geometry the rasterizer pins."
+        ])
+    ])
+    db.schema(ui.line.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(3.0)
+)
+
+demo.gradient(
+    db.doc([
+        text.para([
+            "The demo scene's image: an 8×6 indigo gradient in the provisional raw RGBA8 encoding (question #26 still open — see ",
+            text.code("image.data"),
+            ")."
+        ])
+    ])
+    db.schema(image())
+    image.size([8, 6])
+    image.data($004B82FF244B82FF484B82FF6D4B82FF914B82FFB64B82FFDA4B82FFFF4B82FF_004B96FF244B96FF484B96FF6D4B96FF914B96FFB64B96FFDA4B96FFFF4B96FF_004BAAFF244BAAFF484BAAFF6D4BAAFF914BAAFFB64BAAFFDA4BAAFFFF4BAAFF_004BBEFF244BBEFF484BBEFF6D4BBEFF914BBEFFB64BBEFFDA4BBEFFFF4BBEFF_004BD2FF244BD2FF484BD2FF6D4BD2FF914BD2FFB64BD2FFDA4BD2FFFF4BD2FF_004BE6FF244BE6FF484BE6FF6D4BE6FF914BE6FFB64BE6FFDA4BE6FFFF4BE6FF)
+)
+
+demo.scene(
+    db.doc([
+        text.para([
+            "The demo scene as a view: the clause's solution is the element tree — one nested ",
+            text.code("ui.section"),
+            " value whose props maps are keyed by property attrs and whose children list carries painter's order. Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data; the screenshot manifest (",
+            text.code("test.screenshot"),
+            ") points here, and the body text is post-layout (wrapped with the published metrics)."
+        ])
+    ])
+    [out]::
+        out = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(160.0, 110.0)
+                ui.section.theme() => demo.theme.classic()
+            },
+            [
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(12.0, 10.0)
+                        ui.section.size() => ui.size(136.0, 90.0)
+                    },
+                    [
+                        ui.rect({
+                            ui.rect.position() => ui.position(0.0, 0.0)
+                            ui.rect.size() => ui.size(136.0, 90.0)
+                            ui.rect.style() => demo.style.card()
+                        })
+                        ui.section(
+                            {
+                                ui.section.position() => ui.position(8.0, 8.0)
+                                ui.section.size() => ui.size(120.0, 72.0)
+                            },
+                            [
+                                ui.text({
+                                    ui.text.position() => ui.position(4.0, 4.0)
+                                    ui.text.style() => demo.style.body()
+                                }, "Mentaculus")
+                                ui.line({
+                                    ui.line.style() => demo.style.rule()
+                                }, ui.position(4.0, 16.0), ui.position(116.0, 16.0))
+                                ui.line({
+                                    ui.line.style() => demo.style.example()
+                                }, ui.position(4.0, 22.0), ui.position(14.0, 22.0))
+                                ui.text({
+                                    ui.text.position() => ui.position(4.0, 30.0)
+                                    ui.text.style() => demo.style.body()
+                                }, "Mentaculus")
+                                ui.text({
+                                    ui.text.position() => ui.position(4.0, 38.0)
+                                    ui.text.style() => demo.style.body()
+                                }, "sends; the")
+                                ui.text({
+                                    ui.text.position() => ui.position(4.0, 46.0)
+                                    ui.text.style() => demo.style.body()
+                                }, "screen obeys.")
+                                ui.rect({
+                                    ui.rect.position() => ui.position(4.0, 58.0)
+                                    ui.rect.size() => ui.size(24.0, 12.0)
+                                    ui.rect.style() => demo.style.swatch()
+                                })
+                                ui.image({
+                                    ui.image.position() => ui.position(40.0, 58.0)
+                                    ui.image.image() => demo.gradient()
+                                })
+                            ]
+                        )
+                    ]
+                )
+            ]
+        )
+    end
+)
+
+test.screenshot(
+    db.doc([
+        text.para([
+            "Screenshot manifest: each clause names one golden screenshot — a view (a ",
+            text.code("demo.*"),
+            " clause whose solution is the element tree) and the repository path its rendered bytes are blessed at. Not stdlib vocabulary: the manifest is data for the Rust screenshot runner, which solves this predicate through the ordinary dispatch path, emits the element tree as protocol messages (",
+            text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
+            "), paints at the pinned golden scale, and byte-compares against the stored file. Bless with ",
+            text.code("render-demo --bless"),
+            "; the tracked goldens live under docs/screenshots/."
+        ])
+    ])
+    [scene, file_path]::
+        scene = demo.scene()
+        file_path = "docs/screenshots/demo.bmp"
     end
 )

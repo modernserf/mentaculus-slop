@@ -1296,8 +1296,37 @@ fn resolve_clause_head(
 // that deterministic environment first; database predicates would couple tests
 // to the loaded glossary's own datoms (the session basis IS the loaded
 // file), so write-side assertions want their own fixture story first.
+/// Load `text` into a fresh machine and sync the session ident table
+/// (the `:load` walk, ADR-0023(a)). Panics on a load failure (callers feed
+/// it known-good text; load errors are the loader's own tests' business).
+/// The shared setup for every glossary-consuming runner — the test-attr
+/// runner and the screenshot manifest runner (`render-demo --bless`, so
+/// this is runtime code, not test code).
+pub(crate) fn load_glossary_machine(text: &str) -> crate::interp::machine::Machine {
+    let mut m = crate::interp::machine::Machine::new();
+    load_glossary_into(&mut m.db, &mut m.checkout, text)
+        .unwrap_or_else(|e| panic!("glossary load failed: {e:?}"));
+    // The direct load bypassed the write stand-ins, so the running
+    // task's read snapshot must be advanced by hand (ADR-0045 decision
+    // 6's own-write rule — the loader IS this machine's writer).
+    m.view = m.checkout.clone();
+    // the `:load` walk: sync every db.ident datom into the session
+    // ident table so stored clause values' v7 head ids resolve by name
+    for d in m
+        .checkout
+        .datoms(None, Some(crate::idents::DB_IDENT), None)
+        .collect::<Vec<_>>()
+    {
+        if let Ok(name) = d.value.resolve_string() {
+            m.idents.register_entity(d.entity, name);
+        }
+    }
+    m
+}
+
 #[cfg(test)]
 pub(crate) mod test_runner {
+    use crate::glossary::load_glossary_machine;
     use crate::interp::machine::Machine;
     use crate::interp::printer;
 
@@ -1334,24 +1363,7 @@ pub(crate) mod test_runner {
     /// Panics on a load failure (the harness's input is known-good; load
     /// errors are the loader's own tests' business).
     pub(crate) fn run_glossary_tests(text: &str) -> Vec<TestOutcome> {
-        let mut m = Machine::new();
-        crate::glossary::load_glossary_into(&mut m.db, &mut m.checkout, text)
-            .unwrap_or_else(|e| panic!("glossary load failed: {e:?}"));
-        // The direct load bypassed the write stand-ins, so the running
-        // task's read snapshot must be advanced by hand (ADR-0045 decision
-        // 6's own-write rule — the loader IS this machine's writer).
-        m.view = m.checkout.clone();
-        // the `:load` walk: sync every db.ident datom into the session
-        // ident table so stored clause values' v7 head ids resolve by name
-        for d in m
-            .checkout
-            .datoms(None, Some(crate::idents::DB_IDENT), None)
-            .collect::<Vec<_>>()
-        {
-            if let Ok(name) = d.value.resolve_string() {
-                m.idents.register_entity(d.entity, name);
-            }
-        }
+        let mut m = load_glossary_machine(text);
         // the `test` attr entity: resolve through the loaded db.ident datoms
         let test_attr = m
             .checkout

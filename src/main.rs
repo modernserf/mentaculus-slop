@@ -16,6 +16,7 @@ mod ast;
 mod db;
 #[cfg(test)]
 mod editor_grammar;
+mod emit; // the display-server seam: scene entities → protocol messages (wave 4, 7.2)
 #[cfg_attr(not(test), allow(dead_code))] // db/datom wiring is phase ⑤
 mod glossary;
 mod glossary_html; // the `render-glossary` CLI subcommand
@@ -54,16 +55,34 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        Some("render-demo") => {
-            let output = args.get(1).map(String::as_str).unwrap_or("demo.bmp");
-            if let Err(e) = render::render_demo(output) {
-                eprintln!("mentaculus: {e}");
-                std::process::exit(1);
+        Some("render-demo") => match args.get(1).map(String::as_str) {
+            Some("--bless") => match emit::check_goldens(true) {
+                Ok(report) => {
+                    for line in report {
+                        println!("{line}");
+                    }
+                }
+                Err(e) => {
+                    eprintln!("mentaculus: {e}");
+                    std::process::exit(1);
+                }
+            },
+            Some(other) => {
+                if let Err(e) = emit::render_eyeball(other) {
+                    eprintln!("mentaculus: {e}");
+                    std::process::exit(1);
+                }
             }
-        }
+            None => {
+                if let Err(e) = emit::render_eyeball("demo.bmp") {
+                    eprintln!("mentaculus: {e}");
+                    std::process::exit(1);
+                }
+            }
+        },
         Some(other) => {
             eprintln!(
-                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [render-glossary [input [output]] | render-demo [out.bmp]]; no args starts the REPL)"
+                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [render-glossary [input [output]] | render-demo [--bless | out.bmp]]; no args starts the REPL)"
             );
             std::process::exit(2);
         }

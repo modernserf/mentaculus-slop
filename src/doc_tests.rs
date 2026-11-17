@@ -989,9 +989,18 @@ fn glossary_entry_count() {
     // clauses over it (the boolean/option/result precedent, ADR-0038)
     // 1 more for the bounded collection's completion escape (collect.stop,
     // T1.3 — ADR-0011 decision 7's reserved tag as a predicate.builtin head)
+    // 26 more for the renderer demo scene (wave 4 item 7.2): the 16 property
+    // definitions the scene vocabulary needs (ui.section.position/size/theme,
+    // ui.text.position/style/string, ui.line.from/to/style,
+    // ui.rect.position/size/style, ui.image.position/image, and the
+    // provisional image.size/image.data pending question #26) — props maps
+    // are keyed by these attrs — the 8 demo.* resource entities (theme,
+    // pattern, five styles, gradient image; elements themselves are values,
+    // not entities), the demo.scene view clause whose solution is the
+    // element tree, and the test.screenshot manifest
     assert_eq!(
         entries.len(),
-        231,
+        257,
         "glossary entry count changed; update this test deliberately"
     );
 }
