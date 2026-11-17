@@ -583,7 +583,18 @@ type.check(
 db.command(
     db.doc([
         text.para([
-            "A message that, when approved, produces a database transaction; recorded in the transaction for undo."
+            "A message that, when approved, produces a database transaction; recorded in the transaction for undo. The approval flow is decided (",
+            text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]),
+            "): commands are ",
+            text.code("use"),
+            " effects at the environment boundary — the receiver that services a command approves it by performing the transaction; decline rides the existing signals (throw, failure, delegation)."
+        ])
+        text.para([
+            "A command is a value: the transaction records it in its ",
+            text.code("db.tx.command"),
+            " attr — no command entity, no command id; the transaction id is the handle. The generic write stamps its triple list verbatim; boundary-internal writers (boot seeding, defines, :load) stamp their subject; future typed commands stamp their command box. Two write paths record commands uniformly: in-language sends and boundary-internal writes. See ",
+            text.link("database.md § Commands", ["Commands in database.md"]),
+            "."
         ])
     ])
     db.schema(db.schema())
@@ -702,7 +713,9 @@ db.query(
 db.transact(
     db.doc([
         text.para([
-            "The write stand-in: ", text.code("db.transact([triple, ...])"), " commits one transaction asserting each ", text.code("[entity, attr, value]"), " triple — 3-item lists, the v1 stand-in notation for the DB-notation triple (no concrete-syntax reading yet, #2) — against the session basis, stamped with an auto-minted UUIDv7 command id (the approval flow is open, #9 — the stand-in approves itself)."
+            "The write stand-in: ", text.code("db.transact([triple, ...])"), " commits one transaction asserting each ", text.code("[entity, attr, value]"), " triple — 3-item lists, the v1 stand-in notation for the DB-notation triple (no concrete-syntax reading yet, #2) — against the session basis, stamped with an auto-minted UUIDv7 command id (the approval flow is decided — ",
+            text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]),
+            " — and the stand-in approves itself until it migrates onto that flow with the command surface, T4.2)."
         ])
         text.para([
             "Entity and attr slots are entity refs; the value slot must be fully ground — a transaction never contains an unbound variable, and assert never binds."
@@ -711,7 +724,7 @@ db.transact(
             "Deterministic, single-solution. A wrong shape throws ", text.code("db.error.type_mismatch(\"[entity, attr, value]\", received)"), "; a non-ground value throws ", text.code("db.error.type_mismatch(\"ground\", \"var\")"), "; a rejected constraint throws ", text.code("db.error.constraint(entity, attr, constraint)"), " — a rejected transaction writes nothing."
         ])
         text.para([
-            "Transactions are effects: never rolled back by backtracking, and never visible to an in-flight read (db.datom enumerates a call-time snapshot). Rides no handler machinery; migrates onto the ", text.link("adr/0011-effects-and-cancellation.md", ["ADR-0011"]), "/command-ADR transaction surface with the real approval flow. See ",
+            "Transactions are effects: never rolled back by backtracking, and never visible to an in-flight read (db.datom enumerates a call-time snapshot). Rides no handler machinery; migrates onto the ", text.link("adr/0011-effects-and-cancellation.md", ["ADR-0011"]), " channel with the decided approval flow (", text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]), ") — command entities, the output slot naming the committed transaction, handler-mediated sends. See ",
             text.link("adr/0021-query-interface-ownership.md", ["ADR-0021"]),
             " and ",
             text.link("adr/0022-prototype-interpreter-scope.md", ["ADR-0022(g)"]),
@@ -724,7 +737,7 @@ db.transact(
 db.retract(
     db.doc([
         text.para([
-            "The retraction stand-in: ", text.code("db.retract([triple, ...])"), " commits one transaction retracting each ", text.code("[entity, attr, value]"), " triple — exact value, the mirror of db.transact. Same triple notation, ground discipline, command stamp, error surface, and effect semantics as db.transact. See ",
+            "The retraction stand-in: ", text.code("db.retract([triple, ...])"), " commits one transaction retracting each ", text.code("[entity, attr, value]"), " triple — exact value, the mirror of db.transact. Same triple notation, ground discipline, command stamp (", text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]), "), error surface, and effect semantics as db.transact. See ",
             text.link("adr/0021-query-interface-ownership.md", ["ADR-0021"]),
             " and ",
             text.link("adr/0022-prototype-interpreter-scope.md", ["ADR-0022(g)"]),

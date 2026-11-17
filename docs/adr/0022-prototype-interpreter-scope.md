@@ -112,6 +112,9 @@ Several engine decisions must also be made on day one that no ADR or open questi
 > nothing about the real transaction surface. Id-carrying variable
 > references render by name, exempt from the round-trip guarantee exactly
 > like the printer's `<box:id>` placeholder (notation owned by #2/#5).
+> _(Since decided (ADR-0049): the command is a value recorded in the
+> transaction's `db.tx.command` attr — no command entity, no minted id; the
+> stand-ins migrate at T4.2.)_
 
 **(h) Errors keep their decided shape.** `throw` is native; a throw reaching the root boundary becomes `db.error.unhandled` (ADR-0016) and the REPL prints it. `catch`/`throw` stay in v1 — dynamic-scope matching by unification is cheap and an early engine test. Only `provide`/`use` (ADR-0011) is cut.
 

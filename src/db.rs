@@ -830,7 +830,9 @@ impl Db {
     /// ADR-0016's standard error enum). Both batches transact through the
     /// normal path so they get a tx id and land in the log like any data.
     /// The genesis transactions' command id is `uuid::Uuid::nil()` — the
-    /// conventional "no triggering command" marker.
+    /// conventional "no triggering command" marker. (Retires at the T4.2
+    /// migration — ADR-0049: boot/seed transactions then carry no command
+    /// datom, absence being the marker.)
     pub fn new() -> Self {
         let mut db = Self {
             log: BTreeSet::new(),

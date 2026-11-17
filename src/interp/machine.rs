@@ -611,8 +611,10 @@ impl Machine {
     /// split-borrow `db`/`checkout` into `Db::transact` (ground check, fresh
     /// UUIDv7 tx, command datom, constraint checks, apply-or-nothing), with
     /// `cmd_id = uuid::Uuid::now_v7()` — the stand-in's self-approval (the
-    /// command/approval flow, open question #9, is undecided; this stand-in
-    /// migrates when that ADR lands).
+    /// flow is decided — ADR-0049: commands are channel sends whose servicing
+    /// handler approves by performing the transaction, the command a value
+    /// recorded in the transaction's `db.tx.command` attr; this stand-in
+    /// migrates onto that flow with the real command surface, T4.2).
     ///
     /// On success, sync idents — both directions (ADR-0023(a)/(d)): every
     /// `Op::Assert` triple whose attr is `db.ident` registers

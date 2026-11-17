@@ -37,9 +37,10 @@
 //! entry-time row snapshots with the v1 shape-class planner (the placeholder
 //! stance for #52); and the **write stand-ins** `db.transact/1`/`db.retract/1`
 //! — native builtins, one transaction per call, auto-minted UUIDv7 command id
-//! (the stand-in approves itself; #9 open). Like `log`, they ride no handler
-//! machinery and migrate onto ADR-0011 / the command ADR with the real
-//! transaction surface. `db.error.constraint` joins the ADR-0016 enum for the
+//! (the stand-in approves itself; the flow is decided — ADR-0049 — and these
+//! migrate onto it as channel sends with the real command surface, T4.2).
+//! Like `log`, they ride no handler
+//! machinery until then; `db.error.constraint` joins the ADR-0016 enum for the
 //! constraint rejection throw (ADR-0022(g) as amended: the fourth prototype
 //! stand-in).
 //!
@@ -5167,9 +5168,10 @@ pub(crate) fn constraint_ident(kind: ConstraintKind) -> uuid::Uuid {
 /// DB-notation triples of database.md have no concrete-syntax reading yet —
 /// #2 territory — so the list form is the v1 stand-in notation) — asserted
 /// or retracted against the session basis, stamped with an auto-minted
-/// UUIDv7 command id (the approval flow, #9, is open — the stand-in approves
-/// itself). Like `log`, this rides no handler machinery; it migrates onto
-/// ADR-0011 / the command ADR with the real transaction surface.
+/// UUIDv7 command id (the approval flow is decided — ADR-0049 — and the
+/// stand-in approves itself until it migrates onto that flow with the
+/// command surface, T4.2). Like `log`, this rides no handler machinery
+/// until then; the migration makes the write a channel send.
 ///
 /// Deterministic, single-solution: `Flow::Proceed` on success. Entity and
 /// attr slots must be ref values (`ref_id()`); the value slot is any value
