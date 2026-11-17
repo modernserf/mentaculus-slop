@@ -829,10 +829,9 @@ impl Db {
     /// heads' type-member matching walks — ADR-0034; the vocabulary is
     /// ADR-0016's standard error enum). Both batches transact through the
     /// normal path so they get a tx id and land in the log like any data.
-    /// The genesis transactions' command id is `uuid::Uuid::nil()` — the
-    /// conventional "no triggering command" marker. (Retires at the T4.2
-    /// migration — ADR-0049: boot/seed transactions then carry no command
-    /// datom, absence being the marker.)
+    /// The genesis transactions carry no command datom (`None`) — absence
+    /// is the conventional "no triggering command" marker (ADR-0049
+    /// decision 3).
     pub fn new() -> Self {
         let mut db = Self {
             log: BTreeSet::new(),
@@ -848,7 +847,7 @@ impl Db {
                 tx: uuid::Uuid::nil(),
             })
             .collect();
-        db.transact(&mut Checkout::default(), uuid::Uuid::nil(), seeds)
+        db.transact(&mut Checkout::default(), None, seeds)
             .expect("core ident seeding is ground and constraint-clean");
         let schema_seeds: Vec<Datom> = crate::idents::SCHEMA_MEMBERSHIP_SEEDS
             .iter()
@@ -872,7 +871,7 @@ impl Db {
                     }),
             )
             .collect();
-        db.transact(&mut Checkout::default(), uuid::Uuid::nil(), schema_seeds)
+        db.transact(&mut Checkout::default(), None, schema_seeds)
             .expect("core schema seeding is ground and constraint-clean");
         db
     }
@@ -920,13 +919,21 @@ impl Db {
     /// log as one indivisible step (log append and index application cannot
     /// succeed independently, and a rejected transaction writes nothing).
     ///
+    /// The triggering command is a value (ADR-0049 decision 3 — the stamp
+    /// `(tx, db.tx.command, command)` is one datom on the transaction
+    /// entity; no command entity, no command id, the transaction id the
+    /// handle). `None` records no command — the genesis exemption: boot and
+    /// seed transactions carry no `db.tx.command` datom, absence being the
+    /// conventional "no triggering command" marker (the nil-uuid convention
+    /// retired with the id).
+    ///
     /// `checkout` must be this log's default checkout (`Db::checkout`) in
     /// this slice: there is one basis, and constraint verification is
     /// path-relative to the basis the transaction commits to (ADR-0008).
     pub fn transact(
         &mut self,
         checkout: &mut Checkout,
-        cmd_id: uuid::Uuid,
+        command: Option<Value>,
         datoms: Vec<Datom>,
     ) -> Result<TxId, TxError> {
         // ground-before-assert: reject id-less vars anywhere in a value
@@ -947,14 +954,19 @@ impl Db {
                 d
             })
             .collect();
-        // the command that triggered the transaction is part of it
-        stamped.push(Datom {
-            entity: tx,
-            attribute: crate::idents::DB_TX_COMMAND,
-            op: Op::Assert,
-            value: Value::bytes(cmd_id.as_bytes()),
-            tx,
-        });
+        // the command that triggered the transaction is part of it — a
+        // value stamped directly on the transaction entity (ADR-0049
+        // decision 3); boot/seed transactions carry none (None — absence
+        // is the marker)
+        if let Some(command) = command {
+            stamped.push(Datom {
+                entity: tx,
+                attribute: crate::idents::DB_TX_COMMAND,
+                op: Op::Assert,
+                value: command,
+                tx,
+            });
+        }
         // Constraint checks and index application both see the batch in log
         // order (TEAV), not submission order — so replaying the log
         // reproduces the same checkout state by construction, including
@@ -1133,24 +1145,30 @@ mod tests {
     fn transaction_stamping() {
         let mut db = Db::new();
         let mut co = db.checkout();
+        // The command is a value (ADR-0049 decision 3): the generic write
+        // stamps its triple list verbatim; here two distinguishable values
+        // stand in for the two vocabularies.
+        let cmd1 = Value::list(vec![Value::int(1), Value::string("one".into())]);
+        let cmd2 = Value::string("the second intent".into());
         let tx1 = db
             .transact(
                 &mut co,
-                uuid::Uuid::max(),
+                Some(cmd1.clone()),
                 vec![assert_d(E1, Value::int(1))],
             )
             .unwrap();
         let tx2 = db
             .transact(
                 &mut co,
-                uuid::Uuid::max(),
+                Some(cmd2.clone()),
                 vec![assert_d(E2, Value::int(2))],
             )
             .unwrap();
         // UUIDv7 monotonicity within a process
         assert!(tx2.0 > tx1.0);
         // every datom in the second batch carries the tx id; the command
-        // datom is recorded with it (seed datoms carry the genesis tx)
+        // datom is recorded with it (the genesis transactions carry none —
+        // checked in seeds_carry_a_genesis_tx)
         let log: Vec<&Datom> = db
             .datoms()
             .filter(|d| d.attribute != crate::idents::DB_IDENT)
@@ -1166,15 +1184,16 @@ mod tests {
             log.iter()
                 .any(|d| d.entity == tx2.0 && d.attribute == crate::idents::DB_TX_COMMAND)
         );
-        // cmd id round-trips through the command datom
-        let cmd = log
-            .iter()
-            .find(|d| d.attribute == crate::idents::DB_TX_COMMAND && d.entity == tx2.0)
-            .unwrap()
-            .value
-            .resolve_bytes()
-            .unwrap();
-        assert_eq!(cmd, uuid::Uuid::max().as_bytes());
+        // each command value round-trips through its transaction's stamp
+        let stamp_of = |tx: uuid::Uuid, log: &[&Datom]| -> Value {
+            log.iter()
+                .find(|d| d.attribute == crate::idents::DB_TX_COMMAND && d.entity == tx)
+                .unwrap()
+                .value
+                .clone()
+        };
+        assert_eq!(stamp_of(tx1.0, &log), cmd1);
+        assert_eq!(stamp_of(tx2.0, &log), cmd2);
     }
 
     #[test]
@@ -1183,11 +1202,7 @@ mod tests {
         let mut co = db.checkout();
         // id-less var at top level
         let err = db
-            .transact(
-                &mut co,
-                uuid::Uuid::nil(),
-                vec![assert_d(E1, Value::var("x".into()))],
-            )
+            .transact(&mut co, None, vec![assert_d(E1, Value::var("x".into()))])
             .unwrap_err();
         assert_eq!(
             err,
@@ -1202,7 +1217,7 @@ mod tests {
         // id-less var nested in a list box
         let nested = Value::list(vec![Value::int(1), Value::var("y".into())]);
         assert!(
-            db.transact(&mut co, uuid::Uuid::nil(), vec![assert_d(E1, nested)])
+            db.transact(&mut co, None, vec![assert_d(E1, nested)])
                 .is_err()
         );
         assert_eq!(db.datoms().count(), log_len);
@@ -1210,7 +1225,7 @@ mod tests {
         assert_eq!(db.checkout(), co_before);
         // id-carrying var references are ground and pass, round-trip unchanged
         let v = Value::var_trail("x".into(), VarId::fresh());
-        db.transact(&mut co, uuid::Uuid::nil(), vec![assert_d(E1, v.clone())])
+        db.transact(&mut co, None, vec![assert_d(E1, v.clone())])
             .unwrap();
         assert_eq!(co.attr_values(E1, A), vec![v]);
         // nothing was written by the failed transactions
@@ -1228,7 +1243,7 @@ mod tests {
         let mut co = db.checkout();
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![retract_d(E1, Value::int(42)), assert_d(E1, Value::int(42))],
         )
         .unwrap();
@@ -1238,7 +1253,7 @@ mod tests {
         let mut co = db.checkout();
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![assert_d(E1, Value::int(42)), retract_d(E1, Value::int(42))],
         )
         .unwrap();
@@ -1249,21 +1264,13 @@ mod tests {
     fn retract_roundtrip() {
         let mut db = Db::new();
         let mut co = db.checkout();
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![assert_d(E1, Value::int(42))],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![assert_d(E1, Value::int(42))])
+            .unwrap();
         assert_eq!(co.attr_values(E1, A), vec![Value::int(42)]);
         assert_eq!(co.entities_by_value(A, &Value::int(42)), vec![E1]);
 
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![retract_d(E1, Value::int(42))],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![retract_d(E1, Value::int(42))])
+            .unwrap();
         assert!(co.attr_values(E1, A).is_empty());
         assert!(co.entities_with(A).is_empty());
         // value lookup agrees with what a log scan gives: nothing
@@ -1273,12 +1280,8 @@ mod tests {
         );
 
         // re-assert restores
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![assert_d(E1, Value::int(42))],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![assert_d(E1, Value::int(42))])
+            .unwrap();
         assert_eq!(co.attr_values(E1, A), vec![Value::int(42)]);
     }
 
@@ -1288,7 +1291,7 @@ mod tests {
         let mut co = db.checkout();
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 assert_d(E1, Value::int(1)),
                 assert_d(E1, Value::int(2)),
@@ -1351,7 +1354,7 @@ mod tests {
                     .collect()
             };
             expected_datoms.extend(batch.iter().cloned());
-            let tx = db.transact(&mut co, uuid::Uuid::nil(), batch).unwrap();
+            let tx = db.transact(&mut co, None, batch).unwrap();
             expected_txs.push(tx.0);
         }
         // tx ids strictly increase across transactions in a process
@@ -1541,7 +1544,7 @@ mod tests {
         // same tx
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_index(BOOT, crate::idents::DB_INDEX_AVET),
                 assert_d_on(E1, BOOT, Value::int(1)),
@@ -1552,7 +1555,7 @@ mod tests {
         // tx2: same-EAV pair normalizes to absence
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 retract_d_on(E1, BOOT, Value::int(1)),
                 assert_d_on(E1, BOOT, Value::int(1)),
@@ -1562,7 +1565,7 @@ mod tests {
         // tx3: replace a value under maintained AVET
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 retract_d_on(E2, BOOT, Value::int(2)),
                 assert_d_on(E2, BOOT, Value::int(3)),
@@ -1574,7 +1577,7 @@ mod tests {
         // which replay must reproduce
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 retract_index(BOOT, crate::idents::DB_INDEX_AVET),
                 retract_d_on(E1, BOOT, Value::int(1)),
@@ -1597,7 +1600,7 @@ mod tests {
         let r = ref_value(E2);
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_index(DECL, crate::idents::DB_INDEX_AVET),
                 declare_constraint(UNIQ, crate::idents::DB_CONSTRAINT_UNIQUE),
@@ -1652,24 +1655,16 @@ mod tests {
         let mut co = db.checkout();
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![declare_constraint(A, crate::idents::DB_CONSTRAINT_ONE)],
         )
         .unwrap();
         // first value on the entity: fine
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![assert_d(E1, Value::int(1))],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![assert_d(E1, Value::int(1))])
+            .unwrap();
         // a second value without carrying the retract: rejected
         let err = db
-            .transact(
-                &mut co,
-                uuid::Uuid::nil(),
-                vec![assert_d(E1, Value::int(2))],
-            )
+            .transact(&mut co, None, vec![assert_d(E1, Value::int(2))])
             .unwrap_err();
         assert_eq!(err, violation(E1, A, ConstraintKind::One));
         // atomicity: the rejection wrote nothing
@@ -1677,7 +1672,7 @@ mod tests {
         // carrying the correct retract succeeds
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![retract_d(E1, Value::int(1)), assert_d(E1, Value::int(2))],
         )
         .unwrap();
@@ -1687,19 +1682,15 @@ mod tests {
         // to absence
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![assert_d(E1, Value::int(9)), retract_d(E1, Value::int(9))],
         )
         .unwrap();
         assert_eq!(co.attr_values(E1, A), vec![Value::int(2)]);
         // cardinality one is per (entity, attr): another entity carries its
         // own value
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![assert_d(E2, Value::int(7))],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![assert_d(E2, Value::int(7))])
+            .unwrap();
         assert_eq!(co.attr_values(E2, A), vec![Value::int(7)]);
     }
 
@@ -1709,27 +1700,19 @@ mod tests {
         let mut co = db.checkout();
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![declare_constraint(A, crate::idents::DB_CONSTRAINT_ONE)],
         )
         .unwrap();
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![assert_d(E1, Value::int(1))],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![assert_d(E1, Value::int(1))])
+            .unwrap();
         let log_len = db.datoms().count();
         let co_before = co.clone();
         // a retract of a never-asserted value: post-tx state would look
         // valid (the retract is a no-op), but ADR-0009 verification rejects
         // the mismatched retraction
         let err = db
-            .transact(
-                &mut co,
-                uuid::Uuid::nil(),
-                vec![retract_d(E1, Value::int(99))],
-            )
+            .transact(&mut co, None, vec![retract_d(E1, Value::int(99))])
             .unwrap_err();
         assert_eq!(err, violation(E1, A, ConstraintKind::One));
         // atomicity: log and checkout untouched
@@ -1744,43 +1727,31 @@ mod tests {
         let mut co = db.checkout();
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![declare_constraint(
                 UNIQ,
                 crate::idents::DB_CONSTRAINT_UNIQUE,
             )],
         )
         .unwrap();
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![assert_d_on(E1, UNIQ, Value::int(1))],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![assert_d_on(E1, UNIQ, Value::int(1))])
+            .unwrap();
         let log_len = db.datoms().count();
         let co_before = co.clone();
         // a collision from another entity: rejected
         let err = db
-            .transact(
-                &mut co,
-                uuid::Uuid::nil(),
-                vec![assert_d_on(E2, UNIQ, Value::int(1))],
-            )
+            .transact(&mut co, None, vec![assert_d_on(E2, UNIQ, Value::int(1))])
             .unwrap_err();
         assert_eq!(err, violation(E2, UNIQ, ConstraintKind::Unique));
         assert_eq!(db.datoms().count(), log_len);
         assert_eq!(co, co_before);
         // distinct values succeed
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![assert_d_on(E2, UNIQ, Value::int(2))],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![assert_d_on(E2, UNIQ, Value::int(2))])
+            .unwrap();
         // same-entity re-assert after retract succeeds
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 retract_d_on(E1, UNIQ, Value::int(1)),
                 assert_d_on(E1, UNIQ, Value::int(5)),
@@ -1790,7 +1761,7 @@ mod tests {
         // a value transfer in one tx (retract here, assert there) succeeds
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 retract_d_on(E1, UNIQ, Value::int(5)),
                 assert_d_on(E2, UNIQ, Value::int(5)),
@@ -1804,7 +1775,7 @@ mod tests {
         let err = db
             .transact(
                 &mut co,
-                uuid::Uuid::nil(),
+                None,
                 vec![
                     assert_d_on(E1, UNIQ, Value::int(8)),
                     assert_d_on(E2, UNIQ, Value::int(8)),
@@ -1823,7 +1794,7 @@ mod tests {
         let mut co = db.checkout();
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_constraint(A, crate::idents::DB_CONSTRAINT_ONE),
                 declare_constraint(UNIQ, crate::idents::DB_CONSTRAINT_UNIQUE),
@@ -1836,30 +1807,18 @@ mod tests {
         let co_before = co.clone();
         // non-ground rejection
         assert!(
-            db.transact(
-                &mut co,
-                uuid::Uuid::nil(),
-                vec![assert_d(E1, Value::var("x".into()))]
-            )
-            .is_err()
+            db.transact(&mut co, None, vec![assert_d(E1, Value::var("x".into()))])
+                .is_err()
         );
         // constraint-one rejection
         assert!(
-            db.transact(
-                &mut co,
-                uuid::Uuid::nil(),
-                vec![assert_d(E1, Value::int(2))]
-            )
-            .is_err()
+            db.transact(&mut co, None, vec![assert_d(E1, Value::int(2))])
+                .is_err()
         );
         // constraint-unique rejection
         assert!(
-            db.transact(
-                &mut co,
-                uuid::Uuid::nil(),
-                vec![assert_d_on(E1, UNIQ, Value::int(1))]
-            )
-            .is_err()
+            db.transact(&mut co, None, vec![assert_d_on(E1, UNIQ, Value::int(1))])
+                .is_err()
         );
         // every failure left both the log and the checkout untouched, and
         // the log-derived view still agrees
@@ -1881,18 +1840,14 @@ mod tests {
         let mut co = db.checkout();
         // value asserted while the attr is unconstrained: no AVET entry is
         // created (AVET is not retro-indexed when the declaration lands)
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![assert_d_on(E1, UNIQ, Value::int(1))],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![assert_d_on(E1, UNIQ, Value::int(1))])
+            .unwrap();
         // declaring the constraint in a later tx must not open a bypass:
         // the collision with the pre-declaration value is still rejected
         let err = db
             .transact(
                 &mut co,
-                uuid::Uuid::nil(),
+                None,
                 vec![
                     declare_constraint(UNIQ, crate::idents::DB_CONSTRAINT_UNIQUE),
                     assert_d_on(E2, UNIQ, Value::int(1)),
@@ -1905,7 +1860,7 @@ mod tests {
         // declaring without a colliding write commits
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![declare_constraint(
                 UNIQ,
                 crate::idents::DB_CONSTRAINT_UNIQUE,
@@ -1914,12 +1869,8 @@ mod tests {
         .unwrap();
         // the pre-declaration holder re-asserting its own value is not a
         // collision, and its value is still visible
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![assert_d_on(E1, UNIQ, Value::int(1))],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![assert_d_on(E1, UNIQ, Value::int(1))])
+            .unwrap();
         assert_eq!(co.entities_by_value(UNIQ, &Value::int(1)), vec![E1]);
     }
 
@@ -1980,16 +1931,12 @@ mod tests {
     fn required_satisfied_commits() {
         let mut db = Db::new();
         let mut co = db.checkout();
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![declare_required(SCHEMA, A)],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![declare_required(SCHEMA, A)])
+            .unwrap();
         // membership and the required value land in the same tx
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_membership(MEMBER, SCHEMA),
                 assert_d_on(MEMBER, A, Value::int(1)),
@@ -2003,20 +1950,12 @@ mod tests {
     fn required_missing_rejected() {
         let mut db = Db::new();
         let mut co = db.checkout();
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![declare_required(SCHEMA, A)],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![declare_required(SCHEMA, A)])
+            .unwrap();
         let log_len = db.datoms().count();
         let co_before = co.clone();
         let err = db
-            .transact(
-                &mut co,
-                uuid::Uuid::nil(),
-                vec![declare_membership(MEMBER, SCHEMA)],
-            )
+            .transact(&mut co, None, vec![declare_membership(MEMBER, SCHEMA)])
             .unwrap_err();
         assert_eq!(err, violation(MEMBER, A, ConstraintKind::Required));
         // atomicity: the rejection wrote nothing
@@ -2030,7 +1969,7 @@ mod tests {
         let mut co = db.checkout();
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_required(SCHEMA, A),
                 declare_membership(MEMBER, SCHEMA),
@@ -2039,11 +1978,7 @@ mod tests {
         )
         .unwrap();
         let err = db
-            .transact(
-                &mut co,
-                uuid::Uuid::nil(),
-                vec![retract_d_on(MEMBER, A, Value::int(1))],
-            )
+            .transact(&mut co, None, vec![retract_d_on(MEMBER, A, Value::int(1))])
             .unwrap_err();
         assert_eq!(err, violation(MEMBER, A, ConstraintKind::Required));
         assert_eq!(co.attr_values(MEMBER, A), vec![Value::int(1)]);
@@ -2057,7 +1992,7 @@ mod tests {
         // the declaration-changing txs pass their own scans.
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_required(SCHEMA, A),
                 declare_extends(SCHEMA2, SCHEMA),
@@ -2067,17 +2002,13 @@ mod tests {
         // a member of the extending schema lacking the inherited value:
         // rejected
         let err = db
-            .transact(
-                &mut co,
-                uuid::Uuid::nil(),
-                vec![declare_membership(MEMBER, SCHEMA2)],
-            )
+            .transact(&mut co, None, vec![declare_membership(MEMBER, SCHEMA2)])
             .unwrap_err();
         assert_eq!(err, violation(MEMBER, A, ConstraintKind::Required));
         // carrying the inherited required value: commits
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_membership(MEMBER, SCHEMA2),
                 assert_d_on(MEMBER, A, Value::int(5)),
@@ -2092,18 +2023,10 @@ mod tests {
         let mut db = Db::new();
         let mut co = db.checkout();
         // a member exists before the requirement is declared
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![declare_membership(MEMBER, SCHEMA)],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![declare_membership(MEMBER, SCHEMA)])
+            .unwrap();
         let err = db
-            .transact(
-                &mut co,
-                uuid::Uuid::nil(),
-                vec![declare_required(SCHEMA, A)],
-            )
+            .transact(&mut co, None, vec![declare_required(SCHEMA, A)])
             .unwrap_err();
         assert_eq!(err, violation(MEMBER, A, ConstraintKind::Required));
         assert!(co.attr_values(MEMBER, A).is_empty());
@@ -2113,16 +2036,12 @@ mod tests {
     fn required_declaration_with_backfill_commits() {
         let mut db = Db::new();
         let mut co = db.checkout();
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![declare_membership(MEMBER, SCHEMA)],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![declare_membership(MEMBER, SCHEMA)])
+            .unwrap();
         // declaration and backfill in one tx: the scan sees post-tx state
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_required(SCHEMA, A),
                 assert_d_on(MEMBER, A, Value::int(2)),
@@ -2138,7 +2057,7 @@ mod tests {
         let mut co = db.checkout();
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_required(SCHEMA, A),
                 declare_membership(MEMBER, SCHEMA),
@@ -2149,7 +2068,7 @@ mod tests {
         // an entity with no membership: unconstrained on any attr
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![assert_d_on(OUTSIDER, PLAIN, Value::int(9))],
         )
         .unwrap();
@@ -2157,7 +2076,7 @@ mod tests {
         // a conforming member touching an unrelated attr: unconstrained
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![assert_d_on(MEMBER, PLAIN, Value::int(7))],
         )
         .unwrap();
@@ -2168,25 +2087,13 @@ mod tests {
     fn required_extends_edge_stranding_members_rejected() {
         let mut db = Db::new();
         let mut co = db.checkout();
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![declare_required(SCHEMA, A)],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![declare_required(SCHEMA, A)])
+            .unwrap();
         // SCHEMA2 has a member lacking A before the extends edge lands
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![declare_membership(MEMBER, SCHEMA2)],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![declare_membership(MEMBER, SCHEMA2)])
+            .unwrap();
         let err = db
-            .transact(
-                &mut co,
-                uuid::Uuid::nil(),
-                vec![declare_extends(SCHEMA2, SCHEMA)],
-            )
+            .transact(&mut co, None, vec![declare_extends(SCHEMA2, SCHEMA)])
             .unwrap_err();
         assert_eq!(err, violation(MEMBER, A, ConstraintKind::Required));
     }
@@ -2197,7 +2104,7 @@ mod tests {
         let mut co = db.checkout();
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_required(SCHEMA, A),
                 declare_membership(MEMBER, SCHEMA),
@@ -2208,7 +2115,7 @@ mod tests {
         // retracting the declaration frees the value in the same tx
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 retract_required(SCHEMA, A),
                 retract_d_on(MEMBER, A, Value::int(1)),
@@ -2217,12 +2124,8 @@ mod tests {
         .unwrap();
         assert!(co.attr_values(MEMBER, A).is_empty());
         // and now a fresh value retraction would be a plain no-op write
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![assert_d_on(MEMBER, A, Value::int(2))],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![assert_d_on(MEMBER, A, Value::int(2))])
+            .unwrap();
         assert_eq!(co.attr_values(MEMBER, A), vec![Value::int(2)]);
     }
 
@@ -2236,7 +2139,7 @@ mod tests {
         // requirements reach every member.
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_required(SCHEMA, A),
                 declare_required(SCHEMA2, BWORK),
@@ -2253,12 +2156,8 @@ mod tests {
         // keeps the traversal finite, and MEMBER — a transitive member of
         // the whole cycle — already carries every required value, so the
         // conforming cycle commits
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![declare_extends(SCHEMA, SCHEMA3)],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![declare_extends(SCHEMA, SCHEMA3)])
+            .unwrap();
         assert_eq!(co.attr_values(MEMBER, A), vec![Value::int(1)]);
     }
 
@@ -2270,7 +2169,7 @@ mod tests {
         // MEMBER of SCHEMA carries A but not B.
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_required(SCHEMA, A),
                 declare_required(SCHEMA2, BWORK),
@@ -2283,11 +2182,7 @@ mod tests {
         // closing the cycle would make B required on SCHEMA's members,
         // stranding MEMBER: rejected by the global scan
         let err = db
-            .transact(
-                &mut co,
-                uuid::Uuid::nil(),
-                vec![declare_extends(SCHEMA, SCHEMA2)],
-            )
+            .transact(&mut co, None, vec![declare_extends(SCHEMA, SCHEMA2)])
             .unwrap_err();
         assert_eq!(err, violation(MEMBER, BWORK, ConstraintKind::Required));
     }
@@ -2300,16 +2195,12 @@ mod tests {
         // but-unsatisfiable, so the member is stranded rather than the
         // check silently weakening
         let dangling = uuid::uuid!("00000000-0000-0000-0000-00000000d001");
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![declare_required(SCHEMA, dangling)],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![declare_required(SCHEMA, dangling)])
+            .unwrap();
         let err = db
             .transact(
                 &mut co,
-                uuid::Uuid::nil(),
+                None,
                 vec![
                     declare_membership(MEMBER, SCHEMA),
                     assert_d_on(MEMBER, A, Value::int(1)),
@@ -2323,19 +2214,15 @@ mod tests {
     fn required_parameterized_membership_skipped() {
         let mut db = Db::new();
         let mut co = db.checkout();
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![declare_required(SCHEMA, A)],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![declare_required(SCHEMA, A)])
+            .unwrap();
         // a membership value that is a multi-item box (a parameterized
         // schema application) has no plain schema entity: the check skips
         // it, so the entity commits without the required value
         let parameterized = Value::list(im::vector![ref_value(SCHEMA)]);
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 assert_d_on(MEMBER, crate::idents::DB_SCHEMA, parameterized),
                 assert_d_on(MEMBER, PLAIN, Value::int(7)),
@@ -2354,7 +2241,7 @@ mod tests {
         // entries — the data lands in AVET from that tx on
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_index(BOOT, crate::idents::DB_INDEX_AVET),
                 assert_d_on(E1, BOOT, Value::int(1)),
@@ -2375,7 +2262,7 @@ mod tests {
         let err = db
             .transact(
                 &mut co,
-                uuid::Uuid::nil(),
+                None,
                 vec![
                     declare_constraint(UNIQ, crate::idents::DB_CONSTRAINT_UNIQUE),
                     assert_d_on(E1, UNIQ, Value::int(1)),
@@ -2392,7 +2279,7 @@ mod tests {
         let err = db
             .transact(
                 &mut co,
-                uuid::Uuid::nil(),
+                None,
                 vec![
                     declare_constraint(A, crate::idents::DB_CONSTRAINT_ONE),
                     assert_d(E1, Value::int(1)),
@@ -2428,15 +2315,12 @@ mod tests {
                 .filter(|d| d.attribute == crate::idents::DB_IDENT)
                 .all(|d| d.tx != uuid::Uuid::nil())
         );
-        // the genesis tx records the conventional "no triggering command"
-        // marker: a nil command id
-        let genesis_cmd = db
-            .datoms()
-            .find(|d| d.attribute == crate::idents::DB_TX_COMMAND)
-            .unwrap();
-        assert_eq!(
-            genesis_cmd.value.resolve_bytes().unwrap(),
-            uuid::Uuid::nil().as_bytes()
+        // the genesis transactions carry NO command datom — absence is the
+        // conventional "no triggering command" marker (ADR-0049 decision 3)
+        assert!(
+            db.datoms()
+                .find(|d| d.attribute == crate::idents::DB_TX_COMMAND)
+                .is_none()
         );
     }
 
@@ -2463,16 +2347,12 @@ mod tests {
         };
         let clause = build_clause(VarId::fresh(), VarId::fresh(), VarId::fresh());
         assert!(clause.ground());
-        db.transact(
-            &mut co,
-            uuid::Uuid::nil(),
-            vec![assert_d(E1, clause.clone())],
-        )
-        .unwrap();
+        db.transact(&mut co, None, vec![assert_d(E1, clause.clone())])
+            .unwrap();
 
         // repeated assert of the same source clause: fresh ids per write
         let clause2 = build_clause(VarId::fresh(), VarId::fresh(), VarId::fresh());
-        db.transact(&mut co, uuid::Uuid::nil(), vec![assert_d(E1, clause2)])
+        db.transact(&mut co, None, vec![assert_d(E1, clause2)])
             .unwrap();
 
         let stored: Vec<Value> = co.attr_values(E1, A);
@@ -2505,7 +2385,7 @@ mod tests {
         let mut co = db.checkout();
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_index(DECL, crate::idents::DB_INDEX_AVET),
                 declare_constraint(UNIQ, crate::idents::DB_CONSTRAINT_UNIQUE),
@@ -2566,7 +2446,7 @@ mod tests {
         // by planned_lookup_avet_predeclaration_gap
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_index(DECL, crate::idents::DB_INDEX_AVET),
                 declare_constraint(UNIQ, crate::idents::DB_CONSTRAINT_UNIQUE),
@@ -2576,7 +2456,7 @@ mod tests {
         // mixed workload: multiple entities/attrs, multi-valued attrs, refs
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 assert_d_on(E1, PLAIN, Value::int(1)),
                 assert_d_on(E1, PLAIN, Value::int(2)),
@@ -2591,7 +2471,7 @@ mod tests {
         // retract + re-assert after retract
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 retract_d_on(E1, PLAIN, Value::int(2)),
                 assert_d_on(E1, PLAIN, Value::int(3)),
@@ -2602,7 +2482,7 @@ mod tests {
         // not a collision; PLAIN is unconstrained)
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 assert_d_on(E1, UNIQ, Value::int(7)),
                 assert_d_on(E2, PLAIN, Value::int(1)),
@@ -2684,7 +2564,7 @@ mod tests {
         let mut co = db.checkout();
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_index(DECL, crate::idents::DB_INDEX_AVET),
                 // scrambled assert order; lookups must stream in index order
@@ -2751,7 +2631,7 @@ mod tests {
         // values asserted while the attr is undeclared
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 assert_d_on(E1, BWORK, Value::int(1)),
                 assert_d_on(E2, BWORK, Value::int(1)),
@@ -2761,7 +2641,7 @@ mod tests {
         // declare AVET, then assert more values
         db.transact(
             &mut co,
-            uuid::Uuid::nil(),
+            None,
             vec![
                 declare_index(BWORK, crate::idents::DB_INDEX_AVET),
                 assert_d_on(E1, BWORK, Value::int(2)),
@@ -2805,18 +2685,10 @@ mod tests {
         // same (e,a,v) asserted in two txs with no intervening retract
         // (PLAIN carries no cardinality constraint)
         let tx1 = db
-            .transact(
-                &mut co,
-                uuid::Uuid::nil(),
-                vec![assert_d_on(E1, PLAIN, Value::int(42))],
-            )
+            .transact(&mut co, None, vec![assert_d_on(E1, PLAIN, Value::int(42))])
             .unwrap();
         let tx2 = db
-            .transact(
-                &mut co,
-                uuid::Uuid::nil(),
-                vec![assert_d_on(E1, PLAIN, Value::int(42))],
-            )
+            .transact(&mut co, None, vec![assert_d_on(E1, PLAIN, Value::int(42))])
             .unwrap();
 
         // the exact probe yields two solutions, adjacent, in tx order (tx is

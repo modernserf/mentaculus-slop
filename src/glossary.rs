@@ -135,7 +135,7 @@ pub struct LoadSummary {
 
 pub fn load_glossary(db: &mut Db, text: &str) -> Result<LoadSummary, LoadError> {
     let mut checkout = db.checkout();
-    load_glossary_into(db, &mut checkout, text)
+    load_glossary_into(db, &mut checkout, text, None)
 }
 
 /// [`load_glossary`] against a caller-owned checkout — the session path:
@@ -146,6 +146,7 @@ pub fn load_glossary_into(
     db: &mut Db,
     checkout: &mut crate::db::Checkout,
     text: &str,
+    command: Option<Value>,
 ) -> Result<LoadSummary, LoadError> {
     let entries = crate::validator::parse_entries(text).map_err(LoadError::Parse)?;
 
@@ -331,8 +332,11 @@ pub fn load_glossary_into(
     let inserted = datoms.len();
     // one transaction over the caller's checkout: the whole glossary load
     // is atomic (constraint checks included; the loaded idents carry no
-    // constraints)
-    db.transact(checkout, uuid::Uuid::nil(), datoms)
+    // constraints). The load's command is its provenance when the caller
+    // has one to give — the REPL's `:load` stamps the loaded path (the
+    // boundary-internal write path, ADR-0049 decisions 3/5); engine-internal
+    // loads (tests, doc fixtures) carry none, absence being the marker.
+    db.transact(checkout, command, datoms)
         .map_err(LoadError::Transact)?;
     Ok(LoadSummary {
         entities_minted: minted,
@@ -1304,9 +1308,10 @@ fn resolve_clause_head(
 /// this is runtime code, not test code).
 pub(crate) fn load_glossary_machine(text: &str) -> crate::interp::machine::Machine {
     let mut m = crate::interp::machine::Machine::new();
-    load_glossary_into(&mut m.db, &mut m.checkout, text)
+    load_glossary_into(&mut m.db, &mut m.checkout, text, None)
         .unwrap_or_else(|e| panic!("glossary load failed: {e:?}"));
-    // The direct load bypassed the write stand-ins, so the running
+    // The direct load bypasses the command channel (the boundary-internal
+    // write path, ADR-0049 decision 5), so the running
     // task's read snapshot must be advanced by hand (ADR-0045 decision
     // 6's own-write rule — the loader IS this machine's writer).
     m.view = m.checkout.clone();
@@ -1459,7 +1464,7 @@ mod tests {
         }
         // the real glossary loads over the seeds
         let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
-        crate::glossary::load_glossary_into(&mut m.db, &mut m.checkout, &text)
+        crate::glossary::load_glossary_into(&mut m.db, &mut m.checkout, &text, None)
             .expect("real glossary load failed");
         for (c, before) in cases.iter().zip(&seeded) {
             let after = m
@@ -1629,15 +1634,17 @@ dbl(
         let summary = load(&mut db, &text);
         let delta = db.datoms().count() - before;
         // the load's log delta is exactly the idempotence diff — one datom
-        // per staged assert/retract — plus the transaction's own command
-        // datom. Against a fresh (core-seeded) basis the diff also RETRACTS
+        // per staged assert/retract. The load carries no command datom (an
+        // engine-internal load — absence is the marker, ADR-0049 decision
+        // 3); the REPL's `:load` would stamp its path. Against a fresh
+        // (core-seeded) basis the diff also RETRACTS
         // core schema-graph seed edges where the glossary's minted ids
         // disagree with the derivations (database-wins, ADR-0023(d):
         // db.error and db.type are non-reserved names, so the glossary
         // mints fresh entities and replaces the derivation-id seed edges on
         // the reserved case entities), and seed datoms the file carries
         // identically (db.schema's self-membership) skip the assert.
-        assert_eq!(delta, summary.datoms_inserted + 1, "summary: {summary:?}");
+        assert_eq!(delta, summary.datoms_inserted, "summary: {summary:?}");
         // and every retract touches only a core-seed schema edge — the load
         // never retracts anything else from a fresh basis
         let new_datoms: Vec<&Datom> = db.datoms().skip(before).collect();

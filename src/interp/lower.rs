@@ -1346,6 +1346,11 @@ mod tests {
                 "string.utf8.decode",
                 2,
             ),
+            // the command vocabulary's generic write (T4.2, ADR-0049): a
+            // user clause on a command head could split-brain the effect —
+            // policy interposition is a provide's job, never a definition's
+            ("db.transact(tx, ts):: fail() end", "db.transact", 2),
+            ("db.retract(tx, ts):: fail() end", "db.retract", 2),
         ] {
             let err = lower_src(src).unwrap_err();
             assert_eq!(

@@ -617,6 +617,26 @@ db.transaction(
     db.attr.type(value())
 )
 
+db.tx.command(
+    db.doc([
+        text.para([
+            "Attribute holding the command that triggered a transaction, recorded on the transaction entity itself — the command is a value, stamped verbatim (",
+            text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]),
+            "): no command entity, no command id — the transaction id is the handle, and reading a transaction's command is this one datom (the transaction entity is an ordinary entity; ",
+            text.code("db.datom(tx, db.tx.command(), batch)"),
+            ")."
+        ])
+        text.para([
+            "The value's shape follows the vocabulary that sends it: the generic write (db.transact/db.retract) stamps its triples list verbatim, a definition stamps its clause value, the REPL's :load stamps the loaded path. Boot and seed transactions carry none — absence is the conventional no-triggering-command marker. Because a command is a value, undo re-reads and re-sends exactly what it compensates; a compensating transaction carries its own stamp (ADR-0009's self-inversion). See ",
+            text.link("database.md § Commands", ["Commands in database.md"]),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.constraint(db.constraint.one())
+    db.attr.type(value())
+)
+
 db.commit(
     db.doc([
         text.para([
@@ -713,18 +733,33 @@ db.query(
 db.transact(
     db.doc([
         text.para([
-            "The write stand-in: ", text.code("db.transact([triple, ...])"), " commits one transaction asserting each ", text.code("[entity, attr, value]"), " triple — 3-item lists, the v1 stand-in notation for the DB-notation triple (no concrete-syntax reading yet, #2) — against the session basis, stamped with an auto-minted UUIDv7 command id (the approval flow is decided — ",
+            "The command vocabulary's generic write: ",
+            text.code("db.transact(tx, triples)"),
+            " sends the command through the effect channel — the committed transaction's id binds the outputs-first tx slot (",
+            text.link("adr/0006-argument-order.md", ["ADR-0006"]),
+            "), the triples batch (3-item ",
+            text.code("[entity, attr, value]"),
+            " list boxes; the DB-notation triple has no concrete-syntax reading yet, #2) rides in tail position. Approval is handler performance (",
             text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]),
-            " — and the stand-in approves itself until it migrates onto that flow with the command surface, T4.2)."
+            "): the native base handler — the root-provided default approver, the REPL's standing self-approval — commits, and a user ",
+            text.code("provide"),
+            " on the head interposes innermost-first as a policy scope. Decline rides the existing signals: fail (silent veto by head-match commitment — nothing commits), throw (loud decline), or delegation (re-send; skip-self reaches the base handler)."
         ])
         text.para([
-            "Entity and attr slots are entity refs; the value slot must be fully ground — a transaction never contains an unbound variable, and assert never binds."
+            "One command, one transaction: the transaction records the command — the submitted triples list, stamped verbatim in its ",
+            text.code("db.tx.command"),
+            " attr (no command entity, no command id; the transaction id is the handle, and undo re-reads and re-sends exactly what it compensates). Deterministic, single-solution on commit. Entity and attr slots are entity refs; the value slot must be fully ground — a transaction never contains an unbound variable, and assert never binds. A wrong shape throws ",
+            text.code("db.error.type_mismatch(\"[entity, attr, value]\", received)"),
+            "; a non-ground value throws ",
+            text.code("db.error.type_mismatch(\"ground\", \"var\")"),
+            "; a rejected constraint throws ",
+            text.code("db.error.constraint(entity, attr, constraint)"),
+            " — a rejected transaction writes nothing."
         ])
         text.para([
-            "Deterministic, single-solution. A wrong shape throws ", text.code("db.error.type_mismatch(\"[entity, attr, value]\", received)"), "; a non-ground value throws ", text.code("db.error.type_mismatch(\"ground\", \"var\")"), "; a rejected constraint throws ", text.code("db.error.constraint(entity, attr, constraint)"), " — a rejected transaction writes nothing."
-        ])
-        text.para([
-            "Transactions are effects: never rolled back by backtracking, and never visible to an in-flight read (db.datom enumerates a call-time snapshot). Rides no handler machinery; migrates onto the ", text.link("adr/0011-effects-and-cancellation.md", ["ADR-0011"]), " channel with the decided approval flow (", text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]), ") — command entities, the output slot naming the committed transaction, handler-mediated sends. See ",
+            "Transactions are effects: never rolled back by backtracking, and never visible to an in-flight read (db.datom enumerates a call-time snapshot); cancellation rides the send boundary (",
+            text.link("adr/0011-effects-and-cancellation.md", ["ADR-0011"]),
+            "). Deterministic testing scopes a provide over the head for the extent of a test (ADR-0018's seeded-handler pattern applied to writes). The test attr runs the write–read–undo round trip through the glossary test runner: the undo re-reads the command from the transaction and re-sends it as the retraction batch — the compensating transaction carrying its own command (ADR-0009's self-inversion). A first-class undo operation — ref ops, buried reverts, undo under branching — is T5.3's and stays open; for a retraction transaction the compensation is the mirror (re-send the batch as a db.transact). See ",
             text.link("adr/0021-query-interface-ownership.md", ["ADR-0021"]),
             " and ",
             text.link("adr/0022-prototype-interpreter-scope.md", ["ADR-0022(g)"]),
@@ -732,12 +767,28 @@ db.transact(
         ])
     ])
     db.schema(predicate.builtin())
+
+    test()::
+        uuid.now(e)
+        uuid.now(a)
+        db.transact(tx, [[e, a, 42]])
+        test.ok(db.datom(e, a, 42))
+        db.datom(tx, db.tx.command(), batch)
+        test.eq([[e, a, 42]], batch)
+        db.retract(tx2, batch)
+        test.fail(db.datom(e, a, 42))
+        db.datom(tx2, db.tx.command(), batch)
+    end
 )
 
 db.retract(
     db.doc([
         text.para([
-            "The retraction stand-in: ", text.code("db.retract([triple, ...])"), " commits one transaction retracting each ", text.code("[entity, attr, value]"), " triple — exact value, the mirror of db.transact. Same triple notation, ground discipline, command stamp (", text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]), "), error surface, and effect semantics as db.transact. See ",
+            "The retraction half of the command vocabulary's generic write: ",
+            text.code("db.retract(tx, triples)"),
+            " — exact value, the mirror of db.transact. Same send-through dispatch, approval flow (the base handler the default approver, policy provides interpose — ",
+            text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]),
+            "), triple notation, ground discipline, command stamp (the retraction batch, verbatim), error surface, and effect semantics as db.transact. See ",
             text.link("adr/0021-query-interface-ownership.md", ["ADR-0021"]),
             " and ",
             text.link("adr/0022-prototype-interpreter-scope.md", ["ADR-0022(g)"]),
@@ -3666,7 +3717,7 @@ db.error.type_mismatch(
 db.error.constraint(
     db.doc([
         text.para([
-            "Standard error case: a transaction was rejected by a constraint carried on the attribute — the database write stand-ins' constraint throw (db.transact/db.retract, ", text.link("adr/0022-prototype-interpreter-scope.md", ["ADR-0022(g) as amended"]), "), mirroring the engine's ", text.code("TxError::ConstraintViolation"), " fields as value slots. ", text.code("db.shape([value(), value(), value()])"), ": slot 0 the offending entity, slot 1 the attribute, slot 2 the constraint value (", text.code("db.constraint.one()"), " / ", text.code("db.constraint.unique()"), ")."
+            "Standard error case: a transaction was rejected by a constraint carried on the attribute — the command vocabulary's constraint throw, thrown from the base command handler (db.transact/db.retract, ", text.link("adr/0022-prototype-interpreter-scope.md", ["ADR-0022(g) as amended"]), "; the flow landed with ", text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]), " — constraint enforcement is integrity, not approval), mirroring the engine's ", text.code("TxError::ConstraintViolation"), " fields as value slots. ", text.code("db.shape([value(), value(), value()])"), ": slot 0 the offending entity, slot 1 the attribute, slot 2 the constraint value (", text.code("db.constraint.one()"), " / ", text.code("db.constraint.unique()"), ")."
         ])
         text.para([
             "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so a constraint value is a db.error for type checking; implements db.error.message. See ",

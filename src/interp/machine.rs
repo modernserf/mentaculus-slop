@@ -47,9 +47,10 @@
 //! one live `Checkout` (the session basis, persisted across asks, ADR-0022(g)
 //! as amended). `db.datom`/`db.query` read it through call-time row snapshots
 //! (a transaction committed mid-enumeration never affects in-flight reads —
-//! the reads are pure); `db.transact`/`db.retract` commit to it through
-//! `Db::transact` — effects, never checkpointed by `for_each_solution` and
-//! never rolled back by backtracking.
+//! the reads are pure); `db.transact`/`db.retract` commit to it through the
+//! channel — send-through builtins whose native base handler (the default
+//! approver, ADR-0049) writes via `Db::transact` — effects, never
+//! checkpointed by `for_each_solution` and never rolled back by backtracking.
 
 use crate::db::{Checkout, Datom, Db, Op, TxError, TxId};
 #[cfg(test)]
@@ -412,16 +413,17 @@ pub struct Machine {
     /// cancels its COLLECTOR. The task table materializes in T1.4 (ADR-0045
     /// decision 1), and the flag moves into `Task` then. Set by the
     /// scheduler's deadline observation and read at every effect boundary:
-    /// a send is not serviced for a cancelled task (it terminates there),
-    /// and the write stand-ins commit no transaction (decision 7).
+    /// a send is not serviced for a cancelled task (it terminates there) —
+    /// since T4.2 this covers the command sends too, so a cancelled task
+    /// commits no transaction (decision 7).
     pub(crate) cancel: bool,
     /// The scheduled-cancellation deadline (ADR-0045 decision 7), armed at
     /// machine level and INHERITED by every drive at creation: the
     /// mechanism behind timeout races, with no language surface (the time
     /// family, question #40, owns `duration`). Observed per task at yield
-    /// points — sends, write stand-ins, and every task's solution
-    /// boundary — by cancelling the losing task (silent, partial results
-    /// where a collector is driving). Tests arm it through
+    /// points — sends (the command vocabulary included, T4.2) and every
+    /// task's solution boundary — by cancelling the losing task (silent,
+    /// partial results where a collector is driving). Tests arm it through
     /// [`Machine::arm_deadline`].
     armed_deadline: Option<std::time::Instant>,
     /// The draw source behind the `random`/`random.in_range` base handlers
@@ -549,6 +551,7 @@ impl Machine {
             &mut db,
             &mut checkout,
             crate::interp::printer::MESSAGE_CLAUSES_SOURCE,
+            None,
         )
         .expect("message-clause seed load failed");
         let view = checkout.clone();
@@ -671,6 +674,7 @@ impl Machine {
     pub(crate) fn transact(
         &mut self,
         triples: Vec<(Op, uuid::Uuid, uuid::Uuid, Value)>,
+        command: Value,
     ) -> Result<TxId, TxError> {
         // Per-triple ops: a definition's transaction asserts the new clause
         // and carries the retracts of the arity family it replaces (the
@@ -687,7 +691,6 @@ impl Machine {
                 }
             }
         }
-        let cmd_id = uuid::Uuid::now_v7();
         let datoms: Vec<Datom> = triples
             .into_iter()
             .map(|(op, entity, attribute, value)| Datom {
@@ -699,7 +702,13 @@ impl Machine {
                 tx: uuid::Uuid::nil(),
             })
             .collect();
-        let result = self.db.transact(&mut self.checkout, cmd_id, datoms);
+        // The boundary-internal write path (ADR-0049 decision 5): the
+        // environment acting as operator — defines, `:load`, test setup —
+        // transacts directly with its subject as the command value (a
+        // definition stamps its clause value), not channel-mediated. The
+        // in-language write path (the base command handler) passes the
+        // submitted batch instead. Both stamp, so the record is universal.
+        let result = self.db.transact(&mut self.checkout, Some(command), datoms);
         if result.is_ok() {
             for (id, name) in assert_idents {
                 self.idents.register_entity(id, &name);
@@ -725,7 +734,8 @@ impl Machine {
     }
 
     /// The definition transaction (ADR-0048, stage 3 — defines transact; the
-    /// session store retired): one self-approved command asserting the
+    /// session store retired): one boundary-internal command (ADR-0049
+    /// decision 5, the clause value its stamp) asserting the
     /// clause value on the `predicate()` attr and carrying the retracts of
     /// the arity family it replaces — **define replaces the arity family**,
     /// the store's replace semantics being what survived unification. An
@@ -820,20 +830,26 @@ impl Machine {
             }
         }
         if !identical {
-            triples.push((Op::Assert, entity, predicate_attr, value));
+            triples.push((Op::Assert, entity, predicate_attr, value.clone()));
         }
-        self.transact(triples).map(|_| ()).map_err(|e| match e {
-            TxError::NonGroundValue { .. } => builtins::type_mismatch("ground", "var"),
-            TxError::ConstraintViolation {
-                entity,
-                attribute,
-                constraint,
-            } => builtins::constraint_violation(
-                entity,
-                attribute,
-                builtins::constraint_ident(constraint),
-            ),
-        })
+        // The definition's command is its subject — the clause value (the
+        // boundary-internal write path, ADR-0049 decisions 3/5: the intent
+        // is expressed by the act of defining; the record stays universal).
+        // An identical re-definition stamps the clause it re-affirmed.
+        self.transact(triples, value)
+            .map(|_| ())
+            .map_err(|e| match e {
+                TxError::NonGroundValue { .. } => builtins::type_mismatch("ground", "var"),
+                TxError::ConstraintViolation {
+                    entity,
+                    attribute,
+                    constraint,
+                } => builtins::constraint_violation(
+                    entity,
+                    attribute,
+                    builtins::constraint_ident(constraint),
+                ),
+            })
     }
 
     pub(crate) fn emit(&mut self, line: String) {
@@ -1458,8 +1474,70 @@ impl Machine {
                     return Flow::Fail;
                 }
             }
+            // db.transact / db.retract — the command vocabulary's generic
+            // write (T4.2, ADR-0049): the root-provided base handlers, the
+            // environment's standing approval (decision 2 — the REPL's
+            // self-approval promoted from placeholder to documented
+            // default). Decode errors and constraint rejections ride the
+            // existing errors, thrown from here (decision 7).
+            if (self.idents.name(id) == Some("db.transact")
+                || self.idents.name(id) == Some("db.retract"))
+                && items.len() == 2
+            {
+                let op = if self.idents.name(id) == Some("db.transact") {
+                    Op::Assert
+                } else {
+                    Op::Retract
+                };
+                return self.command_base_handler(&items[0], &items[1], op);
+            }
         }
         Flow::Throw(unmatched_use_marker(sent))
+    }
+
+    /// The command base handler (ADR-0049): decode the triples batch,
+    /// commit one transaction stamped with the command — the submitted
+    /// batch, rebuilt ground from the decoded triples (decision 3: the
+    /// generic write stamps its triple list verbatim, ground per the
+    /// store's discipline) — and bind the committed transaction's fresh id
+    /// into the send's output slot (decision 6, unification: a pre-bound
+    /// slot that mismatches the committed id reads as plain failure — the
+    /// transaction is an effect and is never rolled back). Cancellation was
+    /// observed at the send boundary before any receiver was consulted
+    /// (decision 8: the effect contracts ride unchanged).
+    fn command_base_handler(&mut self, tx_slot: &Value, triples_val: &Value, op: Op) -> Flow {
+        let triples = match builtins::decode_write_triples(&self.subst, triples_val) {
+            Ok(t) => t,
+            Err(throw) => return Flow::Throw(throw),
+        };
+        let command = Value::list(
+            triples
+                .iter()
+                .map(|(e, a, v)| {
+                    Value::list(vec![
+                        Value::box_(*e, Vec::new()),
+                        Value::box_(*a, Vec::new()),
+                        v.clone(),
+                    ])
+                })
+                .collect::<Vec<_>>(),
+        );
+        let triples = triples
+            .into_iter()
+            .map(|(entity, attribute, value)| (op, entity, attribute, value))
+            .collect();
+        match self.transact(triples, command) {
+            Ok(tx) => {
+                let fresh = Value::box_(tx.0, Vec::new());
+                let out = deref_value(&self.subst, tx_slot);
+                if !unify_values(&mut self.subst, &out, &fresh) {
+                    return Flow::Fail; // pre-bound slot mismatch: committed, no solution
+                }
+                self.predicates.push_front(Predicate::Yield);
+                Flow::Proceed
+            }
+            Err(e) => Flow::Throw(builtins::write_tx_error(e)),
+        }
     }
 
     /// Read a range value's bounds (ADR-0017 §4/§5): a `range.to`-headed
@@ -1643,8 +1721,13 @@ impl Machine {
             // remains possible (ADR-0011 decision 7).
             ("collect_while", 4) => builtins::collect_while(self, args, cont),
             ("collect.stop", 1) => builtins::collect_stop(self, args, cont),
-            ("db.transact", 1) => builtins::db_write(self, args, cont, Op::Assert),
-            ("db.retract", 1) => builtins::db_write(self, args, cont, Op::Retract),
+            // T4.2 (ADR-0049 decision 1): the command vocabulary's generic
+            // write dispatches as a send-through builtin (log's mechanic) —
+            // `db.transact(tx, triples)` / `db.retract(tx, triples)`,
+            // outputs-first tx slot (ADR-0006); the base handler in `send`
+            // is the default approver.
+            ("db.transact", 2) => builtins::db_write2(self, args, cont, Op::Assert),
+            ("db.retract", 2) => builtins::db_write2(self, args, cont, Op::Retract),
             // The list and map operation vocabulary (stdlib.md
             // "Lists"/"Maps"). `list.member`/`map.item` are generators (the
             // Cont::ListItems/MapItems state, the range/db.datom resume
@@ -2104,8 +2187,8 @@ impl Machine {
                     }
                     Predicate::Define { name, clause } => {
                         // Stage 3 (ADR-0048): the definition transacts — one
-                        // self-approved command in the write stand-ins' mold
-                        // (auto-minted UUIDv7 command id, cancellation
+                        // boundary-internal command in ADR-0049's shape (the
+                        // clause value stamped as the command, cancellation
                         // observed first, ADR-0044 decision 7; never rolled
                         // back by backtracking; binds no variables — the
                         // clause carries its own scope, calls alpha-rename it
@@ -2978,7 +3061,7 @@ mod tests {
         let (steps, logs) = run_with_log(concat!(
             "list.collect(xs, [x]:: range.to(x, 1, 3), log(\"go\"), ",
             "try x = 1, db.datom(thing.one(), attr.n(), v), log([\"read\", v]) then ok() ",
-            "else db.transact([[thing.one(), attr.n(), x]]) end end)"
+            "else db.transact(_, [[thing.one(), attr.n(), x]]) end end)"
         ));
         assert_eq!(steps.len(), 1);
         let b = steps[0].as_ref().unwrap();
@@ -3560,7 +3643,7 @@ span.b(
     /// walk — the same harness the glossary test runner uses).
     fn machine_loaded(text: &str) -> Machine {
         let mut m = Machine::new();
-        crate::glossary::load_glossary_into(&mut m.db, &mut m.checkout, text)
+        crate::glossary::load_glossary_into(&mut m.db, &mut m.checkout, text, None)
             .expect("fixture load failed");
         for d in m
             .checkout
@@ -3658,8 +3741,11 @@ span.b(
         let donor = m.idents.resolve("twice.over").unwrap();
         let predicate_attr = m.idents.resolve("predicate").unwrap();
         let donor_clause = m.checkout.attr_values(donor, predicate_attr).pop().unwrap();
-        m.transact(vec![(Op::Assert, target, predicate_attr, donor_clause)])
-            .expect("transact failed");
+        m.transact(
+            vec![(Op::Assert, target, predicate_attr, donor_clause.clone())],
+            donor_clause,
+        )
+        .expect("transact failed");
         // both clauses are 2-param; the call matches both — clause 1's
         // solutions, then clause 2's (clause-index order, ADR-0048)
         let steps = ask_on(&mut m, "double.it(out, 1)");
@@ -3703,8 +3789,11 @@ span.b(
         let donor = m.idents.resolve("span.b").unwrap();
         let predicate_attr = m.idents.resolve("predicate").unwrap();
         let donor_clause = m.checkout.attr_values(donor, predicate_attr)[0].clone();
-        m.transact(vec![(Op::Assert, target, predicate_attr, donor_clause)])
-            .expect("transact failed");
+        m.transact(
+            vec![(Op::Assert, target, predicate_attr, donor_clause.clone())],
+            donor_clause,
+        )
+        .expect("transact failed");
         // clause 1 enumerates 0, 1, 2; clause 2 binds 90 — clause-index order
         // is the outermost ordering key (ADR-0048 decision 1), so the inner
         // generator's solutions all precede the second clause's
@@ -5045,8 +5134,13 @@ span.b(
         let items = parse_top(src).expect("parse failed");
         let mut machine = Machine::new();
         let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
-        crate::glossary::load_glossary_into(&mut machine.db, &mut machine.checkout, &glossary)
-            .expect("glossary load failed");
+        crate::glossary::load_glossary_into(
+            &mut machine.db,
+            &mut machine.checkout,
+            &glossary,
+            None,
+        )
+        .expect("glossary load failed");
         let ident_datoms: Vec<Datom> = machine
             .checkout
             .datoms(None, Some(crate::idents::DB_IDENT), None)
@@ -5660,7 +5754,7 @@ span.b(
         ];
         machine
             .db
-            .transact(&mut machine.checkout, uuid::Uuid::nil(), datoms)
+            .transact(&mut machine.checkout, None, datoms)
             .expect("sub-enum edges transact");
         let items =
             parse_top("catch(db.error(err):: log(err) end, [throw(toy.case(7))])").expect("parse");
@@ -5978,7 +6072,7 @@ span.b(
     #[test]
     fn writes_round_trip_and_probes_match() {
         let runs = run_entries(&[
-            "db.transact([[thing.one(), attr.color(), 1], [thing.two(), attr.color(), 2]])",
+            "db.transact(_, [[thing.one(), attr.color(), 1], [thing.two(), attr.color(), 2]])",
             // all-bound probe (EavtProbe): ground slots test membership
             "db.datom(thing.one(), attr.color(), 1)",
             "db.datom(thing.one(), attr.color(), 2)",
@@ -6002,7 +6096,7 @@ span.b(
     #[test]
     fn datom_shapes_end_to_end() {
         let runs = run_entries(&[
-            "db.transact([[thing.a(), attr.x(), 1], [thing.b(), attr.x(), 2], [thing.a(), attr.y(), 3]])",
+            "db.transact(_, [[thing.a(), attr.x(), 1], [thing.b(), attr.x(), 2], [thing.a(), attr.y(), 3]])",
             // entity+attr (EAVT range on the (e,a) prefix)
             "db.datom(thing.a(), at, v)",
             // attr-only (AEVT range)
@@ -6011,8 +6105,9 @@ span.b(
             "db.datom(thing.a(), a, v)",
             // value-only (scan + value filter)
             "db.datom(e, a, 2)",
-            // scan (nothing bound): every datom — 14 seed idents + the seeding
-            // tx's own command datom + 3 data + this tx's command datom
+            // scan (nothing bound): every datom — 14 seed idents + 3 data +
+            // this tx's command datom (the boot/seed transactions carry
+            // none — ADR-0049's genesis exemption)
             "n = [1 for db.datom(e, a, v)]",
         ]);
         // entity+attr: thing.a's datoms (attr.x@1, attr.y@3) in attr-uuid
@@ -6046,28 +6141,28 @@ span.b(
         );
         // scan: 18 (core idents — predicate joined at ADR-0048 stage 3's
         // defines-transact seeding, db.error.message at the message-table
-        // migration; ok/fail included) + 1 ident-tx command + 22 core
-        // schema-graph seeds (ADR-0034's receiver-head matching reads them)
-        // + 1 schema-tx command + 3 data + 1 data-tx command + 15
-        // message-table seeds (the 7 case names' db.ident registrations,
-        // the 7 message clauses, 1 load-tx command — ADR-0048)
+        // migration; ok/fail included) + the core schema-graph seeds
+        // (ADR-0034's receiver-head matching reads them) + 3 data + 1
+        // data-tx command (the db.transact stamp — the submitted triples
+        // list, ADR-0049) + 14 message-table seeds (the 7 case names'
+        // db.ident registrations, the 7 message clauses); the boot/seed/load
+        // transactions carry NO command datom (the genesis exemption,
+        // ADR-0049 decision 3 — their nil stamps retired at the migration)
         let n = list_binding(runs[5][0].as_ref().unwrap(), "n");
         assert_eq!(
             n.len(),
-            18 + 1
-                + crate::idents::SCHEMA_MEMBERSHIP_SEEDS.len()
+            18 + crate::idents::SCHEMA_MEMBERSHIP_SEEDS.len()
                 + crate::idents::SCHEMA_EXTENDS_SEEDS.len()
-                + 1
                 + 3
                 + 1
-                + 15
+                + 14
         );
     }
 
     #[test]
     fn datom_non_ref_slots_fail_never_error() {
         let runs = run_entries(&[
-            "db.transact([[thing.e(), attr.k(), 1]])",
+            "db.transact(_, [[thing.e(), attr.k(), 1]])",
             // entity/attr slots hold uuid values: a ground non-ref slot can
             // never match — fail, never an error (pinned decision 4)
             "db.datom(5, attr.k(), v)",
@@ -6092,14 +6187,14 @@ span.b(
             // one entity, values asserted in separate txs: the AEVT order
             // within (attr, entity) is value-ascending — deterministic
             // without predicting uuid order
-            "db.transact([[thing.e(), attr.k(), 3]])",
-            "db.transact([[thing.e(), attr.k(), 1]])",
-            "db.transact([[thing.e(), attr.k(), 2]])",
+            "db.transact(_, [[thing.e(), attr.k(), 3]])",
+            "db.transact(_, [[thing.e(), attr.k(), 1]])",
+            "db.transact(_, [[thing.e(), attr.k(), 2]])",
             // db.datom feeding list.collect preserves index order
             "l = [v for db.datom(thing.e(), attr.k(), v)]",
             // duplicate assert (same value, new tx, no retract): matches
             // twice, adjacent (tx is the final key component)
-            "db.transact([[thing.e(), attr.k(), 2]])",
+            "db.transact(_, [[thing.e(), attr.k(), 2]])",
             "l2 = [v for db.datom(thing.e(), attr.k(), v)]",
         ]);
         let l = list_binding(runs[3][0].as_ref().unwrap(), "l");
@@ -6114,13 +6209,13 @@ span.b(
     #[test]
     fn retracted_datoms_absent_from_every_shape() {
         let runs = run_entries(&[
-            "db.transact([[thing.e(), attr.k(), 7]])",
+            "db.transact(_, [[thing.e(), attr.k(), 7]])",
             "db.datom(thing.e(), attr.k(), 7)",
-            "db.retract([[thing.e(), attr.k(), 7]])",
+            "db.retract(_, [[thing.e(), attr.k(), 7]])",
             "db.datom(thing.e(), attr.k(), 7)",
             "db.datom(e, attr.k(), v)",
             // re-assert visible again
-            "db.transact([[thing.e(), attr.k(), 7]])",
+            "db.transact(_, [[thing.e(), attr.k(), 7]])",
             "db.datom(thing.e(), attr.k(), 7)",
         ]);
         assert_eq!(runs[1].len(), 1);
@@ -6137,8 +6232,8 @@ span.b(
         // enumeration would see the new rows and loop forever; with
         // snapshot-at-call it exhausts.
         let runs = run_entries(&[
-            "db.transact([[thing.one(), attr.s(), 1], [thing.two(), attr.s(), 2]])",
-            "snap(x):: db.datom(e, attr.s(), x), db.transact([[thing.extra(), attr.s(), 99]]), fail() end",
+            "db.transact(_, [[thing.one(), attr.s(), 1], [thing.two(), attr.s(), 2]])",
+            "snap(x):: db.datom(e, attr.s(), x), db.transact(_, [[thing.extra(), attr.s(), 99]]), fail() end",
             "snap(x)",
             // a FRESH enumeration sees the writes made while the
             // choicepoint was live: one 99 per held candidate (2)
@@ -6156,19 +6251,19 @@ span.b(
     #[test]
     fn avet_gating_and_the_non_retro_indexing_gap() {
         let runs = run_entries(&[
-            "db.transact([[thing.one(), attr.u(), 1], [thing.two(), attr.u(), 2]])",
+            "db.transact(_, [[thing.one(), attr.u(), 1], [thing.two(), attr.u(), 2]])",
             // (attr, value) before declaration: AEVT range + value filter
             "db.datom(e, attr.u(), 1)",
             // declare AVET (metadata datoms take effect before data datoms
             // within a tx — here there are none)
-            "db.transact([[attr.u(), db.index(), db.index.avet()]])",
+            "db.transact(_, [[attr.u(), db.index(), db.index.avet()]])",
             // question #55, observed end-to-end: sky's-style pre-declaration
             // value is invisible to the (attr, value) shape now
             "db.datom(e, attr.u(), 1)",
             // attr-only still sees both rows (AEVT is unconditional)
             "l = [v for db.datom(e, attr.u(), v)]",
             // metadata-then-data in ONE tx: the data datom lands in AVET
-            "db.transact([[thing.three(), attr.v(), 9], [attr.v(), db.index(), db.index.avet()]])",
+            "db.transact(_, [[thing.three(), attr.v(), 9], [attr.v(), db.index(), db.index.avet()]])",
             "db.datom(e, attr.v(), 9)",
         ]);
         assert_eq!(runs[1].len(), 1, "pre-declaration: visible via AEVT filter");
@@ -6189,14 +6284,14 @@ span.b(
     #[test]
     fn unique_constraint_throw_including_the_pre_declaration_backstop() {
         let runs = run_entries(&[
-            "db.transact([[thing.holder(), attr.un(), 7]])",
+            "db.transact(_, [[thing.holder(), attr.un(), 7]])",
             // declare unique: the declaration-time state has holder@7
-            "db.transact([[attr.un(), db.constraint(), db.constraint.unique()]])",
+            "db.transact(_, [[attr.un(), db.constraint(), db.constraint.unique()]])",
             // a NEW entity claiming 7: rejected via the lookup backstop
             // (AVET ∪ scan), so the pre-declaration holder is still seen
-            "db.transact([[other.claimant(), attr.un(), 7]])",
+            "db.transact(_, [[other.claimant(), attr.un(), 7]])",
             // and the rejection is the standard error value, catchable as data
-            "catch(db.error.constraint(en, at, c):: log(c) end, [db.transact([[other.claimant(), attr.un(), 7]])])",
+            "catch(db.error.constraint(en, at, c):: log(c) end, [db.transact(_, [[other.claimant(), attr.un(), 7]])])",
         ]);
         let (head, items) = err_box_of(&runs[2][0]);
         assert_eq!(head, crate::idents::id("db.error.constraint"));
@@ -6227,9 +6322,9 @@ span.b(
         // collision (db.rs's pinned unique semantics — TxError doc: the pair
         // must go unclaimed by any OTHER entity post-tx)
         let runs = run_entries(&[
-            "db.transact([[thing.holder(), attr.un(), 7]])",
-            "db.transact([[attr.un(), db.constraint(), db.constraint.unique()]])",
-            "db.transact([[thing.holder(), attr.un(), 7]])",
+            "db.transact(_, [[thing.holder(), attr.un(), 7]])",
+            "db.transact(_, [[attr.un(), db.constraint(), db.constraint.unique()]])",
+            "db.transact(_, [[thing.holder(), attr.un(), 7]])",
         ]);
         assert_eq!(runs[2].len(), 1, "same-entity re-assert succeeds");
     }
@@ -6237,10 +6332,10 @@ span.b(
     #[test]
     fn one_constraint_rejects_retraction_of_an_unasserted_value() {
         let runs = run_entries(&[
-            "db.transact([[thing.e(), attr.one(), 1], [attr.one(), db.constraint(), db.constraint.one()]])",
+            "db.transact(_, [[thing.e(), attr.one(), 1], [attr.one(), db.constraint(), db.constraint.one()]])",
             // one: enforced by explicit retraction (ADR-0009) — a retract of
             // a never-asserted value is rejected at commit
-            "db.retract([[thing.e(), attr.one(), 99]])",
+            "db.retract(_, [[thing.e(), attr.one(), 99]])",
         ]);
         let (head, items) = err_box_of(&runs[1][0]);
         assert_eq!(head, crate::idents::id("db.error.constraint"));
@@ -6254,10 +6349,10 @@ span.b(
     fn required_declaration_stranding_surfaces_through_the_throw() {
         let runs = run_entries(&[
             // member belongs to schema sch and carries no value of attr.rr
-            "db.transact([[thing.member(), db.schema(), thing.sch()]])",
+            "db.transact(_, [[thing.member(), db.schema(), thing.sch()]])",
             // declaring the requirement scans every current member: the
             // stranded member fails the declaration at commit
-            "db.transact([[thing.sch(), db.schema.attr_required(), attr.rr()]])",
+            "db.transact(_, [[thing.sch(), db.schema.attr_required(), attr.rr()]])",
         ]);
         let (head, items) = err_box_of(&runs[1][0]);
         assert_eq!(head, crate::idents::id("db.error.constraint"));
@@ -6288,51 +6383,224 @@ span.b(
         // assert never binds: the unbound value slot is the NonGroundValue
         // rejection, thrown as the stand-in type mismatch
         mismatch(
-            "x = 5, db.transact([[thing.e(), attr.k(), y]])",
+            "x = 5, db.transact(_, [[thing.e(), attr.k(), y]])",
             "ground",
             "var",
         );
         // decode errors (wrong shapes are type mismatches, not misses)
-        mismatch("db.transact(42)", "[entity, attr, value]", "int");
-        mismatch("db.transact(\"no\")", "[entity, attr, value]", "string");
-        mismatch("db.transact(unbound)", "[entity, attr, value]", "var");
-        mismatch("db.transact({1 => 2})", "[entity, attr, value]", "map");
-        mismatch("db.transact([thing.e()])", "[entity, attr, value]", "box");
+        mismatch("db.transact(_, 42)", "[entity, attr, value]", "int");
+        mismatch("db.transact(_, \"no\")", "[entity, attr, value]", "string");
+        mismatch("db.transact(_, unbound)", "[entity, attr, value]", "var");
+        mismatch("db.transact(_, {1 => 2})", "[entity, attr, value]", "map");
         mismatch(
-            "db.transact([[thing.e(), attr.k()]])",
+            "db.transact(_, [thing.e()])",
             "[entity, attr, value]",
             "box",
         );
         mismatch(
-            "db.transact([[thing.e(), attr.k(), 1, 2]])",
+            "db.transact(_, [[thing.e(), attr.k()]])",
             "[entity, attr, value]",
             "box",
         );
         mismatch(
-            "db.transact([[5, attr.k(), 1]])",
+            "db.transact(_, [[thing.e(), attr.k(), 1, 2]])",
+            "[entity, attr, value]",
+            "box",
+        );
+        mismatch(
+            "db.transact(_, [[5, attr.k(), 1]])",
             "[entity, attr, value]",
             "int",
         );
         mismatch(
-            "db.transact([[thing.e(), \"str\", 1]])",
+            "db.transact(_, [[thing.e(), \"str\", 1]])",
             "[entity, attr, value]",
             "string",
         );
         // an unbound entity slot is not a ref value either (its trail var is
         // not a 0-item box)
         mismatch(
-            "db.transact([[e, attr.k(), 1]])",
+            "db.transact(_, [[e, attr.k(), 1]])",
             "[entity, attr, value]",
             "var",
         );
         // retract decodes identically
-        mismatch("db.retract(42)", "[entity, attr, value]", "int");
+        mismatch("db.retract(_, 42)", "[entity, attr, value]", "int");
+    }
+
+    #[test]
+    fn the_write_command_rides_the_channel_and_names_its_transaction() {
+        // T4.2 (ADR-0049): the write is a send; the base handler — the
+        // default approver — commits and the committing solution binds the
+        // committed transaction's id (decision 6, outputs-first); the
+        // transaction records the command — the submitted triples list,
+        // stamped verbatim (decision 3) — readable back through the
+        // ordinary read path.
+        let runs = run_entries(&[
+            "db.transact(tx, [[thing.e(), attr.k(), 1]])",
+            "db.datom(tx, db.tx.command(), [[thing.e(), attr.k(), 1]])",
+        ]);
+        assert_eq!(runs[0].len(), 1);
+        let tx = get(runs[0][0].as_ref().unwrap(), "tx");
+        // the output slot binds a uuid value (a 0-item box, ADR-0019)
+        let (tag, items) = tx.resolve_box().expect("tx is a box");
+        assert!(items.is_empty() && tag != uuid::Uuid::nil());
+        // the stamp round-trips: the command value IS the submitted batch
+        // (and the read names the same transaction — exactly one match)
+        assert_eq!(runs[1].len(), 1);
+        assert_eq!(get(runs[1][0].as_ref().unwrap(), "tx"), tx);
+    }
+
+    #[test]
+    fn db_retract_stamps_its_batch_too() {
+        // the retraction half of the vocabulary mirrors the write: the
+        // committed retraction transaction records the retraction batch —
+        // read back through the tx slot the committing solution bound
+        let runs = run_entries(&[
+            "db.transact(_, [[thing.e(), attr.k(), 1]])",
+            concat!(
+                "db.retract(tx, [[thing.e(), attr.k(), 1]]), ",
+                "db.datom(tx, db.tx.command(), [[thing.e(), attr.k(), 1]]), ",
+                "n = [1 for db.datom(thing.e(), attr.k(), v)]"
+            ),
+        ]);
+        // the retraction committed, its own transaction carries the batch,
+        // and the datom is gone
+        assert_eq!(runs[1].len(), 1);
+        let n = list_binding(runs[1][0].as_ref().unwrap(), "n");
+        assert!(n.is_empty());
+    }
+
+    #[test]
+    fn a_policy_scope_vetoes_by_failure_and_nothing_commits() {
+        // ADR-0049 decision 1's silent veto: by head-match commitment a
+        // failed interposed handler gives the send zero solutions and never
+        // falls through to the base handler — the write never happens.
+        let items = parse_top(concat!(
+            "provide(db.transact(tx, ts):: fail() end, [",
+            "  db.transact(tx, [[thing.e(), attr.k(), 1]])])"
+        ))
+        .expect("parse failed");
+        let mut machine = Machine::new();
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");
+        let mut sols = machine.ask(predicate, named);
+        assert!(
+            sols.by_ref().next().is_none(),
+            "the vetoed send has no solutions"
+        );
+        // and the session basis is untouched — a later ask (the provide's
+        // extent gone) reads no datom
+        let steps = ask_on(&mut machine, "n = [1 for db.datom(e, attr.k(), v)]");
+        let n = list_binding(steps[0].as_ref().unwrap(), "n");
+        assert!(n.is_empty());
+    }
+
+    #[test]
+    fn a_policy_scope_throws_a_loud_decline_and_nothing_commits() {
+        // ADR-0049 decision 1's loud decline: the abortive escape unwinds
+        // from the send site, catchable per the splice; the transaction
+        // never happens.
+        let items = parse_top(concat!(
+            "provide(db.transact(tx, ts):: throw(declined(1)) end, [",
+            "  catch(E:: ok() end, [db.transact(tx, [[thing.e(), attr.k(), 1]])])])"
+        ))
+        .expect("parse failed");
+        let mut machine = Machine::new();
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");
+        let mut sols = machine.ask(predicate, named);
+        let steps: Vec<_> = sols
+            .by_ref()
+            .map(|sol| sol.map(|sol| sol.bindings))
+            .collect();
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            get(steps[0].as_ref().unwrap(), "E"),
+            Value::box_(crate::idents::id("declined"), vec![Value::int(1)])
+        );
+        let steps = ask_on(&mut machine, "n = [1 for db.datom(e, attr.k(), v)]");
+        let n = list_binding(steps[0].as_ref().unwrap(), "n");
+        assert!(n.is_empty());
+    }
+
+    #[test]
+    fn delegation_by_re_send_reaches_the_base_handler_and_commits() {
+        // ADR-0049 decision 1's delegation: the handler re-sends the command
+        // — skip-self (a running receiver is not its own receiver) makes it
+        // serviceable at the base handler; the commit binds the handler's
+        // own tx param, and the send's solution carries it out.
+        let items = parse_top(concat!(
+            "provide(db.transact(tx, ts):: db.transact(tx, ts) end, [",
+            "  db.transact(tx, [[thing.e(), attr.k(), 1]])])"
+        ))
+        .expect("parse failed");
+        let mut machine = Machine::new();
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");
+        let mut sols = machine.ask(predicate, named);
+        let steps: Vec<_> = sols
+            .by_ref()
+            .map(|sol| sol.map(|sol| sol.bindings))
+            .collect();
+        assert_eq!(steps.len(), 1);
+        let tx = get(steps[0].as_ref().unwrap(), "tx");
+        assert!(tx.ref_id().is_some());
+        // the delegated command committed — the datom is live and the
+        // transaction records the batch
+        let steps = ask_on(
+            &mut machine,
+            concat!(
+                "n = [1 for db.datom(e, attr.k(), v)], db.datom(tx, db.tx.command(),",
+                "    [[thing.e(), attr.k(), 1]])"
+            ),
+        );
+        assert_eq!(steps.len(), 1);
+    }
+
+    #[test]
+    fn define_transactions_stamp_the_clause_value_as_their_command() {
+        // ADR-0049 decisions 3/5: the boundary-internal write path stamps its
+        // subject — a definition's clause value — so the record stays
+        // universal even though defines never ride the channel.
+        let mut m = Machine::new();
+        let steps = ask_on(&mut m, "double.it(n, out):: out = n end");
+        assert_eq!(steps.len(), 1);
+        let entity = m.idents.resolve("double.it").unwrap();
+        let stored = m
+            .checkout
+            .attr_values(entity, crate::idents::PREDICATE)
+            .pop()
+            .expect("the clause is stored");
+        let stamped: Vec<&Datom> =
+            m.db.datoms()
+                .filter(|d| d.attribute == crate::idents::DB_TX_COMMAND)
+                .collect();
+        assert_eq!(
+            stamped.len(),
+            1,
+            "the define is the session's one stamped tx"
+        );
+        assert_eq!(stamped[0].value, stored);
+    }
+
+    #[test]
+    fn boot_transactions_carry_no_command_datom() {
+        // ADR-0049 decision 3: boot/seed transactions carry no command —
+        // absence is the conventional marker (the nil-uuid convention
+        // retired). A fresh machine's only stamped transaction is none:
+        // seeding wrote no db.tx.command datom.
+        let m = Machine::new();
+        let stamped =
+            m.db.datoms()
+                .any(|d| d.attribute == crate::idents::DB_TX_COMMAND);
+        assert!(!stamped);
     }
 
     #[test]
     fn transact_in_a_loop_mutates_per_iteration() {
         let runs = run_entries(&[
-            "range.to(x, 1, 4), db.transact([[thing.t(), attr.k(), x]])",
+            "range.to(x, 1, 4), db.transact(_, [[thing.t(), attr.k(), x]])",
             "l = [v for db.datom(thing.t(), attr.k(), v)]",
         ]);
         // one solution per iteration; the effects persist (never rolled back)
@@ -6344,7 +6612,7 @@ span.b(
     #[test]
     fn datom_partially_ground_value_slot_unifies_per_solution() {
         let runs = run_entries(&[
-            "db.transact([[thing.one(), attr.k(), wrapper(9)], [thing.two(), attr.k(), wrapper(11)]])",
+            "db.transact(_, [[thing.one(), attr.k(), wrapper(9)], [thing.two(), attr.k(), wrapper(11)]])",
             // plans as a free slot, unifies per solution (database.md)
             "vs = [w for db.datom(thing.one(), attr.k(), wrapper(w))]",
             "ws = [w for db.datom(e, attr.k(), wrapper(w))]",
@@ -6359,7 +6627,7 @@ span.b(
     #[test]
     fn query_join_permutation_and_the_out_map() {
         let runs = run_entries(&[
-            "db.transact([[thing.one(), attr.bg(), 1], [thing.two(), attr.bg(), 2], [thing.one(), attr.fg(), 10], [thing.two(), attr.fg(), 20]])",
+            "db.transact(_, [[thing.one(), attr.bg(), 1], [thing.two(), attr.bg(), 2], [thing.one(), attr.fg(), 10], [thing.two(), attr.fg(), 20]])",
             // the transcript's entry 6: the (attr, value) pattern plans
             // ahead of the attr-only pattern; the literal 10 enters as a
             // bound constant
@@ -6446,7 +6714,7 @@ span.b(
         // outer pattern is multi-row, and only its second row's entity has
         // the inner pattern's datom
         let runs = run_entries(&[
-            "db.transact([[thing.mx(), attr.p(), 1], [thing.my(), attr.p(), 2], [thing.my(), attr.q(), 5]])",
+            "db.transact(_, [[thing.mx(), attr.p(), 1], [thing.my(), attr.p(), 2], [thing.my(), attr.q(), 5]])",
             "db.query(out, [db.datom(e, attr.p(), v), db.datom(e, attr.q(), w)])",
         ]);
         assert_eq!(runs[1].len(), 1, "exactly the (my, 2, 5) combination");
@@ -6461,7 +6729,7 @@ span.b(
 
     #[test]
     fn query_permutation_safety_and_planner_determinism() {
-        let seed = "db.transact([[thing.one(), attr.k(), 1], [thing.two(), attr.k(), 1], [thing.three(), attr.k(), 2]])";
+        let seed = "db.transact(_, [[thing.one(), attr.k(), 1], [thing.two(), attr.k(), 1], [thing.three(), attr.k(), 2]])";
         // a query whose written order is pessimal (the selective pattern
         // written last) yields the same solution set as its hand-ordered
         // equivalent (the planner permutes within the unit)
@@ -6536,7 +6804,7 @@ span.b(
         let mut machine = Machine::new();
         run_entry(
             &mut machine,
-            "db.transact([[thing.e(), attr.k(), 1], [thing.e(), attr.k(), 2]])",
+            "db.transact(_, [[thing.e(), attr.k(), 1], [thing.e(), attr.k(), 2]])",
         );
         let items = parse_top("db.datom(thing.e(), attr.k(), v), log(v)").expect("parse");
         let (predicate, named) =
@@ -6554,7 +6822,7 @@ span.b(
         // rendering it by name is possible only through the sync
         run_entry(
             &mut machine,
-            "db.transact([[thing.e(), db.ident(), \"fresh.name\"]])",
+            "db.transact(_, [[thing.e(), db.ident(), \"fresh.name\"]])",
         );
         // resolution-as-predicate: a user clause over the pattern predicate — there is
         // no db.ident builtin (the high layer is user space, ADR-0021)
@@ -6773,7 +7041,7 @@ span.b(
     /// and the evaluation is silent (zero solutions, no error).
     #[test]
     fn write_stand_ins_observe_cancellation() {
-        let items = parse_top("db.transact([[thing.e(), attr.k(), 1]])").expect("parse failed");
+        let items = parse_top("db.transact(_, [[thing.e(), attr.k(), 1]])").expect("parse failed");
         let mut machine = Machine::new();
         let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");

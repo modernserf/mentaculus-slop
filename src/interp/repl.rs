@@ -289,25 +289,32 @@ fn load_file(machine: &mut Machine, path: &str) -> Result<String, String> {
     }
     let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
     // the session basis is the transaction's target: the loaded datoms land
-    // in machine.checkout directly, so subsequent reads see them
-    let summary =
-        match crate::glossary::load_glossary_into(&mut machine.db, &mut machine.checkout, &text) {
-            Ok(summary) => summary,
-            Err(crate::glossary::LoadError::Parse(errors)) => {
-                let first = &errors[0];
-                let (line, col) = line_col(&text, first.span.start);
-                return Err(format!("{} (line {line}, col {col})", first.message));
-            }
-            Err(e) => {
-                return match e.position() {
-                    Some(span) => {
-                        let (line, col) = line_col(&text, span.start);
-                        Err(format!("{} (line {line}, col {col})", e.message()))
-                    }
-                    None => Err(e.message()),
-                };
-            }
-        };
+    // in machine.checkout directly, so subsequent reads see them. The
+    // load's command is its provenance — the loaded path (ADR-0049
+    // decision 5: the operator typed it; the record stays universal).
+    let provenance = crate::value::Value::string(path.to_string());
+    let summary = match crate::glossary::load_glossary_into(
+        &mut machine.db,
+        &mut machine.checkout,
+        &text,
+        Some(provenance),
+    ) {
+        Ok(summary) => summary,
+        Err(crate::glossary::LoadError::Parse(errors)) => {
+            let first = &errors[0];
+            let (line, col) = line_col(&text, first.span.start);
+            return Err(format!("{} (line {line}, col {col})", first.message));
+        }
+        Err(e) => {
+            return match e.position() {
+                Some(span) => {
+                    let (line, col) = line_col(&text, span.start);
+                    Err(format!("{} (line {line}, col {col})", e.message()))
+                }
+                None => Err(e.message()),
+            };
+        }
+    };
     let ident_datoms: Vec<Datom> = machine
         .checkout
         .datoms(None, Some(crate::idents::DB_IDENT), None)
@@ -369,7 +376,7 @@ mod tests {
         // only through out), report unbound — the REPL's standing named-var
         // reporting prints them as `_` lines after the out line.
         let input = concat!(
-            "db.transact([[sky(), db.ident(), \"sky\"], [sea(), db.ident(), \"sea\"], ",
+            "db.transact(_, [[sky(), db.ident(), \"sky\"], [sea(), db.ident(), \"sea\"], ",
             "[sky(), color.background(), 1], [sea(), color.background(), 2], ",
             "[sky(), color.foreground(), 10], [sea(), color.foreground(), 20]])\n",
             "\n",
@@ -392,22 +399,22 @@ mod tests {
             "\n",
             "db.datom(e, db.ident(), \"sea\")\n",
             "\n",
-            "db.transact([[color.background(), db.constraint(), db.constraint.unique()], ",
+            "db.transact(_, [[color.background(), db.constraint(), db.constraint.unique()], ",
             "[color.background(), db.index(), db.index.avet()]])\n",
             "\n",
             "db.datom(e, color.background(), 1)\n",
             "db.datom(e, color.background(), v)\n",
             ";\n;\n",
-            "db.transact([[magenta(), db.ident(), \"magenta\"], [magenta(), color.background(), 2]])\n",
-            "catch(db.error.constraint(en, at, c):: log(c) end, [db.transact([[sea(), color.background(), 2]])])\n",
+            "db.transact(_, [[magenta(), db.ident(), \"magenta\"], [magenta(), color.background(), 2]])\n",
+            "catch(db.error.constraint(en, at, c):: log(c) end, [db.transact(_, [[sea(), color.background(), 2]])])\n",
             "\n",
-            "db.retract([[sea(), color.background(), 2]])\n",
+            "db.retract(_, [[sea(), color.background(), 2]])\n",
             "\n",
-            "db.transact([[magenta(), db.ident(), \"magenta\"], [magenta(), color.background(), 2]])\n",
+            "db.transact(_, [[magenta(), db.ident(), \"magenta\"], [magenta(), color.background(), 2]])\n",
             "\n",
             "db.datom(e, color.background(), 2)\n",
             "\n",
-            "x = 5, db.transact([[sea(), color.background(), y]])\n",
+            "x = 5, db.transact(_, [[sea(), color.background(), y]])\n",
         );
         let expected = concat!(
             "> ",
@@ -1110,6 +1117,26 @@ mod tests {
     }
 
     #[test]
+    fn load_stamps_the_path_as_its_command() {
+        // ADR-0049 decisions 3/5: a boundary-internal write stamps its
+        // subject — the `:load`'s provenance is the loaded path, so undo and
+        // tooling read what the operator pulled in. (Engine-internal loads —
+        // tests, fixtures — carry no command; absence is the marker.)
+        let mut machine = Machine::new();
+        load_file(&mut machine, crate::validator::GLOSSARY_PATH).expect("load failed");
+        let stamped: Vec<&Datom> = machine
+            .db
+            .datoms()
+            .filter(|d| d.attribute == crate::idents::DB_TX_COMMAND)
+            .collect();
+        assert_eq!(stamped.len(), 1);
+        assert_eq!(
+            stamped[0].value,
+            Value::string(crate::validator::GLOSSARY_PATH.to_string())
+        );
+    }
+
+    #[test]
     fn load_reports_read_and_parse_errors() {
         let out = session(":load /nonexistent/data.mnt\n:quit\n");
         assert!(
@@ -1153,7 +1180,7 @@ mod tests {
         // planner ranks the one-row (attr, value) pattern first, so P1
         // matches once while P2 matches three: all three must enumerate.
         let input = concat!(
-            "db.transact([[x(), db.ident(), \"x\"], [x(), color.background(), 1], ",
+            "db.transact(_, [[x(), db.ident(), \"x\"], [x(), color.background(), 1], ",
             "[x(), color.background(), 2]])\n",
             "\n",
             "db.query(out, [db.datom(e, db.ident(), \"x\"), db.datom(e, a, v)])\n",
@@ -1233,7 +1260,7 @@ mod tests {
         // carries the record, and it points at the entity the derivation
         // already denoted.
         let input = concat!(
-            "db.transact([[x(), db.ident(), \"x\"], [x(), color.background(), 1]])\n",
+            "db.transact(_, [[x(), db.ident(), \"x\"], [x(), color.background(), 1]])\n",
             "\n",
             "db.datom(x(), a, v)\n",
             ";\n;\n",
@@ -1264,11 +1291,11 @@ mod tests {
         // succeeded). The query's `e` binds the record holder, which
         // renders `foo()` — the database's record wins rendering too.
         let input = concat!(
-            "db.transact([[foo(), color.background(), 1]])\n",
+            "db.transact(_, [[foo(), color.background(), 1]])\n",
             "\n",
             "db.datom(foo(), color.background(), 1)\n",
             "\n",
-            "db.transact([[bar(), db.ident(), \"foo\"]])\n",
+            "db.transact(_, [[bar(), db.ident(), \"foo\"]])\n",
             "\n",
             "db.datom(foo(), color.background(), 1)\n",
             "\n",
@@ -1306,19 +1333,19 @@ mod tests {
         // retract-only (n() falls back and yields no rows), while the
         // holder entity keeps its data under its own name.
         let input = concat!(
-            "db.transact([[n(), db.ident(), \"n\"]])\n",
+            "db.transact(_, [[n(), db.ident(), \"n\"]])\n",
             "\n",
             "db.datom(n(), db.ident(), \"n\")\n",
             "\n",
-            "db.retract([[n(), db.ident(), \"n\"]])\n",
+            "db.retract(_, [[n(), db.ident(), \"n\"]])\n",
             "\n",
             "db.datom(n(), db.ident(), \"n\")\n",
             "\n",
-            "db.transact([[m(), db.ident(), \"n\"], [m(), color.background(), 7]])\n",
+            "db.transact(_, [[m(), db.ident(), \"n\"], [m(), color.background(), 7]])\n",
             "\n",
             "db.datom(n(), color.background(), v)\n",
             "\n",
-            "db.retract([[m(), db.ident(), \"n\"]])\n",
+            "db.retract(_, [[m(), db.ident(), \"n\"]])\n",
             "\n",
             "db.datom(n(), color.background(), v)\n",
             "\n",
@@ -1361,7 +1388,7 @@ mod tests {
         // fails with zero rows, never a does-not-exist throw (which a
         // hijacked head would have produced).
         let input = concat!(
-            "db.transact([[imposter(), db.ident(), \"db.datom\"]])\n",
+            "db.transact(_, [[imposter(), db.ident(), \"db.datom\"]])\n",
             "\n",
             "db.datom(e, db.ident(), \"db.datom\")\n",
             "\n",

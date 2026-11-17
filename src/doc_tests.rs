@@ -1002,9 +1002,13 @@ fn glossary_entry_count() {
     // ui.doc.style.* role-table entities, the ui.doc.view builtin predicate,
     // and the demo.doc.scene golden scene — the doc golden pins the doc
     // view's layout (run-aware wrap, role table, link underlines)
+    // 1 more for the command stamp attr (T4.2, ADR-0049): db.tx.command —
+    // the triggering command as a value on the transaction entity; the
+    // db.transact test attr reads it back (entity-ref box form) for the
+    // write–read–undo round trip
     assert_eq!(
         entries.len(),
-        265,
+        266,
         "glossary entry count changed; update this test deliberately"
     );
 }

@@ -35,14 +35,14 @@
 //! the same entry never affects an in-flight enumeration); `db.query/2` — the
 //! planned unit, data-in/data-out, evaluated as one nested-loop join over
 //! entry-time row snapshots with the v1 shape-class planner (the placeholder
-//! stance for #52); and the **write stand-ins** `db.transact/1`/`db.retract/1`
-//! — native builtins, one transaction per call, auto-minted UUIDv7 command id
-//! (the stand-in approves itself; the flow is decided — ADR-0049 — and these
-//! migrate onto it as channel sends with the real command surface, T4.2).
-//! Like `log`, they ride no handler
-//! machinery until then; `db.error.constraint` joins the ADR-0016 enum for the
-//! constraint rejection throw (ADR-0022(g) as amended: the fourth prototype
-//! stand-in).
+//! stance for #52); and — as of T4.2 (ADR-0049) — the **command vocabulary's
+//! generic write** `db.transact/2`/`db.retract/2`: the bare call dispatches as
+//! a builtin that sends the command through the channel (`log`'s mechanic),
+//! the native root base handler approves by performing the transaction, and a
+//! user `provide` on the head interposes as a policy scope. One command, one
+//! transaction; the command value rides the transaction's `db.tx.command`
+//! attr; `db.error.constraint` joined the ADR-0016 enum for the constraint
+//! rejection throw (ADR-0022(g) as amended: the fourth prototype stand-in).
 //!
 //! The test surface (stdlib.md "Runtime vs. test assertions") is DB-resident
 //! since ADR-0025's Tier-M migration: `test.ok`/`test.fail`/`test.eq` are
@@ -347,9 +347,10 @@ pub const HEAD_NAMES: &[&str] = &[
     // Phase ⑤ (ADR-0022(g) as amended): the database surface. `db.datom`
     // dispatches as a row-walking generator (the Cont::DatomRows state);
     // `db.query` as the planned unit (Cont::QueryJoin); `db.transact`/
-    // `db.retract` as the write stand-ins (deterministic, one transaction per
-    // call, self-approved). All four feed the lowering collision check and
-    // seed the printer.
+    // `db.retract` are the command vocabulary's generic write (T4.2,
+    // ADR-0049) — send-through builtins since the migration, the base
+    // handler the default approver. All four feed the lowering collision
+    // check and seed the printer.
     "db.datom",
     "db.query",
     "db.transact",
@@ -5162,49 +5163,27 @@ pub(crate) fn constraint_ident(kind: ConstraintKind) -> uuid::Uuid {
     }
 }
 
-/// `db.transact/1` / `db.retract/1` — the write stand-ins (ADR-0022(g) as
-/// amended, the fourth prototype stand-in): each call is one transaction —
-/// a list of `[entity, attr, value]` triples (3-item list boxes; the
-/// DB-notation triples of database.md have no concrete-syntax reading yet —
-/// #2 territory — so the list form is the v1 stand-in notation) — asserted
-/// or retracted against the session basis, stamped with an auto-minted
-/// UUIDv7 command id (the approval flow is decided — ADR-0049 — and the
-/// stand-in approves itself until it migrates onto that flow with the
-/// command surface, T4.2). Like `log`, this rides no handler machinery
-/// until then; the migration makes the write a channel send.
+/// The command triples decoder — shared by the base command handler
+/// (machine.rs). Takes the materialized triples argument; returns the
+/// decoded `(entity, attr, value)` list or the standard throw value.
 ///
-/// Deterministic, single-solution: `Flow::Proceed` on success. Entity and
-/// attr slots must be ref values (`ref_id()`); the value slot is any value
-/// (groundness is `Db::transact`'s check — assert never binds). Wrong shapes
-/// anywhere throw `db.error.type_mismatch("[entity, attr, value]", received)`
-/// (a decode problem, not a miss — pinned decision 4); the received name is
-/// the offending value's type (a k-item list is a box: the arity detail
-/// lives in the expected notation). `TxError`s surface as standard throws:
-/// `NonGroundValue` → `db.error.type_mismatch("ground", "var")` ("ground" is
-/// the expected store-shape name — a stand-in choice, revisited with the
-/// transaction ADR); `ConstraintViolation` → the new
-/// `db.error.constraint(entity, attr, constraint)`. A rejected transaction
-/// writes nothing; transactions are effects and are never rolled back by
-/// backtracking.
-pub fn db_write(m: &mut Machine, args: &[Term], _cont: Option<&Cont>, op: Op) -> Flow {
-    // The write stand-ins observe cancellation (ADR-0044 decision 7): a
-    // cancelled task performs no further transactions. The flag (or a past
-    // deadline — the same observation) checked before committing terminates
-    // the calling task's evaluation with no transaction, no solutions, and
-    // no error — cancellation is silent (ADR-0011 decision 3).
-    if m.observe_deadline() {
-        return Flow::Cancelled;
-    }
-    let Some(v) = materialize(&m.subst, &args[0]) else {
-        return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
-    };
-    let d = deref_value(&m.subst, &v);
+/// Entity and attr slots must be ref values (`ref_id()`); the value slot is
+/// any value (groundness is `Db::transact`'s check — assert never binds).
+/// Wrong shapes anywhere throw `db.error.type_mismatch("[entity, attr,
+/// value]", received)` (a decode problem, not a miss — ADR-0022(g)'s pinned
+/// decision); the received name is the offending value's type (a k-item
+/// list is a box: the arity detail lives in the expected notation).
+pub(crate) fn decode_write_triples(
+    subst: &Subst,
+    v: &Value,
+) -> Result<Vec<(uuid::Uuid, uuid::Uuid, Value)>, Value> {
+    let d = deref_value(subst, v);
     let bad = |received: &str| type_mismatch("[entity, attr, value]", received);
     let ValueData::Box { id: list_id, items } = &*d.0 else {
-        return Flow::Throw(bad(d.type_name()));
+        return Err(bad(d.type_name()));
     };
     if *list_id != crate::idents::LIST {
-        return Flow::Throw(bad(d.type_name()));
+        return Err(bad(d.type_name()));
     }
     let mut triples = Vec::with_capacity(items.len());
     for item in items {
@@ -5213,10 +5192,10 @@ pub fn db_write(m: &mut Machine, args: &[Term], _cont: Option<&Cont>, op: Op) ->
             items: triple_items,
         } = &*item.0
         else {
-            return Flow::Throw(bad(item.type_name()));
+            return Err(bad(item.type_name()));
         };
         if *t_id != crate::idents::LIST || triple_items.len() != 3 {
-            return Flow::Throw(bad(item.type_name()));
+            return Err(bad(item.type_name()));
         }
         let (Some(e), Some(a)) = (triple_items[0].ref_id(), triple_items[1].ref_id()) else {
             let offending = if triple_items[0].ref_id().is_none() {
@@ -5224,7 +5203,7 @@ pub fn db_write(m: &mut Machine, args: &[Term], _cont: Option<&Cont>, op: Op) ->
             } else {
                 &triple_items[1]
             };
-            return Flow::Throw(bad(offending.type_name()));
+            return Err(bad(offending.type_name()));
         };
         // Ground-before-assert at the predicate layer (database.md: "a transaction
         // never contains an unbound var; every variable must materialize
@@ -5235,29 +5214,59 @@ pub fn db_write(m: &mut Machine, args: &[Term], _cont: Option<&Cont>, op: Op) ->
         // varrefs-as-data have no producer, so any surviving leaf is an
         // unmaterialized variable and the write is rejected (assert never
         // binds). The stored value is the fully resolved one.
-        let rv = resolve_value(&m.subst, &triple_items[2]);
-        if !resolved(&m.subst, &rv) {
-            return Flow::Throw(type_mismatch("ground", "var"));
+        let rv = resolve_value(subst, &triple_items[2]);
+        if !resolved(subst, &rv) {
+            return Err(type_mismatch("ground", "var"));
         }
         triples.push((e, a, rv));
     }
-    let triples = triples
-        .into_iter()
-        .map(|(entity, attribute, value)| (op, entity, attribute, value))
-        .collect();
-    match m.transact(triples) {
-        Ok(_) => Flow::Proceed,
-        Err(TxError::NonGroundValue { .. }) => Flow::Throw(type_mismatch("ground", "var")),
-        Err(TxError::ConstraintViolation {
+    Ok(triples)
+}
+
+/// A `TxError` from the write path as a standard throw value — the base
+/// command handler's error surface (ADR-0049 decision 7: decode errors
+/// throw `db.error.type_mismatch`, engine rejection throws
+/// `db.error.constraint`; constraint enforcement is integrity, not
+/// approval, and its rejections are unchanged by the flow).
+pub(crate) fn write_tx_error(e: TxError) -> Value {
+    match e {
+        TxError::NonGroundValue { .. } => type_mismatch("ground", "var"),
+        TxError::ConstraintViolation {
             entity,
             attribute,
             constraint,
-        }) => Flow::Throw(constraint_violation(
-            entity,
-            attribute,
-            constraint_ident(constraint),
-        )),
+        } => constraint_violation(entity, attribute, constraint_ident(constraint)),
     }
+}
+
+/// `db.transact/2` / `db.retract/2` — the command vocabulary's generic
+/// write (T4.2, ADR-0049 decision 1): `db.transact(tx, triples)` —
+/// outputs-first tx slot (ADR-0006), the triples batch (3-item `[entity,
+/// attr, value]` list boxes; the DB-notation triple has no concrete-syntax
+/// reading yet — #2 territory — so the list form is the v1 notation) in
+/// tail position. The bare call dispatches as a builtin that SENDS the
+/// command through the channel (`log`'s mechanic): the native root base
+/// handler approves by performing the transaction (decision 2's default
+/// approver), and a user `provide` on the head interposes innermost-first
+/// as a policy scope — veto by failure (head-match commitment: zero
+/// solutions, nothing committed), loud decline by throw, delegation by
+/// re-send (skip-self reaches the base handler). Materialization failure
+/// (non-ground map key) is predicate failure (ADR-0004), as for every
+/// send-through builtin. Cancellation rides the send boundary (decision 8
+/// — the send observes the flag/deadline before any receiver is
+/// consulted).
+pub fn db_write2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>, op: Op) -> Flow {
+    let Some(tx) = materialize(&m.subst, &args[0]) else {
+        return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
+    };
+    let Some(triples) = materialize(&m.subst, &args[1]) else {
+        return Flow::Fail;
+    };
+    let head = match op {
+        Op::Assert => crate::idents::id("db.transact"),
+        Op::Retract => crate::idents::id("db.retract"),
+    };
+    m.send(crate::value::Value::box_(head, vec![tx, triples]))
 }
 
 // The standard doc view (`ui.doc.view(out, doc, width)` — browser.md
@@ -7048,8 +7057,13 @@ mod tests {
         let items = parse_top(src).expect("parse failed");
         let mut machine = Machine::new();
         let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
-        crate::glossary::load_glossary_into(&mut machine.db, &mut machine.checkout, &glossary)
-            .expect("glossary load failed");
+        crate::glossary::load_glossary_into(
+            &mut machine.db,
+            &mut machine.checkout,
+            &glossary,
+            None,
+        )
+        .expect("glossary load failed");
         let ident_datoms: Vec<Datom> = machine
             .checkout
             .datoms(None, Some(crate::idents::DB_IDENT), None)
