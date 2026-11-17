@@ -537,8 +537,20 @@ impl Machine {
         for (name, _) in crate::idents::ALL {
             idents.register(name);
         }
-        let db = Db::new();
-        let checkout = db.checkout();
+        let mut db = Db::new();
+        let mut checkout = db.checkout();
+        // The message-table seeds (ADR-0048's message-table migration): the
+        // `db.error.*` case entries' `db.error.message` clause items, loaded
+        // at every boot — the boundary renderer's bare-session parity (the
+        // third ADR-0022(g) stand-in retired; the per-case knowledge lives
+        // in the clauses, identical to the real glossary's items — the drift
+        // test pins value equality).
+        crate::glossary::load_glossary_into(
+            &mut db,
+            &mut checkout,
+            crate::interp::printer::MESSAGE_CLAUSES_SOURCE,
+        )
+        .expect("message-clause seed load failed");
         let view = checkout.clone();
         let mut machine = Self {
             subst: Subst::default(),
@@ -613,6 +625,47 @@ impl Machine {
     /// be a string; non-string values skip silently — the table projects
     /// only genuine `db.ident` records. Reserved names render but never
     /// drive resolution (ADR-0023(c), guarded in `register_entity`).
+    /// The human-facing message for a standard error value (ADR-0016:
+    /// computed, never stored — the case entity's `db.error.message` clause
+    /// attr, the interface-method pattern made literal). The engine keeps
+    /// only this generic invocation: read the attr, run the clause with the
+    /// error box, assert exactly one solution carrying a string. `None` for
+    /// anything else — a case with no message attr (never, for the standard
+    /// seven: the boot seeds carry them) and non-standard values alike —
+    /// callers render as data at the boundary. The cause-chain walk lives in
+    /// the clauses (wrapped/unhandled read the inner error's attr and apply
+    /// it), so no per-case knowledge stays in Rust (ADR-0048).
+    pub(crate) fn standard_error_message(&mut self, v: &Value) -> Option<String> {
+        let (id, _) = v.resolve_box().ok()?;
+        let clauses = self
+            .checkout
+            .attr_values(id, crate::idents::DB_ERROR_MESSAGE);
+        let clause = clauses.first()?;
+        let msg_id = crate::value::VarId::scoped(0);
+        let args = Value::list(vec![
+            Value::var_trail("msg".to_string(), msg_id.clone()),
+            v.clone(),
+        ]);
+        let predicates = Predicate::Call {
+            head: "apply".to_string(),
+            args: vec![
+                builtins::value_to_term(&args).ok()?,
+                builtins::value_to_term(clause).ok()?,
+            ],
+        };
+        let mut sols = self.ask(predicates, vec![("msg".to_string(), msg_id)]);
+        let steps: Vec<_> = sols.by_ref().collect();
+        if steps.len() != 1 {
+            return None;
+        }
+        let b = steps[0].as_ref().ok()?;
+        let found = b.bindings.iter().find(|(n, _)| n == "msg")?;
+        match &*found.1.0 {
+            ValueData::String(s) => Some(s.clone()),
+            _ => None,
+        }
+    }
+
     pub(crate) fn transact(
         &mut self,
         triples: Vec<(Op, uuid::Uuid, uuid::Uuid, Value)>,
@@ -2999,13 +3052,16 @@ mod tests {
     }
 
     /// The message a thrown value renders with at the REPL boundary (the
-    /// phase-④ native message table; `error_message` needs an ident table
-    /// only for the non-standard fallback rendering, and plain strings — the
-    /// overflow throws — need no table at all). Standard cases assert via
-    /// this: the dispatch-miss throw is now the `db.error.does_not_exist`
-    /// box, and its message text is unchanged from the string era.
+    /// message-table migration, ADR-0048: the case entity's
+    /// `db.error.message` clause attr, boot-seeded for bare sessions — the
+    /// per-case knowledge lives in the clauses, the engine keeps only this
+    /// generic invocation). Standard cases assert via this: the dispatch-miss
+    /// throw is the `db.error.does_not_exist` box, and its message text is
+    /// unchanged from the string era.
     fn thrown_message(v: &Value) -> String {
-        crate::interp::printer::error_message(v, &Idents::new()).unwrap_or_else(|| thrown_string(v))
+        let mut m = Machine::new();
+        m.standard_error_message(v)
+            .unwrap_or_else(|| thrown_string(v))
     }
 
     /// Run a snippet, returning (solutions, emitted log lines) — the effects
@@ -5980,19 +6036,23 @@ span.b(
             get(b, "e"),
             Value::box_(crate::idents::id("thing.b"), vec![])
         );
-        // scan: 17 (core idents — predicate joined at ADR-0048 stage 3's
-        // defines-transact seeding, ok/fail included) + 1 ident-tx command
-        // + 22 core schema-graph seeds (ADR-0034's receiver-head matching
-        // reads them) + 1 schema-tx command + 3 data + 1 data-tx command
+        // scan: 18 (core idents — predicate joined at ADR-0048 stage 3's
+        // defines-transact seeding, db.error.message at the message-table
+        // migration; ok/fail included) + 1 ident-tx command + 22 core
+        // schema-graph seeds (ADR-0034's receiver-head matching reads them)
+        // + 1 schema-tx command + 3 data + 1 data-tx command + 15
+        // message-table seeds (the 7 case names' db.ident registrations,
+        // the 7 message clauses, 1 load-tx command — ADR-0048)
         let n = list_binding(runs[5][0].as_ref().unwrap(), "n");
         assert_eq!(
             n.len(),
-            17 + 1
+            18 + 1
                 + crate::idents::SCHEMA_MEMBERSHIP_SEEDS.len()
                 + crate::idents::SCHEMA_EXTENDS_SEEDS.len()
                 + 1
                 + 3
                 + 1
+                + 15
         );
     }
 
@@ -6897,30 +6957,5 @@ span.b(
             results.is_empty(),
             "silent termination: no solutions, no throw"
         );
-    }
-}
-
-#[test]
-fn tmp_probe_map_pattern() {
-    let src = "grab.m({k => v}, out):: ok() end, grab.m({1 => 5}, out)";
-    let items = crate::parser::parse_top(src).expect("parse");
-    let mut machine = Machine::new();
-    let (predicate, named) =
-        crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
-    let sols: Vec<_> = machine.ask(predicate, named).collect();
-    eprintln!("map-probe steps: {}", sols.len());
-    for s in &sols {
-        eprintln!(
-            "  {:?}",
-            s.as_ref().map(|sol| sol.bindings.clone()).unwrap_err()
-        );
-    }
-    let e = machine.idents.resolve("grab.m").unwrap();
-    let vals = machine.checkout.attr_values(e, crate::idents::PREDICATE);
-    eprintln!("stored grab.m: {}", vals.len());
-    if let Some(v) = vals.first() {
-        if let Ok((_, items)) = v.resolve_box() {
-            eprintln!("params value: {:?}", &items[0]);
-        }
     }
 }

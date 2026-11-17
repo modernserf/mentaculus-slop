@@ -1318,7 +1318,7 @@ pub(crate) mod test_runner {
     /// glossary's minted v7 id, machine-materialized ones the uuid5
     /// derivation — both resolve to the name (ADR-0025's Tier-M migration
     /// moved report construction into the test clauses).
-    fn throw_detail(m: &Machine, v: &crate::value::Value) -> String {
+    fn throw_detail(m: &mut Machine, v: &crate::value::Value) -> String {
         if let Ok((head, items)) = v.resolve_box() {
             if m.idents.name(&head) == Some("report") && items.len() == 2 {
                 if let Ok(msg) = items[0].resolve_string() {
@@ -1326,7 +1326,7 @@ pub(crate) mod test_runner {
                 }
             }
         }
-        printer::error_message(v, &m.idents)
+        m.standard_error_message(v)
             .unwrap_or_else(|| printer::render_display(v, &m.idents))
     }
 
@@ -1376,7 +1376,7 @@ pub(crate) mod test_runner {
                 let verdict = match crate::interp::builtins::stored_clause_body(&m, &d.value) {
                     Err(v) => Some(format!(
                         "test clause is not runnable: {}",
-                        throw_detail(&m, &v)
+                        throw_detail(&mut m, &v)
                     )),
                     Ok((params, _body, ..)) if !params.is_empty() => {
                         // the loader's `test()` form compiles to
@@ -1389,7 +1389,7 @@ pub(crate) mod test_runner {
                         ))
                     }
                     Ok((_, body, ..)) => match m.for_each_solution(body, Vec::new()) {
-                        Err(v) => Some(throw_detail(&m, &v)),
+                        Err(v) => Some(throw_detail(&mut m, &v)),
                         Ok(entries) => {
                             if entries.is_empty() {
                                 Some("test clause had no solutions".to_string())
@@ -1413,6 +1413,58 @@ pub(crate) mod test_runner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The message-table drift test (ADR-0048): the boot-seeded message
+    /// clauses (printer.rs's MESSAGE_CLAUSES_SOURCE, loaded by
+    /// `Machine::new`) and the real glossary's case entries are the same
+    /// text compiled twice — value equality is the pin. A value drift shows
+    /// up as the real load retracting and re-asserting the message attr
+    /// (byte inequality); this test reads the seeded values, loads the real
+    /// glossary over them, and asserts every case's `db.error.message` attr
+    /// came through untouched.
+    #[test]
+    fn message_clauses_match_the_boot_seeds() {
+        use crate::interp::machine::Machine;
+        let mut m = Machine::new();
+        let cases = [
+            "db.error.type_mismatch",
+            "db.error.does_not_exist",
+            "db.error.not_found",
+            "db.error.parse",
+            "db.error.constraint",
+            "db.error.unhandled",
+            "db.error.wrapped",
+        ];
+        let seeded: Vec<_> = cases
+            .iter()
+            .map(|c| {
+                m.checkout
+                    .attr_values(crate::idents::id(c), crate::idents::DB_ERROR_MESSAGE)
+            })
+            .collect();
+        for (c, v) in cases.iter().zip(&seeded) {
+            assert_eq!(v.len(), 1, "{c} carries exactly one seeded message clause");
+        }
+        // the real glossary loads over the seeds
+        let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        crate::glossary::load_glossary_into(&mut m.db, &mut m.checkout, &text)
+            .expect("real glossary load failed");
+        for (c, before) in cases.iter().zip(&seeded) {
+            let after = m
+                .checkout
+                .attr_values(crate::idents::id(c), crate::idents::DB_ERROR_MESSAGE);
+            assert_eq!(
+                before, &after,
+                "message-clause drift on {c}: the glossary's compiled item differs from the boot seed"
+            );
+        }
+        // behavioral parity: the renderer answers over the loaded glossary
+        let err = crate::interp::builtins::does_not_exist("nope", 1);
+        assert_eq!(
+            m.standard_error_message(&err).unwrap(),
+            "nope/1 does not exist"
+        );
+    }
 
     fn load(db: &mut Db, text: &str) -> LoadSummary {
         load_glossary(db, text).unwrap_or_else(|e| panic!("load failed: {e:?}"))

@@ -40,6 +40,12 @@ pub const DB_CONSTRAINT_ONE: uuid::Uuid = uuid::uuid!("df22c821-a7ca-5e48-b362-0
 /// dispatch fallback executes (ADR-0025; ADR-0048). Core-seeded since
 /// stage 3: definitions transact in a bare session, before any glossary load.
 pub const PREDICATE: uuid::Uuid = uuid::uuid!("89029206-54e0-5939-8881-61a3693f4c6e");
+/// `db.error.message` — attribute holding a clause value: the standard error
+/// case's message implementation (the interface-method pattern made
+/// literal — computed, never stored; ADR-0016, ADR-0048's message-table
+/// migration). The boundary renderer reads it; the boot seeds carry
+/// bare-session parity.
+pub const DB_ERROR_MESSAGE: uuid::Uuid = uuid::uuid!("62528024-6c65-51af-99ca-420771f7503f");
 /// `db.constraint.unique` — constraint value: value unique across entities,
 /// enforced by lookup-before-commit via AVET.
 pub const DB_CONSTRAINT_UNIQUE: uuid::Uuid = uuid::uuid!("47827c7a-3aed-56b9-9b55-853a827cefe9");
@@ -75,9 +81,10 @@ pub const FAIL: uuid::Uuid = uuid::uuid!("b0bd6219-d853-5884-a4b1-4c82ce5e9beb")
 
 /// Every core ident as (name, id) pairs — the single source the seeding
 /// loop and tests iterate. Adding an ident later is one const plus one row.
-pub const ALL: [(&str, uuid::Uuid); 17] = [
+pub const ALL: [(&str, uuid::Uuid); 18] = [
     ("db.ident", DB_IDENT),
     ("predicate", PREDICATE),
+    ("db.error.message", DB_ERROR_MESSAGE),
     ("list", LIST),
     ("clause", CLAUSE),
     ("splat", SPLAT),

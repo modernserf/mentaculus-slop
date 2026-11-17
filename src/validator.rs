@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 pub const KNOWN_ITEMS: &[&str] = &[
     "db.constraint",
     "db.doc",
+    "db.error.message",
     "db.schema",
     "db.schema.attr",
     "db.schema.attr_required",

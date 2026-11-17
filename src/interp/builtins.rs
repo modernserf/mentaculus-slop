@@ -1810,7 +1810,7 @@ pub fn map_collect(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
 /// `subst` — materialize resolves it when the pushed call runs. An id-less
 /// var is unreachable — `debug_assert` plus the honest throw
 /// (`type_mismatch("term", received)`) instead of a panic.
-fn value_to_term(v: &Value) -> Result<Term, Value> {
+pub(crate) fn value_to_term(v: &Value) -> Result<Term, Value> {
     match &*v.0 {
         ValueData::Int(i) => Ok(Term::Int(*i)),
         ValueData::Float(f) => Ok(Term::Float(*f)),
@@ -5126,8 +5126,8 @@ pub fn db_query(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
             }
             if unify_term_value(&mut m.subst, &out, &Value::map(map)) {
                 Flow::Choice(Cont::QueryJoin {
-                    patterns,
-                    indices,
+                    patterns: patterns.to_vec(),
+                    indices: indices.to_vec(),
                     base,
                     out,
                     vars,

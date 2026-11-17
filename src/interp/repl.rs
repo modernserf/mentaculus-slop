@@ -121,7 +121,7 @@ fn evaluate(
                         // renderer's rule; unrenderable names fall back to
                         // the raw name — a label, never re-parsed)
                         let label =
-                            printer::render_ident_name(name).unwrap_or_else(|| name.clone());
+                            printer::render_ident_name(name).unwrap_or_else(|| name.to_string());
                         writeln!(out, "{label} = {}", printer::render(v, sols.idents()))?;
                     }
                 }
@@ -144,16 +144,22 @@ fn evaluate(
                 // unmatched use arrives as the reserved bubble marker, which
                 // unwraps so the SENT PREDICATE is the payload (decision 4's
                 // rendering — "forgot the handler" stays loud, with the send
-                // in slot 0). Either way it renders through the native
-                // message table — a standard error's own message, a
-                // non-standard payload bare. The wrap is a boundary concern:
-                // the kernel returns the raw payload (a future programmatic
-                // boundary does the same wrap). Emitted-log drain stays ahead
-                // of the Error line (global evaluation order).
+                // in slot 0). Either way it renders through the seeded
+                // message clauses — a standard error's own message, a
+                // non-standard payload bare (ADR-0048's message-table
+                // migration). The wrap is a boundary concern: the kernel
+                // returns the raw payload (a future programmatic boundary
+                // does the same wrap). Emitted-log drain stays ahead of the
+                // Error line (global evaluation order).
                 let payload = crate::interp::machine::unmatched_use_payload(&v);
                 let wrapped = Value::box_(crate::idents::id("db.error.unhandled"), vec![payload]);
-                let msg = printer::error_message(&wrapped, sols.idents())
-                    .unwrap_or_else(|| printer::render_display(&wrapped, sols.idents()));
+                for line in sols.take_emitted() {
+                    out.write_all(line.as_bytes())?;
+                }
+                drop(sols);
+                let msg = machine
+                    .standard_error_message(&wrapped)
+                    .unwrap_or_else(|| printer::render_display(&wrapped, &machine.idents));
                 writeln!(out, "Error: {msg}")?;
                 return Ok(());
             }

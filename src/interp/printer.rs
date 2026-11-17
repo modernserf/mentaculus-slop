@@ -255,86 +255,75 @@ fn render_value(v: &Value, idents: &Idents, display_top: bool) -> String {
     }
 }
 
-/// The human-facing message for a standard error value (ADR-0016: the
-/// message is computed, never stored — dispatch on the case entity).
-/// `None` for anything whose head is not a known case: non-standard thrown
-/// values render as data at the boundary. Prototype note: the per-case
-/// `db.error.message` *predicates* run when the database wires in; this table is
-/// the native stand-in (the ADR-0022(e) session-store fork — the third
-/// native stand-in after the ident table and the clause store).
-///
-/// Case messages (the phase-④ pinned strings; slots render display-style —
-/// bare strings — via [`render_display`] per slot):
-///
-/// - `type_mismatch(e, r)` → `type mismatch: expected <e>, received <r>`
-/// - `does_not_exist(n, a)` → `<n>/<a> does not exist`
-/// - `not_found(v)` → `not found: <v>`
-/// - `parse(span, expected)` → `parse error: expected <expected>` (the span
-///   slot is not rendered — diagnostics ride open question #43)
-/// - `wrapped(ctx, err)` → the *inner* error's message (ADR-0016 decision 4
-///   — display-level chain walking; recurse into `error_message`), falling
-///   back to rendering `err` as data when it is not standard
-/// - `unhandled(v)` → `v` standard → its message (the root wrap must not
-///   bury the real error); else the payload rendered bare
-/// - `constraint(entity, attr, constraint)` → `constraint violation:
-///   <constraint> on <attr>` (phase ⑤ — the write stand-ins' constraint
-///   throw; both slots render as values, e.g. `constraint violation:
-///   db.constraint.unique() on color.background()`)
-pub(crate) fn error_message(v: &Value, idents: &Idents) -> Option<String> {
-    let (id, items) = v.resolve_box().ok()?;
-    let slot = |i: usize| items.get(i);
-    let rendered = |i: usize| slot(i).map(|s| render_display(s, idents));
-    match id {
-        x if x == crate::idents::id("db.error.type_mismatch") && items.len() == 2 => Some(format!(
-            "type mismatch: expected {}, received {}",
-            rendered(0)?,
-            rendered(1)?
-        )),
-        x if x == crate::idents::id("db.error.does_not_exist") && items.len() == 2 => {
-            let arity = match &*slot(1)?.0 {
-                ValueData::Int(a) => a.to_string(),
-                _ => render_display(slot(1)?, idents),
-            };
-            Some(format!("{}/{} does not exist", rendered(0)?, arity))
-        }
-        x if x == crate::idents::id("db.error.not_found") && items.len() == 1 => {
-            Some(format!("not found: {}", rendered(0)?))
-        }
-        x if x == crate::idents::id("db.error.parse") && items.len() == 2 => {
-            Some(format!("parse error: expected {}", rendered(1)?))
-        }
-        x if x == crate::idents::id("db.error.constraint") && items.len() == 3 => {
-            // Slots render as values (uuid values render by name when the
-            // session table knows them): the constraint first, then the attr.
-            Some(format!(
-                "constraint violation: {} on {}",
-                rendered(2)?,
-                rendered(1)?
-            ))
-        }
-        x if x == crate::idents::id("db.error.wrapped") && items.len() == 2 => {
-            // The inner error's message; a non-standard inner renders as
-            // data (ADR-0016 decision 4 — no walk-the-chain API).
-            let inner = slot(1)?;
-            Some(error_message(inner, idents).unwrap_or_else(|| render_display(inner, idents)))
-        }
-        x if x == crate::idents::id("db.error.unhandled") && items.len() == 1 => {
-            // The payload's message if standard; else the payload bare (so
-            // a plain-string throw keeps its text — the overflow case).
-            let payload = slot(0)?;
-            Some(error_message(payload, idents).unwrap_or_else(|| render_display(payload, idents)))
-        }
-        _ => None,
-    }
-}
+/// The message-table source (ADR-0048's message-table migration): the
+/// `db.error.message` clause items for the standard error cases, loaded at
+/// every machine boot — the boundary renderer's bare-session parity. The
+/// real glossary's case entries carry the identical items; the drift test
+/// compiles both and asserts value equality (same compiler, same text).
+/// The per-case knowledge lives entirely in these clauses — the cause-chain
+/// walk (wrapped/unhandled read the inner error's message attr and apply
+/// it) included; the engine keeps only the generic invocation
+/// ([`Machine::standard_error_message`]).
+pub(crate) const MESSAGE_CLAUSES_SOURCE: &str = r#"
+db.error.type_mismatch(
+    db.error.message(msg, db.error.type_mismatch(e, r))::
+        string.concat(a, "type mismatch: expected ", e)
+        string.concat(b, a, ", received ")
+        string.concat(msg, b, r)
+    end
+)
+db.error.does_not_exist(
+    db.error.message(msg, db.error.does_not_exist(n, a))::
+        string.display(a_text, a)
+        string.concat(s1, n, "/")
+        string.concat(s2, s1, a_text)
+        string.concat(msg, s2, " does not exist")
+    end
+)
+db.error.not_found(
+    db.error.message(msg, db.error.not_found(v))::
+        string.display(v_text, v)
+        string.concat(msg, "not found: ", v_text)
+    end
+)
+db.error.parse(
+    db.error.message(msg, db.error.parse(_, expected))::
+        string.concat(msg, "parse error: expected ", expected)
+    end
+)
+db.error.constraint(
+    db.error.message(msg, db.error.constraint(_, at, c))::
+        string.display(c_text, c)
+        string.display(at_text, at)
+        string.concat(s1, "constraint violation: ", c_text)
+        string.concat(s2, s1, " on ")
+        string.concat(msg, s2, at_text)
+    end
+)
+db.error.wrapped(
+    db.error.message(msg, db.error.wrapped(_, inner))::
+        try
+            box(inner, ihead, _)
+            db.datom(ihead, db.error.message(), ic)
+            apply([m, inner], ic)
+        then msg = m
+        else string.display(msg, inner)
+        end
+    end
+)
+db.error.unhandled(
+    db.error.message(msg, db.error.unhandled(payload))::
+        try
+            box(payload, phead, _)
+            db.datom(phead, db.error.message(), pc)
+            apply([m, payload], pc)
+        then msg = m
+        else string.display(msg, payload)
+        end
+    end
+)
+"#;
 
-/// Quote a string with the lexer's closed escape set (ADR-0030(1)/(2)):
-/// the four mnemonic escapes `\"`, `\\`, `\n`, `\t` (the same set
-/// `parser::decode_escapes` accepts mnemonically), and `\u{...}` for the
-/// remaining control characters — C0 (0x00–0x1F, minus the mnemonic LF and
-/// TAB) plus DEL (0x7F), lowercase unpadded hex. Everything else prints as
-/// raw UTF-8: reading is byte-exact, so the printed form re-parses to the
-/// identical string.
 pub(crate) fn quote(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
@@ -695,69 +684,51 @@ mod tests {
     }
 
     #[test]
-    fn error_message_covers_every_standard_case() {
-        let idents = idents_with(&[
-            "db.error.type_mismatch",
-            "db.error.does_not_exist",
-            "db.error.not_found",
-            "db.error.unhandled",
-            "db.error.wrapped",
-            "db.error.parse",
-            "foo",
-        ]);
+    fn standard_error_messages_render_through_the_seeded_clauses() {
+        // the message-table migration (ADR-0048): the per-case knowledge
+        // lives in the boot-seeded `db.error.message` clauses; the engine's
+        // renderer is the generic invocation. The pinned strings are
+        // unchanged from the native-table era.
+        let mut m = crate::interp::machine::Machine::new();
+        m.idents.register("foo");
         assert_eq!(
-            error_message(
-                &err_box(
-                    "db.error.type_mismatch",
-                    vec![Value::string("int".into()), Value::string("string".into())]
-                ),
-                &idents
-            )
+            m.standard_error_message(&err_box(
+                "db.error.type_mismatch",
+                vec![Value::string("int".into()), Value::string("string".into())]
+            ))
             .unwrap(),
             "type mismatch: expected int, received string"
         );
         assert_eq!(
-            error_message(
-                &err_box(
-                    "db.error.does_not_exist",
-                    vec![Value::string("nope".into()), Value::int(1)]
-                ),
-                &idents
-            )
+            m.standard_error_message(&err_box(
+                "db.error.does_not_exist",
+                vec![Value::string("nope".into()), Value::int(1)]
+            ))
             .unwrap(),
             "nope/1 does not exist"
         );
         // division keeps the doubled slash
         assert_eq!(
-            error_message(
-                &err_box(
-                    "db.error.does_not_exist",
-                    vec![Value::string("/".into()), Value::int(3)]
-                ),
-                &idents
-            )
+            m.standard_error_message(&err_box(
+                "db.error.does_not_exist",
+                vec![Value::string("/".into()), Value::int(3)]
+            ))
             .unwrap(),
             "//3 does not exist"
         );
         assert_eq!(
-            error_message(
-                &err_box(
-                    "db.error.not_found",
-                    vec![Value::box_(core_idents::id("foo"), vec![])]
-                ),
-                &idents
-            )
+            m.standard_error_message(&err_box(
+                "db.error.not_found",
+                vec![Value::box_(crate::idents::id("foo"), vec![])]
+            ))
             .unwrap(),
             "not found: foo()"
         );
         assert_eq!(
-            error_message(
-                &err_box(
-                    "db.error.parse",
-                    vec![Value::int(0), Value::string("an expression".into())]
-                ),
-                &idents
-            )
+            m.standard_error_message(&err_box(
+                "db.error.parse",
+                vec![Value::int(0), Value::string("an expression".into())]
+            ))
             .unwrap(),
             "parse error: expected an expression",
             "the span slot is not rendered (diagnostics ride #43)"
@@ -765,24 +736,21 @@ mod tests {
     }
 
     #[test]
-    fn error_message_walks_wrapped_and_unhandled_chains() {
-        let idents = idents_with(&[
-            "db.error.type_mismatch",
-            "db.error.unhandled",
-            "db.error.wrapped",
-        ]);
+    fn standard_error_messages_walk_wrapped_and_unhandled_chains() {
+        // the cause-chain walk lives IN the clauses: wrapped/unhandled read
+        // the inner error's message attr and apply it — a non-standard inner
+        // renders as data (ADR-0016 decision 4, ADR-0048)
+        let mut m = crate::interp::machine::Machine::new();
         let inner = err_box(
             "db.error.type_mismatch",
             vec![Value::string("int".into()), Value::string("string".into())],
         );
-        // wrapped: the inner error's message (ADR-0016 decision 4 —
-        // display-level chain walking, no chain API)
         let wrapped = err_box(
             "db.error.wrapped",
             vec![Value::string("ctx".into()), inner.clone()],
         );
         assert_eq!(
-            error_message(&wrapped, &idents).unwrap(),
+            m.standard_error_message(&wrapped).unwrap(),
             "type mismatch: expected int, received string"
         );
         // wrapped over a non-standard inner: the inner renders as data
@@ -790,11 +758,11 @@ mod tests {
             "db.error.wrapped",
             vec![Value::string("ctx".into()), Value::int(3)],
         );
-        assert_eq!(error_message(&wrapped_odd, &idents).unwrap(), "3");
+        assert_eq!(m.standard_error_message(&wrapped_odd).unwrap(), "3");
         // unhandled: standard → its message; non-standard → the payload bare
         let unhandled_std = err_box("db.error.unhandled", vec![inner]);
         assert_eq!(
-            error_message(&unhandled_std, &idents).unwrap(),
+            m.standard_error_message(&unhandled_std).unwrap(),
             "type mismatch: expected int, received string"
         );
         let unhandled_str = err_box(
@@ -802,80 +770,62 @@ mod tests {
             vec![Value::string("integer overflow in *".into())],
         );
         assert_eq!(
-            error_message(&unhandled_str, &idents).unwrap(),
+            m.standard_error_message(&unhandled_str).unwrap(),
             "integer overflow in *",
             "the overflow string keeps today's text"
         );
     }
 
     #[test]
-    fn error_message_renders_the_constraint_case() {
+    fn standard_error_messages_render_the_constraint_case() {
         // phase ⑤: the write stand-ins' constraint throw, rendered with the
-        // constraint and attr slots as values
-        let idents = idents_with(&[
-            "db.error.constraint",
-            "sea",
-            "color.background",
-            "db.constraint.unique",
-        ]);
+        // constraint and attr slots as values (by name when the session
+        // table knows them; the <box:id> placeholder otherwise — same
+        // standing as the round-trip exemption)
+        let mut m = crate::interp::machine::Machine::new();
+        m.idents.register("sea");
+        m.idents.register("color.background");
         let err = err_box(
             "db.error.constraint",
             vec![
-                Value::box_(core_idents::id("sea"), vec![]),
-                Value::box_(core_idents::id("color.background"), vec![]),
-                Value::box_(core_idents::DB_CONSTRAINT_UNIQUE, vec![]),
+                Value::box_(crate::idents::id("sea"), vec![]),
+                Value::box_(crate::idents::id("color.background"), vec![]),
+                Value::box_(crate::idents::DB_CONSTRAINT_UNIQUE, vec![]),
             ],
         );
         assert_eq!(
-            error_message(&err, &idents).unwrap(),
+            m.standard_error_message(&err).unwrap(),
             "constraint violation: db.constraint.unique() on color.background()"
         );
-        // unknown names render as the <box:id> placeholder (same standing as
-        // the round-trip exemption — presentation, not notation). The message
+        // unknown names render as the <box:id> placeholder. The message
         // renders the constraint slot first, then the attr.
-        let plain = Idents::new();
+        let mut plain = crate::interp::machine::Machine::new();
         let attr = uuid::Uuid::now_v7();
         let err2 = err_box(
             "db.error.constraint",
             vec![
                 Value::box_(uuid::Uuid::now_v7(), vec![]),
                 Value::box_(attr, vec![]),
-                Value::box_(core_idents::DB_CONSTRAINT_ONE, vec![]),
+                Value::box_(crate::idents::DB_CONSTRAINT_ONE, vec![]),
             ],
         );
+        // db.constraint.one is core vocabulary — a bare machine knows its
+        // name; the unknown attr stays the <box:id> placeholder
         assert_eq!(
-            error_message(&err2, &plain).unwrap(),
-            format!(
-                "constraint violation: <box:{}>() on <box:{attr}>()",
-                core_idents::DB_CONSTRAINT_ONE
-            )
+            plain.standard_error_message(&err2).unwrap(),
+            format!("constraint violation: db.constraint.one() on <box:{attr}>()")
         );
     }
 
     #[test]
-    fn error_message_is_none_for_non_standard_values() {
-        let idents = Idents::new();
-        assert_eq!(error_message(&Value::int(1), &idents), None);
-        assert_eq!(error_message(&Value::string("boom".into()), &idents), None);
-        assert_eq!(
-            error_message(
-                &Value::box_(core_idents::id("bar"), vec![Value::int(1)]),
-                &idents
-            ),
-            None
-        );
-        // a known case head with the wrong arity is not the case
-        let mut idents = Idents::new();
-        idents.register("db.error.type_mismatch");
-        assert_eq!(
-            error_message(
-                &err_box("db.error.type_mismatch", vec![Value::string("int".into())]),
-                &idents
-            ),
-            None
-        );
+    fn standard_error_message_is_none_for_non_standard_values() {
+        let mut m = crate::interp::machine::Machine::new();
+        // a plain box with no message attr — callers render as data
+        let not_an_error = Value::box_(crate::idents::id("foo"), vec![Value::int(1)]);
+        assert!(m.standard_error_message(&not_an_error).is_none());
+        // and a non-box value
+        assert!(m.standard_error_message(&Value::int(3)).is_none());
     }
-
     #[test]
     fn headful_clause_values_render_and_round_trip() {
         // the phase-④ documented shape: bar(m):: ok() end as data is

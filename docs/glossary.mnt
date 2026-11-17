@@ -3560,7 +3560,13 @@ db.error.does_not_exist(
     db.schema(db.error())
     db.schema.extends(db.error())
     db.shape([string(), int()])
-)
+
+    db.error.message(msg, db.error.does_not_exist(n, a))::
+        string.display(a_text, a)
+        string.concat(s1, n, "/")
+        string.concat(s2, s1, a_text)
+        string.concat(msg, s2, " does not exist")
+    end)
 
 db.error.not_found(
     db.doc([
@@ -3576,7 +3582,11 @@ db.error.not_found(
     db.schema(db.error())
     db.schema.extends(db.error())
     db.shape([value()])
-)
+
+    db.error.message(msg, db.error.not_found(v))::
+        string.display(v_text, v)
+        string.concat(msg, "not found: ", v_text)
+    end)
 
 db.error.type_mismatch(
     db.doc([
@@ -3599,7 +3609,12 @@ db.error.type_mismatch(
         test.eq(exp, "list")
         test.eq(got, "map")
     end
-)
+
+    db.error.message(msg, db.error.type_mismatch(e, r))::
+        string.concat(a, "type mismatch: expected ", e)
+        string.concat(b, a, ", received ")
+        string.concat(msg, b, r)
+    end)
 
 db.error.constraint(
     db.doc([
@@ -3615,7 +3630,14 @@ db.error.constraint(
     db.schema(db.error())
     db.schema.extends(db.error())
     db.shape([value(), value(), value()])
-)
+
+    db.error.message(msg, db.error.constraint(_, at, c))::
+        string.display(c_text, c)
+        string.display(at_text, at)
+        string.concat(s1, "constraint violation: ", c_text)
+        string.concat(s2, s1, " on ")
+        string.concat(msg, s2, at_text)
+    end)
 
 db.error.unhandled(
     db.doc([
@@ -3631,7 +3653,16 @@ db.error.unhandled(
     db.schema(db.error())
     db.schema.extends(db.error())
     db.shape([value()])
-)
+
+    db.error.message(msg, db.error.unhandled(payload))::
+        try
+            box(payload, phead, _)
+            db.datom(phead, db.error.message(), pc)
+            apply([m, payload], pc)
+        then msg = m
+        else string.display(msg, payload)
+        end
+    end)
 
 db.error.wrapped(
     db.doc([
@@ -3659,7 +3690,16 @@ db.error.wrapped(
             throw(db.error.wrapped("lookup", db.error.not_found(7)))
         ])
     end
-)
+
+    db.error.message(msg, db.error.wrapped(_, inner))::
+        try
+            box(inner, ihead, _)
+            db.datom(ihead, db.error.message(), ic)
+            apply([m, inner], ic)
+        then msg = m
+        else string.display(msg, inner)
+        end
+    end)
 
 db.error.parse(
     db.doc([
@@ -3675,7 +3715,10 @@ db.error.parse(
     db.schema(db.error())
     db.schema.extends(db.error())
     db.shape([span(), string()])
-)
+
+    db.error.message(msg, db.error.parse(_, expected))::
+        string.concat(msg, "parse error: expected ", expected)
+    end)
 
 db.error.multiple_solutions(
     db.doc([
