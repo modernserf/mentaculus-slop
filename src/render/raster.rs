@@ -1,0 +1,979 @@
+//! The harness's software rasterizer: the reference compositor's painting
+//! rules over ADR-0010 scenes.
+//!
+//! Every rule here is a *provisional* harness contract — pinned in code and
+//! tests now so the real browser has something deterministic to conform to
+//! (and so 7.6's golden metric tests have a probe target). The rules:
+//!
+//! - **Pixel-center sampling.** A device pixel is painted iff its center,
+//!   at logical point `((i + 0.5)/scale, (j + 0.5)/scale)`, lies inside the
+//!   shape's logical region. Half-open intervals (`[x0, x1)`) throughout, so
+//!   abutting shapes never double-paint a seam. No antialiasing — the
+//!   aesthetic is chunky logical pixels (`ui.position`'s gloss).
+//! - **Line stroke = swept pen (outset).** The stroke of width `w` is the
+//!   union of `w × w` squares whose top-left corners travel from `from` to
+//!   `to` — the classic pen that hangs below-and-right of its point, and the
+//!   only reading that makes the glossary's worked example exact: a line
+//!   from (0,0) to (10,0) with a 3px stroke fills the rectangle (0,0) to
+//!   (12,2) with *inclusive* last-pixel corners, i.e. 13×3 device pixels
+//!   `[0,13) × [0,3)` at 1:1.
+//! - **Rect stroke = inset, border-box.** The band between the stated rect
+//!   and the rect inset by the stroke width; the stated corners bound the
+//!   drawn pixels (glossary `ui.rect`). Corner rounding follows the stroke
+//!   (inner radii shrink by the stroke width).
+//! - **Patterns** sample the 1-bit mask at the drawing operation's own
+//!   *section-local* logical pixel coordinates, tiling in both directions —
+//!   patterns stay anchored to the section grid, not the shape. (Provisional
+//!   anchor choice; revisit if shapes-with-patterns must move in lockstep.)
+//! - **Text and images** snap their cell/row origins to the nearest device
+//!   pixel; each glyph is the bundled font's 8×8 bitmap at integer zoom
+//!   ([`super::font`]), each image pixel one logical pixel.
+//! - **Colors** resolve theme slots at draw time (ADR-0002) and composite
+//!   source-over with round-to-nearest 8-bit arithmetic.
+
+use super::scene::{Color, DrawOp, Id, Image, Pattern, Point, Rgba, Size, Style, TextStyle, Theme};
+use super::{Resources, font};
+use unicode_segmentation::UnicodeSegmentation;
+
+/// An RGBA8 framebuffer: device pixels, row-major, top-left first.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Framebuffer {
+    pub width: u32,
+    pub height: u32,
+    /// `width * height * 4` bytes, RGBA order.
+    pub data: Vec<u8>,
+}
+
+impl Framebuffer {
+    pub fn new(width: u32, height: u32) -> Self {
+        Framebuffer {
+            width,
+            height,
+            data: vec![0; (width as usize) * (height as usize) * 4],
+        }
+    }
+
+    /// The RGBA8 value at device pixel `(i, j)`, or `None` out of bounds.
+    pub fn pixel(&self, i: u32, j: u32) -> Option<[u8; 4]> {
+        if i >= self.width || j >= self.height {
+            return None;
+        }
+        let o = ((j as usize) * (self.width as usize) + i as usize) * 4;
+        Some([
+            self.data[o],
+            self.data[o + 1],
+            self.data[o + 2],
+            self.data[o + 3],
+        ])
+    }
+
+    fn set(&mut self, i: u32, j: u32, px: [u8; 4]) {
+        let o = ((j as usize) * (self.width as usize) + i as usize) * 4;
+        self.data[o..o + 4].copy_from_slice(&px);
+    }
+
+    /// Encodes the framebuffer as a 24-bit uncompressed BMP (bottom-up rows,
+    /// alpha flattened over `background`) — the demo subcommand's output
+    /// format, so the harness's output is eyeballable without extra tools.
+    pub fn to_bmp(&self, background: Rgba) -> Vec<u8> {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let row = w * 3;
+        let padding = (4 - row % 4) % 4;
+        let stride = row + padding;
+        let pixel_bytes = stride * h;
+        let file_size = 54 + pixel_bytes;
+        let mut out = Vec::with_capacity(file_size);
+        out.extend_from_slice(b"BM");
+        out.extend_from_slice(&(file_size as u32).to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes()); // reserved
+        out.extend_from_slice(&54u32.to_le_bytes()); // pixel data offset
+        out.extend_from_slice(&40u32.to_le_bytes()); // BITMAPINFOHEADER size
+        out.extend_from_slice(&(w as i32).to_le_bytes());
+        out.extend_from_slice(&(h as i32).to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes()); // planes
+        out.extend_from_slice(&24u16.to_le_bytes()); // bits per pixel
+        out.extend_from_slice(&0u32.to_le_bytes()); // no compression
+        out.extend_from_slice(&(pixel_bytes as u32).to_le_bytes());
+        out.extend_from_slice(&2835i32.to_le_bytes()); // 72 dpi
+        out.extend_from_slice(&2835i32.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes()); // palette colors
+        out.extend_from_slice(&0u32.to_le_bytes()); // important colors
+        for j in (0..h).rev() {
+            for i in 0..w {
+                let [r, g, b, a] = self.pixel(i as u32, j as u32).unwrap();
+                let a = a as f64 / 255.0;
+                out.push((b as f64 * a + background.b as f64 * (1.0 - a)).round() as u8);
+                out.push((g as f64 * a + background.g as f64 * (1.0 - a)).round() as u8);
+                out.push((r as f64 * a + background.r as f64 * (1.0 - a)).round() as u8);
+            }
+            for _ in 0..padding {
+                out.push(0);
+            }
+        }
+        out
+    }
+}
+
+/// A half-open logical rectangle in canvas-plane coordinates.
+#[derive(Clone, Copy, Debug)]
+pub struct PlaneRect {
+    pub x0: f64,
+    pub y0: f64,
+    pub x1: f64,
+    pub y1: f64,
+}
+
+impl PlaneRect {
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        x >= self.x0 && x < self.x1 && y >= self.y0 && y < self.y1
+    }
+}
+
+/// One parameter bound (`t ≥ v` / `t > v` / `t ≤ v` / `t < v`), used to test
+/// swept-pen membership exactly: the pen covers a pixel iff the constraints
+/// from both components, plus `t ∈ [0, 1]`, leave a feasible t.
+#[derive(Clone, Copy, Debug)]
+enum Bound {
+    Lower(f64, bool),
+    Upper(f64, bool),
+}
+
+/// Whether some `t` satisfies every bound. Decided on the tightest lower and
+/// upper bounds, with openness taken conservatively (a bound is closed only
+/// if *every* constraint achieving it is closed — `t ≥ 1` and `t > 1` is
+/// `t > 1`).
+fn feasible(bounds: &[Bound]) -> bool {
+    let mut lo = f64::NEG_INFINITY;
+    let mut lo_closed = true;
+    let mut hi = f64::INFINITY;
+    let mut hi_closed = true;
+    for b in bounds {
+        match *b {
+            Bound::Lower(v, closed) => {
+                if v > lo || (v == lo && !closed) {
+                    lo = v;
+                    lo_closed = closed;
+                } else if v == lo {
+                    lo_closed &= closed;
+                }
+            }
+            Bound::Upper(v, closed) => {
+                if v < hi || (v == hi && !closed) {
+                    hi = v;
+                    hi_closed = closed;
+                } else if v == hi {
+                    hi_closed &= closed;
+                }
+            }
+        }
+    }
+    if lo == hi {
+        lo_closed && hi_closed
+    } else {
+        lo < hi
+    }
+}
+
+/// The per-op paint surface: one framebuffer, one accumulated transform, one
+/// clip. The compositor drives it; the methods below are the rasterization
+/// contracts.
+pub struct Painter<'a> {
+    pub fb: &'a mut Framebuffer,
+    /// Device pixels per logical pixel.
+    pub scale: u32,
+    /// Logical translation from op-local coordinates to canvas-plane
+    /// coordinates (the chain of section positions).
+    pub origin: Point,
+    /// Clip in canvas-plane coordinates (the chain of section bounds).
+    pub clip: PlaneRect,
+    pub theme: Option<Theme>,
+    pub warnings: &'a mut Vec<String>,
+}
+
+impl<'a> Painter<'a> {
+    /// Resolves a `color` value against the current theme at draw time
+    /// (ADR-0002). `what` names the op part in the warning, if resolution
+    /// fails.
+    fn resolve(&mut self, color: Color, what: &str) -> Option<Rgba> {
+        match color {
+            Color::Transparent => None,
+            Color::Rgba(c) => Some(c),
+            slot => match self.theme.as_ref() {
+                Some(theme) => theme.slot(slot),
+                None => {
+                    self.warnings.push(format!(
+                        "no current theme: cannot resolve {what} slot color; skipped"
+                    ));
+                    None
+                }
+            },
+        }
+    }
+
+    fn plane(&self, local: Point) -> Point {
+        Point::new(local.x + self.origin.x, local.y + self.origin.y)
+    }
+
+    /// Iterates device pixels whose plane-center passes `test` and the clip,
+    /// over the shape's device bounding box.
+    fn each_center(
+        &mut self,
+        bbox: PlaneRect,
+        mut test: impl FnMut(f64, f64) -> bool,
+        mut paint: impl FnMut(&mut Self, f64, f64, u32, u32),
+    ) {
+        let k = self.scale as f64;
+        let max_w = self.fb.width as f64;
+        let max_h = self.fb.height as f64;
+        // device i is in range iff x0·k - 0.5 ≤ i < x1·k - 0.5 (centers)
+        let di0 = f64::max((bbox.x0 * k - 0.5).ceil(), 0.0).min(max_w) as u32;
+        let di1 = f64::max((bbox.x1 * k - 0.5).ceil(), 0.0).min(max_w) as u32;
+        let dj0 = f64::max((bbox.y0 * k - 0.5).ceil(), 0.0).min(max_h) as u32;
+        let dj1 = f64::max((bbox.y1 * k - 0.5).ceil(), 0.0).min(max_h) as u32;
+        let clip = self.clip;
+        for j in dj0..dj1 {
+            for i in di0..di1 {
+                let cx = (i as f64 + 0.5) / k;
+                let cy = (j as f64 + 0.5) / k;
+                if clip.contains(cx, cy) && test(cx, cy) {
+                    paint(self, cx, cy, i, j);
+                }
+            }
+        }
+    }
+
+    fn put(&mut self, i: u32, j: u32, rgba: Rgba, pattern: Option<&Pattern>, lx: f64, ly: f64) {
+        if let Some(p) = pattern {
+            if !p.bit(lx.floor() as i64, ly.floor() as i64) {
+                return;
+            }
+        }
+        let dst = self.fb.pixel(i, j).unwrap();
+        self.fb.set(i, j, source_over(dst, rgba));
+    }
+
+    /// Fill a local-space rect (optional corner rounding) — `ui.rect` fill.
+    /// A `color.transparent()` fill draws nothing (glossary
+    /// `ui.style.fill_color`'s meaning).
+    pub fn fill_rect(
+        &mut self,
+        position: Point,
+        size: Size,
+        color: Color,
+        pattern: Option<&Pattern>,
+        radius: Option<(f64, f64)>,
+    ) {
+        let Some(rgba) = self.resolve(color, "rect fill") else {
+            return;
+        };
+        if size.w <= 0.0 || size.h <= 0.0 {
+            return;
+        }
+        let p0 = self.plane(position);
+        let rect = PlaneRect {
+            x0: p0.x,
+            y0: p0.y,
+            x1: p0.x + size.w,
+            y1: p0.y + size.h,
+        };
+        let rad = sanitize_radius(radius, size);
+        self.each_center(
+            rect,
+            |cx, cy| inside_rounded(cx, cy, &rect, rad),
+            |slf, cx, cy, i, j| {
+                slf.put(i, j, rgba, pattern, cx - slf.origin.x, cy - slf.origin.y);
+            },
+        );
+    }
+
+    /// Stroke a local-space rect *inset* (border-box): the band between the
+    /// stated rect and the rect inset by the stroke width (glossary
+    /// `ui.rect`).
+    pub fn stroke_rect(
+        &mut self,
+        position: Point,
+        size: Size,
+        width: f64,
+        color: Color,
+        pattern: Option<&Pattern>,
+        radius: Option<(f64, f64)>,
+    ) {
+        let Some(rgba) = self.resolve(color, "rect stroke") else {
+            return;
+        };
+        let w = width.max(0.0);
+        if size.w <= 0.0 || size.h <= 0.0 {
+            return;
+        }
+        let p0 = self.plane(position);
+        let outer = PlaneRect {
+            x0: p0.x,
+            y0: p0.y,
+            x1: p0.x + size.w,
+            y1: p0.y + size.h,
+        };
+        let rad = sanitize_radius(radius, size);
+        let inner = PlaneRect {
+            x0: outer.x0 + w,
+            y0: outer.y0 + w,
+            x1: outer.x1 - w,
+            y1: outer.y1 - w,
+        };
+        let inner_rad = rad
+            .map(|(rx, ry)| (rx - w, ry - w))
+            .filter(|(rx, ry)| *rx > 0.0 && *ry > 0.0);
+        self.each_center(
+            outer,
+            |cx, cy| {
+                inside_rounded(cx, cy, &outer, rad)
+                    && !(inner.x0 < inner.x1
+                        && inner.y0 < inner.y1
+                        && inside_rounded(cx, cy, &inner, inner_rad))
+            },
+            |slf, cx, cy, i, j| {
+                slf.put(i, j, rgba, pattern, cx - slf.origin.x, cy - slf.origin.y);
+            },
+        );
+    }
+
+    /// Stroke a local-space line *outset*: the swept pen (module docs).
+    pub fn stroke_line(
+        &mut self,
+        from: Point,
+        to: Point,
+        width: f64,
+        color: Color,
+        pattern: Option<&Pattern>,
+    ) {
+        let Some(rgba) = self.resolve(color, "line stroke") else {
+            return;
+        };
+        let w = width.max(0.0);
+        let a = self.plane(from);
+        let b = self.plane(to);
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        // the pen hangs below-right, so the segment's box extends by w on the
+        // right/bottom and nothing on the left/top
+        let bbox = PlaneRect {
+            x0: a.x.min(b.x),
+            y0: a.y.min(b.y),
+            x1: a.x.max(b.x) + w,
+            y1: a.y.max(b.y) + w,
+        };
+        self.each_center(
+            bbox,
+            |cx, cy| {
+                let mut bounds = vec![Bound::Lower(0.0, true), Bound::Upper(1.0, true)];
+                for (u, d) in [(cx - a.x, dx), (cy - a.y, dy)] {
+                    if d == 0.0 {
+                        // no t freedom: the fixed coordinate must be under
+                        // the pen ([0, w))
+                        if !(0.0 <= u && u < w) {
+                            return false;
+                        }
+                    } else {
+                        // 0 ≤ u - t·d  and  u - t·d < w
+                        if d > 0.0 {
+                            bounds.push(Bound::Upper(u / d, true));
+                            bounds.push(Bound::Lower((u - w) / d, false));
+                        } else {
+                            bounds.push(Bound::Lower(u / d, true));
+                            bounds.push(Bound::Upper((u - w) / d, false));
+                        }
+                    }
+                }
+                feasible(&bounds)
+            },
+            |slf, cx, cy, i, j| {
+                slf.put(i, j, rgba, pattern, cx - slf.origin.x, cy - slf.origin.y);
+            },
+        );
+    }
+
+    /// Blit one line of text (glossary `ui.text`): grapheme clusters, one
+    /// bundled-font cell each, cell origin snapped to the nearest device
+    /// pixel. Graphemes without a bundled glyph render as blank cells at
+    /// full advance; combining sequences use their base char's glyph.
+    pub fn blit_text(&mut self, position: Point, style: &TextStyle, text: &str) {
+        let Some(rgba) = self.resolve(style.text_color, "text") else {
+            return;
+        };
+        // the cell is 8 font pixels at integer zoom `zoom` logical px each,
+        // and one logical pixel is `scale` device px
+        let zoom = font::cell_scale(style.font_size) as usize;
+        let k = self.scale as usize;
+        let font_px = zoom * k; // device px per font bitmap pixel
+        let cell = 8 * font_px; // device px per cell
+        let p = self.plane(position);
+        let dx0 = (p.x * self.scale as f64).round() as i64;
+        let dy0 = (p.y * self.scale as f64).round() as i64;
+        let clip = self.clip;
+        let (w, h) = (self.fb.width as i64, self.fb.height as i64);
+        let mut gx = 0i64;
+        for g in text.graphemes(true) {
+            let glyph = g.chars().next().and_then(font::glyph);
+            if let Some(bits) = glyph {
+                for r in 0..8usize {
+                    for c in 0..8usize {
+                        if (bits[r] >> c) & 1 == 0 {
+                            continue;
+                        }
+                        for sj in 0..font_px {
+                            for si in 0..font_px {
+                                let i = dx0 + gx * cell as i64 + (c * font_px + si) as i64;
+                                let j = dy0 + (r * font_px + sj) as i64;
+                                if i < 0 || j < 0 || i >= w || j >= h {
+                                    continue;
+                                }
+                                let (iu, ju) = (i as u32, j as u32);
+                                let cx = (iu as f64 + 0.5) / self.scale as f64;
+                                let cy = (ju as f64 + 0.5) / self.scale as f64;
+                                if clip.contains(cx, cy) {
+                                    self.fb.set(
+                                        iu,
+                                        ju,
+                                        source_over(self.fb.pixel(iu, ju).unwrap(), rgba),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            gx += 1;
+        }
+    }
+
+    /// Blit an image at 1 image pixel per logical pixel (provisional raw
+    /// RGBA8 encoding pending DESIGN.md #26), origin snapped to the nearest
+    /// device pixel.
+    pub fn blit_image(&mut self, position: Point, image: &Image) {
+        let k = self.scale as usize;
+        let p = self.plane(position);
+        let dx0 = (p.x * self.scale as f64).round() as i64;
+        let dy0 = (p.y * self.scale as f64).round() as i64;
+        let clip = self.clip;
+        let (w, h) = (self.fb.width as i64, self.fb.height as i64);
+        for iy in 0..image.height as i64 {
+            for ix in 0..image.width as i64 {
+                let o = ((iy * image.width as i64 + ix) * 4) as usize;
+                let rgba = Rgba::new(
+                    image.pixels[o],
+                    image.pixels[o + 1],
+                    image.pixels[o + 2],
+                    image.pixels[o + 3] as f64 / 255.0,
+                );
+                for sj in 0..k {
+                    for si in 0..k {
+                        let i = dx0 + ix * k as i64 + si as i64;
+                        let j = dy0 + iy * k as i64 + sj as i64;
+                        if i < 0 || j < 0 || i >= w || j >= h {
+                            continue;
+                        }
+                        let (iu, ju) = (i as u32, j as u32);
+                        let cx = (iu as f64 + 0.5) / self.scale as f64;
+                        let cy = (ju as f64 + 0.5) / self.scale as f64;
+                        if clip.contains(cx, cy) {
+                            self.fb
+                                .set(iu, ju, source_over(self.fb.pixel(iu, ju).unwrap(), rgba));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Draws one render operation, resolving style/pattern/image resources
+    /// from `res`; missing references skip their part with a warning.
+    pub fn draw(&mut self, op: &DrawOp, res: &Resources) {
+        match op {
+            DrawOp::Text {
+                position,
+                style,
+                text,
+            } => match res.style(*style) {
+                Some(Style::Text(ts)) => self.blit_text(*position, ts, text),
+                other => self.warn_style("ui.text", *style, other, "ui.text.style"),
+            },
+            DrawOp::Line { from, to, style } => match res.style(*style) {
+                Some(Style::Line(ls)) => {
+                    if let Some(color) = ls.stroke_color {
+                        let pattern = ls.stroke_pattern.and_then(|id| res.pattern(id));
+                        self.stroke_line(
+                            *from,
+                            *to,
+                            ls.stroke_width.unwrap_or(1.0),
+                            color,
+                            pattern.as_ref(),
+                        );
+                    }
+                }
+                other => self.warn_style("ui.line", *style, other, "ui.line.style"),
+            },
+            DrawOp::Rect {
+                position,
+                size,
+                style,
+            } => match res.style(*style) {
+                Some(Style::Rect(rs)) => {
+                    if let Some(color) = rs.fill_color {
+                        let pattern = rs.fill_pattern.and_then(|id| res.pattern(id));
+                        self.fill_rect(*position, *size, color, pattern.as_ref(), rs.corner_radius);
+                    }
+                    if let Some(color) = rs.stroke_color {
+                        let pattern = rs.stroke_pattern.and_then(|id| res.pattern(id));
+                        self.stroke_rect(
+                            *position,
+                            *size,
+                            rs.stroke_width.unwrap_or(1.0),
+                            color,
+                            pattern.as_ref(),
+                            rs.corner_radius,
+                        );
+                    }
+                }
+                other => self.warn_style("ui.rect", *style, other, "ui.rect.style"),
+            },
+            DrawOp::Image { position, image } => match res.image(*image) {
+                Some(im) => self.blit_image(*position, &im),
+                None => self.warnings.push(format!(
+                    "draw ui.image references missing image {image}; skipped"
+                )),
+            },
+        }
+    }
+
+    fn warn_style(&mut self, what: &str, id: Id, other: Option<&Style>, wanted: &str) {
+        let note = match other {
+            None => format!("draw {what} references missing style {id}; skipped"),
+            Some(_) => format!("draw {what} references style {id} that is not a {wanted}; skipped"),
+        };
+        self.warnings.push(note);
+    }
+}
+
+/// Source-over compositing of `src` onto `dst` (both straight alpha), with
+/// round-to-nearest 8-bit arithmetic — deterministic on all platforms.
+pub fn source_over(dst: [u8; 4], src: Rgba) -> [u8; 4] {
+    let sa = src.a;
+    let da = dst[3] as f64 / 255.0;
+    let oa = sa + da * (1.0 - sa);
+    if oa <= 0.0 {
+        return [0, 0, 0, 0];
+    }
+    let mix = |sc: u8, dc: u8| ((sc as f64 * sa + dc as f64 * da * (1.0 - sa)) / oa).round();
+    let a = (oa * 255.0).round().min(255.0);
+    [
+        mix(src.r, dst[0]) as u8,
+        mix(src.g, dst[1]) as u8,
+        mix(src.b, dst[2]) as u8,
+        a as u8,
+    ]
+}
+
+/// Clamp corner radii to the rect (an over-large radius degenerates to the
+/// rect's half-size), dropping non-positive radii.
+fn sanitize_radius(radius: Option<(f64, f64)>, size: Size) -> Option<(f64, f64)> {
+    let (rx, ry) = radius?;
+    if rx <= 0.0 || ry <= 0.0 {
+        return None;
+    }
+    Some((rx.min(size.w / 2.0), ry.min(size.h / 2.0)))
+}
+
+/// Rounded-rect membership for a logical point: core box, else the elliptical
+/// corner test (`dx² + dy² ≤ 1` in normalized corner coordinates).
+fn inside_rounded(x: f64, y: f64, r: &PlaneRect, radius: Option<(f64, f64)>) -> bool {
+    if !r.contains(x, y) {
+        return false;
+    }
+    let Some((rx, ry)) = radius.filter(|(rx, ry)| *rx > 0.0 && *ry > 0.0) else {
+        return true;
+    };
+    let core_x0 = r.x0 + rx;
+    let core_y0 = r.y0 + ry;
+    let core_x1 = r.x1 - rx;
+    let core_y1 = r.y1 - ry;
+    if (x >= core_x0 && x < core_x1) || (y >= core_y0 && y < core_y1) {
+        return true;
+    }
+    let qx = if x < core_x0 { core_x0 } else { core_x1 };
+    let qy = if y < core_y0 { core_y0 } else { core_y1 };
+    let dx = (x - qx) / rx;
+    let dy = (y - qy) / ry;
+    dx * dx + dy * dy <= 1.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn solid(w: u32, h: u32, c: [u8; 4]) -> Framebuffer {
+        let mut fb = Framebuffer::new(w, h);
+        for j in 0..h {
+            for i in 0..w {
+                fb.set(i, j, c);
+            }
+        }
+        fb
+    }
+
+    fn painter<'a>(
+        fb: &'a mut Framebuffer,
+        scale: u32,
+        warnings: &'a mut Vec<String>,
+    ) -> Painter<'a> {
+        Painter {
+            fb,
+            scale,
+            origin: Point::default(),
+            clip: PlaneRect {
+                x0: 0.0,
+                y0: 0.0,
+                x1: f64::INFINITY,
+                y1: f64::INFINITY,
+            },
+            theme: Some(Theme::classic()),
+            warnings,
+        }
+    }
+
+    fn mask(fb: &Framebuffer, rgba: Rgba) -> Vec<(u32, u32)> {
+        let want = source_over([0, 0, 0, 0], rgba);
+        let mut hits = Vec::new();
+        for j in 0..fb.height {
+            for i in 0..fb.width {
+                if fb.pixel(i, j) == Some(want) {
+                    hits.push((i, j));
+                }
+            }
+        }
+        hits
+    }
+
+    const BLACK: Rgba = Rgba {
+        r: 0,
+        g: 0,
+        b: 0,
+        a: 1.0,
+    };
+
+    #[test]
+    fn line_outset_matches_the_worked_example() {
+        // Glossary `ui.line`: (0,0)→(10,0) with a 3px stroke fills (0,0) to
+        // (12,2) — inclusive corners, i.e. device rect [0,13) × [0,3) at 1:1.
+        let mut fb = Framebuffer::new(16, 5);
+        let mut warns = Vec::new();
+        painter(&mut fb, 1, &mut warns).stroke_line(
+            Point::new(0.0, 0.0),
+            Point::new(10.0, 0.0),
+            3.0,
+            Color::Rgba(BLACK),
+            None,
+        );
+        assert!(warns.is_empty());
+        let hits = mask(&fb, BLACK);
+        assert_eq!(hits.len(), 13 * 3);
+        for j in 0..3u32 {
+            for i in 0..13u32 {
+                assert!(hits.contains(&(i, j)), "missing ({i},{j})");
+            }
+        }
+        assert!(!hits.contains(&(13, 0)));
+        assert!(!hits.contains(&(0, 3)));
+    }
+
+    #[test]
+    fn line_sweep_is_direction_symmetric_and_works_vertically() {
+        // The swept-pen region doesn't depend on travel direction.
+        let mut fb = Framebuffer::new(16, 5);
+        let mut warns = Vec::new();
+        painter(&mut fb, 1, &mut warns).stroke_line(
+            Point::new(10.0, 0.0),
+            Point::new(0.0, 0.0),
+            3.0,
+            Color::Rgba(BLACK),
+            None,
+        );
+        assert_eq!(mask(&fb, BLACK).len(), 13 * 3);
+
+        // Vertical: (0,0)→(0,10), w=2 → cols [0,2), rows [0,12).
+        let mut fb = Framebuffer::new(4, 14);
+        let mut warns = Vec::new();
+        painter(&mut fb, 1, &mut warns).stroke_line(
+            Point::new(0.0, 0.0),
+            Point::new(0.0, 10.0),
+            2.0,
+            Color::Rgba(BLACK),
+            None,
+        );
+        let hits = mask(&fb, BLACK);
+        assert_eq!(hits.len(), 2 * 12);
+        assert!(hits.contains(&(0, 0)) && hits.contains(&(1, 11)));
+        assert!(!hits.contains(&(2, 0)));
+        assert!(!hits.contains(&(0, 12)));
+    }
+
+    #[test]
+    fn diagonal_pen_stamps_the_segment_square() {
+        // w=1 diagonal (0,0)→(4,4): exactly the diagonal pixels, endpoints
+        // included (the pen at t=1 stamps [4,5)²).
+        let mut fb = Framebuffer::new(6, 6);
+        let mut warns = Vec::new();
+        painter(&mut fb, 1, &mut warns).stroke_line(
+            Point::new(0.0, 0.0),
+            Point::new(4.0, 4.0),
+            1.0,
+            Color::Rgba(BLACK),
+            None,
+        );
+        let hits = mask(&fb, BLACK);
+        assert_eq!(hits, vec![(0, 0), (1, 1), (2, 2), (3, 3), (4, 4)]);
+    }
+
+    #[test]
+    fn one_px_line_is_the_classic_pixel_line() {
+        let mut fb = Framebuffer::new(8, 8);
+        let mut warns = Vec::new();
+        painter(&mut fb, 1, &mut warns).stroke_line(
+            Point::new(1.0, 2.0),
+            Point::new(5.0, 2.0),
+            1.0,
+            Color::Rgba(BLACK),
+            None,
+        );
+        assert_eq!(
+            mask(&fb, BLACK),
+            vec![(1, 2), (2, 2), (3, 2), (4, 2), (5, 2)]
+        );
+    }
+
+    #[test]
+    fn rect_stroke_is_inset_border_box() {
+        // Rect (0,0) 8×6, 2px stroke: outer [0,8)×[0,6), inner [2,6)×[2,4).
+        let mut fb = Framebuffer::new(10, 8);
+        let mut warns = Vec::new();
+        painter(&mut fb, 1, &mut warns).stroke_rect(
+            Point::new(0.0, 0.0),
+            Size::new(8.0, 6.0),
+            2.0,
+            Color::Rgba(BLACK),
+            None,
+            None,
+        );
+        let hits = mask(&fb, BLACK);
+        assert_eq!(hits.len(), (8 * 6 - 4 * 2) as usize);
+        // the stated corners bound the drawn pixels
+        assert!(hits.contains(&(0, 0)) && hits.contains(&(7, 5)));
+        // the interior is untouched
+        for j in 2..4u32 {
+            for i in 2..6u32 {
+                assert!(!hits.contains(&(i, j)));
+            }
+        }
+    }
+
+    #[test]
+    fn rect_fill_and_corner_rounding() {
+        // 8×8 with radius (4,4): corner pixels vanish, center stays.
+        let mut fb = Framebuffer::new(8, 8);
+        let mut warns = Vec::new();
+        painter(&mut fb, 1, &mut warns).fill_rect(
+            Point::new(0.0, 0.0),
+            Size::new(8.0, 8.0),
+            Color::Rgba(BLACK),
+            None,
+            Some((4.0, 4.0)),
+        );
+        let hits = mask(&fb, BLACK);
+        assert!(hits.contains(&(4, 4)));
+        assert!(!hits.contains(&(0, 0)), "sharp corner must be rounded away");
+        assert!(!hits.contains(&(7, 0)));
+        // the ellipse profile leaves mid-edge pixels in
+        assert!(hits.contains(&(0, 3)) || hits.contains(&(0, 4)));
+    }
+
+    #[test]
+    fn pattern_tiling_anchors_to_local_grid() {
+        // 2×2 pattern [1,0;0,1] over a 4×4 rect at scale 2: checkerboard in
+        // logical pixels — each logical pixel is 2×2 device pixels.
+        let pat = Pattern::from_bits(2, &[true, false, false, true]);
+        let mut fb = Framebuffer::new(8, 8);
+        let mut warns = Vec::new();
+        painter(&mut fb, 2, &mut warns).fill_rect(
+            Point::new(0.0, 0.0),
+            Size::new(4.0, 4.0),
+            Color::Rgba(BLACK),
+            Some(&pat),
+            None,
+        );
+        let hits = mask(&fb, BLACK);
+        assert_eq!(hits.len(), 8 * 8 / 2);
+        assert!(hits.contains(&(0, 0)) && hits.contains(&(1, 1))); // logical (0,0)
+        assert!(!hits.contains(&(2, 0)) && !hits.contains(&(3, 1))); // logical (1,0)
+        assert!(hits.contains(&(2, 2)) && hits.contains(&(3, 3))); // logical (1,1)
+        assert!(!hits.contains(&(4, 2)) && !hits.contains(&(5, 3))); // logical (2,1)
+    }
+
+    #[test]
+    fn theme_slots_resolve_at_draw_time() {
+        // Without a current theme, slot colors warn and skip.
+        let mut fb = Framebuffer::new(4, 4);
+        let mut warns = Vec::new();
+        {
+            let mut p = painter(&mut fb, 1, &mut warns);
+            p.theme = None;
+            p.fill_rect(
+                Point::new(0.0, 0.0),
+                Size::new(4.0, 4.0),
+                Color::Tint,
+                None,
+                None,
+            );
+        }
+        assert_eq!(warns.len(), 1);
+        assert!(mask(&fb, BLACK).is_empty());
+
+        // With the classic theme, the slot resolves at draw time.
+        let mut fb = Framebuffer::new(4, 4);
+        let mut warns = Vec::new();
+        painter(&mut fb, 1, &mut warns).fill_rect(
+            Point::new(0.0, 0.0),
+            Size::new(4.0, 4.0),
+            Color::Tint,
+            None,
+            None,
+        );
+        assert_eq!(mask(&fb, Rgba::new(255, 255, 0, 1.0)).len(), 16);
+    }
+
+    #[test]
+    fn source_over_blends_and_rounds() {
+        let white = [255, 255, 255, 255];
+        // 50% red over white → (255, 128, 128): 127.5 rounds away from zero.
+        assert_eq!(
+            source_over(white, Rgba::new(255, 0, 0, 0.5)),
+            [255, 128, 128, 255]
+        );
+        // opaque source replaces; transparent source leaves dst
+        assert_eq!(
+            source_over(white, Rgba::new(0, 255, 0, 1.0)),
+            [0, 255, 0, 255]
+        );
+        assert_eq!(source_over(white, Rgba::new(9, 9, 9, 0.0)), white);
+    }
+
+    #[test]
+    fn text_blits_the_bundled_glyph() {
+        // 'A' at 8px, 1:1, at (0,0): the glyph bitmap lands on the canvas.
+        let mut fb = Framebuffer::new(16, 8);
+        let mut warns = Vec::new();
+        painter(&mut fb, 1, &mut warns).blit_text(
+            Point::new(0.0, 0.0),
+            &TextStyle {
+                font_face: "harness".into(),
+                font_size: 8.0,
+                font_style: Vec::new(),
+                text_color: Color::Rgba(BLACK),
+            },
+            "A",
+        );
+        let hits = mask(&fb, BLACK);
+        // row 2 of 'A' is 0x33 = ##..##.. → device x 0,1,4,5
+        assert!(hits.contains(&(0, 2)) && hits.contains(&(1, 2)));
+        assert!(hits.contains(&(4, 2)) && hits.contains(&(5, 2)));
+        assert!(!hits.contains(&(2, 2)));
+        // cap height spans rows 0..=6; row 7 blank
+        assert!(hits.iter().all(|(_, j)| *j < 7));
+    }
+
+    #[test]
+    fn text_zooms_whole_cells() {
+        // 16px text at scale 2: zoom 2 → font pixel 2 logical = 4 device;
+        // one glyph cell is 32 device px wide.
+        let mut fb = Framebuffer::new(64, 32);
+        let mut warns = Vec::new();
+        painter(&mut fb, 2, &mut warns).blit_text(
+            Point::new(0.0, 0.0),
+            &TextStyle {
+                font_face: "harness".into(),
+                font_size: 16.0,
+                font_style: Vec::new(),
+                text_color: Color::Rgba(BLACK),
+            },
+            "A",
+        );
+        let hits = mask(&fb, BLACK);
+        // 'A' row 0 is 0x0C = ..####.. → font-pixel cols 2,3 → device x 8..16
+        assert!(
+            hits.contains(&(8, 0)) && hits.contains(&(11, 3)),
+            "font pixel (2,0) is 4×4 device px"
+        );
+        assert!(
+            !hits.contains(&(4, 0)),
+            "font pixel (1,0) is blank in row 0"
+        );
+        // nothing past the 32px cell
+        assert!(hits.iter().all(|(i, _)| *i < 32));
+    }
+
+    #[test]
+    fn image_blits_one_logical_pixel_each() {
+        let mut fb = Framebuffer::new(8, 8);
+        let mut warns = Vec::new();
+        let mut img = Image::solid(2, 2, Rgba::new(255, 0, 0, 1.0));
+        img.pixels[0] = 0;
+        img.pixels[3] = 0; // top-left image pixel now transparent
+        painter(&mut fb, 2, &mut warns).blit_image(Point::new(2.0, 2.0), &img);
+        let red = mask(&fb, Rgba::new(255, 0, 0, 1.0));
+        assert_eq!(red.len(), 3 * 4); // three image pixels × 2×2 device px
+        assert!(red.contains(&(6, 6)));
+        assert!(!red.contains(&(4, 4)));
+    }
+
+    #[test]
+    fn clip_bounds_every_op() {
+        let mut fb = solid(8, 8, [1, 2, 3, 255]);
+        let mut warns = Vec::new();
+        {
+            let mut p = painter(&mut fb, 1, &mut warns);
+            p.clip = PlaneRect {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 4.0,
+                y1: 8.0,
+            };
+            p.fill_rect(
+                Point::new(0.0, 0.0),
+                Size::new(8.0, 8.0),
+                Color::Rgba(BLACK),
+                None,
+                None,
+            );
+        }
+        let want = source_over([1, 2, 3, 255], BLACK);
+        assert_eq!(fb.pixel(3, 0), Some(want));
+        assert_eq!(fb.pixel(4, 0), Some([1, 2, 3, 255]));
+    }
+
+    #[test]
+    fn feasibility_rule_is_exact_at_tight_bounds() {
+        use Bound::{Lower, Upper};
+        // t ∈ [1,1] is feasible; t ∈ (1,1] and [1,1) are not.
+        assert!(feasible(&[Lower(1.0, true), Upper(1.0, true)]));
+        assert!(!feasible(&[Lower(1.0, false), Upper(1.0, true)]));
+        assert!(!feasible(&[Lower(1.0, true), Upper(1.0, false)]));
+        // an open interval inside closed bounds is feasible
+        assert!(feasible(&[
+            Lower(1.0, false),
+            Upper(2.0, false),
+            Lower(0.0, true),
+            Upper(3.0, true)
+        ]));
+        // unbounded
+        assert!(feasible(&[]));
+        // crossing bounds
+        assert!(!feasible(&[Lower(2.0, false), Upper(1.0, true)]));
+    }
+}

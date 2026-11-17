@@ -1,0 +1,332 @@
+//! The display protocol's message and scene types (ADR-0010), in the
+//! provisional in-memory form the harness renders from.
+//!
+//! ADR-0010 decision 1 fixes the message *categories* — resource upload,
+//! structure, render, and (browser→Mentaculus) events — but leaves the wire
+//! format out of scope until the transport is chosen (ADR-0001). These Rust
+//! types are that surface, sketched just past the ADR's category list so the
+//! compositor has something concrete to consume; the eventual Mentaculus-side
+//! emitter maps UI entities onto them, and the wire serialization will be
+//! defined against whatever transport wins. Nothing here commits to an
+//! encoding: ids are opaque `u64`s, geometry is `f64` logical pixels, and the
+//! message set is deliberately minimal.
+//!
+//! The four primitives (`ui.text`, `ui.line`, `ui.rect`, `ui.image`), the
+//! style entities they reference by id, colors/patterns (ADR-0002), and
+//! `ui.section` scene nodes mirror the glossary; where the glossary leaves an
+//! attribute's representation open the harness picks a provisional shape and
+//! says so on the field.
+
+/// Opaque resource/section id. Provisional: in the real system these are
+/// entity ids from the database; the harness only needs identity.
+pub type Id = u64;
+
+/// A point on the coordinate plane: (x, y) in logical pixels, origin at the
+/// top-left, floats so subpixel positioning is possible (glossary
+/// `ui.position`).
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Point {
+    pub fn new(x: f64, y: f64) -> Self {
+        Point { x, y }
+    }
+}
+
+/// A size in logical pixels: (width, height) floats (glossary `ui.size`).
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Size {
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Size {
+    pub fn new(w: f64, h: f64) -> Self {
+        Size { w, h }
+    }
+}
+
+/// An RGBA color: int channels 0-255 plus float alpha 0.0-1.0
+/// (glossary `color.rgba`).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Rgba {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub a: f64,
+}
+
+impl Rgba {
+    pub fn new(r: u8, g: u8, b: u8, a: f64) -> Self {
+        Rgba { r, g, b, a }
+    }
+}
+
+/// A `color` value: `color.rgba(...)`, `color.transparent()`, or one of the
+/// four `color.theme` slot selectors, resolved against the current theme at
+/// draw time (ADR-0002; glossary `color`).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Color {
+    // Rgba/Transparent have no non-test constructor yet (the demo uses theme
+    // slots); the full vocabulary is the module's API surface.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Rgba(Rgba),
+    #[cfg_attr(not(test), allow(dead_code))]
+    Transparent,
+    Background,
+    Tint,
+    Tone,
+    Foreground,
+}
+
+/// A resolved 4-color palette (glossary `color.theme`). Slots hold real
+/// `color.rgba` values — no slot→slot nesting (ADR-0002).
+///
+/// Provisional: *how the active theme is chosen globally* is open (DESIGN.md
+/// #28), so the harness exposes it as an upload message that simply replaces
+/// the current theme.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Theme {
+    pub background: Rgba,
+    pub tint: Rgba,
+    pub tone: Rgba,
+    pub foreground: Rgba,
+}
+
+impl Theme {
+    /// The palette the demo scene paints with — a classic light theme:
+    /// background white, tint yellow, tone indigo, foreground black
+    /// (ADR-0002's example).
+    pub fn classic() -> Self {
+        Theme {
+            background: Rgba::new(255, 255, 255, 1.0),
+            tint: Rgba::new(255, 255, 0, 1.0),
+            tone: Rgba::new(75, 75, 130, 1.0),
+            foreground: Rgba::new(0, 0, 0, 1.0),
+        }
+    }
+
+    pub fn slot(&self, color: Color) -> Option<Rgba> {
+        match color {
+            Color::Rgba(c) => Some(c),
+            Color::Transparent => None,
+            Color::Background => Some(self.background),
+            Color::Tint => Some(self.tint),
+            Color::Tone => Some(self.tone),
+            Color::Foreground => Some(self.foreground),
+        }
+    }
+}
+
+/// A 1-bit mask over a `size × size` square grid of logical pixels, tiling
+/// across the stroked/filled area (glossary `pattern`, ADR-0002). Classic Mac
+/// patterns are the 8×8 special case.
+///
+/// Provisional bit packing (the glossary defers packing order): row-major,
+/// rows padded to whole bytes, MSB-first within a byte — for the 8×8 case
+/// this is byte-for-byte the classic Mac convention, so classic patterns
+/// paste directly.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Pattern {
+    /// Grid side in logical pixels (square grids).
+    pub size: u32,
+    /// Mask bits, `row_bytes = ceil(size / 8)` bytes per row, bit `7 - (x % 8)`
+    /// of byte `(x % 8) / 8` of row `y` = logical pixel `(x, y)`.
+    pub data: Vec<u8>,
+}
+
+impl Pattern {
+    /// Builds from one bit per logical pixel, row-major, `true` = paint —
+    /// the form tests and callers write most naturally.
+    pub fn from_bits(size: u32, bits: &[bool]) -> Self {
+        assert_eq!(
+            bits.len(),
+            (size * size) as usize,
+            "bits must fill the grid"
+        );
+        let row_bytes = size.div_ceil(8) as usize;
+        let mut data = vec![0u8; row_bytes * size as usize];
+        for (i, &on) in bits.iter().enumerate() {
+            if on {
+                let (x, y) = ((i as u32) % size, (i as u32) / size);
+                data[y as usize * row_bytes + (x as usize) / 8] |= 1 << (7 - (x % 8));
+            }
+        }
+        Pattern { size, data }
+    }
+
+    /// The mask bit at logical pixel `(x, y)`, tiled in both directions.
+    pub fn bit(&self, x: i64, y: i64) -> bool {
+        let size = self.size as i64;
+        let (x, y) = (x.rem_euclid(size), y.rem_euclid(size));
+        let row_bytes = (size + 7) / 8;
+        (self.data[(y * row_bytes + x / 8) as usize] >> (7 - (x % 8))) & 1 == 1
+    }
+}
+
+/// Text styling (glossary `ui.text.style`).
+///
+/// Provisional: `font_style` flags' representation is open (DESIGN.md #23) so
+/// they ride as a flag-name list; the bundled bitmap face ignores them (a
+/// single fixed face is part of the harness's published metrics contract).
+/// `font_size` must be a positive multiple of the face's native 8px cell for
+/// crisp scaling; other sizes round to the nearest whole multiple (minimum 1)
+/// per the published-metrics rule in [`crate::render::font`].
+#[derive(Clone, PartialEq, Debug)]
+pub struct TextStyle {
+    pub font_face: String,
+    pub font_size: f64,
+    pub font_style: Vec<String>,
+    pub text_color: Color,
+}
+
+/// Line styling (glossary `ui.line.style`). Absent fields mean "not drawn":
+/// `stroke_color: None` suppresses the stroke entirely.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct LineStyle {
+    pub stroke_color: Option<Color>,
+    /// Stroke width in logical pixels; defaults to 1 when absent.
+    pub stroke_width: Option<f64>,
+    pub stroke_pattern: Option<Id>,
+}
+
+/// Shape styling (glossary `ui.rect.style`): line styling plus fill, fill
+/// pattern, and corner rounding. Absent fields mean "not drawn".
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct RectStyle {
+    pub stroke_color: Option<Color>,
+    pub stroke_width: Option<f64>,
+    pub stroke_pattern: Option<Id>,
+    pub fill_color: Option<Color>,
+    pub fill_pattern: Option<Id>,
+    /// Corner rounding radii `(rx, ry)`, elliptical profile (glossary
+    /// `ui.style.corner_radius`).
+    pub corner_radius: Option<(f64, f64)>,
+}
+
+/// A style resource (the upload form of the `ui.*.style` entities).
+#[derive(Clone, PartialEq, Debug)]
+pub enum Style {
+    Text(TextStyle),
+    Line(LineStyle),
+    Rect(RectStyle),
+}
+
+/// An image resource. Provisional pending DESIGN.md #26 (image encoding is
+/// open): raw RGBA8 pixel data with dimensions, one image pixel per logical
+/// pixel.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    /// `width * height` RGBA8 pixels, row-major, top-left first.
+    pub pixels: Vec<u8>,
+}
+
+impl Image {
+    /// A solid RGBA8 image, for tests and demos.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn solid(width: u32, height: u32, rgba: Rgba) -> Self {
+        let px = width as usize * height as usize;
+        let mut pixels = Vec::with_capacity(px * 4);
+        for _ in 0..px {
+            pixels.extend_from_slice(&[rgba.r, rgba.g, rgba.b, (rgba.a * 255.0).round() as u8]);
+        }
+        Image {
+            width,
+            height,
+            pixels,
+        }
+    }
+}
+
+/// A `ui.section` scene node (ADR-0010 decision 2): position, size, capture
+/// set, ordered children (by id — the tree is by reference, not nesting, so a
+/// section is the unit of independent re-emission), and id.
+///
+/// Provisional: the capture set's vocabulary is open (DESIGN.md #12) — the
+/// harness carries it as an opaque flag list and never consults it; event
+/// routing is 7.4's work, not the renderer's.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Section {
+    pub id: Id,
+    pub position: Point,
+    pub size: Size,
+    pub capture: Vec<String>,
+    /// Children in paint order (painter's algorithm: last child on top).
+    pub children: Vec<Id>,
+}
+
+/// One render operation within a section, in the section's local coordinates
+/// (ADR-0010: each message is in the target section's local frame).
+#[derive(Clone, PartialEq, Debug)]
+pub enum DrawOp {
+    /// One line of text anchored at `position`'s top-left corner (glossary
+    /// `ui.text`: no wrapping, no multi-style runs — those are view-side).
+    Text {
+        position: Point,
+        style: Id,
+        text: String,
+    },
+    /// A stroked line between two positions; stroke drawn *outset* (glossary
+    /// `ui.line`). The precise outset geometry is pinned in
+    /// [`crate::render::raster`] and matches the glossary's worked example.
+    Line { from: Point, to: Point, style: Id },
+    /// A rectangle with top-left `position`; stroke drawn *inset*
+    /// (border-box) per glossary `ui.rect`.
+    Rect {
+        position: Point,
+        size: Size,
+        style: Id,
+    },
+    /// An image anchored at `position`'s top-left corner (glossary
+    /// `ui.image`), drawn 1 image pixel per logical pixel.
+    Image { position: Point, image: Id },
+}
+
+/// A display-protocol message (ADR-0010 decision 1's categories; events —
+/// browser → Mentaculus — arrive with the capture-set vocabulary, 7.4, and
+/// have no variant here yet).
+///
+/// Semantics pinned for the harness's reproducible-cache contract: applying
+/// the message log left to right must land every compositor in the same
+/// display state.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Message {
+    /// Resource upload — styles, patterns, and images by id; uploading over
+    /// an existing id replaces it (shared resources referenced by render
+    /// messages).
+    UploadStyle(Id, Style),
+    UploadPattern(Id, Pattern),
+    UploadImage(Id, Image),
+    /// Sets (replaces) the current theme; slot selectors resolve against it
+    /// at draw time (ADR-0002). The global selection mechanism is open
+    /// (DESIGN.md #28).
+    SetTheme(Theme),
+    /// Structure — create or replace a section wholesale (update = re-emit
+    /// the node: position, size, capture, children).
+    UpsertSection(Section),
+    /// Structure — delete a section *and its descendant subtree* (a view
+    /// re-emits subtrees wholesale, so orphaned descendants are not
+    /// meaningful display state).
+    #[cfg_attr(not(test), allow(dead_code))]
+    DeleteSection(Id),
+    /// Structure — reorder one section's children. A separate message (not a
+    /// full `UpsertSection`) because reordering is the common damage-tracked
+    /// delta and must not touch anything else.
+    #[cfg_attr(not(test), allow(dead_code))]
+    ReorderChildren {
+        parent: Id,
+        order: Vec<Id>,
+    },
+    /// Render — replace the target section's draw-op list with `ops`. The
+    /// section is the unit of independent re-render: a changed view re-emits
+    /// its whole op list, so replacement (not append) is the semantic.
+    Draw {
+        section: Id,
+        ops: Vec<DrawOp>,
+    },
+}

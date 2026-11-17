@@ -23,6 +23,7 @@ mod idents;
 mod interp;
 mod lexer;
 mod parser;
+mod render; // the reference compositor (ADR-0010 harness, wave 4 item 7.2)
 #[cfg_attr(not(test), allow(dead_code))] // consumed by doc-test drift checks
 mod validator;
 mod value;
@@ -53,9 +54,16 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Some("render-demo") => {
+            let output = args.get(1).map(String::as_str).unwrap_or("demo.bmp");
+            if let Err(e) = render::render_demo(output) {
+                eprintln!("mentaculus: {e}");
+                std::process::exit(1);
+            }
+        }
         Some(other) => {
             eprintln!(
-                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [render-glossary [input [output]]]; no args starts the REPL)"
+                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [render-glossary [input [output]] | render-demo [out.bmp]]; no args starts the REPL)"
             );
             std::process::exit(2);
         }

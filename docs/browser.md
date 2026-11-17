@@ -57,6 +57,17 @@ A **`ui.section`** is a protocol-level scene node: a **position** (`ui.position`
 - **Ids and deltas**: the view runtime assigns stable section ids by tree position (a React-reconciler analogue); authors never hand-manage ids. A changed view re-emits its section subtree, so sections are the unit of independent re-render and damage tracking.
 - **Sections vs. morphs**: sections are strictly lower-level. A view renders a morph into a section subtree; sections may exist without morphs; the protocol does not know what a morph is.
 
+### Reference compositor (harness)
+
+The browser side of the protocol exists as a reference implementation (wave 4 item 7.2): `src/render/` is a deterministic software compositor. It consumes the protocol messages (resource upload, structure, render — see `scene.rs`), keeps the reproducible message-log cache, and paints the section tree with the painter's algorithm into an RGBA framebuffer; `cargo run -- render-demo` renders a demo scene to a BMP. Events (7.4), view execution (7.3), and transport/wire format (ADR-0001) are deliberately absent.
+
+The harness pins, provisionally, the rasterization details the protocol leaves open — the real browser conforms to these and the golden tests (7.6) enforce them:
+
+- **Pixel-center sampling**: a device pixel is painted iff its logical-pixel center lies inside the shape; half-open intervals throughout, no antialiasing. The scale (device pixels per logical pixel) is a parameter of paint.
+- **Line stroke = swept pen (outset)**: the stroke of width `w` is the union of `w`×`w` squares whose top-left corners travel from `from` to `to`. This makes the `ui.line` worked example exact — (0,0)→(10,0) at 3px fills (0,0)–(12,2) reading those corners as the _inclusive_ last-pixel indices (device rect [0,13)×[0,3) at 1:1).
+- **Rect stroke = inset border-box**; corner rounding shrinks the inner radius by the stroke width. **Patterns** sample the 1-bit mask at the drawing operation's section-local logical pixel grid (packing: row-major, rows padded to whole bytes, MSB-first — the classic Mac convention for 8×8). **Text and images** snap their origins to the nearest device pixel. **Colors** resolve theme slots at draw time (ADR-0002) and composite source-over with rounded 8-bit arithmetic.
+- **One module for layout and painting**: the published metrics and the greedy wrap rule live beside the rasterizer (`font.rs`), so view-side measurement and painting cannot drift within the harness. The bundled typeface is a public-domain 8×8 bitmap font; `ui.style.font_size` selects an integer zoom of its cell.
+
 ### Text measurement and layout
 
 Text measurement is a **protocol-published shared resource**: Mentaculus uploads font metrics for the small fixed font set, and view code measures text against them locally. The wrap rule — greedy, break on spaces — is part of the protocol contract, so view-computed layout matches browser painting deterministically.
@@ -90,10 +101,10 @@ Rule of thumb: geometric-only response ⇒ pure-local; the view must react mid-g
 - **Aesthetic**: how the retrofantastical theme manifests in the rendering primitives — see **UI Primitives** above and the corresponding glossary entries (`ui.text`, `ui.line`, `ui.rect`, `ui.image`).
 - **Text style flags**: is the "style" part of `ui.text.style` (bold, italic, ...) a set of cardinality-many flag attrs, an enum attr, or a bitmask?
 - **Dash-style**: `ui.style.stroke_pattern` is now a decided bitmask `pattern()` (see ADR-0002) — a halftone/pen concept, not dash lengths. The remaining question is whether a separate dash-length mechanism is needed at all.
-- **Current theme selection**: how the active `color.theme` is chosen globally (root setting? per-board? a command?) so symbolic slot selectors resolve at draw time. See ADR-0002.
-- **Image representation**: what encoding does `image` use (PNG? raw bytes plus separate metadata?), and how do views supply image data?
+- **Current theme selection**: how the active `color.theme` is chosen globally (root setting? per-board? a command?) so symbolic slot selectors resolve at draw time. See ADR-0002. The harness carries the current theme as a `SetTheme` message that replaces it wholesale.
+- **Image representation**: what encoding does `image` use (PNG? raw bytes plus separate metadata?), and how do views supply image data? The harness carries a provisional raw RGBA8-plus-dimensions resource (DESIGN.md row #26).
 - **Style identity and lifecycle**: how style entities are created and edited — presumably via commands/transactions like all state — and whether views share a style registry.
-- **Golden test for metric conformance**: mechanism for verifying browser rasterization against the published text metrics and wrap rule — blocked until a rendering engine exists to probe. (See ADR-0010.)
+- **Golden test for metric conformance**: mechanism for verifying browser rasterization against the published text metrics and wrap rule (ADR-0010) — the probe target now exists (the reference compositor, wave 4 7.2); what remains is the fixture mechanism: which scenes and scale factors to pin, and how exact-buffer expectations are stored and reviewed (DESIGN.md row #36; see the reference compositor subsection above).
 - **Z escape hatch**: whether a float-above-siblings z escape hatch is ever needed. Expected answer: no — the drag ghost is browser-side local feedback, outside the scene.
 - **Text-editing event detail**: the view-mediated gesture for text editing — which raw events stream, their coalescing rule, and how the view's provisional edits reconcile with authoritative renders. (See ADR-0010.)
 - **Capture-set event vocabulary**: which event kinds exist for `ui.section` capture sets, and the keyboard focus model. Remaining sub-question of the event protocol above (DESIGN.md row #12).
