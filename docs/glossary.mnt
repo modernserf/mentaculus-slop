@@ -1,4 +1,5 @@
 value(
+    db.id("01a1f02b-1fe5-7088-a294-e270f0947d91")
     db.doc([
         text.para([
             "An immutable datum — the value kinds:"
@@ -235,6 +236,7 @@ box(
 )
 
 db.shape(
+    db.id("01a1f02b-1fe5-7088-a294-e2712af456e5")
     db.doc([
         text.para([
             "The declarative type shape of a box-valued entity: a type expression written as a list ",
@@ -318,6 +320,7 @@ predicate(
     db.attr.type(predicate())
 )
 predicate.builtin(
+    db.id("01a1f02b-1fe5-7088-a294-e27202ffa738")
     db.doc([
         text.para([
             "Schema marker for builtin predicates: members are implemented natively by the engine — dispatched by the builtins table — not DB-resident clauses (", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025"]), "; the test.* assertions are the reverse precedent)."
@@ -345,6 +348,7 @@ db.ident(
     db.attr.type(string())
 )
 db.doc(
+    db.id("01a1f02b-1fe5-7088-a294-e273b62f4ae3")
     db.doc([
         text.para([
             "Attribute holding an entity's human-readable definition: a structured-text document. The value is ",
@@ -382,6 +386,7 @@ db.schema.extends(
     db.attr.type(db.schema())
 )
 db.schema.attr(
+    db.id("01a1f02b-1fe5-7088-a294-e2748d4360b6")
     db.doc([
         text.para([
             "An attr known by a schema, which may or may not be present in an entity."
@@ -400,6 +405,7 @@ db.schema.attr_required(
     db.attr.type(db.attr())
 )
 db.attr(
+    db.id("01a1f02b-1fe5-7088-a294-e275b7bc6b82")
     db.doc([
         text.para([
             "Defines the valid value types for an attribute (db.attr.type), which indexes its values join (db.index), and its integrity constraints (db.constraint)."
@@ -433,6 +439,7 @@ db.index(
     db.attr.type(value())
 )
 db.index.eavt(
+    db.id("01a1f02b-1fe5-7088-a294-e2769b9ea662")
     db.doc([
         text.para([
             "entity→attribute→value: enumerate everything known about an entity. On for all attrs."
@@ -441,6 +448,7 @@ db.index.eavt(
     db.schema(db.index())
 )
 db.index.aevt(
+    db.id("01a1f02b-1fe5-7088-a294-e2777b57e7cb")
     db.doc([
         text.para([
             "attribute→entity→value: the query-planning workhorse — enumerate entities by attribute. On for all attrs."
@@ -457,6 +465,7 @@ db.index.avet(
     db.schema(db.index())
 )
 db.index.vaet(
+    db.id("01a1f02b-1fe5-7088-a294-e278c07212e9")
     db.doc([
         text.para([
             "value→entity: reverse lookup, exists only for ref values."
@@ -503,6 +512,7 @@ db.constraint.unique(
 )
 
 db.bytecode.source(
+    db.id("01a1f02b-1fe5-7088-a294-e27959bdab59")
     db.doc([
         text.para([
             "Attr on a bytecode-cache entity holding the content hash of the compiled source. Part of the cache key (source content hash, compiler version); indexed via db.index for hash→bytecode lookup. The cache is derived data in the database — evictable, cold-startable — not an index. See ",
@@ -515,6 +525,7 @@ db.bytecode.source(
     db.attr.type(string())
 )
 db.bytecode.compiler(
+    db.id("01a1f02b-1fe5-7088-a294-e27a4d0b9983")
     db.doc([
         text.para([
             "Attr on a bytecode-cache entity holding the compiler version that produced the code. Part of the cache key, so stale bytecode can never match after a compiler change."
@@ -525,6 +536,7 @@ db.bytecode.compiler(
     db.attr.type(string())
 )
 db.bytecode.code(
+    db.id("01a1f02b-1fe5-7088-a294-e27b2ce0fb26")
     db.doc([
         text.para([
             "Attr on a bytecode-cache entity holding the compiled bytecode bytes."
@@ -535,6 +547,7 @@ db.bytecode.code(
     db.attr.type(bytes())
 )
 db.type(
+    db.id("01a1f02b-1fe5-7088-a294-e27c85d9dd6d")
     db.doc([
         text.para([
             "Schema marker for type expressions: an entity whose instances may appear in type-expression position — as a db.attr.type value, in predicate signatures (future), or as an argument to type.check."
@@ -549,6 +562,7 @@ db.type(
     db.schema(db.schema())
 )
 union(
+    db.id("01a1f02b-1fe5-7088-a294-e27d5c95ce63")
     db.doc([
         text.para([
             "Type constructor for a union type: ", text.code("union(int(), string())"), " matches a value that matches ", text.code("int()"), " or ", text.code("string()"), ". Members are themselves type expressions."
@@ -557,6 +571,7 @@ union(
     db.schema(db.type())
 )
 list.of(
+    db.id("01a1f02b-1fe5-7088-a294-e27e87a90888")
     db.doc([
         text.para([
             "Parameterized type constructor: ", text.code("list.of(t)"), " matches a list whose elements all match t."
@@ -565,6 +580,7 @@ list.of(
     db.schema(db.type())
 )
 map.of(
+    db.id("01a1f02b-1fe5-7088-a294-e27fff1b8122")
     db.doc([
         text.para([
             "Parameterized type constructor: ", text.code("map.of(k, v)"), " matches a map whose keys match k and whose values match v. Maps double as sets, so there is deliberately no set.of — map.of covers both readings."
@@ -573,6 +589,7 @@ map.of(
     db.schema(db.type())
 )
 type.check(
+    db.id("01a1f02b-1fe5-7088-a294-e280e74328bb")
     db.doc([
         text.para([
             "Predicate that checks value conformity: ", text.code("type.check(expr, value)"), " succeeds when value conforms to the type expression expr. Conformity is implemented by walking the declarative type-expression grammar — checking is an ordinary predicate callable in-language, while the expression itself stays data that static analysis can compare."
@@ -581,6 +598,7 @@ type.check(
     db.schema(predicate())
 )
 db.command(
+    db.id("01a1f02b-1fe5-7088-a294-e281aa0f20cf")
     db.doc([
         text.para([
             "A message that, when approved, produces a database transaction; recorded in the transaction for undo. The approval flow is decided (",
@@ -600,6 +618,7 @@ db.command(
     db.schema(db.schema())
 )
 db.entity(
+    db.id("01a1f02b-1fe5-7088-a294-e282397b70b1")
     db.doc([
         text.para([
             "The unit of stored state in the EAVT log: the subject of a set of attribute–value–transaction datoms. The unit this glossary's entries describe."
@@ -607,6 +626,7 @@ db.entity(
     ])
 )
 db.transaction(
+    db.id("01a1f02b-1fe5-7088-a294-e283ddd0524d")
     db.doc([
         text.para([
             "The unit of database mutation: a set of datoms recording state change, including the command that triggered it (the basis for undo)."
@@ -638,6 +658,7 @@ db.tx.command(
 )
 
 db.commit(
+    db.id("01a1f02b-1fe5-7088-a294-e2846d016264")
     db.doc([
         text.para([
             "A node in the branching transaction log: an entity holding a set of transaction ids, commit metadata (message, tags, timestamps), and parent commit references."
@@ -656,6 +677,7 @@ db.commit(
     db.schema(db.schema())
 )
 db.branch(
+    db.id("01a1f02b-1fe5-7088-a294-e285bc4980ed")
     db.doc([
         text.para([
             "A named reference to a commit. A branch is a pointer, not a container: its history is the commit's ancestor path in the DAG. See ",
@@ -668,6 +690,7 @@ db.branch(
     db.schema(db.schema())
 )
 db.basis(
+    db.id("01a1f02b-1fe5-7088-a294-e28616cf2d66")
     db.doc([
         text.para([
             "The small set of commits whose union defines a working state — what a checkout is materialized over. Cost of switching or adding a basis is proportional to divergence between bases, not shared history. See ",
@@ -680,6 +703,7 @@ db.basis(
     db.schema(db.schema())
 )
 db.checkout(
+    db.id("01a1f02b-1fe5-7088-a294-e2874b5141be")
     db.doc([
         text.para([
             "A materialized index view over a basis. Checkouts are derived data: recomputable from the lossless log. The invariant 'index membership of a materialized view and the view's basis are the same decision' replaces the retired database-wide phrasing. See ",
@@ -799,6 +823,7 @@ db.retract(
 )
 
 view(
+    db.id("01a1f02b-1fe5-7088-a294-e288477a8697")
     db.doc([
         text.para([
             "Code that produces a UI for values of a type."
@@ -807,6 +832,7 @@ view(
     db.schema(db.schema())
 )
 morph(
+    db.id("01a1f02b-1fe5-7088-a294-e28944434976")
     db.doc([
         text.para([
             "Visible representation of a value: value + view + position + parent + optional extra data."
@@ -815,6 +841,7 @@ morph(
     db.schema(db.schema())
 )
 board(
+    db.id("01a1f02b-1fe5-7088-a294-e28a5f4331c4")
     db.doc([
         text.para([
             "2D layout plane (dashboard/slide analogy) on which morphs are positioned."
@@ -824,6 +851,7 @@ board(
 )
 
 screen(
+    db.id("01a1f02b-1fe5-7088-a294-e28b1e79977d")
     db.doc([
         text.para([
             "2D plane morphs can attach to; moves independently of boards."
@@ -833,6 +861,7 @@ screen(
 )
 
 ui.primitive(
+    db.id("01a1f02b-1fe5-7088-a294-e28c8126df8f")
     db.doc([
         text.para([
             "Parent schema for rendering predicates: the only way pixels appear on screen; ui.section nodes group and clip them. Views render ui primitives or compose other views; primitives are drawn at absolute positions on the coordinate plane."
@@ -841,6 +870,7 @@ ui.primitive(
     db.schema(db.schema())
 )
 ui.section(
+    db.id("01a1f02b-1fe5-7088-a294-e28d33ba9898")
     db.doc([
         text.para([
             "Scene node of the display protocol ",
@@ -869,6 +899,7 @@ ui.section(
     db.shape([map(), list.of(value())])
 )
 ui.size(
+    db.id("01a1f02b-1fe5-7088-a294-e28e0244c80b")
     db.doc([
         text.para([
             "A size in logical pixels: (width, height) floats. Mirrors ui.position."
@@ -877,6 +908,7 @@ ui.size(
     db.shape([float(), float()])
 )
 ui.capture(
+    db.id("01a1f02b-1fe5-7088-a294-e28f9925780f")
     db.doc([
         text.para([
             "The set of event kinds a ui.section will receive. The event-kind vocabulary and the encoding of the capture set are open (see ", text.link("adr/0010-ui-protocol.md", ["ADR-0010"]), " follow-ups); no db.schema or db.shape is encoded."
@@ -884,6 +916,7 @@ ui.capture(
     ])
 )
 ui.text(
+    db.id("01a1f02b-1fe5-7088-a294-e290afcce23e")
     db.doc([
         text.para([
             "Renders one line of text, anchored at its position's top-left corner. No wrapping, multi-style runs, or alignment — those are delegated to higher-level views/components."
@@ -898,6 +931,7 @@ ui.text(
     db.shape([map(), string()])
 )
 ui.line(
+    db.id("01a1f02b-1fe5-7088-a294-e29159405b41")
     db.doc([
         text.para([
             "Renders a stroked line between two positions. The stroke is drawn outset: a line from (0,0) to (10,0) with a 3px stroke fills the rectangle (0,0) to (12,2) — the stroke extends outward from the segment, not centered on it."
@@ -912,6 +946,7 @@ ui.line(
     db.shape([map(), ui.position(), ui.position()])
 )
 ui.rect(
+    db.id("01a1f02b-1fe5-7088-a294-e292e79b093d")
     db.doc([
         text.para([
             "Renders a rectangle. The stroke is drawn inset: the outline occupies the border-box interior, so the stated corners bound the drawn pixels (unlike SVG, whose default stroke is centered on the path)."
@@ -926,6 +961,7 @@ ui.rect(
     db.shape([map()])
 )
 ui.image(
+    db.id("01a1f02b-1fe5-7088-a294-e293e6d1d38c")
     db.doc([
         text.para([
             "Renders an image, anchored at its position's top-left corner."
@@ -941,6 +977,7 @@ ui.image(
 )
 
 ui.position(
+    db.id("01a1f02b-1fe5-7088-a294-e294e303a787")
     db.doc([
         text.para([
             "A point on the coordinate plane: (x, y) floats, origin at the top-left, units are logical pixels. Because the components are floats, subpixel rendering is possible within the logical grid."
@@ -950,6 +987,7 @@ ui.position(
 )
 
 color(
+    db.id("01a1f02b-1fe5-7088-a294-e29539b7276a")
     db.doc([
         text.para([
             "A color value referenced by style entities. An instance is a ", text.code("color.rgba(...)"), " value, ", text.code("color.transparent()"), ", or one of the four color.theme slot selectors (", text.code("color.background()"), ", ", text.code("color.tint()"), ", ", text.code("color.tone()"), ", ", text.code("color.foreground()"), "), resolved against the current theme at draw time."
@@ -963,6 +1001,7 @@ color(
     db.schema(db.schema())
 )
 color.rgba(
+    db.id("01a1f02b-1fe5-7088-a294-e2962a402f4a")
     db.doc([
         text.para([
             "An RGBA color value: int channels 0–255 plus float alpha 0.0–1.0; ", text.code("rgba(255,255,255,1.0)"), " is white."
@@ -972,6 +1011,7 @@ color.rgba(
     db.shape([int(), int(), int(), float()])
 )
 color.transparent(
+    db.id("01a1f02b-1fe5-7088-a294-e2975918b61a")
     db.doc([
         text.para([
             "A color value meaning 'not rendered'; e.g. a ui.rect.style with no visible fill."
@@ -980,6 +1020,7 @@ color.transparent(
     db.schema(color())
 )
 color.theme(
+    db.id("01a1f02b-1fe5-7088-a294-e298f5ae37da")
     db.doc([
         text.para([
             "A named 4-color palette: background, tint, tone, foreground. UI color style attrs may reference its slots symbolically; the renderer resolves slots against the current theme at draw time. See ",
@@ -994,6 +1035,7 @@ color.theme(
     db.schema.attr_required(color.foreground())
 )
 color.background(
+    db.id("01a1f02b-1fe5-7088-a294-e299c06e08f9")
     db.doc([
         text.para([
             "A color.theme slot, typed color.rgba — a theme must define it with a real color, not another slot (no slot→slot nesting). Also usable as a symbolic color value in any style color attr, resolved against the current theme at draw time."
@@ -1005,6 +1047,7 @@ color.background(
     db.constraint(db.constraint.one())
 )
 color.tint(
+    db.id("01a1f02b-1fe5-7088-a294-e29ad2caff82")
     db.doc([
         text.para([
             "A color.theme slot, typed color.rgba — a theme must define it with a real color, not another slot (no slot→slot nesting). Also usable as a symbolic color value in any style color attr, resolved against the current theme at draw time."
@@ -1016,6 +1059,7 @@ color.tint(
     db.constraint(db.constraint.one())
 )
 color.tone(
+    db.id("01a1f02b-1fe5-7088-a294-e29b76c39722")
     db.doc([
         text.para([
             "A color.theme slot, typed color.rgba — a theme must define it with a real color, not another slot (no slot→slot nesting). Also usable as a symbolic color value in any style color attr, resolved against the current theme at draw time."
@@ -1027,6 +1071,7 @@ color.tone(
     db.constraint(db.constraint.one())
 )
 color.foreground(
+    db.id("01a1f02b-1fe5-7088-a294-e29c20cf8df7")
     db.doc([
         text.para([
             "A color.theme slot, typed color.rgba — a theme must define it with a real color, not another slot (no slot→slot nesting). Also usable as a symbolic color value in any style color attr, resolved against the current theme at draw time."
@@ -1038,6 +1083,7 @@ color.foreground(
     db.constraint(db.constraint.one())
 )
 pattern(
+    db.id("01a1f02b-1fe5-7088-a294-e29d2042f448")
     db.doc([
         text.para([
             "A 1-bit mask over a variable-size square grid of logical pixels: pattern.size gives the grid dimensions and pattern.data holds the mask bits, tiling across the stroked/filled area."
@@ -1061,6 +1107,7 @@ pattern(
     db.schema.attr_required(pattern.data())
 )
 pattern.size(
+    db.id("01a1f02b-1fe5-7088-a294-e29e51e49e60")
     db.doc([
         text.para([
             "The width and height of the pattern."
@@ -1071,6 +1118,7 @@ pattern.size(
     db.constraint(db.constraint.one())
 )
 pattern.data(
+    db.id("01a1f02b-1fe5-7088-a294-e29f0c062d8e")
     db.doc([
         text.para([
             "The byte representation of the pattern."
@@ -1081,6 +1129,7 @@ pattern.data(
     db.constraint(db.constraint.one())
 )
 image(
+    db.id("01a1f02b-1fe5-7088-a294-e2a0a50399d1")
     db.doc([
         text.para([
             "An image value: pixel data plus enough metadata to draw it. Its encoding — e.g. PNG vs. raw bytes with separate metadata — is open. (Tracked in DESIGN.md as question #26.) No db.shape: the encoding is undecided."
@@ -1089,43 +1138,83 @@ image(
 )
 
 ui.text.style(
+    db.id("01a1f02b-1fe5-7088-a294-e2a1f718e476")
     db.doc([
         text.para([
             "Text styling: font, size, and style flags (bold, italic, ...). Referenced by id from ui.text entities; style entities are shared across elements."
         ])
+        text.para([
+            "The ",
+            text.code("ui.text.style"),
+            " entity a ",
+            text.code("ui.text"),
+            " entity renders with — shared by id across elements, per the style-entity invariant. Provisional harness vocabulary — see ",
+            text.code("ui.section.position"),
+            "."
+        ])
     ])
     db.schema(db.schema())
+    db.schema(db.attr())
     db.schema.attr(ui.style.font_face())
     db.schema.attr(ui.style.font_size())
     db.schema.attr(ui.style.font_style())
     db.schema.attr(ui.style.text_color())
+    db.attr.type(ui.text.style())
+    db.constraint(db.constraint.one())
 )
 ui.line.style(
+    db.id("01a1f02b-1fe5-7088-a294-e2a2003fe72b")
     db.doc([
         text.para([
             "Line styling: stroke width, color, and pattern. Referenced by id from ui.line entities; style entities are shared across elements."
         ])
+        text.para([
+            "The ",
+            text.code("ui.line.style"),
+            " entity a ",
+            text.code("ui.line"),
+            " entity strokes with. Provisional harness vocabulary — see ",
+            text.code("ui.section.position"),
+            "."
+        ])
     ])
     db.schema(db.schema())
+    db.schema(db.attr())
     db.schema.attr(ui.style.stroke_color())
     db.schema.attr(ui.style.stroke_width())
     db.schema.attr(ui.style.stroke_pattern())
+    db.attr.type(ui.line.style())
+    db.constraint(db.constraint.one())
 )
 ui.rect.style(
+    db.id("01a1f02b-1fe5-7088-a294-e2a34f0dddc5")
     db.doc([
         text.para([
             "Shape styling: line styling (stroke) plus a fill color and fill pattern. Referenced by id from ui.rect entities; style entities are shared across elements."
         ])
+        text.para([
+            "The ",
+            text.code("ui.rect.style"),
+            " entity a ",
+            text.code("ui.rect"),
+            " entity renders with. Provisional harness vocabulary — see ",
+            text.code("ui.section.position"),
+            "."
+        ])
     ])
     db.schema(db.schema())
+    db.schema(db.attr())
     db.schema.attr(ui.style.stroke_color())
     db.schema.attr(ui.style.stroke_width())
     db.schema.attr(ui.style.stroke_pattern())
     db.schema.attr(ui.style.fill_color())
     db.schema.attr(ui.style.fill_pattern())
     db.schema.attr(ui.style.corner_radius())
+    db.attr.type(ui.rect.style())
+    db.constraint(db.constraint.one())
 )
 ui.style.stroke_color(
+    db.id("01a1f02b-1fe5-7088-a294-e2a44a603326")
     db.doc([
         text.para([
             "Stroke color for line and rect styling."
@@ -1136,6 +1225,7 @@ ui.style.stroke_color(
     db.constraint(db.constraint.one())
 )
 ui.style.stroke_width(
+    db.id("01a1f02b-1fe5-7088-a294-e2a53a9ebab2")
     db.doc([
         text.para([
             "Stroke width for line and rect styling, in logical pixels."
@@ -1146,6 +1236,7 @@ ui.style.stroke_width(
     db.constraint(db.constraint.one())
 )
 ui.style.stroke_pattern(
+    db.id("01a1f02b-1fe5-7088-a294-e2a64d6b4cf4")
     db.doc([
         text.para([
             "Stroke pattern for line and rect styling: a bitmask ", text.code("pattern()"), " that tiles across the stroked area (a halftone/pen pattern, not dash lengths — whether a separate dash-length mechanism is needed remains open, question #24)."
@@ -1156,6 +1247,7 @@ ui.style.stroke_pattern(
     db.constraint(db.constraint.one())
 )
 ui.style.fill_pattern(
+    db.id("01a1f02b-1fe5-7088-a294-e2a71978616e")
     db.doc([
         text.para([
             "Fill pattern for ui.rect.style; a ", text.code("pattern()"), " referenced by id. A ", text.code("color.transparent()"), " fill means nothing is drawn; a non-transparent fill without a pattern means a solid, unpatterned fill."
@@ -1166,6 +1258,7 @@ ui.style.fill_pattern(
     db.constraint(db.constraint.one())
 )
 ui.style.fill_color(
+    db.id("01a1f02b-1fe5-7088-a294-e2a8233553c5")
     db.doc([
         text.para([
             "Fill color for ui.rect.style."
@@ -1176,6 +1269,7 @@ ui.style.fill_color(
     db.constraint(db.constraint.one())
 )
 ui.style.corner_radius(
+    db.id("01a1f02b-1fe5-7088-a294-e2a9d59168bf")
     db.doc([
         text.para([
             "Corner-rounding radii: (rx, ry) floats, giving an elliptical rounding profile for ui.rect."
@@ -1186,6 +1280,7 @@ ui.style.corner_radius(
     db.constraint(db.constraint.one())
 )
 ui.style.font_face(
+    db.id("01a1f02b-1fe5-7088-a294-e2aa60e093d2")
     db.doc([
         text.para([
             "Typeface name for ui.text.style. Naming scheme (system fonts vs. entities bundling font data) is undecided."
@@ -1196,6 +1291,7 @@ ui.style.font_face(
     db.constraint(db.constraint.one())
 )
 ui.style.font_size(
+    db.id("01a1f02b-1fe5-7088-a294-e2ab33e873c9")
     db.doc([
         text.para([
             "Font size for ui.text.style, in logical pixels."
@@ -1206,6 +1302,7 @@ ui.style.font_size(
     db.constraint(db.constraint.one())
 )
 ui.style.font_style(
+    db.id("01a1f02b-1fe5-7088-a294-e2ac926ed550")
     db.doc([
         text.para([
             "Style flags (bold, italic, ...) for ui.text.style. Representation is open. (Tracked in DESIGN.md as question #23.)"
@@ -1215,6 +1312,7 @@ ui.style.font_style(
     db.attr.type(value())
 )
 ui.style.text_color(
+    db.id("01a1f02b-1fe5-7088-a294-e2ad5e1b4a97")
     db.doc([
         text.para([
             "Text fill color for ui.text.style."
@@ -1226,6 +1324,7 @@ ui.style.text_color(
 )
 
 test(
+    db.id("01a1f02b-1fe5-7088-a294-e2aeb4b16511")
     db.doc([
         text.para([
             "Defines a unit test associated with the entity."
@@ -1283,6 +1382,7 @@ log(
 )
 
 test.ok(
+    db.id("01a1f02b-1fe5-7088-a294-e2af7cb65093")
     db.doc([
         text.para([
             "Test-only assertion that the wrapped predicate succeeds (has at least one solution), producing a unit-test-suitable error on failure — a ", text.code("report(message, span(0, 0, 0))"), " value. Implemented as a DB-resident clause (", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025's Tier-M migration"]), "): list.count over the wrapped predicate, a try/then/else block over the count (", text.link("adr/0030-notation-remainder.md", ["ADR-0030(6)"]), " block syntax). See ",
@@ -1311,6 +1411,7 @@ test.ok(
 )
 
 test.fail(
+    db.id("01a1f02b-1fe5-7088-a294-e2b04a9054e0")
     db.doc([
         text.para([
             "Test-only assertion that the wrapped predicate fails (has zero solutions), producing a unit-test-suitable error on failure — a ", text.code("report(message, span(0, 0, 0))"), " value carrying the solution count. Implemented as a DB-resident clause (", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025's Tier-M migration"]), "): list.count over the wrapped predicate, a try/then/else block over the count (", text.link("adr/0030-notation-remainder.md", ["ADR-0030(6)"]), " block syntax). See ",
@@ -1350,6 +1451,7 @@ test.fail(
 )
 
 expect.eq(
+    db.id("01a1f02b-1fe5-7088-a294-e2b135923945")
     db.doc([
         text.para([
             "Runtime assertion: checks expected against received by unification and throws thrown on mismatch. Directionality: expected may contain variables unifying with ground terms in received; not vice versa. For test-time analogues see test.eq / test.ok / test.fail."
@@ -1359,6 +1461,7 @@ expect.eq(
 )
 
 test.eq(
+    db.id("01a1f02b-1fe5-7088-a294-e2b27f411fd3")
     db.doc([
         text.para([
             "Test-only assertion that expected and received unify, producing a unit-test-suitable error on mismatch — a ", text.code("report(message, span(0, 0, 0))"), " value rendering both sides. Implemented as a DB-resident clause (", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025's Tier-M migration"]), "): a try/then/else block over ", text.code("="), " (", text.link("adr/0030-notation-remainder.md", ["ADR-0030(6)"]), " block syntax), the report thrown from the else block. Runtime counterpart: expect.eq."
@@ -1387,6 +1490,7 @@ test.eq(
 )
 
 boolean(
+    db.id("01a1f02b-1fe5-7088-a294-e2b3a9639c2f")
     db.doc([
         text.para([
             "Higher-order converter (lift): ", text.code("boolean(out, predicate)"), " succeeds with out bound to ", text.code("ok()"), " or ", text.code("fail()"), " according to whether predicate succeeds — exactly one solution; a predicate yielding multiple solutions throws ", text.code("db.error.multiple_solutions(count)"), ", zero solutions yields ", text.code("fail()"), "; a throw inside predicate propagates (lifting throws is result's job)."
@@ -1421,6 +1525,7 @@ boolean(
 )
 
 option(
+    db.id("01a1f02b-1fe5-7088-a294-e2b402d89fc2")
     db.doc([
         text.para([
             "Higher-order converter (lift): ", text.code("option(out, predicate)"), " succeeds with out bound to ", text.code("ok(value)"), " when predicate succeeds with exactly one solution binding the value slot, or ", text.code("fail()"), " when predicate has zero solutions; multiple solutions throw ", text.code("db.error.multiple_solutions(count)"), "; a throw inside predicate propagates (result is the reifying lift)."
@@ -1453,6 +1558,7 @@ option(
 )
 
 result(
+    db.id("01a1f02b-1fe5-7088-a294-e2b51ef17b98")
     db.doc([
         text.para([
             "Higher-order converter (lift): ", text.code("result(out, predicate)"), " succeeds with out bound to ", text.code("ok(value)"), " when predicate succeeds with exactly one solution binding the value slot, or ", text.code("fail(error)"), " when predicate throws — any thrown value reifies through the catch-all handler, the determinism assertion included (a multi-solution predicate reifies as ", text.code("fail(db.error.multiple_solutions(count))"), "); zero solutions yields ", text.code("fail()"), " with no error component."
@@ -2324,6 +2430,7 @@ map.items(
 )
 
 ord.ordering(
+    db.id("01a1f02b-1fe5-7088-a294-e2b62f1951f1")
     db.doc([
         text.para([
             "Enum-type schema over the ordering cases: the three-way result of the standard-order comparison is a 0-item box whose head entity is a case — ",
@@ -2443,6 +2550,7 @@ ord.cmp(
 )
 
 ord.min(
+    db.id("01a1f02b-1fe5-7088-a294-e2b79bfa117d")
     db.doc([
         text.para([
             "The lesser of two values under the standard value ordering: ", text.code("ord.min(out, a, b)"), " — out unifies with a or b. A tie unifies out with the last argument — deterministic by construction, and safe because a tie means the values are ", text.code("="), "-equal, so either unifies. Same failure and determinism discipline as ", text.link(ord.cmp()), ". See ",
@@ -2473,6 +2581,7 @@ ord.min(
 )
 
 ord.max(
+    db.id("01a1f02b-1fe5-7088-a294-e2b87e78b17f")
     db.doc([
         text.para([
             "The greater of two values under the standard value ordering: ", text.code("ord.max(out, a, b)"), " — out unifies with a or b. A tie unifies out with the last argument (the ", text.link(ord.min()), " rule). Same failure and determinism discipline as ", text.link(ord.cmp()), ". See ",
@@ -2503,6 +2612,7 @@ ord.max(
 )
 
 ord.le(
+    db.id("01a1f02b-1fe5-7088-a294-e2b9a5a5e0c0")
     db.doc([
         text.para([
             "Wrapper predicate: ", text.code("ord.le(a, b)"), " succeeds iff a orders before-or-equal b under the standard value ordering — subject-first, the ", text.link(range.to()), " reading of the argument-order convention. Never throws; the bijection with ", text.link(ord.cmp()), " is exact: ", text.code("ord.le(a, b)"), " iff ", text.code("ord.cmp(o, a, b)"), " succeeds with ", text.code("o = ord.lt()"), " or ", text.code("o = ord.eq()"), ". The tags order wholesale: ", text.code("ord.le(1.0, 1)"), " fails — all floats order after all ints. See ",
@@ -2527,6 +2637,7 @@ ord.le(
 )
 
 ord.ge(
+    db.id("01a1f02b-1fe5-7088-a294-e2baadfb3982")
     db.doc([
         text.para([
             "Wrapper predicate: ", text.code("ord.ge(a, b)"), " succeeds iff a orders after-or-equal b under the standard value ordering — subject-first, the ", text.link(range.to()), " reading of the argument-order convention. Never throws; the bijection with ", text.link(ord.cmp()), " is exact: ", text.code("ord.ge(a, b)"), " iff ", text.code("ord.cmp(o, a, b)"), " succeeds with ", text.code("o = ord.gt()"), " or ", text.code("o = ord.eq()"), ". See ",
@@ -2603,6 +2714,7 @@ collect.stop(
 )
 
 collect.take(
+    db.id("01a1f02b-1fe5-7088-a294-e2bb92478f20")
     db.doc([
         text.para([
             "Take-first-n over a producer: ", text.code("collect.take(result, final_state, init_state, n, producer)"), " appends the first n produced items, in production order, and binds final_state to the rest — the producer's state positioned after the taken items, the resumption point (a subsequent take from that state continues the stream). Exactly min(n, available) pulls are made: the count is checked before each pull, so an infinite producer terminates after n pulls, and a producer shorter than n ends the collection by exhaustion. n = 0 collects nothing and binds final_state to init_state."
@@ -2726,6 +2838,7 @@ throw(
 )
 
 @(
+    db.id("01a1f02b-1fe5-7088-a294-e2bc1060fbc8")
     db.doc([
         text.para([
             "Splat: prefix form ", text.code("@predicate(args...)"), " lifting a predicate call into expression position."
@@ -2770,6 +2883,7 @@ throw(
 )
 
 point(
+    db.id("01a1f02b-1fe5-7088-a294-e2bd15bea02f")
     db.doc([
         text.para([
             "A stdlib geometry value: a point (x, y) in the abstract coordinate system — top-left origin, y-down, the same orientation as ui.position — so conversion to a UI position never flips axes."
@@ -2787,6 +2901,7 @@ point(
 )
 
 size(
+    db.id("01a1f02b-1fe5-7088-a294-e2bec57b8eb3")
     db.doc([
         text.para([
             "A stdlib geometry value: width and height as plain floats — non-negative is a convention of use, not an invariant. Structurally a box ", text.code("[float(), float()]"), ", identical to point's shape: the separation is by convention, not engine-checked. Distinct from the ui.size display-protocol value; ui.size.of converts. See ",
@@ -2798,6 +2913,7 @@ size(
 )
 
 rect(
+    db.id("01a1f02b-1fe5-7088-a294-e2bff5e75ee4")
     db.doc([
         text.para([
             "A stdlib geometry value: a rectangle stored as origin + size — ", text.code("db.shape([point(), size()])"), ". No empty/normalized-rect convention: operations do not normalize. Distinct from the ui.rect display-protocol primitive entity (which is a ", text.code("db.schema(ui.primitive())"), " with no shape); value conversion to ui.rect is deferred, not decided against — see ", text.link("stdlib.md § Geometry", ["Geometry in stdlib.md"]), "."
@@ -2807,6 +2923,7 @@ rect(
 )
 
 point.add(
+    db.id("01a1f02b-1fe5-7088-a294-e2c0e0bdfa3c")
     db.doc([
         text.para([
             "Translation composition: ", text.code("point.add(out, a, b)"), " binds out to the component-wise sum of points a and b. Point + point only; to move a point by a size use point.translate. Output first ",
@@ -2822,6 +2939,7 @@ point.add(
 )
 
 point.sub(
+    db.id("01a1f02b-1fe5-7088-a294-e2c1f7bc5328")
     db.doc([
         text.para([
             "Displacement: ", text.code("point.sub(out, a, b)"), " binds out to the component-wise difference a − b — the displacement from b to a, again a point (same predicate serves point−point→point). Output first ",
@@ -2837,6 +2955,7 @@ point.sub(
 )
 
 point.translate(
+    db.id("01a1f02b-1fe5-7088-a294-e2c2ae398905")
     db.doc([
         text.para([
             "Moves a point by a size: ", text.code("point.translate(out, p, s)"), " binds out to the point p shifted by size s component-wise. The dedicated point+size operation; point.add stays point+point. Since point and size share the ", text.code("[float(), float()]"), " shape, the distinction is by convention, unenforceable by the engine. Output first ",
@@ -2852,6 +2971,7 @@ point.translate(
 )
 
 size.add(
+    db.id("01a1f02b-1fe5-7088-a294-e2c35abafaa3")
     db.doc([
         text.para([
             "Component-wise size addition: ", text.code("size.add(out, a, b)"), " binds out to (a.width + b.width, a.height + b.height). Output first ",
@@ -2867,6 +2987,7 @@ size.add(
 )
 
 size.sub(
+    db.id("01a1f02b-1fe5-7088-a294-e2c471fe8ed5")
     db.doc([
         text.para([
             "Component-wise size subtraction: ", text.code("size.sub(out, a, b)"), " binds out to (a.width − b.width, a.height − b.height); the result may have negative components — non-negative sizes are a convention of use, not an invariant. Output first ",
@@ -2882,6 +3003,7 @@ size.sub(
 )
 
 size.scale(
+    db.id("01a1f02b-1fe5-7088-a294-e2c5beeaee9d")
     db.doc([
         text.para([
             "Component-wise scalar multiply: ", text.code("size.scale(out, s, sz)"), " binds out to (s * sz.width, s * sz.height). Output first ",
@@ -2897,6 +3019,7 @@ size.scale(
 )
 
 rect.contains.point(
+    db.id("01a1f02b-1fe5-7088-a294-e2c6784cd895")
     db.doc([
         text.para([
             "Membership test: ", text.code("rect.contains.point(r, p)"), " is a boolean predicate (no out parameter) succeeding iff point p lies within rect r — origin + size, no normalization. See ",
@@ -2908,6 +3031,7 @@ rect.contains.point(
 )
 
 rect.contains.rect(
+    db.id("01a1f02b-1fe5-7088-a294-e2c70f447e97")
     db.doc([
         text.para([
             "Containment test: ", text.code("rect.contains.rect(r, other)"), " is a boolean predicate (no out parameter) succeeding iff rect r fully contains rect other — origin + size, no normalization. See ",
@@ -2919,6 +3043,7 @@ rect.contains.rect(
 )
 
 rect.intersect(
+    db.id("01a1f02b-1fe5-7088-a294-e2c8ca82bc80")
     db.doc([
         text.para([
             "Intersection: ", text.code("rect.intersect(out, a, b)"), " binds out to ", text.code("ok(rect)"), " holding the overlapping rectangle of a and b, or ", text.code("fail()"), " when they are disjoint (the ok/fail value triple, ", text.link("stdlib.md § Booleans, options, and results", ["Booleans, options, and results in stdlib.md"]), "). No normalization. Output first ",
@@ -2934,6 +3059,7 @@ rect.intersect(
 )
 
 rect.union(
+    db.id("01a1f02b-1fe5-7088-a294-e2c978fac247")
     db.doc([
         text.para([
             "Bounding box: ", text.code("rect.union(out, a, b)"), " binds out to the smallest rect covering both a and b; always succeeds. No normalization. Output first ",
@@ -2949,6 +3075,7 @@ rect.union(
 )
 
 ui.position.of(
+    db.id("01a1f02b-1fe5-7088-a294-e2ca2e1f8341")
     db.doc([
         text.para([
             "Pure value conversion: ", text.code("ui.position.of(out, p)"), " copies stdlib geometry point p into a ui.position value — identical ", text.code("[float(), float()]"), " shapes, so this is a structural copy, not a protocol-entity creation. Same orientation (top-left origin, y-down): no axis flip. See ",
@@ -2960,6 +3087,7 @@ ui.position.of(
 )
 
 ui.size.of(
+    db.id("01a1f02b-1fe5-7088-a294-e2cb6e8d671c")
     db.doc([
         text.para([
             "Pure value conversion: ", text.code("ui.size.of(out, s)"), " copies stdlib geometry size s into a ui.size value — identical ", text.code("[float(), float()]"), " shapes, so this is a structural copy. Contrast rect→ui.rect, which is deferred: ui.rect is a display-protocol primitive entity, not a value. See ",
@@ -3544,6 +3672,7 @@ bytes.base64.decode(
 )
 
 db.error(
+    db.id("01a1f02b-1fe5-7088-a294-e2cc5a075c06")
     db.doc([
         text.para([
             "Enum-type schema for the standard error values: a thrown standard error is a box value whose head entity is a case schema and whose items conform to the case's ",
@@ -3737,6 +3866,26 @@ db.error.constraint(
         string.concat(msg, s2, at_text)
     end)
 
+db.error.storage(
+    db.doc([
+        text.para([
+            "Standard error case: the durable log refused the write — the transaction was not committed, and nothing applied (", text.link("adr/0050-storage-engine.md", ["ADR-0050"]), "'s durability-before-visibility: the frame is written before the indexes see the batch, so a failed write leaves memory unapplied). ", text.code("db.shape([string()])"), ": slot 0 names what was refused. Integrity and approval are unaffected — the environment itself refused the write."
+        ])
+        text.para([
+            "A ", text.code("db.schema(db.error())"), " case extending db.error via db.schema.extends, so a storage value is a db.error for type checking; implements db.error.message. See ",
+            text.link("stdlib.md § Errors", ["Errors in stdlib.md"]),
+            "."
+        ])
+    ])
+    db.schema(db.error())
+    db.schema.extends(db.error())
+    db.shape([string()])
+
+    db.error.message(msg, db.error.storage(what))::
+        string.display(w_text, what)
+        string.concat(msg, "storage: ", w_text)
+    end)
+
 db.error.unhandled(
     db.doc([
         text.para([
@@ -3819,6 +3968,7 @@ db.error.parse(
     end)
 
 db.error.multiple_solutions(
+    db.id("01a1f02b-1fe5-7088-a294-e2cdfca02947")
     db.doc([
         text.para([
             "Standard error case: a lift converter (boolean/option) asserted its wrapped predicate's determinism and the predicate yielded more than one solution — lifting asserts the predicate is deterministic, so the multiplicity throws rather than silently truncating to the first solution or leaking into the converter's own solution count (", text.link("stdlib.md § Booleans, options, and results", ["Booleans, options, and results in stdlib.md"]), "; question #45's resolution made it an error, this case gives the error a value). ", text.code("db.shape([int()])"), ": slot 0 the solution count. result reifies the throw into its fail slot (", text.code("fail(db.error.multiple_solutions(count))"), ") — it always yields exactly one solution."
@@ -3915,6 +4065,7 @@ span.of(
 )
 
 diagnostic(
+    db.id("01a1f02b-1fe5-7088-a294-e2cec8bad557")
     db.doc([
         text.para([
             "A user-facing report item: ", text.code("db.shape([string(), span()])"), " — message plus position. Not an error: a plain report value tooling produces (parser front ends, expect.*/test.* machinery) and UIs render. Severity levels (error/warning/...) deferred. See ",
@@ -4306,6 +4457,7 @@ random.in_range(
 )
 
 uuid.of(
+    db.id("01a1f02b-1fe5-7088-a294-e2cff9740e9b")
     db.doc([
         text.para([
             "Checked conversion, bytes to uuid: ", text.code("uuid.of(out, bytes)"), " binds out to ", text.code("ok(uuid)"), " when bytes is exactly 16 bytes, ", text.code("fail()"), " otherwise (the ok/fail value reading, like string.utf8.decode). A uuid value is a 0-item box whose tag is the uuid — there is no uuid primitive type. See ",
@@ -4319,6 +4471,7 @@ uuid.of(
 )
 
 uuid.parse(
+    db.id("01a1f02b-1fe5-7088-a294-e2d0b329bc6a")
     db.doc([
         text.para([
             "Checked conversion, text to uuid: ", text.code("uuid.parse(out, s)"), " binds out to ", text.code("ok(uuid)"), " when s is the canonical 8-4-4-4-12 RFC 9562 string form, ", text.code("fail()"), " on malformed input (the ok/fail value reading, like string.utf8.decode). See ",
@@ -4332,6 +4485,7 @@ uuid.parse(
 )
 
 uuid.format(
+    db.id("01a1f02b-1fe5-7088-a294-e2d181e8017e")
     db.doc([
         text.para([
             "Uuid to text: ", text.code("uuid.format(out, u)"), " binds out to the canonical 8-4-4-4-12 RFC 9562 string form of u. Always succeeds. See ",
@@ -4362,6 +4516,7 @@ uuid.now(
 )
 
 text.block(
+    db.id("01a1f02b-1fe5-7088-a294-e2d273dfa5ef")
     db.doc([
         text.para([
             "Enum-type schema over the structured-text block cases: a block is a box whose head entity is a case schema and whose items conform to the case's ",
@@ -4386,6 +4541,7 @@ text.block(
 )
 
 text.inline(
+    db.id("01a1f02b-1fe5-7088-a294-e2d3229e6a62")
     db.doc([
         text.para([
             "Enum-type schema over the structured-text inline markup cases: an inline markup box whose head entity is a case schema and whose items conform to the case's ",
@@ -4408,6 +4564,7 @@ text.inline(
 )
 
 text.para(
+    db.id("01a1f02b-1fe5-7088-a294-e2d49043527f")
     db.doc([
         text.para([
             "Paragraph block — the default block: its slot is the paragraph's inline content, a list of runs (plain strings and ",
@@ -4424,6 +4581,7 @@ text.para(
 )
 
 text.heading(
+    db.id("01a1f02b-1fe5-7088-a294-e2d5c4941d49")
     db.doc([
         text.para([
             "Section heading block: marks where a document section starts in the flat block sequence — no section-tree wrapper block. One level; further levels are deferred until a document needs them. Renders in the heading style per the view's role-to-style table (markup is semantic, never visual)."
@@ -4434,6 +4592,7 @@ text.heading(
 )
 
 text.items(
+    db.id("01a1f02b-1fe5-7088-a294-e2d69265dccc")
     db.doc([
         text.para([
             "Itemized list block: its slot is a list with one inline-content list per item — each item is a bullet's runs. Ordered lists and nested item lists are deferred."
@@ -4444,6 +4603,7 @@ text.items(
 )
 
 text.em(
+    db.id("01a1f02b-1fe5-7088-a294-e2d70af3c43f")
     db.doc([
         text.para([
             "Emphasis run: marks stress — rendered per the view's role-to-style table (semantic, never visual). The slot is inline content; nesting stays shallow by convention (no em-in-em)."
@@ -4454,6 +4614,7 @@ text.em(
 )
 
 text.strong(
+    db.id("01a1f02b-1fe5-7088-a294-e2d8ddfdf6fd")
     db.doc([
         text.para([
             "Strong-importance run: marks weight above ",
@@ -4466,6 +4627,7 @@ text.strong(
 )
 
 text.code(
+    db.id("01a1f02b-1fe5-7088-a294-e2d92466e905")
     db.doc([
         text.para([
             "Verbatim run: code, identifiers, literals. The slot is a string, not inline content, so markup inside code is structurally impossible. There is no preformatted block sibling yet — block code is deferred ",
@@ -4480,6 +4642,7 @@ text.code(
 )
 
 text.link(
+    db.id("01a1f02b-1fe5-7088-a294-e2daa3af3b9a")
     db.doc([
         text.para([
             "Hyperlink run: slot 0 is the target, a value — a 0-item box targets the entity its tag names (in-system navigation), a string targets a document in the docs' file-plus-section spelling (",
@@ -4495,6 +4658,7 @@ text.link(
 )
 
 text.of(
+    db.id("01a1f02b-1fe5-7088-a294-e2db29f194c4")
     db.doc([
         text.para([
             "Normalization lift: ", text.code("text.of(out, doc)"), " binds out to the document form of doc — a bare string lifts to a one-paragraph document (",
@@ -4523,6 +4687,7 @@ text.of(
 )
 
 example.double(
+    db.id("01a1f02b-1fe5-7088-a294-e2dcf60a4517")
     db.doc([
         text.para([
             "Working example of DB-resident code: ", text.code("example.double(doubled, original)"), " holds when ", text.code("doubled = original + original"), "."
@@ -4541,6 +4706,7 @@ example.double(
 )
 
 example.flip(
+    db.id("01a1f02b-1fe5-7088-a294-e2dda02604a9")
     db.doc([
         text.para([
             "Working example of a multi-clause DB-resident predicate: two ", text.code("predicate()"), " clauses on one entity, dispatched as an ordered search (", text.link("adr/0048-code-in-db-landing.md", ["ADR-0048, stage 2"]), ") — ", text.code("example.flip(out, face)"), " holds when face is 0 and out is ", text.code("\"heads\""), ", or face is 1 and out is ", text.code("\"tails\""), "."
@@ -4566,6 +4732,7 @@ example.flip(
 )
 
 ui.section.position(
+    db.id("01a1f02b-1fe5-7088-a294-e2deda583ea9")
     db.doc([
         text.para([
             "The position of a ",
@@ -4586,6 +4753,7 @@ ui.section.position(
 )
 
 ui.section.size(
+    db.id("01a1f02b-1fe5-7088-a294-e2dfcdb355e0")
     db.doc([
         text.para([
             "The size of a ",
@@ -4605,6 +4773,7 @@ ui.section.size(
 )
 
 ui.section.theme(
+    db.id("01a1f02b-1fe5-7088-a294-e2e026acf511")
     db.doc([
         text.para([
             "The ",
@@ -4618,6 +4787,7 @@ ui.section.theme(
 )
 
 ui.text.position(
+    db.id("01a1f02b-1fe5-7088-a294-e2e1605dce9c")
     db.doc([
         text.para([
             "Where a ",
@@ -4632,24 +4802,8 @@ ui.text.position(
     db.constraint(db.constraint.one())
 )
 
-ui.text.style(
-    db.doc([
-        text.para([
-            "The ",
-            text.code("ui.text.style"),
-            " entity a ",
-            text.code("ui.text"),
-            " entity renders with — shared by id across elements, per the style-entity invariant. Provisional harness vocabulary — see ",
-            text.code("ui.section.position"),
-            "."
-        ])
-    ])
-    db.schema(db.attr())
-    db.attr.type(ui.text.style())
-    db.constraint(db.constraint.one())
-)
-
 ui.text.string(
+    db.id("01a1f02b-1fe5-7088-a294-e2e32435f2f4")
     db.doc([
         text.para([
             "The string a ",
@@ -4669,6 +4823,7 @@ ui.text.string(
 )
 
 ui.line.from(
+    db.id("01a1f02b-1fe5-7088-a294-e2e4d6af5206")
     db.doc([
         text.para([
             "Where a ",
@@ -4686,6 +4841,7 @@ ui.line.from(
 )
 
 ui.line.to(
+    db.id("01a1f02b-1fe5-7088-a294-e2e5c3d9c27e")
     db.doc([
         text.para([
             "Where a ",
@@ -4700,24 +4856,8 @@ ui.line.to(
     db.constraint(db.constraint.one())
 )
 
-ui.line.style(
-    db.doc([
-        text.para([
-            "The ",
-            text.code("ui.line.style"),
-            " entity a ",
-            text.code("ui.line"),
-            " entity strokes with. Provisional harness vocabulary — see ",
-            text.code("ui.section.position"),
-            "."
-        ])
-    ])
-    db.schema(db.attr())
-    db.attr.type(ui.line.style())
-    db.constraint(db.constraint.one())
-)
-
 ui.rect.position(
+    db.id("01a1f02b-1fe5-7088-a294-e2e78d876232")
     db.doc([
         text.para([
             "Where a ",
@@ -4733,6 +4873,7 @@ ui.rect.position(
 )
 
 ui.rect.size(
+    db.id("01a1f02b-1fe5-7088-a294-e2e89e3380ce")
     db.doc([
         text.para([
             "The size of a ",
@@ -4747,24 +4888,8 @@ ui.rect.size(
     db.constraint(db.constraint.one())
 )
 
-ui.rect.style(
-    db.doc([
-        text.para([
-            "The ",
-            text.code("ui.rect.style"),
-            " entity a ",
-            text.code("ui.rect"),
-            " entity renders with. Provisional harness vocabulary — see ",
-            text.code("ui.section.position"),
-            "."
-        ])
-    ])
-    db.schema(db.attr())
-    db.attr.type(ui.rect.style())
-    db.constraint(db.constraint.one())
-)
-
 ui.image.position(
+    db.id("01a1f02b-1fe5-7088-a294-e2eae599b0c9")
     db.doc([
         text.para([
             "Where an ",
@@ -4780,6 +4905,7 @@ ui.image.position(
 )
 
 ui.image.image(
+    db.id("01a1f02b-1fe5-7088-a294-e2ebb5ad7104")
     db.doc([
         text.para([
             "The ",
@@ -4797,6 +4923,7 @@ ui.image.image(
 )
 
 image.size(
+    db.id("01a1f02b-1fe5-7088-a294-e2ec6122b53a")
     db.doc([
         text.para([
             "Provisional harness encoding pending question #26 (the image encoding is undecided): an image's pixel dimensions as [width, height], in logical pixels — one image pixel per logical pixel at draw time."
@@ -4808,6 +4935,7 @@ image.size(
 )
 
 image.data(
+    db.id("01a1f02b-1fe5-7088-a294-e2edd9c9a411")
     db.doc([
         text.para([
             "Provisional harness encoding pending question #26: an image's pixels as raw RGBA8 bytes, row-major, top-left first — four bytes per pixel. A real encoding (PNG, or bytes plus metadata) supersedes this."
@@ -4819,6 +4947,7 @@ image.data(
 )
 
 demo.theme.classic(
+    db.id("01a1f02b-1fe5-7088-a294-e2eeabe1dd91")
     db.doc([
         text.para([
             "The demo scene's ",
@@ -4838,6 +4967,7 @@ demo.theme.classic(
 )
 
 demo.pattern.gray50(
+    db.id("01a1f02b-1fe5-7088-a294-e2efd3d3d26f")
     db.doc([
         text.para([
             "The demo scene's 50% gray: an 8×8 checkerboard ",
@@ -4857,6 +4987,7 @@ demo.pattern.gray50(
 )
 
 demo.style.card(
+    db.id("01a1f02b-1fe5-7088-a294-e2f009b001d2")
     db.doc([
         text.para([
             "The demo scene's card style: background fill, 2px tone stroke, 6px rounded corners — the demo window's chrome. Not stdlib vocabulary: ",
@@ -4872,6 +5003,7 @@ demo.style.card(
 )
 
 demo.style.swatch(
+    db.id("01a1f02b-1fe5-7088-a294-e2f1f3a565aa")
     db.doc([
         text.para([
             "The demo scene's pattern swatch style: tint fill modulated by the 50% gray pattern, 1px foreground stroke — exercising ",
@@ -4887,6 +5019,7 @@ demo.style.swatch(
 )
 
 demo.style.body(
+    db.id("01a1f02b-1fe5-7088-a294-e2f243eab497")
     db.doc([
         text.para([
             "The demo scene's text style: the harness's bundled bitmap face at 8px, foreground color. The face name is whatever the harness publishes — the bundled 8×8 bitmap font is the only one."
@@ -4899,6 +5032,7 @@ demo.style.body(
 )
 
 demo.style.rule(
+    db.id("01a1f02b-1fe5-7088-a294-e2f3b447ae03")
     db.doc([
         text.para([
             "The demo scene's horizontal-rule style: 2px tone stroke."
@@ -4910,6 +5044,7 @@ demo.style.rule(
 )
 
 demo.style.example(
+    db.id("01a1f02b-1fe5-7088-a294-e2f4c22b9d68")
     db.doc([
         text.para([
             "The demo scene's worked-example style: a 3px foreground stroke — drawn as the glossary's ",
@@ -4923,6 +5058,7 @@ demo.style.example(
 )
 
 demo.gradient(
+    db.id("01a1f02b-1fe5-7088-a294-e2f52037f545")
     db.doc([
         text.para([
             "The demo scene's image: an 8×6 indigo gradient in the provisional raw RGBA8 encoding (question #26 still open — see ",
@@ -4936,6 +5072,7 @@ demo.gradient(
 )
 
 demo.scene(
+    db.id("01a1f02b-1fe5-7088-a294-e2f678d7a1b5")
     db.doc([
         text.para([
             "The demo scene as a view: the clause's solution is the element tree — one nested ",
@@ -5013,6 +5150,7 @@ demo.scene(
 )
 
 test.screenshot(
+    db.id("01a1f02b-1fe5-7088-a294-e2f7241d69bd")
     db.doc([
         text.para([
             "Screenshot manifest: each clause names one golden screenshot — a view (a ",
@@ -5035,6 +5173,7 @@ test.screenshot(
 )
 
 ui.doc.style.body(
+    db.id("01a1f02b-1fe5-7088-a294-e2f89f25bf28")
     db.doc([
         text.para([
             "The doc view's body role style: the bundled face at 8px, foreground. The role-to-style table is glossary data on purpose — markup is semantic, never visual (see ",
@@ -5049,6 +5188,7 @@ ui.doc.style.body(
 )
 
 ui.doc.style.heading(
+    db.id("01a1f02b-1fe5-7088-a294-e2f93bc05277")
     db.doc([
         text.para([
             "The doc view's heading role style: the bundled face at 2× (16px, the integer cell zoom), foreground. One heading level per ",
@@ -5063,6 +5203,7 @@ ui.doc.style.heading(
 )
 
 ui.doc.style.code(
+    db.id("01a1f02b-1fe5-7088-a294-e2fabef1aad6")
     db.doc([
         text.para([
             "The doc view's code role style: the bundled face at 8px, tone — the retro-terminal color. Verbatim strings wrap physically like any text (the wrap rule breaks on spaces of the flattened line); verbatim-ness is presentation, not wrapping semantics."
@@ -5075,6 +5216,7 @@ ui.doc.style.code(
 )
 
 ui.doc.style.link(
+    db.id("01a1f02b-1fe5-7088-a294-e2fbbcd34e15")
     db.doc([
         text.para([
             "The doc view's link role style: the bundled face at 8px, tone, plus the provisional underline (",
@@ -5089,6 +5231,7 @@ ui.doc.style.link(
 )
 
 ui.doc.style.underline(
+    db.id("01a1f02b-1fe5-7088-a294-e2fc07e54d82")
     db.doc([
         text.para([
             "The doc view's link underline: a 1px tone line along the cell's last row, drawn per link fragment (provisional — the face has no underline attribute; the line is the affordance)."
@@ -5100,6 +5243,7 @@ ui.doc.style.underline(
 )
 
 ui.doc.style.marker(
+    db.id("01a1f02b-1fe5-7088-a294-e2fd18fda157")
     db.doc([
         text.para([
             "The doc view's item bullet: a 3px foreground dash at the item's first line — drawn, not typeset, because the bundled face has no bullet glyph. Provisional: a face with more glyphs could typeset the bullet instead."
@@ -5141,6 +5285,7 @@ ui.doc.view(
 )
 
 demo.doc.scene(
+    db.id("01a1f02b-1fe5-7088-a294-e2fe9a43cf0f")
     db.doc([
         text.para([
             "The doc golden's scene: reads ",

@@ -343,6 +343,215 @@ impl Value {
     }
 }
 
+// ---------------------------------------------------------------------
+// Value codec (ADR-0050's "value encoding"): the lossless binary form a
+// durable frame carries a datom's value in.
+//
+// Encoding is deterministic — same value, same bytes — which is what makes
+// frame checksums reproducible and gives the deferred bytecode cache its
+// canonical-serialization key (ADR-0048). Maps encode in key order (the
+// OrdMap's own iteration order); id-carrying variable references encode id
+// and name (the name is presentation — ADR-0048's alpha-renaming discipline
+// makes it semantically inert — but keeping it preserves printability of a
+// reloaded clause); id-less vars never reach this layer (ground-before-
+// assert, checked at `Db::transact`), and the decoder rejects them rather
+// than inventing an identity.
+
+/// A decode failure: the encoded bytes are not a value (or are truncated).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CodecError {
+    /// The buffer ended mid-value.
+    Truncated,
+    /// A tag byte outside the encoding's tag set.
+    BadTag(u8),
+    /// A length prefix overruns the remaining buffer.
+    BadLength(u64),
+    /// A string payload was not valid UTF-8.
+    BadUtf8,
+}
+
+impl std::fmt::Display for CodecError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Truncated => write!(f, "truncated value"),
+            Self::BadTag(t) => write!(f, "bad value tag {t}"),
+            Self::BadLength(n) => write!(f, "length prefix {n} overruns the buffer"),
+            Self::BadUtf8 => write!(f, "invalid utf-8 in encoded string"),
+        }
+    }
+}
+
+/// Append the value's encoding to `out`. Inverse of [`decode_value`] with
+/// the canonical-bytes property: `decode(encode(v)) == v`, and equal values
+/// encode equally (determinism, not just round-trip).
+pub fn encode_value(v: &Value, out: &mut Vec<u8>) {
+    match v.0.as_ref() {
+        ValueData::Int(i) => {
+            out.push(0);
+            put_u64(out, (*i as u64) ^ 0x8000_0000_0000_0000); // tag-order map: i64 → u64 monotone
+        }
+        ValueData::Float(f) => {
+            out.push(1);
+            out.extend_from_slice(&f.to_bits().to_le_bytes());
+        }
+        ValueData::String(s) => {
+            out.push(2);
+            put_u64(out, s.len() as u64);
+            out.extend_from_slice(s.as_bytes());
+        }
+        ValueData::Bytes(b) => {
+            out.push(3);
+            put_u64(out, b.len() as u64);
+            out.extend_from_slice(b);
+        }
+        ValueData::Box { id, items } => {
+            out.push(4);
+            out.extend_from_slice(id.as_bytes());
+            put_u64(out, items.len() as u64);
+            for item in items {
+                encode_value(item, out);
+            }
+        }
+        ValueData::Map(map) => {
+            out.push(5);
+            put_u64(out, map.len() as u64);
+            // OrdMap iterates in key order — the deterministic layout
+            for (k, mv) in map {
+                encode_value(k, out);
+                match mv {
+                    Some(val) => {
+                        out.push(1);
+                        encode_value(val, out);
+                    }
+                    None => out.push(0),
+                }
+            }
+        }
+        ValueData::Var { name, id } => {
+            let Some(id) = id else {
+                panic!("id-less var is not encodable (ground-before-assert)")
+            };
+            out.push(6);
+            put_u64(out, id.as_u64());
+            put_u64(out, name.len() as u64);
+            out.extend_from_slice(name.as_bytes());
+        }
+    }
+}
+
+/// Decode one value from the front of `buf`, returning it and the number of
+/// bytes consumed.
+pub fn decode_value(buf: &[u8]) -> Result<(Value, usize), CodecError> {
+    let (&tag, rest) = buf.split_first().ok_or(CodecError::Truncated)?;
+    match tag {
+        0 => {
+            let (raw, n) = take_u64(rest)?;
+            let i = (raw ^ 0x8000_0000_0000_0000) as i64;
+            Ok((Value::int(i), n + 1))
+        }
+        1 => {
+            let bytes: [u8; 8] = *rest.first_chunk::<8>().ok_or(CodecError::Truncated)?;
+            Ok((Value::float(f64::from_bits(u64::from_le_bytes(bytes))), 9))
+        }
+        2 => {
+            let (len, n) = take_u64(rest)?;
+            let end = n
+                .checked_add(len as usize)
+                .ok_or(CodecError::BadLength(len))?;
+            let bytes = rest.get(n..end).ok_or(CodecError::BadLength(len))?;
+            let s = std::str::from_utf8(bytes).map_err(|_| CodecError::BadUtf8)?;
+            Ok((Value::string(s.to_string()), end + 1))
+        }
+        3 => {
+            let (len, n) = take_u64(rest)?;
+            let end = n
+                .checked_add(len as usize)
+                .ok_or(CodecError::BadLength(len))?;
+            let bytes = rest.get(n..end).ok_or(CodecError::BadLength(len))?;
+            Ok((Value::bytes(bytes.to_vec()), end + 1))
+        }
+        4 => {
+            let bytes: [u8; 16] = *rest.first_chunk::<16>().ok_or(CodecError::Truncated)?;
+            let id = uuid::Uuid::from_bytes(bytes);
+            let (count, n) = take_u64(&rest[16..])?;
+            let mut pos = 16 + n;
+            let mut items = im::Vector::new();
+            for _ in 0..count {
+                let (item, used) = decode_value(&rest[pos..])?;
+                items.push_back(item);
+                pos += used;
+            }
+            Ok((Value::box_(id, items), pos + 1))
+        }
+        5 => {
+            let (count, n) = take_u64(rest)?;
+            let mut pos = n;
+            let mut map = im::OrdMap::new();
+            for _ in 0..count {
+                let (k, used) = decode_value(&rest[pos..])?;
+                pos += used;
+                let (&present, rest2) = rest[pos..].split_first().ok_or(CodecError::Truncated)?;
+                pos += 1;
+                let v = if present == 1 {
+                    let (val, used) = decode_value(rest2)?;
+                    pos += used;
+                    Some(val)
+                } else {
+                    None
+                };
+                map.insert(k, v);
+            }
+            Ok((Value::map(map), pos + 1))
+        }
+        6 => {
+            let (id, n) = take_u64(rest)?;
+            let (name_len, n2) = take_u64(&rest[n..])?;
+            let end = n2
+                .checked_add(name_len as usize)
+                .ok_or(CodecError::BadLength(name_len))?;
+            let bytes = rest[n..]
+                .get(n2..end)
+                .ok_or(CodecError::BadLength(name_len))?;
+            let name = std::str::from_utf8(bytes).map_err(|_| CodecError::BadUtf8)?;
+            Ok((
+                Value::var_trail(name.to_string(), VarId::scoped(id)),
+                n + end + 1,
+            ))
+        }
+        other => Err(CodecError::BadTag(other)),
+    }
+}
+
+fn put_u64(out: &mut Vec<u8>, x: u64) {
+    // LEB128 unsigned: the compact, endianness-free varint
+    let mut x = x;
+    loop {
+        let byte = (x & 0x7f) as u8;
+        x >>= 7;
+        if x == 0 {
+            out.push(byte);
+            break;
+        }
+        out.push(byte | 0x80);
+    }
+}
+
+fn take_u64(buf: &[u8]) -> Result<(u64, usize), CodecError> {
+    let mut x = 0u64;
+    let mut shift = 0;
+    for (i, &b) in buf.iter().enumerate() {
+        x |= ((b & 0x7f) as u64) << shift;
+        if b & 0x80 == 0 {
+            return Ok((x, i + 1));
+        }
+        shift += 7;
+        if shift >= 64 {
+            return Err(CodecError::BadLength(u64::MAX));
+        }
+    }
+    Err(CodecError::Truncated)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -353,6 +562,76 @@ mod tests {
             Err(RuntimeError::ExpectedType { expected, .. }) => expected,
             Ok(_) => panic!("expected type error"),
         }
+    }
+
+    #[test]
+    fn codec_roundtrip_and_determinism() {
+        let mut nested = im::OrdMap::new();
+        nested.insert(Value::string("k".into()), Some(Value::int(-3)));
+        nested.insert(Value::int(1), None);
+        nested.insert(Value::float(f64::NAN), Some(Value::map(nested.clone())));
+        let var_id = VarId::scoped(7);
+        let vs = vec![
+            Value::int(0),
+            Value::int(-1),
+            Value::int(i64::MIN),
+            Value::int(i64::MAX),
+            Value::float(-0.0),
+            Value::float(f64::NAN),
+            Value::float(1.5e300),
+            Value::string("héllo \u{1f409}".into()),
+            Value::string(String::new()),
+            Value::bytes(vec![0u8, 255, 7]),
+            Value::bytes(Vec::new()),
+            Value::box_(uuid::Uuid::nil(), vec![]),
+            Value::list(vec![Value::int(1), Value::list(vec![Value::int(2)])]),
+            Value::map(nested),
+            Value::var_trail("out".into(), var_id),
+        ];
+        for v in &vs {
+            let mut bytes = Vec::new();
+            encode_value(v, &mut bytes);
+            let (back, used) = decode_value(&bytes).unwrap();
+            assert_eq!(used, bytes.len(), "full consumption for {v:?}");
+            assert_eq!(&back, v, "roundtrip");
+            // determinism: the same value encodes to the same bytes
+            let mut again = Vec::new();
+            encode_value(v, &mut again);
+            assert_eq!(bytes, again);
+        }
+        // nested box shares the parent's item identity through the codec
+        let deep = Value::list(vec![
+            Value::var_trail("x".into(), VarId::scoped(3)),
+            Value::var_trail("x".into(), VarId::scoped(3)),
+        ]);
+        let mut bytes = Vec::new();
+        encode_value(&deep, &mut bytes);
+        assert_eq!(decode_value(&bytes).unwrap().0, deep);
+    }
+
+    #[test]
+    fn codec_rejects_truncation_and_idless_vars() {
+        let full = {
+            let mut b = Vec::new();
+            encode_value(&Value::string("abc".into()), &mut b);
+            b
+        };
+        for n in 0..full.len() {
+            // every strict prefix is an incomplete value — truncated mid-tag,
+            // mid-length, or with a length prefix overrunning what's left
+            assert!(decode_value(&full[..n]).is_err(), "prefix of len {n}");
+        }
+        // bad tag
+        assert_eq!(decode_value(&[9, 1]), Err(CodecError::BadTag(9)));
+        // id-less vars have no encoding: the constructor is the only way to
+        // make one, and encode panics (ground-before-assert should have
+        // stopped it at transact)
+        let idless = Value::var("x".into());
+        let result = std::panic::catch_unwind(move || {
+            let mut b = Vec::new();
+            encode_value(&idless, &mut b);
+        });
+        assert!(result.is_err());
     }
 
     #[test]

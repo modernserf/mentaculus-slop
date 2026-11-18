@@ -124,6 +124,9 @@ pub const SCHEMA_MEMBERSHIP_SEEDS: &[(&str, &str)] = &[
     ("db.error.wrapped", "db.error"),
     ("db.error.parse", "db.error"),
     ("db.error.multiple_solutions", "db.error"),
+    // The storage-failure case (ADR-0050): the environment refused the
+    // write — thrown by the durable write path over TxError::Storage.
+    ("db.error.storage", "db.error"),
     // The ordering enum (ADR-0037): the engine constructs ordering values in
     // a bare session (ord.cmp's output), so the enum and its three cases
     // join the core graph — the db.error precedent.
@@ -152,6 +155,7 @@ pub const SCHEMA_EXTENDS_SEEDS: &[(&str, &str)] = &[
     ("db.error.wrapped", "db.error"),
     ("db.error.parse", "db.error"),
     ("db.error.multiple_solutions", "db.error"),
+    ("db.error.storage", "db.error"),
     // The ordering enum (ADR-0037): extends db.type (the enum is a type
     // expression), and the cases join twice — each case extends the enum so
     // its values are the enum's values (the ADR-0016 decision-6 shape).

@@ -73,6 +73,47 @@ pub enum LoadError {
     SplatNotACall {
         span: Span,
     },
+    /// A non-reserved entry carries no `db.id` — every non-reserved entry
+    /// must state its entity id explicitly in source (ADR-0050 decision 5).
+    MissingDbId {
+        head: String,
+        span: Span,
+    },
+    /// A reserved-vocabulary head carries `db.id`: its pinned UUIDv5
+    /// derivation is the single source of its id, and a source claim would
+    /// fork the vocabulary (ADR-0050 decision 5).
+    ForbiddenDbId {
+        head: String,
+        span: Span,
+    },
+    /// The `db.id(...)` pseudo-attr is malformed: not exactly one string,
+    /// not a parseable uuid, or a degenerate uuid (nil / all-max).
+    BadDbId {
+        span: Span,
+        detail: String,
+    },
+    /// Two `db.id` items on one entry — the id appears at most once.
+    DuplicateDbId {
+        span: Span,
+    },
+    /// The entry's `db.id` collides with another entry's id in this file,
+    /// or with a core ident's pinned derivation.
+    DbIdCollision {
+        head: String,
+        span: Span,
+        other: String,
+    },
+    /// The entry's `db.id` disagrees with the id the database already
+    /// records for the name — a fork between source and log that the load
+    /// refuses rather than silently re-pointing (ADR-0050 decision 5: the
+    /// source is authoritative for boot, but a live record wins its own
+    /// consistency; resolve the fork explicitly).
+    DbIdMismatch {
+        head: String,
+        span: Span,
+        recorded: uuid::Uuid,
+        source: uuid::Uuid,
+    },
     Transact(TxError),
 }
 
@@ -92,6 +133,27 @@ impl LoadError {
                     .to_string()
             }
             LoadError::SplatNotACall { .. } => "splat (@) must wrap a predicate call".to_string(),
+            LoadError::MissingDbId { head, .. } => format!(
+                "entry {head} carries no db.id — every non-reserved entry must state its entity id in source (ADR-0050); run `mentaculus mint <file>` to assign ids"
+            ),
+            LoadError::ForbiddenDbId { head, .. } => format!(
+                "reserved head {head} must not carry db.id — its pinned derivation is the single source of its id (ADR-0050)"
+            ),
+            LoadError::BadDbId { detail, .. } => format!("db.id is not usable: {detail}"),
+            LoadError::DuplicateDbId { .. } => {
+                "entry carries two db.id items — at most one (ADR-0050)".to_string()
+            }
+            LoadError::DbIdCollision { head, other, .. } => {
+                format!("entry {head}'s db.id collides with {other}'s id")
+            }
+            LoadError::DbIdMismatch {
+                head,
+                recorded,
+                source,
+                ..
+            } => format!(
+                "entry {head}'s db.id ({source}) disagrees with the recorded id ({recorded}) — resolve the fork before loading"
+            ),
             LoadError::BareHeadItem { .. } => {
                 "bare-head clause literal (`err:: … end`) is not an entry item — \
                  it is the catch handler form (ADR-0016)"
@@ -110,6 +172,12 @@ impl LoadError {
             | LoadError::UnknownIdent { span, .. }
             | LoadError::UnsupportedExpr { span }
             | LoadError::SplatNotACall { span }
+            | LoadError::MissingDbId { span, .. }
+            | LoadError::ForbiddenDbId { span, .. }
+            | LoadError::BadDbId { span, .. }
+            | LoadError::DuplicateDbId { span }
+            | LoadError::DbIdCollision { span, .. }
+            | LoadError::DbIdMismatch { span, .. }
             | LoadError::BareHeadItem { span } => Some(*span),
             LoadError::Transact(_) => None,
         }
@@ -135,7 +203,7 @@ pub struct LoadSummary {
 
 pub fn load_glossary(db: &mut Db, text: &str) -> Result<LoadSummary, LoadError> {
     let mut checkout = db.checkout();
-    load_glossary_into(db, &mut checkout, text, None)
+    load_glossary_into(db, &mut checkout, text, None, crate::db::TxStamp::Fresh)
 }
 
 /// [`load_glossary`] against a caller-owned checkout — the session path:
@@ -147,6 +215,7 @@ pub fn load_glossary_into(
     checkout: &mut crate::db::Checkout,
     text: &str,
     command: Option<Value>,
+    stamp: crate::db::TxStamp,
 ) -> Result<LoadSummary, LoadError> {
     let entries = crate::validator::parse_entries(text).map_err(LoadError::Parse)?;
 
@@ -155,17 +224,38 @@ pub fn load_glossary_into(
     let mut registered = 0;
     let mut datoms: Vec<Datom> = Vec::new();
 
-    // Pass 1: every top-level head gets an id (existing, registered, or
-    // freshly minted). Reserved-vocabulary heads (ADR-0023(c)) take their
-    // pinned UUIDv5 derivation — the same id the engine constructs with, so
-    // loader-compiled values and engine-constructed values are one value
-    // form — and their `db.ident` datom is emitted as a registration (the
-    // id is derivable, so the datom is stable metadata, identical across
-    // loads). Every other unresolved head mints a fresh v7. Resolved names
-    // are hoisted into the pending map so pass 2 can use it as its single
-    // name→id table.
+    // The `db.id` ledger for this file: id → head, for the collision check
+    // (two entries claiming one id is a fork the load refuses — ADR-0050
+    // decision 5's rules).
+    let mut claimed: HashMap<uuid::Uuid, String> = HashMap::new();
+    for (name, ident) in crate::idents::ALL {
+        claimed.insert(ident, format!("core ident {name}"));
+    }
+
+    // Pass 1: every top-level head gets an id (explicit in source, existing,
+    // registered, or — never, anymore — freshly minted at load). Reserved-
+    // vocabulary heads (ADR-0023(c)) take their pinned UUIDv5 derivation —
+    // the same id the engine constructs with, so loader-compiled values and
+    // engine-constructed values are one value form — and their `db.ident`
+    // datom is emitted as a registration (the id is derivable, so the datom
+    // is stable metadata, identical across loads); they must NOT carry
+    // `db.id`, whose claim would fork the vocabulary. Every other head is
+    // REQUIRED to carry `db.id(...)` (ADR-0050 decision 5): the source is
+    // the authoritative record of the id, consumed by the reader — never
+    // stored (the `db.ident` datom is the name→id mapping; a second stored
+    // copy is drift bait). The explicit id must agree with an existing
+    // resolution of the name (a disagreement is a fork the load refuses).
+    // Resolved names are hoisted into the pending map so pass 2 can use it
+    // as its single name→id table.
     for entry in &entries {
+        let explicit = extract_db_id(&entry.items)?;
         if crate::interp::builtins::is_reserved(&entry.head) {
+            if let Some((_id, id_span)) = explicit {
+                return Err(LoadError::ForbiddenDbId {
+                    head: entry.head.clone(),
+                    span: id_span,
+                });
+            }
             let id = crate::idents::id(&entry.head);
             pending.insert(entry.head.clone(), id);
             // The registration is stable metadata (identical across loads) —
@@ -189,10 +279,50 @@ pub fn load_glossary_into(
                 });
                 registered += 1;
             }
-        } else if let Some(id) = id_existing(db, &pending, &entry.head) {
-            pending.insert(entry.head.clone(), id);
         } else {
-            mint_new(&mut pending, &mut minted, &mut datoms, &entry.head);
+            // Non-reserved: `db.id` is required, explicit, and — when the
+            // name already resolves — must agree with the recorded id
+            // (ADR-0050 decision 5's rules; a disagreement is a source/log
+            // fork the load refuses rather than re-pointing).
+            let Some((id, _id_span)) = explicit else {
+                return Err(LoadError::MissingDbId {
+                    head: entry.head.clone(),
+                    span: entry.span,
+                });
+            };
+            if let Some(other) = claimed.get(&id) {
+                return Err(LoadError::DbIdCollision {
+                    head: entry.head.clone(),
+                    span: entry.span,
+                    other: other.clone(),
+                });
+            }
+            match id_existing(db, &pending, &entry.head) {
+                Some(existing) if existing != id => {
+                    return Err(LoadError::DbIdMismatch {
+                        head: entry.head.clone(),
+                        span: entry.span,
+                        recorded: existing,
+                        source: id,
+                    });
+                }
+                // already recorded under this id: the name resolves, no new
+                // `db.ident` datom (the "already" guard — same rationale as
+                // the registration path above)
+                Some(_) => {}
+                None => {
+                    datoms.push(Datom {
+                        entity: id,
+                        attribute: crate::idents::DB_IDENT,
+                        op: Op::Assert,
+                        value: Value::string(entry.head.clone()),
+                        tx: uuid::Uuid::nil(),
+                    });
+                    minted += 1;
+                }
+            }
+            claimed.insert(id, entry.head.clone());
+            pending.insert(entry.head.clone(), id);
         }
     }
 
@@ -205,6 +335,11 @@ pub fn load_glossary_into(
             .copied()
             .expect("pass 1 minted every head");
         for item in &entry.items {
+            // The `db.id` pseudo-attr was consumed in pass 1 (ADR-0050
+            // decision 5) — it never compiles to a datom.
+            if matches!(&item.node, Ast::Box { head, .. } if head == "db.id") {
+                continue;
+            }
             // An item is an (attr, value) pair: an attr box (`db.doc("…")`),
             // an anonymous clause item (attr `predicate`), or a named clause item
             // (attr = the head name; the paren items are the clause's
@@ -336,36 +471,13 @@ pub fn load_glossary_into(
     // has one to give — the REPL's `:load` stamps the loaded path (the
     // boundary-internal write path, ADR-0049 decisions 3/5); engine-internal
     // loads (tests, doc fixtures) carry none, absence being the marker.
-    db.transact(checkout, command, datoms)
+    db.transact_stamped(checkout, command, datoms, stamp)
         .map_err(LoadError::Transact)?;
     Ok(LoadSummary {
         entities_minted: minted,
         entities_registered: registered,
         datoms_inserted: inserted,
     })
-}
-
-/// Mint a fresh v7 id for an unresolved name and record its `db.ident`
-/// datom.
-fn mint_new(
-    pending: &mut HashMap<String, uuid::Uuid>,
-    minted: &mut usize,
-    datoms: &mut Vec<Datom>,
-    name: &str,
-) -> uuid::Uuid {
-    // Fresh v7: not recomputable from the name (see module docs) — reload
-    // into a fresh Db mints different ids; resolution goes through the db.
-    let id = uuid::Uuid::now_v7();
-    pending.insert(name.to_string(), id);
-    *minted += 1;
-    datoms.push(Datom {
-        entity: id,
-        attribute: crate::idents::DB_IDENT,
-        op: Op::Assert,
-        value: Value::string(name.to_string()),
-        tx: uuid::Uuid::nil(),
-    });
-    id
 }
 
 /// Resolve without minting: reserved vocabulary → pending map → core
@@ -397,6 +509,134 @@ fn id_existing(db: &Db, pending: &HashMap<String, uuid::Uuid>, name: &str) -> Op
     db.entities_by_value(crate::idents::DB_IDENT, &Value::string(name.to_string()))
         .first()
         .copied()
+}
+
+/// The `db.id(...)` pseudo-attr, consumed by the reader (ADR-0050 decision
+/// 5): at most one per entry, exactly one string argument, a parseable
+/// non-degenerate uuid. `None` — the entry carries none (legal only for
+/// reserved heads, checked by the caller). The id is consumed, never
+/// stored: the `db.ident` datom already carries the name→id mapping.
+fn extract_db_id(items: &[Spanned<Ast>]) -> Result<Option<(uuid::Uuid, Span)>, LoadError> {
+    let mut found = None;
+    for item in items {
+        let Ast::Box { head, items: args } = &item.node else {
+            continue;
+        };
+        if head != "db.id" {
+            continue;
+        }
+        if found.is_some() {
+            return Err(LoadError::DuplicateDbId { span: item.span });
+        }
+        let [arg] = args.as_slice() else {
+            return Err(LoadError::BadDbId {
+                span: item.span,
+                detail: "expected exactly one string argument".to_string(),
+            });
+        };
+        let Ast::Str(s) = &arg.node else {
+            return Err(LoadError::BadDbId {
+                span: item.span,
+                detail: "the id is a uuid in canonical string form".to_string(),
+            });
+        };
+        let id = uuid::Uuid::parse_str(s).map_err(|e| LoadError::BadDbId {
+            span: item.span,
+            detail: format!("not a uuid: {e}"),
+        })?;
+        if id.is_nil() || id.as_u128() == u128::MAX {
+            return Err(LoadError::BadDbId {
+                span: item.span,
+                detail: "nil and all-max ids are not usable".to_string(),
+            });
+        }
+        found = Some((id, item.span));
+    }
+    Ok(found)
+}
+
+/// The `mint` fixup mode (ADR-0050 decision 5, the `render-demo --bless`
+/// precedent): parse the definition file, assign a fresh v7 id to every
+/// non-reserved entry lacking one, and rewrite the file inserting a
+/// `db.id("...")` line as the entry's first item. Idempotent: entries
+/// already carrying ids (and reserved heads, which must not carry one)
+/// are left untouched. Minted ids are checked against the file's own
+/// claims and the core ident derivations; a collision aborts before any
+/// write. Assumes the house layout — the entry's `(` ends its head line
+/// — which is the only layout the minted files have. Returns a summary
+/// line; the file is rewritten in place.
+pub fn mint_db_ids(path: &std::path::Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let entries = crate::validator::parse_entries(&text).map_err(|errs| {
+        errs.iter()
+            .map(|e| format!("parse error at byte {}: {}", e.span.start, e.message))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })?;
+
+    let mut claimed: HashMap<uuid::Uuid, String> = HashMap::new();
+    for (name, ident) in crate::idents::ALL {
+        claimed.insert(ident, format!("core ident {name}"));
+    }
+
+    // (byte offset after the head's `(`, the id line to insert)
+    let mut inserts: Vec<(usize, String)> = Vec::new();
+    let mut minted = 0usize;
+    let mut present = 0usize;
+    let mut reserved = 0usize;
+    for entry in &entries {
+        if crate::interp::builtins::is_reserved(&entry.head) {
+            reserved += 1;
+            continue;
+        }
+        match extract_db_id(&entry.items).map_err(|e| e.message())? {
+            Some((id, _)) => {
+                present += 1;
+                if let Some(other) = claimed.get(&id) {
+                    eprintln!(
+                        "mint: refusing {}: entry {}'s db.id collides with {}",
+                        path.display(),
+                        entry.head,
+                        other
+                    );
+                    std::process::exit(2);
+                }
+                claimed.insert(id, entry.head.clone());
+            }
+            None => {
+                let id = uuid::Uuid::now_v7();
+                claimed.insert(id, entry.head.clone());
+                // the head's `(`: search from the head start — only
+                // whitespace can sit between them
+                let from = entry.span.start;
+                let open = text[from..]
+                    .find('(')
+                    .expect("entry box has an opening paren")
+                    + from;
+                inserts.push((open + 1, format!("\n    db.id(\"{}\")", id.hyphenated())));
+                minted += 1;
+            }
+        }
+    }
+
+    if !inserts.is_empty() {
+        // reverse document order: earlier offsets stay valid
+        inserts.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        let mut text = text;
+        for (at, line) in inserts {
+            text.insert_str(at, &line);
+        }
+        std::fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    }
+    Ok(format!(
+        "{}: {} entries — {} minted, {} carried ids, {} reserved (untouched)",
+        path.display(),
+        entries.len(),
+        minted,
+        present,
+        reserved
+    ))
 }
 
 /// Compile a value-position AST node into a `Value`.
@@ -1308,8 +1548,14 @@ fn resolve_clause_head(
 /// this is runtime code, not test code).
 pub(crate) fn load_glossary_machine(text: &str) -> crate::interp::machine::Machine {
     let mut m = crate::interp::machine::Machine::new();
-    load_glossary_into(&mut m.db, &mut m.checkout, text, None)
-        .unwrap_or_else(|e| panic!("glossary load failed: {e:?}"));
+    load_glossary_into(
+        &mut m.db,
+        &mut m.checkout,
+        text,
+        None,
+        crate::db::TxStamp::Fresh,
+    )
+    .unwrap_or_else(|e| panic!("glossary load failed: {e:?}"));
     // The direct load bypasses the command channel (the boundary-internal
     // write path, ADR-0049 decision 5), so the running
     // task's read snapshot must be advanced by hand (ADR-0045 decision
@@ -1464,8 +1710,14 @@ mod tests {
         }
         // the real glossary loads over the seeds
         let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
-        crate::glossary::load_glossary_into(&mut m.db, &mut m.checkout, &text, None)
-            .expect("real glossary load failed");
+        crate::glossary::load_glossary_into(
+            &mut m.db,
+            &mut m.checkout,
+            &text,
+            None,
+            crate::db::TxStamp::Fresh,
+        )
+        .expect("real glossary load failed");
         for (c, before) in cases.iter().zip(&seeded) {
             let after = m
                 .checkout
@@ -1496,9 +1748,10 @@ mod tests {
 
     const RELOAD_FIXTURE_V1: &str = r#"
 predicate(db.doc("the predicate attr"))
-db.doc(db.doc("the doc attr"))
-db.attr(db.doc("attr schema"))
+db.doc(db.id("3d70f5bc-445a-5fd7-8051-a72dbccbc9f3") db.doc("the doc attr"))
+db.attr(db.id("4c0dcac5-731b-5890-9949-35f983123de8") db.doc("attr schema"))
 dbl(
+    db.id("8d814548-2a8f-5743-842a-0088ec5d5f6c")
     db.doc("version one: doubling")
     [out, n]::
         out = n + n
@@ -1508,9 +1761,10 @@ dbl(
 
     const RELOAD_FIXTURE_V2: &str = r#"
 predicate(db.doc("the predicate attr"))
-db.doc(db.doc("the doc attr"))
-db.attr(db.doc("attr schema"))
+db.doc(db.id("3d70f5bc-445a-5fd7-8051-a72dbccbc9f3") db.doc("the doc attr"))
+db.attr(db.id("4c0dcac5-731b-5890-9949-35f983123de8") db.doc("attr schema"))
 dbl(
+    db.id("8d814548-2a8f-5743-842a-0088ec5d5f6c")
     db.doc("version two: squaring")
     [out, n]::
         out = n * n
@@ -1578,11 +1832,11 @@ dbl(
         // edited file no longer carries
         let text_v1 = concat!(
             "predicate(db.doc(\"g\"))\n",
-            "db.doc(db.doc(\"d\"))\n",
-            "idx.v(db.doc(\"a repeated attr\"))\n",
-            "one(db.doc(\"1\"))\n",
-            "two(db.doc(\"2\"))\n",
-            "idx(\n",
+            "db.doc(db.id(\"a1400000-0000-4000-8000-0000000000a4\") db.doc(\"d\"))\n",
+            "idx.v(db.id(\"a1400000-0000-4000-8000-0000000000a5\") db.doc(\"a repeated attr\"))\n",
+            "one(db.id(\"a1400000-0000-4000-8000-0000000000d1\") db.doc(\"1\"))\n",
+            "two(db.id(\"a1400000-0000-4000-8000-0000000000d2\") db.doc(\"2\"))\n",
+            "idx(db.id(\"a1400000-0000-4000-8000-0000000000d3\")\n",
             "    db.doc(\"multi-valued\")\n",
             "    idx.v(one())\n",
             "    idx.v(two())\n",
@@ -1590,11 +1844,11 @@ dbl(
         );
         let text_v2 = concat!(
             "predicate(db.doc(\"g\"))\n",
-            "db.doc(db.doc(\"d\"))\n",
-            "idx.v(db.doc(\"a repeated attr\"))\n",
-            "one(db.doc(\"1\"))\n",
-            "two(db.doc(\"2\"))\n",
-            "idx(\n",
+            "db.doc(db.id(\"a1400000-0000-4000-8000-0000000000a4\") db.doc(\"d\"))\n",
+            "idx.v(db.id(\"a1400000-0000-4000-8000-0000000000a5\") db.doc(\"a repeated attr\"))\n",
+            "one(db.id(\"a1400000-0000-4000-8000-0000000000d1\") db.doc(\"1\"))\n",
+            "two(db.id(\"a1400000-0000-4000-8000-0000000000d2\") db.doc(\"2\"))\n",
+            "idx(db.id(\"a1400000-0000-4000-8000-0000000000d3\")\n",
             "    db.doc(\"multi-valued\")\n",
             "    idx.v(one())\n",
             ")\n",
@@ -1771,13 +2025,13 @@ dbl(
         // (anonymous) and a named test clause on one entity, compiled to the
         // documented `clause(params, predicates)` box values.
         let text = concat!(
-            "db.doc(db.doc(\"doc attr\") db.schema(db.attr()))\n",
-            "db.attr(db.doc(\"attr schema\") db.schema(db.schema()))\n",
+            "db.doc(db.id(\"a1400000-0000-4000-8000-0000000000d0\") db.doc(\"doc attr\") db.schema(db.attr()))\n",
+            "db.attr(db.id(\"a1400000-0000-4000-8000-0000000000d1\") db.doc(\"attr schema\") db.schema(db.schema()))\n",
             "db.schema(db.doc(\"schema attr\") db.schema(db.attr()))\n",
             "predicate(db.doc(\"a predicate attr\") db.schema(db.attr()))\n",
-            "test(db.doc(\"a test attr\") db.schema(db.attr()))\n",
-            "test.ok(db.doc(\"assert ok\") db.schema(predicate()))\n",
-            "test.fail(db.doc(\"assert fail\") db.schema(predicate()))\n",
+            "test(db.id(\"a1400000-0000-4000-8000-0000000000d2\") db.doc(\"a test attr\") db.schema(db.attr()))\n",
+            "test.ok(db.id(\"a1400000-0000-4000-8000-0000000000d3\") db.doc(\"assert ok\") db.schema(predicate()))\n",
+            "test.fail(db.id(\"a1400000-0000-4000-8000-0000000000d4\") db.doc(\"assert fail\") db.schema(predicate()))\n",
             "range.to(\n",
             "    db.doc(\"half-open range\")\n",
             "    [out, min, max]::\n",
@@ -1868,14 +2122,14 @@ dbl(
         let mut db = Db::new();
         let err = load_glossary(
             &mut db,
-            "db.doc(db.doc(\"doc\"))\nfoo(db.doc(\"x\") err:: ok() end)",
+            "db.doc(db.id(\"a1400000-0000-4000-8000-0000000000d5\") db.doc(\"doc\"))\nfoo(db.id(\"a1400000-0000-4000-8000-0000000000d6\") db.doc(\"x\") err:: ok() end)",
         )
         .unwrap_err();
         let LoadError::BareHeadItem { span } = err else {
             panic!("expected BareHeadItem, got {err:?}")
         };
         // the span points at the item (after foo's db.doc item)
-        assert!(span.start > "db.doc(db.doc(\"doc\"))\nfoo(db.doc(\"x\")".len());
+        assert!(span.start > "db.doc(db.id(\"a1400000-0000-4000-8000-0000000000d5\") db.doc(\"doc\"))\nfoo(db.id(\"a1400000-0000-4000-8000-0000000000d6\") db.doc(\"x\")".len());
     }
 
     #[test]
@@ -1903,10 +2157,10 @@ dbl(
         // The generic clause-literal arms keep their fresh scopes (the
         // clause-literal precedent) — only the catch handler is pinned.
         let text = concat!(
-            "db.doc(db.doc(\"doc\"))\n",
+            "db.doc(db.id(\"a1400000-0000-4000-8000-0000000000d7\") db.doc(\"doc\"))\n",
             "predicate(db.doc(\"g\"))\n",
             "fail(db.doc(\"f\"))\n",
-            "result(\n",
+            "result(db.id(\"a1400000-0000-4000-8000-0000000000d8\")\n",
             "    db.doc(\"lift\")\n",
             "    [out, predicate]::\n",
             "        catch(err:: out = fail(err) end, [out = ok()])\n",
@@ -1983,7 +2237,7 @@ dbl(
         // multi-item attr box
         let err = load_glossary(
             &mut db,
-            "db.doc(db.doc(\"doc\"))\nfoo(db.doc(\"x\") db.schema(value() value()))",
+            "db.doc(db.id(\"a1400000-0000-4000-8000-0000000000d9\") db.doc(\"doc\"))\nfoo(db.id(\"a1400000-0000-4000-8000-0000000000da\") db.doc(\"x\") db.schema(value() value()))",
         )
         .unwrap_err();
         assert!(matches!(err, LoadError::NotAnAttrBox { .. }), "{err:?}");
@@ -1991,7 +2245,7 @@ dbl(
         // attr head itself resolves)
         let err = load_glossary(
             &mut db,
-            "db.doc(db.doc(\"doc\"))\ndb.schema(db.schema(db.schema()))\nfoo(db.doc(\"x\") db.schema(ghost()))",
+            "db.doc(db.id(\"a1400000-0000-4000-8000-0000000000d9\") db.doc(\"doc\"))\ndb.schema(db.schema(db.schema()))\nfoo(db.id(\"a1400000-0000-4000-8000-0000000000da\") db.doc(\"x\") db.schema(ghost()))",
         )
         .unwrap_err();
         match err {
@@ -2006,9 +2260,9 @@ dbl(
         // clause is the `predicate` attr, the named one the `test` attr; both
         // compile to the documented clause(params, predicates) box
         let text = concat!(
-            "db.doc(db.doc(\"doc\"))\n",
+            "db.doc(db.id(\"a1400000-0000-4000-8000-0000000000d9\") db.doc(\"doc\"))\n",
             "predicate(db.doc(\"g\"))\n",
-            "test(db.doc(\"t\"))\n",
+            "test(db.id(\"a1400000-0000-4000-8000-0000000000db\") db.doc(\"t\"))\n",
             "range.to(\n",
             "    db.doc(\"half-open range\")\n",
             "    [out, min, max]::\n",
@@ -2074,11 +2328,11 @@ dbl(
         // with the same var in the argument slot. The binding slot is
         // comprehension-local — its own clause scope, alpha-renamed at call.
         let text = concat!(
-            "db.doc(db.doc(\"doc\"))\n",
+            "db.doc(db.id(\"a1400000-0000-4000-8000-0000000000d9\") db.doc(\"doc\"))\n",
             "list.collect(db.doc(\"lc\"))\n",
             "predicate(db.doc(\"g\"))\n",
             "ok(db.doc(\"o\"))\n",
-            "foo(db.doc(\"f\")\n",
+            "foo(db.id(\"a1400000-0000-4000-8000-0000000000dc\") db.doc(\"f\")\n",
             "    [x]::\n",
             "        test.eq(x, [x for ok()])\n",
             "    end\n",
@@ -2145,51 +2399,59 @@ dbl(
 
     const SPLAT_FIXTURE: &str = r#"
 predicate(db.doc("the predicate attr"))
-db.doc(db.doc("the doc attr"))
-test(db.doc("the test attr"))
+db.doc(db.id("3d70f5bc-445a-5fd7-8051-a72dbccbc9f3") db.doc("the doc attr"))
+test(db.id("e82b0600-0a64-53cf-b4d5-fd0e4787a86b") db.doc("the test attr"))
 probe(
+    db.id("50b7d3d3-f578-54e3-a895-430d37892fdd")
     db.doc("identity, for the splat tests: probe(out, x) holds when out = x")
     [out, x]::
         out = x
     end
 )
 splat.basic(
+    db.id("656ffe98-b33a-5a8e-ad7e-8ee09495c3b0")
     db.doc("expression-position splat")
     test()::
         =(@probe(9), 9)
     end
 )
 splat.siblings(
+    db.id("b2c63a81-7624-59b4-8529-b3e9086fc18a")
     db.doc("two sibling splats in one call")
     [r]::
         pair(@probe(1), @probe(2))
     end
 )
 splat.nested(
+    db.id("d3a8fdff-bc6b-5803-a197-5239c1cbcc24")
     db.doc("a splat inside a splat")
     [r]::
         pair(@probe(@probe(1)))
     end
 )
 splat.operator(
+    db.id("3a4cd6e2-4fbd-5bc3-a2b1-7049718c8dc6")
     db.doc("splat over an operator box head")
     [r]::
         =(@+(2, 3), 5)
     end
 )
 splat.whole(
+    db.id("d52d09a3-796c-572d-8d31-30534e5f44f0")
     db.doc("a splat as the whole item")
     [r]::
         @+(2, 3)
     end
 )
 splat.composed(
+    db.id("ca67aded-a833-5146-bace-c9d0e4254ccf")
     db.doc("a comprehension beside a splat")
     [r]::
         pair(@probe(1), [m for probe(m, 0)])
     end
 )
 splat.param(
+    db.id("9f464269-ea2d-544f-8227-2cc752adddb8")
     db.doc("a splat in a parameter slot")
     [out, @probe(x)]::
         out = x
@@ -2388,8 +2650,8 @@ splat.param(
         // operand first, then rejects — the lowering's SplatNotACall, so a
         // splatted non-call fails the load instead of storing wrong data.
         let text = concat!(
-            "db.doc(db.doc(\"doc\"))\n",
-            "probe(db.doc(\"p\") test():: =(@x, 1) end)\n",
+            "db.doc(db.id(\"a1400000-0000-4000-8000-0000000000d9\") db.doc(\"doc\"))\n",
+            "probe(db.id(\"a1400000-0000-4000-8000-0000000000dd\") db.doc(\"p\") test():: =(@x, 1) end)\n",
         );
         let err = load_glossary(&mut Db::new(), text).unwrap_err();
         assert_eq!(err.message(), "splat (@) must wrap a predicate call");
@@ -2397,8 +2659,8 @@ splat.param(
         // splat over a list literal is the same rejection (only a call box
         // lifts — the comprehension form is its own node)
         let text = concat!(
-            "db.doc(db.doc(\"doc\"))\n",
-            "probe(db.doc(\"p\") test():: =(@[1, 2], 1) end)\n",
+            "db.doc(db.id(\"a1400000-0000-4000-8000-0000000000d9\") db.doc(\"doc\"))\n",
+            "probe(db.id(\"a1400000-0000-4000-8000-0000000000dd\") db.doc(\"p\") test():: =(@[1, 2], 1) end)\n",
         );
         assert!(matches!(
             load_glossary(&mut Db::new(), text),
@@ -2448,12 +2710,12 @@ splat.param(
         // fallback → the builtin)
         let real = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
         let text = real
-            + "\npassing(db.doc(\"p\") test():: test.ok(ok()) end)\n"
-            + "failing(db.doc(\"f\")\n"
+            + "\npassing(db.id(\"a1400000-0000-4000-8000-0000000000a1\") db.doc(\"p\") test():: test.ok(ok()) end)\n"
+            + "failing(db.id(\"a1400000-0000-4000-8000-0000000000a2\") db.doc(\"f\")\n"
             + "    test():: test.ok(fail()) end\n"
             + "    test():: test.fail(ok()) end\n"
             + ")\n"
-            + "zero(db.doc(\"z\") test():: fail() end)\n";
+            + "zero(db.id(\"a1400000-0000-4000-8000-0000000000a3\") db.doc(\"z\") test():: fail() end)\n";
         let outcomes = test_runner::run_glossary_tests(&text);
         let by_entity = |name: &str| -> Vec<&test_runner::TestOutcome> {
             outcomes.iter().filter(|o| o.entity == name).collect()

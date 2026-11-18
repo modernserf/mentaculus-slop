@@ -19,6 +19,10 @@ pub const KNOWN_ITEMS: &[&str] = &[
     "db.constraint",
     "db.doc",
     "db.error.message",
+    // The `db.id` pseudo-attr (ADR-0050 decision 5): reader-consumed, never
+    // stored — the lint checks its shape here and skips it in the ident
+    // walk; presence/forbidden/collision rules are the loader's.
+    "db.id",
     "db.schema",
     "db.schema.attr",
     "db.schema.attr_required",
@@ -415,16 +419,49 @@ pub fn validate(entries: &[Entry]) -> Result<(), String> {
                 )),
             }
         }
+        // 2b. db.id shape (ADR-0050 decision 5): at most one, exactly one
+        // string argument. Presence/reserved/collision rules are the
+        // loader's (entry-level semantics, not fence-observable — doc
+        // fences' examples carry no ids and are parse/lint only).
+        let mut seen_db_id = false;
+        for item in &entry.items {
+            let Ast::Box { head, items: args } = &item.node else {
+                continue;
+            };
+            if head != "db.id" {
+                continue;
+            }
+            if seen_db_id {
+                errors.push(format!(
+                    "entry {} carries two db.id items (at most one)",
+                    entry.head
+                ));
+            }
+            seen_db_id = true;
+            if args.len() != 1 || !matches!(&args[0].node, Ast::Str(_)) {
+                errors.push(format!(
+                    "entry {}'s db.id takes exactly one string (the uuid in canonical form)",
+                    entry.head
+                ));
+            }
+        }
         // 3. ident resolution: every referenced box head is a defined entry.
         // Operators are entries like any other (ADR-0024) — symbol heads
         // (`+(a, b)`) resolve against the glossary's operator entities, no
-        // exemption, so dropping an entry fails the lint.
-        for ident in box_heads_in(&entry.items) {
-            if !heads.contains(&ident.as_str()) {
-                errors.push(format!(
-                    "entry {} references undefined ident {}()",
-                    entry.head, ident
-                ));
+        // exemption, so dropping an entry fails the lint. First-level
+        // `db.id` items are exempt: the pseudo-attr is reader-consumed
+        // metadata, not a reference (ADR-0050).
+        for item in &entry.items {
+            if matches!(&item.node, Ast::Box { head, .. } if head == "db.id") {
+                continue;
+            }
+            for ident in box_heads_in(std::slice::from_ref(item)) {
+                if !heads.contains(&ident.as_str()) {
+                    errors.push(format!(
+                        "entry {} references undefined ident {}()",
+                        entry.head, ident
+                    ));
+                }
             }
         }
     }

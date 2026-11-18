@@ -25,6 +25,7 @@ mod interp;
 mod lexer;
 mod parser;
 mod render; // the reference compositor (ADR-0010 harness, wave 4 item 7.2)
+mod storage; // the durable log: append-and-replay frame file (ADR-0050, wave 5 item 6.2)
 #[cfg_attr(not(test), allow(dead_code))] // consumed by doc-test drift checks
 mod validator;
 mod value;
@@ -33,10 +34,52 @@ mod value;
 mod doc_tests;
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // Session flags (ADR-0050's durable wiring): `--log PATH` opens the
+    // frame log at PATH (creating it fresh when absent), `--dev` runs the
+    // boot-skip dev mode over an existing log (the
+    // edit-glossary-and-keep-state loop). Positional subcommands follow.
+    let mut log_path: Option<String> = None;
+    let mut dev = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--dev" => {
+                dev = true;
+                args.remove(i);
+            }
+            "--log" => {
+                let Some(path) = args.get(i + 1).cloned() else {
+                    eprintln!("mentaculus: --log requires a path");
+                    std::process::exit(2);
+                };
+                log_path = Some(path);
+                args.remove(i);
+                args.remove(i);
+            }
+            _ => i += 1,
+        }
+    }
+    if dev && log_path.is_none() {
+        eprintln!("mentaculus: --dev requires --log PATH (dev mode is a log mode)");
+        std::process::exit(2);
+    }
     match args.first().map(String::as_str) {
         None => {
-            if let Err(e) = interp::repl::main_loop() {
+            let run = || -> std::io::Result<()> {
+                match &log_path {
+                    Some(path) => {
+                        let machine =
+                            interp::machine::Machine::open(std::path::Path::new(path), dev)
+                                .map_err(|e| {
+                                    std::io::Error::other(format!("cannot open log: {e}"))
+                                })?;
+                        interp::repl::main_loop_with(machine)
+                    }
+                    None => interp::repl::main_loop(),
+                }
+            };
+            if let Err(e) = run() {
                 eprintln!("mentaculus: {e}");
                 std::process::exit(1);
             }
@@ -80,9 +123,22 @@ fn main() {
                 }
             }
         },
+        Some("mint") => {
+            let input = args
+                .get(1)
+                .map(String::as_str)
+                .unwrap_or(validator::GLOSSARY_PATH);
+            match glossary::mint_db_ids(std::path::Path::new(input)) {
+                Ok(line) => println!("{line}"),
+                Err(e) => {
+                    eprintln!("mentaculus: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Some(other) => {
             eprintln!(
-                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [render-glossary [input [output]] | render-demo [--bless | out.bmp]]; no args starts the REPL)"
+                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [--log PATH [--dev]] [render-glossary [input [output]] | render-demo [--bless | out.bmp] | mint [file]]; no args starts the REPL)"
             );
             std::process::exit(2);
         }

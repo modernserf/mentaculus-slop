@@ -31,8 +31,18 @@ use std::io::{BufRead, Write};
 
 /// Run a REPL session over `input`, writing every byte (prompts, `log`
 /// output, solution lines, errors) to `out`.
-pub fn run_session(mut input: impl BufRead, out: &mut dyn Write) -> std::io::Result<()> {
-    let mut machine = Machine::new();
+pub fn run_session(input: impl BufRead, out: &mut dyn Write) -> std::io::Result<()> {
+    run_session_with(Machine::new(), input, out)
+}
+
+/// A session over a caller-built machine — the durable path (`Machine::open`,
+/// ADR-0050): the log is loaded before the first prompt and every commit
+/// appends its frame.
+pub fn run_session_with(
+    mut machine: Machine,
+    mut input: impl BufRead,
+    out: &mut dyn Write,
+) -> std::io::Result<()> {
     let mut buffer = String::new();
     let mut at_main_prompt = true;
     loop {
@@ -74,6 +84,13 @@ pub fn main_loop() -> std::io::Result<()> {
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     run_session(stdin.lock(), &mut stdout.lock())
+}
+
+/// Wire stdin/stdout over a durable session (ADR-0050).
+pub fn main_loop_with(machine: Machine) -> std::io::Result<()> {
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    run_session_with(machine, stdin.lock(), &mut stdout.lock())
 }
 
 fn prompt(out: &mut dyn Write, p: &str) -> std::io::Result<()> {
@@ -298,6 +315,7 @@ fn load_file(machine: &mut Machine, path: &str) -> Result<String, String> {
         &mut machine.checkout,
         &text,
         Some(provenance),
+        crate::db::TxStamp::Fresh,
     ) {
         Ok(summary) => summary,
         Err(crate::glossary::LoadError::Parse(errors)) => {
@@ -352,6 +370,62 @@ mod tests {
         let mut out = Vec::new();
         run_session(input.as_bytes(), &mut out).expect("session failed");
         String::from_utf8(out).expect("output was not utf-8")
+    }
+
+    /// Drive a session over an existing (durable) machine.
+    fn session_on(machine: Machine, input: &str) -> String {
+        let mut out = Vec::new();
+        run_session_with(machine, input.as_bytes(), &mut out).expect("session failed");
+        String::from_utf8(out).expect("output was not utf-8")
+    }
+
+    #[test]
+    fn durable_session_persists_across_restarts() {
+        // ADR-0050's dev loop, end to end through the REPL: session 1 loads
+        // a definition file; the definition dispatches. Session 2 (fresh
+        // machine, same log, correctness mode) dispatches it with no :load —
+        // the log alone. Session 3 (dev mode) re-boots from source and
+        // replays the user frames — same state, and a logged commit from
+        // session 1 rides along.
+        let dir = std::env::temp_dir().join(format!(
+            "mentaculus-repl-durable-{}",
+            uuid::Uuid::now_v7().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("session.mntlog");
+        let fixture = dir.join("dbl.mnt");
+        std::fs::write(
+            &fixture,
+            "db.doc(db.id(\"6a140000-0000-4000-8000-0000000000f0\") db.doc(\"the doc attr\"))\npredicate(db.doc(\"g\"))\ndbl(db.id(\"6a140000-0000-4000-8000-0000000000f1\") db.doc(\"doubling\") [out, n]:: out = n + n end)\n",
+        )
+        .unwrap();
+
+        let machine = Machine::open(&log, false).unwrap();
+        let out = session_on(
+            machine,
+            &format!(":load {}\ndbl(o, 21)\n:quit\n", fixture.display()),
+        );
+        assert!(out.contains("o = 42"), "{out}");
+
+        // session 2: correctness mode — no :load, the log alone
+        let machine = Machine::open(&log, false).unwrap();
+        let out = session_on(machine, "dbl(o, 21)\n:quit\n");
+        assert!(out.contains("o = 42"), "{out}");
+
+        // session 3: dev mode — boot from source, replay the user frames;
+        // the definition dispatches and a fresh query answers (the `?`
+        // continuation prompt eats any further input lines, so one query
+        // per session)
+        let machine = Machine::open(&log, true).unwrap();
+        let out = session_on(machine, "dbl(o, 3)\n:quit\n");
+        assert!(out.contains("o = 6"), "{out}");
+
+        // the machine's writes landed too: one frame per committed tx
+        let (frames, _) = crate::storage::FrameLog::open(&log).unwrap();
+        // Boot 1..3 + the :load + the five dbl/2 calls... the calls only
+        // read; the commits are exactly the load and (per session) none
+        assert_eq!(frames.len(), 4, "boot triple + the :load");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

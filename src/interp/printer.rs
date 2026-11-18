@@ -322,6 +322,12 @@ db.error.unhandled(
         end
     end
 )
+db.error.storage(
+    db.error.message(msg, db.error.storage(what))::
+        string.display(w_text, what)
+        string.concat(msg, "storage: ", w_text)
+    end
+)
 "#;
 
 pub(crate) fn quote(s: &str) -> String {

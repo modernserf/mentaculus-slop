@@ -453,6 +453,11 @@ pub const VALUE_HEAD_NAMES: &[&str] = &[
     "ord.lt",
     "ord.eq",
     "ord.gt",
+    // The storage-failure case (ADR-0050): the write path can now fail for
+    // an environmental reason — the durable log refused the frame. An
+    // error *value* (never callable), thrown by the write path over
+    // `TxError::Storage`.
+    "db.error.storage",
 ];
 
 /// The reserved vocabulary of ADR-0023(c): a name whose id is pinned to the
@@ -518,6 +523,18 @@ pub fn constraint_violation(
             Value::box_(attribute, Vec::new()),
             Value::box_(constraint, Vec::new()),
         ],
+    )
+}
+
+/// ADR-0016 shape: `db.error.storage(detail)` — one string slot naming what
+/// the durable log refused. Thrown by the write path over
+/// `TxError::Storage` (ADR-0050): the commit's frame write or fsync failed,
+/// so the transaction is not committed — integrity and approval are
+/// unaffected; the environment itself refused the write.
+pub fn storage_error(detail: String) -> Value {
+    Value::box_(
+        crate::idents::id("db.error.storage"),
+        vec![Value::string(detail)],
     )
 }
 
@@ -5236,6 +5253,7 @@ pub(crate) fn write_tx_error(e: TxError) -> Value {
             attribute,
             constraint,
         } => constraint_violation(entity, attribute, constraint_ident(constraint)),
+        TxError::Storage(detail) => storage_error(detail),
     }
 }
 
@@ -7062,6 +7080,7 @@ mod tests {
             &mut machine.checkout,
             &glossary,
             None,
+            crate::db::TxStamp::Fresh,
         )
         .expect("glossary load failed");
         let ident_datoms: Vec<Datom> = machine

@@ -1008,7 +1008,7 @@ fn glossary_entry_count() {
     // write–read–undo round trip
     assert_eq!(
         entries.len(),
-        266,
+        264,
         "glossary entry count changed; update this test deliberately"
     );
 }

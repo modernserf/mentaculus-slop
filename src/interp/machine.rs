@@ -529,6 +529,90 @@ impl Machine {
     /// an accepted consequence; the database layer does not enforce
     /// `db.ident` name uniqueness today.
     pub fn new() -> Self {
+        let (db, checkout) = Self::boot_from_source(None);
+        Self::assemble(db, checkout)
+    }
+
+    /// Open a durable session (ADR-0050): the frame log at `path` is the
+    /// storage — loaded before the session starts, appended at every commit.
+    /// Three regimes:
+    ///
+    /// * **Fresh log** — boot from source with the append handle attached
+    ///   first, so the three boot transactions themselves land in the file
+    ///   (the correctness-mode reload needs no source).
+    /// * **Existing log, correctness mode** (`dev == false`, the default for
+    ///   real sessions) — every frame, boot included, replays through the
+    ///   ordinary write path with constraint verification (the free
+    ///   integrity audit); the loaded program runs from the log alone, the
+    ///   cold-start criterion.
+    /// * **Existing log, dev mode** (`dev == true`) — boot frames are
+    ///   skipped and boot runs from source instead: the
+    ///   edit-glossary-and-keep-state development loop, lossless by
+    ///   determinism (the `db.id` regime's source-stable entity ids and the
+    ///   epoch-zero boot ids reproduce the same boot state, and the user
+    ///   frames replay identically over it).
+    pub fn open(path: &std::path::Path, dev: bool) -> Result<Self, String> {
+        let (frames, log) = crate::storage::FrameLog::open(path).map_err(|e| e.to_string())?;
+        if frames.is_empty() {
+            let (db, checkout) = Self::boot_from_source(Some(log));
+            Ok(Self::assemble(db, checkout))
+        } else if dev {
+            let (mut db, mut checkout) = Self::boot_from_source(None);
+            for frame in &frames {
+                if !crate::db::is_boot_tx(&frame.tx) {
+                    db.replay_transact(&mut checkout, frame.datoms.clone(), frame.tx)
+                        .map_err(|e| format!("replay failed at {}: {e:?}", log.path().display()))?;
+                }
+            }
+            db.attach_sink(log);
+            Ok(Self::assemble(db, checkout))
+        } else {
+            let mut db = Db::replay_frames(&frames)
+                .map_err(|e| format!("replay failed at {}: {e:?}", log.path().display()))?;
+            db.attach_sink(log);
+            let checkout = db.checkout();
+            Ok(Self::assemble(db, checkout))
+        }
+    }
+
+    /// The boot-from-source path: `Db::new()`'s two epoch-zero seed
+    /// transactions (Boot 1 — the core ident seeds; Boot 2 — the core
+    /// schema graph) plus the message-table seed load (Boot 3). `sink`
+    /// attaches before the seeds when the session is durable on a fresh
+    /// log, so the boot frames themselves are recorded.
+    fn boot_from_source(sink: Option<crate::storage::FrameLog>) -> (Db, Checkout) {
+        let mut db = match sink {
+            Some(log) => Db::new_durable(log),
+            None => Db::new(),
+        };
+        let mut checkout = db.checkout();
+        // The message-table seeds (ADR-0048's message-table migration): the
+        // `db.error.*` case entries' `db.error.message` clause items, loaded
+        // at every boot — the boundary renderer's bare-session parity (the
+        // third ADR-0022(g) stand-in retired; the per-case knowledge lives
+        // in the clauses, identical to the real glossary's items — the drift
+        // test pins value equality). Boot transaction 3 (ADR-0050 decision
+        // 4): the epoch-zero id makes the seed stable across boots, which is
+        // what dev-mode playback (decision 6) replays against
+        // deterministically.
+        crate::glossary::load_glossary_into(
+            &mut db,
+            &mut checkout,
+            crate::interp::printer::MESSAGE_CLAUSES_SOURCE,
+            None,
+            crate::db::TxStamp::Boot(3),
+        )
+        .expect("message-clause seed load failed");
+        (db, checkout)
+    }
+
+    /// The shared assembly: the ident table's seeded registrations, the
+    /// machine state over the given (db, checkout), the committed
+    /// `db.ident` datom walk, and the test builtins. Every constructor
+    /// lands here — `new`'s in-memory boot and `open`'s three durable
+    /// regimes alike — so the ident sync (ADR-0023(a)) covers replayed
+    /// frames the same way it covers live commits.
+    fn assemble(db: Db, checkout: Checkout) -> Self {
         let mut idents = Idents::new();
         for name in builtins::HEAD_NAMES {
             idents.register(name);
@@ -539,21 +623,6 @@ impl Machine {
         for (name, _) in crate::idents::ALL {
             idents.register(name);
         }
-        let mut db = Db::new();
-        let mut checkout = db.checkout();
-        // The message-table seeds (ADR-0048's message-table migration): the
-        // `db.error.*` case entries' `db.error.message` clause items, loaded
-        // at every boot — the boundary renderer's bare-session parity (the
-        // third ADR-0022(g) stand-in retired; the per-case knowledge lives
-        // in the clauses, identical to the real glossary's items — the drift
-        // test pins value equality).
-        crate::glossary::load_glossary_into(
-            &mut db,
-            &mut checkout,
-            crate::interp::printer::MESSAGE_CLAUSES_SOURCE,
-            None,
-        )
-        .expect("message-clause seed load failed");
         let view = checkout.clone();
         let mut machine = Self {
             subst: Subst::default(),
@@ -849,6 +918,7 @@ impl Machine {
                     attribute,
                     builtins::constraint_ident(constraint),
                 ),
+                TxError::Storage(detail) => builtins::storage_error(detail),
             })
     }
 
@@ -3580,40 +3650,46 @@ mod tests {
     /// ident table resolves by name at reconstruction.
     const DISPATCH_FIXTURE: &str = r#"
 predicate(db.doc("the predicate attr") db.schema(db.attr()))
-test(db.doc("the test attr") db.schema(db.attr()))
-db.attr(db.doc("attr schema"))
-db.doc(db.doc("the doc attr"))
+test(db.id("9ca92ec7-67e9-54f1-b3c9-5cfbe1acf402") db.doc("the test attr") db.schema(db.attr()))
+db.attr(db.id("2d49d879-a951-55fb-84db-7b7ea9072549") db.doc("attr schema"))
+db.doc(db.id("edcf9643-fdd6-5332-99e6-b611a46f4176") db.doc("the doc attr"))
 double.it(
+    db.id("af4694aa-dc00-5f14-8403-94cf2e24f6d6")
     db.doc("doubles its second argument")
     [out, n]::
         out = n + n
     end
 )
 threes(
+    db.id("61b39212-3080-53c8-8487-d07d0525e8f9")
     db.doc("enumerates 0, 1, 2")
     [x]::
         range.to(x, 0, 3)
     end
 )
 chain.a(
+    db.id("bca41f7f-361e-57fe-9ce6-84f05392a784")
     db.doc("delegates to another DB-resident clause")
     [x]::
         chain.b(x)
     end
 )
 chain.b(
+    db.id("87eb29ba-5396-553c-8152-e815c6bceff1")
     db.doc("the delegate — a generator body")
     [x]::
         range.to(x, 0, 2)
     end
 )
 twice.over(
+    db.id("7e24e3c2-3f26-5bca-abe7-10d96be2da2e")
     db.doc("a second 2-param clause — the clause-order test's donor")
     [out, n]::
         out = n * n
     end
 )
 literal.head(
+    db.id("c98688e4-2e29-5f5f-9bbb-3fcda943ccfe")
     db.doc("two clauses; the first head requires the literal 0")
     [out, 0]::
         out = "zero"
@@ -3623,12 +3699,14 @@ literal.head(
     end
 )
 spans(
+    db.id("fdfa9884-4893-5bfc-a03b-11ae2899a4b8")
     db.doc("enumerates 0, 1, 2 — the clause-order test's first clause")
     [x]::
         range.to(x, 0, 3)
     end
 )
 span.b(
+    db.id("fc04d206-b34b-5961-8985-abe98fdba8e5")
     db.doc("two single-param clauses — the clause-order test's donor")
     [x]::
         x = 90
@@ -3641,10 +3719,101 @@ span.b(
 
     /// A machine with `text` loaded and the ident table synced (the `:load`
     /// walk — the same harness the glossary test runner uses).
+    #[test]
+    fn durable_sessions_restart_from_the_log() {
+        let dir = std::env::temp_dir().join(format!(
+            "mentaculus-machine-durable-{}",
+            uuid::Uuid::now_v7().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("session.mntlog");
+
+        // fresh file: the three boot transactions are recorded (the
+        // correctness-mode reload needs no source)
+        {
+            let (_, log) = crate::storage::FrameLog::open(&path).unwrap();
+            let _machine = Machine::open(&path, false).unwrap();
+            drop(log);
+        }
+        let (frames, _) = crate::storage::FrameLog::open(&path).unwrap();
+        assert_eq!(frames.len(), 3, "Boot 1, Boot 2, Boot 3 recorded");
+        assert!(frames.iter().all(|f| crate::db::is_boot_tx(&f.tx)));
+
+        // session 1: a definition (the REPL define path — ADR-0048 stage
+        // 3's defines-transact) plus a datum through the ordinary transact
+        let mut m = Machine::open(&path, false).unwrap();
+        // the house define-and-call conjunction: the definition transacts
+        // (ADR-0048 stage 3), the trailing call answers
+        let steps = ask_on(&mut m, "persisted(out):: out = 41 + 1 end, persisted(out)");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "out"), 42);
+        m.transact(
+            vec![(
+                Op::Assert,
+                crate::idents::id("the.datum"),
+                crate::idents::DB_IDENT,
+                Value::string("the datum name".to_string()),
+            )],
+            Value::string("the command".to_string()),
+        )
+        .unwrap();
+        drop(m);
+
+        // correctness mode: the log alone reproduces everything — the
+        // definition dispatches, the datum resolves, the command stamp rode
+        // its transaction
+        let mut m = Machine::open(&path, false).unwrap();
+        let steps = ask_on(&mut m, "persisted(out)");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "out"), 42);
+        assert_eq!(
+            m.checkout
+                .attr_values(crate::idents::id("the.datum"), crate::idents::DB_IDENT),
+            vec![Value::string("the datum name".to_string())]
+        );
+        assert_eq!(
+            m.db.ident_id("the datum name"),
+            Some(crate::idents::id("the.datum"))
+        );
+        let user_tx = {
+            let (frames, _) = crate::storage::FrameLog::open(&path).unwrap();
+            frames.into_iter().nth(4).unwrap().tx
+        };
+        let cmds = m
+            .checkout
+            .attr_values(user_tx, crate::idents::DB_TX_COMMAND);
+        assert_eq!(cmds, vec![Value::string("the command".to_string())]);
+
+        // dev mode: boot from source, replay the user frames — same state,
+        // and bare-session parity (the message-table seeds) survives the
+        // dev re-boot because Boot 3 re-runs from source deterministically
+        let mut m = Machine::open(&path, true).unwrap();
+        let steps = ask_on(&mut m, "persisted(out)");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(steps[0].as_ref().unwrap(), "out"), 42);
+        assert_eq!(
+            m.checkout
+                .attr_values(crate::idents::id("the.datum"), crate::idents::DB_IDENT),
+            vec![Value::string("the datum name".to_string())]
+        );
+        let err = builtins::does_not_exist("nope", 1);
+        assert_eq!(
+            m.standard_error_message(&err).unwrap(),
+            "nope/1 does not exist"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     fn machine_loaded(text: &str) -> Machine {
         let mut m = Machine::new();
-        crate::glossary::load_glossary_into(&mut m.db, &mut m.checkout, text, None)
-            .expect("fixture load failed");
+        crate::glossary::load_glossary_into(
+            &mut m.db,
+            &mut m.checkout,
+            text,
+            None,
+            crate::db::TxStamp::Fresh,
+        )
+        .expect("fixture load failed");
         for d in m
             .checkout
             .datoms(None, Some(crate::idents::DB_IDENT), None)
@@ -5139,6 +5308,7 @@ span.b(
             &mut machine.checkout,
             &glossary,
             None,
+            crate::db::TxStamp::Fresh,
         )
         .expect("glossary load failed");
         let ident_datoms: Vec<Datom> = machine
@@ -6144,8 +6314,9 @@ span.b(
         // migration; ok/fail included) + the core schema-graph seeds
         // (ADR-0034's receiver-head matching reads them) + 3 data + 1
         // data-tx command (the db.transact stamp — the submitted triples
-        // list, ADR-0049) + 14 message-table seeds (the 7 case names'
-        // db.ident registrations, the 7 message clauses); the boot/seed/load
+        // list, ADR-0049) + 16 message-table seeds (the 8 case names'
+        // db.ident registrations, the 8 message clauses — db.error.storage
+        // joined at ADR-0050's durable write path); the boot/seed/load
         // transactions carry NO command datom (the genesis exemption,
         // ADR-0049 decision 3 — their nil stamps retired at the migration)
         let n = list_binding(runs[5][0].as_ref().unwrap(), "n");
@@ -6155,7 +6326,7 @@ span.b(
                 + crate::idents::SCHEMA_EXTENDS_SEEDS.len()
                 + 3
                 + 1
-                + 14
+                + 16
         );
     }
 

@@ -1,9 +1,14 @@
 //! In-memory database prototype: TEAV transaction log + per-checkout index
 //! views + constraint-checked transactions.
 //!
-//! See `docs/database.md`. Storage engine is an open question there ("defer
-//! to prototype"); this slice is a plain `BTreeSet`-based in-memory log —
-//! no persistence, no GC, no branches. `Db` holds the log only; a
+//! See `docs/database.md`. The durable form is the transaction log itself
+//! (ADR-0050): everything here is in-memory during execution, with a
+//! durable log attaching at session start — one commit, one frame appended
+//! to the log file through [`crate::storage::FrameLog`] — and replay
+//! rebuilding log + indexes on load through the ordinary write path
+//! (constraint verification included, the free integrity audit). This
+//! slice's core remains a plain `BTreeSet`-based in-memory log — no GC, no
+//! branches. `Db` holds the log (and, when durable, the append handle); a
 //! `Checkout` is a materialized index view over a single basis (ADR-0008:
 //! index membership of a materialized view and the view's basis are the
 //! same decision, so a second basis must not share index state — this
@@ -187,6 +192,11 @@ pub enum TxError {
         attribute: uuid::Uuid,
         constraint: ConstraintKind,
     },
+    /// The durable log refused the frame (ADR-0050): the commit's write or
+    /// fsync failed, so the transaction is not committed — memory applied
+    /// nothing (durability-before-visibility: the frame is written before
+    /// the indexes see the batch).
+    Storage(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -202,6 +212,45 @@ pub enum ConstraintKind {
 
 #[derive(Debug, Clone)]
 pub struct TxId(pub uuid::Uuid);
+
+/// The tx-id source for one commit (ADR-0050 decisions 3/4). The ordinary
+/// commit mints a fresh v7; boot transactions carry deterministic
+/// epoch-zero v7-shaped ids (zero timestamp, the boot sequence number in
+/// the random fields — recognizable, sortable before every real
+/// transaction, stable across boots); replay reuses the logged id through
+/// the ordinary write path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TxStamp {
+    /// A fresh `uuid::Uuid::now_v7()` — the ordinary commit.
+    Fresh,
+    /// A boot transaction: epoch-zero id with this sequence number.
+    Boot(u16),
+    /// A replayed frame: the logged tx id, re-run through the ordinary
+    /// path (constraint verification included). The frame's batch carries
+    /// its own command datom; a replay commit adds none.
+    Replay(uuid::Uuid),
+}
+
+/// The epoch-zero boot id for boot sequence `seq`: `unix_ts_ms = 0`,
+/// version 7 preserved, the sequence number in the `rand_a` field (12
+/// bits), variant bits set, `rand_b` zero. Deterministic across boots,
+/// sorts before every real transaction (real v7 timestamps are nonzero,
+/// keeping ADR-0019's ordering story intact), and stays honest about being
+/// synthetic.
+pub fn boot_tx_id(seq: u16) -> uuid::Uuid {
+    debug_assert!(seq < (1 << 12), "boot sequence overflows rand_a's 12 bits");
+    let mut bytes = [0u8; 16];
+    bytes[6] = 0x70 | ((seq >> 8) & 0x0f) as u8; // version 7 + rand_a high nibble
+    bytes[7] = (seq & 0xff) as u8; // rand_a low byte
+    bytes[8] = 0x80; // RFC-4122 variant, rand_b top bits zero
+    uuid::Uuid::from_bytes(bytes)
+}
+
+/// True when `tx` is an epoch-zero boot id (version 7, zero timestamp) —
+/// the marker dev-mode playback skips frames on (ADR-0050 decision 6).
+pub fn is_boot_tx(tx: &uuid::Uuid) -> bool {
+    tx.get_version_num() == 7 && tx.as_bytes()[..6] == [0u8; 6]
+}
 
 /// Post-transaction index/constraint applicability for one attr — evaluated
 /// under the tx's final metadata (see `Checkout::meta_snapshot`).
@@ -800,7 +849,10 @@ fn attr_meta_from(index_vals: &BTreeSet<Value>, constraint_vals: &BTreeSet<Value
 
 /// The transaction log, plus the thin delegations existing call sites read
 /// through. The log is the complete, lossless source of truth (ADR-0008);
-/// every index view is derived from it.
+/// every index view is derived from it. When the session is durable, the
+/// log has a twin: the append handle for the frame file, and every commit
+/// writes its frame before the indexes see the batch (ADR-0050 — one
+/// commit, one frame; durability-before-visibility).
 #[derive(Debug)]
 pub struct Db {
     /// The datom log, ordered TEAV by `Datom`'s `Ord`. Set semantics:
@@ -811,6 +863,10 @@ pub struct Db {
     /// ordered assert-first by the op tiebreak, so replay nets the pair to
     /// absence exactly as incremental application does.
     log: BTreeSet<Datom>,
+    /// The durable log's append handle, when the session is durable.
+    /// `None` — the in-memory sessions the tests and the default REPL run —
+    /// commits nowhere and behaves exactly as before.
+    sink: Option<crate::storage::FrameLog>,
 }
 
 impl Default for Db {
@@ -831,10 +887,39 @@ impl Db {
     /// normal path so they get a tx id and land in the log like any data.
     /// The genesis transactions carry no command datom (`None`) — absence
     /// is the conventional "no triggering command" marker (ADR-0049
-    /// decision 3).
+    /// decision 3) — and boot tx ids (ADR-0050 decision 4): deterministic
+    /// epoch-zero ids, sequence numbers 1 and 2, so a durable log's boot
+    /// prefix is stable across boots and dev-mode playback (decision 6) is
+    /// lossless by determinism.
     pub fn new() -> Self {
+        Self::seeded(None)
+    }
+
+    /// A fresh, seeded database whose commits append to `sink` — the
+    /// durable session's boot path. The sink is attached *before* seeding,
+    /// so the boot transactions themselves land in the frame file (the
+    /// correctness-mode reload replays them; no source needed).
+    pub fn new_durable(sink: crate::storage::FrameLog) -> Self {
+        Self::seeded(Some(sink))
+    }
+
+    /// The unseeded log — the replay constructor's starting point: frames
+    /// carry every transaction, boot seeds included, so replay begins from
+    /// nothing (ADR-0048's cold-start criterion at the storage layer).
+    fn empty() -> Self {
+        Self {
+            log: BTreeSet::new(),
+            sink: None,
+        }
+    }
+
+    /// Shared seeding for [`Db::new`] / [`Db::new_durable`]: the two boot
+    /// transactions through the ordinary commit path, stamped `Boot(1)`
+    /// (core ident seed) and `Boot(2)` (core schema graph).
+    fn seeded(sink: Option<crate::storage::FrameLog>) -> Self {
         let mut db = Self {
             log: BTreeSet::new(),
+            sink,
         };
         let seeds: Vec<Datom> = crate::idents::ALL
             .iter()
@@ -847,7 +932,7 @@ impl Db {
                 tx: uuid::Uuid::nil(),
             })
             .collect();
-        db.transact(&mut Checkout::default(), None, seeds)
+        db.boot_transact(&mut Checkout::default(), None, seeds, 1)
             .expect("core ident seeding is ground and constraint-clean");
         let schema_seeds: Vec<Datom> = crate::idents::SCHEMA_MEMBERSHIP_SEEDS
             .iter()
@@ -871,7 +956,7 @@ impl Db {
                     }),
             )
             .collect();
-        db.transact(&mut Checkout::default(), None, schema_seeds)
+        db.boot_transact(&mut Checkout::default(), None, schema_seeds, 2)
             .expect("core schema seeding is ground and constraint-clean");
         db
     }
@@ -936,6 +1021,65 @@ impl Db {
         command: Option<Value>,
         datoms: Vec<Datom>,
     ) -> Result<TxId, TxError> {
+        self.transact_stamped(checkout, command, datoms, TxStamp::Fresh)
+    }
+
+    /// A boot transaction (ADR-0050 decision 4): the ordinary commit path
+    /// with a deterministic epoch-zero tx id carrying `seq`. Boot and seed
+    /// transactions carry no command — `command` is `None` at every boot
+    /// call site (the genesis exemption, ADR-0049 decision 3).
+    pub fn boot_transact(
+        &mut self,
+        checkout: &mut Checkout,
+        command: Option<Value>,
+        datoms: Vec<Datom>,
+        seq: u16,
+    ) -> Result<TxId, TxError> {
+        self.transact_stamped(checkout, command, datoms, TxStamp::Boot(seq))
+    }
+
+    /// Replay one frame (ADR-0050 decision 3): the logged tx id reused
+    /// through the ordinary write path — ground check, constraint
+    /// verification (the free integrity audit), index application, log
+    /// append. The frame's batch arrives exactly as the original commit
+    /// stamped it (TEAV-sorted, its `db.tx.command` datom included when it
+    /// carried one), so a replay commit adds no command datom and records
+    /// no new frame — the log is rebuilt, not re-written.
+    pub fn replay_transact(
+        &mut self,
+        checkout: &mut Checkout,
+        datoms: Vec<Datom>,
+        tx: uuid::Uuid,
+    ) -> Result<TxId, TxError> {
+        self.transact_stamped(checkout, None, datoms, TxStamp::Replay(tx))
+    }
+
+    /// The one commit path. Validate, stamp with the stamp's tx id, record
+    /// the triggering command, verify constraints, write the durable frame,
+    /// then — only if every step passed — apply to `checkout`'s indexes and
+    /// append to the log as one indivisible step (frame, log append and
+    /// index application cannot succeed independently; a rejected
+    /// transaction writes nothing).
+    ///
+    /// The triggering command is a value (ADR-0049 decision 3 — the stamp
+    /// `(tx, db.tx.command, command)` is one datom on the transaction
+    /// entity; no command entity, no command id, the transaction id the
+    /// handle). `None` records no command — the genesis exemption: boot and
+    /// seed transactions carry no `db.tx.command` datom, absence being the
+    /// conventional "no triggering command" marker (the nil-uuid convention
+    /// retired with the id). A replay passes `None` too: the frame's batch
+    /// already carries its command datom.
+    ///
+    /// `checkout` must be this log's default checkout (`Db::checkout`) in
+    /// this slice: there is one basis, and constraint verification is
+    /// path-relative to the basis the transaction commits to (ADR-0008).
+    pub(crate) fn transact_stamped(
+        &mut self,
+        checkout: &mut Checkout,
+        command: Option<Value>,
+        datoms: Vec<Datom>,
+        stamp: TxStamp,
+    ) -> Result<TxId, TxError> {
         // ground-before-assert: reject id-less vars anywhere in a value
         for d in &datoms {
             if !d.value.ground() {
@@ -946,7 +1090,16 @@ impl Db {
             }
         }
 
-        let tx = uuid::Uuid::now_v7();
+        let replay = matches!(stamp, TxStamp::Replay(_));
+        debug_assert!(
+            !replay || command.is_none(),
+            "a replay frame carries its own command datom"
+        );
+        let tx = match stamp {
+            TxStamp::Fresh => uuid::Uuid::now_v7(),
+            TxStamp::Boot(seq) => boot_tx_id(seq),
+            TxStamp::Replay(tx) => tx,
+        };
         let mut stamped: Vec<Datom> = datoms
             .into_iter()
             .map(|mut d| {
@@ -975,9 +1128,45 @@ impl Db {
 
         let meta = checkout.meta_snapshot(&stamped);
         checkout.check_constraints(&stamped, &meta)?;
+        // Durability-before-visibility (ADR-0050 decision 3): the frame is
+        // written and synced before the indexes see the batch, so a failed
+        // write leaves memory unapplied — a non-commit. Replays record no
+        // frame: the log is being rebuilt from the frames already written.
+        if !replay {
+            if let Some(sink) = &mut self.sink {
+                sink.append(&crate::storage::Frame {
+                    tx,
+                    datoms: stamped.clone(),
+                })
+                .map_err(|e| TxError::Storage(e.to_string()))?;
+            }
+        }
         checkout.apply_with(&stamped, &meta);
         self.log.extend(stamped.iter().cloned());
         Ok(TxId(tx))
+    }
+
+    /// Attach the durable log's append handle. Every later commit appends
+    /// its frame; the transactions already in memory are not re-recorded
+    /// (a reload's replay attaches only after replaying).
+    pub fn attach_sink(&mut self, sink: crate::storage::FrameLog) {
+        self.sink = Some(sink);
+    }
+
+    /// Rebuild a database from frames (ADR-0050 decision 3): an empty log,
+    /// then every frame through the ordinary write path in file order —
+    /// commit order — with constraint verification re-run per frame (the
+    /// free integrity audit: the checks passed at original commit, so a
+    /// failure here names the log's damage instead of silently loading a
+    /// lie). Frames carry the boot transactions, so no seeding: a loaded
+    /// program runs from the log alone (the cold-start criterion).
+    pub fn replay_frames(frames: &[crate::storage::Frame]) -> Result<Self, TxError> {
+        let mut db = Self::empty();
+        let mut checkout = Checkout::default();
+        for frame in frames {
+            db.replay_transact(&mut checkout, frame.datoms.clone(), frame.tx)?;
+        }
+        Ok(db)
     }
 
     // reads — thin delegations that materialize the default checkout; a
@@ -1023,6 +1212,7 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::idents::{DB_CONSTRAINT, DB_CONSTRAINT_UNIQUE, DB_IDENT, DB_TX_COMMAND};
     use crate::value::{Value, VarId};
 
     const A: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000a001");
@@ -2705,5 +2895,219 @@ mod tests {
             co.attr_values(E1, PLAIN),
             vec![Value::int(42), Value::int(42)]
         );
+    }
+
+    // ---- durable log (ADR-0050): boot ids, frames, replay ----
+
+    fn tmplog(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "mentaculus-db-{name}-{}",
+            uuid::Uuid::now_v7().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("session.mntlog")
+    }
+
+    #[test]
+    fn boot_tx_ids_are_epoch_zero_v7() {
+        let b1 = boot_tx_id(1);
+        let b2 = boot_tx_id(2);
+        // version 7 preserved, zero timestamp, sequence distinguishable
+        assert_eq!(b1.get_version_num(), 7);
+        assert_eq!(b2.get_version_num(), 7);
+        assert!(is_boot_tx(&b1));
+        assert!(is_boot_tx(&b2));
+        assert_ne!(b1, b2);
+        assert_eq!(boot_tx_id(1), b1, "deterministic across boots");
+        // they sort before every real transaction (real v7 timestamps are
+        // nonzero), keeping the log's TEAV order = commit order
+        let real = uuid::Uuid::now_v7();
+        assert!(!is_boot_tx(&real));
+        assert!(b1 < real);
+        assert!(b2 < real);
+    }
+
+    #[test]
+    fn fresh_durable_boot_records_exactly_the_boot_frames() {
+        let path = tmplog("boot-frames");
+        let (frames, log) = crate::storage::FrameLog::open(&path).unwrap();
+        assert!(frames.is_empty());
+        let mut db = Db::new_durable(log);
+        let checkout = db.checkout();
+        // the machine-level message seed (Boot 3) rides the same rule; here
+        // just commit one user transaction through the ordinary path
+        let mut co = checkout;
+        db.transact(
+            &mut co,
+            None,
+            vec![Datom {
+                entity: E1,
+                attribute: DB_IDENT,
+                op: Op::Assert,
+                value: Value::string("user tx".to_string()),
+                tx: uuid::Uuid::nil(),
+            }],
+        )
+        .unwrap();
+        drop(db);
+        let (frames, _) = crate::storage::FrameLog::open(&path).unwrap();
+        assert_eq!(frames.len(), 3, "Boot 1, Boot 2, and the user frame");
+        assert!(is_boot_tx(&frames[0].tx));
+        assert!(is_boot_tx(&frames[1].tx));
+        assert!(!is_boot_tx(&frames[2].tx));
+        // boot frames carry no command datom (the genesis exemption); the
+        // user frame here carries none either (None passed)
+        for f in &frames {
+            assert!(
+                !f.datoms
+                    .iter()
+                    .any(|d| d.attribute == crate::idents::DB_TX_COMMAND)
+            );
+        }
+    }
+
+    #[test]
+    fn replay_frames_rebuilds_the_log() {
+        let path = tmplog("replay");
+        let (_, log) = crate::storage::FrameLog::open(&path).unwrap();
+        let mut db = Db::new_durable(log);
+        let mut co = db.checkout();
+        let t1 = db
+            .transact(
+                &mut co,
+                Some(Value::string("the command".to_string())),
+                vec![
+                    Datom {
+                        entity: E1,
+                        attribute: DB_IDENT,
+                        op: Op::Assert,
+                        value: Value::string("persisted".to_string()),
+                        tx: uuid::Uuid::nil(),
+                    },
+                    Datom {
+                        entity: E1,
+                        attribute: PLAIN,
+                        op: Op::Assert,
+                        value: Value::int(7),
+                        tx: uuid::Uuid::nil(),
+                    },
+                ],
+            )
+            .unwrap();
+        // a same-EAV assert/retract pair nets to absence in the tx — replay
+        // must reproduce exactly that
+        let t2 = db
+            .transact(
+                &mut co,
+                None,
+                vec![
+                    Datom {
+                        entity: E1,
+                        attribute: PLAIN,
+                        op: Op::Assert,
+                        value: Value::int(7),
+                        tx: uuid::Uuid::nil(),
+                    },
+                    Datom {
+                        entity: E1,
+                        attribute: PLAIN,
+                        op: Op::Retract,
+                        value: Value::int(7),
+                        tx: uuid::Uuid::nil(),
+                    },
+                ],
+            )
+            .unwrap();
+        drop(db);
+
+        let (frames, _) = crate::storage::FrameLog::open(&path).unwrap();
+        assert_eq!(frames.len(), 4); // Boot 1, Boot 2, t1, t2
+        let replayed = Db::replay_frames(&frames).unwrap();
+        // log identity: same datoms, same order, the logged ids reused (not
+        // re-minted)
+        let original_log: Vec<Datom> = {
+            let (frames2, _) = crate::storage::FrameLog::open(&path).unwrap();
+            let db = Db::replay_frames(&frames2).unwrap();
+            db.datoms().cloned().collect()
+        };
+        let replayed_log: Vec<Datom> = replayed.datoms().cloned().collect();
+        assert_eq!(original_log, replayed_log);
+        let original = Db::replay_frames(&frames).unwrap();
+        let both = vec![original, replayed];
+        for db in &both {
+            let co = db.checkout();
+            assert_eq!(
+                co.attr_values(E1, DB_IDENT),
+                vec![Value::string("persisted".to_string())]
+            );
+            assert_eq!(co.attr_values(E1, PLAIN), Vec::<Value>::new());
+            assert_eq!(db.ident_id("persisted"), Some(E1));
+        }
+        // the command stamp replayed with its transaction
+        assert_eq!(t1.0, frames[2].tx);
+        assert_eq!(t2.0, frames[3].tx);
+        let cmds: Vec<Value> = both[1]
+            .checkout()
+            .attr_values(frames[2].tx, crate::idents::DB_TX_COMMAND);
+        assert_eq!(cmds, vec![Value::string("the command".to_string())]);
+    }
+
+    #[test]
+    fn replay_is_a_loud_integrity_audit() {
+        // a frame whose datoms violate a constraint the original commit
+        // passed — tampered bytes — fails the replay loudly instead of
+        // silently loading a lie (ADR-0050 decision 7)
+        let path = tmplog("audit");
+        let (_, log) = crate::storage::FrameLog::open(&path).unwrap();
+        let mut db = Db::new_durable(log);
+        let mut co = db.checkout();
+        // declare a unique attr; E1 claims the value
+        db.transact(
+            &mut co,
+            None,
+            vec![
+                Datom {
+                    entity: UNIQ,
+                    attribute: DB_CONSTRAINT,
+                    op: Op::Assert,
+                    value: Value::box_(crate::idents::DB_CONSTRAINT_UNIQUE, Vec::new()),
+                    tx: uuid::Uuid::nil(),
+                },
+                Datom {
+                    entity: E1,
+                    attribute: UNIQ,
+                    op: Op::Assert,
+                    value: Value::int(1),
+                    tx: uuid::Uuid::nil(),
+                },
+            ],
+        )
+        .unwrap();
+        // a second tx, another entity, a DIFFERENT value — commits clean
+        db.transact(
+            &mut co,
+            None,
+            vec![Datom {
+                entity: E2,
+                attribute: UNIQ,
+                op: Op::Assert,
+                value: Value::int(2),
+                tx: uuid::Uuid::nil(),
+            }],
+        )
+        .unwrap();
+        drop(db);
+        let (mut frames, _) = crate::storage::FrameLog::open(&path).unwrap();
+        // tamper the last frame's bytes: the value becomes 1 — colliding
+        // with E1's claim from the earlier transaction
+        let last = frames.last_mut().unwrap();
+        last.datoms[0].value = Value::int(1);
+        match Db::replay_frames(&frames) {
+            Err(TxError::ConstraintViolation {
+                constraint: ConstraintKind::Unique,
+                ..
+            }) => {}
+            other => panic!("expected a loud unique violation, got {other:?}"),
+        }
     }
 }
