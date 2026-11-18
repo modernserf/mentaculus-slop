@@ -28,7 +28,8 @@ A living, high-level plan for the documented-but-unimplemented work, structured 
         ▼
    [T5] branching maturity: merge semantics (✓ ADR-0043) → undo under branching (#35) → retention/GC (#7)
         ▼
-   [T6] storage engine (#8) ── gates ──► text index (#33); informs deployment (ADR-0001)
+   [T6] storage engine (✓ decided, ADR-0050: log-only durability, engine-internal
+        substrate-agnostic seam) ── gates ──► text index (#33); provides the seam ADR-0001 binds
 
    [T2] query maturation (#52 #53 #55) — mostly independent; #54 after T3
 
@@ -108,10 +109,10 @@ The commit/branch/basis data model exists in `db.rs`; nothing above it does.
 
 ### T6 — Storage & persistence
 
-| Item                                                           | Status                    | Blocked by                                  | Unblocks                              |
-| -------------------------------------------------------------- | ------------------------- | ------------------------------------------- | ------------------------------------- |
-| 6.1 Storage engine decision (#8): embedded existing vs. custom | todo (defer to prototype) | T4/T5 exercised enough to know the workload | durable persistence, informs ADR-0001 |
-| 6.2 Durable log + cache storage                                | todo                      | 6.1                                         | restartable sessions                  |
+| Item                                                                          | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Blocked by | Unblocks                                                    |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------- |
+| 6.1 Storage engine decision (#8): embedded existing vs. custom                | landed (ADR-0050: the log is the storage — log-only durability, everything else derived and rebuilt on replay; one commit, one frame with replay reusing the logged ids through the ordinary write path; epoch-zero boot-transaction ids; source-stable boot identities via the reader-consumed `db.id` pseudo-attr, minted v7 by a `--mint` fixup; dev-mode boot-skip playback lossless by determinism; crash = truncate the torn tail; compaction deferred to 5.4; the seam engine-internal and substrate-agnostic — prototype frames/replay/loader-id work is 6.2's) | —          | durable persistence (6.2), provides the seam ADR-0001 binds |
+| 6.2 Durable log storage (frame codec, replay mode, dev mode, `db.id` minting) | todo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | —          | restartable sessions                                        |
 
 ### T7 — Browser vertical slice (ADR-0010 + ADR-0001)
 
@@ -175,21 +176,21 @@ Waves are preferences, not gates — independent rows (T2's remaining discuss ro
    - [x] 3.1 modules/namespace decision (#3) (ADR-0047)
    - [x] 3.2 clause-store + message-table migration (ADR-0048)
    - [x] 3.3 ident write-side completion (ADR-0048 stage 3)
-4. **Wave 4 — browser display & commands.** The functional browser: render first (7.2 works as a test harness before anything else exists), then the command surface that makes mutation real (4.1 → 4.2), the storage decision that informs deployment (6.1, once the command surface has exercised the workload), then the display-side slice through golden tests (7.1 → 7.3 → 7.4 → 7.5 → 7.6). Nothing here waits on T3 — with the compiler deferred, views run on the tree-walking interpreter as-is (the display protocol is transport-independent, ADR-0010).
+4. **Wave 4 — browser display & commands.** The functional browser: render first (7.2 works as a test harness before anything else exists), then the command surface that makes mutation real (4.1 → 4.2), the storage decision (6.1, landed once the command surface had exercised the workload — ADR-0050, providing the seam ADR-0001 binds), then the display-side slice through golden tests (7.1 → 7.3 → 7.4 → 7.5 → 7.6). Nothing here waits on T3 — with the compiler deferred, views run on the tree-walking interpreter as-is (the display protocol is transport-independent, ADR-0010).
    - [x] 7.2 renderer (ADR-0010) — test-harness renderer, starts immediately
    - [x] 4.1 approval flow decision (#9) (ADR-0049)
    - [x] 4.2 real command/transaction surface; write-stand-in migration
-   - [ ] 6.1 storage engine decision (#8) — prototyped enough to inform 7.1
+   - [x] 6.1 storage engine decision (#8) (ADR-0050) — log-only durability, substrate-agnostic seam; implementation is 6.2's
    - [ ] 7.1 deployment ADR-0001 (#15)
    - [ ] 7.3 view execution model (#11)
    - [ ] 7.4 capture-set event vocabulary + keyboard focus (#39, #12)
    - [ ] 7.5 text-editing gesture (#38)
    - [ ] 7.6 golden metric-conformance tests (#36)
-5. **Wave 5 — branching maturity & durable persistence.** 5.1's branch/commit surface rides the command path 4.2 landed; 5.3's undo and 5.4's GC follow it; 6.2's durable log + cache lands once 6.1 is decided.
+5. **Wave 5 — branching maturity & durable persistence.** 5.1's branch/commit surface rides the command path 4.2 landed; 5.3's undo and 5.4's GC follow it; 6.2's durable log — frame codec, replay mode, dev mode, `db.id` minting per ADR-0050 — is unblocked and is the wave's implementation row.
    - [ ] 5.1 branch/commit language surface
    - [ ] 5.3 undo under branching (#35)
    - [ ] 5.4 retention/liveness GC (#7)
-   - [ ] 6.2 durable log + cache storage
+   - [ ] 6.2 durable log storage (ADR-0050 implementation: frame codec, replay mode, dev mode, `db.id` minting)
 6. **Wave 6 — breadth & polish.** T2 remainder (2.4, 2.5), T3's deferred compiler (3.4, on measured need), T8 remainder (8.2, 8.5), T7 polish rows (7.7).
    - [ ] 2.4 self-hosted planner (#54)
    - [ ] 3.4 bytecode compiler + DB-resident cache — on measured need (the ADR-0040 stance: no compiler until a measured dispatch-reconstruction problem; the seam is pinned — cache off `stored_clause_body`, keyed by the clause value's canonical serialization; acceptance: cold-start — retract every bytecode entity, the loaded program still runs)
