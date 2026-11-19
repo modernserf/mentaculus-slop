@@ -24,6 +24,7 @@ mod idents;
 mod interp;
 mod lexer;
 mod parser;
+mod reconcile; // the view runtime's diff half: the reconciler (wave 4 item 7.3)
 mod render; // the reference compositor (ADR-0010 harness, wave 4 item 7.2)
 mod storage; // the durable log: append-and-replay frame file (ADR-0050, wave 5 item 6.2)
 #[cfg_attr(not(test), allow(dead_code))] // consumed by doc-test drift checks

@@ -1,0 +1,1705 @@
+//! The view runtime's diff half (wave 4 item 7.3) — the persistent emitter
+//! behind ADR-0010's "the view runtime assigns stable section ids by tree
+//! position" rule ([`crate::emit`] is the static half: one anonymous walk,
+//! no memory). A [`Reconciler`] re-solves a view, resolves the fresh element
+//! tree into a *shadow* (protocol shapes with entity refs still unresolved
+//! to protocol ids), diffs it against the previous emission, and appends
+//! only the delta messages to its log. Execution is in-worker per
+//! ADR-0051's decision 4 — the harness runs the same code in-process; the
+//! deployment binds it in the machine's SharedWorker, where the log is also
+//! the new-client catch-up replay ([`Reconciler::log`]).
+//!
+//! ## The contract
+//!
+//! **Ids are stable by tree position.** The root keeps its id across
+//! emissions; section children match pairwise by index among their kind —
+//! sections among sections, primitives among primitives, so primitive churn
+//! never disturbs section identity. New nodes take fresh ids from a
+//! monotonic counter (never reused — a deleted subtree's id is retired);
+//! on first emission the counter reproduces the static emitter's discipline
+//! exactly (root 1, sections pre-assigned pre-order at parent entry,
+//! resources at reference time). The position rule's honest consequence:
+//! inserting a section before existing ones shifts every later sibling's
+//! position — each inherits its predecessor's id and re-upserts; removing a
+//! prefix lets the survivor inherit the dropped id. Matching by element
+//! keys would avoid the churn; elements are anonymous values, so keys would
+//! be a vocabulary extension, not a reconciler fix.
+//!
+//! **A pure permutation of section children is a reorder.** When every
+//! section child's own props (position, size, capture) match a previous
+//! sibling's — a multiset match with a different sequence — children match
+//! by props instead of by index and the parent emits
+//! [`Message::ReorderChildren`]. Any add/remove/edit breaks the permutation
+//! and the lists align pairwise by index again, so the common
+//! gesture-commit delta (one section moved) re-upserts only that section.
+//!
+//! **Delta shapes**, per node: own props changed or the section-children
+//! set changed → [`Message::UpsertSection`] (the protocol's replace-whole
+//! node, children list included); same ids reordered →
+//! `ReorderChildren`; the draw-op list changed (content or count) →
+//! [`Message::Draw`], empty ops clearing the section's draws; children with
+//! no new partner → [`Message::DeleteSection`] (the compositor removes the
+//! descendant subtree). Parents emit their structural message first, then
+//! deletes, then walk children — the log reads pre-order like a fresh
+//! emission.
+//!
+//! **Resources refresh every emission.** The shadow resolves each
+//! referenced style/pattern/image/theme entity's content up front (all
+//! decode errors land before any state changes — a rejected emission leaves
+//! the reconciler untouched). At emission each referenced resource is
+//! compared against the last uploaded content: equal → reuse the protocol
+//! id, changed → re-upload *the same id* (upload-over-id replaces), fresh →
+//! upload. The theme rides `SetTheme` (id-less); `Some` → `None` has no
+//! unset message, so it emits nothing and records a warning.
+//!
+//! **The equivalence criterion**: applying a reconciler's first emission
+//! plus deltas paints bit-identically to a fresh full emission of the final
+//! tree, with no compositor warnings. The delta tests enforce it per
+//! mutation shape; [`Reconciler::log`] makes a fresh client's catch-up
+//! exactly this replay.
+//!
+//! **v1 scope**: one root per `Reconciler` — one view invocation. The
+//! machine's real runtime holds one per live view invocation of the same
+//! type; capture sets resolve empty until 7.4's vocabulary exists (the
+//! field is diffed, so events ride in without reshaping the diff).
+
+use crate::emit::{
+    box_parts, color_of, float_of, floats2, ident_of, ints2, list_of, one, point_of, prop, ref_id,
+    require, size_of, string_of,
+};
+use crate::interp::machine::Machine;
+use crate::render::scene::{
+    Color, DrawOp, Id, Image, LineStyle, Message, Pattern, Point, RectStyle, Section, Size, Style,
+    TextStyle, Theme,
+};
+use crate::value::Value;
+use std::collections::HashMap;
+
+// ---------------------------------------------------------------------------
+// the shadow: the element tree resolved to protocol shapes, entity refs
+// still unresolved to protocol ids
+
+/// A referenced shared resource: the entity it came from plus the resolved
+/// content the upload carries. The entity key is what keeps the protocol id
+/// stable across emissions; the content is what the resource refresh
+/// compares. Equality is content-only — ops match by entity (via
+/// [`ShadowOp::same`]), the refresh compares what would be uploaded.
+#[derive(Clone, Debug)]
+pub(crate) struct ShadowRes {
+    pub(crate) entity: uuid::Uuid,
+    pub(crate) content: Resource,
+}
+
+impl PartialEq for ShadowRes {
+    fn eq(&self, other: &Self) -> bool {
+        self.content == other.content
+    }
+}
+
+/// Resolved resource contents. Styles keep their nested pattern refs as
+/// [`ShadowRes`]s (protocol ids do not exist until the walk uploads); the
+/// other three are protocol-final.
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) enum Resource {
+    Style(ShadowStyle),
+    Pattern(Pattern),
+    Image(Image),
+    Theme(Theme),
+}
+
+/// A style resource, unresolved form of [`Style`] (patterns are entity
+/// refs here, protocol ids in the upload).
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) enum ShadowStyle {
+    Text(TextStyle),
+    Line {
+        stroke_color: Option<Color>,
+        stroke_width: Option<f64>,
+        stroke_pattern: Option<Box<ShadowRes>>,
+    },
+    Rect {
+        stroke_color: Option<Color>,
+        stroke_width: Option<f64>,
+        stroke_pattern: Option<Box<ShadowRes>>,
+        fill_color: Option<Color>,
+        fill_pattern: Option<Box<ShadowRes>>,
+        corner_radius: Option<(f64, f64)>,
+    },
+}
+
+/// One draw op with the referenced style/image still an entity ref.
+/// Equality is `same` (entity-ref identity for resources), not derived —
+/// see [`ShadowRes`].
+#[derive(Clone, Debug)]
+pub(crate) enum ShadowOp {
+    Text {
+        position: Point,
+        style: ShadowRes,
+        text: String,
+    },
+    Line {
+        from: Point,
+        to: Point,
+        style: ShadowRes,
+    },
+    Rect {
+        position: Point,
+        size: Size,
+        style: ShadowRes,
+    },
+    Image {
+        position: Point,
+        image: ShadowRes,
+    },
+}
+
+impl ShadowOp {
+    /// Content identity, resources compared by the entity they reference —
+    /// an edited style entity re-uploads through the resource refresh
+    /// without redrawing the sections that reference it.
+    fn same(&self, prev: &Self) -> bool {
+        let res = |a: &ShadowRes, b: &ShadowRes| a.entity == b.entity;
+        match (self, prev) {
+            (
+                ShadowOp::Text {
+                    position,
+                    style,
+                    text,
+                },
+                ShadowOp::Text {
+                    position: p,
+                    style: s,
+                    text: t,
+                },
+            ) => position == p && res(style, s) && text == t,
+            (
+                ShadowOp::Line { from, to, style },
+                ShadowOp::Line {
+                    from: f,
+                    to: t2,
+                    style: s,
+                },
+            ) => from == f && to == t2 && res(style, s),
+            (
+                ShadowOp::Rect {
+                    position,
+                    size,
+                    style,
+                },
+                ShadowOp::Rect {
+                    position: p,
+                    size: s,
+                    style: st,
+                },
+            ) => position == p && size == s && res(style, st),
+            (
+                ShadowOp::Image { position, image },
+                ShadowOp::Image {
+                    position: p,
+                    image: i,
+                },
+            ) => position == p && res(image, i),
+            _ => false,
+        }
+    }
+}
+
+/// A `ui.section` node, resolved. `id` is the protocol id the last emission
+/// assigned (0 while unassigned — resolution is anonymous, the walk
+/// assigns); it is excluded from every content comparison.
+#[derive(Clone, Debug)]
+pub(crate) struct ShadowSection {
+    pub(crate) id: Id,
+    pub(crate) position: Point,
+    pub(crate) size: Size,
+    pub(crate) capture: Vec<String>,
+    /// Root-only (`ui.section.theme`): resolved slots; refreshed like any
+    /// resource, riding `SetTheme`.
+    pub(crate) theme: Option<ShadowRes>,
+    pub(crate) children: Vec<ShadowNode>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum ShadowNode {
+    Section(ShadowSection),
+    Op(ShadowOp),
+}
+
+impl ShadowSection {
+    fn sections(&self) -> Vec<&ShadowSection> {
+        self.children
+            .iter()
+            .filter_map(|c| match c {
+                ShadowNode::Section(s) => Some(s),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn ops(&self) -> Vec<&ShadowOp> {
+        self.children
+            .iter()
+            .filter_map(|c| match c {
+                ShadowNode::Op(o) => Some(o),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// A node's identity anchor for reorder detection: the props that name the
+/// section itself (children and draws are diffed, not matched, on top of
+/// this).
+fn sig(s: &ShadowSection) -> (Point, Size, Vec<String>) {
+    (s.position, s.size, s.capture.clone())
+}
+
+/// Is the new section-children list a pure permutation of the previous
+/// one (same multiset of self-props, different sequence)? Only then does
+/// the parent match children by props and emit `ReorderChildren`; any
+/// add/remove/edit falls back to pairwise index matching.
+fn is_reorder(prev_secs: &[&ShadowSection], new_secs: &[&ShadowSection]) -> bool {
+    if prev_secs.is_empty() || prev_secs.len() != new_secs.len() {
+        return false;
+    }
+    let prev_sigs: Vec<_> = prev_secs.iter().map(|s| sig(s)).collect();
+    let new_sigs: Vec<_> = new_secs.iter().map(|s| sig(s)).collect();
+    if prev_sigs == new_sigs {
+        return false; // same order — nothing moved
+    }
+    let mut unused = prev_sigs;
+    new_sigs
+        .into_iter()
+        .all(|n| match unused.iter().position(|p| *p == n) {
+            Some(k) => {
+                unused.remove(k);
+                true
+            }
+            None => false,
+        })
+}
+
+// ---------------------------------------------------------------------------
+// resolution: element value → shadow (the decode half of the old emitter;
+// every decode error lands here, before any emission state changes)
+
+fn resolve_tree(m: &Machine, tree: &Value) -> Result<ShadowSection, String> {
+    let (head, items) = box_parts(tree)?;
+    if ident_of(m, "ui.section")? != head {
+        return Err("the scene root must be a ui.section".into());
+    }
+    if items.is_empty() {
+        return Err("the scene root carries no props".into());
+    }
+    let mut root = resolve_section(m, tree, true)?;
+    // the root names the theme, up front
+    {
+        let props = items[0]
+            .resolve_map()
+            .map_err(|_| "the scene root's props must be a map".to_string())?;
+        root.theme = match prop(m, &props, "ui.section.theme")? {
+            Some(t) => Some(resolve_theme(m, ref_id(&t, "ui.section.theme")?)?),
+            None => None,
+        };
+    }
+    Ok(root)
+}
+
+fn resolve_section(m: &Machine, tree: &Value, is_root: bool) -> Result<ShadowSection, String> {
+    let (head, items) = box_parts(tree)?;
+    if ident_of(m, "ui.section")? != head {
+        return Err("the scene root must be a ui.section".into());
+    }
+    if items.len() != 2 {
+        return Err("ui.section takes (props, children)".into());
+    }
+    let props = items[0].resolve_map().map_err(|_| {
+        if is_root {
+            "the scene root's props must be a map".to_string()
+        } else {
+            "ui.section props must be a map".to_string()
+        }
+    })?;
+    let position = point_of(
+        m,
+        &props_key(&props, m, "ui.section.position")?,
+        "ui.section.position",
+    )?;
+    let size = size_of(
+        m,
+        &props_key(&props, m, "ui.section.size")?,
+        "ui.section.size",
+    )?;
+    if !is_root && prop(m, &props, "ui.section.theme")?.is_some() {
+        return Err("ui.section.theme is only honored on the scene root".into());
+    }
+    let children = list_of(&items[1], "ui.section children")?;
+    let mut out = ShadowSection {
+        id: 0,
+        position,
+        size,
+        capture: Vec::new(),
+        theme: None,
+        children: Vec::with_capacity(children.len()),
+    };
+    let mut saw_section = false;
+    for c in &children {
+        if is_section(m, c)? {
+            saw_section = true;
+            out.children
+                .push(ShadowNode::Section(resolve_section(m, c, false)?));
+        } else {
+            if saw_section {
+                return Err(
+                    "a primitive follows a child section in the children list — within one \
+                     section, primitives must precede child sections (the harness paints a \
+                     section's draws before its child sections)"
+                        .into(),
+                );
+            }
+            out.children.push(ShadowNode::Op(resolve_op(m, c)?));
+        }
+    }
+    Ok(out)
+}
+
+/// A props map entry by property-attr name, erroring with the emitter's
+/// message when the map carries a key that is not a property ref.
+fn props_key(
+    props: &im::OrdMap<Value, Option<Value>>,
+    m: &Machine,
+    name: &str,
+) -> Result<Value, String> {
+    prop(m, props, name)?.ok_or_else(|| format!("missing required prop {name}()"))
+}
+
+fn is_section(m: &Machine, v: &Value) -> Result<bool, String> {
+    let (head, _) = box_parts(v)?;
+    Ok(ident_of(m, "ui.section")? == head)
+}
+
+fn resolve_op(m: &Machine, v: &Value) -> Result<ShadowOp, String> {
+    let (head, items) = box_parts(v)?;
+    let is = |name: &str| ident_of(m, name) == Ok(head);
+    let props = |items: &[Value]| -> Result<im::OrdMap<Value, Option<Value>>, String> {
+        items[0]
+            .resolve_map()
+            .map_err(|_| "the props slot must be a map".into())
+    };
+    if is("ui.text") {
+        if items.len() != 2 {
+            return Err("ui.text takes (props, string)".into());
+        }
+        let props = props(&items)?;
+        let position = point_of(
+            m,
+            &props_key(&props, m, "ui.text.position")?,
+            "ui.text.position",
+        )?;
+        let style = resolve_style(
+            m,
+            ref_id(&props_key(&props, m, "ui.text.style")?, "ui.text.style")?,
+        )?;
+        let text = string_of(&items[1], "ui.text string")?;
+        Ok(ShadowOp::Text {
+            position,
+            style,
+            text,
+        })
+    } else if is("ui.line") {
+        if items.len() != 3 {
+            return Err("ui.line takes (props, from, to)".into());
+        }
+        let props = props(&items)?;
+        let from = point_of(m, &items[1], "ui.line from")?;
+        let to = point_of(m, &items[2], "ui.line to")?;
+        let style = resolve_style(
+            m,
+            ref_id(&props_key(&props, m, "ui.line.style")?, "ui.line.style")?,
+        )?;
+        Ok(ShadowOp::Line { from, to, style })
+    } else if is("ui.rect") {
+        if items.len() != 1 {
+            return Err("ui.rect takes (props)".into());
+        }
+        let props = props(&items)?;
+        let position = point_of(
+            m,
+            &props_key(&props, m, "ui.rect.position")?,
+            "ui.rect.position",
+        )?;
+        let size = size_of(m, &props_key(&props, m, "ui.rect.size")?, "ui.rect.size")?;
+        let style = resolve_style(
+            m,
+            ref_id(&props_key(&props, m, "ui.rect.style")?, "ui.rect.style")?,
+        )?;
+        Ok(ShadowOp::Rect {
+            position,
+            size,
+            style,
+        })
+    } else if is("ui.image") {
+        if items.len() != 1 {
+            return Err("ui.image takes (props)".into());
+        }
+        let props = props(&items)?;
+        let position = point_of(
+            m,
+            &props_key(&props, m, "ui.image.position")?,
+            "ui.image.position",
+        )?;
+        let image = resolve_image(
+            m,
+            ref_id(&props_key(&props, m, "ui.image.image")?, "ui.image.image")?,
+        )?;
+        Ok(ShadowOp::Image { position, image })
+    } else {
+        Err(format!(
+            "children must be ui.section or ui.primitive members; unknown element head {head}"
+        ))
+    }
+}
+
+fn resolve_pattern(m: &Machine, entity: uuid::Uuid) -> Result<ShadowRes, String> {
+    let [w, h] = ints2(
+        &require(m, entity, "pattern.size", "pattern")?,
+        "pattern size",
+    )?;
+    if w != h || w <= 0 {
+        return Err(format!(
+            "pattern grid must be square and positive, got {w}×{h}"
+        ));
+    }
+    let data = require(m, entity, "pattern.data", "pattern")?
+        .resolve_bytes()
+        .map_err(|_| "pattern data must be bytes")?
+        .to_vec();
+    Ok(ShadowRes {
+        entity,
+        content: Resource::Pattern(Pattern {
+            size: w as u32,
+            data,
+        }),
+    })
+}
+
+fn resolve_image(m: &Machine, entity: uuid::Uuid) -> Result<ShadowRes, String> {
+    let [width, height] = ints2(
+        &require(m, entity, "image.size", "image size")?,
+        "image size",
+    )?;
+    let width = width as u32;
+    let height = height as u32;
+    let pixels = require(m, entity, "image.data", "image")?
+        .resolve_bytes()
+        .map_err(|_| "image data must be bytes")?
+        .to_vec();
+    let need = width as usize * height as usize * 4;
+    if pixels.len() != need {
+        return Err(format!(
+            "image data is {} bytes, expected {need} ({width}×{height} RGBA8)",
+            pixels.len()
+        ));
+    }
+    Ok(ShadowRes {
+        entity,
+        content: Resource::Image(Image {
+            width,
+            height,
+            pixels,
+        }),
+    })
+}
+
+fn opt_color(m: &Machine, db: uuid::Uuid, attr: &str) -> Result<Option<Color>, String> {
+    match one(m, db, ident_of(m, attr)?, attr)? {
+        Some(v) => Ok(Some(color_of(m, &v)?)),
+        None => Ok(None),
+    }
+}
+
+fn opt_width(m: &Machine, db: uuid::Uuid, attr: &str) -> Result<Option<f64>, String> {
+    match one(m, db, ident_of(m, attr)?, attr)? {
+        Some(v) => Ok(Some(float_of(&v, attr)?)),
+        None => Ok(None),
+    }
+}
+
+fn opt_pattern(m: &Machine, db: uuid::Uuid, attr: &str) -> Result<Option<Box<ShadowRes>>, String> {
+    match one(m, db, ident_of(m, attr)?, attr)? {
+        Some(v) => Ok(Some(Box::new(resolve_pattern(m, ref_id(&v, attr)?)?))),
+        None => Ok(None),
+    }
+}
+
+fn resolve_style(m: &Machine, entity: uuid::Uuid) -> Result<ShadowRes, String> {
+    let schema_kind = |wanted: &[&str]| -> Result<Option<String>, String> {
+        for d in m
+            .checkout
+            .datoms(Some(entity), Some(crate::idents::DB_SCHEMA), None)
+        {
+            let (head, _) = box_parts(&d.value)?;
+            for w in wanted {
+                if ident_of(m, w)? == head {
+                    return Ok(Some((*w).to_string()));
+                }
+            }
+        }
+        Ok(None)
+    };
+    let kind = schema_kind(&["ui.text.style", "ui.line.style", "ui.rect.style"])?
+        .ok_or_else(|| format!("style entity {entity} declares no ui.*.style schema"))?;
+    let content = match kind.as_str() {
+        "ui.text.style" => Resource::Style(ShadowStyle::Text(TextStyle {
+            font_face: match one(m, entity, ident_of(m, "ui.style.font_face")?, "font face")? {
+                Some(v) => string_of(&v, "ui.style.font_face")?,
+                None => "harness".into(),
+            },
+            font_size: opt_width(m, entity, "ui.style.font_size")?.unwrap_or(8.0),
+            // the flags' representation is open (DESIGN.md #23); the bundled
+            // face ignores them anyway
+            font_style: Vec::new(),
+            text_color: opt_color(m, entity, "ui.style.text_color")?.unwrap_or(Color::Foreground),
+        })),
+        "ui.line.style" => Resource::Style(ShadowStyle::Line {
+            stroke_color: opt_color(m, entity, "ui.style.stroke_color")?,
+            stroke_width: opt_width(m, entity, "ui.style.stroke_width")?,
+            stroke_pattern: opt_pattern(m, entity, "ui.style.stroke_pattern")?,
+        }),
+        _ => Resource::Style(ShadowStyle::Rect {
+            stroke_color: opt_color(m, entity, "ui.style.stroke_color")?,
+            stroke_width: opt_width(m, entity, "ui.style.stroke_width")?,
+            stroke_pattern: opt_pattern(m, entity, "ui.style.stroke_pattern")?,
+            fill_color: opt_color(m, entity, "ui.style.fill_color")?,
+            fill_pattern: opt_pattern(m, entity, "ui.style.fill_pattern")?,
+            corner_radius: match one(
+                m,
+                entity,
+                ident_of(m, "ui.style.corner_radius")?,
+                "corner radius",
+            )? {
+                Some(v) => {
+                    let [rx, ry] = floats2(&v, "corner radius")?;
+                    Some((rx, ry))
+                }
+                None => None,
+            },
+        }),
+    };
+    Ok(ShadowRes { entity, content })
+}
+
+fn resolve_theme(m: &Machine, entity: uuid::Uuid) -> Result<ShadowRes, String> {
+    let slot = |name: &str| -> Result<crate::render::scene::Rgba, String> {
+        let v = require(m, entity, name, "theme")?;
+        match color_of(m, &v)? {
+            Color::Rgba(c) => Ok(c),
+            _ => Err(format!(
+                "{name}: theme slots must be color.rgba values (ADR-0002: no slot→slot nesting)"
+            )),
+        }
+    };
+    Ok(ShadowRes {
+        entity,
+        content: Resource::Theme(Theme {
+            background: slot("color.background")?,
+            tint: slot("color.tint")?,
+            tone: slot("color.tone")?,
+            foreground: slot("color.foreground")?,
+        }),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// the walk: shadow → delta messages (infallible — resolution already decoded
+// everything; the walk only tracks, uploads, and emits)
+
+/// What the reconciler last uploaded for an entity. Theme resources carry
+/// no protocol id (SetTheme is id-less).
+struct Tracked {
+    id: Option<Id>,
+    content: Resource,
+}
+
+struct Walk<'a> {
+    resources: &'a mut HashMap<uuid::Uuid, Tracked>,
+    next_id: &'a mut Id,
+    msgs: &'a mut Vec<Message>,
+    warnings: &'a mut Vec<String>,
+}
+
+impl<'a> Walk<'a> {
+    fn fresh_id(&mut self) -> Id {
+        let id = *self.next_id;
+        *self.next_id += 1;
+        id
+    }
+
+    fn warn(&mut self, msg: String) {
+        self.warnings.push(msg);
+    }
+
+    /// Refreshes one referenced resource: unchanged content reuses the
+    /// protocol id; changed or first-seen content re-uploads (the same id
+    /// for a known entity — upload-over-id replaces). Returns the id, None
+    /// for the theme.
+    fn refresh(&mut self, res: &ShadowRes) -> Option<Id> {
+        if let Some(t) = self.resources.get(&res.entity) {
+            if &t.content == &res.content {
+                return t.id;
+            }
+        }
+        let prior = self.resources.get(&res.entity).and_then(|t| t.id);
+        let id = match &res.content {
+            Resource::Theme(_) => None,
+            _ => Some(prior.unwrap_or_else(|| self.fresh_id())),
+        };
+        match &res.content {
+            Resource::Style(s) => {
+                let style = self.protocol_style(s);
+                self.msgs
+                    .push(Message::UploadStyle(id.expect("styles carry ids"), style));
+            }
+            Resource::Pattern(p) => self.msgs.push(Message::UploadPattern(
+                id.expect("patterns carry ids"),
+                p.clone(),
+            )),
+            Resource::Image(i) => self.msgs.push(Message::UploadImage(
+                id.expect("images carry ids"),
+                i.clone(),
+            )),
+            Resource::Theme(t) => self.msgs.push(Message::SetTheme(*t)),
+        }
+        self.resources.insert(
+            res.entity,
+            Tracked {
+                id,
+                content: res.content.clone(),
+            },
+        );
+        id
+    }
+
+    /// The protocol form of a shadow style, uploading nested patterns
+    /// first (the static emitter's order: a style's pattern uploads before
+    /// the style itself; a rect's fill pattern before its stroke pattern).
+    fn protocol_style(&mut self, s: &ShadowStyle) -> Style {
+        match s {
+            ShadowStyle::Text(ts) => Style::Text(ts.clone()),
+            ShadowStyle::Line {
+                stroke_color,
+                stroke_width,
+                stroke_pattern,
+            } => Style::Line(LineStyle {
+                stroke_color: *stroke_color,
+                stroke_width: *stroke_width,
+                stroke_pattern: stroke_pattern.as_ref().map(|p| self.id_of(p)),
+            }),
+            ShadowStyle::Rect {
+                stroke_color,
+                stroke_width,
+                stroke_pattern,
+                fill_color,
+                fill_pattern,
+                corner_radius,
+            } => {
+                let fill = fill_pattern.as_ref().map(|p| self.id_of(p));
+                let stroke = stroke_pattern.as_ref().map(|p| self.id_of(p));
+                Style::Rect(RectStyle {
+                    stroke_color: *stroke_color,
+                    stroke_width: *stroke_width,
+                    stroke_pattern: stroke,
+                    fill_color: *fill_color,
+                    fill_pattern: fill,
+                    corner_radius: *corner_radius,
+                })
+            }
+        }
+    }
+
+    fn id_of(&mut self, res: &ShadowRes) -> Id {
+        self.refresh(res)
+            .unwrap_or_else(|| panic!("resource {} carries no protocol id", res.entity))
+    }
+
+    fn draw_op(&mut self, op: &ShadowOp) -> DrawOp {
+        match op {
+            ShadowOp::Text {
+                position,
+                style,
+                text,
+            } => DrawOp::Text {
+                position: *position,
+                style: self.id_of(style),
+                text: text.clone(),
+            },
+            ShadowOp::Line { from, to, style } => DrawOp::Line {
+                from: *from,
+                to: *to,
+                style: self.id_of(style),
+            },
+            ShadowOp::Rect {
+                position,
+                size,
+                style,
+            } => DrawOp::Rect {
+                position: *position,
+                size: *size,
+                style: self.id_of(style),
+            },
+            ShadowOp::Image { position, image } => DrawOp::Image {
+                position: *position,
+                image: self.id_of(image),
+            },
+        }
+    }
+
+    /// Diffs one section against its previous self (None = a new subtree:
+    /// full translation). Emits, in order: the structural message, the
+    /// dropped children's deletes, the children's walk (uploads at
+    /// reference, child subtrees pre-order), then the Draw replacement.
+    fn section(&mut self, prev: Option<&ShadowSection>, new: &mut ShadowSection) {
+        let prev_secs: Vec<&ShadowSection> = prev.map(ShadowSection::sections).unwrap_or_default();
+        let prev_ops: Vec<&ShadowOp> = prev.map(ShadowSection::ops).unwrap_or_default();
+
+        // child-section indexes in list order
+        let sec_idx: Vec<usize> = (0..new.children.len())
+            .filter(|&i| matches!(new.children[i], ShadowNode::Section(_)))
+            .collect();
+
+        // match children: a pure permutation of self-props is a reorder
+        // (match by props); otherwise pairwise by index. Matched children
+        // keep their ids; the rest pre-assign fresh ids now, at entry —
+        // the parent's structural message carries them (pre-order, the
+        // static emitter's discipline).
+        let new_secs: Vec<&ShadowSection> = sec_idx
+            .iter()
+            .map(|&i| match &new.children[i] {
+                ShadowNode::Section(s) => s,
+                _ => unreachable!("sec_idx indexes sections"),
+            })
+            .collect();
+        let reorder = is_reorder(&prev_secs, &new_secs);
+        let mut partner: Vec<Option<usize>> = vec![None; sec_idx.len()];
+        if reorder {
+            let mut unused: Vec<usize> = (0..prev_secs.len()).collect();
+            for (k, ns) in new_secs.iter().enumerate() {
+                let s = sig(ns);
+                let j = unused
+                    .iter()
+                    .position(|&j| sig(prev_secs[j]) == s)
+                    .expect("is_reorder guarantees a signature match");
+                unused.remove(j);
+                partner[k] = Some(j);
+            }
+        } else {
+            for k in 0..new_secs.len() {
+                if k < prev_secs.len() {
+                    partner[k] = Some(k);
+                }
+            }
+        }
+        let new_ids: Vec<Id> = partner
+            .iter()
+            .zip(&sec_idx)
+            .map(|(p, &i)| {
+                let id = match p {
+                    Some(j) => prev_secs[*j].id,
+                    None => self.fresh_id(),
+                };
+                if let ShadowNode::Section(s) = &mut new.children[i] {
+                    s.id = id;
+                }
+                id
+            })
+            .collect();
+        let dropped: Vec<Id> = (0..prev_secs.len())
+            .filter(|j| !partner.iter().any(|p| *p == Some(*j)))
+            .map(|j| prev_secs[j].id)
+            .collect();
+
+        // structural decision: replace the node wholesale when its own
+        // props changed or its section-children set changed; a pure
+        // permutation with unchanged props is a reorder; otherwise the
+        // children's own deltas carry everything
+        let own_changed = match prev {
+            Some(p) => new.position != p.position || new.size != p.size || new.capture != p.capture,
+            None => true,
+        };
+        let set_changed = !dropped.is_empty() || new_ids.len() > prev_secs.len();
+        if own_changed || set_changed {
+            self.msgs.push(Message::UpsertSection(Section {
+                id: new.id,
+                position: new.position,
+                size: new.size,
+                capture: new.capture.clone(),
+                children: new_ids.clone(),
+            }));
+        } else if reorder {
+            self.msgs.push(Message::ReorderChildren {
+                parent: new.id,
+                order: new_ids,
+            });
+        }
+        for id in dropped {
+            self.msgs.push(Message::DeleteSection(id));
+        }
+
+        // the op list's delta decision (compared before the walk, whose
+        // recursion needs the children mutably; ops compare by
+        // entity-reference identity — see ShadowOp::same)
+        let ops_changed = match prev {
+            None => false, // a fresh subtree draws below iff it has ops
+            Some(_) => {
+                let new_ops = new.ops();
+                new_ops.len() != prev_ops.len()
+                    || new_ops.iter().zip(prev_ops.iter()).any(|(a, b)| !a.same(b))
+            }
+        };
+
+        // one walk in list order: primitives accumulate into this
+        // section's draws (uploads happen at reference); child sections
+        // recurse against their matched partner
+        let mut ops: Vec<DrawOp> = Vec::new();
+        let mut k = 0usize;
+        for i in 0..new.children.len() {
+            match &mut new.children[i] {
+                ShadowNode::Op(op) => ops.push(self.draw_op(op)),
+                ShadowNode::Section(s) => {
+                    let p = partner[k].map(|j| prev_secs[j]);
+                    k += 1;
+                    self.section(p, s);
+                }
+            }
+        }
+
+        // the section is the unit of re-render: replacement, not append —
+        // an empty op list clears the section's draws
+        let draw = match prev {
+            None => !ops.is_empty(),
+            Some(_) => ops_changed,
+        };
+        if draw {
+            self.msgs.push(Message::Draw {
+                section: new.id,
+                ops,
+            });
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// the reconciler
+
+/// The view runtime's diff half: holds the previous emission's shadow, the
+/// protocol id counter, the last-uploaded resource contents, and the full
+/// message log. See the [module contract](self).
+pub struct Reconciler {
+    prev: Option<ShadowSection>,
+    resources: HashMap<uuid::Uuid, Tracked>,
+    next_id: Id,
+    log: Vec<Message>,
+    warnings: Vec<String>,
+}
+
+impl Default for Reconciler {
+    fn default() -> Self {
+        Reconciler {
+            prev: None,
+            resources: HashMap::new(),
+            // ids start at 1 — the static emitter's discipline (root first)
+            next_id: 1,
+            log: Vec::new(),
+            warnings: Vec::new(),
+        }
+    }
+}
+
+impl Reconciler {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Re-solves the named scene view through ordinary dispatch (the same
+    /// path [`crate::emit::emit_scene`] uses) and reconciles the fresh
+    /// tree against the previous emission.
+    #[cfg_attr(not(test), allow(dead_code))] // the machine's view runtime consumes it; tests exercise it today
+    pub fn reconcile_view(
+        &mut self,
+        m: &mut Machine,
+        view: uuid::Uuid,
+    ) -> Result<Vec<Message>, String> {
+        let tree = crate::emit::solve_scene(m, view)?;
+        self.reconcile(m, &tree)
+    }
+
+    /// Reconciles an element tree against the previous emission, returning
+    /// the delta messages (the log's new tail; empty when nothing changed).
+    /// Resolution fully decodes the tree first, so a rejected emission
+    /// leaves the reconciler untouched.
+    pub fn reconcile(&mut self, m: &Machine, tree: &Value) -> Result<Vec<Message>, String> {
+        let mut root = resolve_tree(m, tree)?;
+        let start = self.log.len();
+        let prev = self.prev.take();
+        let mut walk = Walk {
+            resources: &mut self.resources,
+            next_id: &mut self.next_id,
+            msgs: &mut self.log,
+            warnings: &mut self.warnings,
+        };
+        // the root corresponds to the previous root by position — it keeps
+        // its id (id 1 on first emission, the static emitter's discipline)
+        root.id = match &prev {
+            Some(p) => p.id,
+            None => walk.fresh_id(),
+        };
+        // theme first, matching a fresh emission's SetTheme-first order
+        match (&prev, &root.theme) {
+            (_, Some(res)) => {
+                walk.refresh(res);
+            }
+            (Some(p), None) if p.theme.is_some() => {
+                walk.warn(
+                    "the root's ui.section.theme prop disappeared — there is no unset-theme \
+                     message; the previous theme stays active"
+                        .into(),
+                );
+            }
+            _ => {}
+        }
+        walk.section(prev.as_ref(), &mut root);
+        self.prev = Some(root);
+        Ok(self.log[start..].to_vec())
+    }
+
+    /// The full message log so far — first emission plus deltas. A new
+    /// display client catches up by replaying it (ADR-0051 decision 1:
+    /// multi-window catch-up is exactly a log replay).
+    #[cfg_attr(not(test), allow(dead_code))] // the catch-up seam; tests prove the replay property today
+    pub fn log(&self) -> &[Message] {
+        &self.log
+    }
+
+    /// Drains the warnings collected by the last `reconcile` (currently
+    /// only the unexpressible theme removal).
+    #[cfg_attr(not(test), allow(dead_code))] // introspection for tests, like Compositor::take_warnings
+    pub fn take_warnings(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.warnings)
+    }
+}
+
+/// Emits an element tree as a full message log — a fresh reconciler's
+/// first emission, which reproduces the static emitter's log exactly (the
+/// id discipline and message order are pinned by [`crate::emit`]'s tests
+/// and the screenshot goldens).
+pub fn emit_fresh(m: &Machine, tree: &Value) -> Result<Vec<Message>, String> {
+    Reconciler::new().reconcile(m, tree)
+}
+
+// ---------------------------------------------------------------------------
+// tests
+
+#[cfg(test)]
+pub(crate) mod builders {
+    //! Hand-built element trees for the seam and reconciler tests. Styles,
+    //! patterns, and themes reference the demo scene's real glossary
+    //! entities so every tree paints through the ordinary resource path.
+
+    use crate::emit::ident_of;
+    use crate::interp::machine::Machine;
+    use crate::value::Value;
+
+    pub(crate) fn pos(m: &Machine, x: f64, y: f64) -> Value {
+        Value::box_(
+            ident_of(m, "ui.position").expect("ui.position defined"),
+            vec![Value::float(x), Value::float(y)],
+        )
+    }
+
+    pub(crate) fn size(m: &Machine, w: f64, h: f64) -> Value {
+        Value::box_(
+            ident_of(m, "ui.size").expect("ui.size defined"),
+            vec![Value::float(w), Value::float(h)],
+        )
+    }
+
+    /// A property ref: a 0-item box naming the property attr.
+    pub(crate) fn key(m: &Machine, name: &str) -> Value {
+        Value::box_(ident_of(m, name).expect("defined"), vec![])
+    }
+
+    pub(crate) fn props(_m: &Machine, entries: Vec<(Value, Value)>) -> Value {
+        Value::map(
+            entries
+                .into_iter()
+                .fold(im::OrdMap::new(), |acc, (k, v)| acc.update(k, Some(v))),
+        )
+    }
+
+    pub(crate) fn section(m: &Machine, props: Value, children: Vec<Value>) -> Value {
+        Value::box_(
+            ident_of(m, "ui.section").expect("defined"),
+            vec![props, Value::list(children)],
+        )
+    }
+
+    pub(crate) fn rect(m: &Machine, x: f64, y: f64, w: f64, h: f64) -> Value {
+        Value::box_(
+            ident_of(m, "ui.rect").expect("defined"),
+            vec![props(
+                m,
+                vec![
+                    (key(m, "ui.rect.position"), pos(m, x, y)),
+                    (key(m, "ui.rect.size"), size(m, w, h)),
+                    (key(m, "ui.rect.style"), key(m, "demo.style.card")),
+                ],
+            )],
+        )
+    }
+
+    pub(crate) fn text(m: &Machine, x: f64, y: f64, s: &str) -> Value {
+        Value::box_(
+            ident_of(m, "ui.text").expect("defined"),
+            vec![
+                props(
+                    m,
+                    vec![
+                        (key(m, "ui.text.position"), pos(m, x, y)),
+                        (key(m, "ui.text.style"), key(m, "demo.style.body")),
+                    ],
+                ),
+                Value::string(s.into()),
+            ],
+        )
+    }
+
+    /// A plain sub-section at `(x, y)`, `40×30`.
+    pub(crate) fn sub(m: &Machine, x: f64, y: f64, children: Vec<Value>) -> Value {
+        section(
+            m,
+            props(
+                m,
+                vec![
+                    (key(m, "ui.section.position"), pos(m, x, y)),
+                    (key(m, "ui.section.size"), size(m, 40.0, 30.0)),
+                ],
+            ),
+            children,
+        )
+    }
+
+    /// The standard test root: `100×80` at the origin, themed classic.
+    pub(crate) fn tree(m: &Machine, children: Vec<Value>) -> Value {
+        section(
+            m,
+            props(
+                m,
+                vec![
+                    (key(m, "ui.section.position"), pos(m, 0.0, 0.0)),
+                    (key(m, "ui.section.size"), size(m, 100.0, 80.0)),
+                    (key(m, "ui.section.theme"), key(m, "demo.theme.classic")),
+                ],
+            ),
+            children,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::emit::{GOLDEN_SCALE, emit_scene};
+    use crate::interp::machine::Machine;
+    use crate::render::Compositor;
+    use crate::render::scene::Rgba;
+    use builders::*;
+
+    fn demo_machine() -> Machine {
+        let text =
+            std::fs::read_to_string(crate::validator::GLOSSARY_PATH).expect("glossary readable");
+        crate::glossary::load_glossary_machine(&text)
+    }
+
+    /// Solves one goal, returning the named output's first binding.
+    fn solve_goal(m: &mut Machine, goal: &str, out: &str) -> Value {
+        let items = crate::parser::parse_top(goal).expect("parse failed");
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut m.idents).expect("lower failed");
+        let mut sols = m.ask(predicate, named);
+        match sols.next() {
+            Some(Ok(sol)) => sol
+                .bindings
+                .iter()
+                .find(|(n, _)| n == out)
+                .unwrap_or_else(|| panic!("solution binds no {out}"))
+                .1
+                .clone(),
+            Some(Err(v)) => {
+                let detail = crate::interp::printer::render(&v, sols.idents());
+                panic!("{goal} threw: {detail}");
+            }
+            None => panic!("{goal} has no solutions"),
+        }
+    }
+
+    /// Paints a message log at the golden scale, asserting a clean
+    /// application (no compositor warnings — no dangling references, no
+    /// draws on missing sections).
+    fn paint_bytes(msgs: &[Message]) -> Vec<u8> {
+        let mut comp = Compositor::new();
+        comp.apply_log(msgs);
+        let canvas = comp
+            .section(1)
+            .unwrap_or_else(|| panic!("no root section — first emission ids start at 1"))
+            .size;
+        let fb = comp.paint(canvas, GOLDEN_SCALE);
+        assert_eq!(
+            comp.take_warnings(),
+            Vec::<String>::new(),
+            "delta application must paint clean"
+        );
+        fb.to_bmp(Rgba::new(0, 0, 0, 1.0))
+    }
+
+    /// The equivalence criterion: the incremental path (first emission +
+    /// deltas through one reconciler) paints bit-identically to a fresh
+    /// full emission of the final tree.
+    fn assert_paint_equal(incremental: &[Message], fresh_final: &[Message]) {
+        assert_eq!(
+            paint_bytes(incremental),
+            paint_bytes(fresh_final),
+            "the delta path must paint exactly what a fresh emission paints"
+        );
+    }
+
+    /// The sequence of (message kind, section id touched) — a readable
+    /// shape assertion for delta minimality.
+    fn shape(msgs: &[Message]) -> Vec<(&'static str, Id)> {
+        msgs.iter()
+            .map(|m| match m {
+                Message::UploadStyle(id, _) => ("upload_style", *id),
+                Message::UploadPattern(id, _) => ("upload_pattern", *id),
+                Message::UploadImage(id, _) => ("upload_image", *id),
+                Message::SetTheme(_) => ("set_theme", 0),
+                Message::UpsertSection(s) => ("upsert", s.id),
+                Message::DeleteSection(id) => ("delete", *id),
+                Message::ReorderChildren { parent, .. } => ("reorder", *parent),
+                Message::Draw { section, .. } => ("draw", *section),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn first_emission_is_the_full_log() {
+        // the reconciler's first emission must reproduce the static
+        // emitter's log exactly — the id discipline and message order are
+        // the pinned seam contract
+        let mut m = demo_machine();
+        let scene = crate::emit::ident_of(&m, "demo.scene").expect("demo.scene defined");
+        let fresh = emit_scene(&mut m, scene).expect("scene emits");
+        let mut rec = Reconciler::new();
+        let delta = rec.reconcile_view(&mut m, scene).expect("reconciles");
+        assert_eq!(delta, fresh, "first emission == the static emitter's log");
+        assert_eq!(rec.log(), fresh);
+        assert_paint_equal(&delta, &fresh);
+    }
+
+    #[test]
+    fn unchanged_reemission_emits_nothing() {
+        let mut m = demo_machine();
+        let scene = crate::emit::ident_of(&m, "demo.scene").expect("demo.scene defined");
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile_view(&mut m, scene).expect("reconciles");
+        assert!(!first.is_empty());
+        let second = rec.reconcile_view(&mut m, scene).expect("reconciles");
+        assert!(
+            second.is_empty(),
+            "an unchanged view's delta is empty, got {}",
+            second.len()
+        );
+        assert_eq!(rec.log(), first, "the log is unchanged");
+        assert_eq!(rec.take_warnings(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn op_change_redraws_only_that_section() {
+        let m = demo_machine();
+        let a = tree(
+            &m,
+            vec![
+                text(&m, 2.0, 2.0, "hello"),
+                sub(&m, 4.0, 20.0, vec![text(&m, 1.0, 1.0, "a")]),
+            ],
+        );
+        let b = tree(
+            &m,
+            vec![
+                text(&m, 2.0, 2.0, "HELLO"),
+                sub(&m, 4.0, 20.0, vec![text(&m, 1.0, 1.0, "a")]),
+            ],
+        );
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &a).expect("first emission");
+        let fresh_b = emit_fresh(&m, &b).expect("fresh");
+        let delta = rec.reconcile(&m, &b).expect("delta");
+        // the root's op list changed → one Draw for the root; the sub's
+        // op is unchanged → nothing else (ids: root 1, sub 2, text style 3 —
+        // sections pre-assign before the parent's upsert, uploads come at
+        // reference time)
+        assert_eq!(shape(&delta), vec![("draw", 1)]);
+        assert_eq!(
+            delta,
+            vec![Message::Draw {
+                section: 1,
+                ops: vec![DrawOp::Text {
+                    position: Point::new(2.0, 2.0),
+                    style: 3,
+                    text: "HELLO".into()
+                }]
+            }]
+        );
+        assert_paint_equal(&[first, delta].concat(), &fresh_b);
+    }
+
+    #[test]
+    fn appending_a_section_keeps_sibling_ids() {
+        let m = demo_machine();
+        let a = tree(
+            &m,
+            vec![
+                sub(&m, 4.0, 20.0, vec![text(&m, 1.0, 1.0, "a")]),
+                sub(&m, 50.0, 20.0, vec![rect(&m, 0.0, 0.0, 10.0, 10.0)]),
+            ],
+        );
+        let b = tree(
+            &m,
+            vec![
+                sub(&m, 4.0, 20.0, vec![text(&m, 1.0, 1.0, "a")]),
+                sub(&m, 50.0, 20.0, vec![rect(&m, 0.0, 0.0, 10.0, 10.0)]),
+                sub(&m, 4.0, 55.0, vec![]),
+            ],
+        );
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &a).expect("first emission");
+        let fresh_b = emit_fresh(&m, &b).expect("fresh");
+        let delta = rec.reconcile(&m, &b).expect("delta");
+        // ids across the two emissions: root 1, sections 2/3, styles 4/5;
+        // the appended tail takes the next fresh id 6. The root's
+        // children list grew → one upsert; the new section → one upsert
+        // (op-less, so no Draw); the untouched siblings → nothing.
+        assert_eq!(shape(&delta), vec![("upsert", 1), ("upsert", 6)]);
+        assert_paint_equal(&[first, delta].concat(), &fresh_b);
+        // ADR-0051's catch-up property: replaying the log paints the same
+        assert_paint_equal(rec.log(), &fresh_b);
+    }
+
+    #[test]
+    fn removing_the_last_section_deletes_its_subtree() {
+        let m = demo_machine();
+        let a = tree(
+            &m,
+            vec![
+                sub(&m, 4.0, 20.0, vec![text(&m, 1.0, 1.0, "a")]),
+                sub(&m, 50.0, 20.0, vec![rect(&m, 0.0, 0.0, 10.0, 10.0)]),
+            ],
+        );
+        let b = tree(&m, vec![sub(&m, 4.0, 20.0, vec![text(&m, 1.0, 1.0, "a")])]);
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &a).expect("first emission");
+        let fresh_b = emit_fresh(&m, &b).expect("fresh");
+        let delta = rec.reconcile(&m, &b).expect("delta");
+        // the root's children list shrank → upsert; the dropped tail →
+        // delete (the compositor removes the descendant subtree); the
+        // survivor keeps its id and emits nothing
+        assert_eq!(shape(&delta), vec![("upsert", 1), ("delete", 3)]);
+        assert_paint_equal(&[first, delta].concat(), &fresh_b);
+    }
+
+    #[test]
+    fn prefix_insertion_shifts_positions_by_the_tree_position_rule() {
+        let m = demo_machine();
+        let a = tree(
+            &m,
+            vec![
+                sub(&m, 4.0, 20.0, vec![text(&m, 1.0, 1.0, "a")]),
+                sub(&m, 50.0, 20.0, vec![rect(&m, 0.0, 0.0, 10.0, 10.0)]),
+            ],
+        );
+        let b = tree(
+            &m,
+            vec![
+                sub(&m, 4.0, 55.0, vec![]),
+                sub(&m, 4.0, 20.0, vec![text(&m, 1.0, 1.0, "a")]),
+                sub(&m, 50.0, 20.0, vec![rect(&m, 0.0, 0.0, 10.0, 10.0)]),
+            ],
+        );
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &a).expect("first emission");
+        let fresh_b = emit_fresh(&m, &b).expect("fresh");
+        let delta = rec.reconcile(&m, &b).expect("delta");
+        // every later sibling's position shifted: each inherits its
+        // predecessor's id and re-upserts (the tree-position rule's honest
+        // consequence), the inserted tail takes a fresh id. The moved-in
+        // partner mismatches also re-draw sections 2 and 3 — section 2's
+        // cleared (the inserted section has no ops), section 3's re-emitted.
+        assert_eq!(
+            shape(&delta),
+            vec![
+                ("upsert", 1),
+                ("upsert", 2),
+                ("draw", 2),
+                ("upsert", 3),
+                ("draw", 3),
+                ("upsert", 6),
+                ("draw", 6)
+            ]
+        );
+        assert_paint_equal(&[first, delta].concat(), &fresh_b);
+    }
+
+    #[test]
+    fn moving_one_section_upserts_only_it() {
+        let m = demo_machine();
+        let a = tree(
+            &m,
+            vec![
+                sub(&m, 4.0, 20.0, vec![text(&m, 1.0, 1.0, "a")]),
+                sub(&m, 50.0, 20.0, vec![rect(&m, 0.0, 0.0, 10.0, 10.0)]),
+            ],
+        );
+        let b = tree(
+            &m,
+            vec![
+                sub(&m, 10.0, 20.0, vec![text(&m, 1.0, 1.0, "a")]),
+                sub(&m, 50.0, 20.0, vec![rect(&m, 0.0, 0.0, 10.0, 10.0)]),
+            ],
+        );
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &a).expect("first emission");
+        let fresh_b = emit_fresh(&m, &b).expect("fresh");
+        let delta = rec.reconcile(&m, &b).expect("delta");
+        // the gesture-commit delta: one section moved, one upsert
+        assert_eq!(shape(&delta), vec![("upsert", 2)]);
+        assert_paint_equal(&[first, delta].concat(), &fresh_b);
+    }
+
+    #[test]
+    fn swapping_sections_reorders() {
+        let m = demo_machine();
+        let a = tree(
+            &m,
+            vec![
+                sub(&m, 4.0, 20.0, vec![text(&m, 1.0, 1.0, "a")]),
+                sub(&m, 50.0, 20.0, vec![rect(&m, 0.0, 0.0, 10.0, 10.0)]),
+            ],
+        );
+        let b = tree(
+            &m,
+            vec![
+                sub(&m, 50.0, 20.0, vec![rect(&m, 0.0, 0.0, 10.0, 10.0)]),
+                sub(&m, 4.0, 20.0, vec![text(&m, 1.0, 1.0, "a")]),
+            ],
+        );
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &a).expect("first emission");
+        let fresh_b = emit_fresh(&m, &b).expect("fresh");
+        let delta = rec.reconcile(&m, &b).expect("delta");
+        // a pure permutation of self-props: children match by props, the
+        // parent reorders, nothing else changes
+        assert_eq!(shape(&delta), vec![("reorder", 1)]);
+        assert_eq!(
+            delta,
+            vec![Message::ReorderChildren {
+                parent: 1,
+                order: vec![3, 2]
+            }]
+        );
+        assert_paint_equal(&[first, delta].concat(), &fresh_b);
+    }
+
+    #[test]
+    fn clearing_ops_emits_an_empty_draw() {
+        let m = demo_machine();
+        let a = tree(
+            &m,
+            vec![text(&m, 2.0, 2.0, "hello"), text(&m, 2.0, 12.0, "world")],
+        );
+        let b = tree(&m, vec![]);
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &a).expect("first emission");
+        let fresh_b = emit_fresh(&m, &b).expect("fresh");
+        let delta = rec.reconcile(&m, &b).expect("delta");
+        // the op list emptied → one replacement Draw with no ops (which
+        // clears the section's draws); no structural message (the
+        // children list holds section ids only — primitives are invisible
+        // to it)
+        assert_eq!(shape(&delta), vec![("draw", 1)]);
+        assert_eq!(
+            delta,
+            vec![Message::Draw {
+                section: 1,
+                ops: vec![]
+            }]
+        );
+        assert_paint_equal(&[first, delta].concat(), &fresh_b);
+    }
+
+    #[test]
+    fn op_count_change_replaces_the_op_list() {
+        let m = demo_machine();
+        let a = tree(&m, vec![text(&m, 2.0, 2.0, "hello")]);
+        let b = tree(
+            &m,
+            vec![text(&m, 2.0, 2.0, "hello"), rect(&m, 0.0, 0.0, 5.0, 5.0)],
+        );
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &a).expect("first emission");
+        let fresh_b = emit_fresh(&m, &b).expect("fresh");
+        let delta = rec.reconcile(&m, &b).expect("delta");
+        // the op list grew → replacement Draw carrying both ops (the
+        // protocol has no per-op delta); the fresh rect's style upload
+        // rides the walk (the first emission only uploaded the text style,
+        // id 2 — the card style arrives as id 3)
+        assert_eq!(shape(&delta), vec![("upload_style", 3), ("draw", 1)]);
+        assert_paint_equal(&[first, delta].concat(), &fresh_b);
+    }
+
+    #[test]
+    fn style_entity_edit_reuploads_in_place() {
+        let mut m = demo_machine();
+        let tree = tree(&m, vec![rect(&m, 0.0, 0.0, 20.0, 10.0)]);
+        let card = crate::emit::ident_of(&m, "demo.style.card").expect("defined");
+        let width_attr = crate::emit::ident_of(&m, "ui.style.stroke_width").expect("defined");
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &tree).expect("first emission");
+        let pid = match first.iter().find_map(|msg| match msg {
+            Message::UploadStyle(id, Style::Rect(_)) => Some(*id),
+            _ => None,
+        }) {
+            Some(id) => id,
+            None => panic!("first emission uploads the card style"),
+        };
+        // edit the shared style entity through the ordinary write path
+        let old = crate::emit::one(&m, card, width_attr, "stroke width")
+            .expect("read")
+            .expect("card has a stroke width");
+        let new = Value::float(4.0);
+        m.db.transact(
+            &mut m.checkout,
+            None,
+            vec![
+                crate::db::Datom {
+                    entity: card,
+                    attribute: width_attr,
+                    op: crate::db::Op::Retract,
+                    value: old,
+                    tx: uuid::Uuid::nil(),
+                },
+                crate::db::Datom {
+                    entity: card,
+                    attribute: width_attr,
+                    op: crate::db::Op::Assert,
+                    value: new,
+                    tx: uuid::Uuid::nil(),
+                },
+            ],
+        )
+        .expect("style edit commits");
+        let fresh_m = emit_fresh(&m, &tree).expect("fresh");
+        let delta = rec.reconcile(&m, &tree).expect("delta");
+        // the op list is unchanged (the entity ref is the same) — the
+        // resource refresh alone catches the edit: one in-place re-upload,
+        // no Draw
+        assert_eq!(shape(&delta), vec![("upload_style", pid)]);
+        match &delta[0] {
+            Message::UploadStyle(_, Style::Rect(rs)) => {
+                assert_eq!(rs.stroke_width, Some(4.0));
+            }
+            other => panic!("expected a rect style re-upload, got {other:?}"),
+        }
+        assert_paint_equal(&[first, delta].concat(), &fresh_m);
+    }
+
+    #[test]
+    fn theme_entity_edit_emits_set_theme() {
+        let mut m = demo_machine();
+        let tree = tree(&m, vec![rect(&m, 0.0, 0.0, 20.0, 10.0)]);
+        let theme = crate::emit::ident_of(&m, "demo.theme.classic").expect("defined");
+        let tone_attr = crate::emit::ident_of(&m, "color.tone").expect("defined");
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &tree).expect("first emission");
+        let old = crate::emit::one(&m, theme, tone_attr, "tone")
+            .expect("read")
+            .expect("theme has a tone slot");
+        let new = Value::box_(
+            crate::emit::ident_of(&m, "color.rgba").expect("defined"),
+            vec![
+                Value::int(75),
+                Value::int(75),
+                Value::int(140),
+                Value::float(1.0),
+            ],
+        );
+        m.db.transact(
+            &mut m.checkout,
+            None,
+            vec![
+                crate::db::Datom {
+                    entity: theme,
+                    attribute: tone_attr,
+                    op: crate::db::Op::Retract,
+                    value: old,
+                    tx: uuid::Uuid::nil(),
+                },
+                crate::db::Datom {
+                    entity: theme,
+                    attribute: tone_attr,
+                    op: crate::db::Op::Assert,
+                    value: new,
+                    tx: uuid::Uuid::nil(),
+                },
+            ],
+        )
+        .expect("theme edit commits");
+        let fresh_m = emit_fresh(&m, &tree).expect("fresh");
+        let delta = rec.reconcile(&m, &tree).expect("delta");
+        // the theme entity's content changed → the id-less SetTheme
+        // replacement, nothing else
+        assert_eq!(shape(&delta), vec![("set_theme", 0)]);
+        assert_paint_equal(&[first, delta].concat(), &fresh_m);
+    }
+
+    #[test]
+    fn doc_view_rerun_rewraps_at_a_new_width() {
+        let mut m = demo_machine();
+        let para = "the quick brown fox jumps over the lazy dog and keeps \
+                    running through the meadow beyond the old stone wall";
+        // the raw ui.doc.view output carries no theme — frame it like the
+        // golden's demo.doc.scene does (a themed root; the doc's own root
+        // is the frame's one section child)
+        let frame = |m: &Machine, rendered: Value| {
+            section(
+                m,
+                props(
+                    m,
+                    vec![
+                        (key(m, "ui.section.position"), pos(m, 0.0, 0.0)),
+                        (key(m, "ui.section.size"), size(m, 400.0, 300.0)),
+                        (key(m, "ui.section.theme"), key(m, "demo.theme.classic")),
+                    ],
+                ),
+                vec![rendered],
+            )
+        };
+        let rendered_wide = solve_goal(
+            &mut m,
+            &format!("ui.doc.view(rendered, [text.para([\"{para}\"])], 200.0)"),
+            "rendered",
+        );
+        let rendered_narrow = solve_goal(
+            &mut m,
+            &format!("ui.doc.view(rendered, [text.para([\"{para}\"])], 120.0)"),
+            "rendered",
+        );
+        let at_wide = frame(&m, rendered_wide);
+        let at_narrow = frame(&m, rendered_narrow);
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &at_wide).expect("first emission");
+        let fresh_narrow = emit_fresh(&m, &at_narrow).expect("fresh");
+        let delta = rec.reconcile(&m, &at_narrow).expect("delta");
+        // the doc view re-ran at a new width: the frame is untouched, the
+        // doc root re-sizes (upsert), the block section re-wrapped and
+        // re-drew (its column width changed, so it upserts too)
+        assert_eq!(
+            shape(&delta),
+            vec![("upsert", 2), ("upsert", 3), ("draw", 3)]
+        );
+        assert_paint_equal(&[first, delta].concat(), &fresh_narrow);
+    }
+
+    #[test]
+    fn doc_view_appended_paragraph_is_a_minimal_delta() {
+        let mut m = demo_machine();
+        let frame = |m: &Machine, rendered: Value| {
+            section(
+                m,
+                props(
+                    m,
+                    vec![
+                        (key(m, "ui.section.position"), pos(m, 0.0, 0.0)),
+                        (key(m, "ui.section.size"), size(m, 400.0, 300.0)),
+                        (key(m, "ui.section.theme"), key(m, "demo.theme.classic")),
+                    ],
+                ),
+                vec![rendered],
+            )
+        };
+        let rendered_one = solve_goal(
+            &mut m,
+            "ui.doc.view(rendered, [text.para([\"first paragraph\"])], 200.0)",
+            "rendered",
+        );
+        let rendered_two = solve_goal(
+            &mut m,
+            "ui.doc.view(rendered, [text.para([\"first paragraph\"]), \
+             text.para([\"second paragraph arrives at the end\"])], 200.0)",
+            "rendered",
+        );
+        let at_one = frame(&m, rendered_one);
+        let at_two = frame(&m, rendered_two);
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &at_one).expect("first emission");
+        let fresh_two = emit_fresh(&m, &at_two).expect("fresh");
+        let delta = rec.reconcile(&m, &at_two).expect("delta");
+        // a paragraph appended at the end: the doc root's children list
+        // grew (upsert), the new block section upserts and draws, the
+        // existing block keeps its id and its wrapping → nothing. The
+        // frame is untouched. (The new block's id rides the counter past
+        // the styles the first emission uploaded, so assert the shape.)
+        let s = shape(&delta);
+        assert_eq!(s.len(), 3, "{delta:?}");
+        assert_eq!(s[0], ("upsert", 2));
+        assert!(matches!(s[1], ("upsert", x) if x > 3), "{s:?}");
+        assert_eq!(s[2], ("draw", s[1].1));
+        assert_paint_equal(&[first, delta].concat(), &fresh_two);
+    }
+
+    #[test]
+    fn replacing_the_scene_entirely_paints_the_same() {
+        // the stress case: reconciling a different view's tree against the
+        // demo scene's — one reconciler, wholesale churn, identical paint
+        let mut m = demo_machine();
+        let demo = crate::emit::ident_of(&m, "demo.scene").expect("defined");
+        let doc = crate::emit::ident_of(&m, "demo.doc.scene").expect("defined");
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile_view(&mut m, demo).expect("first emission");
+        rec.reconcile_view(&mut m, doc).expect("replacement");
+        let fresh_doc = emit_scene(&mut m, doc).expect("fresh");
+        assert_paint_equal(rec.log(), &fresh_doc);
+        assert_eq!(rec.take_warnings(), Vec::<String>::new());
+        let _ = first;
+    }
+
+    #[test]
+    fn misordered_children_are_rejected_without_state_changes() {
+        // resolution errors land before any emission state changes: the
+        // authoring constraint still rejects, and a rejected emission
+        // leaves the reconciler untouched (the next emission is still the
+        // first)
+        let m = demo_machine();
+        let bad = tree(
+            &m,
+            vec![
+                sub(&m, 4.0, 20.0, vec![]),
+                rect(&m, 0.0, 0.0, 5.0, 5.0), // a primitive after a section
+            ],
+        );
+        let mut rec = Reconciler::new();
+        let err = rec.reconcile(&m, &bad).expect_err("mis-ordered rejected");
+        assert!(err.contains("primitives must precede"), "{err}");
+        assert!(rec.log().is_empty(), "nothing was emitted");
+        let good = tree(&m, vec![text(&m, 2.0, 2.0, "hello")]);
+        let delta = rec.reconcile(&m, &good).expect("clean tree still emits");
+        assert!(shape(&delta).contains(&("upsert", 1)));
+    }
+}

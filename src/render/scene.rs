@@ -314,13 +314,14 @@ pub enum Message {
     UpsertSection(Section),
     /// Structure — delete a section *and its descendant subtree* (a view
     /// re-emits subtrees wholesale, so orphaned descendants are not
-    /// meaningful display state).
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// meaningful display state). Emitted by the reconciler (7.3) when a
+    /// previous emission's child has no new partner.
     DeleteSection(Id),
     /// Structure — reorder one section's children. A separate message (not a
     /// full `UpsertSection`) because reordering is the common damage-tracked
-    /// delta and must not touch anything else.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// delta and must not touch anything else. Emitted by the reconciler
+    /// (7.3) when the section-children list is a pure permutation of the
+    /// previous one.
     ReorderChildren {
         parent: Id,
         order: Vec<Id>,
