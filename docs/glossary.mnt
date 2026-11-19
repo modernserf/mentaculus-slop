@@ -935,6 +935,34 @@ ui.capture(
         test.eq(kinds, {ui.event.click(), ui.event.key()})
     end
 )
+ui.caret(
+    db.id("01a1f955-a7e0-7678-b8e0-24d5664de56a")
+    db.doc([
+        text.para([
+            "The text caret: a vertical bar the compositor paints for the focused section — ",
+            text.code("ui.caret(position, height)"),
+            ", the bar's top-left in the section's local coordinates and its height in logical pixels. Width is protocol-pinned at 1 logical pixel and the color is the theme's foreground slot, resolved at draw time (",
+            text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
+            "; ",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+        text.para([
+            "Caret position is scene state the view computes from its own selection math over the published metrics; visibility is gated on keyboard focus (the ",
+            text.code("SetFocus"),
+            " display state) — an unfocused section's caret paints nothing. The blink phase is browser-local time, never in the log; the harness pins the visible phase. The caret is compositor-drawn annotation: it is not a section, captures nothing, and hit-testing never sees it."
+        ])
+    ])
+    db.shape([ui.position(), float()])
+
+    test()::
+        c = ui.caret(ui.position(24.0, 0.0), 8.0)
+        ui.caret(p, h) = c
+        test.eq(p, ui.position(24.0, 0.0))
+        test.eq(h, 8.0)
+        test.fail(ui.caret(ui.position(24.0, 0.0), 8.0) = ui.caret(ui.position(25.0, 0.0), 8.0))
+    end
+)
 ui.event(
     db.id("01a1f5ca-5298-7423-9ae4-882642bf086a")
     db.doc([
@@ -1132,6 +1160,28 @@ ui.event.mod.shift(
     db.schema(ui.event.mod())
     db.schema.extends(ui.event.mod())
 )
+ui.event.text(
+    db.id("01a1f955-a7e0-7678-b8e0-24d6422a4376")
+    db.doc([
+        text.para([
+            "Text that arrives as text rather than as keys: IME composition commits and paste deliver content the key stream cannot spell — a composition commit has no KeyboardEvent.key (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+        text.para([
+            "Vocabulary pinned so the event enum stays closed under known needs; the machinery is deferred with the first real browser binding — no compositor produces the kind yet, and no handler receives it (the moved/resized precedent of pinning the enum before the gesture machinery exists)."
+        ])
+    ])
+    db.schema(ui.event())
+    db.schema.extends(ui.event())
+    db.shape([string()])
+
+    test()::
+        ui.event.text(s) = ui.event.text("café")
+        test.eq(s, "café")
+        test.fail(ui.event.text("a") = ui.event.key("a", {}))
+    end
+)
 ui.event.moved(
     db.id("01a1f5ca-5298-7423-9ae4-8831351cfe7e")
     db.doc([
@@ -1172,6 +1222,28 @@ ui.event.pointer.up(
     db.schema(ui.event())
     db.schema.extends(ui.event())
     db.shape([ui.position()])
+)
+ui.event.pointer.move(
+    db.id("01a1f955-a7e0-7678-b8e0-24d777e268bc")
+    db.doc([
+        text.para([
+            "A pointer move mid-gesture, addressed to the grabber without re-hit-testing — the grab owns the stream — and capture-gated on the grabber, so a section that never asked for moves is not flooded with them; without a grab the move drops, hover tracking staying deferred (cursor styling is 7.7 polish) (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            "). Payload: the point in the grabber's local coordinates."
+        ])
+        text.para([
+            "Coalescing: a pending undelivered move collapses to the latest in its queue position — moves are absolute, so an older pending move is redundant, and delivery order relative to interleaved keys is preserved. The view-mediated tier's stream event: the reference consumer is the text-editing gesture's drag-extends-selection."
+        ])
+    ])
+    db.schema(ui.event())
+    db.schema.extends(ui.event())
+    db.shape([ui.position()])
+
+    test()::
+        ui.event.pointer.move(pt) = ui.event.pointer.move(ui.position(7.0, 2.0))
+        test.eq(pt, ui.position(7.0, 2.0))
+        test.fail(ui.event.pointer.move(ui.position(7.0, 2.0)) = ui.event.pointer.move(ui.position(2.0, 7.0)))
+    end
 )
 ui.event.resized(
     db.id("01a1f5ca-5298-7423-9ae4-883478436d0c")
@@ -5106,6 +5178,23 @@ ui.section.capture(
     db.attr.type(ui.capture())
     db.constraint(db.constraint.one())
 )
+ui.section.caret(
+    db.id("01a1f955-a7e1-7183-9972-6e9af8a66df6")
+    db.doc([
+        text.para([
+            "The text caret of a ",
+            text.code("ui.section"),
+            " entity: a ",
+            text.code("ui.caret"),
+            " value naming where the compositor paints the caret bar while the section holds keyboard focus (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            "). A section with no caret attr shows no caret even when focused — the view emits the prop unconditionally and stays out of the focus bookkeeping, the gate being the compositor's."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.caret())
+    db.constraint(db.constraint.one())
+)
 
 ui.text.position(
     db.id("01a1f02b-1fe5-7088-a294-e2e1605dce9c")
@@ -5649,5 +5738,653 @@ demo.doc.scene(
                 )
             ]
         )
+    end
+)
+
+demo.style.select(
+    db.id("01a1f955-a7e1-7183-9972-6e9b400d56f8")
+    db.doc([
+        text.para([
+            "The editor demo's selection style: tint fill, no stroke — the highlight the reference field draws under its buffer text. Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.tint())
+)
+demo.editor.buffer(
+    db.id("01a1f955-a7e1-7183-9972-6e9cd88c7ab5")
+    db.doc([
+        text.para([
+            "The reference editor's buffer: the string being edited, one grapheme per index (",
+            text.code("string.length"),
+            "'s unit), indexed by ",
+            text.code("demo.editor.caret"),
+            " and ",
+            text.code("demo.editor.anchor"),
+            ". Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data, and this one is instance state — the reference gesture's proof that edits flow through the standing command flow (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+demo.editor.caret(
+    db.id("01a1f955-a7e1-7183-9972-6e9d0442179a")
+    db.doc([
+        text.para([
+            "The reference editor's caret: the grapheme index typing happens at (0-based, ",
+            text.code("string.length"),
+            "'s unit). A state attr of the reference gesture (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ") — see ",
+            text.code("demo.editor.buffer"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+demo.editor.anchor(
+    db.id("01a1f955-a7e1-7183-9972-6e9e42b99c05")
+    db.doc([
+        text.para([
+            "The reference editor's selection anchor: the grapheme index the selection was placed at. The selection is the span between anchor and caret (either order); equal indices are the collapsed case. A state attr of the reference gesture (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ") — see ",
+            text.code("demo.editor.buffer"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+demo.editor.clear(
+    db.id("01a1f955-a7e1-7183-9972-6e9f3b7d9302")
+    db.doc([
+        text.para([
+            "Retracts a state attr's current value if it has one; always succeeds — the fresh-entity case has nothing to retract. The write helper's first half: a cardinality-one update rides ",
+            text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
+            "'s explicit retraction."
+        ])
+    ])
+    [state, attr]::
+        try db.datom(state, attr, old)
+        then db.retract(_, [[state, attr, old]])
+        else ok()
+        end
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.clear(e, demo.editor.buffer())
+        db.transact(_, [[e, demo.editor.buffer(), "x"]])
+        demo.editor.clear(e, demo.editor.buffer())
+        test.fail(db.datom(e, demo.editor.buffer(), "x"))
+        demo.editor.clear(e, demo.editor.buffer())
+    end
+)
+demo.editor.write(
+    db.id("01a1f955-a7e1-7183-9972-6ea0b27985c0")
+    db.doc([
+        text.para([
+            "The reference editor's write: retracts whatever buffer/caret/anchor the state entity carries and asserts the given values — the one handler run's state update, as many commands as the retraction discipline needs (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            " decision 3: transaction granularity is handler policy)."
+        ])
+    ])
+    [state, buffer, caret, anchor]::
+        demo.editor.clear(state, demo.editor.buffer())
+        demo.editor.clear(state, demo.editor.caret())
+        demo.editor.clear(state, demo.editor.anchor())
+        db.transact(_, [
+            [state, demo.editor.buffer(), buffer]
+            [state, demo.editor.caret(), caret]
+            [state, demo.editor.anchor(), anchor]
+        ])
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "hi", 1, 1)
+        test.ok(db.datom(e, demo.editor.buffer(), "hi"))
+        db.datom(e, demo.editor.caret(), c)
+        test.eq(c, 1)
+        demo.editor.write(e, "ho", 2, 0)
+        test.fail(db.datom(e, demo.editor.buffer(), "hi"))
+        test.ok(db.datom(e, demo.editor.buffer(), "ho"))
+        db.datom(e, demo.editor.anchor(), a)
+        test.eq(a, 0)
+    end
+)
+demo.editor.splice(
+    db.id("01a1f955-a7e1-7183-9972-6ea142ca62d6")
+    db.doc([
+        text.para([
+            "The buffer edit primitive: ",
+            text.code("demo.editor.splice(out, s, i, j, insertion)"),
+            " is s with the half-open grapheme range [i, j) replaced by ",
+            text.code("insertion"),
+            " — an insertion when i = j, a deletion when ",
+            text.code("insertion"),
+            " is empty, a replacement otherwise. Out-of-range bounds clip (the ranges enumerate only what ",
+            text.code("list.at"),
+            " answers), so the predicate is total."
+        ])
+    ])
+    [out, s, i, j, insertion]::
+        string.graphemes(gs, s)
+        string.length(n, s)
+        before = [g for range.to(k, 0, i), list.at(g, gs, k)]
+        after = [g for range.to(k, j, n), list.at(g, gs, k)]
+        string.join(head, before, "")
+        string.join(tail, after, "")
+        string.concat(left, head, insertion)
+        string.concat(out, left, tail)
+    end
+
+    test()::
+        demo.editor.splice(out, "hello", 1, 3, "L")
+        test.eq("hLlo", out)
+        demo.editor.splice(ins, "hello", 2, 2, ", world")
+        test.eq("he, worldllo", ins)
+        demo.editor.splice(app, "hello", 5, 5, "!")
+        test.eq("hello!", app)
+        demo.editor.splice(del, "hello", 1, 4, "")
+        test.eq("ho", del)
+        demo.editor.splice(clip, "hello", 3, 99, "")
+        test.eq("hel", clip)
+    end
+)
+demo.editor.index.at(
+    db.id("01a1f955-a7e1-7183-9972-6ea2d8177c1f")
+    db.doc([
+        text.para([
+            "The monospace caret math: ",
+            text.code("demo.editor.index.at(out, x, cell, s)"),
+            " binds out to the grapheme index whose cell x lands nearest — the count of cell boundaries b in 0..",
+            text.code("string.length(s)"),
+            " with b·cell at-or-left of x plus half a cell (round-to-nearest), so it clamps to [0, length] by construction. The reference gesture's stopgap over the bundled face's fixed cell; the wrap-aware general helpers wait for the measurement primitives (8.7) (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+    ])
+    [out, x, cell, s]::
+        string.length(n, s)
+        limit = x + cell / 2
+        list.count(out, [b]::
+            range.to(b, 1, n + 1)
+            b * cell <= limit
+        end)
+    end
+
+    test()::
+        demo.editor.index.at(i, 0.0, 8.0, "hello")
+        test.eq(i, 0)
+        demo.editor.index.at(mid, 12.0, 8.0, "hello")
+        test.eq(mid, 2)
+        demo.editor.index.at(left, 9.0, 8.0, "hello")
+        test.eq(left, 1)
+        demo.editor.index.at(past, 999.0, 8.0, "hello")
+        test.eq(past, 5)
+    end
+)
+demo.editor.mods.plain(
+    db.id("01a1f955-a7e1-7183-9972-6ea3fa697036")
+    db.doc([
+        text.para([
+            "The reference field's chord test: succeeds iff the mods set carries no command modifier (",
+            text.link(ui.event.mod.control()),
+            " or ",
+            text.link(ui.event.mod.meta()),
+            "). Shift stays an insert — the key text is already shifted (the W3C key-name convention); alt composes its own key text on the platforms that do. Handler policy, not protocol (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+    ])
+    [mods]::
+        try map.member(ui.event.mod.control(), mods)
+        then fail()
+        else ok()
+        end
+        try map.member(ui.event.mod.meta(), mods)
+        then fail()
+        else ok()
+        end
+    end
+
+    test()::
+        test.ok(demo.editor.mods.plain({}))
+        test.ok(demo.editor.mods.plain({ui.event.mod.shift()}))
+        test.fail(demo.editor.mods.plain({ui.event.mod.meta()}))
+        test.fail(demo.editor.mods.plain({ui.event.mod.control()}))
+    end
+)
+demo.editor.insertable(
+    db.id("01a1f96a-63f4-7513-9f30-2b4ff42e5ea5")
+    db.doc([
+        text.para([
+            "The insert guard: the key text is one grapheme and the mods set carries no chord modifier (",
+            text.link(demo.editor.mods.plain()),
+            ") — the key dispatch's readable spelling of its insert case."
+        ])
+    ])
+    [text, mods]::
+        string.length(1, text)
+        demo.editor.mods.plain(mods)
+    end
+
+    test()::
+        test.ok(demo.editor.insertable("x", {}))
+        test.ok(demo.editor.insertable("O", {ui.event.mod.shift()}))
+        test.fail(demo.editor.insertable("ab", {}))
+        test.fail(demo.editor.insertable("c", {ui.event.mod.control()}))
+        test.fail(demo.editor.insertable("arrow_up", {}))
+    end
+)
+demo.editor.insert(
+    db.id("01a1f955-a7e1-7183-9972-6ea4e9b39f91")
+    db.doc([
+        text.para([
+            "One keystroke's insertion: replaces the selection when one exists (anchor ≠ caret), else inserts at the caret; the caret lands after the inserted text and the anchor collapses onto it. One handler run's edit, committed through the write helper (",
+            text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]),
+            "'s standing flow)."
+        ])
+    ])
+    [state, text]::
+        db.datom(state, demo.editor.anchor(), a)
+        db.datom(state, demo.editor.caret(), c)
+        db.datom(state, demo.editor.buffer(), s)
+        ord.min(lo, a, c)
+        ord.max(hi, a, c)
+        string.length(w, text)
+        caret = lo + w
+        demo.editor.splice(spliced, s, lo, hi, text)
+        demo.editor.write(state, spliced, caret, caret)
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "hello", 2, 2)
+        demo.editor.insert(e, "X")
+        test.ok(db.datom(e, demo.editor.buffer(), "heXllo"))
+        db.datom(e, demo.editor.caret(), c)
+        test.eq(c, 3)
+        demo.editor.write(e, "hello", 1, 3)
+        demo.editor.insert(e, "!")
+        test.ok(db.datom(e, demo.editor.buffer(), "h!lo"))
+        db.datom(e, demo.editor.caret(), c2)
+        test.eq(c2, 2)
+        db.datom(e, demo.editor.anchor(), a2)
+        test.eq(a2, 2)
+    end
+)
+demo.editor.backspace(
+    db.id("01a1f955-a7e1-7183-9972-6ea5154ab142")
+    db.doc([
+        text.para([
+            "The backspace key: deletes the selection when one exists, else the grapheme before the caret (a no-op at the buffer start); caret and anchor collapse to the join."
+        ])
+    ])
+    [state]::
+        db.datom(state, demo.editor.anchor(), a)
+        db.datom(state, demo.editor.caret(), c)
+        db.datom(state, demo.editor.buffer(), s)
+        ord.min(lo, a, c)
+        ord.max(hi, a, c)
+        try hi > lo
+        then demo.editor.splice(spliced, s, lo, hi, "")
+             caret = lo
+        else try lo > 0
+             then demo.editor.splice(spliced, s, lo - 1, lo, "")
+                  caret = lo - 1
+             else spliced = s
+                  caret = lo
+             end
+        end
+        demo.editor.write(state, spliced, caret, caret)
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "hello", 5, 5)
+        demo.editor.backspace(e)
+        test.ok(db.datom(e, demo.editor.buffer(), "hell"))
+        db.datom(e, demo.editor.caret(), c)
+        test.eq(c, 4)
+        demo.editor.write(e, "hello", 0, 0)
+        demo.editor.backspace(e)
+        test.ok(db.datom(e, demo.editor.buffer(), "hello"))
+        db.datom(e, demo.editor.caret(), c0)
+        test.eq(c0, 0)
+        demo.editor.write(e, "hello", 1, 4)
+        demo.editor.backspace(e)
+        test.ok(db.datom(e, demo.editor.buffer(), "ho"))
+        db.datom(e, demo.editor.caret(), c2)
+        test.eq(c2, 1)
+    end
+)
+demo.editor.delete(
+    db.id("01a1f955-a7e1-7183-9972-6ea6cc02c253")
+    db.doc([
+        text.para([
+            "The forward-delete key: deletes the selection when one exists, else the grapheme at the caret (a no-op at the buffer end); caret and anchor stay at the join."
+        ])
+    ])
+    [state]::
+        db.datom(state, demo.editor.anchor(), a)
+        db.datom(state, demo.editor.caret(), c)
+        db.datom(state, demo.editor.buffer(), s)
+        ord.min(lo, a, c)
+        ord.max(hi, a, c)
+        string.length(n, s)
+        try hi > lo
+        then demo.editor.splice(spliced, s, lo, hi, "")
+        else try c < n
+             then demo.editor.splice(spliced, s, c, c + 1, "")
+             else spliced = s
+             end
+        end
+        demo.editor.write(state, spliced, lo, lo)
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "hello", 0, 0)
+        demo.editor.delete(e)
+        test.ok(db.datom(e, demo.editor.buffer(), "ello"))
+        db.datom(e, demo.editor.caret(), c)
+        test.eq(c, 0)
+        demo.editor.write(e, "hello", 5, 5)
+        demo.editor.delete(e)
+        test.ok(db.datom(e, demo.editor.buffer(), "hello"))
+        demo.editor.write(e, "hello", 1, 4)
+        demo.editor.delete(e)
+        test.ok(db.datom(e, demo.editor.buffer(), "ho"))
+        db.datom(e, demo.editor.caret(), c2)
+        test.eq(c2, 1)
+    end
+)
+demo.editor.move(
+    db.id("01a1f955-a7e1-7183-9972-6ea7bdcf7364")
+    db.doc([
+        text.para([
+            "One caret move by delta — the plain arrow keys' reading, clamped to the buffer bounds; the anchor collapses onto the caret, so plain arrows clear the selection."
+        ])
+    ])
+    [state, delta]::
+        db.datom(state, demo.editor.caret(), c)
+        db.datom(state, demo.editor.buffer(), s)
+        string.length(n, s)
+        moved = c + delta
+        try moved < 0
+        then caret = 0
+        else try moved > n
+             then caret = n
+             else caret = moved
+             end
+        end
+        demo.editor.write(state, s, caret, caret)
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "hello", 2, 4)
+        demo.editor.move(e, -1)
+        db.datom(e, demo.editor.caret(), c)
+        db.datom(e, demo.editor.anchor(), a)
+        test.eq(c, 1)
+        test.eq(a, 1)
+        demo.editor.move(e, -9)
+        db.datom(e, demo.editor.caret(), c0)
+        test.eq(c0, 0)
+        demo.editor.move(e, 99)
+        db.datom(e, demo.editor.caret(), cn)
+        test.eq(cn, 5)
+    end
+)
+demo.editor.key(
+    db.id("01a1f955-a7e1-7183-9972-6ea8ecc1f2ae")
+    db.doc([
+        text.para([
+            "The editing keys: the reference field's whole keyboard policy. The named editing keys map to their edits (backspace, delete, the two arrow directions); a key whose text is one grapheme without a chord modifier inserts; anything else — escape, the vertical arrows, F-keys, chords — changes nothing."
+        ])
+        text.para([
+            "One clause, on purpose: the dispatch is a try chain, and the key text is unified against each shape in order — a multi-clause effectful search would enumerate every matching clause (",
+            text.link("adr/0048-code-in-db-landing.md", ["ADR-0048, stage 2"]),
+            "'s ordered search is a generator, not a commit), and every solution's writes are effects that commit. Effectful dispatch is single-solution by construction."
+        ])
+    ])
+    [state, text, mods]::
+        try text = "backspace"
+        then demo.editor.backspace(state)
+        else try text = "delete"
+             then demo.editor.delete(state)
+             else try text = "arrow_left"
+                  then demo.editor.move(state, -1)
+                  else try text = "arrow_right"
+                       then demo.editor.move(state, 1)
+                       else try demo.editor.insertable(text, mods)
+                            then demo.editor.insert(state, text)
+                            else ok()
+                            end
+                       end
+                  end
+             end
+        end
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "he", 2, 2)
+        demo.editor.key(e, "l", {})
+        demo.editor.key(e, "l", {})
+        demo.editor.key(e, "backspace", _)
+        demo.editor.key(e, "l", {})
+        demo.editor.key(e, "o", {})
+        test.ok(db.datom(e, demo.editor.buffer(), "hello"))
+        demo.editor.key(e, "arrow_left", _)
+        demo.editor.key(e, "arrow_left", _)
+        demo.editor.key(e, "delete", _)
+        test.ok(db.datom(e, demo.editor.buffer(), "helo"))
+        demo.editor.key(e, "c", {ui.event.mod.control()})
+        demo.editor.key(e, "escape", {})
+        test.ok(db.datom(e, demo.editor.buffer(), "helo"))
+        db.datom(e, demo.editor.caret(), c)
+        test.eq(c, 3)
+    end
+)
+demo.editor.down(
+    db.id("01a1f955-a7e1-7183-9972-6ea910b7af15")
+    db.doc([
+        text.para([
+            "The pointer press: places the caret at the point (the monospace index math) and collapses the anchor onto it — the press starts a fresh selection, whatever the old one was. The click-to-focus policy that prompts the runtime's ",
+            text.code("SetFocus"),
+            " rides the same delivery (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            " decision 4); the runtime context is the interactive-morphs follow-up."
+        ])
+    ])
+    [state, ui.position(px, _), cell]::
+        db.datom(state, demo.editor.buffer(), s)
+        demo.editor.index.at(i, px, cell, s)
+        demo.editor.write(state, s, i, i)
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "hello world", 0, 0)
+        demo.editor.down(e, ui.position(10.0, 0.0), 8.0)
+        db.datom(e, demo.editor.caret(), c)
+        db.datom(e, demo.editor.anchor(), a)
+        test.eq(c, 1)
+        test.eq(a, 1)
+    end
+)
+demo.editor.drag(
+    db.id("01a1f955-a7e1-7183-9972-6eaa80de1510")
+    db.doc([
+        text.para([
+            "A pointer move mid-drag: extends the selection by moving the caret, the anchor staying where the press put it. Delivered under the grab, capture-gated, moves collapsed to the latest pending (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+    ])
+    [state, ui.position(px, _), cell]::
+        db.datom(state, demo.editor.buffer(), s)
+        db.datom(state, demo.editor.anchor(), a)
+        demo.editor.index.at(i, px, cell, s)
+        demo.editor.write(state, s, i, a)
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "hello world", 0, 0)
+        demo.editor.down(e, ui.position(4.0, 0.0), 8.0)
+        demo.editor.drag(e, ui.position(36.0, 0.0), 8.0)
+        db.datom(e, demo.editor.caret(), c)
+        db.datom(e, demo.editor.anchor(), a)
+        test.eq(c, 5)
+        test.eq(a, 1)
+    end
+)
+demo.editor.deliver(
+    db.id("01a1f955-a7e1-7183-9972-6eacbb2e57b6")
+    db.doc([
+        text.para([
+            "The receiver-side dispatch: one clause, a try chain unifying the event against each shape the field handles — press, drag, key — with the catch-all no-op (the release inside the grab, the click it commits, the focus pairs) as the final else, because delivery is exactly what the view's context asked for and the grab's stream includes events the field ignores; the press already placed the caret, so a post-drag release commit must not collapse the selection. Single-solution like the key dispatch: the writes are effects (",
+            text.link("adr/0048-code-in-db-landing.md", ["ADR-0048, stage 2"]),
+            "'s enumeration would multiply them). The runtime translates the routed envelope into ",
+            text.code("use"),
+            " sends (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            " decision 5); until the interactive-morphs wiring lands, the prototype delivers against explicitly established provides — which is what the test attr scripts."
+        ])
+    ])
+    [state, ev, cell]::
+        try ev = ui.event.pointer.down(pt)
+        then demo.editor.down(state, pt, cell)
+        else try ev = ui.event.pointer.move(pt)
+             then demo.editor.drag(state, pt, cell)
+             else try ev = ui.event.key(text, mods)
+                  then demo.editor.key(state, text, mods)
+                  else ok()
+                  end
+             end
+        end
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "", 0, 0)
+        provide(
+            evt1::
+                demo.editor.deliver(e, evt1, 8.0)
+            end,
+            [use(ui.event.key("h", {}))]
+        )
+        provide(
+            evt2::
+                demo.editor.deliver(e, evt2, 8.0)
+            end,
+            [use(ui.event.key("i", {}))]
+        )
+        provide(
+            evt3::
+                demo.editor.deliver(e, evt3, 8.0)
+            end,
+            [use(ui.event.key("backspace", _))]
+        )
+        provide(
+            evt4::
+                demo.editor.deliver(e, evt4, 8.0)
+            end,
+            [use(ui.event.key("!", {ui.event.mod.shift()}))]
+        )
+        provide(
+            evt5::
+                demo.editor.deliver(e, evt5, 8.0)
+            end,
+            [use(ui.event.focus.gained())]
+        )
+        test.ok(db.datom(e, demo.editor.buffer(), "h!"))
+        db.datom(e, demo.editor.caret(), c)
+        db.datom(e, demo.editor.anchor(), a)
+        test.eq(c, 2)
+        test.eq(a, 2)
+    end
+)
+demo.editor.view(
+    db.id("01a1f955-a7e1-7183-9972-6eadbef971a8")
+    db.doc([
+        text.para([
+            "The reference field's element tree: one editing section — the capture set naming what it handles, the ",
+            text.code("ui.section.caret"),
+            " prop placing the compositor's caret bar at the caret index's cell — with the selection rect (anchor ≠ caret) drawn under the buffer text. All geometry is monospace-cell arithmetic over the published metrics at the given ",
+            text.code("cell"),
+            " width; the prop rides unconditionally, the focus gate deciding visibility (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+    ])
+    [out, state, cell]::
+        db.datom(state, demo.editor.buffer(), s)
+        db.datom(state, demo.editor.caret(), c)
+        db.datom(state, demo.editor.anchor(), a)
+        ord.min(lo, a, c)
+        ord.max(hi, a, c)
+        cx = c * cell
+        sx = lo * cell
+        span = hi - lo
+        sw = span * cell
+        out = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(240.0, 8.0)
+                ui.section.theme() => demo.theme.classic()
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+                )
+                ui.section.caret() => ui.caret(ui.position(cx, 0.0), 8.0)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(sx, 0.0)
+                    ui.rect.size() => ui.size(sw, 8.0)
+                    ui.rect.style() => demo.style.select()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(0.0, 0.0)
+                    ui.text.style() => demo.style.body()
+                }, s)
+            ]
+        )
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "hello", 1, 3)
+        demo.editor.view(tree, e, 8.0)
+        ui.section(props, children) = tree
+        map.get(ok(ui.capture(kinds)), props, ui.section.capture())
+        test.eq(
+            {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()},
+            kinds
+        )
+        map.get(ok(ui.caret(cp, ch)), props, ui.section.caret())
+        test.eq(cp, ui.position(8.0, 0.0))
+        test.eq(ch, 8.0)
+        children = [sel, txt]
+        ui.rect(rprops) = sel
+        map.get(ok(ui.size(16.0, 8.0)), rprops, ui.rect.size())
+        ui.text(_, s) = txt
+        test.eq("hello", s)
     end
 )

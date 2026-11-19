@@ -65,13 +65,13 @@
 //! of the reorder signature, so a capture-only change never reorders.
 
 use crate::emit::{
-    box_parts, capture_of, color_of, float_of, floats2, ident_of, ints2, list_of, one, point_of,
-    prop, ref_id, require, size_of, string_of,
+    box_parts, capture_of, caret_of, color_of, float_of, floats2, ident_of, ints2, list_of, one,
+    point_of, prop, ref_id, require, size_of, string_of,
 };
 use crate::interp::machine::Machine;
 use crate::render::scene::{
-    Color, DrawOp, Id, Image, LineStyle, Message, Pattern, Point, RectStyle, Section, Size, Style,
-    TextStyle, Theme,
+    Caret, Color, DrawOp, Id, Image, LineStyle, Message, Pattern, Point, RectStyle, Section, Size,
+    Style, TextStyle, Theme,
 };
 use crate::value::Value;
 use std::collections::HashMap;
@@ -214,6 +214,9 @@ pub(crate) struct ShadowSection {
     pub(crate) position: Point,
     pub(crate) size: Size,
     pub(crate) capture: Vec<String>,
+    /// The text caret (ADR-0053): protocol-final content, part of the
+    /// section's own props — a caret-only change is one upsert.
+    pub(crate) caret: Option<Caret>,
     /// Root-only (`ui.section.theme`): resolved slots; refreshed like any
     /// resource, riding `SetTheme`.
     pub(crate) theme: Option<ShadowRes>,
@@ -251,8 +254,8 @@ impl ShadowSection {
 /// A node's identity anchor for reorder detection: the props that name the
 /// section itself (children and draws are diffed, not matched, on top of
 /// this).
-fn sig(s: &ShadowSection) -> (Point, Size, Vec<String>) {
-    (s.position, s.size, s.capture.clone())
+fn sig(s: &ShadowSection) -> (Point, Size, Vec<String>, Option<Caret>) {
+    (s.position, s.size, s.capture.clone(), s.caret)
 }
 
 /// Is the new section-children list a pure permutation of the previous
@@ -341,12 +344,20 @@ fn resolve_section(m: &Machine, tree: &Value, is_root: bool) -> Result<ShadowSec
         Some(v) => capture_of(m, &v, "ui.section.capture")?,
         None => Vec::new(),
     };
+    // ADR-0053: the text caret rides the props as ui.section.caret — the
+    // compositor paints it iff the section holds keyboard focus. Absent =
+    // no caret, the default.
+    let caret = match prop(m, &props, "ui.section.caret")? {
+        Some(v) => Some(caret_of(m, &v, "ui.section.caret")?),
+        None => None,
+    };
     let children = list_of(&items[1], "ui.section children")?;
     let mut out = ShadowSection {
         id: 0,
         position,
         size,
         capture,
+        caret,
         theme: None,
         children: Vec::with_capacity(children.len()),
     };
@@ -831,7 +842,12 @@ impl<'a> Walk<'a> {
         // permutation with unchanged props is a reorder; otherwise the
         // children's own deltas carry everything
         let own_changed = match prev {
-            Some(p) => new.position != p.position || new.size != p.size || new.capture != p.capture,
+            Some(p) => {
+                new.position != p.position
+                    || new.size != p.size
+                    || new.capture != p.capture
+                    || new.caret != p.caret
+            }
             None => true,
         };
         let set_changed = !dropped.is_empty() || new_ids.len() > prev_secs.len();
@@ -842,6 +858,7 @@ impl<'a> Walk<'a> {
                 size: new.size,
                 capture: new.capture.clone(),
                 children: new_ids.clone(),
+                caret: new.caret,
             }));
         } else if reorder {
             self.msgs.push(Message::ReorderChildren {

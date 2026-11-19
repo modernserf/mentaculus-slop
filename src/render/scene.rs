@@ -246,6 +246,18 @@ impl Image {
     }
 }
 
+/// The text caret (ADR-0053 decision 4): a vertical bar the compositor paints
+/// for the *focused* section at `position` (section-local), `height` logical
+/// pixels tall, 1 logical pixel wide, in the theme's foreground slot resolved
+/// at draw time. Display state rides the log — the position comes from the
+/// `ui.section.caret` prop, the gate from `SetFocus` — but the blink phase is
+/// browser-local time (never in the log); the harness pins the visible phase.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Caret {
+    pub position: Point,
+    pub height: f64,
+}
+
 /// A `ui.section` scene node (ADR-0010 decision 2): position, size, capture
 /// set, ordered children (by id — the tree is by reference, not nesting, so a
 /// section is the unit of independent re-emission), and id.
@@ -256,6 +268,9 @@ impl Image {
 /// `ui.event.any` in the set captures every kind. Routing (the compositor's
 /// event half) consults it topmost-first; a section capturing nothing is
 /// event-transparent.
+///
+/// The caret (ADR-0053 decision 4) is the section's annotation for the text
+/// gesture: the compositor paints it iff this section holds keyboard focus.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Section {
     pub id: Id,
@@ -264,6 +279,10 @@ pub struct Section {
     pub capture: Vec<String>,
     /// Children in paint order (painter's algorithm: last child on top).
     pub children: Vec<Id>,
+    /// The text caret (ADR-0053), painted iff this section is focused.
+    #[cfg_attr(not(test), allow(dead_code))]
+    // painted by paint_section; the JS compositor reads it too
+    pub caret: Option<Caret>,
 }
 
 impl Section {
@@ -377,13 +396,17 @@ pub struct Event {
 }
 
 /// The routed event kinds (ADR-0052 decision 1's table, minus the deferred
-/// gesture commits). Payload geometry is in the addressed section's local
-/// coordinates; `Key`'s `text` follows the browser key-name convention (the
-/// W3C `KeyboardEvent.key` spelling) and `mods` names `ui.event.mod.*`
-/// idents.
+/// gesture commits, plus ADR-0053's `pointer.move`). Payload geometry is in
+/// the addressed section's local coordinates; `Key`'s `text` follows the
+/// browser key-name convention (the W3C `KeyboardEvent.key` spelling) and
+/// `mods` names `ui.event.mod.*` idents. `PointerMove` delivers only under a
+/// grab, capture-gated on the grabber (ADR-0053 decision 2); `text` — IME
+/// composition commits and paste — stays vocabulary-only, no compositor
+/// produces it yet (ADR-0053 decision 2's deferral, the `moved` precedent).
 #[derive(Clone, PartialEq, Debug)]
 pub enum EventKind {
     PointerDown(#[cfg_attr(not(test), allow(dead_code))] Point),
+    PointerMove(#[cfg_attr(not(test), allow(dead_code))] Point),
     PointerUp(#[cfg_attr(not(test), allow(dead_code))] Point),
     Click(#[cfg_attr(not(test), allow(dead_code))] Point),
     Key {
@@ -402,6 +425,7 @@ impl EventKind {
     pub fn ident(&self) -> &'static str {
         match self {
             EventKind::PointerDown(_) => "ui.event.pointer.down",
+            EventKind::PointerMove(_) => "ui.event.pointer.move",
             EventKind::PointerUp(_) => "ui.event.pointer.up",
             EventKind::Click(_) => "ui.event.click",
             EventKind::Key { .. } => "ui.event.key",

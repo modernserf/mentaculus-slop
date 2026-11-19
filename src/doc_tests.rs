@@ -17,6 +17,7 @@
 use crate::ast::Ast;
 use crate::interp::machine::Solution;
 use crate::parser::parse_top;
+use crate::render::Point;
 use crate::validator::{GLOSSARY_PATH, lint_glossary};
 
 fn repo_path(rel: &str) -> std::path::PathBuf {
@@ -279,6 +280,276 @@ fn provide_and_catch_examples_execute() {
     let (log, solutions) = run(&[], CATCH_EXAMPLE);
     assert_eq!(trimmed(&log), vec!["A", "B", "C"]);
     assert_eq!(solutions, 1);
+}
+
+// ADR-0053's reference gesture, end to end: a text field whose handlers
+// and view are glossary clauses (demo.editor.*), driven through the
+// compositor's routing exactly as the runtime will drive it — events
+// drained per scheduling batch and translated into `use` sends (ADR-0052
+// decision 5's test surface), edits committing through the standing
+// command flow, and the view re-emitted through the reconciler so the
+// deltas repaint the field. The SetFocus injection is the runtime's
+// click-to-focus proxy (ADR-0052 decision 4: focus is a display-state
+// message the environment emits).
+#[test]
+fn text_editing_gesture_end_to_end() {
+    let text = read_doc(crate::validator::GLOSSARY_PATH);
+    let run = |machine: &mut crate::interp::machine::Machine, src: &str| -> Vec<Solution> {
+        let items = parse_top(src).expect("editor source parses");
+        let (p, named) =
+            crate::interp::lower::lower(&items, &mut machine.idents).expect("editor source lowers");
+        let mut out = Vec::new();
+        for s in machine.ask(p, named).by_ref() {
+            out.push(s.expect("editor source does not throw"));
+        }
+        out
+    };
+    let bound = |s: &Solution, name: &str| -> crate::value::Value {
+        s.bindings
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_else(|| panic!("solution binds no {name}"))
+    };
+    let mut machine = crate::glossary::load_glossary_machine(&text);
+
+    // The state entity: one write of the boundary-internal path (test
+    // setup, ADR-0049 decision 5's boundary-internal arm).
+    let state = uuid::Uuid::now_v7();
+    let attr = |name: &str| machine.idents.resolve(name).expect("attr resolved");
+    machine
+        .transact(
+            vec![
+                (
+                    crate::db::Op::Assert,
+                    state,
+                    attr("demo.editor.buffer"),
+                    crate::value::Value::string(String::new()),
+                ),
+                (
+                    crate::db::Op::Assert,
+                    state,
+                    attr("demo.editor.caret"),
+                    crate::value::Value::int(0),
+                ),
+                (
+                    crate::db::Op::Assert,
+                    state,
+                    attr("demo.editor.anchor"),
+                    crate::value::Value::int(0),
+                ),
+            ],
+            crate::value::Value::string("editor test setup".into()),
+        )
+        .expect("setup commits");
+    // Every later ask self-locates the state entity: exactly one entity
+    // carries a demo.editor.buffer datom.
+    const STATE: &str = "db.datom(e, demo.editor.buffer(), _b)";
+
+    // Emit the view (a fresh reconciler's first emission: the full log).
+    let solve_tree = |machine: &mut crate::interp::machine::Machine| -> crate::value::Value {
+        let sols = run(machine, &format!("{STATE}, demo.editor.view(tree, e, 8.0)"));
+        bound(&sols[0], "tree")
+    };
+    let mut reconciler = crate::reconcile::Reconciler::new();
+    let mut comp = crate::render::Compositor::new();
+    let mut emit = |reconciler: &mut crate::reconcile::Reconciler,
+                    comp: &mut crate::render::Compositor,
+                    machine: &mut crate::interp::machine::Machine|
+     -> usize {
+        let tree = solve_tree(machine);
+        let msgs = reconciler.reconcile(machine, &tree).expect("emits");
+        let n = msgs.len();
+        comp.apply_log(&msgs);
+        n
+    };
+    let first = {
+        let tree = solve_tree(&mut machine);
+        let msgs = reconciler.reconcile(&mut machine, &tree).expect("emits");
+        comp.apply_log(&msgs);
+        msgs
+    };
+    assert!(!first.is_empty(), "the first emission is the full log");
+    let root = first
+        .iter()
+        .find_map(|m| match m {
+            crate::render::Message::UpsertSection(s) => Some(s.id),
+            _ => None,
+        })
+        .expect("the emission upserts the root");
+
+    // The runtime's click-to-focus proxy: focus the field.
+    comp.apply(&crate::render::Message::SetFocus(Some(root)));
+
+    // Deliver one scheduling batch: each drained event translates into its
+    // own `use` send with the receiving context established around it — one
+    // provide extent per delivery (the runtime's shape: a fresh pattern
+    // scope per event, so deliveries never inherit each other's pattern
+    // bindings).
+    let deliver = |machine: &mut crate::interp::machine::Machine,
+                   events: &[crate::render::Event]| {
+        for ev in events {
+            let src = format!(
+                "{STATE}, provide(evt:: demo.editor.deliver(e, evt, 8.0) end, [{}])",
+                event_use_source(ev)
+            );
+            let sols = run(machine, &src);
+            assert_eq!(sols.len(), 1, "the delivery solves once");
+        }
+    };
+
+    // 1. Type "hello": five key sends, each its own handler run and
+    //    its own state write (ADR-0053 decision 3).
+    comp.key("h", &[]);
+    comp.key("e", &[]);
+    comp.key("l", &[]);
+    comp.key("l", &[]);
+    comp.key("o", &[]);
+    let events = comp.take_events();
+    assert_eq!(events.len(), 5);
+    deliver(&mut machine, &events);
+    assert_eq!(
+        emit(&mut reconciler, &mut comp, &mut machine),
+        2,
+        "the damage-tracked delta: the text redraw + the caret upsert"
+    );
+    let sols = run(
+        &mut machine,
+        &format!(
+            "{STATE}, db.datom(e, demo.editor.caret(), c), db.datom(e, demo.editor.anchor(), a)"
+        ),
+    );
+    assert_eq!(
+        bound(&sols[0], "c").resolve_int().unwrap(),
+        5,
+        "the caret followed the typing"
+    );
+    assert_eq!(bound(&sols[0], "a").resolve_int().unwrap(), 5);
+
+    // 2. Click at cell 3's middle: the caret places there (round-to-
+    //    nearest over the monospace cell), the anchor collapses.
+    comp.pointer_down(Point::new(20.0, 4.0));
+    comp.pointer_up(Point::new(20.0, 4.0));
+    let events = comp.take_events();
+    assert_eq!(
+        events.iter().map(|ev| ev.kind.ident()).collect::<Vec<_>>(),
+        vec!["ui.event.pointer.down", "ui.event.pointer.up"],
+        "the grab delivers the release unconditionally; the field doesn't \
+         capture click (the press already placed the caret), so the catch-all \
+         ignores it"
+    );
+    deliver(&mut machine, &events);
+    let sols = run(
+        &mut machine,
+        &format!("{STATE}, db.datom(e, demo.editor.caret(), c)"),
+    );
+    assert_eq!(bound(&sols[0], "c").resolve_int().unwrap(), 3);
+
+    // 3. Drag-select cells 1..5: the press collapses the anchor, the
+    //    moves stream under the grab (coalesced to the latest pending —
+    //    the three fed moves deliver as fewer events), extending the
+    //    selection; the release commits no click (it lands outside).
+    comp.pointer_down(Point::new(8.0, 4.0));
+    comp.pointer_move(Point::new(16.0, 4.0));
+    comp.pointer_move(Point::new(24.0, 4.0));
+    comp.pointer_move(Point::new(32.0, 4.0));
+    comp.pointer_move(Point::new(40.0, 4.0));
+    comp.pointer_up(Point::new(95.0, 4.0));
+    let events = comp.take_events();
+    assert_eq!(
+        events.iter().map(|ev| ev.kind.ident()).collect::<Vec<_>>(),
+        vec![
+            "ui.event.pointer.down",
+            "ui.event.pointer.move",
+            "ui.event.pointer.up"
+        ],
+        "four moves collapse to the trailing one; the release delivers to \
+         the grabber, and the field not capturing click means none commits"
+    );
+    deliver(&mut machine, &events);
+    let sols = run(
+        &mut machine,
+        &format!(
+            "{STATE}, db.datom(e, demo.editor.caret(), c), db.datom(e, demo.editor.anchor(), a)"
+        ),
+    );
+    assert_eq!(
+        bound(&sols[0], "a").resolve_int().unwrap(),
+        1,
+        "the anchor stayed at the press"
+    );
+    assert_eq!(
+        bound(&sols[0], "c").resolve_int().unwrap(),
+        5,
+        "the drag extended the caret"
+    );
+
+    // 4. Type over the selection: the insert replaces cells 1..5.
+    comp.key("X", &[]);
+    let events = comp.take_events();
+    deliver(&mut machine, &events);
+    let sols = run(
+        &mut machine,
+        &format!(
+            "{STATE}, db.datom(e, demo.editor.buffer(), b), db.datom(e, demo.editor.caret(), c), db.datom(e, demo.editor.anchor(), a)"
+        ),
+    );
+    assert_eq!(
+        bound(&sols[0], "b").resolve_string().unwrap(),
+        "hX",
+        "the selection replaced: cells 1..5 of hello were ello, so h + X"
+    );
+    assert_eq!(bound(&sols[0], "c").resolve_int().unwrap(), 2);
+    assert_eq!(bound(&sols[0], "a").resolve_int().unwrap(), 2);
+
+    // 5. The repaint: the caret bar sits at cell 2 (focused), the text
+    //    reads hX, the selection rect collapsed away.
+    emit(&mut reconciler, &mut comp, &mut machine);
+    let fb = comp.paint(crate::render::Size::new(240.0, 8.0), 2);
+    // the caret bar: device column 32..34 (logical x 16), full height
+    for j in [2, 7, 13] {
+        let px = fb.pixel(32, j).unwrap();
+        assert_eq!(px, [0, 0, 0, 255], "the caret bar paints at cell 2");
+    }
+    // the text draws: the cell of 'h' has ink (the bundled face's h)
+    let ink = (0..16).any(|j| fb.pixel(0, j).unwrap()[0] < 255);
+    assert!(ink, "the buffer text paints");
+
+    // 6. The reproducible-cache invariant holds for the delta path: a
+    //    fresh compositor fed the whole log paints identically.
+    let mut fresh = crate::render::Compositor::new();
+    fresh.apply_log(reconciler.log());
+    fresh.apply(&crate::render::Message::SetFocus(Some(root)));
+    let fb2 = fresh.paint(crate::render::Size::new(240.0, 8.0), 2);
+    assert_eq!(fb.data, fb2.data, "first emission + deltas == the full log");
+}
+
+/// One drained compositor event → its `use(...)` source line (the
+/// runtime's envelope translation: the sent value alone, ADR-0052
+/// decision 5).
+fn event_use_source(ev: &crate::render::Event) -> String {
+    use crate::render::EventKind;
+    let point = |p: Point| format!("ui.position({}, {})", p.x, p.y);
+    match &ev.kind {
+        EventKind::PointerDown(p) => format!("use(ui.event.pointer.down({}))", point(*p)),
+        EventKind::PointerMove(p) => format!("use(ui.event.pointer.move({}))", point(*p)),
+        EventKind::PointerUp(p) => format!("use(ui.event.pointer.up({}))", point(*p)),
+        EventKind::Click(p) => format!("use(ui.event.click({}))", point(*p)),
+        EventKind::Key { text, mods } => {
+            let mods = mods
+                .iter()
+                .map(|m| format!("{}()", m))
+                .collect::<Vec<_>>()
+                .join(", ");
+            if mods.is_empty() {
+                format!("use(ui.event.key({text:?}, {{}}))")
+            } else {
+                format!("use(ui.event.key({text:?}, {{{mods}}}))")
+            }
+        }
+        EventKind::FocusGained => "use(ui.event.focus.gained())".into(),
+        EventKind::FocusLost => "use(ui.event.focus.lost())".into(),
+    }
 }
 
 /// ADR-0052's delivery contract: events enter the machine as ordinary `use`
@@ -1091,10 +1362,15 @@ fn glossary_entry_count() {
     // click, focus.gained/lost, key, moved, pointer.down/up, resized,
     // scrolled, selected), the ui.event.mod enum schema and its four
     // modifier cases, the ui.capture rewrite to its decided one-slot
-    // set shape, and the ui.section.capture property attr
+    // set shape, and the ui.section.capture property attr; 24 more for the
+    // text-editing gesture (7.5, ADR-0053): the ui.event.pointer.move and
+    // ui.event.text kind cases, the ui.caret value and the ui.section.caret
+    // property attr, and the demo.editor reference field (its state attrs,
+    // splice/index/mods/edit helpers, the key and deliver dispatches, and
+    // the view), plus demo.style.select
     assert_eq!(
         entries.len(),
-        282,
+        305,
         "glossary entry count changed; update this test deliberately"
     );
 }
@@ -1648,5 +1924,36 @@ fn adr_0017_recorded() {
     ] {
         parse_top(ex)
             .unwrap_or_else(|e| panic!("ADR-0017 usage form failed to parse: {ex:?}\n{e:?}"));
+    }
+}
+
+#[test]
+fn dbg_dump_insert_attrs() {
+    let text = read_doc(crate::validator::GLOSSARY_PATH);
+    let machine = crate::glossary::load_glossary_machine(&text);
+    let e = *machine
+        .checkout
+        .entities_by_value(
+            crate::idents::DB_IDENT,
+            &crate::value::Value::string("demo.editor.insert".into()),
+        )
+        .first()
+        .expect("insert ident");
+    for (attr, vals) in [
+        (
+            "predicate",
+            machine
+                .checkout
+                .attr_values(e, crate::idents::id("predicate")),
+        ),
+        (
+            "test",
+            machine.checkout.attr_values(e, crate::idents::id("test")),
+        ),
+    ] {
+        for v in vals {
+            let name = machine.idents.name(&crate::idents::id(attr)).unwrap_or("?");
+            eprintln!("attr {name}: {v:?}");
+        }
     }
 }

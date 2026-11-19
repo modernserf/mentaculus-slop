@@ -13,7 +13,10 @@
 //! (7.4, ADR-0052): capture-set routing, the pointer grab, and keyboard
 //! focus over the cached tree — [`Compositor::pointer_down`],
 //! [`Compositor::pointer_up`], [`Compositor::key`], and the delivered
-//! [`Event`] queue.
+//! [`Event`] queue — plus the text-editing gesture's compositor half (7.5,
+//! ADR-0053): [`Compositor::pointer_move`] with the coalescing rule (moves
+//! collapse in place, keys never), and the focused section's caret painted
+//! from its `ui.section.caret` prop.
 //!
 //! The Mentaculus-side counterpart — scene entities → message log — lives in
 //! [`crate::emit`]; the demo scene it emits is glossary data (`demo.*`), and
@@ -40,7 +43,8 @@ pub mod scene;
 
 pub use raster::{Framebuffer, Painter};
 pub use scene::{
-    DrawOp, Event, EventKind, Id, Image, Message, Pattern, Point, Section, Size, Style, Theme,
+    Color, DrawOp, Event, EventKind, Id, Image, Message, Pattern, Point, Section, Size, Style,
+    Theme,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -344,9 +348,60 @@ impl Compositor {
         }
     }
 
+    /// Delivers a pointer move at `world`. View-mediated gesture input
+    /// (ADR-0053 decision 2): under a grab, addressed to the grabber without
+    /// re-hit-testing — the grab owns the stream — and gated on the grabber
+    /// capturing `ui.event.pointer.move`, so a plain button that never asked
+    /// for moves is not flooded with them. Coalescing (decision 3): a pending
+    /// undelivered move to the same section is replaced *in its queue
+    /// position* — moves are absolute, an older pending move is redundant,
+    /// and order relative to interleaved keys is preserved; at most one
+    /// pending move per section exists under the rule. Without a grab the
+    /// move drops: hover tracking stays deferred (cursor styling is 7.7),
+    /// and the capture member's non-grab reading joins when hover does.
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn pointer_move(&mut self, world: Point) {
+        let Some(grab) = self.grab else {
+            return;
+        };
+        if !self
+            .sections
+            .get(&grab)
+            .is_some_and(|s| s.captures("ui.event.pointer.move"))
+        {
+            return;
+        }
+        let Some(flat) = self.flatten().into_iter().find(|f| f.id == grab) else {
+            // the grabber is gone (DeleteSection clears the grab first —
+            // this arm is unreachable through apply; defensive)
+            return;
+        };
+        let kind =
+            EventKind::PointerMove(Point::new(world.x - flat.origin.x, world.y - flat.origin.y));
+        // Coalescing (ADR-0053 decision 3): collapse within the TRAILING
+        // contiguous run of moves — a move replaces the queue's last event
+        // iff that event is itself a move to this section; once a key
+        // intervenes, the older move is order-locked (the key happened
+        // after it: dropping or jumping it would reorder the gesture), and
+        // the new move appends. Keys never coalesce.
+        if let Some(last) = self.events.last_mut() {
+            if last.section == grab && matches!(last.kind, EventKind::PointerMove(_)) {
+                last.kind = kind;
+                return;
+            }
+        }
+        self.events.push(Event {
+            section: grab,
+            kind,
+        });
+    }
+
     /// Drains the events routed since the last drain — pointer deliveries,
     /// clicks, keys, and the focus.lost/focus.gained pairs [`apply`]
-    /// produces for `SetFocus` messages.
+    /// produces for `SetFocus` messages. The queue is order-preserving;
+    /// only pending pointer moves collapse (ADR-0053 decision 3). The
+    /// backlog is gesture state, not display state: a fresh compositor
+    /// replays to the same display, not the same backlog.
     #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
     pub fn take_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
@@ -517,6 +572,7 @@ impl Compositor {
             x1: clip.x1.min(bounds.x1),
             y1: clip.y1.min(bounds.y1),
         };
+        let focused = self.focus == Some(id);
         {
             let ops = self.ops.get(&id).cloned().unwrap_or_default();
             let mut painter = Painter {
@@ -529,6 +585,26 @@ impl Compositor {
             };
             for op in &ops {
                 painter.draw(op, &self.resources);
+            }
+            // ADR-0053 decision 4: the focused section's caret — position
+            // from the section's prop (scene state, in the log), visibility
+            // gated on focus (the SetFocus display state). Painted after the
+            // section's own draws, before its child sections (section-local
+            // annotation, not scene content — it is not a section, captures
+            // nothing, and hit-testing never sees it). A real browser blinks
+            // it at the compositor's own cadence — phase is browser-local
+            // time, never in the log (the grab's precedent, decision 1's
+            // carve-out); this harness pins the visible phase.
+            if focused {
+                if let Some(caret) = section.caret {
+                    painter.fill_rect(
+                        caret.position,
+                        Size::new(1.0, caret.height),
+                        Color::Foreground,
+                        None,
+                        None,
+                    );
+                }
             }
         }
         for child in &section.children {
@@ -623,6 +699,7 @@ fn fixture_log() -> Vec<Message> {
             size: Size::new(160.0, 110.0),
             capture: vec![],
             children: vec![card],
+            caret: None,
         }),
         Message::UpsertSection(Section {
             id: card,
@@ -630,6 +707,7 @@ fn fixture_log() -> Vec<Message> {
             size: Size::new(136.0, 90.0),
             capture: vec!["click".into()],
             children: vec![content],
+            caret: None,
         }),
         Message::UpsertSection(Section {
             id: content,
@@ -637,6 +715,7 @@ fn fixture_log() -> Vec<Message> {
             size: Size::new(120.0, 72.0),
             capture: vec![],
             children: vec![],
+            caret: None,
         }),
     ];
     let body = "Mentaculus sends; the screen obeys.";
@@ -782,6 +861,7 @@ mod tests {
                 size: Size::new(fb_size, fb_size),
                 capture: vec![],
                 children: vec![CARD],
+                caret: None,
             }),
         ];
         let mut comp = Compositor::new();
@@ -798,6 +878,7 @@ mod tests {
             size: Size::new(20.0, 20.0),
             capture: vec![],
             children: vec![],
+            caret: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -829,6 +910,7 @@ mod tests {
             size: Size::new(20.0, 20.0),
             capture: vec![],
             children: vec![CARD, BADGE],
+            caret: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: CARD,
@@ -836,6 +918,7 @@ mod tests {
             size: Size::new(20.0, 20.0),
             capture: vec![],
             children: vec![],
+            caret: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: BADGE,
@@ -843,6 +926,7 @@ mod tests {
             size: Size::new(20.0, 20.0),
             capture: vec![],
             children: vec![],
+            caret: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -873,6 +957,7 @@ mod tests {
             size: Size::new(10.0, 10.0),
             capture: vec![],
             children: vec![BADGE],
+            caret: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -885,6 +970,7 @@ mod tests {
             size: Size::new(10.0, 10.0),
             capture: vec![],
             children: vec![],
+            caret: None,
         }));
         comp.apply(&Message::Draw {
             section: BADGE,
@@ -910,6 +996,7 @@ mod tests {
             size: Size::new(8.0, 8.0),
             capture: vec![],
             children: vec![],
+            caret: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -924,6 +1011,7 @@ mod tests {
             size: Size::new(8.0, 8.0),
             capture: vec![],
             children: vec![],
+            caret: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -944,6 +1032,7 @@ mod tests {
             size: Size::new(20.0, 20.0),
             capture: vec![],
             children: vec![BADGE],
+            caret: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: BADGE,
@@ -951,6 +1040,7 @@ mod tests {
             size: Size::new(10.0, 10.0),
             capture: vec![],
             children: vec![],
+            caret: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -988,6 +1078,7 @@ mod tests {
             size: Size::new(20.0, 20.0),
             capture: vec![],
             children: vec![99],
+            caret: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -1020,6 +1111,7 @@ mod tests {
             size: Size::new(20.0, 20.0),
             capture: vec![],
             children: vec![BADGE],
+            caret: None,
         }));
         // unknown id dropped; omitted child appended
         comp.apply(&Message::ReorderChildren {
@@ -1109,6 +1201,7 @@ mod tests {
             size: Size::new(20.0, 20.0),
             capture: vec![],
             children: vec![],
+            caret: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -1158,6 +1251,7 @@ mod tests {
             size: Size::new(40.0, 40.0),
             capture: capture.iter().map(|s| s.to_string()).collect(),
             children: vec![],
+            caret: None,
         };
         comp.apply(&Message::UpsertSection(Section {
             id: 1,
@@ -1165,6 +1259,7 @@ mod tests {
             size: Size::new(100.0, 100.0),
             capture: vec![],
             children: vec![2, 3],
+            caret: None,
         }));
         comp.apply(&Message::UpsertSection(section(
             2,
@@ -1225,6 +1320,7 @@ mod tests {
             size: Size::new(40.0, 40.0),
             capture: vec![],
             children: vec![],
+            caret: None,
         }));
         comp.pointer_down(Point::new(35.0, 35.0));
         assert_eq!(
@@ -1238,6 +1334,7 @@ mod tests {
             size: Size::new(40.0, 40.0),
             capture: vec!["ui.event.any".into()],
             children: vec![],
+            caret: None,
         }));
         comp.pointer_down(Point::new(35.0, 35.0));
         assert_eq!(
@@ -1257,6 +1354,7 @@ mod tests {
             size: Size::new(20.0, 20.0),
             capture: vec![],
             children: vec![2],
+            caret: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: 2,
@@ -1264,6 +1362,7 @@ mod tests {
             size: Size::new(30.0, 30.0),
             capture: vec!["ui.event.pointer.down".into(), "ui.event.click".into()],
             children: vec![],
+            caret: None,
         }));
         // inside the child's bounds but outside the root's (the root covers
         // [10,30), half-open): clipped out — unpainted and unhit
@@ -1355,6 +1454,159 @@ mod tests {
         comp.take_events();
         comp.key("a", &[]);
         assert_eq!(comp.take_events().len(), 1);
+    }
+
+    // ADR-0053: the text-editing gesture — pointer moves (the view-mediated
+    // stream, coalesced) and the focused section's caret.
+
+    #[test]
+    fn pointer_moves_address_the_grabber_capture_gated() {
+        let mut comp = event_scene();
+        // no grab: the move drops — hover tracking stays deferred (7.7)
+        comp.pointer_move(Point::new(50.0, 50.0));
+        assert!(comp.take_events().is_empty());
+        // B (the topmost, any-capturing) grabs: moves deliver to B — the
+        // grab owns the stream, and any subsumes pointer.move
+        comp.pointer_down(Point::new(50.0, 50.0));
+        comp.take_events();
+        comp.pointer_move(Point::new(40.0, 40.0));
+        let events = comp.take_events();
+        assert_eq!(kinds(&events), vec![("ui.event.pointer.move", 3)]);
+        // the delivered point is the grabber's local frame
+        assert_eq!(
+            events[0].kind,
+            EventKind::PointerMove(Point::new(10.0, 10.0))
+        );
+        // A grabber that never asked for moves is not flooded with them:
+        // A captures down/up/click/key but not move
+        comp.pointer_up(Point::new(50.0, 50.0)); // ends B's grab
+        comp.take_events();
+        comp.pointer_down(Point::new(15.0, 15.0)); // A grabs
+        comp.take_events();
+        comp.pointer_move(Point::new(16.0, 16.0));
+        assert!(
+            comp.take_events().is_empty(),
+            "the grabber is capture-gated on ui.event.pointer.move"
+        );
+        // naming the kind explicitly opts in: add pointer.move to A's set
+        comp.apply(&Message::UpsertSection(Section {
+            id: 2,
+            position: Point::new(10.0, 10.0),
+            size: Size::new(40.0, 40.0),
+            capture: vec![
+                "ui.event.pointer.down".into(),
+                "ui.event.pointer.up".into(),
+                "ui.event.click".into(),
+                "ui.event.key".into(),
+                "ui.event.pointer.move".into(),
+            ],
+            children: vec![],
+            caret: None,
+        }));
+        comp.pointer_move(Point::new(16.0, 16.0));
+        assert_eq!(
+            kinds(&comp.take_events()),
+            vec![("ui.event.pointer.move", 2)]
+        );
+    }
+
+    #[test]
+    fn pointer_moves_collapse_in_place_keys_never() {
+        let mut comp = event_scene();
+        comp.apply(&Message::SetFocus(Some(3))); // B captures key (any)
+        comp.pointer_down(Point::new(50.0, 50.0)); // B grabs (captures any)
+        comp.take_events();
+        // N moves collapse to the latest pending, at its queue position
+        comp.pointer_move(Point::new(31.0, 30.0));
+        comp.pointer_move(Point::new(32.0, 31.0));
+        comp.pointer_move(Point::new(33.0, 32.0));
+        // a key interleaves: order preserved, the pending move stays ahead
+        comp.key("a", &[]);
+        comp.pointer_move(Point::new(34.0, 33.0));
+        let events = comp.take_events();
+        assert_eq!(
+            kinds(&events),
+            vec![
+                ("ui.event.pointer.move", 3),
+                ("ui.event.key", 3),
+                ("ui.event.pointer.move", 3),
+            ],
+            "one pending move ahead of the key, one after: moves collapse in              place, keys never coalesce"
+        );
+        // the surviving pre-key move is the LATEST value (section-local)
+        assert_eq!(events[0].kind, EventKind::PointerMove(Point::new(3.0, 2.0)));
+        // and the post-key move is the latest of its run
+        assert_eq!(events[2].kind, EventKind::PointerMove(Point::new(4.0, 3.0)));
+    }
+
+    #[test]
+    fn the_caret_paints_for_the_focused_section_only() {
+        let mut comp = Compositor::new();
+        comp.apply(&Message::SetTheme(Theme::classic()));
+        comp.apply(&Message::UploadStyle(
+            7,
+            Style::Rect(RectStyle {
+                fill_color: Some(Color::Background),
+                ..Default::default()
+            }),
+        ));
+        let mut section = Section {
+            id: 1,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(40.0, 20.0),
+            capture: vec![],
+            children: vec![],
+            caret: None,
+        };
+        comp.apply(&Message::UpsertSection(section.clone()));
+        comp.apply(&Message::Draw {
+            section: 1,
+            ops: vec![DrawOp::Rect {
+                position: Point::new(0.0, 0.0),
+                size: Size::new(40.0, 20.0),
+                style: 7,
+            }],
+        });
+        // no caret prop: nothing paints, focused or not
+        comp.apply(&Message::SetFocus(Some(1)));
+        let fb = comp.paint(Size::new(40.0, 20.0), 2);
+        let px = fb.pixel(20, 8).unwrap(); // logical (10, 4) — mid-bar if drawn
+        assert_eq!(px, [255, 255, 255, 255], "background: no caret prop");
+        // the caret prop at logical (10, 2), 8 tall: a 1-logical-px bar in
+        // the foreground slot (classic foreground = black), painted after
+        // the section's own draws
+        section.caret = Some(Caret {
+            position: Point::new(10.0, 2.0),
+            height: 8.0,
+        });
+        comp.apply(&Message::UpsertSection(section));
+        let fb = comp.paint(Size::new(40.0, 20.0), 2);
+        for j in [8, 12, 19] {
+            // device rows inside the bar (logical y 4..10)
+            let px = fb.pixel(20, j).unwrap();
+            assert_eq!(px, [0, 0, 0, 255], "the bar paints at its column");
+            let px = fb.pixel(19, j).unwrap();
+            assert_eq!(px, [255, 255, 255, 255], "1 logical px wide: not left");
+            let px = fb.pixel(22, j).unwrap();
+            assert_eq!(px, [255, 255, 255, 255], "not right");
+        }
+        let px = fb.pixel(20, 3).unwrap(); // center logical y 1.75: above the bar
+        assert_eq!(px, [255, 255, 255, 255], "the bar starts at its position");
+        let px = fb.pixel(20, 20).unwrap(); // center logical y 10.25: below it
+        assert_eq!(
+            px,
+            [255, 255, 255, 255],
+            "the bar ends at position + height"
+        );
+        // unfocused: the same scene paints no caret (the focus gate)
+        comp.apply(&Message::SetFocus(None));
+        let fb = comp.paint(Size::new(40.0, 20.0), 2);
+        let px = fb.pixel(20, 8).unwrap();
+        assert_eq!(
+            px,
+            [255, 255, 255, 255],
+            "unfocused: the gate is the signal"
+        );
     }
 
     #[test]

@@ -969,6 +969,113 @@ fn compile_clause_term(
                 ],
             ))
         }
+        // The provide special form (ADR-0034/0044): `provide(handler, [body…])`
+        // stores as its call box — `provide(clause(pattern, [handler predicate
+        // values]), [body predicate values])` — the machine-materialized shape
+        // (unify.rs's Provide arm), which `stored_predicates` reconstructs
+        // from. The handler compiles in the CURRENT scope (the catch arm's
+        // discipline: the handler body co-refers with the enclosing clause's
+        // variables — a receiver head's pattern pins by unification, capture
+        // pairs would detach); the two-item handler clause (pattern +
+        // predicates) is the serialization, never the three-item general
+        // shape. An anonymous `[params]::` handler mirrors the lowering's
+        // rejection — there is no head pattern to unify against.
+        Ast::Box { head, items } if head == "provide" => {
+            if items.len() != 2 {
+                return Err(LoadError::UnsupportedExpr { span });
+            }
+            let provide_id = resolve_clause_head(db, pending, "provide")?;
+            let handler = match &items[0].node {
+                Ast::BoxClause(name, params, body) => {
+                    let head_id = resolve_clause_head(db, pending, name)?;
+                    let mut pat_items = im::Vector::new();
+                    for p in params {
+                        pat_items.push_back(compile_clause_term(
+                            db,
+                            pending,
+                            scope,
+                            counter,
+                            hoisted,
+                            outer_scopes,
+                            captures,
+                            &p.node,
+                            p.span,
+                        )?);
+                    }
+                    Value::box_(
+                        crate::idents::CLAUSE,
+                        vec![
+                            Value::box_(head_id, pat_items),
+                            compile_goal_list(
+                                db,
+                                pending,
+                                scope,
+                                counter,
+                                outer_scopes,
+                                captures,
+                                body,
+                            )?,
+                        ],
+                    )
+                }
+                Ast::VarClause(name, body) => {
+                    let head_var = if name == "_" {
+                        Value::var_trail("_".into(), next_var(counter))
+                    } else if let Some(id) = scope.get(name) {
+                        Value::var_trail(name.clone(), id.clone())
+                    } else {
+                        let id = next_var(counter);
+                        scope.insert(name.clone(), id.clone());
+                        Value::var_trail(name.clone(), id)
+                    };
+                    Value::box_(
+                        crate::idents::CLAUSE,
+                        vec![
+                            head_var,
+                            compile_goal_list(
+                                db,
+                                pending,
+                                scope,
+                                counter,
+                                outer_scopes,
+                                captures,
+                                body,
+                            )?,
+                        ],
+                    )
+                }
+                Ast::ListClause(_, _) => {
+                    return Err(LoadError::UnsupportedExpr {
+                        span: items[0].span,
+                    });
+                }
+                _ => {
+                    return Err(LoadError::UnsupportedExpr {
+                        span: items[0].span,
+                    });
+                }
+            };
+            let Ast::List(body_predicates) = &items[1].node else {
+                return Err(LoadError::UnsupportedExpr {
+                    span: items[1].span,
+                });
+            };
+            Ok(Value::box_(
+                provide_id,
+                vec![
+                    handler,
+                    compile_goal_list(
+                        db,
+                        pending,
+                        scope,
+                        counter,
+                        outer_scopes,
+                        captures,
+                        body_predicates,
+                    )?,
+                ],
+            ))
+        }
         // The try-block constructs (ADR-0030(6)): the keyword syntax stores
         // as its serialization box — `try_and(aBlock, bBlock)` /
         // `try_then_else(tryBlock, thenBlock, elseBlock)`, the shapes

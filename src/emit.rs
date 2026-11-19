@@ -42,7 +42,7 @@
 use crate::interp::machine::Machine;
 use crate::interp::printer;
 use crate::render::Compositor;
-use crate::render::scene::{Color, Message, Point, Rgba, Size};
+use crate::render::scene::{Caret, Color, Message, Point, Rgba, Size};
 use crate::value::Value;
 
 /// Device pixels per logical pixel for the tracked goldens. Pinned here (not
@@ -272,6 +272,20 @@ pub(crate) fn capture_of(m: &Machine, v: &Value, what: &str) -> Result<Vec<Strin
         out.push(name);
     }
     Ok(out)
+}
+
+/// A `ui.caret` value (ADR-0053 decision 4): the caret bar's top-left in the
+/// section's local coordinates and its height in logical pixels. Width and
+/// color are protocol-pinned (1 logical pixel, the theme's foreground slot).
+pub(crate) fn caret_of(m: &Machine, v: &Value, what: &str) -> Result<Caret, String> {
+    let (id, items) = box_parts(v)?;
+    if id != ident_of(m, "ui.caret")? || items.len() != 2 {
+        return Err(format!("{what}: expected a ui.caret(position, height)"));
+    }
+    Ok(Caret {
+        position: point_of(m, &items[0], what)?,
+        height: float_of(&items[1], what)?,
+    })
 }
 
 /// A plain two-int list (`[width, height]`) — `pattern.size`, `image.size`.

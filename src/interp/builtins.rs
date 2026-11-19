@@ -2413,6 +2413,26 @@ fn stored_predicates(m: &Machine, v: &Value) -> Result<Vec<Predicate>, Value> {
 ///   (where `apply` throws, the test surface can run the loaded shape).
 ///   Unbound → the `apply` precedent's throw.
 fn wrapped_goal_body(m: &mut Machine, arg: &Term) -> Result<Vec<Predicate>, Value> {
+    // A capturing literal's body reads its capture SLOTS — the aliasing that
+    // makes them reads of the enclosing bindings is call_clause step 2's
+    // unify, and a wrapped-predicate argument is never "called". So every arm
+    // that hands back a clause body first aliases slot ↔ caller term
+    // ([`bind_captures`], list.collect's discipline): reads see the enclosing
+    // binding, and the slots stay clause-owned fresh variables otherwise.
+    // (ADR-0033; the drift test `stored_captures_bind_under_wrapped_goals`
+    // pins the stored-value case, where the reconstruction has re-linked the
+    // callers to frozen values or live trails.)
+    let bind = |m: &mut Machine, slots: &[Term], caps: &[Term]| -> Result<(), Value> {
+        let pairs: Vec<(Term, Term)> = slots.iter().cloned().zip(caps.iter().cloned()).collect();
+        match bind_captures(m, &pairs) {
+            Flow::Throw(v) => Err(v),
+            // slot is clause-owned and fresh; the caller is a value or a
+            // live trail — the unify cannot fail in practice, and a failure
+            // means the wrapped predicate has no coherent read: zero
+            // solutions, the ordinary signal.
+            _ => Ok(()),
+        }
+    };
     match arg {
         Term::Box { .. } => {
             let v = match materialize(&m.subst, arg) {
@@ -2430,15 +2450,24 @@ fn wrapped_goal_body(m: &mut Machine, arg: &Term) -> Result<Vec<Predicate>, Valu
             // reconstructions.
             if let ValueData::Box { id, .. } = &*v.0 {
                 if *id == crate::idents::CLAUSE {
-                    return Ok(stored_clause_body(m, &v)?.1);
+                    let (params, body, slots, caps) = stored_clause_body(m, &v)?;
+                    let _ = params; // no call arguments: slots enumerate fresh
+                    bind(m, &slots, &caps)?;
+                    return Ok(body);
                 }
             }
             Ok(stored_predicates(m, &v)?)
         }
-        Term::Clause { body, .. } => {
-            // Fresh-at-lowering scope: enumerate the body as-is. Parameter
-            // slots are not unified against anything (no call arguments) —
-            // free slots behave as fresh variables.
+        Term::Clause {
+            body,
+            capture_slots,
+            captures,
+            ..
+        } => {
+            // Fresh-at-lowering scope: enumerate the body. Parameter slots
+            // are not unified against anything (no call arguments) — free
+            // slots behave as fresh variables; the capture slots alias first.
+            bind(m, capture_slots, captures)?;
             Ok(body.clone())
         }
         Term::Var { .. } => {
@@ -2449,7 +2478,10 @@ fn wrapped_goal_body(m: &mut Machine, arg: &Term) -> Result<Vec<Predicate>, Valu
             let d = deref_value(&m.subst, &v);
             match &*d.0 {
                 ValueData::Box { id, .. } if *id == crate::idents::CLAUSE => {
-                    Ok(stored_clause_body(m, &d)?.1)
+                    let (params, body, slots, caps) = stored_clause_body(m, &d)?;
+                    let _ = params;
+                    bind(m, &slots, &caps)?;
+                    Ok(body)
                 }
                 ValueData::Box { .. } => stored_predicates(m, &d),
                 _ => Err(type_mismatch("predicate", d.type_name())),
