@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OPFS flush smoke test — ADR-0051 decision 7</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        background: #14120d;
+        color: #d8cfb8;
+        font:
+          14px/1.45 ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          Consolas,
+          monospace;
+        max-width: 900px;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      h1 {
+        font-size: 1.1rem;
+        color: #e8b84a;
+        letter-spacing: 0.03em;
+      }
+      h2 {
+        font-size: 0.85rem;
+        color: #a89a78;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        border-bottom: 1px solid #3a3428;
+        padding-bottom: 0.25rem;
+        margin-top: 2rem;
+      }
+      .sub {
+        color: #8a7f68;
+        font-size: 0.85rem;
+      }
+      section {
+        margin-top: 1rem;
+      }
+      button {
+        background: #26221a;
+        color: #d8cfb8;
+        border: 1px solid #4a4232;
+        border-radius: 3px;
+        padding: 0.35rem 0.7rem;
+        font: inherit;
+        cursor: pointer;
+        margin: 0.15rem 0;
+      }
+      button:hover:not(:disabled) {
+        border-color: #e8b84a;
+        color: #e8b84a;
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      button.danger:hover:not(:disabled) {
+        border-color: #c05b4d;
+        color: #c05b4d;
+      }
+      input {
+        background: #1c1912;
+        color: #d8cfb8;
+        border: 1px solid #4a4232;
+        border-radius: 3px;
+        padding: 0.3rem 0.5rem;
+        font: inherit;
+        width: 5rem;
+      }
+      table {
+        border-collapse: collapse;
+        font-size: 0.85rem;
+      }
+      td {
+        padding: 0.15rem 1.2rem 0.15rem 0;
+        border-bottom: 1px dotted #3a3428;
+      }
+      .ok {
+        color: #7db27a;
+      }
+      .bad {
+        color: #c05b4d;
+      }
+      .warn {
+        color: #e8b84a;
+      }
+      .big {
+        font-size: 1rem;
+        font-weight: bold;
+        margin-bottom: 0.5rem;
+      }
+      .state {
+        color: #8a7f68;
+        font-size: 0.85rem;
+        margin-left: 0.5rem;
+      }
+      pre {
+        background: #1c1912;
+        border: 1px solid #3a3428;
+        border-radius: 3px;
+        padding: 0.6rem;
+        max-height: 16rem;
+        overflow: auto;
+        font-size: 0.8rem;
+        white-space: pre-wrap;
+      }
+      ol {
+        color: #8a7f68;
+        font-size: 0.85rem;
+        padding-left: 1.2rem;
+      }
+      a.btn {
+        display: none;
+        background: #26221a;
+        color: #d8cfb8;
+        border: 1px solid #4a4232;
+        border-radius: 3px;
+        padding: 0.35rem 0.7rem;
+        font: inherit;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>OPFS sync-access-handle flush smoke test</h1>
+    <p class="sub">The acceptance gate of ADR-0051 (decision 7), for the 7.1 deployment decision. The writer below is a SharedWorker holding an OPFS sync access handle exactly as the production core would; frames mirror <code>src/storage.rs</code> (ADR-0050) byte-for-byte — CRC-32, sequence numbers, torn-tail truncation, loud mid-file corruption. Write frames, kill the context uncleanly, reload, verify the committed prefix survived.</p>
+
+    <h2>Capabilities</h2>
+    <table id="cap-table"></table>
+
+    <h2>Writer (SharedWorker, owns the log)</h2>
+    <p>
+      <button id="btn-connect">Connect writer</button>
+      <button id="btn-persist">Request storage.persist()</button>
+      <button id="btn-reset" class="danger">Reset log (deletes file)</button>
+      <span class="state" id="writer-state">disconnected</span>
+    </p>
+    <p>
+      <input id="write-n" value="50" />
+      <button id="btn-write">Write frames</button>
+      <button id="btn-forever">Write forever</button>
+      <button id="btn-stop">Stop</button>
+      <button id="btn-torn-flushed">Inject torn tail (flushed)</button>
+      <button id="btn-torn-unflushed">Inject torn tail (unflushed)</button>
+      <span class="state" id="flushed-state">flushed —</span>
+    </p>
+    <p>
+      <select id="binding-pref">
+        <option value="auto">binding: auto</option>
+        <option value="opfs">binding: OPFS sync handles (forced)</option>
+        <option value="idb">binding: IndexedDB (forced)</option>
+      </select>
+      <button id="btn-graceful">Graceful close (flush + close handle)</button>
+      <span class="state">forced bindings compare substrates on one browser; switching an open binding needs a reset</span>
+    </p>
+
+    <h2>Kill the context uncleanly (pick one)</h2>
+    <ol>
+      <li>
+        <b>Scripted</b>: close the writer's only port — the SharedWorker lifetime contract says the worker dies: <button id="btn-close-port" class="danger">Close port (scripted kill)</button>
+        then reload and verify.
+      </li>
+      <li><b>Mid-write</b>: start <em>Write forever</em>, then <button id="btn-reload">Reload page</button> — kills the worker mid-append, possibly mid-frame.</li>
+      <li><b>Tab close</b>: close this tab (or window) entirely, reopen this URL, verify.</li>
+      <li><b>Hard kill (gold standard)</b>: force-quit the whole browser / kill the tab from the task manager while frames are being written, reopen, verify. Do this on Safari especially.</li>
+    </ol>
+
+    <h2>Verify (fresh worker context — the post-reload replay)</h2>
+    <p>
+      <button id="btn-verify">Verify log</button>
+      <a class="btn" id="btn-download">Download log bytes</a>
+    </p>
+    <div id="verdict">not yet run</div>
+
+    <h2>Session record (localStorage — survives reload and tab close)</h2>
+    <div id="record"></div>
+    <p><button id="btn-clear">Clear record</button></p>
+
+    <h2>Event log</h2>
+    <pre id="events"></pre>
+
+    <script src="smoke-page.js?v=diag-5"></script>
+  </body>
+</html>

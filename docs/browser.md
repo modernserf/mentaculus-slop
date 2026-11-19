@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The browser is Mentaculus's user interface layer: the part where values become visible and interactive. Its design is influenced by early GUI programming environments — Smalltalk, Oberon, Lisp machines — and carries a retrofantastical aesthetic. The interface is web-based; how view code executes relative to the web client is an open architectural question (see [ADR-0001](adr/0001-architecture-deferred.md) and open questions). The display side is defined as a protocol — Mentaculus emits scene messages, the browser composites them — independent of that transport decision; see [ADR-0010](adr/0010-ui-protocol.md).
+The browser is Mentaculus's user interface layer: the part where values become visible and interactive. Its design is influenced by early GUI programming environments — Smalltalk, Oberon, Lisp machines — and carries a retrofantastical aesthetic. The interface is web-based; view code executes in the worker hosting the machine (decided by [ADR-0051](adr/0051-deployment-browser-hosted-core.md), which closed [ADR-0001](adr/0001-architecture-deferred.md)'s deferred deployment question). The display side is defined as a protocol — Mentaculus emits scene messages, the browser composites them — independent of that transport decision; see [ADR-0010](adr/0010-ui-protocol.md).
 
 ## Core Concepts
 
@@ -59,7 +59,7 @@ A **`ui.section`** is a protocol-level scene node: a **position** (`ui.position`
 
 ### Reference compositor (harness)
 
-The browser side of the protocol exists as a reference implementation (wave 4 item 7.2): `src/render/` is a deterministic software compositor. It consumes the protocol messages (resource upload, structure, render — see `scene.rs`), keeps the reproducible message-log cache, and paints the section tree with the painter's algorithm into an RGBA framebuffer; `cargo run -- render-demo` renders a demo scene to a BMP. Events (7.4), view execution (7.3), and transport/wire format (ADR-0001) are deliberately absent.
+The browser side of the protocol exists as a reference implementation (wave 4 item 7.2): `src/render/` is a deterministic software compositor. It consumes the protocol messages (resource upload, structure, render — see `scene.rs`), keeps the reproducible message-log cache, and paints the section tree with the painter's algorithm into an RGBA framebuffer; `cargo run -- render-demo` renders a demo scene to a BMP. Events (7.4) and the in-browser reconciler (7.3 — whose execution model ADR-0051 has since decided) are deliberately absent; the wire format is pinned (ADR-0051 decision 4).
 
 The harness pins, provisionally, the rasterization details the protocol leaves open — the real browser conforms to these and the golden tests (7.6) enforce them:
 
@@ -96,7 +96,7 @@ Rule of thumb: geometric-only response ⇒ pure-local; the view must react mid-g
 
 ## Open Questions
 
-- **View execution model**: how view code runs — interpreted on a server, or compiled to WASM and run client-side. (ADR; depends on [ADR-0001](adr/0001-architecture-deferred.md).) The display protocol is now transport-independent ([ADR-0010](adr/0010-ui-protocol.md)), so this decision is purely about latency/round-trip budget.
+- **View execution model**: resolved ([ADR-0051](adr/0051-deployment-browser-hosted-core.md)): view code executes in the SharedWorker hosting the machine — the round-trip budget is zero; the wire is the MessagePort (structured clone). (DESIGN.md row #11.)
 - **Event protocol**: routing and gesture policy are decided in [ADR-0010](adr/0010-ui-protocol.md). Remaining sub-question: the **capture-set vocabulary** — which event kinds exist and how keyboard focus works. (DESIGN.md row #12.)
 - **Coordinate systems**: largely resolved by [ADR-0010](adr/0010-ui-protocol.md): each message is in the target section's local coordinates; the browser resolves the nested transform chain; screen/board motion is browser-local until commit. Residual: exact representation of section size/clip when nested sections exceed their parents (clip-composition detail). (DESIGN.md row #13.)
 - **Aesthetic**: how the retrofantastical theme manifests in the rendering primitives — see **UI Primitives** above and the corresponding glossary entries (`ui.text`, `ui.line`, `ui.rect`, `ui.image`).

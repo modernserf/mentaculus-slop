@@ -1,6 +1,6 @@
 # ADR-0001: Core is architecture-agnostic; deployment deferred
 
-- **Status**: Accepted (decision deferred)
+- **Status**: Accepted (the deferred deployment decision closed 2026-11-19 by [ADR-0051](0051-deployment-browser-hosted-core.md): the browser hosts the machine)
 - **Date**: 2026-09-19
 
 ## Context
@@ -22,7 +22,7 @@ The tradeoffs hinge on where mutable state lives, since all state lives in the d
 
 ## Decision
 
-Build the core — language, DB engine, view logic — as a **platform-neutral Rust crate** (`core`), with thin adapters on top: a `server` binary first, and later a wasm binding crate if that path is chosen. The deployment question (option 1 vs. 2) is **deferred** until we can prototype persistence needs.
+Build the core — language, DB engine, view logic — as a **platform-neutral Rust crate** (`core`), with thin adapters on top: a `server` binary first, and later a wasm binding crate if that path is chosen. The deployment question (option 1 vs. 2) is **deferred** until we can prototype persistence needs. _(Closed: [ADR-0051](0051-deployment-browser-hosted-core.md) decides it — the browser hosts the machine, a SharedWorker core binding the ADR-0050 storage seam, with the server demoted to a second binding; the platform-neutral-crate decision above stands.)_
 
 ## Consequences
 

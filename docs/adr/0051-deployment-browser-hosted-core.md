@@ -1,6 +1,6 @@
 # ADR-0051: Deployment — the browser hosts the machine: a SharedWorker core, an OPFS-bound log, and multi-window display clients
 
-- **Status**: Proposed (acceptance gated on decision 7's cross-browser OPFS flush smoke test)
+- **Status**: Accepted (2026-11-19, on the decision-7 gate — see the acceptance note at the end)
 - **Date**: 2026-11-18
 
 ## Context
@@ -53,7 +53,7 @@ The SharedWorker exists only while a client port exists; the last window closing
 
 ### 7. Acceptance gate: the cross-browser OPFS flush smoke test
 
-Sync-access-handle write+flush reliability is load-bearing, and OPFS implementations have a bumpy history (Safari especially). Acceptance of this ADR is gated on a smoke test over Chrome, Firefox, and Safari: append frames, kill the context uncleanly, reload, and verify the committed prefix survives per ADR-0050's posture. Failure falls back to an async IndexedDB binding behind the same seam — still worker-owned, still single-owner, the crash posture weakening to the substrate's transactional semantics — with every other decision here standing.
+Sync-access-handle write+flush reliability is load-bearing, and OPFS implementations have a bumpy history (Safari especially). Acceptance of this ADR is gated on a smoke test over Chrome, Firefox, and Safari: append frames, kill the context uncleanly, reload, and verify the committed prefix survives per ADR-0050's posture. The harness lives at `opfs-smoke/` — four static files, no build step; a SharedWorker writer holds the log's sync access handle for its lifetime (decision 1–2's posture in miniature) and a fresh dedicated worker plays the post-reload replay, byte-mirroring `src/storage.rs`'s frame codec and crash posture so a torn tail truncates and mid-file corruption fails loudly exactly as the core would. Its README carries the per-browser procedure, pass criteria, and the results table the acceptance records. Failure falls back to an async IndexedDB binding behind the same seam — still worker-owned, still single-owner, the crash posture weakening to the substrate's transactional semantics — with every other decision here standing.
 
 ## Consequences
 
@@ -66,3 +66,31 @@ Sync-access-handle write+flush reliability is load-bearing, and OPFS implementat
 - **On acceptance, ADR-0001 gains a pointer here**: its core-as-platform-neutral-crate decision stands; the deployment fork it deferred closes as "browser-hosted, decided by ADR-0051."
 - **Degradation paths are documented, not deliverables**: no SharedWorker (pre-16 Safari) means per-tab WASM without cross-window sharing; no sync access handles means the IndexedDB binding of decision 7.
 - **Deferred, not decided here**: cross-device sync; background/scheduled compute; the machine-management surface; SharedWorker-absent fallbacks as shipped code.
+
+## Acceptance note (2026-11-19)
+
+The decision-7 gate ran via the harness at `opfs-smoke/` — a SharedWorker writer and a fresh-context
+verifier byte-mirroring `src/storage.rs`'s frame codec and crash posture, driven largely by a
+Playwright runner (`automate.mjs`) that kills real browser process trees with SIGKILL for the
+unclean modes. Fourteen rows, all PASS (`opfs-smoke/README.md` is the record). Two findings are
+material to these decisions:
+
+- **Chromium (157/159) and Gecko (159) withhold `createSyncAccessHandle` from the SharedWorker
+  realm** — dedicated-worker realms expose it. With decision 1 hosting the machine in a
+  SharedWorker, the primary OPFS binding is unavailable in the production shape on the two dominant
+  engines; per decision 7 they ship the IndexedDB binding, which held every kill mode measured
+  (scripted port-close, whole-browser SIGKILL, mid-write SIGKILL, graceful close, torn injection) —
+  including outlasting Chromium's own localStorage across the same kill.
+- **Playwright's WebKit build exposes the API in SharedWorkers, and the OPFS primary binding passed
+  every mode**, including hard SIGKILL with per-frame flush — the primary binding is viable where
+  the realm exposes it, and the gate question resolves to per-engine realm support rather than
+  flush reliability.
+
+Consequences at acceptance: v1 ships the IndexedDB binding on Chromium and Gecko and the OPFS
+binding where a SharedWorker realm exposes it (WebKit-line browsers); whether to amend the shape to
+storage-in-a-nested-dedicated-worker (restoring OPFS on Chromium/Gecko at the cost of an async
+storage hop) is left as an open follow-up riding the same seam. Safari proper was deferred
+(macOS-only); the Playwright WebKit row stands as its engine proxy, with confirmation on a real
+Safari tracked as WORKPLAN follow-up 7.11 before relying on the primary binding there.
+`navigator.storage.persist` is absent from worker navigators and Chrome's page-side request
+returned `granted=false` — eviction protection is a deployment-time item to revisit.
