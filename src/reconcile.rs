@@ -60,12 +60,13 @@
 //!
 //! **v1 scope**: one root per `Reconciler` — one view invocation. The
 //! machine's real runtime holds one per live view invocation of the same
-//! type; capture sets resolve empty until 7.4's vocabulary exists (the
-//! field is diffed, so events ride in without reshaping the diff).
+//! type. Capture sets ride the props (`ui.section.capture`, ADR-0052) and
+//! diff like any own-prop — a changed set is one upsert; the field is part
+//! of the reorder signature, so a capture-only change never reorders.
 
 use crate::emit::{
-    box_parts, color_of, float_of, floats2, ident_of, ints2, list_of, one, point_of, prop, ref_id,
-    require, size_of, string_of,
+    box_parts, capture_of, color_of, float_of, floats2, ident_of, ints2, list_of, one, point_of,
+    prop, ref_id, require, size_of, string_of,
 };
 use crate::interp::machine::Machine;
 use crate::render::scene::{
@@ -333,12 +334,19 @@ fn resolve_section(m: &Machine, tree: &Value, is_root: bool) -> Result<ShadowSec
     if !is_root && prop(m, &props, "ui.section.theme")?.is_some() {
         return Err("ui.section.theme is only honored on the scene root".into());
     }
+    // ADR-0052: the capture set rides the props as ui.section.capture —
+    // decoded to kind-ident names, the routing predicate the compositor
+    // scans. Absent = captures nothing (event-transparent), the default.
+    let capture = match prop(m, &props, "ui.section.capture")? {
+        Some(v) => capture_of(m, &v, "ui.section.capture")?,
+        None => Vec::new(),
+    };
     let children = list_of(&items[1], "ui.section children")?;
     let mut out = ShadowSection {
         id: 0,
         position,
         size,
-        capture: Vec::new(),
+        capture,
         theme: None,
         children: Vec::with_capacity(children.len()),
     };
@@ -1036,6 +1044,23 @@ pub(crate) mod builders {
         )
     }
 
+    /// A `ui.capture` value over kind names (ADR-0052): 0-item `ui.event`
+    /// case boxes as key-only set members.
+    pub(crate) fn capture(m: &Machine, kinds: &[&str]) -> Value {
+        let members: Vec<Value> = kinds
+            .iter()
+            .map(|k| Value::box_(ident_of(m, k).expect("defined"), vec![]))
+            .collect();
+        Value::box_(
+            ident_of(m, "ui.capture").expect("defined"),
+            vec![Value::map(
+                members
+                    .into_iter()
+                    .fold(im::OrdMap::new(), |acc, k| acc.update(k, None)),
+            )],
+        )
+    }
+
     pub(crate) fn section(m: &Machine, props: Value, children: Vec<Value>) -> Value {
         Value::box_(
             ident_of(m, "ui.section").expect("defined"),
@@ -1181,6 +1206,7 @@ mod tests {
                 Message::UploadPattern(id, _) => ("upload_pattern", *id),
                 Message::UploadImage(id, _) => ("upload_image", *id),
                 Message::SetTheme(_) => ("set_theme", 0),
+                Message::SetFocus(_) => ("set_focus", 0),
                 Message::UpsertSection(s) => ("upsert", s.id),
                 Message::DeleteSection(id) => ("delete", *id),
                 Message::ReorderChildren { parent, .. } => ("reorder", *parent),
@@ -1379,6 +1405,44 @@ mod tests {
         let fresh_b = emit_fresh(&m, &b).expect("fresh");
         let delta = rec.reconcile(&m, &b).expect("delta");
         // the gesture-commit delta: one section moved, one upsert
+        assert_eq!(shape(&delta), vec![("upsert", 2)]);
+        assert_paint_equal(&[first, delta].concat(), &fresh_b);
+    }
+
+    #[test]
+    fn capture_sets_ride_the_props_and_diff() {
+        let m = demo_machine();
+        let captured = |kinds: &[&str]| -> Value {
+            section(
+                &m,
+                props(
+                    &m,
+                    vec![
+                        (key(&m, "ui.section.position"), pos(&m, 4.0, 20.0)),
+                        (key(&m, "ui.section.size"), size(&m, 40.0, 30.0)),
+                        (key(&m, "ui.section.capture"), capture(&m, kinds)),
+                    ],
+                ),
+                vec![text(&m, 1.0, 1.0, "a")],
+            )
+        };
+        let a = tree(&m, vec![captured(&["ui.event.click"])]);
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &a).expect("first emission");
+        // the capture set decoded to kind-ident names on the protocol section
+        let child = first
+            .iter()
+            .find_map(|msg| match msg {
+                Message::UpsertSection(s) if s.id == 2 => Some(s),
+                _ => None,
+            })
+            .expect("the child section is emitted");
+        assert_eq!(child.capture, vec!["ui.event.click"]);
+        // a changed capture set is an own-props change: one upsert, nothing
+        // else — and the equivalence criterion holds through it
+        let b = tree(&m, vec![captured(&["ui.event.any"])]);
+        let fresh_b = emit_fresh(&m, &b).expect("fresh");
+        let delta = rec.reconcile(&m, &b).expect("delta");
         assert_eq!(shape(&delta), vec![("upsert", 2)]);
         assert_paint_equal(&[first, delta].concat(), &fresh_b);
     }

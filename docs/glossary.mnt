@@ -911,9 +911,312 @@ ui.capture(
     db.id("01a1f02b-1fe5-7088-a294-e28f9925780f")
     db.doc([
         text.para([
-            "The set of event kinds a ui.section will receive. The event-kind vocabulary and the encoding of the capture set are open (see ", text.link("adr/0010-ui-protocol.md", ["ADR-0010"]), " follow-ups); no db.schema or db.shape is encoded."
+            "The set of event kinds a ui.section will receive: one slot holding a set of 0-item ",
+            text.link(ui.event()),
+            " kind boxes — the routing predicate, verbatim (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "). A section captures a kind iff the set names the kind or ",
+            text.code("ui.event.any()"),
+            "; a section with no capture prop captures nothing — undelivered events are a normal outcome, not an error."
+        ])
+        text.para([
+            "The element-value form: ",
+            text.code("ui.capture(kinds)"),
+            " — rides the element tree as the prop ",
+            text.code("ui.section.capture() => ui.capture({...})"),
+            "."
         ])
     ])
+    db.shape([map()])
+
+    test()::
+        capture = ui.capture({ui.event.click(), ui.event.key()})
+        ui.capture(kinds) = capture
+        test.eq(kinds, {ui.event.click(), ui.event.key()})
+    end
+)
+ui.event(
+    db.id("01a1f5ca-5298-7423-9ae4-882642bf086a")
+    db.doc([
+        text.para([
+            "Enum-type schema over the event kinds a ui.section capture set can name (",
+            text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
+            "'s event protocol; decided by ",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "). A kind's ident is overloaded by arity, the ",
+            text.link(ord.lt()),
+            " precedent: the 0-item case box is the capture-set member — the routing filter — and the delivered value is the same head with payload slots, in the target section's local coordinates. The addressing envelope (which section was hit) stays runtime-side; the delivered value is the event box alone."
+        ])
+        text.para([
+            "Extends ",
+            text.link(db.type()),
+            " via ",
+            text.link(db.schema.extends()),
+            ", so the enum is a type expression and a receiver head: ",
+            text.code("ui.event(ev)::"),
+            " type-member-matches any event. Events enter the machine as ordinary use sends at the environment boundary — no event head is engine-reserved, no transaction implied; an event carries no authority of its own, and any state change it causes is the handler's own choice of command (ADR-0049's flow)."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema.extends(db.type())
+
+    test()::
+        test.ok(ui.event.click() = ui.event.click())
+        test.fail(ui.event.click() = ui.event.click(ui.position(1.0, 2.0)))
+        test.ok(ui.event.any() = ui.event.any())
+        test.fail(ui.event.any() = ui.event.click())
+    end
+)
+ui.event.any(
+    db.id("01a1f5ca-5298-7423-9ae4-8827e169fcfb")
+    db.doc([
+        text.para([
+            "The capture wildcard: a ui.capture set containing ",
+            text.code("ui.event.any()"),
+            " receives every event kind (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "). A filter, never a delivered value — no event carries its head; overlay-style blocking is spelled by capturing it, not by a separate shielding concept."
+        ])
+    ])
+    db.schema(ui.event())
+    db.schema.extends(ui.event())
+)
+ui.event.click(
+    db.id("01a1f5ca-5298-7423-9ae4-8828b6d09147")
+    db.doc([
+        text.para([
+            "A click: press and release inside one section, no movement threshold — a grab that leaves and returns is still a click; drag semantics belong to the gesture machinery. The 0-item case is the capture-set member; the delivered value carries the point of the release in the section's local coordinates (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            ")."
+        ])
+    ])
+    db.schema(ui.event())
+    db.schema.extends(ui.event())
+    db.shape([ui.position()])
+
+    test()::
+        ui.event.click(pt) = ui.event.click(ui.position(3.0, 4.0))
+        test.eq(pt, ui.position(3.0, 4.0))
+        test.fail(ui.event.click(ui.position(3.0, 4.0)) = ui.event.click(ui.position(4.0, 3.0)))
+    end
+)
+ui.event.focus.gained(
+    db.id("01a1f5ca-5298-7423-9ae4-88290c37d09e")
+    db.doc([
+        text.para([
+            "Delivered to the section gaining keyboard focus when the browser applies a SetFocus message that changes focus — capture-gated like every event; focus is display state, the last SetFocus in the log (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            ")."
+        ])
+    ])
+    db.schema(ui.event())
+    db.schema.extends(ui.event())
+)
+ui.event.focus.lost(
+    db.id("01a1f5ca-5298-7423-9ae4-882af8417d0b")
+    db.doc([
+        text.para([
+            "Delivered to the section losing keyboard focus when the browser applies a SetFocus message that changes focus — capture-gated like every event. Deleting the focused section clears focus and delivers nothing: the target is gone (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            ")."
+        ])
+    ])
+    db.schema(ui.event())
+    db.schema.extends(ui.event())
+)
+ui.event.key(
+    db.id("01a1f5ca-5298-7423-9ae4-882ba483d21b")
+    db.doc([
+        text.para([
+            "A keyboard event, routed to the focused section iff it captures the kind (or ",
+            text.code("ui.event.any()"),
+            "); otherwise dropped — no climb, no fallback. Payload: ",
+            text.code("ui.event.key(text, mods)"),
+            " — text is the key-name string under the browser's key-name convention (the W3C KeyboardEvent.key spelling), mods a set of ",
+            text.link(ui.event.mod()),
+            " idents (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            ")."
+        ])
+    ])
+    db.schema(ui.event())
+    db.schema.extends(ui.event())
+    db.shape([string(), map()])
+
+    test()::
+        ui.event.key("escape", {}) = ui.event.key(text, empty)
+        test.eq(text, "escape")
+        test.eq(empty, {})
+        k = ui.event.key("a", {ui.event.mod.shift(), ui.event.mod.control()})
+        k = ui.event.key("a", mods)
+        test.eq(mods, {ui.event.mod.control(), ui.event.mod.shift()})
+    end
+)
+ui.event.mod(
+    db.id("01a1f5ca-5298-7423-9ae4-882ca0fde1d8")
+    db.doc([
+        text.para([
+            "Enum-type schema over the keyboard modifier idents a ",
+            text.code("ui.event.key"),
+            " mods set can name (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "). Extends ",
+            text.link(db.type()),
+            " via ",
+            text.link(db.schema.extends()),
+            ", so the enum is a type expression over modifier values."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema.extends(db.type())
+
+    test()::
+        test.ok(ui.event.mod.shift() = ui.event.mod.shift())
+        test.fail(ui.event.mod.shift() = ui.event.mod.control())
+        test.fail(ui.event.mod.shift() = "shift")
+    end
+)
+ui.event.mod.alt(
+    db.id("01a1f5ca-5298-7423-9ae4-882d864e068c")
+    db.doc([
+        text.para([
+            "The alt modifier: a member of the ",
+            text.link(ui.event.mod()),
+            " mods set on ",
+            text.code("ui.event.key"),
+            " values."
+        ])
+    ])
+    db.schema(ui.event.mod())
+    db.schema.extends(ui.event.mod())
+)
+ui.event.mod.control(
+    db.id("01a1f5ca-5298-7423-9ae4-882e47e1588a")
+    db.doc([
+        text.para([
+            "The control modifier: a member of the ",
+            text.link(ui.event.mod()),
+            " mods set on ",
+            text.code("ui.event.key"),
+            " values."
+        ])
+    ])
+    db.schema(ui.event.mod())
+    db.schema.extends(ui.event.mod())
+)
+ui.event.mod.meta(
+    db.id("01a1f5ca-5298-7423-9ae4-882f7a30e180")
+    db.doc([
+        text.para([
+            "The meta (command/windows) modifier: a member of the ",
+            text.link(ui.event.mod()),
+            " mods set on ",
+            text.code("ui.event.key"),
+            " values."
+        ])
+    ])
+    db.schema(ui.event.mod())
+    db.schema.extends(ui.event.mod())
+)
+ui.event.mod.shift(
+    db.id("01a1f5ca-5298-7423-9ae4-8830fe9ba53a")
+    db.doc([
+        text.para([
+            "The shift modifier: a member of the ",
+            text.link(ui.event.mod()),
+            " mods set on ",
+            text.code("ui.event.key"),
+            " values."
+        ])
+    ])
+    db.schema(ui.event.mod())
+    db.schema.extends(ui.event.mod())
+)
+ui.event.moved(
+    db.id("01a1f5ca-5298-7423-9ae4-8831351cfe7e")
+    db.doc([
+        text.para([
+            "The pure-local move gesture's commit: one semantic event on release carrying the section's new position (",
+            text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
+            "). Vocabulary pinned by ",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "; capture membership is the gesture's opt-in, the browser-side gesture machinery is follow-up work."
+        ])
+    ])
+    db.schema(ui.event())
+    db.schema.extends(ui.event())
+    db.shape([ui.position()])
+)
+ui.event.pointer.down(
+    db.id("01a1f5ca-5298-7423-9ae4-88325db708b8")
+    db.doc([
+        text.para([
+            "A pointer press, hit-tested topmost-first to the first section that contains the point and captures the kind; delivery grants the winner the pointer stream through the matching release — the grab (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "). Payload: the point of the press in the section's local coordinates."
+        ])
+    ])
+    db.schema(ui.event())
+    db.schema.extends(ui.event())
+    db.shape([ui.position()])
+)
+ui.event.pointer.up(
+    db.id("01a1f5ca-5298-7423-9ae4-8833e617310c")
+    db.doc([
+        text.para([
+            "A pointer release, addressed to the grabber without re-hit-testing (else hit-tested like a press); a click commits iff the release lands inside the grabbing section (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "). Payload: the point of the release in the addressed section's local coordinates."
+        ])
+    ])
+    db.schema(ui.event())
+    db.schema.extends(ui.event())
+    db.shape([ui.position()])
+)
+ui.event.resized(
+    db.id("01a1f5ca-5298-7423-9ae4-883478436d0c")
+    db.doc([
+        text.para([
+            "The pure-local resize gesture's commit: one semantic event on release carrying the section's new size (",
+            text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
+            "). Vocabulary pinned by ",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "; the browser-side gesture machinery is follow-up work."
+        ])
+    ])
+    db.schema(ui.event())
+    db.schema.extends(ui.event())
+    db.shape([ui.size()])
+)
+ui.event.scrolled(
+    db.id("01a1f5ca-5298-7423-9ae4-8835f12bc737")
+    db.doc([
+        text.para([
+            "The pure-local scroll gesture's commit: one semantic event carrying the scroll delta (",
+            text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
+            "). Vocabulary pinned by ",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "; the browser-side gesture machinery is follow-up work."
+        ])
+    ])
+    db.schema(ui.event())
+    db.schema.extends(ui.event())
+    db.shape([ui.position()])
+)
+ui.event.selected(
+    db.id("01a1f5ca-5298-7423-9ae4-8836ada77d96")
+    db.doc([
+        text.para([
+            "The pure-local select gesture's commit: one semantic event on release carrying the selection's top-left corner and size (",
+            text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
+            "). Vocabulary pinned by ",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "; the browser-side gesture machinery is follow-up work."
+        ])
+    ])
+    db.schema(ui.event())
+    db.schema.extends(ui.event())
+    db.shape([ui.position(), ui.size()])
 )
 ui.text(
     db.id("01a1f02b-1fe5-7088-a294-e290afcce23e")
@@ -4783,6 +5086,24 @@ ui.section.theme(
     ])
     db.schema(db.attr())
     db.attr.type(color.theme())
+    db.constraint(db.constraint.one())
+)
+
+ui.section.capture(
+    db.id("01a1f5c9-b2d6-73dd-85ea-e98058ee7f1f")
+    db.doc([
+        text.para([
+            "The capture set of a ",
+            text.code("ui.section"),
+            " entity: a ",
+            text.code("ui.capture"),
+            " value naming the event kinds the section receives (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "). A section with no capture attr captures nothing."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.capture())
     db.constraint(db.constraint.one())
 )
 

@@ -15,6 +15,7 @@
 //!   `glossary_branching_terms`).
 
 use crate::ast::Ast;
+use crate::interp::machine::Solution;
 use crate::parser::parse_top;
 use crate::validator::{GLOSSARY_PATH, lint_glossary};
 
@@ -278,6 +279,85 @@ fn provide_and_catch_examples_execute() {
     let (log, solutions) = run(&[], CATCH_EXAMPLE);
     assert_eq!(trimmed(&log), vec!["A", "B", "C"]);
     assert_eq!(solutions, 1);
+}
+
+/// ADR-0052's delivery contract: events enter the machine as ordinary `use`
+/// sends at the environment boundary, handled by the standing receiver rules
+/// over the glossary's `ui.event` vocabulary — exact-case head match, the
+/// enum-head family match, payload unification through the head slot. No
+/// engine surface at all: the vocabulary is data, the machinery is ADR-0034/
+/// 0044's, and no transaction is implied (an event carries no authority —
+/// ADR-0049's flow is the handler's own choice).
+#[test]
+fn event_delivery_rides_use_sends() {
+    let text = read_doc(crate::validator::GLOSSARY_PATH);
+    let run = |src: &str| -> Vec<Solution> {
+        let mut machine = crate::glossary::load_glossary_machine(&text);
+        let items = parse_top(src).expect("event delivery source parses");
+        let (p, named) = crate::interp::lower::lower(&items, &mut machine.idents)
+            .expect("event delivery source lowers");
+        let mut sols = machine.ask(p, named);
+        let mut out = Vec::new();
+        for s in sols.by_ref() {
+            let s = s.expect("event delivery source does not throw");
+            out.push(s);
+        }
+        out
+    };
+    let bound = |s: &Solution, name: &str| -> crate::value::Value {
+        s.bindings
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_else(|| panic!("solution binds no {name}"))
+    };
+
+    // Exact-case head match: `ui.event.click(pt)::` is an ordinary
+    // unifying head over the payload slots (ADR-0034's exact-match rule —
+    // the case entity carries no schema witness), so the point binds
+    // directly, in the section-local frame the protocol delivers in.
+    let sols = run(
+        "provide(ui.event.click(pt)::\n    test.eq(pt, ui.position(3.0, 4.0))\nend, [\n    use(ui.event.click(ui.position(3.0, 4.0)))\n])",
+    );
+    assert_eq!(sols.len(), 1);
+    let (_, pt_items) = bound(&sols[0], "pt")
+        .resolve_box()
+        .expect("the delivered point is a ui.position");
+    assert_eq!(
+        (
+            pt_items[0].resolve_float().unwrap(),
+            pt_items[1].resolve_float().unwrap()
+        ),
+        (3.0, 4.0),
+        "the delivered point binds through the case head's payload slot"
+    );
+
+    // Enum-head family match: `ui.event(ev)::` catches any event — a key
+    // send delivers through the same receiver head (ADR-0034's rule over
+    // ADR-0052's enum).
+    let sols = run(
+        "provide(ui.event(ev)::\n    delivered = ev\nend, [\n    use(ui.event.key(\"escape\", {}))\n    test.eq(delivered, ui.event.key(\"escape\", {}))\n])",
+    );
+    assert_eq!(sols.len(), 1);
+    assert_eq!(
+        bound(&sols[0], "delivered")
+            .resolve_box()
+            .expect("the delivered value is a box")
+            .0,
+        m_ident(&text, "ui.event.key")
+    );
+}
+
+fn m_ident(text: &str, name: &str) -> uuid::Uuid {
+    let machine = crate::glossary::load_glossary_machine(text);
+    *machine
+        .checkout
+        .entities_by_value(
+            crate::idents::DB_IDENT,
+            &crate::value::Value::string(name.into()),
+        )
+        .first()
+        .expect("ident resolves")
 }
 
 #[test]
@@ -1006,9 +1086,15 @@ fn glossary_entry_count() {
     // the triggering command as a value on the transaction entity; the
     // db.transact test attr reads it back (entity-ref box form) for the
     // write–read–undo round trip
+    // 18 more for the capture-set event vocabulary (wave 4 item 7.4,
+    // ADR-0052): the ui.event enum schema and its twelve kind cases (any,
+    // click, focus.gained/lost, key, moved, pointer.down/up, resized,
+    // scrolled, selected), the ui.event.mod enum schema and its four
+    // modifier cases, the ui.capture rewrite to its decided one-slot
+    // set shape, and the ui.section.capture property attr
     assert_eq!(
         entries.len(),
-        264,
+        282,
         "glossary entry count changed; update this test deliberately"
     );
 }

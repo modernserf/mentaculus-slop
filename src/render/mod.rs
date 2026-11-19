@@ -9,14 +9,22 @@
 //! software rasterizer ([`raster`]) that paints the section tree with the
 //! painter's algorithm, the protocol-published text metrics and wrap rule
 //! ([`font`]), draw-time theme resolution (ADR-0002), and the pinned outset/
-//! inset stroke geometry (module [`raster`] docs).
+//! inset stroke geometry (module [`raster`] docs), plus the event half
+//! (7.4, ADR-0052): capture-set routing, the pointer grab, and keyboard
+//! focus over the cached tree — [`Compositor::pointer_down`],
+//! [`Compositor::pointer_up`], [`Compositor::key`], and the delivered
+//! [`Event`] queue.
 //!
 //! The Mentaculus-side counterpart — scene entities → message log — lives in
 //! [`crate::emit`]; the demo scene it emits is glossary data (`demo.*`), and
 //! the screenshot manifest pins the rendered bytes. Deliberately out of
 //! scope here, with their owners:
-//! - events back to Mentaculus — the capture-set vocabulary is 7.4 (the
-//!   scene type already carries capture sets, unconsumed);
+//! - the machine-side delivery of routed events (the environment runtime's
+//!   `use` send into the running machine, and the receiver context around
+//!   view invocations) — ADR-0052 decision 5's interactive-morphs follow-up;
+//! - the semantic gesture machinery (`moved`/`resized`/`scrolled`/
+//!   `selected` commit on browser-executed gestures) — vocabulary pinned,
+//!   execution follow-up;
 //! - view execution (who *emits* these messages from view code) — 7.3;
 //! - transport and wire format — ADR-0001, undecided;
 //! - the real browser's pixels — this module is the conformance target the
@@ -31,7 +39,9 @@ pub mod raster;
 pub mod scene;
 
 pub use raster::{Framebuffer, Painter};
-pub use scene::{DrawOp, Id, Image, Message, Pattern, Point, Section, Size, Style, Theme};
+pub use scene::{
+    DrawOp, Event, EventKind, Id, Image, Message, Pattern, Point, Section, Size, Style, Theme,
+};
 use std::collections::{HashMap, HashSet};
 
 /// The uploaded shared resources a scene references by id.
@@ -74,6 +84,18 @@ pub struct Compositor {
     /// an existing id replaces in place and keeps its slot.
     order: Vec<Id>,
     warnings: Vec<String>,
+    /// Keyboard focus (ADR-0052 decision 4): display state, the last
+    /// `SetFocus` in the log. Key events address it; nothing else reads it.
+    focus: Option<Id>,
+    /// The pointer grab (ADR-0052 decision 3): the section a delivered
+    /// `pointer.down` granted the stream to, until the matching release.
+    /// Gesture state, not cache state — it never enters the reproducible
+    /// display state and never outlives the release.
+    grab: Option<Id>,
+    /// Delivered events (the browser → Mentaculus direction), drained by
+    /// [`Compositor::take_events`] — routing produced them, the environment
+    /// runtime delivers them in-language as `use` sends (ADR-0052 decision 5).
+    events: Vec<Event>,
 }
 
 impl Compositor {
@@ -94,6 +116,43 @@ impl Compositor {
                 self.resources.images.insert(*id, image.clone());
             }
             Message::SetTheme(theme) => self.theme = Some(*theme),
+            Message::SetFocus(focus) => {
+                // ADR-0052 decision 4: applying a focus change delivers
+                // lost/gained to the affected sections, capture-gated — the
+                // same single ingress as every event. Focus on a missing
+                // section is a warning and a no-op (deterministic either
+                // way; the log should not name dead sections).
+                if let Some(id) = focus {
+                    if !self.sections.contains_key(id) {
+                        self.warnings
+                            .push(format!("set_focus names missing section {id}; ignored"));
+                        return;
+                    }
+                }
+                if *focus != self.focus {
+                    if let Some(old_id) = self.focus {
+                        if let Some(old_section) = self.sections.get(&old_id) {
+                            if old_section.captures(EventKind::FocusLost.ident()) {
+                                self.events.push(Event {
+                                    section: old_id,
+                                    kind: EventKind::FocusLost,
+                                });
+                            }
+                        }
+                    }
+                    self.focus = *focus;
+                    if let Some(new_id) = self.focus {
+                        if let Some(new_section) = self.sections.get(&new_id) {
+                            if new_section.captures(EventKind::FocusGained.ident()) {
+                                self.events.push(Event {
+                                    section: new_id,
+                                    kind: EventKind::FocusGained,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
             Message::UpsertSection(section) => {
                 if self.sections.insert(section.id, section.clone()).is_none() {
                     self.order.push(section.id);
@@ -114,6 +173,15 @@ impl Compositor {
                     self.ops.remove(id);
                 }
                 self.order.retain(|id| !subtree.contains(id));
+                // the grab is gesture state tied to live sections; the focus
+                // clears silently — the target is gone, so focus.lost has no
+                // receiver (ADR-0052 decisions 3 and 4)
+                if self.grab.is_some_and(|g| subtree.contains(&g)) {
+                    self.grab = None;
+                }
+                if self.focus.is_some_and(|f| subtree.contains(&f)) {
+                    self.focus = None;
+                }
                 // surviving sections lose their references to deleted ids —
                 // the subtree was re-emitted wholesale, so dangling
                 // references to it are stale cache state, not content
@@ -177,6 +245,203 @@ impl Compositor {
     /// panic).
     pub fn take_warnings(&mut self) -> Vec<String> {
         std::mem::take(&mut self.warnings)
+    }
+
+    // -----------------------------------------------------------------------
+    // the event half (7.4, ADR-0052): capture-set routing over the cached
+    // tree. Delivery gating is the capture set alone (strict
+    // capture-or-nothing — a section that captures nothing is transparent);
+    // delivered events queue here, and the environment runtime delivers them
+    // in-language as ordinary `use` sends (ADR-0052 decision 5).
+
+    /// Delivers a pointer press at `world` (logical pixels, the root frame's
+    /// coordinates). Hit-tested topmost-first (reverse paint order) among
+    /// sections capturing `ui.event.pointer.down` and containing the point —
+    /// own bounds under the ancestors' clip, the same clip a paint would
+    /// apply. The winner is addressed the event (section-local point) and
+    /// granted the pointer stream through the matching release — the grab. A
+    /// press that hits nothing clears the grab: the grab spans exactly one
+    /// down-to-release gesture.
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn pointer_down(&mut self, world: Point) {
+        match self.hit_test(world, "ui.event.pointer.down") {
+            Some(flat) => {
+                self.grab = Some(flat.id);
+                self.events.push(Event {
+                    section: flat.id,
+                    kind: EventKind::PointerDown(Point::new(
+                        world.x - flat.origin.x,
+                        world.y - flat.origin.y,
+                    )),
+                });
+            }
+            None => self.grab = None,
+        }
+    }
+
+    /// Delivers a pointer release at `world`. Under a grab, the release is
+    /// addressed to the grabber without re-hit-testing — the grab owns the
+    /// stream, so the release delivers unconditionally — and the click
+    /// commits iff the release lands inside the grabbing section's bounds,
+    /// gated on the grabber capturing `ui.event.click`. Without a grab, the
+    /// release hit-tests like a press for `ui.event.pointer.up`.
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn pointer_up(&mut self, world: Point) {
+        let Some(grab) = self.grab else {
+            if let Some(flat) = self.hit_test(world, "ui.event.pointer.up") {
+                self.events.push(Event {
+                    section: flat.id,
+                    kind: EventKind::PointerUp(Point::new(
+                        world.x - flat.origin.x,
+                        world.y - flat.origin.y,
+                    )),
+                });
+            }
+            return;
+        };
+        self.grab = None;
+        let Some(flat) = self.flatten().into_iter().find(|f| f.id == grab) else {
+            // the grabber is gone (DeleteSection clears the grab first —
+            // this arm is unreachable through apply; defensive)
+            return;
+        };
+        let local = Point::new(world.x - flat.origin.x, world.y - flat.origin.y);
+        self.events.push(Event {
+            section: grab,
+            kind: EventKind::PointerUp(local),
+        });
+        if flat.bounds.contains(world.x, world.y)
+            && self
+                .sections
+                .get(&grab)
+                .is_some_and(|s| s.captures("ui.event.click"))
+        {
+            self.events.push(Event {
+                section: grab,
+                kind: EventKind::Click(local),
+            });
+        }
+    }
+
+    /// Delivers a keyboard event to the focused section — iff it captures
+    /// `ui.event.key`; otherwise the key is dropped. Dropped is a normal
+    /// outcome: no climb, no fallback (ADR-0052 decision 4). Focus itself
+    /// moves only via [`Message::SetFocus`].
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn key(&mut self, text: &str, mods: &[&str]) {
+        let Some(id) = self.focus else { return };
+        let Some(section) = self.sections.get(&id) else {
+            return;
+        };
+        if section.captures("ui.event.key") {
+            self.events.push(Event {
+                section: id,
+                kind: EventKind::Key {
+                    text: text.to_string(),
+                    mods: mods.iter().map(|m| m.to_string()).collect(),
+                },
+            });
+        }
+    }
+
+    /// Drains the events routed since the last drain — pointer deliveries,
+    /// clicks, keys, and the focus.lost/focus.gained pairs [`apply`]
+    /// produces for `SetFocus` messages.
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn take_events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.events)
+    }
+
+    #[cfg(test)]
+    /// The currently focused section (the mechanism is ADR-0052 decision 4;
+    /// the in-language policy that chooses it is not the compositor's).
+    pub fn focus(&self) -> Option<Id> {
+        self.focus
+    }
+
+    /// The visible tree flattened in paint order — id, world origin, own
+    /// bounds, and the accumulated ancestor clip (before own bounds) per
+    /// section: the exact frames [`Compositor::paint_section`] walks, so a
+    /// hit-test honors the same clip a paint would.
+    fn flatten(&mut self) -> Vec<FlatSection> {
+        let children: HashSet<Id> = self
+            .sections
+            .values()
+            .flat_map(|s| s.children.iter().copied())
+            .collect();
+        let roots: Vec<Id> = self
+            .order
+            .iter()
+            .copied()
+            .filter(|id| !children.contains(id))
+            .collect();
+        let mut out = Vec::new();
+        let mut visited = HashSet::new();
+        let whole = raster::PlaneRect {
+            x0: f64::NEG_INFINITY,
+            y0: f64::NEG_INFINITY,
+            x1: f64::INFINITY,
+            y1: f64::INFINITY,
+        };
+        for id in roots {
+            self.flatten_section(id, Point::default(), whole, &mut out, &mut visited);
+        }
+        out
+    }
+
+    fn flatten_section(
+        &mut self,
+        id: Id,
+        origin: Point,
+        clip: raster::PlaneRect,
+        out: &mut Vec<FlatSection>,
+        visited: &mut HashSet<Id>,
+    ) {
+        let Some(section) = self.sections.get(&id).cloned() else {
+            self.warnings.push(format!(
+                "section {id} is referenced but not defined; skipped"
+            ));
+            return;
+        };
+        if !visited.insert(id) {
+            self.warnings
+                .push(format!("section {id} re-entered (cycle); subtree skipped"));
+            return;
+        }
+        let pos = Point::new(origin.x + section.position.x, origin.y + section.position.y);
+        let bounds = raster::PlaneRect {
+            x0: pos.x,
+            y0: pos.y,
+            x1: pos.x + section.size.w,
+            y1: pos.y + section.size.h,
+        };
+        let inner = raster::PlaneRect {
+            x0: clip.x0.max(bounds.x0),
+            y0: clip.y0.max(bounds.y0),
+            x1: clip.x1.min(bounds.x1),
+            y1: clip.y1.min(bounds.y1),
+        };
+        out.push(FlatSection {
+            id,
+            origin: pos,
+            bounds,
+            ancestor_clip: clip,
+        });
+        for child in &section.children {
+            self.flatten_section(*child, pos, inner, out, visited);
+        }
+    }
+
+    /// ADR-0052 decision 3's routing scan: reverse paint order; the first
+    /// section whose own bounds contain the point under its ancestors'
+    /// clip and whose capture set includes the kind (directly or via
+    /// `ui.event.any`). None — the event vanishes — is a normal outcome.
+    fn hit_test(&mut self, world: Point, kind: &str) -> Option<FlatSection> {
+        self.flatten().into_iter().rev().find(|f| {
+            f.ancestor_clip.contains(world.x, world.y)
+                && f.bounds.contains(world.x, world.y)
+                && self.sections.get(&f.id).is_some_and(|s| s.captures(kind))
+        })
     }
 
     #[cfg(test)]
@@ -270,6 +535,17 @@ impl Compositor {
             self.paint_section(fb, *child, pos, clip, scale, visited);
         }
     }
+}
+
+/// One flattened section in paint order — the hit-test's unit.
+#[derive(Clone, Copy, Debug)]
+struct FlatSection {
+    id: Id,
+    origin: Point,
+    bounds: raster::PlaneRect,
+    /// The accumulated ancestor clip, *before* this section's own bounds
+    /// intersect it (the clip the section's own draws paint under).
+    ancestor_clip: raster::PlaneRect,
 }
 
 /// A compositor-stress fixture: one retro card exercising every primitive —
@@ -865,5 +1141,245 @@ mod tests {
         assert_eq!(fb.pixel(120, 56), Some([255, 255, 255, 255]));
         // and the top border is the tone slot, inset 2 logical px at scale 4
         assert_eq!(fb.pixel(120, 44), Some([75, 75, 130, 255]));
+    }
+
+    // -----------------------------------------------------------------------
+    // ADR-0052: the event half — capture-set routing, the grab, and focus.
+
+    /// The event test scene: a transparent root `100×100`; child A `40×40` at
+    /// (10,10) capturing pointer down/up/click; child B `40×40` at (30,30)
+    /// capturing `ui.event.any` — overlapping A's bottom-right corner, and
+    /// painted after it (on top).
+    fn event_scene() -> Compositor {
+        let mut comp = Compositor::new();
+        let section = |id: Id, x: f64, y: f64, capture: &[&str]| Section {
+            id,
+            position: Point::new(x, y),
+            size: Size::new(40.0, 40.0),
+            capture: capture.iter().map(|s| s.to_string()).collect(),
+            children: vec![],
+        };
+        comp.apply(&Message::UpsertSection(Section {
+            id: 1,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(100.0, 100.0),
+            capture: vec![],
+            children: vec![2, 3],
+        }));
+        comp.apply(&Message::UpsertSection(section(
+            2,
+            10.0,
+            10.0,
+            &[
+                "ui.event.pointer.down",
+                "ui.event.pointer.up",
+                "ui.event.click",
+                "ui.event.key",
+            ],
+        )));
+        comp.apply(&Message::UpsertSection(section(
+            3,
+            30.0,
+            30.0,
+            &["ui.event.any"],
+        )));
+        comp
+    }
+
+    fn kinds(events: &[Event]) -> Vec<(&'static str, Id)> {
+        events.iter().map(|e| (e.kind.ident(), e.section)).collect()
+    }
+
+    #[test]
+    fn routing_picks_the_topmost_capturing_section() {
+        let mut comp = event_scene();
+        // inside both A and B: B is on top and captures any — B wins
+        comp.pointer_down(Point::new(35.0, 35.0));
+        assert_eq!(comp.take_events().len(), 1);
+        assert_eq!(comp.section(3).is_some(), true); // sanity: B exists
+        // a point only A covers: A
+        comp.pointer_down(Point::new(15.0, 15.0));
+        let events = comp.take_events();
+        assert_eq!(kinds(&events), vec![("ui.event.pointer.down", 2)]);
+        // the delivered point is section-local
+        assert_eq!(events[0].kind, EventKind::PointerDown(Point::new(5.0, 5.0)));
+        // a point only the transparent root covers: nobody — the event
+        // vanishes, and the grab (held by A from the last press) clears
+        comp.pointer_down(Point::new(5.0, 5.0));
+        assert!(comp.take_events().is_empty());
+        comp.pointer_up(Point::new(5.0, 5.0));
+        assert!(
+            comp.take_events().is_empty(),
+            "no grab: the release hit-tests"
+        );
+    }
+
+    #[test]
+    fn transparent_sections_pass_through_to_what_is_beneath() {
+        let mut comp = event_scene();
+        // B stops capturing: it is transparent, and a press over the overlap
+        // passes through to A beneath
+        comp.apply(&Message::UpsertSection(Section {
+            id: 3,
+            position: Point::new(30.0, 30.0),
+            size: Size::new(40.0, 40.0),
+            capture: vec![],
+            children: vec![],
+        }));
+        comp.pointer_down(Point::new(35.0, 35.0));
+        assert_eq!(
+            kinds(&comp.take_events()),
+            vec![("ui.event.pointer.down", 2)]
+        );
+        // and B capturing any again blocks it — the overlay idiom
+        comp.apply(&Message::UpsertSection(Section {
+            id: 3,
+            position: Point::new(30.0, 30.0),
+            size: Size::new(40.0, 40.0),
+            capture: vec!["ui.event.any".into()],
+            children: vec![],
+        }));
+        comp.pointer_down(Point::new(35.0, 35.0));
+        assert_eq!(
+            kinds(&comp.take_events()),
+            vec![("ui.event.pointer.down", 3)]
+        );
+    }
+
+    #[test]
+    fn hit_testing_honors_the_paint_clip() {
+        let mut comp = Compositor::new();
+        // the root bounds its child: the child extends past it, and the part
+        // outside the root's clip is unpainted and unhit
+        comp.apply(&Message::UpsertSection(Section {
+            id: 1,
+            position: Point::new(10.0, 10.0),
+            size: Size::new(20.0, 20.0),
+            capture: vec![],
+            children: vec![2],
+        }));
+        comp.apply(&Message::UpsertSection(Section {
+            id: 2,
+            position: Point::new(5.0, 5.0),
+            size: Size::new(30.0, 30.0),
+            capture: vec!["ui.event.pointer.down".into(), "ui.event.click".into()],
+            children: vec![],
+        }));
+        // inside the child's bounds but outside the root's (the root covers
+        // [10,30), half-open): clipped out — unpainted and unhit
+        comp.pointer_down(Point::new(32.0, 32.0));
+        assert!(comp.take_events().is_empty());
+        // inside both: hits
+        comp.pointer_down(Point::new(25.0, 25.0));
+        assert_eq!(kinds(&comp.take_events()).len(), 1);
+    }
+
+    #[test]
+    fn the_grab_owns_the_stream_until_release() {
+        let mut comp = event_scene();
+        comp.pointer_down(Point::new(15.0, 15.0)); // A grabs
+        assert_eq!(comp.take_events().len(), 1);
+        // the release wanders far outside A: still addressed to the grabber,
+        // delivered unconditionally (the grab granted the stream) — but no
+        // click, the release landed outside the grabbing section
+        comp.pointer_up(Point::new(95.0, 95.0));
+        assert_eq!(kinds(&comp.take_events()), vec![("ui.event.pointer.up", 2)]);
+        // a press-release entirely inside A: up plus click, both section-local
+        comp.pointer_down(Point::new(12.0, 12.0));
+        comp.take_events();
+        comp.pointer_up(Point::new(14.0, 16.0));
+        assert_eq!(
+            kinds(&comp.take_events()),
+            vec![("ui.event.pointer.up", 2), ("ui.event.click", 2)]
+        );
+        // a press-release inside B (any): click gated on B capturing click —
+        // any subsumes it
+        comp.pointer_down(Point::new(50.0, 50.0));
+        comp.take_events();
+        comp.pointer_up(Point::new(50.0, 50.0));
+        assert_eq!(
+            kinds(&comp.take_events()),
+            vec![("ui.event.pointer.up", 3), ("ui.event.click", 3)]
+        );
+    }
+
+    #[test]
+    fn set_focus_delivers_lost_and_gained_capture_gated() {
+        let mut comp = event_scene();
+        // A captures no focus kinds: gaining focus delivers nothing
+        comp.apply(&Message::SetFocus(Some(2)));
+        assert!(comp.take_events().is_empty());
+        assert_eq!(comp.focus(), Some(2));
+        // B captures any (gained included): the change delivers lost (to A,
+        // gated off — A captures no focus kinds) then gained
+        comp.apply(&Message::SetFocus(Some(3)));
+        assert_eq!(
+            kinds(&comp.take_events()),
+            vec![("ui.event.focus.gained", 3)]
+        );
+        // same focus: no change, no events
+        comp.apply(&Message::SetFocus(Some(3)));
+        assert!(comp.take_events().is_empty());
+        // clearing delivers lost to the section capturing it
+        comp.apply(&Message::SetFocus(None));
+        assert_eq!(kinds(&comp.take_events()), vec![("ui.event.focus.lost", 3)]);
+        // a missing section: warning, no change
+        comp.apply(&Message::SetFocus(Some(99)));
+        assert_eq!(comp.focus(), None);
+        assert!(!comp.take_warnings().is_empty());
+    }
+
+    #[test]
+    fn keys_address_focus_or_drop() {
+        let mut comp = event_scene();
+        // no focus: dropped
+        comp.key("a", &[]);
+        assert!(comp.take_events().is_empty());
+        // A captures key: delivered with the payload
+        comp.apply(&Message::SetFocus(Some(2)));
+        comp.take_events();
+        comp.key("escape", &["ui.event.mod.shift"]);
+        let events = comp.take_events();
+        assert_eq!(
+            events,
+            vec![Event {
+                section: 2,
+                kind: EventKind::Key {
+                    text: "escape".into(),
+                    mods: vec!["ui.event.mod.shift".into()],
+                }
+            }]
+        );
+        // B holds focus but captures any (key included) — delivered
+        comp.apply(&Message::SetFocus(Some(3)));
+        comp.take_events();
+        comp.key("a", &[]);
+        assert_eq!(comp.take_events().len(), 1);
+    }
+
+    #[test]
+    fn deleting_focus_or_grab_clears_silently() {
+        let mut comp = event_scene();
+        comp.pointer_down(Point::new(15.0, 15.0)); // A grabs
+        comp.take_events();
+        comp.apply(&Message::SetFocus(Some(3)));
+        comp.take_events();
+        comp.apply(&Message::DeleteSection(3)); // removes B's subtree
+        assert_eq!(comp.focus(), None);
+        // the grab is A — untouched; the focus cleared with no lost event:
+        // the target is gone, there is no receiver (ADR-0052 decision 4)
+        comp.key("a", &[]);
+        assert!(comp.take_events().is_empty());
+        comp.pointer_up(Point::new(15.0, 15.0));
+        assert_eq!(
+            kinds(&comp.take_events()),
+            vec![("ui.event.pointer.up", 2), ("ui.event.click", 2)]
+        );
+        // deleting the grabbed section drops the grab silently
+        comp.pointer_down(Point::new(15.0, 15.0));
+        comp.take_events();
+        comp.apply(&Message::DeleteSection(2));
+        comp.pointer_up(Point::new(15.0, 15.0));
+        assert!(comp.take_events().is_empty());
     }
 }

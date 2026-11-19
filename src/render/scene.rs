@@ -250,9 +250,12 @@ impl Image {
 /// set, ordered children (by id — the tree is by reference, not nesting, so a
 /// section is the unit of independent re-emission), and id.
 ///
-/// Provisional: the capture set's vocabulary is open (DESIGN.md #12) — the
-/// harness carries it as an opaque flag list and never consults it; event
-/// routing is 7.4's work, not the renderer's.
+/// The capture set (ADR-0052) is the section's routing predicate: kind-ident
+/// names of the `ui.event` family, 0-item case boxes in the element-tree
+/// encoding (`ui.capture({ui.event.click(), …})`, decoded by the emitter);
+/// `ui.event.any` in the set captures every kind. Routing (the compositor's
+/// event half) consults it topmost-first; a section capturing nothing is
+/// event-transparent.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Section {
     pub id: Id,
@@ -261,6 +264,18 @@ pub struct Section {
     pub capture: Vec<String>,
     /// Children in paint order (painter's algorithm: last child on top).
     pub children: Vec<Id>,
+}
+
+impl Section {
+    /// Whether this section captures `kind` (an `ui.event.*` ident name):
+    /// the kind names directly, or the `ui.event.any` wildcard (ADR-0052
+    /// decision 3's routing predicate). A section that captures nothing is
+    /// transparent to every kind.
+    pub fn captures(&self, kind: &str) -> bool {
+        self.capture
+            .iter()
+            .any(|k| k == kind || k == "ui.event.any")
+    }
 }
 
 /// One render operation within a section, in the section's local coordinates
@@ -290,13 +305,15 @@ pub enum DrawOp {
     Image { position: Point, image: Id },
 }
 
-/// A display-protocol message (ADR-0010 decision 1's categories; events —
-/// browser → Mentaculus — arrive with the capture-set vocabulary, 7.4, and
-/// have no variant here yet).
+/// A display-protocol message in the Mentaculus → browser direction
+/// (ADR-0010 decision 1's categories; the browser → Mentaculus direction is
+/// [`Event`], not a `Message`).
 ///
 /// Semantics pinned for the harness's reproducible-cache contract: applying
 /// the message log left to right must land every compositor in the same
-/// display state.
+/// display state — which is why keyboard focus rides [`Message::SetFocus`]
+/// (the [`Message::SetTheme`] mechanic, ADR-0052 decision 4): the last
+/// SetFocus in the log *is* the focus.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Message {
     /// Resource upload — styles, patterns, and images by id; uploading over
@@ -333,4 +350,63 @@ pub enum Message {
         section: Id,
         ops: Vec<DrawOp>,
     },
+    /// Keyboard focus (ADR-0052 decision 4): display state, set by
+    /// Mentaculus — the browser never moves focus on its own account, and
+    /// click-to-focus is a policy spelled in-language off the delivered
+    /// `pointer.down`. Applying a focus change delivers `focus.lost`/
+    /// `focus.gained` events to the affected sections (capture-gated), the
+    /// same single ingress as every event. `None` clears focus.
+    #[cfg_attr(not(test), allow(dead_code))]
+    SetFocus(Option<Id>),
+}
+
+/// One delivered event (ADR-0052): the addressed section plus the routed
+/// kind's value. The envelope (which section was hit) stays compositor-side;
+/// the in-language delivery is the event value alone — these Rust shapes
+/// mirror the glossary boxes (`ui.event.pointer.down(point)`, …), and the
+/// runtime translates the envelope into the receiving view invocation.
+///
+/// The semantic gesture commits (`ui.event.moved`/`resized`/`scrolled`/
+/// `selected`) have no variants yet: their vocabulary is glossary-pinned
+/// (ADR-0052 decision 1) and their browser-side gesture machinery is
+/// follow-up work; variants join when the machinery lands.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Event {
+    pub section: Id,
+    pub kind: EventKind,
+}
+
+/// The routed event kinds (ADR-0052 decision 1's table, minus the deferred
+/// gesture commits). Payload geometry is in the addressed section's local
+/// coordinates; `Key`'s `text` follows the browser key-name convention (the
+/// W3C `KeyboardEvent.key` spelling) and `mods` names `ui.event.mod.*`
+/// idents.
+#[derive(Clone, PartialEq, Debug)]
+pub enum EventKind {
+    PointerDown(#[cfg_attr(not(test), allow(dead_code))] Point),
+    PointerUp(#[cfg_attr(not(test), allow(dead_code))] Point),
+    Click(#[cfg_attr(not(test), allow(dead_code))] Point),
+    Key {
+        #[cfg_attr(not(test), allow(dead_code))]
+        text: String,
+        #[cfg_attr(not(test), allow(dead_code))]
+        mods: Vec<String>,
+    },
+    FocusGained,
+    FocusLost,
+}
+
+impl EventKind {
+    /// The kind's glossary ident — the capture-set member this delivery is
+    /// gated on (the 0-item case box; ADR-0052 decision 2).
+    pub fn ident(&self) -> &'static str {
+        match self {
+            EventKind::PointerDown(_) => "ui.event.pointer.down",
+            EventKind::PointerUp(_) => "ui.event.pointer.up",
+            EventKind::Click(_) => "ui.event.click",
+            EventKind::Key { .. } => "ui.event.key",
+            EventKind::FocusGained => "ui.event.focus.gained",
+            EventKind::FocusLost => "ui.event.focus.lost",
+        }
+    }
 }

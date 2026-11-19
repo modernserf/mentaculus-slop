@@ -238,6 +238,42 @@ pub(crate) fn size_of(m: &Machine, v: &Value, what: &str) -> Result<Size, String
     Ok(Size::new(w, h))
 }
 
+/// A `ui.capture` value (ADR-0052): one slot holding a set of 0-item
+/// `ui.event` kind boxes — the ident names become the protocol capture set
+/// the compositor routes against. `ui.event.any` rides verbatim; the
+/// compositor knows it as the wildcard.
+pub(crate) fn capture_of(m: &Machine, v: &Value, what: &str) -> Result<Vec<String>, String> {
+    let (id, items) = box_parts(v)?;
+    if id != ident_of(m, "ui.capture")? || items.len() != 1 {
+        return Err(format!("{what}: expected a ui.capture with one slot"));
+    }
+    let kinds = items[0]
+        .resolve_map()
+        .map_err(|_| format!("{what}: the kinds slot must be a set"))?;
+    let mut out = Vec::new();
+    for (k, val) in kinds.iter() {
+        if val.is_some() {
+            return Err(format!("{what}: capture kinds are key-only set members"));
+        }
+        let (head, kind_items) = box_parts(k)?;
+        if !kind_items.is_empty() {
+            return Err(format!(
+                "{what}: capture kinds are 0-item ui.event kind boxes"
+            ));
+        }
+        let name = m
+            .idents
+            .name(&head)
+            .ok_or_else(|| format!("{what}: a capture kind's ident has no name"))?
+            .to_string();
+        if !name.starts_with("ui.event.") {
+            return Err(format!("{what}: {name} is not a ui.event kind"));
+        }
+        out.push(name);
+    }
+    Ok(out)
+}
+
 /// A plain two-int list (`[width, height]`) — `pattern.size`, `image.size`.
 pub(crate) fn ints2(v: &Value, what: &str) -> Result<[i64; 2], String> {
     let (id, items) = box_parts(v)?;
