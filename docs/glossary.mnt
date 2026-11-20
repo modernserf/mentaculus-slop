@@ -828,6 +828,15 @@ view(
         text.para([
             "Code that produces a UI for values of a type."
         ])
+        text.para([
+            "A view entity implements view.render — the clause ",
+            text.code("[tree, morph]::"),
+            " producing the element tree, pure, invoked first-solution — and optionally view.handle (",
+            text.code("[morph, event]::"),
+            ", single-solution by construction), the clause the runtime delivers routed events to, one provide extent per event (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            "."
+        ])
     ])
     db.schema(db.schema())
 )
@@ -836,6 +845,11 @@ morph(
     db.doc([
         text.para([
             "Visible representation of a value: value + view + position + parent + optional extra data."
+        ])
+        text.para([
+            "A morph entity carries morph.value, morph.view, morph.position, morph.size, and morph.parent (cardinality one; stored geometry is stdlib point/size, converted at the frame) plus arbitrary additional attrs as its extra data. The view runtime renders each presented morph into a machinery-made frame section and delivers routed events to the view's handle clause (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            ")."
         ])
     ])
     db.schema(db.schema())
@@ -846,6 +860,11 @@ board(
         text.para([
             "2D layout plane (dashboard/slide analogy) on which morphs are positioned."
         ])
+        text.para([
+            "A v1 board is an empty schema marker: morphs point at it via morph.parent and the screen names the presented board via screen.board; board geometry (size, offset, chrome) is deferred with the gesture work (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            ")."
+        ])
     ])
     db.schema(db.schema())
 )
@@ -855,6 +874,11 @@ screen(
     db.doc([
         text.para([
             "2D plane morphs can attach to; moves independently of boards."
+        ])
+        text.para([
+            "The screen is a boot-seeded singleton (db.ident screen.root) whose attrs are the viewport (screen.size) and the presented board (screen.board); the display driver renders it as the scene root (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            ")."
         ])
     ])
     db.schema(db.schema())

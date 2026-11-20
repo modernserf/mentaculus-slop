@@ -30,14 +30,16 @@
 //!   execution follow-up;
 //! - view execution (who *emits* these messages from view code) — 7.3;
 //! - transport and wire format — ADR-0001, undecided;
-//! - the real browser's pixels — this module is the conformance target the
-//!   browser checks against (7.6 golden tests).
+//! - the real browser's pixels — `golden` (7.6) pins this module against
+//!   the published metrics with exact-buffer fixtures; the real browser
+//!   conforms to those goldens.
 //!
 //! Nothing under `render/` depends on the interpreter: it consumes protocol
 //! messages exactly as the future JS compositor will.
 
 pub mod font;
 mod font_data;
+pub mod golden;
 pub mod raster;
 pub mod scene;
 

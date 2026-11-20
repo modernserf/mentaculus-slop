@@ -22,10 +22,9 @@ use super::scene::{Color, TextStyle};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// The metrics resource for one face at one size — the uploadable,
-/// protocol-published summary of the bundled font. Test-only until the
-/// view runtime (7.3) consumes the published metrics; the rasterizer's
-/// text path uses [`cell_scale`] directly.
-#[cfg_attr(not(test), allow(dead_code))]
+/// protocol-published summary of the bundled font. The rasterizer's text
+/// path reads [`cell_scale`] directly; the golden fixtures consume the
+/// published resource ([`metrics_for`], [`measure`], [`wrap`]).
 #[derive(Clone, PartialEq, Debug)]
 pub struct FontMetrics {
     pub font_face: String,
@@ -46,8 +45,9 @@ pub struct FontMetrics {
 
 /// The integer zoom of the bundled 8px cell that `font_size` maps to: whole
 /// multiples render crisply (8 → 1×, 16 → 2×, 24 → 3×, ...); anything else
-/// rounds to the nearest whole multiple, minimum 1. Provisional contract,
-/// pinned by the golden tests once they exist (7.6).
+/// rounds to the nearest whole multiple, minimum 1. Pinned by the golden
+/// fixtures (`golden`, 7.6): the scales fixture renders font sizes 8, 12,
+/// 16, 24, and 3, so the rounding case and the minimum carry bytes.
 pub fn cell_scale(font_size: f64) -> u32 {
     (font_size / 8.0).round().max(1.0) as u32
 }
@@ -55,7 +55,6 @@ pub fn cell_scale(font_size: f64) -> u32 {
 /// The published metrics for `style`'s face and size against the bundled
 /// font. Unknown faces still get the bundled face's metrics — the harness
 /// ships exactly one typeface, and layout must not diverge on face names.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn metrics_for(style: &TextStyle) -> FontMetrics {
     let k = cell_scale(style.font_size);
     FontMetrics {
@@ -72,7 +71,6 @@ pub fn metrics_for(style: &TextStyle) -> FontMetrics {
 /// measurement view code calls. Strings are measured by grapheme clusters
 /// (the language pins UAX #29 for strings); every grapheme advances a full
 /// cell, whatever it renders as.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn measure(text: &str, metrics: &FontMetrics) -> f64 {
     text.graphemes(true).count() as f64 * metrics.advance
 }
@@ -89,7 +87,6 @@ pub fn measure(text: &str, metrics: &FontMetrics) -> f64 {
 ///    own line, overflowing.
 /// 4. Lines carry no leading or trailing spaces. Empty `text` wraps to no
 ///    lines.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn wrap(text: &str, metrics: &FontMetrics, max_width: f64) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     let mut current: Option<String> = None;
@@ -130,7 +127,6 @@ pub fn glyph(c: char) -> Option<&'static [u8; 8]> {
 }
 
 /// Convenience: metrics for the bundled face at `font_size`.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn bundled_metrics(font_face: &str, font_size: f64) -> FontMetrics {
     metrics_for(&TextStyle {
         font_face: font_face.to_string(),
