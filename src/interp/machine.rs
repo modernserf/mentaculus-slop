@@ -433,6 +433,14 @@ pub struct Machine {
     /// no-rollback rule) and never exposed to programs (ADR-0018 decision
     /// 1 — no generator value, seeding/splitting are handler concerns).
     rng: Rng,
+    /// The display-state sends (ADR-0054 decision 6): `ui.focus(m)` /
+    /// `ui.unfocus()` land here through `send`'s native fallthrough — the
+    /// `log` mechanic — and the display driver drains the queue after each
+    /// batch, translating morph refs into `SetFocus` messages on the frame
+    /// sections it assembled (a morph with no rendered frame is a no-op, the
+    /// ADR-0052 deleted-section precedent). Display state is not database
+    /// state: no transaction, no approval flow.
+    pub(crate) display_sends: Vec<Option<uuid::Uuid>>,
     /// Dynamically-registered builtins — test-only in phase 1 (the static
     /// table dispatches by match; a generator builtin needs registration).
     #[cfg(test)]
@@ -653,6 +661,7 @@ impl Machine {
             servicing: Vec::new(),
             cancel: false,
             armed_deadline: None,
+            display_sends: Vec::new(),
             rng: Rng::from_entropy(),
             #[cfg(test)]
             registered: std::collections::HashMap::new(),
@@ -924,6 +933,13 @@ impl Machine {
 
     pub(crate) fn emit(&mut self, line: String) {
         self.emitted.push_back(line);
+    }
+
+    /// Drain `log` output emitted outside any query (the display driver's
+    /// containment diagnostics), in order.
+    #[cfg_attr(not(test), allow(dead_code))] // the driver tests' introspection seam
+    pub(crate) fn drain_emitted(&mut self) -> Vec<String> {
+        self.emitted.drain(..).collect()
     }
 
     /// Begin enumerating solutions of `predicate`, reporting `named` variables
@@ -1544,6 +1560,36 @@ impl Machine {
                     return Flow::Fail;
                 }
             }
+            // ui.focus / ui.unfocus — the display-state sends (ADR-0054
+            // decision 6): root-provided base handlers on the log mechanic,
+            // heads reserved, performed by recording the target for the
+            // display driver to translate into `SetFocus` at the boundary.
+            // No transaction, no approval flow — display state is not
+            // database state; exactly one solution per send. A target that
+            // is not an entity ref (a 0-item box) throws type_mismatch; a
+            // ref with no rendered frame is the driver's no-op (the
+            // ADR-0052 deleted-section precedent).
+            if self.idents.name(id) == Some("ui.focus") && items.len() == 1 {
+                let target = deref_value(&self.subst, &items[0]);
+                match target.resolve_box() {
+                    Ok((morph, items)) if items.is_empty() => {
+                        self.display_sends.push(Some(morph));
+                    }
+                    _ => {
+                        return Flow::Throw(builtins::type_mismatch(
+                            "entity ref",
+                            target.type_name(),
+                        ));
+                    }
+                }
+                self.predicates.push_front(Predicate::Yield);
+                return Flow::Proceed;
+            }
+            if self.idents.name(id) == Some("ui.unfocus") && items.is_empty() {
+                self.display_sends.push(None);
+                self.predicates.push_front(Predicate::Yield);
+                return Flow::Proceed;
+            }
             // db.transact / db.retract — the command vocabulary's generic
             // write (T4.2, ADR-0049): the root-provided base handlers, the
             // environment's standing approval (decision 2 — the REPL's
@@ -1696,6 +1742,12 @@ impl Machine {
             ("random", 1) => builtins::random1(self, args, cont),
             ("random.in_range", 2) => builtins::random_in_range2(self, args, cont),
             ("uuid.now", 1) => builtins::uuid_now1(self, args, cont),
+            // The display-state sends (ADR-0054 decision 6) dispatch on the
+            // log mechanic too: the builtin sends through the channel, the
+            // base handler above records the target, and a user provide on
+            // the head intercepts instead.
+            ("ui.focus", 1) => builtins::ui_focus1(self, args, cont),
+            ("ui.unfocus", 0) => builtins::ui_unfocus0(self, args, cont),
             ("range.to", 3) => builtins::range_to(self, args, cont),
             ("range.through", 3) => builtins::range_through(self, args, cont),
             ("range", 2) => builtins::range_member(self, args, cont),

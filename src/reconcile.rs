@@ -1011,6 +1011,30 @@ impl Reconciler {
     pub fn take_warnings(&mut self) -> Vec<String> {
         std::mem::take(&mut self.warnings)
     }
+
+    /// The last emission's section ids by tree path — pre-order
+    /// (path-of-section-indices, id), the root as the empty path. The path
+    /// indexes **sections among sections** at each level, matching the
+    /// reconciler's own correspondence rule (children match pairwise by
+    /// index among their kind). This is the display driver's envelope table
+    /// (ADR-0054 decision 3/5): the runtime assembled the frames, so the
+    /// section-id → morph mapping is its own assembly walked through the
+    /// shadow. `None` before the first emission.
+    pub fn shadow_paths(&self) -> Option<Vec<(Vec<usize>, u64)>> {
+        let prev = self.prev.as_ref()?;
+        let mut out = Vec::new();
+        fn walk(s: &ShadowSection, path: &mut Vec<usize>, out: &mut Vec<(Vec<usize>, u64)>) {
+            out.push((path.clone(), s.id));
+            for (i, child) in s.sections().into_iter().enumerate() {
+                path.push(i);
+                walk(child, path, out);
+                path.pop();
+            }
+        }
+        let mut path = Vec::new();
+        walk(prev, &mut path, &mut out);
+        Some(out)
+    }
 }
 
 /// Emits an element tree as a full message log — a fresh reconciler's

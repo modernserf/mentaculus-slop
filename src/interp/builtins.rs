@@ -247,6 +247,14 @@ pub const HEAD_NAMES: &[&str] = &[
     "random",
     "random.in_range",
     "uuid.now",
+    // The display-state sends (ADR-0054 decision 6): send-through builtins
+    // on the log mechanic — the base handler records the target for the
+    // display driver, which translates it into `SetFocus` on the morph's
+    // frame section. Heads reserved so a user clause definition can never
+    // split-brain the send (a provide shadows the base handler instead).
+    // Both feed the lowering collision check and seed the printer.
+    "ui.focus",
+    "ui.unfocus",
     "range.to",
     "range.through",
     "range",
@@ -927,6 +935,30 @@ pub fn uuid_now1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     m.send(crate::value::Value::box_(
         crate::idents::id("uuid.now"),
         vec![v],
+    ))
+}
+
+/// `ui.focus(morph)` / `ui.unfocus()` — the display-state sends (ADR-0054
+/// decision 6): send-through builtins on the log mechanic. The bare call
+/// sends through the channel; the root-provided base handler records the
+/// target for the display driver (which translates morph refs into `SetFocus`
+/// on the frame sections it assembled), and a user provide on the head
+/// intercepts innermost-first. No transaction, no approval flow — display
+/// state is not database state (the `SetTheme` mechanic).
+pub fn ui_focus1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let Some(target) = materialize(&m.subst, &args[0]) else {
+        return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
+    };
+    m.send(crate::value::Value::box_(
+        crate::idents::id("ui.focus"),
+        vec![target],
+    ))
+}
+
+pub fn ui_unfocus0(m: &mut Machine, _args: &[Term], _cont: Option<&Cont>) -> Flow {
+    m.send(crate::value::Value::box_(
+        crate::idents::id("ui.unfocus"),
+        Vec::new(),
     ))
 }
 

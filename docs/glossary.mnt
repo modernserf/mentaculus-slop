@@ -839,6 +839,7 @@ view(
         ])
     ])
     db.schema(db.schema())
+    db.schema.attr_required(view.render())
 )
 morph(
     db.id("01a1f02b-1fe5-7088-a294-e28944434976")
@@ -853,6 +854,11 @@ morph(
         ])
     ])
     db.schema(db.schema())
+    db.schema.attr_required(morph.value())
+    db.schema.attr_required(morph.view())
+    db.schema.attr_required(morph.position())
+    db.schema.attr_required(morph.size())
+    db.schema.attr_required(morph.parent())
 )
 board(
     db.id("01a1f02b-1fe5-7088-a294-e28a5f4331c4")
@@ -882,6 +888,191 @@ screen(
         ])
     ])
     db.schema(db.schema())
+    db.schema.attr_required(screen.size())
+)
+
+view.render(
+    db.id("01a1fb3b-569b-719d-a96c-5c0cfc8ba689")
+    db.doc([
+        text.para([
+            "The render clause of a ",
+            text.code("view()"),
+            " entity: a predicate-typed attr — each view implements it as a clause ",
+            text.code("[tree, morph]::"),
+            " binding tree to the element tree presenting the morph (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            "). Pure: the clause reads the checkout and performs nothing — no writes, no use sends — so the driver's first-solution invocation is deterministic (views are pure functions, ADR-0010; pure-program schedules are deterministic, ADR-0045)."
+        ])
+        text.para([
+            "The interface-method pattern: ",
+            text.code("predicate()"),
+            " is not a type expression in the closed type grammar — the predicate-typed attr is the documented exception, ",
+            text.link(db.error.message()),
+            "'s precedent. The runtime reads the stored clause value and applies it — apply([tree, morph], clause)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(predicate())
+    db.constraint(db.constraint.one())
+)
+
+view.handle(
+    db.id("01a1fb3b-569b-719d-a96c-5c0d9bdc8961")
+    db.doc([
+        text.para([
+            "The event-handler clause of a ",
+            text.code("view()"),
+            " entity: a predicate-typed attr — ",
+            text.code("[morph, event]::"),
+            " — the clause the display driver delivers routed events to, one provide extent per event over the stored clause (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            "). Optional: a view without one drops events — undelivered is a normal outcome (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            ")."
+        ])
+        text.para([
+            "Single-solution by construction: the dispatch is a single-clause try-chain over the event shapes (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            " — a multi-clause search is a generator, and every solution's writes are effects that commit). Writes ride the standing command flow; an event carries no authority of its own."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(predicate())
+    db.constraint(db.constraint.one())
+)
+
+screen.size(
+    db.id("01a1fb3b-569b-719d-a96c-5c0e2bbaa682")
+    db.doc([
+        text.para([
+            "The screen singleton's viewport: width and height in logical pixels as a ",
+            text.code("size()"),
+            " value — the display driver sizes the scene root with it (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            "). Required on the screen."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(size())
+    db.constraint(db.constraint.one())
+)
+
+screen.board(
+    db.id("01a1fb3b-569b-719d-a96c-5c0f530509eb")
+    db.doc([
+        text.para([
+            "The presented board: a ref to the ",
+            text.code("board()"),
+            " entity whose morphs the driver renders on the plane — a command re-points it, the next render follows (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            "). Absent: an empty scene."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(board())
+    db.constraint(db.constraint.one())
+)
+
+board.theme(
+    db.id("01a1fb3b-569b-719d-a96c-5c10ad8ab31e")
+    db.doc([
+        text.para([
+            "The board's color theme: a ref to a ",
+            text.link(color.theme()),
+            " entity — the driver sets the scene root's ",
+            text.code("ui.section.theme"),
+            " prop from it, so symbolic color slots resolve at draw time (",
+            text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
+            "). The global selection policy stays open (DESIGN.md row #28); the board-carried prop is the v1 mechanic (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            ")."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(color.theme())
+    db.constraint(db.constraint.one())
+)
+
+morph.value(
+    db.id("01a1fb3b-569b-719d-a96c-5c1108bf54b5")
+    db.doc([
+        text.para([
+            "The value a morph renders: any value — the view reads it through this attr (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            "). Required on morphs. The reference field's buffer lives here — the ADR-0053 fold-in."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+)
+
+morph.view(
+    db.id("01a1fb3b-569b-719d-a96c-5c12d1ac310f")
+    db.doc([
+        text.para([
+            "The view that renders a morph: a ref to a ",
+            text.code("view()"),
+            " entity (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            "). Explicit, not typed — a morph names its view; the many-to-many type–view registry is a future refinement. Required on morphs."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(view())
+    db.constraint(db.constraint.one())
+)
+
+morph.position(
+    db.id("01a1fb3b-569b-719d-a96c-5c13b44b4061")
+    db.doc([
+        text.para([
+            "A morph's top-left in its parent's coordinates, as a stdlib ",
+            text.code("point()"),
+            " value — stored geometry, not the protocol value; ",
+            text.link(ui.position.of()),
+            " converts at the frame (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            "). Required on morphs; changed only by commands until the gesture machinery lands."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(point())
+    db.constraint(db.constraint.one())
+)
+
+morph.size(
+    db.id("01a1fb3b-569b-719d-a96c-5c14071a0d14")
+    db.doc([
+        text.para([
+            "A morph's frame size, as a stdlib ",
+            text.code("size()"),
+            " value — the machinery-made frame section clips the view's tree to it; ",
+            text.link(ui.size.of()),
+            " converts at the frame (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            "). Required on morphs."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(size())
+    db.constraint(db.constraint.one())
+)
+
+morph.parent(
+    db.id("01a1fb3b-569b-719d-a96c-5c1553f91dac")
+    db.doc([
+        text.para([
+            "A morph's exactly-one parent: a board, the screen, or another morph (",
+            text.code("union(board(), screen(), morph())"),
+            "). The driver's v1 assembly presents board-parented and screen-parented morphs; morph-parented instances land with the gesture/plane work (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            "). Required on morphs."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(union(board(), screen(), morph()))
+    db.constraint(db.constraint.one())
 )
 
 ui.primitive(
@@ -987,6 +1178,41 @@ ui.caret(
         test.fail(ui.caret(ui.position(24.0, 0.0), 8.0) = ui.caret(ui.position(25.0, 0.0), 8.0))
     end
 )
+
+ui.focus(
+    db.doc([
+        text.para([
+            "The display-state send: ",
+            text.code("ui.focus(morph)"),
+            " asks the driver's ",
+            text.code("SetFocus"),
+            " on the morph's frame section — keyboard focus is display state, the last ",
+            text.code("SetFocus"),
+            " in the log (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            " decision 4; click-to-focus is the handler's own policy, this the mechanic). Send-through on the log mechanic: the head is reserved, the root-provided base handler records the target for the display driver, a user provide intercepts innermost-first; no transaction, no approval — display state is not database state (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            " decision 6). A target with no rendered frame succeeds as a no-op (the deleted-section precedent)."
+        ])
+    ])
+    db.schema(predicate.builtin())
+)
+
+ui.unfocus(
+    db.doc([
+        text.para([
+            "The display-state clear: ",
+            text.code("ui.unfocus()"),
+            " is ",
+            text.code("SetFocus(nil)"),
+            " — see ",
+            text.link(ui.focus()),
+            "."
+        ])
+    ])
+    db.schema(predicate.builtin())
+)
+
 ui.event(
     db.id("01a1f5ca-5298-7423-9ae4-882642bf086a")
     db.doc([
@@ -5777,25 +6003,19 @@ demo.style.select(
     db.schema(ui.rect.style())
     ui.style.fill_color(color.tint())
 )
-demo.editor.buffer(
-    db.id("01a1f955-a7e1-7183-9972-6e9cd88c7ab5")
+demo.editor.cell(
+    db.id("01a1fb3b-569b-719d-a96c-5c162cfdf019")
     db.doc([
         text.para([
-            "The reference editor's buffer: the string being edited, one grapheme per index (",
-            text.code("string.length"),
-            "'s unit), indexed by ",
-            text.code("demo.editor.caret"),
-            " and ",
-            text.code("demo.editor.anchor"),
-            ". Not stdlib vocabulary: ",
-            text.code("demo.*"),
-            " entities are the renderer demo scene's data, and this one is instance state — the reference gesture's proof that edits flow through the standing command flow (",
+            "The reference field's cell width: the monospace cell the field's geometry arithmetic runs at, in logical pixels (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            "; the wrap-aware general helpers wait for the measurement primitives, 8.7). Extra data on the editor morph — the view's own vocabulary riding the morph entity (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
             ")."
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(string())
+    db.attr.type(float())
     db.constraint(db.constraint.one())
 )
 demo.editor.caret(
@@ -5806,9 +6026,9 @@ demo.editor.caret(
             text.code("string.length"),
             "'s unit). A state attr of the reference gesture (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            ") — see ",
-            text.code("demo.editor.buffer"),
-            "."
+            "); the buffer it indexes lives as ",
+            text.code("morph.value"),
+            " — the ADR-0054 fold-in."
         ])
     ])
     db.schema(db.attr())
@@ -5821,15 +6041,72 @@ demo.editor.anchor(
         text.para([
             "The reference editor's selection anchor: the grapheme index the selection was placed at. The selection is the span between anchor and caret (either order); equal indices are the collapsed case. A state attr of the reference gesture (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            ") — see ",
-            text.code("demo.editor.buffer"),
-            "."
+            "); the buffer it indexes lives as ",
+            text.code("morph.value"),
+            " — the ADR-0054 fold-in."
         ])
     ])
     db.schema(db.attr())
     db.attr.type(int())
     db.constraint(db.constraint.one())
 )
+
+demo.card(
+    db.id("01a1fb3b-569b-719d-a96c-5c17f37c7cc7")
+    db.doc([
+        text.para([
+            "The demo board's card: a minimal value-driven view — the morph's ",
+            text.code("morph.value"),
+            " as a text label on a card rect, sized from ",
+            text.code("morph.size"),
+            ". Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the demo scene's data; this one is the second seeded morph, proving the view model's value-driven half beside the editor (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            ")."
+        ])
+    ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, morph.value(), s)
+        db.datom(morph, morph.size(), size(w, h))
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(4.0, 4.0)
+                    ui.rect.size() => ui.size(w - 8.0, h - 8.0)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(10.0, 12.0)
+                    ui.text.style() => demo.style.body()
+                }, s)
+            ]
+        )
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, morph.value(), "hi"]
+            [m, morph.size(), size(96.0, 40.0)]
+        ])
+        db.datom(demo.card(), view.render(), clause)
+        apply([tree, m], clause)
+        ui.section(_, children) = tree
+        children = [card_rect, label]
+        ui.rect(rprops) = card_rect
+        map.get(ok(ui.size(88.0, 32.0)), rprops, ui.rect.size())
+        ui.text(_, s) = label
+        test.eq("hi", s)
+    end
+)
+
 demo.editor.clear(
     db.id("01a1f955-a7e1-7183-9972-6e9f3b7d9302")
     db.doc([
@@ -5848,11 +6125,11 @@ demo.editor.clear(
 
     test()::
         uuid.now(e)
-        demo.editor.clear(e, demo.editor.buffer())
-        db.transact(_, [[e, demo.editor.buffer(), "x"]])
-        demo.editor.clear(e, demo.editor.buffer())
-        test.fail(db.datom(e, demo.editor.buffer(), "x"))
-        demo.editor.clear(e, demo.editor.buffer())
+        demo.editor.clear(e, morph.value())
+        db.transact(_, [[e, morph.value(), "x"]])
+        demo.editor.clear(e, morph.value())
+        test.fail(db.datom(e, morph.value(), "x"))
+        demo.editor.clear(e, morph.value())
     end
 )
 demo.editor.write(
@@ -5865,11 +6142,11 @@ demo.editor.write(
         ])
     ])
     [state, buffer, caret, anchor]::
-        demo.editor.clear(state, demo.editor.buffer())
+        demo.editor.clear(state, morph.value())
         demo.editor.clear(state, demo.editor.caret())
         demo.editor.clear(state, demo.editor.anchor())
         db.transact(_, [
-            [state, demo.editor.buffer(), buffer]
+            [state, morph.value(), buffer]
             [state, demo.editor.caret(), caret]
             [state, demo.editor.anchor(), anchor]
         ])
@@ -5878,12 +6155,12 @@ demo.editor.write(
     test()::
         uuid.now(e)
         demo.editor.write(e, "hi", 1, 1)
-        test.ok(db.datom(e, demo.editor.buffer(), "hi"))
+        test.ok(db.datom(e, morph.value(), "hi"))
         db.datom(e, demo.editor.caret(), c)
         test.eq(c, 1)
         demo.editor.write(e, "ho", 2, 0)
-        test.fail(db.datom(e, demo.editor.buffer(), "hi"))
-        test.ok(db.datom(e, demo.editor.buffer(), "ho"))
+        test.fail(db.datom(e, morph.value(), "hi"))
+        test.ok(db.datom(e, morph.value(), "ho"))
         db.datom(e, demo.editor.anchor(), a)
         test.eq(a, 0)
     end
@@ -6025,7 +6302,7 @@ demo.editor.insert(
     [state, text]::
         db.datom(state, demo.editor.anchor(), a)
         db.datom(state, demo.editor.caret(), c)
-        db.datom(state, demo.editor.buffer(), s)
+        db.datom(state, morph.value(), s)
         ord.min(lo, a, c)
         ord.max(hi, a, c)
         string.length(w, text)
@@ -6038,12 +6315,12 @@ demo.editor.insert(
         uuid.now(e)
         demo.editor.write(e, "hello", 2, 2)
         demo.editor.insert(e, "X")
-        test.ok(db.datom(e, demo.editor.buffer(), "heXllo"))
+        test.ok(db.datom(e, morph.value(), "heXllo"))
         db.datom(e, demo.editor.caret(), c)
         test.eq(c, 3)
         demo.editor.write(e, "hello", 1, 3)
         demo.editor.insert(e, "!")
-        test.ok(db.datom(e, demo.editor.buffer(), "h!lo"))
+        test.ok(db.datom(e, morph.value(), "h!lo"))
         db.datom(e, demo.editor.caret(), c2)
         test.eq(c2, 2)
         db.datom(e, demo.editor.anchor(), a2)
@@ -6060,7 +6337,7 @@ demo.editor.backspace(
     [state]::
         db.datom(state, demo.editor.anchor(), a)
         db.datom(state, demo.editor.caret(), c)
-        db.datom(state, demo.editor.buffer(), s)
+        db.datom(state, morph.value(), s)
         ord.min(lo, a, c)
         ord.max(hi, a, c)
         try hi > lo
@@ -6080,17 +6357,17 @@ demo.editor.backspace(
         uuid.now(e)
         demo.editor.write(e, "hello", 5, 5)
         demo.editor.backspace(e)
-        test.ok(db.datom(e, demo.editor.buffer(), "hell"))
+        test.ok(db.datom(e, morph.value(), "hell"))
         db.datom(e, demo.editor.caret(), c)
         test.eq(c, 4)
         demo.editor.write(e, "hello", 0, 0)
         demo.editor.backspace(e)
-        test.ok(db.datom(e, demo.editor.buffer(), "hello"))
+        test.ok(db.datom(e, morph.value(), "hello"))
         db.datom(e, demo.editor.caret(), c0)
         test.eq(c0, 0)
         demo.editor.write(e, "hello", 1, 4)
         demo.editor.backspace(e)
-        test.ok(db.datom(e, demo.editor.buffer(), "ho"))
+        test.ok(db.datom(e, morph.value(), "ho"))
         db.datom(e, demo.editor.caret(), c2)
         test.eq(c2, 1)
     end
@@ -6105,7 +6382,7 @@ demo.editor.delete(
     [state]::
         db.datom(state, demo.editor.anchor(), a)
         db.datom(state, demo.editor.caret(), c)
-        db.datom(state, demo.editor.buffer(), s)
+        db.datom(state, morph.value(), s)
         ord.min(lo, a, c)
         ord.max(hi, a, c)
         string.length(n, s)
@@ -6123,15 +6400,15 @@ demo.editor.delete(
         uuid.now(e)
         demo.editor.write(e, "hello", 0, 0)
         demo.editor.delete(e)
-        test.ok(db.datom(e, demo.editor.buffer(), "ello"))
+        test.ok(db.datom(e, morph.value(), "ello"))
         db.datom(e, demo.editor.caret(), c)
         test.eq(c, 0)
         demo.editor.write(e, "hello", 5, 5)
         demo.editor.delete(e)
-        test.ok(db.datom(e, demo.editor.buffer(), "hello"))
+        test.ok(db.datom(e, morph.value(), "hello"))
         demo.editor.write(e, "hello", 1, 4)
         demo.editor.delete(e)
-        test.ok(db.datom(e, demo.editor.buffer(), "ho"))
+        test.ok(db.datom(e, morph.value(), "ho"))
         db.datom(e, demo.editor.caret(), c2)
         test.eq(c2, 1)
     end
@@ -6145,7 +6422,7 @@ demo.editor.move(
     ])
     [state, delta]::
         db.datom(state, demo.editor.caret(), c)
-        db.datom(state, demo.editor.buffer(), s)
+        db.datom(state, morph.value(), s)
         string.length(n, s)
         moved = c + delta
         try moved < 0
@@ -6213,14 +6490,14 @@ demo.editor.key(
         demo.editor.key(e, "backspace", _)
         demo.editor.key(e, "l", {})
         demo.editor.key(e, "o", {})
-        test.ok(db.datom(e, demo.editor.buffer(), "hello"))
+        test.ok(db.datom(e, morph.value(), "hello"))
         demo.editor.key(e, "arrow_left", _)
         demo.editor.key(e, "arrow_left", _)
         demo.editor.key(e, "delete", _)
-        test.ok(db.datom(e, demo.editor.buffer(), "helo"))
+        test.ok(db.datom(e, morph.value(), "helo"))
         demo.editor.key(e, "c", {ui.event.mod.control()})
         demo.editor.key(e, "escape", {})
-        test.ok(db.datom(e, demo.editor.buffer(), "helo"))
+        test.ok(db.datom(e, morph.value(), "helo"))
         db.datom(e, demo.editor.caret(), c)
         test.eq(c, 3)
     end
@@ -6229,15 +6506,20 @@ demo.editor.down(
     db.id("01a1f955-a7e1-7183-9972-6ea910b7af15")
     db.doc([
         text.para([
-            "The pointer press: places the caret at the point (the monospace index math) and collapses the anchor onto it — the press starts a fresh selection, whatever the old one was. The click-to-focus policy that prompts the runtime's ",
-            text.code("SetFocus"),
-            " rides the same delivery (",
+            "The pointer press: places the caret at the point (the monospace index math) and collapses the anchor onto it — the press starts a fresh selection, whatever the old one was — and sends ",
+            text.code("ui.focus(state)"),
+            ": click-to-focus is this handler's own policy (",
             text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            " decision 4); the runtime context is the interactive-morphs follow-up."
+            " decision 4), the display driver translating the send into ",
+            text.code("SetFocus"),
+            " on the morph's frame (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            " decision 6; the send skips the servicing receiver, so it reaches the base handler)."
         ])
     ])
     [state, ui.position(px, _), cell]::
-        db.datom(state, demo.editor.buffer(), s)
+        ui.focus(state)
+        db.datom(state, morph.value(), s)
         demo.editor.index.at(i, px, cell, s)
         demo.editor.write(state, s, i, i)
     end
@@ -6262,7 +6544,7 @@ demo.editor.drag(
         ])
     ])
     [state, ui.position(px, _), cell]::
-        db.datom(state, demo.editor.buffer(), s)
+        db.datom(state, morph.value(), s)
         db.datom(state, demo.editor.anchor(), a)
         demo.editor.index.at(i, px, cell, s)
         demo.editor.write(state, s, i, a)
@@ -6338,7 +6620,7 @@ demo.editor.deliver(
             end,
             [use(ui.event.focus.gained())]
         )
-        test.ok(db.datom(e, demo.editor.buffer(), "h!"))
+        test.ok(db.datom(e, morph.value(), "h!"))
         db.datom(e, demo.editor.caret(), c)
         db.datom(e, demo.editor.anchor(), a)
         test.eq(c, 2)
@@ -6357,9 +6639,33 @@ demo.editor.view(
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
             ")."
         ])
+        text.para([
+            "The field is a ",
+            text.code("view()"),
+            " entity: its render clause wraps this ",
+            text.code("demo.editor.view(tree, morph, cell)"),
+            " spelling with the cell read from the morph's extra data, and its handle clause dispatches to ",
+            text.code("demo.editor.deliver"),
+            " the same way — the ADR-0053 state entity folded into a morph, the buffer as ",
+            text.code("morph.value"),
+            " (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            ")."
+        ])
     ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, demo.editor.cell(), cell)
+        demo.editor.view(tree, morph, cell)
+    end
+
+    view.handle(morph, event)::
+        db.datom(morph, demo.editor.cell(), cell)
+        demo.editor.deliver(morph, event, cell)
+    end
     [out, state, cell]::
-        db.datom(state, demo.editor.buffer(), s)
+        db.datom(state, morph.value(), s)
         db.datom(state, demo.editor.caret(), c)
         db.datom(state, demo.editor.anchor(), a)
         ord.min(lo, a, c)
@@ -6372,7 +6678,6 @@ demo.editor.view(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
                 ui.section.size() => ui.size(240.0, 8.0)
-                ui.section.theme() => demo.theme.classic()
                 ui.section.capture() => ui.capture(
                     {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
                 )

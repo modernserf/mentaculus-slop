@@ -26,6 +26,8 @@ mod lexer;
 mod parser;
 mod reconcile; // the view runtime's diff half: the reconciler (wave 4 item 7.3)
 mod render; // the reference compositor (ADR-0010 harness, wave 4 item 7.2)
+#[cfg_attr(not(test), allow(dead_code))] // the browser shell (7.10's WASM binding) consumes it next
+mod runtime; // the display driver: the view runtime loop (ADR-0054, wave 4 item 7.12)
 mod storage; // the durable log: append-and-replay frame file (ADR-0050, wave 5 item 6.2)
 #[cfg_attr(not(test), allow(dead_code))] // consumed by doc-test drift checks
 mod validator;
@@ -134,6 +136,13 @@ fn main() {
                 }
             }
         },
+        Some("board-demo") => {
+            let path = args.get(1).map(String::as_str).unwrap_or("board.bmp");
+            if let Err(e) = runtime::board_demo(path) {
+                eprintln!("mentaculus: {e}");
+                std::process::exit(1);
+            }
+        }
         Some("mint") => {
             let input = args
                 .get(1)
@@ -149,7 +158,7 @@ fn main() {
         }
         Some(other) => {
             eprintln!(
-                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [--log PATH [--dev]] [render-glossary [input [output]] | render-demo [--bless | out.bmp] | mint [file]]; no args starts the REPL)"
+                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [--log PATH [--dev]] [render-glossary [input [output]] | render-demo [--bless | out.bmp] | board-demo [out.bmp] | mint [file]]; no args starts the REPL)"
             );
             std::process::exit(2);
         }

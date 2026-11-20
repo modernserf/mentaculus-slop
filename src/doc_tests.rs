@@ -314,7 +314,9 @@ fn text_editing_gesture_end_to_end() {
     let mut machine = crate::glossary::load_glossary_machine(&text);
 
     // The state entity: one write of the boundary-internal path (test
-    // setup, ADR-0049 decision 5's boundary-internal arm).
+    // setup, ADR-0049 decision 5's boundary-internal arm). ADR-0054's
+    // fold-in: the buffer lives as morph.value, the cell width as extra
+    // data.
     let state = uuid::Uuid::now_v7();
     let attr = |name: &str| machine.idents.resolve(name).expect("attr resolved");
     machine
@@ -323,7 +325,7 @@ fn text_editing_gesture_end_to_end() {
                 (
                     crate::db::Op::Assert,
                     state,
-                    attr("demo.editor.buffer"),
+                    attr("morph.value"),
                     crate::value::Value::string(String::new()),
                 ),
                 (
@@ -338,13 +340,19 @@ fn text_editing_gesture_end_to_end() {
                     attr("demo.editor.anchor"),
                     crate::value::Value::int(0),
                 ),
+                (
+                    crate::db::Op::Assert,
+                    state,
+                    attr("demo.editor.cell"),
+                    crate::value::Value::float(8.0),
+                ),
             ],
             crate::value::Value::string("editor test setup".into()),
         )
         .expect("setup commits");
     // Every later ask self-locates the state entity: exactly one entity
-    // carries a demo.editor.buffer datom.
-    const STATE: &str = "db.datom(e, demo.editor.buffer(), _b)";
+    // carries a demo.editor.cell datom (the editor morph's extra data).
+    const STATE: &str = "db.datom(e, demo.editor.cell(), _cell)";
 
     // Emit the view (a fresh reconciler's first emission: the full log).
     let solve_tree = |machine: &mut crate::interp::machine::Machine| -> crate::value::Value {
@@ -353,6 +361,14 @@ fn text_editing_gesture_end_to_end() {
     };
     let mut reconciler = crate::reconcile::Reconciler::new();
     let mut comp = crate::render::Compositor::new();
+    // The classic theme, applied as display state (the SetTheme mechanic):
+    // the field's sections used to carry the theme prop themselves, but as
+    // a frame's child that prop is root-only — under ADR-0054 the board
+    // carries it and the driver emits SetTheme; this test pins the mechanic
+    // directly.
+    comp.apply(&crate::render::Message::SetTheme(
+        crate::render::Theme::classic(),
+    ));
     let mut emit = |reconciler: &mut crate::reconcile::Reconciler,
                     comp: &mut crate::render::Compositor,
                     machine: &mut crate::interp::machine::Machine|
@@ -491,7 +507,7 @@ fn text_editing_gesture_end_to_end() {
     let sols = run(
         &mut machine,
         &format!(
-            "{STATE}, db.datom(e, demo.editor.buffer(), b), db.datom(e, demo.editor.caret(), c), db.datom(e, demo.editor.anchor(), a)"
+            "{STATE}, db.datom(e, morph.value(), b), db.datom(e, demo.editor.caret(), c), db.datom(e, demo.editor.anchor(), a)"
         ),
     );
     assert_eq!(
@@ -516,9 +532,14 @@ fn text_editing_gesture_end_to_end() {
     assert!(ink, "the buffer text paints");
 
     // 6. The reproducible-cache invariant holds for the delta path: a
-    //    fresh compositor fed the whole log paints identically.
+    //    fresh compositor fed the whole log paints identically. The theme
+    //    rides as display state here (see the SetTheme note above) — in the
+    //    driver it rides the log, from the board-carried root prop.
     let mut fresh = crate::render::Compositor::new();
     fresh.apply_log(reconciler.log());
+    fresh.apply(&crate::render::Message::SetTheme(
+        crate::render::Theme::classic(),
+    ));
     fresh.apply(&crate::render::Message::SetFocus(Some(root)));
     let fb2 = fresh.paint(crate::render::Size::new(240.0, 8.0), 2);
     assert_eq!(fb.data, fb2.data, "first emission + deltas == the full log");
@@ -1367,10 +1388,14 @@ fn glossary_entry_count() {
     // ui.event.text kind cases, the ui.caret value and the ui.section.caret
     // property attr, and the demo.editor reference field (its state attrs,
     // splice/index/mods/edit helpers, the key and deliver dispatches, and
-    // the view), plus demo.style.select
+    // the view), plus demo.style.select; 13 more for the view runtime
+    // (7.12, ADR-0054): the morph/screen/board attr vocabulary (five morph
+    // attrs, screen.size/board, board.theme — demo.editor.buffer retired
+    // into morph.value, demo.editor.cell joining), view.render/handle,
+    // the ui.focus/ui.unfocus display sends, and the demo.card view
     assert_eq!(
         entries.len(),
-        305,
+        318,
         "glossary entry count changed; update this test deliberately"
     );
 }
