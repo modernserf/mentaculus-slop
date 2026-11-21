@@ -1,0 +1,8 @@
+# The WASM core's stack: the machine's view invocation recurses (the
+# interpreter drives clause calls through the task table's continuations),
+# and the linker default (1 MB) overflows in the browser — the overflow
+# writes past the stack-first region into the heap, corrupting whatever
+# lives there (the reconciler's message log, at render time). 32 MB of
+# linear memory is cheap against the same machine's heap.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-args=-z stack-size=33554432"]

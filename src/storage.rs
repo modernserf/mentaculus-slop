@@ -176,7 +176,7 @@ fn take_u32(buf: &[u8]) -> Result<(u32, usize), CodecError> {
 
 /// Serialize a whole frame (header + payload) — also the unit the tests
 /// corrupt.
-fn encode_frame(seq: u32, frame: &Frame) -> Vec<u8> {
+pub fn encode_frame(seq: u32, frame: &Frame) -> Vec<u8> {
     let mut payload = Vec::new();
     encode_payload(frame, &mut payload);
     let mut out = Vec::with_capacity(HEADER + payload.len());
@@ -189,6 +189,151 @@ fn encode_frame(seq: u32, frame: &Frame) -> Vec<u8> {
     put_u32(&mut out, crc32(&crc_input));
     out.extend_from_slice(&payload);
     out
+}
+
+/// The parse result over stored log bytes ([`parse_log`]).
+pub struct LogParse {
+    /// Every complete, checksum-valid frame, in log order.
+    pub frames: Vec<Frame>,
+    /// The next frame's sequence number (the frames read count).
+    pub next_seq: u32,
+    /// The valid prefix length: everything after it is torn tail. The crash
+    /// posture (ADR-0050 decision 6) is the caller's to apply — the file
+    /// binding truncates in place; a substrate binding (ADR-0051 decision
+    /// 2) rewrites the stored bytes to this length.
+    pub valid_len: usize,
+}
+
+/// A log-bytes parse failure: bad magic, or corruption with a live frame
+/// after it — the loud case (ADR-0050's crash posture: mid-log corruption
+/// fails the load, torn tails truncate).
+#[derive(Debug)]
+pub enum ParseError {
+    BadMagic,
+    Corrupt { offset: u64, detail: String },
+}
+
+/// Parse stored log bytes (from the magic on): every frame plus the crash
+/// posture's verdict. Pure — no I/O — so the file binding and the browser
+/// substrate binding parse identically (byte-mirrored by construction, the
+/// opfs-smoke gate's discipline carried into the real binding).
+pub fn parse_log(bytes: &[u8]) -> Result<LogParse, ParseError> {
+    if bytes.len() < MAGIC.len() || bytes[..MAGIC.len()] != MAGIC {
+        return Err(ParseError::BadMagic);
+    }
+    let mut frames = Vec::new();
+    let mut pos = MAGIC.len() as u64;
+    let mut expected_seq = 0u32;
+    let mut valid_len = MAGIC.len();
+    loop {
+        if pos as usize == bytes.len() {
+            break; // clean end
+        }
+        let remain = bytes.len() - pos as usize;
+        // trailing damage, nothing live after it: the log ends at the last
+        // complete frame — the caller truncates to `valid_len`
+        let torn = |valid_len: &mut usize, frames: &[Frame], pos: u64| {
+            *valid_len = if frames.is_empty() {
+                MAGIC.len()
+            } else {
+                pos as usize
+            };
+        };
+        if remain < HEADER {
+            torn(&mut valid_len, &frames, pos);
+            break;
+        }
+        let at = pos as usize;
+        let seq = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let len = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap());
+        let crc = u32::from_le_bytes(bytes[at + 8..at + 12].try_into().unwrap());
+        let payload_end = at + HEADER + len as usize;
+        let checksum_ok = len >= MIN_PAYLOAD && payload_end <= bytes.len() && {
+            let mut input = Vec::with_capacity(8 + len as usize);
+            input.extend_from_slice(&bytes[at..at + 8]);
+            input.extend_from_slice(&bytes[at + HEADER..payload_end]);
+            crc32(&input) == crc
+        };
+        if !checksum_ok {
+            // Trailing damage or mid-file corruption? Scan forward for
+            // a valid later frame (right sequence, sane length, good
+            // checksum): found — the log is corrupt, loudly; not found
+            // — everything from here is torn, truncate.
+            let mut scan = at + 1;
+            let mut live_after = false;
+            while scan + HEADER <= bytes.len() {
+                let s = u32::from_le_bytes(bytes[scan..scan + 4].try_into().unwrap());
+                let l = u32::from_le_bytes(bytes[scan + 4..scan + 8].try_into().unwrap());
+                let end = scan + HEADER + l as usize;
+                if s == expected_seq + 1 && l >= MIN_PAYLOAD && end <= bytes.len() {
+                    let mut input = Vec::with_capacity(8 + l as usize);
+                    input.extend_from_slice(&bytes[scan..scan + 8]);
+                    input.extend_from_slice(&bytes[scan + HEADER..end]);
+                    if crc32(&input)
+                        == u32::from_le_bytes(bytes[scan + 8..scan + 12].try_into().unwrap())
+                    {
+                        live_after = true;
+                        break;
+                    }
+                }
+                scan += 1;
+            }
+            if live_after {
+                return Err(ParseError::Corrupt {
+                    offset: pos,
+                    detail: format!(
+                        "damaged frame {} with a valid frame {} after it",
+                        seq,
+                        expected_seq + 1
+                    ),
+                });
+            }
+            torn(&mut valid_len, &frames, pos);
+            break;
+        }
+        let frame =
+            decode_payload(&bytes[at + HEADER..payload_end]).map_err(|e| ParseError::Corrupt {
+                offset: pos,
+                detail: format!("checksum-valid frame failed to decode: {e}"),
+            })?;
+        if seq != expected_seq {
+            return Err(ParseError::Corrupt {
+                offset: pos,
+                detail: format!("frame sequence break: got {seq}, expected {expected_seq}"),
+            });
+        }
+        expected_seq += 1;
+        pos = payload_end as u64;
+        valid_len = pos as usize;
+        frames.push(frame);
+    }
+    Ok(LogParse {
+        frames,
+        next_seq: expected_seq,
+        valid_len,
+    })
+}
+
+/// The storage seam (ADR-0050's engine-internal, substrate-agnostic seam;
+/// the point ADR-0051 decision 2 binds): append one committed frame. The
+/// file log is the native binding (6.2); the browser shell binds a
+/// JS-substrate implementation over it.
+pub trait LogSink: std::fmt::Debug {
+    fn append(&mut self, frame: &Frame) -> Result<(), StorageError>;
+}
+
+impl LogSink for FrameLog {
+    fn append(&mut self, frame: &Frame) -> Result<(), StorageError> {
+        FrameLog::append(self, frame)
+    }
+}
+
+/// An already-boxed sink is a sink — the substrate constructor hands the
+/// machine a boxed dyn sink and the boot path re-wraps it.
+impl LogSink for Box<dyn LogSink> {
+    fn append(&mut self, frame: &Frame) -> Result<(), StorageError> {
+        (**self).append(frame)
+    }
 }
 
 /// The open log: the frames read at open, plus the append handle. `Db`
@@ -207,7 +352,8 @@ impl FrameLog {
     /// crash posture (truncate a torn tail; fail loudly on mid-file
     /// corruption), and return the frames plus the append handle. A fresh
     /// file gets its magic written (and synced) immediately, so the next
-    /// open sees a valid, empty log.
+    /// open sees a valid, empty log. The parse itself is [`parse_log`] —
+    /// the pure half the browser substrate binding shares.
     pub fn open(path: &Path) -> Result<(Vec<Frame>, FrameLog), StorageError> {
         let mut file = std::fs::OpenOptions::new()
             .read(true)
@@ -230,106 +376,24 @@ impl FrameLog {
                 },
             ));
         }
-        if bytes.len() < MAGIC.len() || bytes[..MAGIC.len()] != MAGIC {
-            return Err(StorageError::BadMagic {
+        let parse = parse_log(&bytes).map_err(|e| match e {
+            ParseError::BadMagic => StorageError::BadMagic {
                 path: path.to_path_buf(),
-            });
-        }
-        let mut frames = Vec::new();
-        let mut pos = MAGIC.len() as u64;
-        let mut expected_seq = 0u32;
-        loop {
-            if pos as usize == bytes.len() {
-                break; // clean end
-            }
-            let remain = bytes.len() - pos as usize;
-            let torn = |frames: &[Frame], file: &mut std::fs::File| -> std::io::Result<()> {
-                // trailing damage, nothing live after it: the log ends at
-                // the last complete frame — truncate the torn bytes away
-                let end = if frames.is_empty() {
-                    MAGIC.len() as u64
-                } else {
-                    pos
-                };
-                file.set_len(end)?;
-                file.seek(SeekFrom::Start(end))?;
-                Ok(())
-            };
-            if remain < HEADER {
-                torn(&frames, &mut file)?;
-                break;
-            }
-            let at = pos as usize;
-            let seq = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
-            let len = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap());
-            let crc = u32::from_le_bytes(bytes[at + 8..at + 12].try_into().unwrap());
-            let payload_end = at + HEADER + len as usize;
-            let checksum_ok = len >= MIN_PAYLOAD && payload_end <= bytes.len() && {
-                let mut input = Vec::with_capacity(8 + len as usize);
-                input.extend_from_slice(&bytes[at..at + 8]);
-                input.extend_from_slice(&bytes[at + HEADER..payload_end]);
-                crc32(&input) == crc
-            };
-            if !checksum_ok {
-                // Trailing damage or mid-file corruption? Scan forward for
-                // a valid later frame (right sequence, sane length, good
-                // checksum): found — the log is corrupt, loudly; not found
-                // — everything from here is torn, truncate.
-                let mut scan = at + 1;
-                let mut live_after = false;
-                while scan + HEADER <= bytes.len() {
-                    let s = u32::from_le_bytes(bytes[scan..scan + 4].try_into().unwrap());
-                    let l = u32::from_le_bytes(bytes[scan + 4..scan + 8].try_into().unwrap());
-                    let end = scan + HEADER + l as usize;
-                    if s == expected_seq + 1 && l >= MIN_PAYLOAD && end <= bytes.len() {
-                        let mut input = Vec::with_capacity(8 + l as usize);
-                        input.extend_from_slice(&bytes[scan..scan + 8]);
-                        input.extend_from_slice(&bytes[scan + HEADER..end]);
-                        if crc32(&input)
-                            == u32::from_le_bytes(bytes[scan + 8..scan + 12].try_into().unwrap())
-                        {
-                            live_after = true;
-                            break;
-                        }
-                    }
-                    scan += 1;
-                }
-                if live_after {
-                    return Err(StorageError::Corrupt {
-                        offset: pos,
-                        detail: format!(
-                            "damaged frame {} with a valid frame {} after it",
-                            seq,
-                            expected_seq + 1
-                        ),
-                    });
-                }
-                torn(&frames, &mut file)?;
-                break;
-            }
-            let frame = decode_payload(&bytes[at + HEADER..payload_end]).map_err(|e| {
-                StorageError::Corrupt {
-                    offset: pos,
-                    detail: format!("checksum-valid frame failed to decode: {e}"),
-                }
-            })?;
-            if seq != expected_seq {
-                return Err(StorageError::Corrupt {
-                    offset: pos,
-                    detail: format!("frame sequence break: got {seq}, expected {expected_seq}"),
-                });
-            }
-            expected_seq += 1;
-            pos = payload_end as u64;
-            frames.push(frame);
+            },
+            ParseError::Corrupt { offset, detail } => StorageError::Corrupt { offset, detail },
+        })?;
+        // The crash posture, applied to the file: everything past the valid
+        // prefix is torn tail — truncate it away, then append from the end.
+        if bytes.len() > parse.valid_len {
+            file.set_len(parse.valid_len as u64)?;
         }
         file.seek(SeekFrom::End(0))?;
         Ok((
-            frames,
+            parse.frames,
             FrameLog {
                 file,
                 path: path.to_path_buf(),
-                next_seq: expected_seq,
+                next_seq: parse.next_seq,
             },
         ))
     }

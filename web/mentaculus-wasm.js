@@ -1,0 +1,199 @@
+// Mentaculus WASM loader — the ADR-0051 shell's shared binding layer.
+// Plain script (no modules): the page loads it via <script>, the
+// SharedWorker via importScripts. Defines `MentaculusWasm` on the global.
+//
+// One module, two instantiations (ADR-0051 decision 1): the worker hosts the
+// machine session (ment_session_*), each window hosts the compositor
+// (ment_compositor_*) — the same Rust rasterizer the goldens pin, so
+// browser conformance is by construction.
+//
+// The ABI (src/web.rs) is hand-rolled extern "C": strings go in as
+// (ptr, len) via ment_alloc; string/array returns stage in an output buffer
+// and come back as (ment_out_ptr, length). The host's substrate imports
+// (env.ment_host_*) are supplied by the caller. uuid's two JS imports
+// (__wbg_getRandomValues, __wbg_now) are shimmed by name prefix; the
+// wasm-bindgen runtime machinery that bindgen's post-pass would normally
+// rewrite away (externref table helpers) is stubbed loudly — no code path in
+// this shell crosses a JS value boundary, and if one ever does, the stub
+// throws rather than lying.
+
+(function (global) {
+  'use strict';
+
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+
+  /// One instantiated module plus its typed wrappers. `hostEnv` supplies the
+  /// substrate imports (env.ment_host_init/append/truncate) — the worker's
+  /// are storage-backed; the window's are never called (stubs).
+  /// `urlOrBytes`: a URL (fetch) or raw bytes (node smoke tooling).
+  async function load(urlOrBytes, hostEnv) {
+    const bytes =
+      typeof urlOrBytes === 'string'
+        ? await fetch(urlOrBytes).then((r) => {
+            if (!r.ok) throw new Error(`fetching ${urlOrBytes}: ${r.status}`);
+            return r.arrayBuffer();
+          })
+        : urlOrBytes;
+    const module = await WebAssembly.compile(bytes);
+
+    // The import object is env-only — verify before instantiate so a
+    // dependency bump that adds non-env imports fails loudly at load instead
+    // of mysteriously at call time.
+    const env = {};
+    for (const name of [
+      'ment_host_init',
+      'ment_host_append',
+      'ment_host_truncate',
+      'ment_host_panic',
+      'ment_host_random',
+      'ment_host_now',
+    ]) {
+      if (typeof hostEnv[name] !== 'function') {
+        throw new Error(`MentaculusWasm.load: missing host import env.${name}`);
+      }
+      env[name] = hostEnv[name];
+    }
+    for (const imp of WebAssembly.Module.imports(module)) {
+      if (imp.module === 'env') continue;
+      throw new Error(
+        `unexpected wasm import: ${imp.module}.${imp.name} — the shell's ABI is env-only ` +
+          '(no JS values cross it; see src/ids.rs for the entropy seam)',
+      );
+    }
+    const instance = await WebAssembly.instantiate(module, { env });
+    return new Bound(instance);
+  }
+
+  class Bound {
+    constructor(instance) {
+      this.exports = instance.exports;
+      this.memory = instance.exports.memory;
+    }
+
+    // ---- memory ----------------------------------------------------------
+
+    readStr(ptr, len) {
+      return decoder.decode(new Uint8Array(this.memory.buffer, ptr, len));
+    }
+
+    /// Copy bytes OUT of WASM memory (an import's pointer argument — copy
+    /// before anything else can grow the memory).
+    readBytes(ptr, len) {
+      return new Uint8Array(this.memory.buffer, ptr, len).slice(0);
+    }
+
+    /// Copy bytes into WASM memory: [ptr, len]; ment_free when consumed.
+    writeBytes(bytes) {
+      const ptr = this.exports.ment_alloc(bytes.length || 1);
+      if (bytes.length) {
+        new Uint8Array(this.memory.buffer, ptr, bytes.length).set(bytes);
+      }
+      return [ptr, bytes.length];
+    }
+
+    writeStr(s) {
+      return this.writeBytes(encoder.encode(s));
+    }
+
+    /// The staged output, copied out — call right after the export that
+    /// returned the length (the next stage may reallocate the buffer).
+    takeStaged(len) {
+      const ptr = this.exports.ment_out_ptr();
+      if (!ptr || !len) return new Uint8Array(0);
+      return new Uint8Array(this.memory.buffer, ptr, len).slice(0);
+    }
+
+    takeStagedStr(len) {
+      return len ? decoder.decode(this.takeStaged(len)) : '';
+    }
+
+    readError() {
+      const len = this.exports.ment_error_len();
+      return len ? this.takeStagedStr(len) : null;
+    }
+
+    // ---- the machine session (worker side) --------------------------------
+
+    /// Boot a session over the stored log bytes (empty = fresh machine).
+    /// Throws with the staged error when the boot fails.
+    session(logBytes, dev) {
+      const x = this.exports;
+      const [ptr, len] = this.writeBytes(logBytes);
+      const sptr = x.ment_session_new(ptr, len, dev ? 1 : 0);
+      x.ment_free(ptr, len);
+      if (!sptr) throw new Error(this.readError() || 'session boot failed');
+      // Every closure below must close over **sptr** — the session pointer —
+      // NOT the outer `ptr` (the freed input buffer): dereferencing that as a
+      // Session reads freed memory, and every downstream symptom (garbage
+      // log lengths, OOB traps mid-serialization) was exactly that.
+      return {
+        ptr: sptr,
+        free: () => x.ment_session_free(sptr),
+        root: () => x.ment_root(sptr),
+        messages: () => {
+          const n = x.ment_messages(sptr);
+          return this.takeStagedStr(n);
+        },
+        render: () => {
+          const n = x.ment_render(sptr);
+          return this.takeStagedStr(n);
+        },
+        deliverBatch: (eventsJson) => {
+          const [p, l] = this.writeStr(eventsJson);
+          const n = x.ment_deliver_batch(sptr, p, l);
+          x.ment_free(p, l);
+          return this.takeStagedStr(n);
+        },
+        resize: (w, h) => this.takeStagedStr(x.ment_resize(sptr, w, h)),
+      };
+    }
+
+    // ---- the compositor (window side) --------------------------------------
+
+    compositor() {
+      const x = this.exports;
+      const c = x.ment_compositor_new();
+      const comp = {
+        free: () => x.ment_compositor_free(c),
+        apply: (msgsJson) => {
+          const [p, l] = this.writeStr(msgsJson);
+          const rc = x.ment_compositor_apply(c, p, l);
+          x.ment_free(p, l);
+          if (rc !== 0) throw new Error(this.readError() || 'compositor apply failed');
+        },
+        applyLog: (msgsJson) => {
+          const [p, l] = this.writeStr(msgsJson);
+          const rc = x.ment_compositor_apply_log(c, p, l);
+          x.ment_free(p, l);
+          if (rc !== 0) throw new Error(this.readError() || 'compositor apply_log failed');
+        },
+        warnings: () => {
+          const n = x.ment_compositor_warnings(c);
+          return this.takeStagedStr(n);
+        },
+        paint: (w, h, scale) => {
+          const len = x.ment_compositor_paint(c, w, h, scale);
+          return this.takeStaged(len);
+        },
+        sectionW: (id) => x.ment_compositor_section_w(c, id),
+        sectionH: (id) => x.ment_compositor_section_h(c, id),
+        pointerDown: (x_, y_) => x.ment_compositor_pointer_down(c, x_, y_),
+        pointerMove: (x_, y_) => x.ment_compositor_pointer_move(c, x_, y_),
+        pointerUp: (x_, y_) => x.ment_compositor_pointer_up(c, x_, y_),
+        key: (text, modsMask) => {
+          const [p, l] = this.writeStr(text);
+          x.ment_compositor_key(c, p, l, modsMask);
+          x.ment_free(p, l);
+        },
+        takeEvents: () => {
+          const n = x.ment_compositor_take_events(c);
+          return this.takeStagedStr(n);
+        },
+      };
+      return comp;
+    }
+  }
+
+  global.MentaculusWasm = { load };
+})(globalThis);

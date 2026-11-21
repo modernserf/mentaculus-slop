@@ -463,7 +463,7 @@ impl Rng {
             u64::from_le_bytes(u.as_bytes()[8..16].try_into().expect("uuid is 16 bytes"))
         };
         let mut rng = Rng {
-            state: mix(uuid::Uuid::now_v7()) ^ mix(uuid::Uuid::now_v7()),
+            state: mix(crate::ids::now_v7()) ^ mix(crate::ids::now_v7()),
         };
         if rng.state == 0 {
             // splitmix64's forbidden state (the addend maps it back to 0)
@@ -561,25 +561,84 @@ impl Machine {
     ///   frames replay identically over it).
     pub fn open(path: &std::path::Path, dev: bool) -> Result<Self, String> {
         let (frames, log) = crate::storage::FrameLog::open(path).map_err(|e| e.to_string())?;
+        Self::load(frames, log, &path.display().to_string(), dev)
+    }
+
+    /// The three regimes over arbitrary log bytes plus a sink — the
+    /// substrate binding's constructor (ADR-0051 decision 2). `bytes` is
+    /// the stored log image (empty = fresh); `sink` receives every later
+    /// commit. The caller has already applied the crash posture to the
+    /// substrate ([`crate::storage::parse_log`]'s `valid_len` is its
+    /// instruction; replay through the ordinary write path re-attests it).
+    pub fn open_bytes(
+        bytes: &[u8],
+        dev: bool,
+        sink: impl crate::storage::LogSink + 'static,
+        what: &str,
+    ) -> Result<Self, String> {
+        let frames = if bytes.is_empty() {
+            // Fresh substrate: nothing to parse; the boot below records the
+            // magic + the boot frames through the sink.
+            Vec::new()
+        } else {
+            crate::storage::parse_log(bytes)
+                .map_err(|e| match e {
+                    crate::storage::ParseError::BadMagic => {
+                        format!("log at {what}: not a mentaculus log (bad magic)")
+                    }
+                    crate::storage::ParseError::Corrupt { offset, detail } => {
+                        format!("log at {what} corrupt at {offset}: {detail}")
+                    }
+                })?
+                .frames
+        };
+        Self::load(frames, sink, what, dev)
+    }
+
+    /// Shared load: the three boot regimes over parsed frames plus the
+    /// append sink — the file path and the substrate path, identically
+    /// (the seam's point).
+    fn load(
+        frames: Vec<crate::storage::Frame>,
+        sink: impl crate::storage::LogSink + 'static,
+        what: &str,
+        dev: bool,
+    ) -> Result<Self, String> {
         if frames.is_empty() {
-            let (db, checkout) = Self::boot_from_source(Some(log));
+            let (db, checkout) = Self::boot_from_source(Some(Box::new(sink)));
             Ok(Self::assemble(db, checkout))
         } else if dev {
             let (mut db, mut checkout) = Self::boot_from_source(None);
             for frame in &frames {
                 if !crate::db::is_boot_tx(&frame.tx) {
                     db.replay_transact(&mut checkout, frame.datoms.clone(), frame.tx)
-                        .map_err(|e| format!("replay failed at {}: {e:?}", log.path().display()))?;
+                        .map_err(|e| format!("replay failed at {}: {e:?}", what))?;
                 }
             }
-            db.attach_sink(log);
+            db.attach_sink(sink);
             Ok(Self::assemble(db, checkout))
         } else {
             let mut db = Db::replay_frames(&frames)
-                .map_err(|e| format!("replay failed at {}: {e:?}", log.path().display()))?;
-            db.attach_sink(log);
+                .map_err(|e| format!("replay failed at {}: {e:?}", what))?;
+            db.attach_sink(sink);
             let checkout = db.checkout();
             Ok(Self::assemble(db, checkout))
+        }
+    }
+
+    /// Sync committed `db.ident` datoms into the ident table — the post-load
+    /// walk the REPL's `:load` runs (ADR-0023(a)'s third sync point): loaded
+    /// names resolve and render by name. No-op-cost on a fresh boot (the
+    /// walk just ran); cheap otherwise.
+    pub fn sync_ident_datoms(&mut self) {
+        let ident_datoms: Vec<Datom> = self
+            .checkout
+            .datoms(None, Some(crate::idents::DB_IDENT), None)
+            .collect();
+        for d in ident_datoms {
+            if let Ok(name) = d.value.resolve_string() {
+                self.idents.register_entity(d.entity, name);
+            }
         }
     }
 
@@ -588,7 +647,7 @@ impl Machine {
     /// schema graph) plus the message-table seed load (Boot 3). `sink`
     /// attaches before the seeds when the session is durable on a fresh
     /// log, so the boot frames themselves are recorded.
-    fn boot_from_source(sink: Option<crate::storage::FrameLog>) -> (Db, Checkout) {
+    fn boot_from_source(sink: Option<Box<dyn crate::storage::LogSink>>) -> (Db, Checkout) {
         let mut db = match sink {
             Some(log) => Db::new_durable(log),
             None => Db::new(),
@@ -670,16 +729,9 @@ impl Machine {
         // planned lookup's attr shape): the database's db.ident record wins
         // over any lowering-registered literal name (renames are metadata
         // edits); non-string values skip silently, everything else is
-        // authoritative (ADR-0023(a)).
-        let ident_datoms: Vec<Datom> = machine
-            .checkout
-            .datoms(None, Some(crate::idents::DB_IDENT), None)
-            .collect();
-        for d in ident_datoms {
-            if let Ok(name) = d.value.resolve_string() {
-                machine.idents.register_entity(d.entity, name);
-            }
-        }
+        // authoritative (ADR-0023(a)). The same walk re-runs after every
+        // glossary load ([`Self::sync_ident_datoms`]).
+        machine.sync_ident_datoms();
         #[cfg(test)]
         machine.register_builtin("__test.gen", 1, builtins::test_gen);
         #[cfg(test)]
@@ -1552,7 +1604,7 @@ impl Machine {
             // primitive; the box tag is the uuid).
             if self.idents.name(id) == Some("uuid.now") && items.len() == 1 {
                 let out = deref_value(&self.subst, &items[0]);
-                let fresh = Value::box_(uuid::Uuid::now_v7(), Vec::new());
+                let fresh = Value::box_(crate::ids::now_v7(), Vec::new());
                 if unify_values(&mut self.subst, &out, &fresh) {
                     self.predicates.push_front(Predicate::Yield);
                     return Flow::Proceed;

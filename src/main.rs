@@ -1,40 +1,9 @@
-//! Mentaculus: concrete-syntax front end (lexer → parser) + the prototype
-//! interpreter (ADR-0022).
-//!
-//! The glossary lint (glossary open question #17, first slice) runs over a
-//! real parse tree: `validator::lint_glossary` parses the glossary data file
-//! `docs/glossary.mnt` with the recursive-descent parser and applies the
-//! semantic checks in `validator.rs`. Fence-embedded DB-notation examples in
-//! the markdown docs go through `validator::lint_doc_entries`.
-//!
-//! The interpreter pipeline (parse → lower → DFS machine → printer) is wired
-//! into the CLI REPL (`interp::repl::main_loop`, ADR-0022(a)); the
-//! database-backed subsystems are still test-only until later phases wire
-//! them in, hence the scoped dead-code allowances below.
+//! Mentaculus CLI: the REPL plus the offline subcommands. The core lives in
+//! the library crate (`lib.rs`, ADR-0001's platform-neutral crate); this
+//! binary is one of its bindings, the file-backed REPL/session binding.
+//! The other is the browser shell's WASM core (ADR-0051).
 
-mod ast;
-mod db;
-#[cfg(test)]
-mod editor_grammar;
-mod emit; // the display-server seam: scene entities → protocol messages (wave 4, 7.2)
-#[cfg_attr(not(test), allow(dead_code))] // db/datom wiring is phase ⑤
-mod glossary;
-mod glossary_html; // the `render-glossary` CLI subcommand
-mod idents;
-mod interp;
-mod lexer;
-mod parser;
-mod reconcile; // the view runtime's diff half: the reconciler (wave 4 item 7.3)
-mod render; // the reference compositor (ADR-0010 harness, wave 4 item 7.2)
-#[cfg_attr(not(test), allow(dead_code))] // the browser shell (7.10's WASM binding) consumes it next
-mod runtime; // the display driver: the view runtime loop (ADR-0054, wave 4 item 7.12)
-mod storage; // the durable log: append-and-replay frame file (ADR-0050, wave 5 item 6.2)
-#[cfg_attr(not(test), allow(dead_code))] // consumed by doc-test drift checks
-mod validator;
-mod value;
-
-#[cfg(test)]
-mod doc_tests;
+use mentaculus_slop::*;
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();

@@ -866,7 +866,7 @@ pub struct Db {
     /// The durable log's append handle, when the session is durable.
     /// `None` — the in-memory sessions the tests and the default REPL run —
     /// commits nowhere and behaves exactly as before.
-    sink: Option<crate::storage::FrameLog>,
+    sink: Option<Box<dyn crate::storage::LogSink>>,
 }
 
 impl Default for Db {
@@ -899,8 +899,8 @@ impl Db {
     /// durable session's boot path. The sink is attached *before* seeding,
     /// so the boot transactions themselves land in the frame file (the
     /// correctness-mode reload replays them; no source needed).
-    pub fn new_durable(sink: crate::storage::FrameLog) -> Self {
-        Self::seeded(Some(sink))
+    pub fn new_durable(sink: impl crate::storage::LogSink + 'static) -> Self {
+        Self::seeded(Some(Box::new(sink)))
     }
 
     /// The unseeded log — the replay constructor's starting point: frames
@@ -916,7 +916,7 @@ impl Db {
     /// Shared seeding for [`Db::new`] / [`Db::new_durable`]: the two boot
     /// transactions through the ordinary commit path, stamped `Boot(1)`
     /// (core ident seed) and `Boot(2)` (core schema graph).
-    fn seeded(sink: Option<crate::storage::FrameLog>) -> Self {
+    fn seeded(sink: Option<Box<dyn crate::storage::LogSink>>) -> Self {
         let mut db = Self {
             log: BTreeSet::new(),
             sink,
@@ -1096,7 +1096,7 @@ impl Db {
             "a replay frame carries its own command datom"
         );
         let tx = match stamp {
-            TxStamp::Fresh => uuid::Uuid::now_v7(),
+            TxStamp::Fresh => crate::ids::now_v7(),
             TxStamp::Boot(seq) => boot_tx_id(seq),
             TxStamp::Replay(tx) => tx,
         };
@@ -1149,8 +1149,8 @@ impl Db {
     /// Attach the durable log's append handle. Every later commit appends
     /// its frame; the transactions already in memory are not re-recorded
     /// (a reload's replay attaches only after replaying).
-    pub fn attach_sink(&mut self, sink: crate::storage::FrameLog) {
-        self.sink = Some(sink);
+    pub fn attach_sink(&mut self, sink: impl crate::storage::LogSink + 'static) {
+        self.sink = Some(Box::new(sink));
     }
 
     /// Rebuild a database from frames (ADR-0050 decision 3): an empty log,

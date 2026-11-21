@@ -1,0 +1,77 @@
+// Node smoke test for the WASM core (web/mentaculus_core.wasm): boot a
+// session over a fresh in-memory substrate, render, deliver one routed
+// event, and verify the delta batch. The wasm build's first gate — no
+// browser needed (the browser shell's end-to-end probe is test-shell.cjs).
+//
+// Run: node web/smoke-node.cjs
+'use strict';
+
+const fs = require('fs');
+const MAGIC = Buffer.from([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]);
+
+(async () => {
+  const bytes = fs.readFileSync(__dirname + '/mentaculus_core.wasm');
+  // An in-memory substrate (the worker's storage bindings byte-match it).
+  let log = new Uint8Array(0);
+  const append = (b) => {
+    const next = new Uint8Array(log.length + b.length);
+    next.set(log);
+    next.set(b, log.length);
+    log = next;
+  };
+  // The loader is a plain script (importScripts-compatible), so eval it
+  // against a stand-in global and take the factory off it.
+  const loaderSource = fs.readFileSync(__dirname + '/mentaculus-wasm.js', 'utf8');
+  const loaderGlobal = {};
+  new Function('globalThis', loaderSource)(loaderGlobal);
+  const MentaculusWasm = loaderGlobal.MentaculusWasm;
+
+  let boundRef = null;
+  const bound = await MentaculusWasm.load(bytes, {
+    ment_host_init: () => {
+      append(MAGIC);
+      return 0;
+    },
+    ment_host_append: (ptr, len) => {
+      append(boundRef.readBytes(ptr, len));
+      return 0;
+    },
+    ment_host_truncate: (n) => {
+      log = log.slice(0, n);
+      return 0;
+    },
+    ment_host_panic: (ptr, len) => console.error('[panic]', boundRef.readStr(ptr, len)),
+    ment_host_random: (ptr, len) =>
+      crypto.getRandomValues(new Uint8Array(boundRef.memory.buffer, ptr, len)),
+    ment_host_now: () => Date.now(),
+  });
+  boundRef = bound;
+
+  console.log('abi version:', bound.exports.ment_abi_version());
+  const session = bound.session(log, false);
+  const msgs = JSON.parse(session.messages());
+  console.log('booted: messages =', msgs.length, 'root =', session.root());
+  if (!msgs.length || !session.root()) throw new Error('empty boot emission');
+
+  // Protocol ids come back as BigInt (u64 across the ABI); the wire takes
+  // numbers, and these ids are small (tree positions, not entities).
+  const root = Number(session.root());
+  const batch = session.deliverBatch(
+    JSON.stringify([{ section: root, kind: { PointerDown: [100, 30] } }]),
+  );
+  const deltas = JSON.parse(batch).msgs;
+  console.log('delivered a pointer.down at the root (drops — no captures); deltas =', deltas.length);
+
+  // The session must be restartable from the substrate's bytes.
+  const session2 = bound.session(log, false);
+  const msgs2 = JSON.parse(session2.messages());
+  if (JSON.stringify(msgs2) !== JSON.stringify(msgs)) {
+    throw new Error('reload diverged from the first emission');
+  }
+  console.log('reload replays identically:', msgs2.length, 'messages');
+  console.log('smoke PASS');
+})().catch((e) => {
+  console.error('smoke FAIL:', e.message);
+  if (e.stack) console.error(e.stack.split('\n').slice(0, 12).join('\n'));
+  process.exit(1);
+});

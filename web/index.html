@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>mentaculus</title>
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+
+    body {
+      margin: 0;
+      padding: 16px;
+      background: white;
+      color: black;
+      font-family: "SF Mono", "Menlo", "Consolas", monospace;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      align-items: flex-start;
+    }
+
+    h1 {
+      font-size: 13px;
+      font-weight: normal;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      margin: 0;
+      color: #8f89a8;
+    }
+
+    #frame {
+      border: 1px solid #38334a;
+      box-shadow: 0 0 0 1px #0a0910, 0 8px 32px #0008;
+      line-height: 0;
+      max-width: 100%;
+    }
+
+    canvas {
+      image-rendering: pixelated;
+      max-width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    #status {
+      font-size: 11px;
+      color: #6f6a88;
+    }
+  </style>
+</head>
+
+<body>
+  <h1>mentaculus</h1>
+  <div id="frame"><canvas id="screen" width="280" height="140"></canvas></div>
+  <div id="status">booting…</div>
+  <script src="mentaculus-wasm.js"></script>
+  <script src="client.js"></script>
+</body>
+
+</html>

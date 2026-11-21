@@ -5398,7 +5398,12 @@ enum DocBlock {
 /// property attrs its props maps key on, the block/inline vocabulary, and
 /// the role-style table. Resolved per call from the session's `db.ident`
 /// records (ADR-0023: database wins); a bare session without the glossary
-/// throws `does_not_exist`.
+/// throws `does_not_exist`. A few ids (the rect triple, two role styles)
+/// are resolved but unread today — the doc view draws no rect and no
+/// code/link-distinguished styles yet; resolving them keeps the presence
+/// check total (a missing glossary entry throws here) and the vocabulary
+/// complete in one place.
+#[allow(dead_code)]
 struct DocVocab {
     section: uuid::Uuid,
     text: uuid::Uuid,

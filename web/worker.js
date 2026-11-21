@@ -1,0 +1,243 @@
+// The Mentaculus SharedWorker host (ADR-0051 decision 1): one worker per
+// origin hosts the machine — the WASM core (interpreter, database, view
+// execution, emit) over the substrate-bound frame log (decision 2). Display
+// windows are clients: each replays the worker's cached message log on
+// connect (catch-up is exactly a log replay) and receives delta batches
+// thereafter; input events flow window → machine over the port and ride the
+// ordinary send/command path (ADR-0049).
+//
+// Machines are named logs (decision 3); the shell serves the origin's
+// default machine. The machine dies with the last port (decision 6) —
+// durable state is the log, nothing else.
+//
+// Storage binding (decision 2 / the acceptance note): OPFS sync access
+// handles where this realm exposes them (WebKit-line SharedWorkers), the
+// IndexedDB binding otherwise (Chromium/Gecko withhold the API from
+// SharedWorker realms). The frame codec lives in the Rust core
+// (src/storage.rs) — the substrate only stores and retrieves bytes, so both
+// bindings are byte-shuffling: append per frame (the OPFS path writes and
+// flushes synchronously; the IndexedDB path issues its transactional put —
+// decision 7's documented weakening to the substrate's semantics), truncate
+// for the torn-tail posture (the Rust parse dictates the valid length).
+
+'use strict';
+
+const MACHINE_NAME = 'default';
+const MAGIC = new Uint8Array([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]); // "MNTLOG\x01\x00"
+
+importScripts('mentaculus-wasm.js');
+
+// ---------------------------------------------------------------------------
+// the substrate
+
+const HAS_SYNC_HANDLES =
+  typeof FileSystemFileHandle !== 'undefined' &&
+  FileSystemFileHandle.prototype.createSyncAccessHandle !== undefined;
+
+async function openOpfs(name) {
+  const dir = await navigator.storage.getDirectory();
+  const file = await dir.getFileHandle(`mentaculus-${name}.log`, { create: true });
+  const handle = await file.createSyncAccessHandle();
+  return {
+    kind: 'opfs-sync',
+    load() {
+      const size = handle.getSize();
+      const buf = new Uint8Array(size);
+      const n = handle.read(buf, { at: 0 });
+      return buf.subarray(0, Math.max(n, 0));
+    },
+    append(bytes) {
+      handle.write(bytes, { at: handle.getSize() });
+      handle.flush();
+    },
+    truncate(len) {
+      handle.truncate(len);
+      handle.flush();
+    },
+  };
+}
+
+async function openIdb(name) {
+  const db = await new Promise((resolve, reject) => {
+    const req = indexedDB.open('mentaculus', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('logs');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  const get = (key) =>
+    new Promise((resolve, reject) => {
+      const r = db.transaction('logs').objectStore('logs').get(key);
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+  const put = (key, value) =>
+    new Promise((resolve, reject) => {
+      const r = db
+        .transaction('logs', 'readwrite')
+        .objectStore('logs')
+        .put(value, key);
+      r.onsuccess = () => resolve();
+      r.onerror = () => reject(r.error);
+    });
+
+  // The in-memory image: the substrate's authoritative bytes (the WASM
+  // commit path appends synchronously; the IndexedDB put is the durable
+  // echo, transactional per append).
+  let mem = null;
+  const stored = await get(name);
+  if (stored) mem = new Uint8Array(stored);
+
+  return {
+    kind: 'idb-async',
+    load() {
+      return mem || new Uint8Array(0);
+    },
+    append(bytes) {
+      // The machine's ment_host_init owns the log magic — appends are plain
+      // (a frame appended without a prior init fails the next load loudly,
+      // BadMagic, which is the correct verdict for that machine state).
+      const base = mem || new Uint8Array(0);
+      const next = new Uint8Array(base.length + bytes.length);
+      next.set(base);
+      next.set(bytes, base.length);
+      mem = next;
+      put(name, mem.slice().buffer).catch((e) =>
+        console.error('[mentaculus] log persist failed:', e),
+      );
+    },
+    truncate(len) {
+      if (mem && mem.length > len) {
+        mem = mem.slice(0, len);
+        put(name, mem.slice().buffer).catch((e) =>
+          console.error('[mentaculus] log truncate persist failed:', e),
+        );
+      }
+    },
+  };
+}
+
+async function openStore(name) {
+  if (HAS_SYNC_HANDLES) {
+    try {
+      return await openOpfs(name);
+    } catch (e) {
+      console.warn('[mentaculus] OPFS unavailable, falling back to IndexedDB:', e);
+    }
+  }
+  return openIdb(name);
+}
+
+// ---------------------------------------------------------------------------
+// the machine + the ports
+
+let session = null;
+let store = null;
+let catchupJson = '[]';
+let rootId = 0;
+let bootError = null;
+const ports = new Set();
+
+async function boot() {
+  store = await openStore(MACHINE_NAME);
+  const mod = await MentaculusWasm.load('mentaculus_core.wasm', {
+    // The substrate imports (src/web.rs's HostSink): synchronous where the
+    // substrate is synchronous (OPFS), transactional-issued otherwise.
+    ment_host_init: () => {
+      store.append(MAGIC);
+      return 0;
+    },
+    ment_host_append: (ptr, len) => {
+      store.append(mod.readBytes(ptr, len));
+      return 0;
+    },
+    ment_host_truncate: (validLen) => {
+      store.truncate(validLen);
+      return 0;
+    },
+    ment_host_panic: (ptr, len) => {
+      console.error('[mentaculus panic]', mod.readStr(ptr, len));
+    },
+    ment_host_random: (ptr, len) => {
+      // ids.rs's entropy seam: a raw (ptr, len) view — really (ptr, len)
+      // this time (uuid's externref-shaped import is what the seam exists
+      // to avoid).
+      crypto.getRandomValues(new Uint8Array(mod.memory.buffer, ptr, len));
+    },
+    ment_host_now: () => Date.now(),
+  });
+  const logBytes = store.load();
+  session = mod.session(logBytes, /* dev */ false);
+  catchupJson = session.messages();
+  rootId = session.root();
+  console.log(
+    `[mentaculus] machine "${MACHINE_NAME}" up over ${store.kind} ` +
+      `(${logBytes.length} log bytes, root section ${rootId})`,
+  );
+  ready();
+}
+
+function ready() {
+  for (const port of ports) sendCatchup(port);
+}
+
+/// Catch-up is the LIVE message log per connection (ADR-0051 decision 1) —
+/// never a cached boot emission, which would strand every window that
+/// connected after the first deltas.
+function sendCatchup(port) {
+  const json = session ? session.messages() : catchupJson;
+  port.postMessage({ type: 'catchup', root: rootId, json });
+}
+
+function broadcast(json) {
+  for (const port of ports) port.postMessage({ type: 'deltas', json });
+}
+
+onconnect = (e) => {
+  const port = e.ports[0];
+  ports.add(port);
+  port.onmessage = (ev) => {
+    try {
+      handle(port, ev.data);
+    } catch (err) {
+      console.error('[mentaculus] message handling failed:', err);
+    }
+  };
+  port.onmessageerror = (err) => console.error('[mentaculus] message error:', err);
+  if (session) {
+    sendCatchup(port);
+  } else if (bootError) {
+    port.postMessage({ type: 'error', message: bootError });
+  } // else: still booting; ready() catches this port when the log is up
+};
+
+function handle(port, m) {
+  try {
+    handleInner(port, m);
+  } catch (e) {
+    // Worker consoles don't surface in every headless harness — ship the
+    // error to the port so the page can show it.
+    const message = String(e && e.message ? e.message : e);
+    console.error('[mentaculus] handle failed:', message);
+    port.postMessage({ type: 'error', message });
+  }
+}
+
+function handleInner(port, m) {
+  if (m.type === 'events') {
+    // Deliver to quiescence, render once (ADR-0054 decision 4) — the batch
+    // contract lives in ment_deliver_batch. The returned deltas fan out to
+    // every window, so all displays converge.
+    const batch = session.deliverBatch(m.json);
+    broadcast(batch);
+  } else if (m.type === 'resize') {
+    broadcast(session.resize(m.w, m.h));
+  } else {
+    console.warn('[mentaculus] unknown message type:', m.type);
+  }
+}
+
+boot().catch((e) => {
+  bootError = String(e && e.message ? e.message : e);
+  console.error('[mentaculus] boot failed:', e);
+  for (const port of ports) port.postMessage({ type: 'error', message: bootError });
+});

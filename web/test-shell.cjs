@@ -1,0 +1,173 @@
+// The ADR-0051 shell's end-to-end probe: a real Chromium, the real
+// SharedWorker, the real WASM core, the real IndexedDB binding. Asserts the
+// whole loop — boot over the substrate, catch-up replay, paint, routed
+// input → machine → handler → command → render → deltas → repaint, and the
+// decision-1 invariants: multi-window convergence and reload persistence.
+//
+// Run: NODE_PATH=<playwright node_modules> node web/test-shell.cjs
+// (see web/README.md). Artifacts land in target/shell-test/.
+
+const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+
+const PORT = 8199;
+const URL = `http://127.0.0.1:${PORT}/index.html`;
+const OUT = path.join('target', 'shell-test');
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function waitForReady(page, timeoutMs = 20000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    if (await page.evaluate(() => window.__mentaculusReady === true)) return;
+    await sleep(200);
+  }
+  throw new Error('the shell never painted (window.__mentaculusReady stayed false)');
+}
+
+async function canvasData(page) {
+  return page.evaluate(() => document.getElementById('screen').toDataURL('image/png'));
+}
+
+async function waitForCanvasChange(page, prev, timeoutMs = 8000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    const now = await canvasData(page);
+    if (now !== prev) return now;
+    await sleep(150);
+  }
+  throw new Error('the canvas never changed');
+}
+
+async function deltas(page) {
+  return page.evaluate(() => window.__mentaculusDeltas || 0);
+}
+
+/// The event round-trip (event → machine → handler → command → render →
+/// deltas → repaint) crosses two postMessage hops — wait it out before the
+/// next input, exactly the classic-Mac latency posture.
+async function waitForDeltasGE(page, atLeast, timeoutMs = 8000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    if ((await deltas(page)) >= atLeast) return;
+    await sleep(100);
+  }
+  throw new Error(`deltas never reached ${atLeast}`);
+}
+
+async function waitForCanvasMatch(page, otherData, timeoutMs = 8000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    const now = await canvasData(page);
+    if (now === otherData) return now;
+    await sleep(150);
+  }
+  throw new Error('the canvas never converged with the peer window');
+}
+
+async function main() {
+  fs.mkdirSync(OUT, { recursive: true });
+  const server = spawn('python3', ['web/serve.py', String(PORT)], { stdio: 'ignore' });
+  try {
+    await sleep(800);
+    const browser = await chromium.launch();
+    const context = await browser.newContext({ viewport: { width: 1100, height: 760 } });
+
+    const fails = [];
+    const check = (name, ok, detail = '') => {
+      console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
+      if (!ok) fails.push(name);
+    };
+
+    // ---- window 1: boot, catch-up, paint --------------------------------
+    const page1 = await context.newPage();
+    page1.on('console', (m) => {
+      if (m.type() === 'error') console.log('  [page1 console.error]', m.text());
+    });
+    page1.on('pageerror', (e) => console.log('  [page1 pageerror]', e.message));
+    await page1.goto(URL);
+    await waitForReady(page1);
+    await waitForDeltasGE(page1, 1); // the viewport batch: resized + repainted
+    const shot1 = path.join(OUT, 'window1-initial.png');
+    await page1.screenshot({ path: shot1 });
+    const data1 = await canvasData(page1);
+    check('boot + catch-up + paint', data1.length > 2000, `${data1.length} bytes of PNG`);
+
+    // ---- the interactive loop: click into the editor, type --------------
+    // The editor morph: position (24, 24), size 248×16 logical. Click mid-
+    // field, then type; the buffer text must change on screen.
+    const box = await page1.locator('#screen').boundingBox();
+    const devW = await page1.evaluate(() => document.getElementById('screen').width);
+    const pxPerLogical = box.width / (devW / 3); // CSS px per logical px
+    const before = await deltas(page1);
+    await page1.mouse.click(box.x + 100 * pxPerLogical, box.y + 30 * pxPerLogical);
+    await waitForDeltasGE(page1, before + 1); // the click's focus round-trip
+    await page1.keyboard.press('End'); // unmapped key — drops, harmless
+    await page1.keyboard.type('hello');
+    await waitForDeltasGE(page1, before + 6); // five keys + the click
+    const dataTyped = await waitForCanvasChange(page1, data1);
+    const shot2 = path.join(OUT, 'window1-typed.png');
+    await page1.screenshot({ path: shot2 });
+    check('input loop: click → type → deltas → repaint', true, `${dataTyped.length} bytes`);
+
+    // ---- multi-window: catch-up replay converges (decision 1) -----------
+    const page2 = await context.newPage();
+    page2.on('pageerror', (e) => console.log('  [page2 pageerror]', e.message));
+    await page2.goto(URL);
+    await waitForReady(page2);
+    const data2 = await canvasData(page2);
+    const dims2 = await page2.evaluate(() => {
+      const c = document.getElementById('screen');
+      return { w: c.width, h: c.height };
+    });
+    const dims1 = await page1.evaluate(() => {
+      const c = document.getElementById('screen');
+      return { w: c.width, h: c.height };
+    });
+    console.log('  dims page1 =', JSON.stringify(dims1), 'page2 =', JSON.stringify(dims2),
+      'dataLen1 =', dataTyped.length, 'dataLen2 =', data2.length);
+    check('window 2 catches up by log replay', data2 === dataTyped);
+
+    // Type on window 2; window 1 converges.
+    const box2 = await page2.locator('#screen').boundingBox();
+    const before2 = await deltas(page2);
+    await page2.mouse.click(box2.x + 100 * pxPerLogical, box2.y + 30 * pxPerLogical);
+    await waitForDeltasGE(page2, before2 + 1);
+    await page2.keyboard.type('!');
+    await waitForDeltasGE(page2, before2 + 2);
+    let data1b, data2b;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 8000) {
+      data1b = await canvasData(page1);
+      data2b = await canvasData(page2);
+      if (data1b !== dataTyped) break;
+      await sleep(200);
+    }
+    console.log('  page1 deltas =', await deltas(page1), 'page2 deltas =', await deltas(page2),
+      'page1 changed =', data1b !== dataTyped, 'match =', data1b === data2b);
+    const data1c = data1b;
+    check('window 2 input; window 1 converges', data1c === data2b && data1c !== dataTyped);
+
+    // ---- reload: the log survives (decision 2's IndexedDB binding) ------
+    await page1.reload();
+    await waitForReady(page1);
+    const dataReloaded = await waitForCanvasMatch(page1, data1b);
+    check('reload replays the stored log', dataReloaded === data1b);
+
+    await browser.close();
+
+    console.log(fails.length ? `\n${fails.length} FAILED` : '\nall rows PASS');
+    process.exitCode = fails.length ? 1 : 0;
+  } finally {
+    server.kill();
+  }
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

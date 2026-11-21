@@ -3,9 +3,24 @@ name = "mentaculus-slop"
 version = "0.1.0"
 edition = "2024"
 
+# The platform-neutral core (ADR-0001): the bin links the rlib; the browser
+# shell's WASM core (ADR-0051) builds the cdylib for wasm32-unknown-unknown.
+[lib]
+name = "mentaculus_slop"
+crate-type = ["rlib", "cdylib"]
+
 [dependencies]
 im = { version = "15.1.0", features = ["serde"] }
-uuid = { version = "1.23.3", features = ["v5", "v7", "serde"] }
+# v7 (and its rng requirement) is native-only: on wasm32 the id seam
+# (src/ids.rs) constructs RFC 9562 v7 values over a raw host import, because
+# uuid's `js` randomness path crosses the boundary through wasm-bindgen's
+# externref machinery, which the hand-rolled ABI does not carry.
+uuid = { version = "1.23.3", default-features = false, features = ["std", "v5", "serde"] }
+# The ADR-0051 shell's wire format (src/wire.rs): protocol messages and
+# events cross the wasm boundary as JSON (structured clone over the
+# MessagePort after that, ADR-0051 decision 4).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 # Grapheme segmentation pin (stdlib.md "Strings"): UAX #29 as of Unicode
 # 17.0.0 is part of the language contract, and unicode-segmentation's
 # 1.13.x versions implement 17.0.0. The `=` is an exact pin (no range, no
@@ -14,7 +29,10 @@ uuid = { version = "1.23.3", features = ["v5", "v7", "serde"] }
 # 1.13.3 is the newest live 1.13.x.)
 unicode-segmentation = "=1.13.3"
 
+# The WASM core's randomness source: uuid v7 generation on
+# wasm32-unknown-unknown draws from crypto.getRandomValues via the js
+# feature (the native builds keep their own sources).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+uuid = { version = "1.23.3", default-features = false, features = ["std", "v5", "v7", "serde"] }
+
 [dev-dependencies]
-# The editor-grammar drift guard (src/editor_grammar.rs, ADR-0042) parses the
-# VSCode extension's manifest and TextMate grammar JSON.
-serde_json = "1"

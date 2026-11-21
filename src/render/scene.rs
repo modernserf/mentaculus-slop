@@ -17,6 +17,8 @@
 //! attribute's representation open the harness picks a provisional shape and
 //! says so on the field.
 
+use serde::{Deserialize, Serialize};
+
 /// Opaque resource/section id. Provisional: in the real system these are
 /// entity ids from the database; the harness only needs identity.
 pub type Id = u64;
@@ -24,7 +26,7 @@ pub type Id = u64;
 /// A point on the coordinate plane: (x, y) in logical pixels, origin at the
 /// top-left, floats so subpixel positioning is possible (glossary
 /// `ui.position`).
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct Point {
     pub x: f64,
     pub y: f64,
@@ -37,7 +39,7 @@ impl Point {
 }
 
 /// A size in logical pixels: (width, height) floats (glossary `ui.size`).
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct Size {
     pub w: f64,
     pub h: f64,
@@ -51,7 +53,7 @@ impl Size {
 
 /// An RGBA color: int channels 0-255 plus float alpha 0.0-1.0
 /// (glossary `color.rgba`).
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Rgba {
     pub r: u8,
     pub g: u8,
@@ -68,7 +70,7 @@ impl Rgba {
 /// A `color` value: `color.rgba(...)`, `color.transparent()`, or one of the
 /// four `color.theme` slot selectors, resolved against the current theme at
 /// draw time (ADR-0002; glossary `color`).
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Color {
     // Rgba/Transparent have no non-test constructor yet (the demo uses theme
     // slots); the full vocabulary is the module's API surface.
@@ -88,7 +90,7 @@ pub enum Color {
 /// Provisional: *how the active theme is chosen globally* is open (DESIGN.md
 /// #28), so the harness exposes it as an upload message that simply replaces
 /// the current theme.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Theme {
     pub background: Rgba,
     pub tint: Rgba,
@@ -131,7 +133,7 @@ impl Theme {
 /// rows padded to whole bytes, MSB-first within a byte — for the 8×8 case
 /// this is byte-for-byte the classic Mac convention, so classic patterns
 /// paste directly.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Pattern {
     /// Grid side in logical pixels (square grids).
     pub size: u32,
@@ -178,7 +180,7 @@ impl Pattern {
 /// `font_size` must be a positive multiple of the face's native 8px cell for
 /// crisp scaling; other sizes round to the nearest whole multiple (minimum 1)
 /// per the published-metrics rule in [`crate::render::font`].
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct TextStyle {
     pub font_face: String,
     pub font_size: f64,
@@ -188,7 +190,7 @@ pub struct TextStyle {
 
 /// Line styling (glossary `ui.line.style`). Absent fields mean "not drawn":
 /// `stroke_color: None` suppresses the stroke entirely.
-#[derive(Clone, PartialEq, Debug, Default)]
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct LineStyle {
     pub stroke_color: Option<Color>,
     /// Stroke width in logical pixels; defaults to 1 when absent.
@@ -198,7 +200,7 @@ pub struct LineStyle {
 
 /// Shape styling (glossary `ui.rect.style`): line styling plus fill, fill
 /// pattern, and corner rounding. Absent fields mean "not drawn".
-#[derive(Clone, PartialEq, Debug, Default)]
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct RectStyle {
     pub stroke_color: Option<Color>,
     pub stroke_width: Option<f64>,
@@ -211,7 +213,7 @@ pub struct RectStyle {
 }
 
 /// A style resource (the upload form of the `ui.*.style` entities).
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Style {
     Text(TextStyle),
     Line(LineStyle),
@@ -221,7 +223,7 @@ pub enum Style {
 /// An image resource. Provisional pending DESIGN.md #26 (image encoding is
 /// open): raw RGBA8 pixel data with dimensions, one image pixel per logical
 /// pixel.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Image {
     pub width: u32,
     pub height: u32,
@@ -252,7 +254,7 @@ impl Image {
 /// at draw time. Display state rides the log — the position comes from the
 /// `ui.section.caret` prop, the gate from `SetFocus` — but the blink phase is
 /// browser-local time (never in the log); the harness pins the visible phase.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Caret {
     pub position: Point,
     pub height: f64,
@@ -271,7 +273,7 @@ pub struct Caret {
 ///
 /// The caret (ADR-0053 decision 4) is the section's annotation for the text
 /// gesture: the compositor paints it iff this section holds keyboard focus.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Section {
     pub id: Id,
     pub position: Point,
@@ -299,7 +301,7 @@ impl Section {
 
 /// One render operation within a section, in the section's local coordinates
 /// (ADR-0010: each message is in the target section's local frame).
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum DrawOp {
     /// One line of text anchored at `position`'s top-left corner (glossary
     /// `ui.text`: no wrapping, no multi-style runs — those are view-side).
@@ -333,7 +335,7 @@ pub enum DrawOp {
 /// display state — which is why keyboard focus rides [`Message::SetFocus`]
 /// (the [`Message::SetTheme`] mechanic, ADR-0052 decision 4): the last
 /// SetFocus in the log *is* the focus.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Message {
     /// Resource upload — styles, patterns, and images by id; uploading over
     /// an existing id replaces it (shared resources referenced by render
@@ -389,7 +391,7 @@ pub enum Message {
 /// `selected`) have no variants yet: their vocabulary is glossary-pinned
 /// (ADR-0052 decision 1) and their browser-side gesture machinery is
 /// follow-up work; variants join when the machinery lands.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Event {
     pub section: Id,
     pub kind: EventKind,
@@ -403,7 +405,7 @@ pub struct Event {
 /// grab, capture-gated on the grabber (ADR-0053 decision 2); `text` — IME
 /// composition commits and paste — stays vocabulary-only, no compositor
 /// produces it yet (ADR-0053 decision 2's deferral, the `moved` precedent).
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum EventKind {
     PointerDown(#[cfg_attr(not(test), allow(dead_code))] Point),
     PointerMove(#[cfg_attr(not(test), allow(dead_code))] Point),

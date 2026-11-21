@@ -1,0 +1,30 @@
+//! Mentaculus core: the platform-neutral crate (ADR-0001) — concrete-syntax
+//! front end (lexer → parser), the prototype interpreter (ADR-0022), the
+//! database (ADR-0008/0050), and the display stack (ADR-0010/0054). The CLI
+//! (`main.rs`) is one binding; the browser shell's WASM core (ADR-0051) is
+//! the other, compiled from this same lib via the `web` module.
+
+pub mod ast;
+pub mod db;
+#[cfg(test)]
+pub mod doc_tests;
+#[cfg(test)]
+pub mod editor_grammar;
+pub mod emit; // the display-server seam: scene entities → protocol messages (wave 4, 7.2)
+pub mod glossary;
+pub mod glossary_html; // the `render-glossary` CLI subcommand
+pub mod idents;
+pub mod ids; // id minting: UUIDv7 with a per-target randomness source (ADR-0007, the wasm seam)
+pub mod interp;
+pub mod lexer;
+pub mod parser;
+pub mod reconcile; // the view runtime's diff half: the reconciler (wave 4 item 7.3)
+pub mod render; // the reference compositor (ADR-0010 harness, wave 4 item 7.2)
+pub mod runtime; // the display driver: the view runtime loop (ADR-0054, wave 4 item 7.12)
+pub mod storage; // the durable log: append-and-replay frame file (ADR-0050, wave 5 item 6.2)
+#[cfg_attr(not(test), allow(dead_code))] // consumed by doc-test drift checks
+pub mod validator;
+pub mod value;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
+pub mod wire; // the ADR-0051 shell's wire format: messages/events ↔ JSON (native-tested) // the WASM ABI: session + compositor (ADR-0051 decision 1)

@@ -66,6 +66,46 @@ pub struct DemoSeed {
     pub card: uuid::Uuid,
 }
 
+/// The glossary source, bundled into the binary. The browser shell's
+/// vocabulary ships with the core — there is no filesystem to `:load` from
+/// (ADR-0051); the native harness reads the same file from disk, and the
+/// drift tests keep the bundle honest by construction (it IS the file).
+pub const GLOSSARY_SOURCE: &str = include_str!("../docs/glossary.mnt");
+
+/// Load the bundled glossary as one transaction plus the ident sync — the
+/// REPL's `:load` mechanics minus the file IO, the web session's vocabulary
+/// boot. Returns whether it loaded: a correctness-mode reload over a log
+/// whose replayed frames already carry the vocabulary skips (no churn — one
+/// probe, no transaction); `force` re-lands definitions regardless (the
+/// dev-mode edit-and-keep-state loop: rebuild the core, boot with force,
+/// the carried retracts re-land the edited source over the old frames).
+pub fn load_bundled_glossary(m: &mut Machine, force: bool) -> Result<bool, String> {
+    if !force && id(m, "ui.section").is_ok() {
+        return Ok(false);
+    }
+    let provenance = crate::value::Value::string("the bundled glossary".to_string());
+    let summary = crate::glossary::load_glossary_into(
+        &mut m.db,
+        &mut m.checkout,
+        GLOSSARY_SOURCE,
+        Some(provenance),
+        crate::db::TxStamp::Fresh,
+    )
+    .map_err(|e| match e {
+        crate::glossary::LoadError::Parse(errors) => {
+            let first = &errors[0];
+            format!("bundled glossary failed to parse: {}", first.message)
+        }
+        e => e.message(),
+    })?;
+    m.sync_ident_datoms();
+    m.emit(format!(
+        "view runtime: bundled glossary loaded ({} entries minted, {} registered)\n",
+        summary.entities_minted, summary.entities_registered
+    ));
+    Ok(true)
+}
+
 /// The outcome of one delivery (ADR-0054 decision 5/7).
 #[derive(Debug)]
 pub enum Delivery {
@@ -338,6 +378,8 @@ struct Ids {
     sec_position: uuid::Uuid,
     sec_size: uuid::Uuid,
     sec_theme: uuid::Uuid,
+    sec_capture: uuid::Uuid,
+    ui_capture: uuid::Uuid,
     screen_size: uuid::Uuid,
     screen_board: uuid::Uuid,
     board_theme: uuid::Uuid,
@@ -360,6 +402,8 @@ impl Ids {
             sec_position: id(m, "ui.section.position")?,
             sec_size: id(m, "ui.section.size")?,
             sec_theme: id(m, "ui.section.theme")?,
+            sec_capture: id(m, "ui.section.capture")?,
+            ui_capture: id(m, "ui.capture")?,
             screen_size: id(m, "screen.size")?,
             screen_board: id(m, "screen.board")?,
             board_theme: id(m, "board.theme")?,
@@ -405,7 +449,7 @@ impl PropBuilder {
 /// copy, spelled at the frame boundary (ADR-0054 decision 1 — stored
 /// geometry is stdlib point/size; the protocol boxes are the identical
 /// `[float, float]` shape under the protocol entity's head).
-fn geometry(head: uuid::Uuid, x: f64, y: f64) -> Value {
+pub(crate) fn geometry(head: uuid::Uuid, x: f64, y: f64) -> Value {
     Value::box_(head, vec![Value::float(x), Value::float(y)])
 }
 
@@ -445,7 +489,7 @@ fn term(m: &Machine, v: &Value) -> Result<crate::interp::ir::Term, String> {
     builtins::value_to_term(v).map_err(|e| printer::render_display(&e, &m.idents))
 }
 
-fn throw_string(m: &mut Machine, v: &Value) -> String {
+pub(crate) fn throw_string(m: &mut Machine, v: &Value) -> String {
     match m.standard_error_message(v) {
         Some(s) => s,
         None => printer::render_display(v, &m.idents),
@@ -535,10 +579,99 @@ fn invoke_view(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, S
     let mut props = PropBuilder::new();
     props.set(ids.sec_position, convert(ids, ids.ui_position, position)?);
     props.set(ids.sec_size, convert(ids, ids.ui_size, size)?);
+    // The frame carries the subtree's capture union: focus targets frames
+    // (ADR-0054 decision 6), and keys route through the focused section's
+    // capture set (ADR-0052) — without the union the focused frame captures
+    // nothing and every key drops. Topmost-first routing is unaffected: the
+    // view's own sections sit on top of the frame and win where they
+    // capture; the frame catches only what leaks (the morph's empty areas),
+    // which is what morph-granular handlers want.
+    let mut captures = Vec::new();
+    subtree_captures(m, ids, &tree, &mut captures)?;
+    if !captures.is_empty() {
+        let mut members = im::OrdMap::new();
+        for name in &captures {
+            let kind = id(m, name)?;
+            members.insert(Value::box_(kind, Vec::new()), None);
+        }
+        props.set(
+            ids.sec_capture,
+            Value::box_(ids.ui_capture, vec![Value::map(members)]),
+        );
+    }
     Ok(Value::box_(
         ids.ui_section,
         vec![props.into_map(), Value::list(vec![tree])],
     ))
+}
+
+/// The union of the `ui.event` kind names a view's element subtree captures:
+/// each `ui.section` value's `ui.section.capture` prop is a `ui.capture`
+/// value (a set of 0-item kind boxes, ADR-0052); members resolve to their
+/// ident names for the frame's protocol capture list. Primitives contribute
+/// nothing.
+fn subtree_captures(
+    m: &Machine,
+    ids: &Ids,
+    tree: &Value,
+    out: &mut Vec<String>,
+) -> Result<(), String> {
+    let (box_id, items) = tree
+        .resolve_box()
+        .map_err(|_| "element tree node is not a box".to_string())?;
+    if box_id != ids.ui_section {
+        return Ok(()); // a primitive: nothing to capture
+    }
+    let props = items
+        .get(0)
+        .ok_or("ui.section value is missing its props map")?;
+    let children = items
+        .get(1)
+        .ok_or("ui.section value is missing its children")?;
+    if let Ok(map) = props.resolve_map() {
+        for (key, value) in map.iter() {
+            let (attr, _) = key
+                .resolve_box()
+                .map_err(|_| "a props key is not a box".to_string())?;
+            if attr != ids.sec_capture {
+                continue;
+            }
+            let Some(value) = value else {
+                continue; // a key-only prop entry carries no set
+            };
+            let (capture_head, capture_items) = value
+                .resolve_box()
+                .map_err(|_| "ui.capture value is not a box".to_string())?;
+            if capture_head != ids.ui_capture {
+                return Err("the capture prop is not a ui.capture value".into());
+            }
+            let set = capture_items
+                .get(0)
+                .ok_or("ui.capture value is missing its set")?;
+            if let Ok(kinds) = set.resolve_map() {
+                for (kind, _) in kinds.iter() {
+                    let (kind_head, _) = kind
+                        .resolve_box()
+                        .map_err(|_| "a capture member is not a box".to_string())?;
+                    if let Some(name) = m.idents.name(&kind_head) {
+                        if !out.iter().any(|n| n == name) {
+                            out.push(name.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let (children_head, children_items) = children
+        .resolve_box()
+        .map_err(|_| "ui.section children are not a list".to_string())?;
+    if children_head != crate::idents::LIST {
+        return Err("ui.section children are not a list".into());
+    }
+    for child in children_items {
+        subtree_captures(m, ids, &child, out)?;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -552,10 +685,10 @@ fn invoke_view(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, S
 /// addressing (`screen.root`, `demo.board`, `demo.editor`, `demo.card`).
 pub fn seed_demo(m: &mut Machine) -> Result<DemoSeed, String> {
     let ids = Ids::resolve(m)?;
-    let screen = uuid::Uuid::now_v7();
-    let board = uuid::Uuid::now_v7();
-    let editor = uuid::Uuid::now_v7();
-    let card = uuid::Uuid::now_v7();
+    let screen = crate::ids::now_v7();
+    let board = crate::ids::now_v7();
+    let editor = crate::ids::now_v7();
+    let card = crate::ids::now_v7();
     let editor_view = id(m, "demo.editor.view")?;
     let card_view = id(m, "demo.card")?;
     let theme = id(m, "demo.theme.classic")?;
@@ -938,5 +1071,65 @@ mod tests {
         fn delivered_or_panic(&self) {
             assert!(matches!(self, Delivery::Delivered(_)), "{self:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod wire_integration_tests {
+    use super::*;
+    use crate::wire::messages_json;
+
+    /// The demo boot's message log must serialize — the wasm shell's first
+    /// act is exactly this (ment_messages over a fresh session's log), and
+    /// a corrupted Message (garbage Vec headers) traps there.
+    #[test]
+    fn demo_boot_log_serializes() {
+        let text =
+            std::fs::read_to_string(crate::validator::GLOSSARY_PATH).expect("glossary readable");
+        let mut driver = Driver::new(crate::glossary::load_glossary_machine(&text));
+        seed_demo(&mut driver.machine).expect("seed commits");
+        let msgs = driver.render().expect("first render");
+        let json = messages_json(&msgs);
+        assert!(json.len() > 1000);
+    }
+
+    /// The wasm shell's reload: boot a durable session, drop it, reopen over
+    /// the stored bytes, re-render, and serialize — the replayed machine's
+    /// log must serialize exactly like the fresh one.
+    #[test]
+    fn durable_reload_log_serializes() {
+        let dir = std::env::temp_dir().join(format!(
+            "mentaculus-wire-reload-{}",
+            crate::ids::now_v7().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("session.mntlog");
+
+        // Boot 1: fresh durable session over the file log, the web shell's
+        // exact sequence (open → glossary → seed → render).
+        let (frames, log) = crate::storage::FrameLog::open(&path).unwrap();
+        assert!(frames.is_empty());
+        let mut machine = Machine::open_bytes(&[], false, log, "reload test").unwrap();
+        crate::runtime::load_bundled_glossary(&mut machine, false).unwrap();
+        seed_demo(&mut machine).unwrap();
+        let mut driver = Driver::new(machine);
+        let first = driver.render().unwrap();
+        let first_json = messages_json(&first);
+        drop(driver);
+
+        // Boot 2: reopen over the stored bytes (correctness mode), re-render.
+        let stored = std::fs::read(&path).unwrap();
+        assert!(!stored.is_empty(), "the log must carry the boot");
+        let (frames2, log2) = crate::storage::FrameLog::open(&path).unwrap();
+        assert!(!frames2.is_empty(), "the parsed frames must carry the boot");
+        let machine2 = Machine::open_bytes(&stored, false, log2, "reload test 2").unwrap();
+        let mut driver2 = Driver::new(machine2);
+        let second = driver2.render().unwrap();
+        let second_json = messages_json(&second);
+        assert_eq!(
+            first_json, second_json,
+            "the replayed emission must match the fresh one bit-for-bit"
+        );
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

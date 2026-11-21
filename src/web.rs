@@ -1,0 +1,685 @@
+//! The browser shell's WASM core (ADR-0051 decision 1): one module, two
+//! instantiations. The **worker** instantiation hosts the machine — a
+//! [`crate::runtime::Driver`] over a substrate-bound log (decision 2's
+//! binding: the host imports append/truncate the stored bytes, OPFS sync
+//! handles where the realm exposes them, IndexedDB otherwise). The
+//! **window** instantiation hosts the compositor — the same Rust
+//! rasterizer the goldens pin, so browser conformance is by construction.
+//!
+//! The ABI is hand-rolled `extern "C"` (no bindgen toolchain): byte strings
+//! go in as (ptr, len); every string/array-valued export stages its bytes
+//! in an output buffer and returns the length — the pointer comes from
+//! [`ment_out_ptr`] — so no C struct return ever crosses the boundary
+//! (the raw wasm ABI's aggregate-return lowering is exactly what a
+//! hand-rolled ABI must not depend on). The wire format is
+//! [`crate::wire`] (serde JSON; structured clone over the MessagePort
+//! after that, decision 4).
+//!
+//! Durability posture: the host's append is expected to be synchronous
+//! where the substrate allows it (OPFS sync handles — write+flush per
+//! frame, the ADR-0050 posture verbatim) and transactional-async where it
+//! does not (IndexedDB — decision 7's documented weakening to the
+//! substrate's semantics).
+
+use crate::interp::machine::Machine;
+use crate::render::scene::{Event, Id};
+use crate::render::{Compositor, Framebuffer};
+use crate::runtime::{Delivery, Driver};
+use crate::storage::{Frame, LogSink, ParseError, StorageError, encode_frame};
+use crate::wire::{Batch, events_from_json, events_json, messages_from_json, messages_json};
+
+// ---------------------------------------------------------------------------
+// host imports (wired in the import object's `env`)
+
+#[link(wasm_import_module = "env")]
+unsafe extern "C" {
+    /// Initialize a fresh substrate: write the log magic. Returns 0 on
+    /// success, nonzero on failure.
+    fn ment_host_init() -> u32;
+    /// Append one encoded frame to the substrate (durability per frame).
+    /// Returns 0 on success, nonzero on failure.
+    fn ment_host_append(ptr: *const u8, len: u32) -> u32;
+    /// Apply the crash posture: rewrite the stored log to exactly
+    /// `valid_len` bytes (the torn tail truncation). Returns 0 on success.
+    fn ment_host_truncate(valid_len: u32) -> u32;
+    /// A Rust panic's message + location — the shell surfaces it on the
+    /// console (browser wasm has no stderr; without this a panic is just a
+    /// bare trap).
+    fn ment_host_panic(ptr: *const u8, len: u32);
+}
+
+// ---------------------------------------------------------------------------
+// output staging: every string/array return stages here, returns its length;
+// the pointer is ment_out_ptr. Rust owns the storage, so nothing to free.
+
+thread_local! {
+    static OUT: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+    static LAST_ERROR: std::cell::RefCell<String> =
+        const { std::cell::RefCell::new(String::new()) };
+}
+
+fn stage_out(bytes: Vec<u8>) -> u32 {
+    OUT.with(|o| {
+        let mut o = o.borrow_mut();
+        *o = bytes;
+        o.len() as u32
+    })
+}
+
+fn stage_str(s: String) -> u32 {
+    stage_out(s.into_bytes())
+}
+
+fn stage_error(e: String) {
+    LAST_ERROR.with(|l| *l.borrow_mut() = e);
+}
+
+fn fail(e: String) -> *mut Session {
+    stage_error(e);
+    std::ptr::null_mut()
+}
+
+/// The staged output's pointer — read `[ptr, ptr + len)` immediately after
+/// the call that returned `len`, before any further WASM call (the next
+/// stage may reallocate).
+#[unsafe(no_mangle)]
+pub extern "C" fn ment_out_ptr() -> *const u8 {
+    OUT.with(|o| {
+        let o = o.borrow();
+        if o.is_empty() {
+            std::ptr::null()
+        } else {
+            o.as_ptr()
+        }
+    })
+}
+
+/// The last error's length (0 = none); the pointer via [`ment_out_ptr`].
+/// Reading it clears nothing — it is overwritten by the next failure.
+#[unsafe(no_mangle)]
+pub extern "C" fn ment_error_len() -> u32 {
+    LAST_ERROR.with(|l| {
+        let l = l.borrow();
+        if l.is_empty() {
+            0
+        } else {
+            stage_str(l.clone())
+        }
+    })
+}
+
+/// ABI revision of this module (the JS shells check it at load).
+#[unsafe(no_mangle)]
+pub extern "C" fn ment_abi_version() -> u32 {
+    1
+}
+
+/// Route Rust panics to the host (once per process; idempotent across
+/// sessions — the last hook wins, same behavior).
+#[unsafe(no_mangle)]
+pub extern "C" fn ment_install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let msg = format!("panic: {info}");
+        unsafe { ment_host_panic(msg.as_ptr(), msg.len() as u32) };
+    }));
+}
+
+/// Allocate `len` bytes for the host to write into (input staging — event
+/// batches, key text, the stored log at boot). Freed with [`ment_free`].
+#[unsafe(no_mangle)]
+pub extern "C" fn ment_alloc(len: u32) -> *mut u8 {
+    let layout =
+        std::alloc::Layout::from_size_align(len.max(1) as usize, 1).expect("nonzero layout");
+    unsafe { std::alloc::alloc(layout) }
+}
+
+/// Free a [`ment_alloc`] allocation.
+///
+/// # Safety
+/// `[ptr, ptr + len)` must be an allocation this module returned (not null).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_free(ptr: *mut u8, len: u32) {
+    if ptr.is_null() {
+        return;
+    }
+    let layout =
+        std::alloc::Layout::from_size_align(len.max(1) as usize, 1).expect("nonzero layout");
+    unsafe { std::alloc::dealloc(ptr, layout) };
+}
+
+/// The screen root's protocol id (0 when the driver emitted no root) — the
+/// client's canvas anchor.
+///
+/// # Safety
+/// `s` must be a session pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_root(s: *mut Session) -> Id {
+    let session = unsafe { &mut *s };
+    session.driver.root_id().unwrap_or(0)
+}
+
+// ---------------------------------------------------------------------------
+// the substrate sink (ADR-0051 decision 2's binding point)
+
+/// Appends each committed frame to the host substrate, one call per frame
+/// (durability-before-visibility, ADR-0050 decision 3: the machine's commit
+/// path awaits this before the indexes see the batch — synchronous where
+/// the substrate allows, transactional-issued where it does not).
+#[derive(Debug)]
+struct HostSink {
+    next_seq: u32,
+}
+
+impl LogSink for HostSink {
+    fn append(&mut self, frame: &Frame) -> Result<(), StorageError> {
+        let bytes = encode_frame(self.next_seq, frame);
+        self.next_seq += 1;
+        let rc = unsafe { ment_host_append(bytes.as_ptr(), bytes.len() as u32) };
+        if rc == 0 {
+            Ok(())
+        } else {
+            Err(StorageError::Corrupt {
+                offset: 0,
+                detail: format!("substrate append failed ({rc})"),
+            })
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// the machine session (worker side)
+
+/// One hosted machine: the display driver over the substrate-bound log.
+pub struct Session {
+    driver: Driver,
+}
+
+/// Boot a session over the stored log bytes (empty = fresh machine: the
+/// substrate is initialized with the log magic, the machine boots from
+/// source, and the demo is seeded — the first frames in a new log). A torn
+/// tail in the stored bytes is truncated through [`ment_host_truncate`]
+/// before replay; mid-log corruption fails the boot loudly. `dev` selects
+/// the boot-skip dev mode (ADR-0050 decision 6) over an existing log.
+///
+/// Returns the session pointer, or null with the error staged
+/// ([`ment_error_len`]).
+#[unsafe(no_mangle)]
+pub extern "C" fn ment_session_new(log_ptr: *const u8, log_len: u32, dev: u32) -> *mut Session {
+    let log_bytes: &[u8] = if log_ptr.is_null() || log_len == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(log_ptr, log_len as usize) }
+    };
+
+    // Parse once here for the crash posture + the sink's sequence base;
+    // `Machine::open_bytes` re-parses for the load itself (logs are small;
+    // the double parse buys one shared entry point).
+    let mut next_seq = 0u32;
+    if !log_bytes.is_empty() {
+        match crate::storage::parse_log(log_bytes) {
+            Ok(parse) => {
+                next_seq = parse.next_seq;
+                if log_bytes.len() > parse.valid_len {
+                    let rc = unsafe { ment_host_truncate(parse.valid_len as u32) };
+                    if rc != 0 {
+                        return fail(format!("substrate truncate failed ({rc})"));
+                    }
+                }
+            }
+            Err(ParseError::BadMagic) => {
+                return fail("stored log: not a mentaculus log (bad magic)".to_string());
+            }
+            Err(ParseError::Corrupt { offset, detail }) => {
+                return fail(format!("stored log corrupt at {offset}: {detail}"));
+            }
+        }
+    } else {
+        let rc = unsafe { ment_host_init() };
+        if rc != 0 {
+            return fail(format!("substrate init failed ({rc})"));
+        }
+    }
+
+    let machine =
+        match Machine::open_bytes(log_bytes, dev != 0, HostSink { next_seq }, "the web log") {
+            Ok(m) => m,
+            Err(e) => return fail(e),
+        };
+    let mut driver = Driver::new(machine);
+    // The vocabulary: bundled with the core, loaded as a transaction (the
+    // REPL's :load mechanics). Correctness-mode reloads over a log whose
+    // replay already carries it skip via the probe; dev mode (force)
+    // re-lands the source over the old frames.
+    if let Err(e) = crate::runtime::load_bundled_glossary(&mut driver.machine, dev != 0) {
+        return fail(e);
+    }
+    if log_bytes.is_empty() {
+        // Fresh machine: the demo seed — screen, board, morphs (ADR-0054).
+        // The seed's commits are the log's first user frames.
+        if let Err(e) = crate::runtime::seed_demo(&mut driver.machine) {
+            return fail(e);
+        }
+    }
+    if let Err(e) = driver.render() {
+        return fail(format!("first render failed: {e}"));
+    }
+    Box::into_raw(Box::new(Session { driver }))
+}
+
+fn batch_json(driver: &mut Driver, msgs: Vec<crate::render::scene::Message>) -> u32 {
+    batch_json_with(driver, msgs, Vec::new())
+}
+
+/// Batch logs = the machine's emitted lines plus the caller's own outcomes.
+/// The extra channel exists because `ask()` clears `emitted` per entry —
+/// delivery outcomes pushed before the render's view invocations would be
+/// wiped by it, so the caller carries them alongside.
+fn batch_json_with(
+    driver: &mut Driver,
+    msgs: Vec<crate::render::scene::Message>,
+    mut extra: Vec<String>,
+) -> u32 {
+    let mut logs = driver.machine.drain_emitted();
+    logs.append(&mut extra);
+    stage_str(Batch::new(msgs, logs).to_json())
+}
+
+fn resize_screen(driver: &mut Driver, w: f64, h: f64) -> Result<(), String> {
+    use crate::db::Op;
+    let m = &mut driver.machine;
+    let screen = crate::emit::ident_of(m, "screen.root")?;
+    let attr = crate::emit::ident_of(m, "screen.size")?;
+    let size_head = crate::emit::ident_of(m, "size")?;
+    let old = m
+        .checkout
+        .attr_values(screen, attr)
+        .into_iter()
+        .next()
+        .ok_or("screen.size absent")?;
+    let new = crate::runtime::geometry(size_head, w, h);
+    if old == new {
+        // A no-op resize must not commit: a same-EAV retract/assert pair
+        // sorts assert-first inside the transaction and nets to absence —
+        // the value would vanish (the viewport would render once and then
+        // fail forever). Unchanged geometry: nothing to record.
+        return Ok(());
+    }
+    let batch = vec![
+        (Op::Retract, screen, attr, old),
+        (Op::Assert, screen, attr, new),
+    ];
+    m.transact(batch, crate::value::Value::string("resize".to_string()))
+        .map_err(|e| {
+            let v = crate::interp::builtins::write_tx_error(e);
+            crate::runtime::throw_string(m, &v)
+        })?;
+    Ok(())
+}
+
+/// One render batch: assemble the plane, invoke the views, reconcile — the
+/// returned batch is the delta messages since the last call plus the
+/// machine's emitted log lines. First call after boot: the full log.
+///
+/// # Safety
+/// `s` must be a session pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_render(s: *mut Session) -> u32 {
+    let session = unsafe { &mut *s };
+    match session.driver.render() {
+        Ok(msgs) => batch_json(&mut session.driver, msgs),
+        Err(e) => {
+            // A render-batch failure is machine-level (view failures are
+            // contained per morph); surface it through the log channel and
+            // return an empty batch.
+            session
+                .driver
+                .machine
+                .emit(format!("view runtime: render failed: {e}\n"));
+            batch_json(&mut session.driver, Vec::new())
+        }
+    }
+}
+
+/// Deliver a batch of routed events (JSON array of wire events), then
+/// render once — the driver's quiescence contract (ADR-0054 decision 4)
+/// collapsed into one call. A handler throw aborts the drain (remaining
+/// events dropped, committed commands stand, the throw reported through the
+/// log channel), then the render still runs (decision 7). Delivery outcomes
+/// ride the batch's log lines: a dropped event, a delivered event with its
+/// solution count, and a handler throw are all visible on the page console.
+///
+/// # Safety
+/// `s` must be a session pointer; `[json_ptr, json_ptr + json_len)` must be
+/// readable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_deliver_batch(
+    s: *mut Session,
+    json_ptr: *const u8,
+    json_len: u32,
+) -> u32 {
+    let session = unsafe { &mut *s };
+    let json = if json_ptr.is_null() || json_len == 0 {
+        "[]"
+    } else {
+        match std::str::from_utf8(unsafe {
+            std::slice::from_raw_parts(json_ptr, json_len as usize)
+        }) {
+            Ok(s) => s,
+            Err(e) => {
+                session
+                    .driver
+                    .machine
+                    .emit(format!("view runtime: event JSON is not UTF-8: {e}\n"));
+                return batch_json(&mut session.driver, Vec::new());
+            }
+        }
+    };
+    let events: Vec<Event> = match events_from_json(json) {
+        Ok(evs) => evs,
+        Err(e) => {
+            session
+                .driver
+                .machine
+                .emit(format!("view runtime: bad event batch ({e}); dropped\n"));
+            return batch_json(&mut session.driver, Vec::new());
+        }
+    };
+    let mut outcomes: Vec<String> = Vec::new();
+    for ev in events {
+        match session.driver.deliver(&ev) {
+            Ok(Delivery::Dropped) => outcomes.push(format!(
+                "view runtime: event at section {} dropped (no owning frame or no handler)\n",
+                ev.section
+            )),
+            Ok(Delivery::Delivered(n)) => outcomes.push(format!(
+                "view runtime: event at section {} delivered ({} solution{})\n",
+                ev.section,
+                n,
+                if n == 1 { "" } else { "s" }
+            )),
+            Ok(Delivery::Failed(thrown)) => {
+                let why = crate::runtime::throw_string(&mut session.driver.machine, &thrown);
+                outcomes.push(format!(
+                    "view runtime: handler threw {why}; the batch aborts, committed \
+                     commands stand\n"
+                ));
+                break;
+            }
+            Err(e) => outcomes.push(format!("view runtime: delivery failed: {e}\n")),
+        }
+    }
+    match session.driver.render() {
+        Ok(msgs) => batch_json_with(&mut session.driver, msgs, outcomes),
+        Err(e) => {
+            outcomes.push(format!("view runtime: render failed: {e}\n"));
+            batch_json_with(&mut session.driver, Vec::new(), outcomes)
+        }
+    }
+}
+
+/// The full message log — a new display client's catch-up replay
+/// (ADR-0051 decision 1).
+///
+/// # Safety
+/// `s` must be a session pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_messages(s: *mut Session) -> u32 {
+    let session = unsafe { &mut *s };
+    stage_str(messages_json(session.driver.log()))
+}
+
+/// The viewport changed: re-point `screen.size` (a command through the
+/// ordinary transact path — the environment's own boundary-internal write),
+/// then render. The client's resize gesture is the deferred pure-local
+/// machinery's first commit, spelled as the command it is.
+///
+/// # Safety
+/// `s` must be a session pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_resize(s: *mut Session, w: f64, h: f64) -> u32 {
+    let session = unsafe { &mut *s };
+    let outcome = resize_screen(&mut session.driver, w, h);
+    let msgs = match outcome {
+        Ok(()) => match session.driver.render() {
+            Ok(msgs) => msgs,
+            Err(e) => {
+                session
+                    .driver
+                    .machine
+                    .emit(format!("view runtime: render failed: {e}\n"));
+                Vec::new()
+            }
+        },
+        Err(e) => {
+            session
+                .driver
+                .machine
+                .emit(format!("view runtime: resize failed: {e}\n"));
+            Vec::new()
+        }
+    };
+    batch_json(&mut session.driver, msgs)
+}
+
+// ---------------------------------------------------------------------------
+// the compositor (window side) — the same Rust rasterizer, compiled into
+// every window (decision 1's conformance by construction)
+
+/// The window-side compositor plus its last paint (staged for [`ment_out_ptr`]).
+pub struct WebCompositor {
+    comp: Compositor,
+    last: Framebuffer,
+}
+
+/// # Safety
+/// `c` must be a compositor pointer this module returned (or null).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_new() -> *mut WebCompositor {
+    Box::into_raw(Box::new(WebCompositor {
+        comp: Compositor::new(),
+        last: Framebuffer::new(0, 0),
+    }))
+}
+
+/// # Safety
+/// `c` must be a compositor pointer this module returned (or null).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_free(c: *mut WebCompositor) {
+    unsafe {
+        if !c.is_null() {
+            drop(Box::from_raw(c));
+        }
+    }
+}
+
+fn with_comp<R>(c: *mut WebCompositor, f: impl FnOnce(&mut WebCompositor) -> R) -> R {
+    let comp = unsafe { &mut *c };
+    f(comp)
+}
+
+/// Apply a delta batch (JSON array of messages).
+///
+/// # Safety
+/// `c` must be a compositor pointer; `[json_ptr, json_ptr + json_len)` readable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_apply(
+    c: *mut WebCompositor,
+    json_ptr: *const u8,
+    json_len: u32,
+) -> u32 {
+    unsafe { apply_json(c, json_ptr, json_len, false) }
+}
+
+/// Apply a catch-up log (the worker's full message history).
+///
+/// # Safety
+/// As [`ment_compositor_apply`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_apply_log(
+    c: *mut WebCompositor,
+    json_ptr: *const u8,
+    json_len: u32,
+) -> u32 {
+    unsafe { apply_json(c, json_ptr, json_len, true) }
+}
+
+unsafe fn apply_json(c: *mut WebCompositor, json_ptr: *const u8, json_len: u32, log: bool) -> u32 {
+    let json = if json_ptr.is_null() || json_len == 0 {
+        "[]"
+    } else {
+        match std::str::from_utf8(unsafe {
+            std::slice::from_raw_parts(json_ptr, json_len as usize)
+        }) {
+            Ok(s) => s,
+            Err(e) => {
+                stage_error(format!("message JSON is not UTF-8: {e}"));
+                return 1;
+            }
+        }
+    };
+    let msgs = match messages_from_json(json) {
+        Ok(m) => m,
+        Err(e) => {
+            stage_error(format!("bad message batch ({e})"));
+            return 1;
+        }
+    };
+    with_comp(c, |wc| {
+        if log {
+            wc.comp.apply_log(&msgs);
+        } else {
+            for msg in &msgs {
+                wc.comp.apply(msg);
+            }
+        }
+        0
+    })
+}
+
+/// Drain the compositor's accumulated paint warnings (JSON string array).
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_warnings(c: *mut WebCompositor) -> u32 {
+    let warns = with_comp(c, |wc| wc.comp.take_warnings());
+    stage_str(serde_json::to_string(&warns).expect("warnings serialize"))
+}
+
+/// Paint the scene at `w`×`h` logical pixels, `scale` device pixels per
+/// logical pixel. Returns the RGBA byte length; the pixels are at
+/// [`ment_out_ptr`] (copy before the next call).
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_paint(
+    c: *mut WebCompositor,
+    w: f64,
+    h: f64,
+    scale: u32,
+) -> u32 {
+    let data = with_comp(c, |wc| {
+        let fb = wc.comp.paint(crate::render::scene::Size::new(w, h), scale);
+        wc.last = fb;
+        std::mem::take(&mut wc.last.data)
+    });
+    stage_out(data)
+}
+
+/// The section's size (its width; [`ment_compositor_section_h`] the height)
+/// — the canvas dimensions derive from the root section. 0.0 when absent.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_section_w(c: *mut WebCompositor, id: Id) -> f64 {
+    with_comp(c, |wc| {
+        wc.comp.section(id).map(|s| s.size.w).unwrap_or_default()
+    })
+}
+
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_section_h(c: *mut WebCompositor, id: Id) -> f64 {
+    with_comp(c, |wc| {
+        wc.comp.section(id).map(|s| s.size.h).unwrap_or_default()
+    })
+}
+
+/// Pointer input, in root-local logical coordinates — the compositor routes
+/// (ADR-0052's strict capture-or-nothing scan, the grab) and queues what it
+/// delivers.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_pointer_down(c: *mut WebCompositor, x: f64, y: f64) {
+    with_comp(c, |wc| {
+        wc.comp.pointer_down(crate::render::scene::Point::new(x, y))
+    })
+}
+
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_pointer_move(c: *mut WebCompositor, x: f64, y: f64) {
+    with_comp(c, |wc| {
+        wc.comp.pointer_move(crate::render::scene::Point::new(x, y))
+    })
+}
+
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_pointer_up(c: *mut WebCompositor, x: f64, y: f64) {
+    with_comp(c, |wc| {
+        wc.comp.pointer_up(crate::render::scene::Point::new(x, y))
+    })
+}
+
+/// Keyboard input for the focused section: `text` in the browser key-name
+/// convention; `mods_mask` bits 1/2/4/8 = shift/control/alt/meta.
+///
+/// # Safety
+/// `c` must be a compositor pointer; `[text_ptr, text_ptr + text_len)` readable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_key(
+    c: *mut WebCompositor,
+    text_ptr: *const u8,
+    text_len: u32,
+    mods_mask: u32,
+) {
+    let text = if text_ptr.is_null() || text_len == 0 {
+        String::new()
+    } else {
+        String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(text_ptr, text_len as usize) })
+            .into_owned()
+    };
+    let mut mods: Vec<&str> = Vec::new();
+    if mods_mask & 1 != 0 {
+        mods.push("ui.event.mod.shift");
+    }
+    if mods_mask & 2 != 0 {
+        mods.push("ui.event.mod.control");
+    }
+    if mods_mask & 4 != 0 {
+        mods.push("ui.event.mod.alt");
+    }
+    if mods_mask & 8 != 0 {
+        mods.push("ui.event.mod.meta");
+    }
+    with_comp(c, |wc| wc.comp.key(&text, &mods));
+}
+
+/// Drain the routed event queue (JSON array of wire events — the worker
+/// forwards them to the driver). Empty when nothing queued.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_take_events(c: *mut WebCompositor) -> u32 {
+    let evs = with_comp(c, |wc| wc.comp.take_events());
+    stage_str(events_json(&evs))
+}

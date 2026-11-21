@@ -605,7 +605,7 @@ pub fn mint_db_ids(path: &std::path::Path) -> Result<String, String> {
                 claimed.insert(id, entry.head.clone());
             }
             None => {
-                let id = uuid::Uuid::now_v7();
+                let id = crate::ids::now_v7();
                 claimed.insert(id, entry.head.clone());
                 // the head's `(`: search from the head start — only
                 // whitespace can sit between them
