@@ -864,12 +864,12 @@ board(
     db.id("01a1f02b-1fe5-7088-a294-e28a5f4331c4")
     db.doc([
         text.para([
-            "2D layout plane (dashboard/slide analogy) on which morphs are positioned."
+            "A document entity: a large 2D space whose morphs the viewport pans over, page-and-viewport style — the screen names the presented board via screen.board, and only one board, usually only part of one, renders at a time."
         ])
         text.para([
-            "A v1 board is an empty schema marker: morphs point at it via morph.parent and the screen names the presented board via screen.board; board geometry (size, offset, chrome) is deferred with the gesture work (",
-            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
-            ")."
+            "A board carries no stored geometry: its extent is derived as the bounding box over its morphs' morph.position + morph.size, so it grows as its content does (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            "). Presentation is single-board: cross-board presence in the UI is representation through morphs — a board link (a morph whose value is a board ref; clicking navigates) now, an embed (a live sub-board rendering) later — never boards as windows."
         ])
     ])
     db.schema(db.schema())
@@ -879,16 +879,19 @@ screen(
     db.id("01a1f02b-1fe5-7088-a294-e28b1e79977d")
     db.doc([
         text.para([
-            "2D plane morphs can attach to; moves independently of boards."
+            "The viewport: a smaller space that pans over the presented board, page-and-viewport style."
         ])
         text.para([
-            "The screen is a boot-seeded singleton (db.ident screen.root) whose attrs are the viewport (screen.size) and the presented board (screen.board); the display driver renders it as the scene root (",
+            "The screen is a boot-seeded singleton (db.ident screen.root) whose attrs are the viewport size (screen.size), the pan position (screen.origin), and the presented board (screen.board); the display driver renders it as the scene root (",
             text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            "). Morphs parented to the screen are viewport-fixed chrome — they render at screen coordinates and survive pan and board switches (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
             ")."
         ])
     ])
     db.schema(db.schema())
     db.schema.attr_required(screen.size())
+    db.schema.attr_required(screen.origin())
 )
 
 view.render(
@@ -954,6 +957,22 @@ screen.size(
     ])
     db.schema(db.attr())
     db.attr.type(size())
+    db.constraint(db.constraint.one())
+)
+
+screen.origin(
+    db.id("01a20942-c780-77f2-b595-01eb504e4f24")
+    db.doc([
+        text.para([
+            "The pan position: the board coordinate at the viewport's top-left as a ",
+            text.code("point()"),
+            " value — the display driver positions the board plane section at its negation, so panning moves one section (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            "). Database state: a command re-points it, clamped against the presented board's derived extent minus the viewport; the reset-to-(0, 0) rides board-link navigation. Required on the screen."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(point())
     db.constraint(db.constraint.one())
 )
 
@@ -6061,7 +6080,7 @@ demo.card(
             text.code("morph.size"),
             ". Not stdlib vocabulary: ",
             text.code("demo.*"),
-            " entities are the demo scene's data; this one is the second seeded morph, proving the view model's value-driven half beside the editor (",
+            " entities are the demo scene's data; this one is a seeded morph proving the view model's value-driven half beside the editor and the board link (",
             text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
             ")."
         ])
@@ -6104,6 +6123,127 @@ demo.card(
         map.get(ok(ui.size(88.0, 32.0)), rprops, ui.rect.size())
         ui.text(_, s) = label
         test.eq("hi", s)
+    end
+)
+
+demo.link.label(
+    db.id("01a20942-c781-779b-b487-35d5362a4dd5")
+    db.doc([
+        text.para([
+            "The board link's label: the string the link card renders. Extra data on the link morph — the view's own vocabulary riding the morph entity, the editor cell's precedent (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            "). A board-title convention for labels synthesized from the board itself waits for the vocabulary decision; the link's label is its own data for now."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+
+demo.link(
+    db.id("01a20942-c781-779b-b487-35d6aba99da4")
+    db.doc([
+        text.para([
+            "The board link view: a morph whose ",
+            text.code("morph.value"),
+            " is a ",
+            text.code("board()"),
+            " ref and whose ",
+            text.code("demo.link.label"),
+            " extra data names it, rendered as a labeled card capturing clicks — the click handler navigates by re-pointing ",
+            text.code("screen.board"),
+            " and resetting ",
+            text.code("screen.origin"),
+            " to (0, 0) through the standing command flow (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            "). Navigation-as-content: the web page's list of links, at morph scale."
+        ])
+        text.para([
+            "The retraction discipline is ",
+            text.code("demo.editor.clear"),
+            "'s — a cardinality-one update retracts what is present before asserting, and both ",
+            text.code("screen.board"),
+            " and ",
+            text.code("screen.origin"),
+            " may be absent on a fresh screen — three commands per navigation, one quiescent batch, one render. The screen is found structurally — ",
+            text.code("db.datom(s, screen.board(), b)"),
+            " — because ",
+            text.code("screen.root"),
+            " is a runtime ident record, not a glossary entry head."
+        ])
+    ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, demo.link.label(), s)
+        db.datom(morph, morph.size(), size(w, h))
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+                ui.section.capture() => ui.capture({ui.event.click()})
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(4.0, 4.0)
+                    ui.rect.size() => ui.size(w - 8.0, h - 8.0)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(10.0, 12.0)
+                    ui.text.style() => demo.style.body()
+                }, s)
+            ]
+        )
+    end
+
+    view.handle(morph, event)::
+        try event = ui.event.click(_)
+        then
+            db.datom(morph, morph.value(), board)
+            db.datom(s, screen.board(), b)
+            db.retract(_, [[s, screen.board(), b]])
+            try db.datom(s, screen.origin(), o)
+            then db.retract(_, [[s, screen.origin(), o]])
+            else ok()
+            end
+            db.transact(_, [
+                [s, screen.board(), board]
+                [s, screen.origin(), point(0.0, 0.0)]
+            ])
+        else ok()
+        end
+    end
+
+    test()::
+        uuid.now(screen)
+        uuid.now(board)
+        uuid.now(target)
+        uuid.now(link)
+        db.transact(_, [
+            [screen, screen.size(), size(280.0, 140.0)]
+            [screen, screen.origin(), point(0.0, 0.0)]
+            [screen, screen.board(), board]
+        ])
+        db.transact(_, [
+            [link, morph.view(), demo.link()]
+            [link, morph.position(), point(340.0, 200.0)]
+            [link, morph.size(), size(96.0, 40.0)]
+            [link, morph.parent(), board]
+            [link, morph.value(), target]
+            [link, demo.link.label(), "notes"]
+        ])
+        db.datom(demo.link(), view.render(), rclause)
+        apply([tree, link], rclause)
+        ui.section(props, children) = tree
+        map.get(ok(ui.capture(kinds)), props, ui.section.capture())
+        test.eq({ui.event.click()}, kinds)
+        db.datom(demo.link(), view.handle(), hclause)
+        provide(evt:: apply([link, evt], hclause) end, [use(ui.event.click(ui.position(10.0, 10.0)))])
+        db.datom(screen, screen.board(), presented)
+        test.eq(target, presented)
+        db.datom(screen, screen.origin(), at)
+        test.eq(point(0.0, 0.0), at)
     end
 )
 

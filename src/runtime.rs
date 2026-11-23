@@ -7,11 +7,16 @@
 //! The contract, per ADR-0054:
 //!
 //! **Assemble** — the scene root is the screen's (the boot-seeded
-//! `screen.root` singleton: `screen.size` the viewport, `screen.board` the
-//! presented board). Each morph presented on the plane gets a
-//! machinery-made **frame section** — position/size converted from the
-//! morph's stored stdlib `point`/`size` geometry, capturing nothing — and
-//! the view invocation's tree spliced as its child. Views render
+//! `screen.root` singleton: `screen.size` the viewport, `screen.origin` the
+//! pan position, `screen.board` the presented board). The root's first child
+//! is the machinery-made **board plane section** — positioned at
+//! −`screen.origin`, sized to the board's derived extent (the bounding box
+//! over its morphs' geometry, ADR-0055) — and each morph presented on the
+//! board gets a machinery-made **frame section** under it — position/size
+//! converted from the morph's stored stdlib `point`/`size` geometry,
+//! capturing nothing — with the view invocation's tree spliced as its
+//! child. The screen's own morphs follow as root children at screen
+//! coordinates (viewport-fixed chrome). Views render
 //! frame-local: content coordinates are relative to the frame's top-left,
 //! clipped to `morph.size`.
 //!
@@ -58,12 +63,17 @@ use crate::value::{Value, ValueData, VarId};
 
 /// The demo seed's handles: the entities later steps (tests, the REPL, the
 /// browser shell) address by name — `screen.root` and `demo.board` for the
-/// planes, `demo.editor`/`demo.card` for the seeded morphs.
+/// presented plane, `demo.board.notes` the second board, and the seeded
+/// morphs: the editor, the card, and the board link (its value the notes
+/// board; clicking it navigates, ADR-0055).
 pub struct DemoSeed {
     pub screen: uuid::Uuid,
     pub board: uuid::Uuid,
     pub editor: uuid::Uuid,
     pub card: uuid::Uuid,
+    pub link: uuid::Uuid,
+    pub notes: uuid::Uuid,
+    pub notes_card: uuid::Uuid,
 }
 
 /// The glossary source, bundled into the binary. The browser shell's
@@ -128,8 +138,11 @@ pub enum Delivery {
 pub struct Driver {
     pub machine: Machine,
     reconciler: Reconciler,
-    /// The presented morphs in frame order (the assembly's child list).
-    frame_order: Vec<uuid::Uuid>,
+    /// The presented board's morphs in frame order (the plane's children).
+    board_morphs: Vec<uuid::Uuid>,
+    /// The screen's own morphs in frame order (the root's remaining
+    /// children — viewport-fixed chrome, ADR-0055).
+    screen_morphs: Vec<uuid::Uuid>,
     /// Protocol section id → owning morph (frames and their subtrees; the
     /// root resolves to nothing — screen-level events drop unless a view
     /// owns them).
@@ -143,7 +156,8 @@ impl Driver {
         Driver {
             machine,
             reconciler: Reconciler::new(),
-            frame_order: Vec::new(),
+            board_morphs: Vec::new(),
+            screen_morphs: Vec::new(),
             owners: std::collections::HashMap::new(),
             frame_of: std::collections::HashMap::new(),
         }
@@ -156,6 +170,16 @@ impl Driver {
             .shadow_paths()?
             .into_iter()
             .find(|(path, _)| path.is_empty())
+            .map(|(_, id)| id)
+    }
+
+    /// The board plane section's protocol id (shadow path [0]) — machinery's
+    /// section, never a morph's (ADR-0055).
+    pub fn board_plane_id(&self) -> Option<u64> {
+        self.reconciler
+            .shadow_paths()?
+            .into_iter()
+            .find(|(path, _)| path.as_slice() == [0])
             .map(|(_, id)| id)
     }
 
@@ -182,10 +206,6 @@ impl Driver {
         root_props.set(ids.sec_size, convert(&ids, ids.ui_size, size)?);
         let mut children = Vec::new();
 
-        // The presented plane: the board's morphs (board origin at screen
-        // origin, unframed — board chrome is deferred) plus the screen's own
-        // morphs, in id order (deterministic; stable for the reconciler's
-        // index matching). Morph-parented morphs wait for the gesture work.
         let board = m
             .checkout
             .attr_values(screen, ids.screen_board)
@@ -197,31 +217,68 @@ impl Driver {
                 root_props.set(ids.sec_theme, theme);
             }
         }
-        let planes: Vec<uuid::Uuid> = board
-            .iter()
-            .map(|b| ref_of(b))
-            .chain(std::iter::once(screen))
-            .collect();
-        let mut morphs: Vec<uuid::Uuid> = m
-            .checkout
-            .entities_with(ids.morph_parent)
-            .into_iter()
-            .filter(|e| {
-                m.checkout
-                    .attr_values(*e, ids.morph_parent)
-                    .iter()
-                    .any(|p| planes.contains(&ref_of(p)))
-            })
-            .collect();
-        morphs.sort_unstable();
-        self.frame_order = morphs.clone();
+        let board_id = board.as_ref().map(|b| ref_of(b));
+        let mut board_morphs: Vec<uuid::Uuid> = Vec::new();
+        let mut screen_morphs: Vec<uuid::Uuid> = Vec::new();
+        for e in m.checkout.entities_with(ids.morph_parent) {
+            let parent = m
+                .checkout
+                .attr_values(e, ids.morph_parent)
+                .into_iter()
+                .next()
+                .map(|p| ref_of(&p));
+            if parent == board_id {
+                board_morphs.push(e);
+            } else if parent == Some(screen) {
+                screen_morphs.push(e);
+            }
+        }
+        board_morphs.sort_unstable();
+        screen_morphs.sort_unstable();
+        self.board_morphs = board_morphs.clone();
+        self.screen_morphs = screen_morphs.clone();
 
-        for morph in &morphs {
+        // The board plane section (ADR-0055): positioned at −screen.origin,
+        // sized to the derived extent (the bounding box over the board's
+        // morphs — boards carry no stored geometry). Pan moves one section;
+        // the frames keep their stored coordinates. An absent board renders
+        // an empty scene (no plane).
+        if let Some(board_id) = board_id {
+            let origin = m
+                .checkout
+                .attr_values(screen, ids.screen_origin)
+                .into_iter()
+                .next();
+            let (ox, oy) = match &origin {
+                Some(v) => stored_pair(&ids, v).unwrap_or((0.0, 0.0)),
+                None => (0.0, 0.0),
+            };
+            let (ew, eh) = presented_extent(m, &ids, board_id);
+            let mut plane = PropBuilder::new();
+            plane.set(ids.sec_position, geometry(ids.ui_position, -ox, -oy));
+            plane.set(ids.sec_size, geometry(ids.ui_size, ew, eh));
+            let mut plane_children = Vec::new();
+            for morph in &board_morphs {
+                match invoke_view(m, &ids, *morph) {
+                    Ok(tree) => plane_children.push(tree),
+                    Err(why) => {
+                        // Per-morph containment (ADR-0054 decision 7): the frame
+                        // drops, the plane renders, the machine survives.
+                        m.emit(format!(
+                            "view runtime: morph {morph} render failed ({why}); its frame is dropped\n"
+                        ));
+                    }
+                }
+            }
+            children.push(Value::box_(
+                ids.ui_section,
+                vec![plane.into_map(), Value::list(plane_children)],
+            ));
+        }
+        for morph in &screen_morphs {
             match invoke_view(m, &ids, *morph) {
                 Ok(tree) => children.push(tree),
                 Err(why) => {
-                    // Per-morph containment (ADR-0054 decision 7): the frame
-                    // drops, the plane renders, the machine survives.
                     m.emit(format!(
                         "view runtime: morph {morph} render failed ({why}); its frame is dropped\n"
                     ));
@@ -237,23 +294,32 @@ impl Driver {
 
         // The envelope table: the driver built the frames, so the
         // section-id → morph mapping is its own assembly walked through the
-        // shadow (ADR-0054 decision 3/5). Frames are the root's children —
-        // all sections — so frame i is path [i]; everything under it owns to
-        // the same morph.
+        // shadow (ADR-0054 decision 3/5). Path [] is the root; [0] the board
+        // plane (machinery's — no owner); [0, i, …] a board frame and its
+        // subtree; [j, …] (j ≥ 1) a screen frame and its subtree.
         self.owners.clear();
         self.frame_of.clear();
         if let Some(paths) = self.reconciler.shadow_paths() {
             for (path, id) in paths {
                 let owner = match path.as_slice() {
                     [] => None,
-                    [i] => self.frame_order.get(*i),
-                    [i, ..] => self.frame_order.get(*i),
+                    [0] => None, // the board plane: machinery's (ADR-0055)
+                    [0, i, ..] => self.board_morphs.get(*i).copied(),
+                    [j, ..] => j
+                        .checked_sub(1)
+                        .and_then(|k| self.screen_morphs.get(k))
+                        .copied(),
                 };
                 if let Some(morph) = owner {
-                    if path.len() == 1 {
-                        self.frame_of.insert(*morph, id);
+                    let frame = match path.len() {
+                        1 => true,         // a screen morph's frame
+                        2 => path[0] == 0, // a board morph's frame
+                        _ => false,        // subtree below a frame
+                    };
+                    if frame {
+                        self.frame_of.insert(morph, id);
                     }
-                    self.owners.insert(id, *morph);
+                    self.owners.insert(id, morph);
                 }
             }
         }
@@ -381,6 +447,7 @@ struct Ids {
     sec_capture: uuid::Uuid,
     ui_capture: uuid::Uuid,
     screen_size: uuid::Uuid,
+    screen_origin: uuid::Uuid,
     screen_board: uuid::Uuid,
     board_theme: uuid::Uuid,
     morph_value: uuid::Uuid,
@@ -405,6 +472,7 @@ impl Ids {
             sec_capture: id(m, "ui.section.capture")?,
             ui_capture: id(m, "ui.capture")?,
             screen_size: id(m, "screen.size")?,
+            screen_origin: id(m, "screen.origin")?,
             screen_board: id(m, "screen.board")?,
             board_theme: id(m, "board.theme")?,
             morph_value: id(m, "morph.value")?,
@@ -678,19 +746,26 @@ fn subtree_captures(
 // the demo seed (ADR-0054 follow-up: seeded by an ordinary transaction, not
 // a boot schema frame)
 
-/// Seeds the screen, a board, and two morphs — the reference editor (its
-/// buffer as `morph.value`, caret/anchor/cell as extra data) and a card (a
-/// minimal value-driven view) — so a fresh session has a board to show. One
-/// transaction, the command stamped; entities named for source-level
-/// addressing (`screen.root`, `demo.board`, `demo.editor`, `demo.card`).
+/// Seeds the screen, the presented board (plus a second board to navigate
+/// to), and four morphs — the reference editor, a card, and the board link
+/// (clicking it presents the notes board and resets the pan, ADR-0055) — so
+/// a fresh session has a workspace to pan around. One transaction, the
+/// command stamped; entities named for source-level addressing
+/// (`screen.root`, `demo.board`, `demo.board.notes`, `demo.editor`,
+/// `demo.card`).
 pub fn seed_demo(m: &mut Machine) -> Result<DemoSeed, String> {
     let ids = Ids::resolve(m)?;
     let screen = crate::ids::now_v7();
     let board = crate::ids::now_v7();
     let editor = crate::ids::now_v7();
     let card = crate::ids::now_v7();
+    let link = crate::ids::now_v7();
+    let notes = crate::ids::now_v7();
+    let notes_card = crate::ids::now_v7();
     let editor_view = id(m, "demo.editor.view")?;
     let card_view = id(m, "demo.card")?;
+    let link_view = id(m, "demo.link")?;
+    let link_label = id(m, "demo.link.label")?;
     let theme = id(m, "demo.theme.classic")?;
     let editor_cell = id(m, "demo.editor.cell")?;
     let editor_caret = id(m, "demo.editor.caret")?;
@@ -706,9 +781,27 @@ pub fn seed_demo(m: &mut Machine) -> Result<DemoSeed, String> {
     // The screen singleton + the presented board.
     assert!(screen, crate::idents::DB_IDENT, str_val("screen.root"));
     assert!(screen, ids.screen_size, geometry(ids.size, 280.0, 140.0));
+    assert!(screen, ids.screen_origin, geometry(ids.point, 0.0, 0.0));
     assert!(screen, ids.screen_board, Value::box_(board, Vec::new()));
     assert!(board, crate::idents::DB_IDENT, str_val("demo.board"));
     assert!(board, ids.board_theme, Value::box_(theme, Vec::new()));
+
+    // The notes board: a second document, presented by clicking the link.
+    assert!(notes, crate::idents::DB_IDENT, str_val("demo.board.notes"));
+    assert!(notes, ids.board_theme, Value::box_(theme, Vec::new()));
+    assert!(
+        notes_card,
+        ids.morph_view,
+        Value::box_(card_view, Vec::new())
+    );
+    assert!(
+        notes_card,
+        ids.morph_position,
+        geometry(ids.point, 24.0, 24.0)
+    );
+    assert!(notes_card, ids.morph_size, geometry(ids.size, 144.0, 40.0));
+    assert!(notes_card, ids.morph_parent, Value::box_(notes, Vec::new()));
+    assert!(notes_card, ids.morph_value, str_val("notes live here"));
 
     // The reference editor morph: buffer as morph.value, caret/anchor/cell
     // as extra data (ADR-0054's demo fold-in).
@@ -732,6 +825,15 @@ pub fn seed_demo(m: &mut Machine) -> Result<DemoSeed, String> {
     assert!(card, ids.morph_parent, Value::box_(board, Vec::new()));
     assert!(card, ids.morph_value, str_val("a morph"));
 
+    // The board link: a morph whose value is the notes board, placed beyond
+    // the fold so the pan matters (ADR-0055's navigation-as-content).
+    assert!(link, ids.morph_view, Value::box_(link_view, Vec::new()));
+    assert!(link, ids.morph_position, geometry(ids.point, 340.0, 200.0));
+    assert!(link, ids.morph_size, geometry(ids.size, 96.0, 40.0));
+    assert!(link, ids.morph_parent, Value::box_(board, Vec::new()));
+    assert!(link, ids.morph_value, Value::box_(notes, Vec::new()));
+    assert!(link, link_label, str_val("notes"));
+
     m.transact(batch, Value::string("demo seed".to_string()))
         .map_err(|e| throw_string(m, &builtins::write_tx_error(e)))?;
     Ok(DemoSeed {
@@ -739,7 +841,107 @@ pub fn seed_demo(m: &mut Machine) -> Result<DemoSeed, String> {
         board,
         editor,
         card,
+        link,
+        notes,
+        notes_card,
     })
+}
+
+/// The pan commit (ADR-0055): the viewport origin is database state —
+/// retracts/asserts `screen.origin` in one transaction, clamped against the
+/// presented board's derived extent minus the viewport (page semantics:
+/// `[0, max(0, extent − size)]` per axis), with the resize precedent's
+/// no-op suppression (unchanged geometry commits nothing — a same-EAV
+/// retract/assert pair would net to absence). The browser gesture machinery
+/// (WORKPLAN 7.15) will call this from the scroll commit; until it lands,
+/// pan is command-only.
+pub fn pan_screen(m: &mut Machine, x: f64, y: f64) -> Result<(), String> {
+    use crate::db::Op;
+    let ids = Ids::resolve(m)?;
+    let screen = id(m, "screen.root")?;
+    let size = one_attr(m, screen, ids.screen_size, "screen.size")?;
+    let (vw, vh) = stored_pair(&ids, &size).ok_or("screen.size is not a size value")?;
+    let board = m
+        .checkout
+        .attr_values(screen, ids.screen_board)
+        .into_iter()
+        .next();
+    let (max_x, max_y) = match &board {
+        Some(b) => {
+            let (ew, eh) = presented_extent(m, &ids, ref_of(b));
+            ((ew - vw).max(0.0), (eh - vh).max(0.0))
+        }
+        None => (0.0, 0.0),
+    };
+    let new = geometry(ids.point, x.clamp(0.0, max_x), y.clamp(0.0, max_y));
+    let old = m
+        .checkout
+        .attr_values(screen, ids.screen_origin)
+        .into_iter()
+        .next();
+    if let Some(o) = &old {
+        if *o == new {
+            return Ok(());
+        }
+    }
+    let mut batch = Vec::new();
+    if let Some(o) = old {
+        batch.push((Op::Retract, screen, ids.screen_origin, o));
+    }
+    batch.push((Op::Assert, screen, ids.screen_origin, new));
+    m.transact(batch, Value::string("pan".to_string()))
+        .map_err(|e| throw_string(m, &builtins::write_tx_error(e)))?;
+    Ok(())
+}
+
+/// The presented board's derived extent: the bounding box over its morphs'
+/// position + size, origin at (0, 0) — ADR-0055. Boards carry no stored
+/// geometry; the page grows as its content does.
+fn presented_extent(m: &Machine, ids: &Ids, board: uuid::Uuid) -> (f64, f64) {
+    let mut w = 0.0f64;
+    let mut h = 0.0f64;
+    for e in m.checkout.entities_with(ids.morph_parent) {
+        if !m
+            .checkout
+            .attr_values(e, ids.morph_parent)
+            .iter()
+            .any(|p| ref_of(p) == board)
+        {
+            continue;
+        }
+        if let (Some((px, py)), Some((sw, sh))) = (
+            attr_pair(m, ids, e, ids.morph_position),
+            attr_pair(m, ids, e, ids.morph_size),
+        ) {
+            w = w.max(px + sw);
+            h = h.max(py + sh);
+        }
+    }
+    (w, h)
+}
+
+/// A stored stdlib `point`/`size` attr value → its two float slots.
+fn attr_pair(m: &Machine, ids: &Ids, entity: uuid::Uuid, attr: uuid::Uuid) -> Option<(f64, f64)> {
+    let stored = m.checkout.attr_values(entity, attr).into_iter().next()?;
+    stored_pair(ids, &stored)
+}
+
+/// A stored stdlib geometry box → its two float slots (`convert`'s reading,
+/// without the protocol re-spelling).
+fn stored_pair(ids: &Ids, stored: &Value) -> Option<(f64, f64)> {
+    let (box_id, items) = stored.resolve_box().ok()?;
+    if box_id != ids.point && box_id != ids.size {
+        return None;
+    }
+    let mut slots = [0.0f64; 2];
+    for (i, item) in items.iter().enumerate().take(2) {
+        slots[i] = match &*item.0 {
+            ValueData::Float(f) => *f,
+            ValueData::Int(v) => *v as f64,
+            _ => return None,
+        };
+    }
+    Some((slots[0], slots[1]))
 }
 
 /// The eyeball board: seed, render once, paint to a BMP — the harness's
@@ -822,11 +1024,15 @@ mod tests {
         }
         assert!(!first.is_empty(), "the first emission is the full log");
 
-        // The frames: two morphs on the board, both owned, plus the root.
-        assert_eq!(d.frame_order.len(), 2, "the editor and the card");
+        // The frames: three morphs on the board (editor, card, link), all
+        // owned; no screen chrome yet.
+        assert_eq!(d.board_morphs.len(), 3, "the editor, the card, the link");
+        assert!(d.screen_morphs.is_empty());
         assert!(d.frame_of.contains_key(&seed.editor));
         assert!(d.frame_of.contains_key(&seed.card));
+        assert!(d.frame_of.contains_key(&seed.link));
         assert!(d.root_id().is_some());
+        assert!(d.board_plane_id().is_some());
 
         // The scene paints clean.
         let mut comp = Compositor::new();
@@ -963,6 +1169,122 @@ mod tests {
     }
 
     #[test]
+    fn the_board_plane_is_machinerys() {
+        // The plane section owns to the driver, never a morph (ADR-0055):
+        // an event addressed to it drops — undelivered is a normal outcome.
+        let mut d = driver();
+        seed_demo(&mut d.machine).expect("seed commits");
+        d.render().expect("warm render");
+        let plane = d.board_plane_id().expect("the plane section exists");
+        let dropped = d
+            .deliver(&Event {
+                section: plane,
+                kind: EventKind::Click(render::Point::new(1.0, 1.0)),
+            })
+            .expect("delivery runs");
+        assert!(matches!(dropped, Delivery::Dropped));
+    }
+
+    #[test]
+    fn pans_clamped_to_the_derived_extent() {
+        // Seed extent: editor → (272, 40), card → (120, 104), link →
+        // (436, 240); viewport 280×140. Page semantics: origin clamps to
+        // [0, extent − size] per axis (ADR-0055).
+        let mut d = driver();
+        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        d.render().expect("warm render");
+
+        pan_screen(&mut d.machine, 1000.0, 1000.0).expect("pan commits");
+        assert_eq!(origin_of(&d), (156.0, 100.0), "clamped to the extent");
+        pan_screen(&mut d.machine, -50.0, -1.0).expect("pan commits");
+        assert_eq!(origin_of(&d), (0.0, 0.0), "clamped to the floor");
+
+        // Unchanged geometry: nothing to record — the next render is quiet.
+        pan_screen(&mut d.machine, 0.0, 0.0).expect("pan commits");
+        d.render().expect("render");
+        let deltas = d.render().expect("render");
+        assert!(deltas.is_empty(), "a no-op pan commits nothing");
+
+        // Deleting content while scrolled does not auto-clamp (the page
+        // metaphor): a stranded origin renders as-is.
+        pan_screen(&mut d.machine, 156.0, 100.0).expect("pan commits");
+        d.render().expect("render");
+        d.machine
+            .transact(
+                vec![(
+                    crate::db::Op::Retract,
+                    seed.link,
+                    id(&d.machine, "morph.parent").expect("ident"),
+                    Value::box_(seed.board, Vec::new()),
+                )],
+                Value::string("test: delete the link".into()),
+            )
+            .expect("the link unparents");
+        d.render().expect("render");
+        assert_eq!(
+            origin_of(&d),
+            (156.0, 100.0),
+            "the stranded origin survives the content shrink"
+        );
+    }
+
+    #[test]
+    fn clicking_the_board_link_navigates() {
+        // The navigation-as-content loop (ADR-0055): click → handler →
+        // commands → screen.board re-pointed, screen.origin reset, next
+        // render presents the notes board.
+        let mut d = driver();
+        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        d.render().expect("warm render");
+        let frame = d.frame_of[&seed.link];
+
+        // Pan first so the reset is observable.
+        pan_screen(&mut d.machine, 100.0, 20.0).expect("pan commits");
+        d.render().expect("render");
+
+        let delivered = d
+            .deliver(&Event {
+                section: frame,
+                kind: EventKind::Click(render::Point::new(10.0, 10.0)),
+            })
+            .expect("delivery runs");
+        assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
+        d.render().expect("render");
+
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let screen = id(&d.machine, "screen.root").expect("screen ident");
+        let board = d
+            .machine
+            .checkout
+            .attr_values(screen, ids.screen_board)
+            .into_iter()
+            .next()
+            .expect("the screen presents a board");
+        assert_eq!(
+            ref_of(&board),
+            seed.notes,
+            "the click presented the notes board"
+        );
+        assert_eq!(origin_of(&d), (0.0, 0.0), "navigation resets the pan");
+
+        // And the presented plane now enumerates the notes board's morphs.
+        assert_eq!(d.board_morphs, vec![seed.notes_card]);
+    }
+
+    /// The screen's current origin, as floats — the tests' pan assertions.
+    fn origin_of(d: &Driver) -> (f64, f64) {
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let screen = id(&d.machine, "screen.root").expect("screen ident");
+        d.machine
+            .checkout
+            .attr_values(screen, ids.screen_origin)
+            .into_iter()
+            .next()
+            .and_then(|v| stored_pair(&ids, &v))
+            .expect("the screen carries an origin")
+    }
+
+    #[test]
     fn focus_sends_translate_to_set_focus_on_the_frame() {
         let mut d = driver();
         let seed = seed_demo(&mut d.machine).expect("seed commits");
@@ -1053,9 +1375,9 @@ mod tests {
             )
             .expect("the broken morph commits");
         let msgs = d.render().expect("the plane still renders");
-        assert_eq!(d.frame_order.len(), 3, "three morphs presented");
+        assert_eq!(d.board_morphs.len(), 4, "four morphs presented");
         let frames: Vec<_> = d.frame_of.values().copied().collect();
-        assert_eq!(frames.len(), 2, "only the two healthy frames rendered");
+        assert_eq!(frames.len(), 3, "only the three healthy frames rendered");
         for f in frames {
             assert!(d.owners.contains_key(&f));
         }

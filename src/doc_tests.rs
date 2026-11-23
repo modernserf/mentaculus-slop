@@ -1392,10 +1392,12 @@ fn glossary_entry_count() {
     // (7.12, ADR-0054): the morph/screen/board attr vocabulary (five morph
     // attrs, screen.size/board, board.theme — demo.editor.buffer retired
     // into morph.value, demo.editor.cell joining), view.render/handle,
-    // the ui.focus/ui.unfocus display sends, and the demo.card view
+    // the ui.focus/ui.unfocus display sends, and the demo.card view; 3 more
+    // for the board plane (ADR-0055): screen.origin and the demo.link view
+    // with its label extra-data attr
     assert_eq!(
         entries.len(),
-        318,
+        321,
         "glossary entry count changed; update this test deliberately"
     );
 }

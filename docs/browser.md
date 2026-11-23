@@ -25,11 +25,11 @@ The browser is Mentaculus's user interface layer: the part where values become v
 
 ### Boards and Screen
 
-- A **board** is a 2D visual layout plane — like a dashboard or a presentation slide — upon which morphs can be positioned.
-- The **screen** is also a 2D plane that morphs can attach to: a boot-seeded singleton (`screen.root`) whose attrs are the viewport (`screen.size`) and the presented board (`screen.board`); the display driver renders it as the scene root ([ADR-0054](adr/0054-view-runtime-morph-presentation.md)).
-- Morphs can be **repositioned, created, deleted**, and **moved from board to screen and back**.
-- The **screen moves independently of the board**.
-- Framing: the screen/board relationship is in some sense an **inversion of window and desktop** — instead of windows floating over a static desktop, boards are the movable objects carried on the screen plane.
+- A **board** is a document entity: a large 2D space on which morphs are positioned — the workspace the viewport pans over, page-and-viewport style. Exactly one board is presented at a time (`screen.board`), and usually only part of it is visible. A board carries no stored geometry: its extent is derived as the bounding box over its morphs' `morph.position` + `morph.size` ([ADR-0055](adr/0055-board-plane-viewport-pan.md)), so it grows as its content does.
+- The **screen** is the viewport: a boot-seeded singleton (`screen.root`) whose attrs are the viewport size (`screen.size`), the pan position (`screen.origin` — the board coordinate at the viewport's top-left), and the presented board (`screen.board`); the display driver renders it as the scene root ([ADR-0054](adr/0054-view-runtime-morph-presentation.md)).
+- Morphs can be **repositioned, created, deleted**, and **moved from board to screen and back**. Screen-parented morphs are **viewport-fixed chrome** — they render at screen coordinates and survive pan and board switches (tool palettes, status bars).
+- Cross-board presence in the UI is **representation through morphs**, never presentation of boards: a **board link** is a morph whose value is a board ref — clicking it navigates (re-points `screen.board`, resets `screen.origin`); an **embed** — a live sub-board rendering inside a morph — is the deferred morph-parented-morph machinery ([ADR-0055](adr/0055-board-plane-viewport-pan.md)).
+- Framing: the relationship is **page-and-viewport** — one big scrolling workspace, the viewport panning over it, like a web browser's page and viewport. Boards are never windows: presentation is single-board, permanently.
 
 ### UI Primitives
 
@@ -112,6 +112,7 @@ The first view-mediated gesture, landed on ADR-0052's machinery. The reference f
 - A morph's view is always type-compatible with its value.
 - Views and morphs describe UI; any resulting state change flows back through commands and the database — the browser layer itself holds no independent mutable state.
 - A morph has exactly one parent (board, screen, or morph) at a time.
+- Boards carry no stored geometry: a board's extent is derived from its morphs, and the viewport's pan (`screen.origin`, database state, clamped at commit) is the only stored navigation state (ADR-0055).
 - The browser holds only display state — a reproducible cache of the messages Mentaculus has sent.
 - Local feedback is provisional and always overwritten by the next authoritative render; Mentaculus's scene description is truth.
 - Browser rasterization and hit-testing conform to the published text metrics and wrap contract ([ADR-0010](adr/0010-ui-protocol.md)).
