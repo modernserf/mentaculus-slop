@@ -62,18 +62,30 @@ use crate::render::{self, Message};
 use crate::value::{Value, ValueData, VarId};
 
 /// The demo seed's handles: the entities later steps (tests, the REPL, the
-/// browser shell) address by name — `screen.root` and `demo.board` for the
-/// presented plane, `demo.board.notes` the second board, and the seeded
-/// morphs: the editor, the card, and the board link (its value the notes
-/// board; clicking it navigates, ADR-0055).
+/// browser shell) address by name. Three boards (ADR-0055's
+/// navigation-as-content): `board` the home board presented on boot — a
+/// welcome document and the two board links — plus the text board (a
+/// structured-text showcase, the editor, the card, its home link) and the
+/// graphics board (the gallery, two selectable shapes, its home link);
+/// `inspector`, the screen-parented chrome morph whose home button and
+/// board/pick readout survive pan and board switches.
 pub struct DemoSeed {
     pub screen: uuid::Uuid,
     pub board: uuid::Uuid,
+    pub text_board: uuid::Uuid,
+    pub graphics_board: uuid::Uuid,
+    pub home_doc: uuid::Uuid,
+    pub link_text: uuid::Uuid,
+    pub link_graphics: uuid::Uuid,
+    pub text_doc: uuid::Uuid,
     pub editor: uuid::Uuid,
     pub card: uuid::Uuid,
-    pub link: uuid::Uuid,
-    pub notes: uuid::Uuid,
-    pub notes_card: uuid::Uuid,
+    pub text_home_link: uuid::Uuid,
+    pub gallery: uuid::Uuid,
+    pub shape_a: uuid::Uuid,
+    pub shape_b: uuid::Uuid,
+    pub graphics_home_link: uuid::Uuid,
+    pub inspector: uuid::Uuid,
 }
 
 /// The glossary source, bundled into the binary. The browser shell's
@@ -100,7 +112,11 @@ pub fn load_bundled_glossary(m: &mut Machine, force: bool) -> Result<bool, Strin
     // edit-and-keep-state mechanic, sound in correctness mode too because
     // the re-land is an ordinary recorded transaction (the next boot's
     // probe passes; the replay is deterministic and converges).
-    if !force && id(m, "ui.section").is_ok() && id(m, "screen.origin").is_ok() {
+    if !force
+        && id(m, "ui.section").is_ok()
+        && id(m, "screen.origin").is_ok()
+        && id(m, "demo.inspector").is_ok()
+    {
         return Ok(false);
     }
     let provenance = crate::value::Value::string("the bundled glossary".to_string());
@@ -230,6 +246,7 @@ impl Driver {
         let board_id = board.as_ref().map(|b| ref_of(b));
         let mut board_morphs: Vec<uuid::Uuid> = Vec::new();
         let mut screen_morphs: Vec<uuid::Uuid> = Vec::new();
+        let mut containment: Vec<String> = Vec::new();
         for e in m.checkout.entities_with(ids.morph_parent) {
             let parent = m
                 .checkout
@@ -283,9 +300,12 @@ impl Driver {
                     Ok(tree) => plane_children.push(tree),
                     Err(why) => {
                         // Per-morph containment (ADR-0054 decision 7): the frame
-                        // drops, the plane renders, the machine survives.
-                        m.emit(format!(
-                            "view runtime: morph {morph} render failed ({why}); its frame is dropped\n"
+                        // drops, the plane renders, the machine survives. The
+                        // diagnostics emit after the batch's invocations (an ask
+                        // resets the machine's emit buffer — the chrome's own
+                        // invocation would wipe a message emitted here).
+                        containment.push(format!(
+                            "view runtime: morph {morph} render failed ({why}); its frame is dropped"
                         ));
                     }
                 }
@@ -299,11 +319,14 @@ impl Driver {
             match invoke_view(m, &ids, *morph) {
                 Ok(tree) => children.push(tree),
                 Err(why) => {
-                    m.emit(format!(
-                        "view runtime: morph {morph} render failed ({why}); its frame is dropped\n"
+                    containment.push(format!(
+                        "view runtime: morph {morph} render failed ({why}); its frame is dropped"
                     ));
                 }
             }
+        }
+        for line in containment {
+            m.emit(format!("{line}\n"));
         }
 
         let root = Value::box_(
@@ -792,31 +815,67 @@ fn subtree_captures(
 // the demo seed (ADR-0054 follow-up: seeded by an ordinary transaction, not
 // a boot schema frame)
 
-/// Seeds the screen, the presented board (plus a second board to navigate
-/// to), and four morphs — the reference editor, a card, and the board link
-/// (clicking it presents the notes board and resets the pan, ADR-0055) — so
-/// a fresh session has a workspace to pan around. One transaction, the
-/// command stamped; entities named for source-level addressing
-/// (`screen.root`, `demo.board`, `demo.board.notes`, `demo.editor`,
-/// `demo.card`).
+/// Seeds the screen, the three boards, and their morphs: the home board
+/// presented on boot (a welcome document plus board links to the text and
+/// graphics boards, ADR-0055's navigation-as-content), the text board (a
+/// structured-text showcase, the reference editor, the card, its home
+/// link), the graphics board (the primitives gallery, two selectable
+/// shapes, its home link), and the inspector — the screen-parented chrome
+/// morph whose home button navigates and whose readout tracks the
+/// presented board and the selection. One transaction, the command
+/// stamped; entities named for source-level addressing (`screen.root`,
+/// `demo.board`, `demo.board.text`, `demo.board.graphics`, `demo.editor`).
 pub fn seed_demo(m: &mut Machine) -> Result<DemoSeed, String> {
     let ids = Ids::resolve(m)?;
     let screen = crate::ids::now_v7();
-    let board = crate::ids::now_v7();
+    let home = crate::ids::now_v7();
+    let text_board = crate::ids::now_v7();
+    let graphics_board = crate::ids::now_v7();
+    let home_doc = crate::ids::now_v7();
+    let link_text = crate::ids::now_v7();
+    let link_graphics = crate::ids::now_v7();
+    let text_doc = crate::ids::now_v7();
     let editor = crate::ids::now_v7();
     let card = crate::ids::now_v7();
-    let link = crate::ids::now_v7();
-    let notes = crate::ids::now_v7();
-    let notes_card = crate::ids::now_v7();
+    let text_home_link = crate::ids::now_v7();
+    let gallery = crate::ids::now_v7();
+    let shape_a = crate::ids::now_v7();
+    let shape_b = crate::ids::now_v7();
+    let graphics_home_link = crate::ids::now_v7();
+    let inspector = crate::ids::now_v7();
+    let doc_view = id(m, "demo.doc")?;
     let editor_view = id(m, "demo.editor.view")?;
     let card_view = id(m, "demo.card")?;
     let link_view = id(m, "demo.link")?;
-    let link_label = id(m, "demo.link.label")?;
+    let shape_view = id(m, "demo.shape")?;
+    let gallery_view = id(m, "demo.gallery")?;
+    let inspector_view = id(m, "demo.inspector")?;
     let theme = id(m, "demo.theme.classic")?;
+    let board_label = id(m, "demo.board.label")?;
+    let link_label = id(m, "demo.link.label")?;
+    let inspector_home = id(m, "demo.inspector.home")?;
     let editor_cell = id(m, "demo.editor.cell")?;
     let editor_caret = id(m, "demo.editor.caret")?;
     let editor_anchor = id(m, "demo.editor.anchor")?;
+    let text_heading = id(m, "text.heading")?;
+    let text_para = id(m, "text.para")?;
+    let text_items = id(m, "text.items")?;
+    let text_em = id(m, "text.em")?;
+    let text_strong = id(m, "text.strong")?;
+    let text_code = id(m, "text.code")?;
+    let text_link = id(m, "text.link")?;
     let str_val = |s: &str| Value::string(s.to_string());
+    let runs = |r: Vec<Value>| Value::list(r);
+    let heading_block = |list: Value| Value::box_(text_heading, vec![list]);
+    let para_block = |list: Value| Value::box_(text_para, vec![list]);
+    let items_block = |rs: Vec<Vec<Value>>| {
+        Value::box_(
+            text_items,
+            vec![Value::list(
+                rs.into_iter().map(|r| Value::list(r)).collect::<Vec<_>>(),
+            )],
+        )
+    };
     let mut batch: Vec<(crate::db::Op, uuid::Uuid, uuid::Uuid, Value)> = Vec::new();
     macro_rules! assert {
         ($e:expr, $a:expr, $v:expr) => {
@@ -824,72 +883,311 @@ pub fn seed_demo(m: &mut Machine) -> Result<DemoSeed, String> {
         };
     }
 
-    // The screen singleton + the presented board.
+    // The screen singleton: 480×280, presenting the home board.
     assert!(screen, crate::idents::DB_IDENT, str_val("screen.root"));
-    assert!(screen, ids.screen_size, geometry(ids.size, 280.0, 140.0));
+    assert!(screen, ids.screen_size, geometry(ids.size, 480.0, 280.0));
     assert!(screen, ids.screen_origin, geometry(ids.point, 0.0, 0.0));
-    assert!(screen, ids.screen_board, Value::box_(board, Vec::new()));
-    assert!(board, crate::idents::DB_IDENT, str_val("demo.board"));
-    assert!(board, ids.board_theme, Value::box_(theme, Vec::new()));
+    assert!(screen, ids.screen_board, Value::box_(home, Vec::new()));
 
-    // The notes board: a second document, presented by clicking the link.
-    assert!(notes, crate::idents::DB_IDENT, str_val("demo.board.notes"));
-    assert!(notes, ids.board_theme, Value::box_(theme, Vec::new()));
+    // The boards: no stored geometry (ADR-0055); theme + display label.
+    assert!(home, crate::idents::DB_IDENT, str_val("demo.board"));
+    assert!(home, ids.board_theme, Value::box_(theme, Vec::new()));
+    assert!(home, board_label, str_val("home"));
     assert!(
-        notes_card,
-        ids.morph_view,
-        Value::box_(card_view, Vec::new())
+        text_board,
+        crate::idents::DB_IDENT,
+        str_val("demo.board.text")
+    );
+    assert!(text_board, ids.board_theme, Value::box_(theme, Vec::new()));
+    assert!(text_board, board_label, str_val("text"));
+    assert!(
+        graphics_board,
+        crate::idents::DB_IDENT,
+        str_val("demo.board.graphics")
     );
     assert!(
-        notes_card,
+        graphics_board,
+        ids.board_theme,
+        Value::box_(theme, Vec::new())
+    );
+    assert!(graphics_board, board_label, str_val("graphics"));
+
+    // The home board: a welcome document plus the two board links.
+    let welcome = Value::list(vec![
+        heading_block(runs(vec![str_val("Mentaculus")])),
+        para_block(runs(vec![str_val(
+            "This is a board — a large two-dimensional space the viewport pans over. Everything on it is a morph: a value plus a view, positioned in the database.",
+        )])),
+        para_block(runs(vec![str_val(
+            "The panel at the right is viewport-fixed chrome — a screen morph. It stays put while the board pans, and it survives board switches.",
+        )])),
+        para_block(runs(vec![str_val(
+            "The two cards below are board links: morphs whose value is another board. Clicking one presents that board; the chrome's home button and each board's own home link return.",
+        )])),
+    ]);
+    assert!(home_doc, ids.morph_view, Value::box_(doc_view, Vec::new()));
+    assert!(
+        home_doc,
         ids.morph_position,
         geometry(ids.point, 24.0, 24.0)
     );
-    assert!(notes_card, ids.morph_size, geometry(ids.size, 144.0, 40.0));
-    assert!(notes_card, ids.morph_parent, Value::box_(notes, Vec::new()));
-    assert!(notes_card, ids.morph_value, str_val("notes live here"));
+    assert!(home_doc, ids.morph_size, geometry(ids.size, 232.0, 200.0));
+    assert!(home_doc, ids.morph_parent, Value::box_(home, Vec::new()));
+    assert!(home_doc, ids.morph_value, welcome);
+    assert!(
+        link_text,
+        ids.morph_view,
+        Value::box_(link_view, Vec::new())
+    );
+    assert!(
+        link_text,
+        ids.morph_position,
+        geometry(ids.point, 24.0, 232.0)
+    );
+    assert!(link_text, ids.morph_size, geometry(ids.size, 96.0, 40.0));
+    assert!(link_text, ids.morph_parent, Value::box_(home, Vec::new()));
+    assert!(
+        link_text,
+        ids.morph_value,
+        Value::box_(text_board, Vec::new())
+    );
+    assert!(link_text, link_label, str_val("text"));
+    assert!(
+        link_graphics,
+        ids.morph_view,
+        Value::box_(link_view, Vec::new())
+    );
+    assert!(
+        link_graphics,
+        ids.morph_position,
+        geometry(ids.point, 136.0, 232.0)
+    );
+    assert!(
+        link_graphics,
+        ids.morph_size,
+        geometry(ids.size, 96.0, 40.0)
+    );
+    assert!(
+        link_graphics,
+        ids.morph_parent,
+        Value::box_(home, Vec::new())
+    );
+    assert!(
+        link_graphics,
+        ids.morph_value,
+        Value::box_(graphics_board, Vec::new())
+    );
+    assert!(link_graphics, link_label, str_val("graphics"));
 
-    // The reference editor morph: buffer as morph.value, caret/anchor/cell
-    // as extra data (ADR-0054's demo fold-in).
+    // The text board: the structured-text showcase, the editor, the card,
+    // and the home link.
+    let showcase = Value::list(vec![
+        heading_block(runs(vec![str_val("Structured text")])),
+        para_block(runs(vec![
+            str_val(
+                "Documents are values: a list of blocks whose inline content is plain strings or semantic markup — ",
+            ),
+            Value::box_(text_em, vec![Value::list(vec![str_val("stress")])]),
+            str_val(", "),
+            Value::box_(
+                text_strong,
+                vec![Value::list(vec![str_val("weight above em")])],
+            ),
+            str_val(", "),
+            Value::box_(text_code, vec![str_val("no markup hides in strings")]),
+            str_val("."),
+        ])),
+        items_block(vec![
+            vec![str_val("the em run stresses")],
+            vec![str_val("the strong run weighs more")],
+            vec![str_val("the code run is verbatim")],
+        ]),
+        para_block(runs(vec![
+            str_val("Links are values too — this one cites the structured-text decision: "),
+            Value::box_(
+                text_link,
+                vec![
+                    str_val("adr/0035-structured-text.md"),
+                    runs(vec![str_val("ADR-0035")]),
+                ],
+            ),
+            str_val("."),
+        ])),
+        para_block(runs(vec![str_val(
+            "The field below is a live editor morph: click it and type.",
+        )])),
+    ]);
+    assert!(text_doc, ids.morph_view, Value::box_(doc_view, Vec::new()));
+    assert!(
+        text_doc,
+        ids.morph_position,
+        geometry(ids.point, 24.0, 24.0)
+    );
+    assert!(text_doc, ids.morph_size, geometry(ids.size, 232.0, 320.0));
+    assert!(
+        text_doc,
+        ids.morph_parent,
+        Value::box_(text_board, Vec::new())
+    );
+    assert!(text_doc, ids.morph_value, showcase);
+
     let buffer = "morphs!";
     let caret = buffer.chars().count() as i64;
     assert!(editor, crate::idents::DB_IDENT, str_val("demo.editor"));
     assert!(editor, ids.morph_view, Value::box_(editor_view, Vec::new()));
-    assert!(editor, ids.morph_position, geometry(ids.point, 24.0, 24.0));
-    assert!(editor, ids.morph_size, geometry(ids.size, 248.0, 16.0));
-    assert!(editor, ids.morph_parent, Value::box_(board, Vec::new()));
+    assert!(editor, ids.morph_position, geometry(ids.point, 24.0, 360.0));
+    assert!(editor, ids.morph_size, geometry(ids.size, 232.0, 16.0));
+    assert!(
+        editor,
+        ids.morph_parent,
+        Value::box_(text_board, Vec::new())
+    );
     assert!(editor, ids.morph_value, str_val(buffer));
     assert!(editor, editor_cell, Value::float(8.0));
     assert!(editor, editor_caret, Value::int(caret));
     assert!(editor, editor_anchor, Value::int(caret));
 
-    // The card morph: a minimal value-driven view.
     assert!(card, crate::idents::DB_IDENT, str_val("demo.card"));
     assert!(card, ids.morph_view, Value::box_(card_view, Vec::new()));
-    assert!(card, ids.morph_position, geometry(ids.point, 24.0, 64.0));
+    assert!(card, ids.morph_position, geometry(ids.point, 272.0, 360.0));
     assert!(card, ids.morph_size, geometry(ids.size, 96.0, 40.0));
-    assert!(card, ids.morph_parent, Value::box_(board, Vec::new()));
+    assert!(card, ids.morph_parent, Value::box_(text_board, Vec::new()));
     assert!(card, ids.morph_value, str_val("a morph"));
 
-    // The board link: a morph whose value is the notes board, placed beyond
-    // the fold so the pan matters (ADR-0055's navigation-as-content).
-    assert!(link, ids.morph_view, Value::box_(link_view, Vec::new()));
-    assert!(link, ids.morph_position, geometry(ids.point, 340.0, 200.0));
-    assert!(link, ids.morph_size, geometry(ids.size, 96.0, 40.0));
-    assert!(link, ids.morph_parent, Value::box_(board, Vec::new()));
-    assert!(link, ids.morph_value, Value::box_(notes, Vec::new()));
-    assert!(link, link_label, str_val("notes"));
+    assert!(
+        text_home_link,
+        ids.morph_view,
+        Value::box_(link_view, Vec::new())
+    );
+    assert!(
+        text_home_link,
+        ids.morph_position,
+        geometry(ids.point, 272.0, 416.0)
+    );
+    assert!(
+        text_home_link,
+        ids.morph_size,
+        geometry(ids.size, 96.0, 40.0)
+    );
+    assert!(
+        text_home_link,
+        ids.morph_parent,
+        Value::box_(text_board, Vec::new())
+    );
+    assert!(
+        text_home_link,
+        ids.morph_value,
+        Value::box_(home, Vec::new())
+    );
+    assert!(text_home_link, link_label, str_val("home"));
+
+    // The graphics board: the primitives gallery, two selectable shapes,
+    // and the home link.
+    assert!(
+        gallery,
+        ids.morph_view,
+        Value::box_(gallery_view, Vec::new())
+    );
+    assert!(gallery, ids.morph_position, geometry(ids.point, 24.0, 24.0));
+    assert!(gallery, ids.morph_size, geometry(ids.size, 200.0, 160.0));
+    assert!(
+        gallery,
+        ids.morph_parent,
+        Value::box_(graphics_board, Vec::new())
+    );
+    assert!(gallery, ids.morph_value, str_val("primitives"));
+
+    assert!(shape_a, ids.morph_view, Value::box_(shape_view, Vec::new()));
+    assert!(
+        shape_a,
+        ids.morph_position,
+        geometry(ids.point, 240.0, 24.0)
+    );
+    assert!(shape_a, ids.morph_size, geometry(ids.size, 96.0, 40.0));
+    assert!(
+        shape_a,
+        ids.morph_parent,
+        Value::box_(graphics_board, Vec::new())
+    );
+    assert!(shape_a, ids.morph_value, str_val("alpha"));
+
+    assert!(shape_b, ids.morph_view, Value::box_(shape_view, Vec::new()));
+    assert!(
+        shape_b,
+        ids.morph_position,
+        geometry(ids.point, 240.0, 80.0)
+    );
+    assert!(shape_b, ids.morph_size, geometry(ids.size, 96.0, 40.0));
+    assert!(
+        shape_b,
+        ids.morph_parent,
+        Value::box_(graphics_board, Vec::new())
+    );
+    assert!(shape_b, ids.morph_value, str_val("beta"));
+
+    assert!(
+        graphics_home_link,
+        ids.morph_view,
+        Value::box_(link_view, Vec::new())
+    );
+    assert!(
+        graphics_home_link,
+        ids.morph_position,
+        geometry(ids.point, 24.0, 200.0)
+    );
+    assert!(
+        graphics_home_link,
+        ids.morph_size,
+        geometry(ids.size, 96.0, 40.0)
+    );
+    assert!(
+        graphics_home_link,
+        ids.morph_parent,
+        Value::box_(graphics_board, Vec::new())
+    );
+    assert!(
+        graphics_home_link,
+        ids.morph_value,
+        Value::box_(home, Vec::new())
+    );
+    assert!(graphics_home_link, link_label, str_val("home"));
+
+    // The chrome: the inspector on the screen — readout plus home button;
+    // its target the home board, its pick line reading demo.selected.
+    assert!(
+        inspector,
+        ids.morph_view,
+        Value::box_(inspector_view, Vec::new())
+    );
+    assert!(
+        inspector,
+        ids.morph_position,
+        geometry(ids.point, 336.0, 8.0)
+    );
+    assert!(inspector, ids.morph_size, geometry(ids.size, 136.0, 160.0));
+    assert!(inspector, ids.morph_parent, Value::box_(screen, Vec::new()));
+    assert!(inspector, ids.morph_value, str_val("inspector"));
+    assert!(inspector, inspector_home, Value::box_(home, Vec::new()));
 
     m.transact(batch, Value::string("demo seed".to_string()))
         .map_err(|e| throw_string(m, &builtins::write_tx_error(e)))?;
     Ok(DemoSeed {
         screen,
-        board,
+        board: home,
+        text_board,
+        graphics_board,
+        home_doc,
+        link_text,
+        link_graphics,
+        text_doc,
         editor,
         card,
-        link,
-        notes,
-        notes_card,
+        text_home_link,
+        gallery,
+        shape_a,
+        shape_b,
+        graphics_home_link,
+        inspector,
     })
 }
 
@@ -1029,11 +1327,54 @@ fn stored_pair(ids: &Ids, stored: &Value) -> Option<(f64, f64)> {
 /// The eyeball board: seed, render once, paint to a BMP — the harness's
 /// `board-demo` subcommand. The vertical slice's answer to "what does the
 /// machine see": one board, its morphs, one message log.
-pub fn board_demo(path: &str) -> Result<(), String> {
+pub fn board_demo(path: &str, board: Option<&str>) -> Result<(), String> {
     let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH)
         .map_err(|e| format!("reading the glossary: {e}"))?;
     let mut driver = Driver::new(crate::glossary::load_glossary_machine(&text));
     seed_demo(&mut driver.machine)?;
+    // A named board is presented by the navigation command path (clear then
+    // re-assert, the demo.editor.clear discipline), so the BMP shows that
+    // board with the chrome's readout agreeing.
+    if let Some(name) = board {
+        let ids = Ids::resolve(&driver.machine)?;
+        let screen = id(&driver.machine, "screen.root")?;
+        let target = id(&driver.machine, name)?;
+        let mut batch = Vec::new();
+        let mut old = driver
+            .machine
+            .checkout
+            .attr_values(screen, ids.screen_board)
+            .into_iter()
+            .next();
+        if let Some(v) = old.take() {
+            batch.push((crate::db::Op::Retract, screen, ids.screen_board, v));
+        }
+        old = driver
+            .machine
+            .checkout
+            .attr_values(screen, ids.screen_origin)
+            .into_iter()
+            .next();
+        if let Some(v) = old.take() {
+            batch.push((crate::db::Op::Retract, screen, ids.screen_origin, v));
+        }
+        batch.push((
+            crate::db::Op::Assert,
+            screen,
+            ids.screen_board,
+            Value::box_(target, Vec::new()),
+        ));
+        batch.push((
+            crate::db::Op::Assert,
+            screen,
+            ids.screen_origin,
+            geometry(ids.point, 0.0, 0.0),
+        ));
+        driver
+            .machine
+            .transact(batch, Value::string("board-demo navigate".into()))
+            .map_err(|e| format!("navigate to {name}: {:?}", builtins::write_tx_error(e)))?;
+    }
     let msgs = driver.render()?;
     for line in driver.machine.drain_emitted() {
         eprint!("{line}");
@@ -1096,6 +1437,54 @@ mod tests {
             .to_string()
     }
 
+    /// Click a frame (driver-level delivery, the test harness's direct
+    /// path) and render — the navigation helper.
+    fn click_frame(d: &mut Driver, frame: u64) -> Vec<Message> {
+        let delivered = d
+            .deliver(&Event {
+                section: frame,
+                kind: EventKind::Click(render::Point::new(10.0, 10.0)),
+            })
+            .expect("delivery runs");
+        delivered.delivered_or_panic();
+        d.render().expect("render")
+    }
+
+    fn navigate_to_text(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
+        let frame = d.frame_of[&seed.link_text];
+        click_frame(d, frame)
+    }
+
+    fn navigate_to_graphics(d: &mut Driver, seed: &DemoSeed) {
+        let frame = d.frame_of[&seed.link_graphics];
+        click_frame(d, frame);
+    }
+
+    /// The inspector's current pick line, read in-language: the screen by
+    /// its size attr, the chrome by parent, the render clause applied, the
+    /// pick text bound.
+    fn picked_of(d: &mut Driver) -> String {
+        let sols = run(
+            &mut d.machine,
+            "db.datom(s, screen.size(), _), db.datom(morph, morph.parent(), s),\
+             db.datom(demo.inspector(), view.render(), clause), apply([tree, morph], clause),\
+             ui.section(_, kids) = tree, kids = [_, _, _, _, pline, _], ui.text(_, picked) = pline",
+        );
+        assert_eq!(sols.len(), 1, "the readout ask has one solution");
+        match &sols[0] {
+            Ok(solution) => {
+                let mut picked = None;
+                for (name, v) in &solution.bindings {
+                    if name == "picked" {
+                        picked = Some(v.resolve_string().expect("string").to_string());
+                    }
+                }
+                picked.expect("picked bound")
+            }
+            Err(v) => panic!("the readout ask threw: {v:?}"),
+        }
+    }
+
     #[test]
     fn seeds_and_renders_the_board() {
         let mut d = driver();
@@ -1106,13 +1495,18 @@ mod tests {
         }
         assert!(!first.is_empty(), "the first emission is the full log");
 
-        // The frames: three morphs on the board (editor, card, link), all
-        // owned; no screen chrome yet.
-        assert_eq!(d.board_morphs.len(), 3, "the editor, the card, the link");
-        assert!(d.screen_morphs.is_empty());
-        assert!(d.frame_of.contains_key(&seed.editor));
-        assert!(d.frame_of.contains_key(&seed.card));
-        assert!(d.frame_of.contains_key(&seed.link));
+        // The frames: the home board's three morphs (welcome doc, the two
+        // links) plus the inspector — the screen's own chrome.
+        assert_eq!(
+            d.board_morphs.len(),
+            3,
+            "the welcome doc, the text link, the graphics link"
+        );
+        assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome");
+        assert!(d.frame_of.contains_key(&seed.home_doc));
+        assert!(d.frame_of.contains_key(&seed.link_text));
+        assert!(d.frame_of.contains_key(&seed.link_graphics));
+        assert!(d.frame_of.contains_key(&seed.inspector));
         assert!(d.root_id().is_some());
         assert!(d.board_plane_id().is_some());
 
@@ -1133,7 +1527,9 @@ mod tests {
         // edit paints exactly what a fresh full emission paints.
         let mut warm = driver();
         let seed_w = seed_demo(&mut warm.machine).expect("seed commits");
-        let first = warm.render().expect("first");
+        let warm_first = warm.render().expect("first");
+        let nav = navigate_to_text(&mut warm, &seed_w);
+        let first = [warm_first, nav].concat();
         let frame = warm.frame_of[&seed_w.editor];
         warm.deliver(&Event {
             section: frame,
@@ -1152,12 +1548,12 @@ mod tests {
 
         let mut fresh = driver();
         let seed_f = seed_demo(&mut fresh.machine).expect("seed commits");
-        // Same edit, replayed through the same delivery path: a warm render
-        // first (the envelope table needs it), the key, then the machine
-        // moves into a fresh driver whose first emission is the full log of
-        // the post-edit state — the equivalence criterion's right side.
-        let warm_full = fresh.render().expect("warm");
-        let _ = warm_full;
+        // Same sequence, replayed through the same delivery path: a warm
+        // render, the navigation, the key, then the machine moves into a
+        // fresh driver whose first emission is the full log of the
+        // post-edit state — the equivalence criterion's right side.
+        let _ = fresh.render().expect("warm");
+        navigate_to_text(&mut fresh, &seed_f);
         fresh
             .deliver(&Event {
                 section: fresh.frame_of[&seed_f.editor],
@@ -1189,6 +1585,7 @@ mod tests {
         let seed = seed_demo(&mut d.machine).expect("seed commits");
         let warm = d.render().expect("warm render");
         assert!(!warm.is_empty());
+        navigate_to_text(&mut d, &seed);
         let frame = d.frame_of[&seed.editor];
 
         // A printable key: the handler inserts through the command flow.
@@ -1271,10 +1668,12 @@ mod tests {
     fn scroll_commits_pan_via_the_plane() {
         // The scroll commit path end to end (ADR-0055 decision 6): routed
         // to the plane, driver-handled — pan_screen clamps and commits —
-        // and the next render moves the plane.
+        // and the next render moves the plane. The text board is the
+        // pannable one (the home board fits the viewport).
         let mut d = driver();
         let seed = seed_demo(&mut d.machine).expect("seed commits");
         d.render().expect("warm render");
+        navigate_to_text(&mut d, &seed);
         let plane = d.board_plane_id().expect("plane");
 
         let delivered = d
@@ -1284,7 +1683,7 @@ mod tests {
             })
             .expect("delivery runs");
         assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
-        assert_eq!(origin_of(&d), (156.0, 100.0), "clamped to the extent");
+        assert_eq!(origin_of(&d), (0.0, 100.0), "clamped to the extent");
         let deltas = d.render().expect("render");
         assert!(!deltas.is_empty(), "the pan moved the plane");
 
@@ -1294,7 +1693,7 @@ mod tests {
             kind: EventKind::Scrolled(render::Point::new(9999.0, -3.0)),
         })
         .expect("delivery runs");
-        assert_eq!(origin_of(&d), (156.0, 0.0));
+        assert_eq!(origin_of(&d), (0.0, 0.0));
 
         // Presses and moves on the plane drop (machinery, no handler).
         let dropped = d
@@ -1316,7 +1715,7 @@ mod tests {
             })
             .expect("delivery runs");
         assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
-        assert_eq!(origin_of(&d), (156.0, 0.0), "no pan");
+        assert_eq!(origin_of(&d), (0.0, 0.0), "no pan");
 
         // The emitted scene routes: the plane captures presses and scroll
         // (the client's gesture engine reads exactly this).
@@ -1326,8 +1725,23 @@ mod tests {
         let evs = comp.take_events();
         assert_eq!(evs.len(), 1, "the press hit the plane");
         assert_eq!(evs[0].section, plane);
-        comp.scroll_commit(render::Point::new(5.0, 5.0), render::Point::new(1.0, 1.0));
+        comp.scroll_commit(
+            render::Point::new(5.0, 5.0),
+            render::Point::new(1.0, 1.0),
+            Some(plane),
+        );
         assert_eq!(comp.take_events().len(), 1, "the plane captures scroll");
+        // Dead space — past the plane's extent, clear of every section —
+        // falls to the plane as the client's fallback (the extent is the
+        // content box; the scroll surface is the viewport).
+        comp.scroll_commit(
+            render::Point::new(400.0, 250.0),
+            render::Point::new(1.0, 1.0),
+            Some(plane),
+        );
+        let evs = comp.take_events();
+        assert_eq!(evs.len(), 1, "dead space falls to the plane");
+        assert_eq!(evs[0].section, plane);
     }
 
     #[test]
@@ -1393,15 +1807,17 @@ mod tests {
 
     #[test]
     fn pans_clamped_to_the_derived_extent() {
-        // Seed extent: editor → (272, 40), card → (120, 104), link →
-        // (436, 240); viewport 280×140. Page semantics: origin clamps to
+        // The text board's extent: the doc → (256, 344), the editor →
+        // (256, 376), the card → (368, 400), the home link → (368, 456);
+        // viewport 480×280. Page semantics: origin clamps to
         // [0, extent − size] per axis (ADR-0055).
         let mut d = driver();
         let seed = seed_demo(&mut d.machine).expect("seed commits");
         d.render().expect("warm render");
+        navigate_to_text(&mut d, &seed);
 
         pan_screen(&mut d.machine, 1000.0, 1000.0).expect("pan commits");
-        assert_eq!(origin_of(&d), (156.0, 100.0), "clamped to the extent");
+        assert_eq!(origin_of(&d), (0.0, 176.0), "clamped to the extent");
         pan_screen(&mut d.machine, -50.0, -1.0).expect("pan commits");
         assert_eq!(origin_of(&d), (0.0, 0.0), "clamped to the floor");
 
@@ -1413,23 +1829,23 @@ mod tests {
 
         // Deleting content while scrolled does not auto-clamp (the page
         // metaphor): a stranded origin renders as-is.
-        pan_screen(&mut d.machine, 156.0, 100.0).expect("pan commits");
+        pan_screen(&mut d.machine, 0.0, 176.0).expect("pan commits");
         d.render().expect("render");
         d.machine
             .transact(
                 vec![(
                     crate::db::Op::Retract,
-                    seed.link,
+                    seed.text_home_link,
                     id(&d.machine, "morph.parent").expect("ident"),
-                    Value::box_(seed.board, Vec::new()),
+                    Value::box_(seed.text_board, Vec::new()),
                 )],
-                Value::string("test: delete the link".into()),
+                Value::string("test: delete the home link".into()),
             )
-            .expect("the link unparents");
+            .expect("the home link unparents");
         d.render().expect("render");
         assert_eq!(
             origin_of(&d),
-            (156.0, 100.0),
+            (0.0, 176.0),
             "the stranded origin survives the content shrink"
         );
     }
@@ -1438,15 +1854,12 @@ mod tests {
     fn clicking_the_board_link_navigates() {
         // The navigation-as-content loop (ADR-0055): click → handler →
         // commands → screen.board re-pointed, screen.origin reset, next
-        // render presents the notes board.
+        // render presents the linked board — and the board's own home link
+        // returns.
         let mut d = driver();
         let seed = seed_demo(&mut d.machine).expect("seed commits");
         d.render().expect("warm render");
-        let frame = d.frame_of[&seed.link];
-
-        // Pan first so the reset is observable.
-        pan_screen(&mut d.machine, 100.0, 20.0).expect("pan commits");
-        d.render().expect("render");
+        let frame = d.frame_of[&seed.link_text];
 
         let delivered = d
             .deliver(&Event {
@@ -1468,13 +1881,40 @@ mod tests {
             .expect("the screen presents a board");
         assert_eq!(
             ref_of(&board),
-            seed.notes,
-            "the click presented the notes board"
+            seed.text_board,
+            "the click presented the text board"
         );
         assert_eq!(origin_of(&d), (0.0, 0.0), "navigation resets the pan");
 
-        // And the presented plane now enumerates the notes board's morphs.
-        assert_eq!(d.board_morphs, vec![seed.notes_card]);
+        // Pan the text board so the reset is observable on the way back,
+        // then the board's own home link returns home.
+        pan_screen(&mut d.machine, 30.0, 40.0).expect("pan commits");
+        d.render().expect("render");
+        assert_eq!(origin_of(&d), (0.0, 40.0), "the x clamp is the floor");
+        let home_frame = d.frame_of[&seed.text_home_link];
+        let delivered = d
+            .deliver(&Event {
+                section: home_frame,
+                kind: EventKind::Click(render::Point::new(10.0, 10.0)),
+            })
+            .expect("delivery runs");
+        assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
+        d.render().expect("render");
+        let board = d
+            .machine
+            .checkout
+            .attr_values(screen, ids.screen_board)
+            .into_iter()
+            .next()
+            .expect("the screen presents a board");
+        assert_eq!(ref_of(&board), seed.board, "the home link returned home");
+        assert_eq!(origin_of(&d), (0.0, 0.0), "the return reset the pan");
+
+        // And the presented plane now enumerates the home board's morphs
+        // (uuid order: the welcome doc, the text link, the graphics link).
+        let mut home_morphs = vec![seed.home_doc, seed.link_text, seed.link_graphics];
+        home_morphs.sort_unstable();
+        assert_eq!(d.board_morphs, home_morphs);
     }
 
     /// The screen's current origin, as floats — the tests' pan assertions.
@@ -1495,6 +1935,7 @@ mod tests {
         let mut d = driver();
         let seed = seed_demo(&mut d.machine).expect("seed commits");
         d.render().expect("warm render");
+        navigate_to_text(&mut d, &seed);
         let frame = d.frame_of[&seed.editor];
 
         // Click-to-focus is in-language policy: the handler sends
@@ -1583,7 +2024,11 @@ mod tests {
         let msgs = d.render().expect("the plane still renders");
         assert_eq!(d.board_morphs.len(), 4, "four morphs presented");
         let frames: Vec<_> = d.frame_of.values().copied().collect();
-        assert_eq!(frames.len(), 3, "only the three healthy frames rendered");
+        assert_eq!(
+            frames.len(),
+            4,
+            "the three healthy board frames plus the chrome rendered"
+        );
         for f in frames {
             assert!(d.owners.contains_key(&f));
         }
@@ -1592,6 +2037,163 @@ mod tests {
         assert!(
             emitted.iter().any(|l| l.contains("render failed")),
             "the failure reports through the log channel: {emitted:?}"
+        );
+    }
+
+    #[test]
+    fn chrome_renders_and_survives_navigation_and_pan() {
+        // The inspector is the screen's own morph: it renders at screen
+        // coordinates, keeps its frame across pan and board switches, and
+        // the scene paints clean throughout (ADR-0054/0055).
+        let mut d = driver();
+        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        d.render().expect("warm render");
+        let frame = d.frame_of[&seed.inspector];
+
+        navigate_to_text(&mut d, &seed);
+        pan_screen(&mut d.machine, 20.0, 30.0).expect("pan commits");
+        d.render().expect("render");
+        let back = d.frame_of[&seed.text_home_link];
+        click_frame(&mut d, back);
+        navigate_to_graphics(&mut d, &seed);
+        let home_frame = d.frame_of[&seed.graphics_home_link];
+        click_frame(&mut d, home_frame);
+
+        assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome");
+        assert_eq!(
+            d.frame_of[&seed.inspector], frame,
+            "the chrome keeps its frame"
+        );
+
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let root = d.root_id().expect("root");
+        let canvas = comp.section(root).expect("root section").size;
+        comp.paint(canvas, 2);
+        assert!(comp.take_warnings().is_empty(), "no compositor warnings");
+    }
+
+    #[test]
+    fn shapes_select_through_the_command_flow() {
+        // The press-fix and the selection loop end to end: a press over a
+        // shape routes to the shape — not the plane's pan capture — the
+        // release-inside click commits to the grabber, the handler writes
+        // demo.selected, and the chrome's pick line follows.
+        let mut d = driver();
+        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        d.render().expect("warm render");
+        navigate_to_graphics(&mut d, &seed);
+        let plane = d.board_plane_id().expect("plane");
+
+        // The routing surface: the same compositor the browser compiles.
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+
+        // A press on empty board (inside the extent, clear of content):
+        // the plane wins — the pan gesture's anchor.
+        let hit = comp.pointer_down(render::Point::new(5.0, 5.0));
+        assert_eq!(hit, Some(plane), "empty board: the plane wins the press");
+        assert_eq!(comp.take_events().len(), 1, "the press delivered");
+
+        // A press over alpha: the shape wins — a click-only capture would
+        // have lost the press to the plane and never seen the click.
+        let hit = comp.pointer_down(render::Point::new(280.0, 44.0));
+        let section = hit.expect("the shape captures the press");
+        assert_eq!(
+            d.owners[&section], seed.shape_a,
+            "the press routed to the shape"
+        );
+        comp.pointer_up(render::Point::new(280.0, 44.0));
+        let evs = comp.take_events();
+        let click = evs
+            .iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("the release inside the grab commits the click");
+        d.deliver(click)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+
+        // The selection is database state on the screen, and the chrome's
+        // pick line agrees.
+        let sel_attr = id(&d.machine, "demo.selected").expect("ident");
+        let screen = id(&d.machine, "screen.root").expect("screen");
+        let sel = d
+            .machine
+            .checkout
+            .attr_values(screen, sel_attr)
+            .into_iter()
+            .next()
+            .expect("the shape selected itself");
+        assert_eq!(ref_of(&sel), seed.shape_a);
+        assert_eq!(picked_of(&mut d), "picked: alpha");
+
+        // Clicking the other shape re-selects.
+        comp.pointer_down(render::Point::new(280.0, 100.0));
+        comp.pointer_up(render::Point::new(280.0, 100.0));
+        let evs = comp.take_events();
+        let click = evs
+            .iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("click");
+        d.deliver(click)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        assert_eq!(picked_of(&mut d), "picked: beta");
+    }
+
+    #[test]
+    fn inspector_home_button_navigates() {
+        // The chrome's home button is viewport-fixed navigation: pan the
+        // board, then a press on the button routes through the real
+        // compositor hit-test (chrome paints above the plane), and the
+        // release-inside click commits the navigation home.
+        let mut d = driver();
+        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        d.render().expect("warm render");
+        navigate_to_text(&mut d, &seed);
+        pan_screen(&mut d.machine, 20.0, 30.0).expect("pan commits");
+        d.render().expect("render");
+        assert_eq!(origin_of(&d), (0.0, 30.0));
+
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+
+        // The button: the inspector frame at (336, 8), its button section
+        // at (12, 124) sized 112×24 — screen point (353, 142).
+        let hit = comp.pointer_down(render::Point::new(353.0, 142.0));
+        let section = hit.expect("the button captures the press");
+        assert_eq!(
+            d.owners[&section], seed.inspector,
+            "the press routed to the chrome"
+        );
+        comp.pointer_up(render::Point::new(353.0, 142.0));
+        let evs = comp.take_events();
+        let click = evs
+            .iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("the click commits");
+        d.deliver(click)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let screen = id(&d.machine, "screen.root").expect("screen");
+        let board = d
+            .machine
+            .checkout
+            .attr_values(screen, ids.screen_board)
+            .into_iter()
+            .next()
+            .expect("presenting");
+        assert_eq!(ref_of(&board), seed.board, "home again");
+        assert_eq!(origin_of(&d), (0.0, 0.0), "the pan reset");
+        assert_eq!(
+            picked_of(&mut d),
+            "picked: nothing",
+            "no selection was made"
         );
     }
 

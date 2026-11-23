@@ -1395,10 +1395,12 @@ fn glossary_entry_count() {
     // into morph.value, demo.editor.cell joining), view.render/handle,
     // the ui.focus/ui.unfocus display sends, and the demo.card view; 3 more
     // for the board plane (ADR-0055): screen.origin and the demo.link view
-    // with its label extra-data attr
+    // with its label extra-data attr; 8 more for the three-board demo: the
+    // demo.board.label/demo.selected/demo.shape.label/demo.inspector.home
+    // attrs and the demo.doc/demo.shape/demo.inspector/demo.gallery views
     assert_eq!(
         entries.len(),
-        321,
+        328,
         "glossary entry count changed; update this test deliberately"
     );
 }

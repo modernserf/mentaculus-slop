@@ -418,20 +418,26 @@ impl Compositor {
     /// that started the pan owns the stream), gated on the grabber capturing
     /// `ui.event.scrolled`; without a grab (wheel over the scene),
     /// hit-tested at the pointer topmost-first, capture-gated — strict
-    /// capture-or-nothing, so a section that never asked for scroll lets
-    /// the commit drop. Dropped is a normal outcome. The commit is the
+    /// capture-or-nothing, so an overlay that captures the wildcard still
+    /// blocks; when the hit-test finds nothing at all (the cursor over dead
+    /// space beyond the plane's extent — the extent is the content box, the
+    /// scroll surface is the viewport), the commit falls to `fallback`, the
+    /// caller's plane. Dropped is a normal outcome. The commit is the
     /// gesture's whole semantic payload: the machine clamps again at commit
     /// time (`pan_screen`), so a client racing the extent cannot strand the
     /// origin.
     #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
-    pub fn scroll_commit(&mut self, world: Point, origin: Point) {
+    pub fn scroll_commit(&mut self, world: Point, origin: Point, fallback: Option<Id>) {
         let target = match self.grab {
             Some(grab) => self
                 .sections
                 .get(&grab)
                 .is_some_and(|s| s.captures("ui.event.scrolled"))
                 .then_some(grab),
-            None => self.hit_test(world, "ui.event.scrolled").map(|f| f.id),
+            None => self
+                .hit_test(world, "ui.event.scrolled")
+                .map(|f| f.id)
+                .or(fallback),
         };
         if let Some(section) = target {
             self.events.push(Event {
@@ -445,13 +451,18 @@ impl Compositor {
     /// subtree paints translated by `offset` (logical pixels) until cleared
     /// or superseded — browser gesture feedback, overwritten by the next
     /// authoritative paint. Hit-testing ignores it. A zero offset clears.
+    /// A non-finite offset (a client's arithmetic gone NaN) clears too — a
+    /// NaN translation would glitch the whole subtree's paint, and a NaN
+    /// event payload would serialize as JSON null (no NaN in JSON) and the
+    /// worker would drop the batch.
     #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
     pub fn set_gesture_pan(&mut self, id: Id, offset: Point) {
-        self.gesture_pan = if offset == Point::default() {
-            None
-        } else {
-            Some((id, offset))
-        };
+        self.gesture_pan =
+            if offset == Point::default() || !offset.x.is_finite() || !offset.y.is_finite() {
+                None
+            } else {
+                Some((id, offset))
+            };
     }
 
     #[cfg(test)]
@@ -995,7 +1006,7 @@ mod tests {
         // Drag-pan: the press grabs the plane; the commit is the grabber's
         // without re-hit-testing (it may land off the section entirely).
         assert_eq!(comp.pointer_down(Point::new(5.0, 5.0)), Some(CARD));
-        comp.scroll_commit(Point::new(99.0, 99.0), Point::new(40.0, 30.0));
+        comp.scroll_commit(Point::new(99.0, 99.0), Point::new(40.0, 30.0), None);
         comp.pointer_up(Point::new(6.0, 6.0));
         let evs = comp.take_events();
         assert_eq!(evs.len(), 3, "down, scrolled, up");
@@ -1005,7 +1016,7 @@ mod tests {
         assert_eq!(evs[2].section, CARD, "the release rides the grab");
 
         // Wheel-style: no grab, routed at the pointer, capture-gated.
-        comp.scroll_commit(Point::new(5.0, 5.0), Point::new(10.0, 0.0));
+        comp.scroll_commit(Point::new(5.0, 5.0), Point::new(10.0, 0.0), Some(CARD));
         assert_eq!(comp.take_events().len(), 1, "over the capturing plane");
 
         // A non-capturing section is transparent (ADR-0052): the wheel over
@@ -1018,7 +1029,7 @@ mod tests {
             children: vec![],
             caret: None,
         }));
-        comp.scroll_commit(Point::new(12.0, 12.0), Point::new(10.0, 0.0));
+        comp.scroll_commit(Point::new(12.0, 12.0), Point::new(10.0, 0.0), Some(CARD));
         assert_eq!(comp.take_events().len(), 1, "through to the plane");
 
         // An overlay blocks by capturing the wildcard (ADR-0052's spell):
@@ -1031,10 +1042,22 @@ mod tests {
             children: vec![],
             caret: None,
         }));
-        comp.scroll_commit(Point::new(12.0, 12.0), Point::new(10.0, 0.0));
+        comp.scroll_commit(Point::new(12.0, 12.0), Point::new(10.0, 0.0), Some(CARD));
         let evs = comp.take_events();
         assert_eq!(evs.len(), 1, "the overlay captured it");
         assert_eq!(evs[0].section, BADGE, "the plane never sees it");
+
+        // Dead space: the wheel past the plane's extent finds no capturing
+        // section (the extent is the content box; the scroll surface is the
+        // viewport — a short page still scrolls), so the commit falls to the
+        // caller's fallback — the plane. No fallback, no event.
+        comp.scroll_commit(Point::new(99.0, 99.0), Point::new(10.0, 0.0), None);
+        assert_eq!(comp.take_events().len(), 0, "dropped without a fallback");
+        comp.scroll_commit(Point::new(99.0, 99.0), Point::new(10.0, 0.0), Some(CARD));
+        let evs = comp.take_events();
+        assert_eq!(evs.len(), 1, "dead space falls to the plane");
+        assert_eq!(evs[0].section, CARD);
+        assert_eq!(evs[0].kind, EventKind::Scrolled(Point::new(10.0, 0.0)));
     }
 
     #[test]
@@ -1073,6 +1096,15 @@ mod tests {
         };
         assert_eq!(count(&before), count(&after), "translation preserves ink");
         assert_ne!(before.data, after.data, "moved");
+
+        // A non-finite offset clears: the glitched paint it would produce
+        // (and the JSON-null event payload it rides) are worse than no
+        // feedback — the gesture feedback is client arithmetic, trusted
+        // exactly as far as it stays finite.
+        comp.set_gesture_pan(CARD, Point::new(f64::NAN, 3.0));
+        assert_eq!(comp.gesture_pan(), None);
+        comp.set_gesture_pan(CARD, Point::new(5.0, f64::INFINITY));
+        assert_eq!(comp.gesture_pan(), None);
 
         // Hit-testing ignores the provisional offset: the authoritative
         // bounds win. The offset would place the subtree at 5..25 × 3..23;

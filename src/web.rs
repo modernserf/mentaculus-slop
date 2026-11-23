@@ -689,9 +689,10 @@ pub unsafe extern "C" fn ment_compositor_pointer_up(c: *mut WebCompositor, x: f6
 /// A pure-local scroll commit (ADR-0055 decision 6): the browser pans
 /// provisionally during the gesture and commits once — `origin` the
 /// absolute new viewport origin in board coordinates, `(x, y)` the pointer
-/// position the commit routes from when no drag-grab is active (wheel).
-/// Routed into the event queue (grabber-first, else capture-gated hit-test);
-/// the worker delivers it and the driver pans.
+/// position the commit routes from when no drag-grab is active (wheel),
+/// `fallback` the section a miss routes to (the plane; 0 = none — the commit
+/// drops). Routed into the event queue (grabber-first, else capture-gated
+/// hit-test, else the fallback); the worker delivers it and the driver pans.
 ///
 /// # Safety
 /// `c` must be a compositor pointer this module returned.
@@ -702,11 +703,13 @@ pub unsafe extern "C" fn ment_compositor_scroll_commit(
     y: f64,
     ox: f64,
     oy: f64,
+    fallback: Id,
 ) {
     with_comp(c, |wc| {
         wc.comp.scroll_commit(
             crate::render::scene::Point::new(x, y),
             crate::render::scene::Point::new(ox, oy),
+            (fallback != 0).then_some(fallback),
         )
     })
 }

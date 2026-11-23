@@ -184,8 +184,8 @@
         pointerDown: (x_, y_) => x.ment_compositor_pointer_down(c, x_, y_),
         pointerMove: (x_, y_) => x.ment_compositor_pointer_move(c, x_, y_),
         pointerUp: (x_, y_) => x.ment_compositor_pointer_up(c, x_, y_),
-        scrollCommit: (x_, y_, ox, oy) =>
-          x.ment_compositor_scroll_commit(c, x_, y_, ox, oy),
+        scrollCommit: (x_, y_, ox, oy, fallback) =>
+          x.ment_compositor_scroll_commit(c, x_, y_, ox, oy, fallback),
         paintPan: (id, ox, oy) => x.ment_compositor_paint_pan(c, id, ox, oy),
         key: (text, modsMask) => {
           const [p, l] = this.writeStr(text);

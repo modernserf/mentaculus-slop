@@ -39,6 +39,12 @@ const pan = {
   lastX: 0,
   lastY: 0,
   lastTarget: null,
+  // The swipe's anchor: the committed origin at the first tick; each tick
+  // accumulates onto the running (clamped) target. Trackpad momentum deltas
+  // shrink toward zero as the finger lifts, so anchoring per tick on the
+  // committed origin would make the final target — and the commit — the
+  // original position: the bounce.
+  wheelBase: null,
   wheelTimer: null,
   commitPending: false,
 };
@@ -98,6 +104,7 @@ function applyBatch(json) {
   // typing) leave an in-flight drag's feedback alone.
   if (pan.commitPending) {
     pan.commitPending = false;
+    pan.wheelBase = null; // the next swipe anchors on the new scene
     if (plane) comp.paintPan(plane, 0, 0);
   }
   for (const line of batch.logs || []) {
@@ -138,6 +145,7 @@ worker.port.onmessage = async (ev) => {
     plane = 0n;
     pan.dragging = false;
     pan.commitPending = false;
+    pan.wheelBase = null;
     clearTimeout(pan.wheelTimer);
   }
   if (m.type === 'catchup' || m.type === 'reset') {
@@ -193,6 +201,7 @@ canvas.addEventListener('pointerdown', (e) => {
   // press begins a pure-local pan drag (ADR-0055 decision 6) — morph
   // presses are morph events, exactly as before.
   const hit = comp.pointerDown(x, y);
+  pan.wheelBase = null; // a press is a fresh gesture domain
   if (plane && hit === plane) {
     pan.dragging = true;
     pan.startX = x;
@@ -238,8 +247,17 @@ canvas.addEventListener(
     e.preventDefault();
     const [x, y] = toLogical(e);
     const line = e.deltaMode === 1 ? 16 : 1;
-    const origin = sceneOrigin();
-    const target = clampTarget(origin.x + e.deltaX * line, origin.y + e.deltaY * line);
+    // Ticks accumulate onto the running target: the anchor is the committed
+    // origin at the swipe's first tick, then the clamped target itself
+    // (stored {x, y} — sceneOrigin's shape — so the next tick reads it
+    // cleanly; clampTarget speaks arrays).
+    const base = pan.wheelBase ?? sceneOrigin();
+    const target = clampTarget(base.x + e.deltaX * line, base.y + e.deltaY * line);
+    if (!Number.isFinite(target[0]) || !Number.isFinite(target[1])) {
+      pan.wheelBase = null; // corrupted anchor: re-arc on the next tick
+      return;
+    }
+    pan.wheelBase = { x: target[0], y: target[1] };
     pan.lastX = x;
     pan.lastY = y;
     pan.lastTarget = target;
@@ -247,7 +265,11 @@ canvas.addEventListener(
     clearTimeout(pan.wheelTimer);
     pan.wheelTimer = setTimeout(() => {
       if (!comp || pan.dragging || !pan.lastTarget) return;
-      comp.scrollCommit(pan.lastX, pan.lastY, pan.lastTarget[0], pan.lastTarget[1]);
+      // The plane as fallback: a wheel past the plane's extent (dead space —
+      // the extent is the content box, the scroll surface the viewport)
+      // still scrolls; an overlay that captures the wildcard still blocks
+      // (the hit-test finds it, the fallback never fires).
+      comp.scrollCommit(pan.lastX, pan.lastY, pan.lastTarget[0], pan.lastTarget[1], plane);
       pan.commitPending = true;
       flushEvents();
     }, 150);

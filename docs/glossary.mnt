@@ -6171,6 +6171,17 @@ demo.link(
             text.code("screen.root"),
             " is a runtime ident record, not a glossary entry head."
         ])
+        text.para([
+            "The capture set names both ",
+            text.code("pointer.down"),
+            " and ",
+            text.code("click"),
+            " — a click-only section loses its press to the board plane's pan capture (the plane grabs, the client pans), and the release-inside click commit addresses the grabber, so a view that wants clicks must win the press (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            " routing over the ",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            " plane's capture set)."
+        ])
     ])
     db.schema(view())
 
@@ -6181,7 +6192,9 @@ demo.link(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
                 ui.section.size() => ui.size(w, h)
-                ui.section.capture() => ui.capture({ui.event.click()})
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
             },
             [
                 ui.rect({
@@ -6237,7 +6250,7 @@ demo.link(
         apply([tree, link], rclause)
         ui.section(props, children) = tree
         map.get(ok(ui.capture(kinds)), props, ui.section.capture())
-        test.eq({ui.event.click()}, kinds)
+        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
         db.datom(demo.link(), view.handle(), hclause)
         provide(evt:: apply([link, evt], hclause) end, [use(ui.event.click(ui.position(10.0, 10.0)))])
         db.datom(screen, screen.board(), presented)
@@ -6855,5 +6868,475 @@ demo.editor.view(
         map.get(ok(ui.size(16.0, 8.0)), rprops, ui.rect.size())
         ui.text(_, s) = txt
         test.eq("hello", s)
+    end
+)
+demo.board.label(
+    db.id("01a20a17-7f8c-7667-8b7c-b57f9d9dc809")
+    db.doc([
+        text.para([
+            "The board's display name: the string the inspector's render shows for the presented board. Extra data on the board entity — the ",
+            text.code("demo.link.label"),
+            " precedent, the board-title convention for labels synthesized from the board itself still waiting for the vocabulary decision. Absent label: the inspector renders ",
+            text.code("\"?\""),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+
+demo.selected(
+    db.id("01a20a17-7f8c-7667-8b7c-b580b621ad0f")
+    db.doc([
+        text.para([
+            "The demo's selection: the screen's currently picked morph, stored as a ref on the screen entity and read by the inspector's render. Set by selectable views' ",
+            text.code("view.handle"),
+            " clauses through the standing command flow (",
+            text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]),
+            ") — chrome reading database state, cross-morph communication through the database. A demo-layer convention, not protocol vocabulary: the gesture-based ",
+            text.code("ui.event.selected"),
+            " (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            ") remains the pinned follow-up, and focus is display state no view can read — the ",
+            text.code("SetFocus"),
+            " mechanic never enters the checkout."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+)
+
+
+demo.inspector.home(
+    db.id("01a20a17-7f8c-7667-8b7c-b5826805bcbc")
+    db.doc([
+        text.para([
+            "The inspector's navigation target: the board ref its home button presents. Extra data on the inspector morph — the link label's precedent; the view never names ",
+            text.code("demo.board"),
+            " in code, because a runtime ident record is not a glossary definition and the clause must load and run in any checkout that seeds the morph."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+)
+
+demo.doc(
+    db.id("01a20a17-7f8c-7667-8b7c-b5835017d5f7")
+    db.doc([
+        text.para([
+            "The document morph's view: a morph whose ",
+            text.code("morph.value"),
+            " is a structured-text document — the ",
+            text.code("text.*"),
+            " block/inline vocabulary (",
+            text.link("adr/0035-structured-text.md", ["ADR-0035"]),
+            ") — laid out by the standard doc view on a card, the ",
+            text.code("demo.doc.scene"),
+            " framing at morph scale (foreground text is unreadable on the board's background). The view's tree is frame-local and clipped to ",
+            text.code("morph.size"),
+            ", so a seeded morph carries a generous height and the slack rides the derived extent harmlessly (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            ")."
+        ])
+    ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, morph.value(), doc)
+        db.datom(morph, morph.size(), size(w, h))
+        ui.doc.view(rendered, doc, w - 16.0)
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(0.0, 0.0)
+                    ui.rect.size() => ui.size(w, h)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(8.0, 8.0)
+                        ui.section.size() => ui.size(w - 16.0, h - 16.0)
+                    },
+                    [rendered]
+                )
+            ]
+        )
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, morph.value(), [text.heading(["Hi"]), text.para(["a body line"])]]
+            [m, morph.size(), size(80.0, 60.0)]
+        ])
+        db.datom(demo.doc(), view.render(), clause)
+        apply([tree, m], clause)
+        ui.section(props, children) = tree
+        map.get(ok(ui.size(w, _)), props, ui.section.size())
+        test.eq(80.0, w)
+        children = [card, wrapper]
+        ui.rect(cprops) = card
+        map.get(ok(ui.size(cw, ch)), cprops, ui.rect.size())
+        test.eq(80.0, cw)
+        test.eq(60.0, ch)
+        ui.section(wprops, wkids) = wrapper
+        map.get(ok(ui.size(ww, wh)), wprops, ui.section.size())
+        test.eq(64.0, ww)
+        test.eq(44.0, wh)
+        wkids = [rendered]
+        ui.section(_, bkids) = rendered
+        bkids = [hsec, psec]
+        ui.section(_, hels) = hsec
+        hels = [htxt]
+        ui.text(_, "Hi") = htxt
+    end
+)
+
+demo.shape(
+    db.id("01a20a17-7f8c-7667-8b7c-b5849a5e66be")
+    db.doc([
+        text.para([
+            "The selectable shape: a labeled card that selects itself on click — the label the morph's ",
+            text.code("morph.value"),
+            " string, the ",
+            text.code("demo.card"),
+            " value-driven precedent. The capture set names both ",
+            text.code("pointer.down"),
+            " and ",
+            text.code("click"),
+            " — the press so the card wins the pointer stream from the board plane's pan capture (a click-only section loses its press to the plane, which grabs and pans, and the release-inside click commit addresses the grabber; ",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            " and ",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            "). The handler finds the screen through the shape's own board — ",
+            text.code("morph.parent"),
+            " first, then the screen presenting it, one solution each — and writes the screen's ",
+            text.code("demo.selected"),
+            " through the ",
+            text.code("demo.editor.clear"),
+            " retraction discipline: one cardinality-one update, the command flow's ordinary path, the handler single-solution by construction (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+    ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, morph.value(), s)
+        db.datom(morph, morph.size(), size(w, h))
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(4.0, 4.0)
+                    ui.rect.size() => ui.size(w - 8.0, h - 8.0)
+                    ui.rect.style() => demo.style.swatch()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(10.0, 12.0)
+                    ui.text.style() => demo.style.body()
+                }, s)
+            ]
+        )
+    end
+
+    view.handle(morph, event)::
+        try event = ui.event.click(_)
+        then
+            db.datom(morph, morph.parent(), b)
+            db.datom(s, screen.board(), b)
+            demo.editor.clear(s, demo.selected())
+            db.transact(_, [[s, demo.selected(), morph]])
+        else ok()
+        end
+    end
+
+    test()::
+        uuid.now(screen)
+        uuid.now(board)
+        uuid.now(shape)
+        db.transact(_, [
+            [screen, screen.size(), size(280.0, 140.0)]
+            [screen, screen.board(), board]
+            [shape, morph.view(), demo.shape()]
+            [shape, morph.position(), point(10.0, 10.0)]
+            [shape, morph.size(), size(96.0, 40.0)]
+            [shape, morph.parent(), board]
+            [shape, morph.value(), "alpha"]
+        ])
+        db.datom(demo.shape(), view.render(), rclause)
+        apply([tree, shape], rclause)
+        ui.section(props, _) = tree
+        map.get(ok(ui.capture(kinds)), props, ui.section.capture())
+        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
+        db.datom(demo.shape(), view.handle(), hclause)
+        provide(evt:: apply([shape, evt], hclause) end, [use(ui.event.click(ui.position(10.0, 10.0)))])
+        db.datom(screen, demo.selected(), picked)
+        test.eq(shape, picked)
+    end
+)
+
+demo.inspector(
+    db.id("01a20a17-7f8c-7667-8b7c-b58511e1d67b")
+    db.doc([
+        text.para([
+            "The inspector: the demo's viewport-fixed chrome — a screen-parented morph whose render reads the checkout and whose home button navigates. The board line shows the presented board's ",
+            text.code("demo.board.label"),
+            ", the pick line shows the selected morph's ",
+            text.code("morph.value"),
+            " (",
+            text.code("demo.selected"),
+            " on the screen; absent: ",
+            text.code("\"nothing\""),
+            "), each with a fallback for absent data. The screen is found through the chrome's own ",
+            text.code("morph.parent"),
+            " — the handle single-solution by construction (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            "), a free-entity screen scan's concurrent solutions racing their own retracts under the constraint checks being exactly the shape to avoid. Navigation is the board link's handler with the target from ",
+            text.code("demo.inspector.home"),
+            " — clear-then-reassert ",
+            text.code("screen.board"),
+            " and ",
+            text.code("screen.origin"),
+            ", three commands, one quiescent batch (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            "). Chrome re-renders with every batch, so pan and board switches repaint it in place (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            ")."
+        ])
+    ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, morph.size(), size(w, h))
+        db.datom(morph, morph.parent(), s)
+        db.datom(s, screen.board(), b)
+        try db.datom(b, demo.board.label(), name)
+        then ok()
+        else name = "?"
+        end
+        try db.datom(s, demo.selected(), sel)
+        then
+            try db.datom(sel, morph.value(), lbl)
+            then ok()
+            else lbl = "?"
+            end
+        else lbl = "nothing"
+        end
+        string.concat(boardline, "board: ", name)
+        string.concat(pickline, "picked: ", lbl)
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(4.0, 4.0)
+                    ui.rect.size() => ui.size(w - 8.0, h - 8.0)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(12.0, 12.0)
+                    ui.text.style() => demo.style.body()
+                }, "inspector")
+                ui.line({
+                    ui.line.style() => demo.style.rule()
+                }, ui.position(8.0, 26.0), ui.position(w - 12.0, 26.0))
+                ui.text({
+                    ui.text.position() => ui.position(12.0, 36.0)
+                    ui.text.style() => demo.style.body()
+                }, boardline)
+                ui.text({
+                    ui.text.position() => ui.position(12.0, 52.0)
+                    ui.text.style() => demo.style.body()
+                }, pickline)
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(12.0, h - 36.0)
+                        ui.section.size() => ui.size(w - 24.0, 24.0)
+                        ui.section.capture() => ui.capture(
+                            {ui.event.pointer.down(), ui.event.click()}
+                        )
+                    },
+                    [
+                        ui.rect({
+                            ui.rect.position() => ui.position(4.0, 4.0)
+                            ui.rect.size() => ui.size(w - 40.0, 16.0)
+                            ui.rect.style() => demo.style.card()
+                        })
+                        ui.text({
+                            ui.text.position() => ui.position(28.0, 8.0)
+                            ui.text.style() => demo.style.body()
+                        }, "home")
+                    ]
+                )
+            ]
+        )
+    end
+
+    view.handle(morph, event)::
+        try event = ui.event.click(_)
+        then
+            db.datom(morph, demo.inspector.home(), home)
+            db.datom(morph, morph.parent(), s)
+            demo.editor.clear(s, screen.board())
+            demo.editor.clear(s, screen.origin())
+            db.transact(_, [
+                [s, screen.board(), home]
+                [s, screen.origin(), point(0.0, 0.0)]
+            ])
+        else ok()
+        end
+    end
+
+    test()::
+        uuid.now(screen)
+        uuid.now(home)
+        uuid.now(elsewhere)
+        uuid.now(shape)
+        uuid.now(insp)
+        db.transact(_, [
+            [screen, screen.size(), size(136.0, 160.0)]
+            [screen, screen.board(), elsewhere]
+            [screen, screen.origin(), point(12.0, 34.0)]
+            [elsewhere, demo.board.label(), "away"]
+            [home, demo.board.label(), "home"]
+            [insp, morph.view(), demo.inspector()]
+            [insp, morph.position(), point(336.0, 8.0)]
+            [insp, morph.size(), size(136.0, 160.0)]
+            [insp, morph.parent(), screen]
+            [insp, demo.inspector.home(), home]
+        ])
+        db.datom(demo.inspector(), view.render(), rclause)
+        apply([tree, insp], rclause)
+        ui.section(_, kids) = tree
+        kids = [bg, title, rule, bline, pline, btn]
+        ui.text(_, "inspector") = title
+        ui.text(_, "board: away") = bline
+        ui.text(_, "picked: nothing") = pline
+        ui.section(bprops, _) = btn
+        map.get(ok(ui.capture(kinds)), bprops, ui.section.capture())
+        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
+        db.transact(_, [
+            [shape, morph.value(), "alpha"]
+            [screen, demo.selected(), shape]
+        ])
+        apply([tree2, insp], rclause)
+        ui.section(_, kids2) = tree2
+        kids2 = [_, _, _, _, pline2, _]
+        ui.text(_, "picked: alpha") = pline2
+        db.datom(demo.inspector(), view.handle(), hclause)
+        provide(evt:: apply([insp, evt], hclause) end, [use(ui.event.click(ui.position(40.0, 8.0)))])
+        db.datom(screen, screen.board(), presented)
+        test.eq(home, presented)
+        db.datom(screen, screen.origin(), at)
+        test.eq(point(0.0, 0.0), at)
+    end
+)
+
+demo.gallery(
+    db.id("01a20a17-7f8c-7667-8b7c-b586d864c1dd")
+    db.doc([
+        text.para([
+            "The graphics board's static showcase: one morph whose render composes the display protocol's primitives inside its frame — the shared ",
+            text.code("demo.style.*"),
+            " and ",
+            text.code("demo.pattern.gray50"),
+            " entities referenced by ref, the ",
+            text.code("demo.gradient"),
+            " image, the outset stroke of ",
+            text.code("ui.line"),
+            " against the inset border-box of ",
+            text.code("ui.rect"),
+            " with corner rounding. The ",
+            text.code("demo.scene"),
+            " clause's rendering grammar at morph scale; the interactive shapes beside it are ",
+            text.code("demo.shape"),
+            " morphs."
+        ])
+    ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, morph.size(), size(w, h))
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(4.0, 4.0)
+                    ui.rect.size() => ui.size(w - 8.0, h - 8.0)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(12.0, 12.0)
+                    ui.text.style() => demo.style.body()
+                }, "primitives")
+                ui.line({
+                    ui.line.style() => demo.style.rule()
+                }, ui.position(8.0, 26.0), ui.position(w - 16.0, 26.0))
+                ui.rect({
+                    ui.rect.position() => ui.position(12.0, 40.0)
+                    ui.rect.size() => ui.size(48.0, 48.0)
+                    ui.rect.style() => demo.style.swatch()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(12.0, 96.0)
+                    ui.text.style() => demo.style.body()
+                }, "pattern")
+                ui.image({
+                    ui.image.position() => ui.position(84.0, 56.0)
+                    ui.image.image() => demo.gradient()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(76.0, 96.0)
+                    ui.text.style() => demo.style.body()
+                }, "image")
+                ui.rect({
+                    ui.rect.position() => ui.position(132.0, 40.0)
+                    ui.rect.size() => ui.size(44.0, 48.0)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(132.0, 96.0)
+                    ui.text.style() => demo.style.body()
+                }, "rounded")
+                ui.line({
+                    ui.line.style() => demo.style.example()
+                }, ui.position(12.0, 120.0), ui.position(120.0, 120.0))
+                ui.text({
+                    ui.text.position() => ui.position(12.0, 132.0)
+                    ui.text.style() => demo.style.body()
+                }, "3px, outset")
+            ]
+        )
+    end
+
+    test()::
+        uuid.now(g)
+        db.transact(_, [[g, morph.size(), size(200.0, 160.0)]])
+        db.datom(demo.gallery(), view.render(), clause)
+        apply([tree, g], clause)
+        ui.section(props, kids) = tree
+        map.get(ok(ui.size(w, hh)), props, ui.section.size())
+        test.eq(200.0, w)
+        list.length(n, kids)
+        test.ok(n > 6)
     end
 )
