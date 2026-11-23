@@ -90,7 +90,17 @@ pub const GLOSSARY_SOURCE: &str = include_str!("../docs/glossary.mnt");
 /// dev-mode edit-and-keep-state loop: rebuild the core, boot with force,
 /// the carried retracts re-land the edited source over the old frames).
 pub fn load_bundled_glossary(m: &mut Machine, force: bool) -> Result<bool, String> {
-    if !force && id(m, "ui.section").is_ok() {
+    // The freshness probe names the current vocabulary's newest demo
+    // requirement, not just any glossary presence: a log recorded by an
+    // older core replays with "ui.section" resolving, so probing it alone
+    // would strand every session that predates a vocabulary change (the
+    // boot over a pre-screen.origin log rendered exactly that failure).
+    // When the probe fails, the bundled source re-lands over the old
+    // frames — the loader's replace-the-arity re-land, the dev-mode
+    // edit-and-keep-state mechanic, sound in correctness mode too because
+    // the re-land is an ordinary recorded transaction (the next boot's
+    // probe passes; the replay is deterministic and converges).
+    if !force && id(m, "ui.section").is_ok() && id(m, "screen.origin").is_ok() {
         return Ok(false);
     }
     let provenance = crate::value::Value::string("the bundled glossary".to_string());
@@ -257,6 +267,16 @@ impl Driver {
             let mut plane = PropBuilder::new();
             plane.set(ids.sec_position, geometry(ids.ui_position, -ox, -oy));
             plane.set(ids.sec_size, geometry(ids.ui_size, ew, eh));
+            // The plane's capture set (ADR-0055 decision 6): presses begin
+            // pan drags (the compositor's grab), scroll commits pan — both
+            // machinery-handled; the driver drops what it does not pan on.
+            let mut kinds = im::OrdMap::new();
+            kinds.insert(Value::box_(ids.event_pointer_down, Vec::new()), None);
+            kinds.insert(Value::box_(ids.event_scrolled, Vec::new()), None);
+            plane.set(
+                ids.sec_capture,
+                Value::box_(ids.ui_capture, vec![Value::map(kinds)]),
+            );
             let mut plane_children = Vec::new();
             for morph in &board_morphs {
                 match invoke_view(m, &ids, *morph) {
@@ -344,7 +364,24 @@ impl Driver {
     /// deliver to quiescence, then `render`.
     pub fn deliver(&mut self, ev: &render::Event) -> Result<Delivery, String> {
         use render::EventKind;
+        let plane = self.board_plane_id();
         let m = &mut self.machine;
+
+        // The board plane is machinery's (ADR-0055 decision 6): its scroll
+        // commits pan — driver-handled, viewport geometry being machinery's
+        // domain exactly as resize is — and every other kind drops
+        // (undelivered is a normal outcome; the plane's presses and moves
+        // serve the browser's provisional pan gesture, no handler involved).
+        if Some(ev.section) == plane {
+            return match &ev.kind {
+                EventKind::Scrolled(origin) => {
+                    pan_screen(m, origin.x, origin.y)?;
+                    Ok(Delivery::Delivered(1))
+                }
+                _ => Ok(Delivery::Dropped),
+            };
+        }
+
         let ids = Ids::resolve(m)?;
         let Some(morph) = self.owners.get(&ev.section).copied() else {
             return Ok(Delivery::Dropped); // a section the driver did not emit
@@ -383,6 +420,11 @@ impl Driver {
             }
             EventKind::FocusGained => Value::box_(id(m, "ui.event.focus.gained")?, Vec::new()),
             EventKind::FocusLost => Value::box_(id(m, "ui.event.focus.lost")?, Vec::new()),
+            // A scroll commit addressed to a morph (a view that asked for
+            // scroll): the pinned payload is the point — here the origin as
+            // sent; the plane's own commits never reach this arm (the plane
+            // is machinery's, ADR-0055).
+            EventKind::Scrolled(p) => event_box(m, "ui.event.scrolled", p)?,
         };
 
         // One provide extent per event — a fresh pattern scope per delivery,
@@ -449,6 +491,8 @@ struct Ids {
     screen_size: uuid::Uuid,
     screen_origin: uuid::Uuid,
     screen_board: uuid::Uuid,
+    event_pointer_down: uuid::Uuid,
+    event_scrolled: uuid::Uuid,
     board_theme: uuid::Uuid,
     morph_value: uuid::Uuid,
     morph_position: uuid::Uuid,
@@ -474,6 +518,8 @@ impl Ids {
             screen_size: id(m, "screen.size")?,
             screen_origin: id(m, "screen.origin")?,
             screen_board: id(m, "screen.board")?,
+            event_pointer_down: id(m, "ui.event.pointer.down")?,
+            event_scrolled: id(m, "ui.event.scrolled")?,
             board_theme: id(m, "board.theme")?,
             morph_value: id(m, "morph.value")?,
             morph_position: id(m, "morph.position")?,
@@ -847,6 +893,42 @@ pub fn seed_demo(m: &mut Machine) -> Result<DemoSeed, String> {
     })
 }
 
+/// Boot repair (the dev-phase posture for vocabulary evolution): a log
+/// recorded before a vocabulary change may carry a screen predating a
+/// newly required attr — default it the way the seed would have. A
+/// boundary-internal write like resize, recorded as an ordinary frame, so
+/// the replay is deterministic and the repair runs exactly once (the next
+/// boot finds the attr present and moves on). Real schema migration over
+/// logs is unsolved (the retention/GC future, DESIGN.md #7); this covers
+/// the additive case the demo phase actually hits.
+pub fn repair_screen(m: &mut Machine) -> Result<(), String> {
+    use crate::db::Op;
+    let screen = crate::emit::ident_of(m, "screen.root")?;
+    let attr = crate::emit::ident_of(m, "screen.origin")?;
+    if m.checkout
+        .attr_values(screen, attr)
+        .into_iter()
+        .next()
+        .is_some()
+    {
+        return Ok(());
+    }
+    let point_head = crate::emit::ident_of(m, "point")?;
+    let batch = vec![(Op::Assert, screen, attr, geometry(point_head, 0.0, 0.0))];
+    m.transact(
+        batch,
+        Value::string("boot repair: screen.origin".to_string()),
+    )
+    .map_err(|e| {
+        let v = builtins::write_tx_error(e);
+        throw_string(m, &v)
+    })?;
+    m.emit(format!(
+        "view runtime: boot repair — the stored screen predates screen.origin; defaulted to (0, 0)\n"
+    ));
+    Ok(())
+}
+
 /// The pan commit (ADR-0055): the viewport origin is database state —
 /// retracts/asserts `screen.origin` in one transaction, clamped against the
 /// presented board's derived extent minus the viewport (page semantics:
@@ -1183,6 +1265,130 @@ mod tests {
             })
             .expect("delivery runs");
         assert!(matches!(dropped, Delivery::Dropped));
+    }
+
+    #[test]
+    fn scroll_commits_pan_via_the_plane() {
+        // The scroll commit path end to end (ADR-0055 decision 6): routed
+        // to the plane, driver-handled — pan_screen clamps and commits —
+        // and the next render moves the plane.
+        let mut d = driver();
+        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        d.render().expect("warm render");
+        let plane = d.board_plane_id().expect("plane");
+
+        let delivered = d
+            .deliver(&Event {
+                section: plane,
+                kind: EventKind::Scrolled(render::Point::new(156.0, 100.0)),
+            })
+            .expect("delivery runs");
+        assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
+        assert_eq!(origin_of(&d), (156.0, 100.0), "clamped to the extent");
+        let deltas = d.render().expect("render");
+        assert!(!deltas.is_empty(), "the pan moved the plane");
+
+        // Clamping happens at commit: an over-the-edge request clamps.
+        d.deliver(&Event {
+            section: plane,
+            kind: EventKind::Scrolled(render::Point::new(9999.0, -3.0)),
+        })
+        .expect("delivery runs");
+        assert_eq!(origin_of(&d), (156.0, 0.0));
+
+        // Presses and moves on the plane drop (machinery, no handler).
+        let dropped = d
+            .deliver(&Event {
+                section: plane,
+                kind: EventKind::PointerDown(render::Point::new(1.0, 1.0)),
+            })
+            .expect("delivery runs");
+        assert!(matches!(dropped, Delivery::Dropped));
+
+        // A scroll commit addressed to a morph goes to the morph's handler:
+        // the editor's catch-all consumes it (a no-op run), and nothing
+        // pans — the plane is the only scroll capture that matters.
+        let editor_frame = d.frame_of[&seed.editor];
+        let delivered = d
+            .deliver(&Event {
+                section: editor_frame,
+                kind: EventKind::Scrolled(render::Point::new(50.0, 50.0)),
+            })
+            .expect("delivery runs");
+        assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
+        assert_eq!(origin_of(&d), (156.0, 0.0), "no pan");
+
+        // The emitted scene routes: the plane captures presses and scroll
+        // (the client's gesture engine reads exactly this).
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        comp.pointer_down(render::Point::new(5.0, 5.0));
+        let evs = comp.take_events();
+        assert_eq!(evs.len(), 1, "the press hit the plane");
+        assert_eq!(evs[0].section, plane);
+        comp.scroll_commit(render::Point::new(5.0, 5.0), render::Point::new(1.0, 1.0));
+        assert_eq!(comp.take_events().len(), 1, "the plane captures scroll");
+    }
+
+    #[test]
+    fn stale_vocabulary_re_lands_and_boot_repair_defaults_the_origin() {
+        // The user's scenario: a log recorded before screen.origin existed.
+        // Correctness-mode boot replays it; the freshness probe (now naming
+        // the newest demo vocabulary) fails; the bundled source re-lands;
+        // boot repair defaults the stored screen's missing attr; the driver
+        // renders.
+        let text =
+            std::fs::read_to_string(crate::validator::GLOSSARY_PATH).expect("glossary readable");
+        let mut machine = crate::glossary::load_glossary_machine(&text);
+        seed_demo(&mut machine).expect("seed commits");
+
+        // Age the log: retract the screen.origin entry's ident record and
+        // the screen's origin datom — exactly what a pre-ADR-0055 log lacks.
+        let ids = Ids::resolve(&machine).expect("ids");
+        let screen = id(&machine, "screen.root").expect("screen");
+        let origin_entity = id(&machine, "screen.origin").expect("entry");
+        let old = machine
+            .checkout
+            .attr_values(screen, ids.screen_origin)
+            .into_iter()
+            .next()
+            .expect("origin");
+        machine
+            .transact(
+                vec![
+                    (
+                        crate::db::Op::Retract,
+                        origin_entity,
+                        crate::idents::DB_IDENT,
+                        Value::string("screen.origin".into()),
+                    ),
+                    (crate::db::Op::Retract, screen, ids.screen_origin, old),
+                ],
+                Value::string("age the log".into()),
+            )
+            .expect("aged");
+        assert!(id(&machine, "screen.origin").is_err(), "the ident is gone");
+
+        // The freshness probe now fails: the bundled source re-lands.
+        let loaded = load_bundled_glossary(&mut machine, false).expect("load");
+        assert!(loaded, "a stale vocabulary re-lands");
+        assert!(id(&machine, "screen.origin").is_ok(), "the ident is back");
+
+        // Boot repair: the stored screen gains the new required attr.
+        repair_screen(&mut machine).expect("repair");
+        let ids = Ids::resolve(&machine).expect("ids");
+        let screen = id(&machine, "screen.root").expect("screen");
+        let origin = machine
+            .checkout
+            .attr_values(screen, ids.screen_origin)
+            .into_iter()
+            .next()
+            .expect("origin");
+        assert_eq!(origin, geometry(ids.point, 0.0, 0.0));
+
+        // And the driver renders.
+        let mut d = Driver::new(machine);
+        d.render().expect("the repaired session renders");
     }
 
     #[test]

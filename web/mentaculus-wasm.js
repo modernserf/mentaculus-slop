@@ -131,6 +131,7 @@
         ptr: sptr,
         free: () => x.ment_session_free(sptr),
         root: () => x.ment_root(sptr),
+        plane: () => x.ment_plane(sptr),
         messages: () => {
           const n = x.ment_messages(sptr);
           return this.takeStagedStr(n);
@@ -178,9 +179,14 @@
         },
         sectionW: (id) => x.ment_compositor_section_w(c, id),
         sectionH: (id) => x.ment_compositor_section_h(c, id),
+        sectionX: (id) => x.ment_compositor_section_x(c, id),
+        sectionY: (id) => x.ment_compositor_section_y(c, id),
         pointerDown: (x_, y_) => x.ment_compositor_pointer_down(c, x_, y_),
         pointerMove: (x_, y_) => x.ment_compositor_pointer_move(c, x_, y_),
         pointerUp: (x_, y_) => x.ment_compositor_pointer_up(c, x_, y_),
+        scrollCommit: (x_, y_, ox, oy) =>
+          x.ment_compositor_scroll_commit(c, x_, y_, ox, oy),
+        paintPan: (id, ox, oy) => x.ment_compositor_paint_pan(c, id, ox, oy),
         key: (text, modsMask) => {
           const [p, l] = this.writeStr(text);
           x.ment_compositor_key(c, p, l, modsMask);

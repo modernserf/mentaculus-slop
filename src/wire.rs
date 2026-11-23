@@ -195,6 +195,10 @@ mod tests {
                 section: 1,
                 kind: EventKind::FocusLost,
             },
+            Event {
+                section: 2,
+                kind: EventKind::Scrolled(Point::new(156.0, 100.0)),
+            },
         ]
     }
 

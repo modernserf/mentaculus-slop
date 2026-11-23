@@ -54,6 +54,10 @@ async function openOpfs(name) {
       handle.truncate(len);
       handle.flush();
     },
+    clear() {
+      handle.truncate(0);
+      handle.flush();
+    },
   };
 }
 
@@ -76,6 +80,15 @@ async function openIdb(name) {
         .transaction('logs', 'readwrite')
         .objectStore('logs')
         .put(value, key);
+      r.onsuccess = () => resolve();
+      r.onerror = () => reject(r.error);
+    });
+  const del = (key) =>
+    new Promise((resolve, reject) => {
+      const r = db
+        .transaction('logs', 'readwrite')
+        .objectStore('logs')
+        .delete(key);
       r.onsuccess = () => resolve();
       r.onerror = () => reject(r.error);
     });
@@ -113,6 +126,10 @@ async function openIdb(name) {
         );
       }
     },
+    clear() {
+      mem = null;
+      del(name).catch((e) => console.error('[mentaculus] log clear failed:', e));
+    },
   };
 }
 
@@ -132,10 +149,33 @@ async function openStore(name) {
 
 let session = null;
 let store = null;
+let wasmMod = null;
 let catchupJson = '[]';
 let rootId = 0;
 let bootError = null;
 const ports = new Set();
+
+async function resetSession() {
+  try {
+    await store.clear();
+    session = wasmMod.session(new Uint8Array(0), /* dev */ false);
+    catchupJson = session.messages();
+    rootId = session.root();
+    console.log(`[mentaculus] session reset (${store.kind})`);
+    for (const port of ports) {
+      port.postMessage({
+        type: 'reset',
+        root: rootId,
+        plane: session.plane(),
+        json: catchupJson,
+      });
+    }
+  } catch (e) {
+    console.error('[mentaculus] reset failed:', e);
+    const message = String(e && e.message ? e.message : e);
+    for (const port of ports) port.postMessage({ type: 'error', message });
+  }
+}
 
 async function boot() {
   store = await openStore(MACHINE_NAME);
@@ -165,6 +205,7 @@ async function boot() {
     },
     ment_host_now: () => Date.now(),
   });
+  wasmMod = mod;
   const logBytes = store.load();
   session = mod.session(logBytes, /* dev */ false);
   catchupJson = session.messages();
@@ -185,7 +226,8 @@ function ready() {
 /// connected after the first deltas.
 function sendCatchup(port) {
   const json = session ? session.messages() : catchupJson;
-  port.postMessage({ type: 'catchup', root: rootId, json });
+  const plane = session ? session.plane() : 0n;
+  port.postMessage({ type: 'catchup', root: rootId, plane, json });
 }
 
 function broadcast(json) {
@@ -231,6 +273,8 @@ function handleInner(port, m) {
     broadcast(batch);
   } else if (m.type === 'resize') {
     broadcast(session.resize(m.w, m.h));
+  } else if (m.type === 'reset') {
+    resetSession();
   } else {
     console.warn('[mentaculus] unknown message type:', m.type);
   }

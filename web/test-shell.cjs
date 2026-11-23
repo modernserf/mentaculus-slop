@@ -152,11 +152,49 @@ async function main() {
     const data1c = data1b;
     check('window 2 input; window 1 converges', data1c === data2b && data1c !== dataTyped);
 
+    // ---- the scroll gesture: wheel + drag-pan (ADR-0055's pure-local pan)
+    // Wheel over an empty stretch of board: provisional pan per tick, one
+    // commit on settle — the origin is database state, so window 2 must
+    // converge by replay, not by gesture.
+    const beforeScroll = await canvasData(page1);
+    await page1.mouse.move(box.x + 300 * pxPerLogical, box.y + 150 * pxPerLogical);
+    await page1.mouse.wheel(0, 60);
+    await sleep(900); // the 150ms settle + the commit round trip
+    const dataScrolled = await canvasData(page1);
+    check('wheel pans the board', dataScrolled !== beforeScroll);
+    const data2s = await waitForCanvasMatch(page2, dataScrolled);
+    check('wheel pan commits as database state; window 2 converges', data2s === dataScrolled);
+
+    // Drag-pan: press on empty board (the plane wins the press), drag with
+    // provisional feedback, release — one semantic commit.
+    const beforeDrag = await canvasData(page1);
+    await page1.mouse.move(box.x + 300 * pxPerLogical, box.y + 30 * pxPerLogical);
+    await page1.mouse.down();
+    await page1.mouse.move(box.x + 330 * pxPerLogical, box.y + 60 * pxPerLogical, { steps: 5 });
+    await page1.mouse.up();
+    await sleep(900);
+    const dataDragged = await canvasData(page1);
+    check('drag-pan commits on release', dataDragged !== beforeDrag);
+    const data2d = await waitForCanvasMatch(page2, dataDragged);
+    check('drag-pan commits as database state; window 2 converges', data2d === dataDragged);
+
     // ---- reload: the log survives (decision 2's IndexedDB binding) ------
     await page1.reload();
     await waitForReady(page1);
-    const dataReloaded = await waitForCanvasMatch(page1, data1b);
-    check('reload replays the stored log', dataReloaded === data1b);
+    const dataReloaded = await waitForCanvasMatch(page1, dataDragged);
+    check('reload replays the stored log — pan included', dataReloaded === dataDragged);
+
+    // ---- reset: a fresh timeline on demand -------------------------------
+    // The stored session predates the current vocabulary (or the user just
+    // wants a clean slate): the worker clears the substrate, re-boots, and
+    // every window drops its compositor cache and catches up on the new
+    // timeline. The fresh seed's canvas is the original boot's canvas —
+    // same viewport, fresh log, typed text and pan gone.
+    await page1.click('#reset');
+    await waitForCanvasMatch(page1, data1);
+    check('reset boots a fresh timeline (the original canvas, fresh log)', true);
+    await waitForCanvasMatch(page2, data1);
+    check('reset converges across windows', true);
 
     await browser.close();
 

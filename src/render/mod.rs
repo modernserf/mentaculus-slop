@@ -98,6 +98,15 @@ pub struct Compositor {
     /// Gesture state, not cache state — it never enters the reproducible
     /// display state and never outlives the release.
     grab: Option<Id>,
+    /// The provisional pan (ADR-0055 decision 6): the section subtree and
+    /// logical-pixel offset a pure-local pan gesture paints with — browser
+    /// gesture feedback, never display state (the drag-ghost precedent,
+    /// ADR-0010's provisional contracts). Hit-testing ignores it: the
+    /// authoritative scene is the routing truth. Paint translates the
+    /// subtree — its bounds and clip move with it; the ancestors' clip
+    /// (the viewport) stays put. Cleared when the commit's authoritative
+    /// render arrives.
+    gesture_pan: Option<(Id, Point)>,
     /// Delivered events (the browser → Mentaculus direction), drained by
     /// [`Compositor::take_events`] — routing produced them, the environment
     /// runtime delivers them in-language as `use` sends (ADR-0052 decision 5).
@@ -269,7 +278,7 @@ impl Compositor {
     /// press that hits nothing clears the grab: the grab spans exactly one
     /// down-to-release gesture.
     #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
-    pub fn pointer_down(&mut self, world: Point) {
+    pub fn pointer_down(&mut self, world: Point) -> Option<Id> {
         match self.hit_test(world, "ui.event.pointer.down") {
             Some(flat) => {
                 self.grab = Some(flat.id);
@@ -280,8 +289,12 @@ impl Compositor {
                         world.y - flat.origin.y,
                     )),
                 });
+                Some(flat.id)
             }
-            None => self.grab = None,
+            None => {
+                self.grab = None;
+                None
+            }
         }
     }
 
@@ -396,6 +409,55 @@ impl Compositor {
             section: grab,
             kind,
         });
+    }
+
+    /// Delivers a pure-local scroll commit (ADR-0055 decision 6): the
+    /// absolute new viewport origin, BOARD coordinates — the browser pans
+    /// provisionally during the gesture and commits once. Routing: under a
+    /// grab the commit is the grabber's without re-hit-testing (the drag
+    /// that started the pan owns the stream), gated on the grabber capturing
+    /// `ui.event.scrolled`; without a grab (wheel over the scene),
+    /// hit-tested at the pointer topmost-first, capture-gated — strict
+    /// capture-or-nothing, so a section that never asked for scroll lets
+    /// the commit drop. Dropped is a normal outcome. The commit is the
+    /// gesture's whole semantic payload: the machine clamps again at commit
+    /// time (`pan_screen`), so a client racing the extent cannot strand the
+    /// origin.
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn scroll_commit(&mut self, world: Point, origin: Point) {
+        let target = match self.grab {
+            Some(grab) => self
+                .sections
+                .get(&grab)
+                .is_some_and(|s| s.captures("ui.event.scrolled"))
+                .then_some(grab),
+            None => self.hit_test(world, "ui.event.scrolled").map(|f| f.id),
+        };
+        if let Some(section) = target {
+            self.events.push(Event {
+                section,
+                kind: EventKind::Scrolled(origin),
+            });
+        }
+    }
+
+    /// Sets the provisional pan (ADR-0055 decision 6): the named section's
+    /// subtree paints translated by `offset` (logical pixels) until cleared
+    /// or superseded — browser gesture feedback, overwritten by the next
+    /// authoritative paint. Hit-testing ignores it. A zero offset clears.
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn set_gesture_pan(&mut self, id: Id, offset: Point) {
+        self.gesture_pan = if offset == Point::default() {
+            None
+        } else {
+            Some((id, offset))
+        };
+    }
+
+    #[cfg(test)]
+    /// The provisional pan, for the tests.
+    pub fn gesture_pan(&self) -> Option<(Id, Point)> {
+        self.gesture_pan
     }
 
     /// Drains the events routed since the last drain — pointer deliveries,
@@ -561,7 +623,14 @@ impl Compositor {
                 .push(format!("section {id} re-entered (cycle); subtree skipped"));
             return;
         }
-        let pos = Point::new(origin.x + section.position.x, origin.y + section.position.y);
+        let pan = match self.gesture_pan {
+            Some((pid, off)) if pid == id => off,
+            _ => Point::default(),
+        };
+        let pos = Point::new(
+            origin.x + section.position.x + pan.x,
+            origin.y + section.position.y + pan.y,
+        );
         let bounds = raster::PlaneRect {
             x0: pos.x,
             y0: pos.y,
@@ -901,6 +970,130 @@ mod tests {
         // Draw replaces the batch
         let fb = comp.paint(Size::new(20.0, 20.0), 1);
         assert_eq!(red_vs_blue(&fb), (0, 0));
+    }
+
+    #[test]
+    fn scroll_commits_route_grab_first_then_capture_gated() {
+        let (mut comp, _) = setup(20.0);
+        // The plane: captures presses (pan drags) and scroll commits.
+        comp.apply(&Message::UpsertSection(Section {
+            id: CARD,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(20.0, 20.0),
+            capture: vec![
+                "ui.event.pointer.down".to_string(),
+                "ui.event.scrolled".to_string(),
+            ],
+            children: vec![],
+            caret: None,
+        }));
+        comp.apply(&Message::Draw {
+            section: CARD,
+            ops: vec![rect_op(10, 0.0, 0.0, 20.0, 20.0)],
+        });
+
+        // Drag-pan: the press grabs the plane; the commit is the grabber's
+        // without re-hit-testing (it may land off the section entirely).
+        assert_eq!(comp.pointer_down(Point::new(5.0, 5.0)), Some(CARD));
+        comp.scroll_commit(Point::new(99.0, 99.0), Point::new(40.0, 30.0));
+        comp.pointer_up(Point::new(6.0, 6.0));
+        let evs = comp.take_events();
+        assert_eq!(evs.len(), 3, "down, scrolled, up");
+        assert_eq!(evs[0].section, CARD);
+        assert_eq!(evs[1].section, CARD);
+        assert_eq!(evs[1].kind, EventKind::Scrolled(Point::new(40.0, 30.0)));
+        assert_eq!(evs[2].section, CARD, "the release rides the grab");
+
+        // Wheel-style: no grab, routed at the pointer, capture-gated.
+        comp.scroll_commit(Point::new(5.0, 5.0), Point::new(10.0, 0.0));
+        assert_eq!(comp.take_events().len(), 1, "over the capturing plane");
+
+        // A non-capturing section is transparent (ADR-0052): the wheel over
+        // a plain button falls through to the plane below.
+        comp.apply(&Message::UpsertSection(Section {
+            id: BADGE,
+            position: Point::new(10.0, 10.0),
+            size: Size::new(5.0, 5.0),
+            capture: vec!["ui.event.pointer.down".to_string()],
+            children: vec![],
+            caret: None,
+        }));
+        comp.scroll_commit(Point::new(12.0, 12.0), Point::new(10.0, 0.0));
+        assert_eq!(comp.take_events().len(), 1, "through to the plane");
+
+        // An overlay blocks by capturing the wildcard (ADR-0052's spell):
+        // the wheel is addressed to the overlay — the plane never sees it.
+        comp.apply(&Message::UpsertSection(Section {
+            id: BADGE,
+            position: Point::new(10.0, 10.0),
+            size: Size::new(5.0, 5.0),
+            capture: vec!["ui.event.any".to_string()],
+            children: vec![],
+            caret: None,
+        }));
+        comp.scroll_commit(Point::new(12.0, 12.0), Point::new(10.0, 0.0));
+        let evs = comp.take_events();
+        assert_eq!(evs.len(), 1, "the overlay captured it");
+        assert_eq!(evs[0].section, BADGE, "the plane never sees it");
+    }
+
+    #[test]
+    fn gesture_pan_paints_translated_but_routes_authoritative() {
+        let (mut comp, _) = setup(20.0);
+        comp.apply(&Message::UpsertSection(Section {
+            id: CARD,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(20.0, 20.0),
+            capture: vec![
+                "ui.event.pointer.down".to_string(),
+                "ui.event.scrolled".to_string(),
+            ],
+            children: vec![],
+            caret: None,
+        }));
+        comp.apply(&Message::Draw {
+            section: CARD,
+            ops: vec![rect_op(10, 0.0, 0.0, 10.0, 10.0)],
+        });
+        let before = comp.paint(Size::new(20.0, 20.0), 1);
+
+        comp.set_gesture_pan(CARD, Point::new(5.0, 3.0));
+        let after = comp.paint(Size::new(20.0, 20.0), 1);
+        // Translation preserves the ink and moves it.
+        let count = |fb: &Framebuffer| {
+            let mut n = 0;
+            for j in 0..fb.height {
+                for i in 0..fb.width {
+                    if fb.pixel(i, j) == Some([255, 0, 0, 255]) {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        assert_eq!(count(&before), count(&after), "translation preserves ink");
+        assert_ne!(before.data, after.data, "moved");
+
+        // Hit-testing ignores the provisional offset: the authoritative
+        // bounds win. The offset would place the subtree at 5..25 × 3..23;
+        // (22, 22) is inside the shifted bounds but outside the
+        // authoritative ones — it must not hit.
+        assert_eq!(
+            comp.pointer_down(Point::new(2.0, 2.0)),
+            Some(CARD),
+            "the authoritative position wins"
+        );
+        assert_eq!(
+            comp.pointer_down(Point::new(22.0, 22.0)),
+            None,
+            "provisional offsets are not hit-testable"
+        );
+
+        // A zero offset clears; the paint returns to authoritative.
+        comp.set_gesture_pan(CARD, Point::default());
+        let cleared = comp.paint(Size::new(20.0, 20.0), 1);
+        assert_eq!(cleared.data, before.data);
+        assert_eq!(comp.gesture_pan(), None);
     }
 
     #[test]

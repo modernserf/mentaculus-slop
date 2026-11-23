@@ -570,6 +570,7 @@ fn event_use_source(ev: &crate::render::Event) -> String {
         }
         EventKind::FocusGained => "use(ui.event.focus.gained())".into(),
         EventKind::FocusLost => "use(ui.event.focus.lost())".into(),
+        EventKind::Scrolled(p) => format!("use(ui.event.scrolled({}))", point(*p)),
     }
 }
 

@@ -82,7 +82,7 @@ Layout is **absolute, computed in view code**; conveniences (stack/row/pack help
 
 Gestures come in two tiers ([ADR-0010](adr/0010-ui-protocol.md)):
 
-- **Pure-local** — move, resize, scroll, select, drag outline: executed entirely in the browser; one semantic event commits on release.
+- **Pure-local** — move, resize, scroll, select, drag outline: executed entirely in the browser; one semantic event commits on release. The first is landed: the pan gesture (7.15, [ADR-0055](adr/0055-board-plane-viewport-pan.md)) — wheel or drag-on-empty-board pans provisionally (a paint-time-only offset the hit-test ignores), and one `ui.event.scrolled(origin)` commit lands on settle/release, routed grabber-first else capture-gated, driver-handled through `pan_screen`.
 - **View-mediated** — text editing, drag-into-snap-preview: the browser streams coalesced raw events to the owning view mid-gesture.
 
 Rule of thumb: geometric-only response ⇒ pure-local; the view must react mid-gesture ⇒ view-mediated. Local feedback in either tier is provisional (see the Display protocol invariant above).

@@ -158,6 +158,18 @@ pub unsafe extern "C" fn ment_root(s: *mut Session) -> Id {
     session.driver.root_id().unwrap_or(0)
 }
 
+/// The board plane's protocol id (0 when no board is presented) — the
+/// client's provisional-pan anchor: the subtree a pan gesture paints
+/// translated, and the section its scroll commits address (ADR-0055).
+///
+/// # Safety
+/// `s` must be a session pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_plane(s: *mut Session) -> Id {
+    let session = unsafe { &mut *s };
+    session.driver.board_plane_id().unwrap_or(0)
+}
+
 // ---------------------------------------------------------------------------
 // the substrate sink (ADR-0051 decision 2's binding point)
 
@@ -259,6 +271,10 @@ pub extern "C" fn ment_session_new(log_ptr: *const u8, log_len: u32, dev: u32) -
         if let Err(e) = crate::runtime::seed_demo(&mut driver.machine) {
             return fail(e);
         }
+    } else if let Err(e) = crate::runtime::repair_screen(&mut driver.machine) {
+        // A stored screen predating a newly required attr gains the seed's
+        // default (the probe/re-land above put the vocabulary in place).
+        return fail(e);
     }
     if let Err(e) = driver.render() {
         return fail(format!("first render failed: {e}"));
@@ -608,17 +624,48 @@ pub unsafe extern "C" fn ment_compositor_section_h(c: *mut WebCompositor, id: Id
     })
 }
 
-/// Pointer input, in root-local logical coordinates — the compositor routes
-/// (ADR-0052's strict capture-or-nothing scan, the grab) and queues what it
-/// delivers.
+/// A cached section's position — the client reads the pan from the scene
+/// (the plane sits at −`screen.origin`; the scene is truth, so a pan
+/// committed by any window is every window's reading).
 ///
 /// # Safety
 /// `c` must be a compositor pointer this module returned.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ment_compositor_pointer_down(c: *mut WebCompositor, x: f64, y: f64) {
+pub unsafe extern "C" fn ment_compositor_section_x(c: *mut WebCompositor, id: Id) -> f64 {
+    with_comp(c, |wc| {
+        wc.comp
+            .section(id)
+            .map(|s| s.position.x)
+            .unwrap_or_default()
+    })
+}
+
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_section_y(c: *mut WebCompositor, id: Id) -> f64 {
+    with_comp(c, |wc| {
+        wc.comp
+            .section(id)
+            .map(|s| s.position.y)
+            .unwrap_or_default()
+    })
+}
+
+/// Pointer input, in root-local logical coordinates — the compositor routes
+/// (ADR-0052's strict capture-or-nothing scan, the grab) and queues what it
+/// delivers. Returns the addressed section (0 = dropped) — the client's
+/// gesture engine reads it to begin a pure-local pan drag when the plane
+/// wins the press (ADR-0055 decision 6).
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_pointer_down(c: *mut WebCompositor, x: f64, y: f64) -> Id {
     with_comp(c, |wc| {
         wc.comp.pointer_down(crate::render::scene::Point::new(x, y))
     })
+    .unwrap_or(0)
 }
 
 /// # Safety
@@ -636,6 +683,51 @@ pub unsafe extern "C" fn ment_compositor_pointer_move(c: *mut WebCompositor, x: 
 pub unsafe extern "C" fn ment_compositor_pointer_up(c: *mut WebCompositor, x: f64, y: f64) {
     with_comp(c, |wc| {
         wc.comp.pointer_up(crate::render::scene::Point::new(x, y))
+    })
+}
+
+/// A pure-local scroll commit (ADR-0055 decision 6): the browser pans
+/// provisionally during the gesture and commits once — `origin` the
+/// absolute new viewport origin in board coordinates, `(x, y)` the pointer
+/// position the commit routes from when no drag-grab is active (wheel).
+/// Routed into the event queue (grabber-first, else capture-gated hit-test);
+/// the worker delivers it and the driver pans.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_scroll_commit(
+    c: *mut WebCompositor,
+    x: f64,
+    y: f64,
+    ox: f64,
+    oy: f64,
+) {
+    with_comp(c, |wc| {
+        wc.comp.scroll_commit(
+            crate::render::scene::Point::new(x, y),
+            crate::render::scene::Point::new(ox, oy),
+        )
+    })
+}
+
+/// The provisional pan (ADR-0055 decision 6): the named section's subtree
+/// paints translated by `(ox, oy)` logical pixels until cleared — browser
+/// gesture feedback, never display state; hit-testing ignores it. Zero
+/// offsets clear.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_paint_pan(
+    c: *mut WebCompositor,
+    id: Id,
+    ox: f64,
+    oy: f64,
+) {
+    with_comp(c, |wc| {
+        wc.comp
+            .set_gesture_pan(id, crate::render::scene::Point::new(ox, oy))
     })
 }
 

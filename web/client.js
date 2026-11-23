@@ -5,8 +5,11 @@
 // goldens pin) and paints; its only other inputs are the browser's pointer
 // and keyboard events, routed through the compositor (ADR-0052's
 // capture-or-nothing scan, the grab, focus) and shipped to the machine as
-// wire events. Nothing else is browser-local except the caret's blink phase
-// (ADR-0053).
+// wire events. The browser-local states are exactly the protocol's
+// carve-outs: the routed-event backlog (ADR-0052 gesture state), the
+// caret's blink phase (ADR-0053), and the provisional pan (ADR-0055 — the
+// pure-local scroll gesture paints the board plane translated until its
+// commit's authoritative render lands).
 
 'use strict';
 
@@ -21,8 +24,53 @@ const worker = new SharedWorker('worker.js');
 let mod = null;
 let comp = null;
 let root = 0;
+let plane = 0n; // the board plane's section id — the pan gesture's anchor
 let painted = false;
 let deltaCount = 0;
+
+// The pure-local pan gesture's browser-local state (ADR-0055 decision 6):
+// provisional feedback while dragging or wheeling, one semantic commit
+// (the absolute new origin) when it settles. The machine clamps again at
+// commit time, so a stale extent cannot strand the origin.
+const pan = {
+  dragging: false,
+  startX: 0,
+  startY: 0,
+  lastX: 0,
+  lastY: 0,
+  lastTarget: null,
+  wheelTimer: null,
+  commitPending: false,
+};
+
+/// The authoritative viewport origin, read from the scene: the plane sits
+/// at −screen.origin, and the scene is truth — a pan committed by any
+/// window is every window's reading.
+function sceneOrigin() {
+  return { x: -comp.sectionX(plane), y: -comp.sectionY(plane) };
+}
+
+/// Page-semantics clamp: origin ∈ [0, max(0, extent − viewport)] per axis —
+/// the same arithmetic `pan_screen` runs at commit time.
+function clampTarget(ox, oy) {
+  const ew = comp.sectionW(plane);
+  const eh = comp.sectionH(plane);
+  const vw = comp.sectionW(root);
+  const vh = comp.sectionH(root);
+  return [
+    Math.min(Math.max(ox, 0), Math.max(0, ew - vw)),
+    Math.min(Math.max(oy, 0), Math.max(0, eh - vh)),
+  ];
+}
+
+/// Provisional feedback: paint the plane translated by (origin − target).
+/// Hit-testing ignores the offset; the next authoritative paint replaces
+/// it (drag-ghost precedent — the scene description is truth).
+function paintProvisional(target) {
+  const origin = sceneOrigin();
+  comp.paintPan(plane, origin.x - target[0], origin.y - target[1]);
+  paint();
+}
 
 async function ensureCompositor() {
   if (comp) return;
@@ -44,6 +92,13 @@ function applyBatch(json) {
   const batch = JSON.parse(json);
   if (batch.msgs && batch.msgs.length) {
     comp.apply(JSON.stringify(batch.msgs));
+  }
+  // A scroll commit's authoritative render landed: drop the provisional
+  // pan and let the scene speak. Unrelated batches (another window's
+  // typing) leave an in-flight drag's feedback alone.
+  if (pan.commitPending) {
+    pan.commitPending = false;
+    if (plane) comp.paintPan(plane, 0, 0);
   }
   for (const line of batch.logs || []) {
     console.log('[mentaculus]', line.trimEnd());
@@ -75,10 +130,21 @@ function paint() {
 
 worker.port.onmessage = async (ev) => {
   const m = ev.data;
-  if (m.type === 'catchup') {
+  if (m.type === 'reset') {
+    // The worker re-booted over a cleared substrate: this window's cache
+    // is the old log's state, so drop the compositor (the reconciler ids
+    // restart) and catch up on the fresh timeline. Gesture state goes too.
+    comp = null;
+    plane = 0n;
+    pan.dragging = false;
+    pan.commitPending = false;
+    clearTimeout(pan.wheelTimer);
+  }
+  if (m.type === 'catchup' || m.type === 'reset') {
     try {
       await ensureCompositor();
       root = m.root; // u64 across the ABI — BigInt in, BigInt out
+      plane = m.plane || 0n; // the board plane (0 = no board presented)
       comp.applyLog(m.json);
       for (const w of JSON.parse(comp.warnings())) console.warn('[compositor]', w);
       paint();
@@ -123,22 +189,71 @@ function flushEvents() {
 canvas.addEventListener('pointerdown', (e) => {
   if (!comp) return;
   const [x, y] = toLogical(e);
-  comp.pointerDown(x, y);
+  // The routing result is the gesture engine's input: the plane winning a
+  // press begins a pure-local pan drag (ADR-0055 decision 6) — morph
+  // presses are morph events, exactly as before.
+  const hit = comp.pointerDown(x, y);
+  if (plane && hit === plane) {
+    pan.dragging = true;
+    pan.startX = x;
+    pan.startY = y;
+  }
   canvas.setPointerCapture(e.pointerId);
   flushEvents();
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!comp) return;
   const [x, y] = toLogical(e);
+  if (pan.dragging) {
+    const origin = sceneOrigin();
+    paintProvisional(clampTarget(origin.x + (x - pan.startX), origin.y + (y - pan.startY)));
+  }
   comp.pointerMove(x, y);
   flushEvents();
 });
 canvas.addEventListener('pointerup', (e) => {
   if (!comp) return;
   const [x, y] = toLogical(e);
+  if (pan.dragging) {
+    // The drag settles: one semantic commit — the absolute new origin,
+    // pre-clamped to match the provisional feedback (the machine clamps
+    // again; see pan_screen).
+    pan.dragging = false;
+    const origin = sceneOrigin();
+    const target = clampTarget(origin.x + (x - pan.startX), origin.y + (y - pan.startY));
+    comp.scrollCommit(x, y, target[0], target[1]);
+    pan.commitPending = true;
+  }
   comp.pointerUp(x, y);
   flushEvents();
 });
+
+// Wheel: provisional pan per tick, commit on settle — discrete ticks
+// accumulate browser-locally, one semantic event lands (ADR-0010's
+// pure-local tier; the commit is pre-clamped, the machine clamps again).
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    if (!comp || !plane) return;
+    e.preventDefault();
+    const [x, y] = toLogical(e);
+    const line = e.deltaMode === 1 ? 16 : 1;
+    const origin = sceneOrigin();
+    const target = clampTarget(origin.x + e.deltaX * line, origin.y + e.deltaY * line);
+    pan.lastX = x;
+    pan.lastY = y;
+    pan.lastTarget = target;
+    paintProvisional(target);
+    clearTimeout(pan.wheelTimer);
+    pan.wheelTimer = setTimeout(() => {
+      if (!comp || pan.dragging || !pan.lastTarget) return;
+      comp.scrollCommit(pan.lastX, pan.lastY, pan.lastTarget[0], pan.lastTarget[1]);
+      pan.commitPending = true;
+      flushEvents();
+    }, 150);
+  },
+  { passive: false },
+);
 
 // W3C KeyboardEvent.key names, lowercased for the named keys (ADR-0052/0053's
 // convention: the key text is the key-name string — "a", "backspace",
