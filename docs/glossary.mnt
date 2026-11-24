@@ -886,6 +886,8 @@ screen(
             text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
             "). Morphs parented to the screen are viewport-fixed chrome — they render at screen coordinates and survive pan and board switches (",
             text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            "). Chrome renders with a machinery-drawn drop shadow — a sibling section under each chrome morph's frame, offset 3 logical pixels down-right and filled with the 50% dither in the theme's foreground, capturing nothing (",
+            text.link("adr/0057-screen-chrome-drop-shadow.md", ["ADR-0057"]),
             ")."
         ])
     ])
@@ -1772,6 +1774,29 @@ pattern.data(
     db.attr.type(bytes())
     db.constraint(db.constraint.one())
 )
+ui.pattern.dither50(
+    db.id("01a20b17-7f8c-779b-b487-35d5362a0001")
+    db.doc([
+        text.para([
+            "The standard 50% dither: an 8×8 checkerboard ",
+            text.code("pattern"),
+            " — the classic Mac shadow fill, one logical pixel per cell. Byte packing is row-major, rows byte-aligned, MSB-first (see the glossary's ",
+            text.code("pattern"),
+            " entry), so the rows alternate ",
+            text.code("$55"),
+            " and ",
+            text.code("$AA"),
+            ". The display driver's chrome-shadow resource (",
+            text.link("adr/0057-screen-chrome-drop-shadow.md", ["ADR-0057"]),
+            "); ",
+            text.code("demo.pattern.gray50"),
+            " is the demo scene's copy of the same mask."
+        ])
+    ])
+    db.schema(pattern())
+    pattern.size([8, 8])
+    pattern.data($55AA55AA55AA55AA)
+)
 image(
     db.id("01a1f02b-1fe5-7088-a294-e2a0a50399d1")
     db.doc([
@@ -1856,6 +1881,23 @@ ui.rect.style(
     db.schema.attr(ui.style.corner_radius())
     db.attr.type(ui.rect.style())
     db.constraint(db.constraint.one())
+)
+ui.style.shadow(
+    db.id("01a20b17-7f8c-779b-b487-35d5362a0002")
+    db.doc([
+        text.para([
+            "The chrome-shadow style: a pattern-only fill — the 50% dither in the theme's ",
+            text.code("color.foreground()"),
+            " slot, no stroke, square corners — the display driver's chrome-shadow resource for the screen chrome's drop shadow (",
+            text.link("adr/0057-screen-chrome-drop-shadow.md", ["ADR-0057"]),
+            "). A ",
+            text.code("ui.rect.style"),
+            " instance the driver's shadow rect references; the theme resolves at draw time, so a theme switch recolors every shadow."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.foreground())
+    ui.style.fill_pattern(ui.pattern.dither50())
 )
 ui.style.stroke_color(
     db.id("01a1f02b-1fe5-7088-a294-e2a44a603326")
@@ -5683,6 +5725,23 @@ demo.style.card(
     ui.style.fill_color(color.background())
 )
 
+demo.style.panel(
+    db.id("01a20b17-7f8c-779b-b487-35d5362a0003")
+    db.doc([
+        text.para([
+            "The demo chrome's panel style: background fill with a 2px tone stroke, square corners — the inspector paints its whole frame with it, full-bleed, so the driver's chrome shadow reads cleanly behind the chrome (",
+            text.link("adr/0057-screen-chrome-drop-shadow.md", ["ADR-0057"]),
+            "). Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.tone())
+    ui.style.stroke_width(2.0)
+    ui.style.fill_color(color.background())
+)
+
 demo.style.swatch(
     db.id("01a1f02b-1fe5-7088-a294-e2f1f3a565aa")
     db.doc([
@@ -7164,9 +7223,9 @@ demo.inspector(
             },
             [
                 ui.rect({
-                    ui.rect.position() => ui.position(4.0, 4.0)
-                    ui.rect.size() => ui.size(w - 8.0, h - 8.0)
-                    ui.rect.style() => demo.style.card()
+                    ui.rect.position() => ui.position(0.0, 0.0)
+                    ui.rect.size() => ui.size(w, h)
+                    ui.rect.style() => demo.style.panel()
                 })
                 ui.text({
                     ui.text.position() => ui.position(12.0, 12.0)

@@ -2,3 +2,4 @@
 /node_modules
 editors/vscode/node_modules/
 web/mentaculus_core.wasm
+.DS_Store

@@ -1402,9 +1402,12 @@ fn glossary_entry_count() {
     // style, decoupled from the body style so the field's monospace-cell
     // arithmetic keeps the metric-trivial harness face while the app rides
     // the proportional headline face
+    // 3 more for ADR-0057: ui.pattern.dither50 and ui.style.shadow (the
+    // driver's chrome-shadow resources) and demo.style.panel (the
+    // inspector's full-bleed chrome style)
     assert_eq!(
         entries.len(),
-        329,
+        332,
         "glossary entry count changed; update this test deliberately"
     );
 }

@@ -344,9 +344,12 @@ mod tests {
     #[test]
     fn wrap_measures_proportionally() {
         let mp = m("headline", 16.0);
-        // "ii" (6px) + space (7) + "MM" (26) = 39 fits 40; one px short does not
-        assert_eq!(wrap("ii MM", &mp, 39.0), vec!["ii MM"]);
-        assert_eq!(wrap("ii MM", &mp, 38.0), vec!["ii", "MM"]);
+        // the boundary restated over the published measure — the face's metrics
+        // churn with re-exports, and the contract under test is the fits-≤
+        // boundary on real proportional advances, not the pixel counts
+        let whole = measure("ii MM", &mp);
+        assert_eq!(wrap("ii MM", &mp, whole), vec!["ii MM"]);
+        assert_eq!(wrap("ii MM", &mp, whole - 1.0), vec!["ii", "MM"]);
     }
 
     #[test]

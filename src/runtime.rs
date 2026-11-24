@@ -16,7 +16,12 @@
 //! converted from the morph's stored stdlib `point`/`size` geometry,
 //! capturing nothing — with the view invocation's tree spliced as its
 //! child. The screen's own morphs follow as root children at screen
-//! coordinates (viewport-fixed chrome). Views render
+//! coordinates (viewport-fixed chrome), each with a machinery-made
+//! **chrome shadow section** interleaved immediately before its frame —
+//! offset 3 logical pixels down-right, sized `morph.size`, one full-bleed
+//! rect in the shadow style, capturing nothing — so painter's order stacks
+//! overlapping chrome and the elevation cue is uniform with zero view code
+//! (ADR-0057). Views render
 //! frame-local: content coordinates are relative to the frame's top-left,
 //! clipped to `morph.size`.
 //!
@@ -169,6 +174,12 @@ pub struct Driver {
     /// The screen's own morphs in frame order (the root's remaining
     /// children — viewport-fixed chrome, ADR-0055).
     screen_morphs: Vec<uuid::Uuid>,
+    /// Root child index → owning morph, built as the assembly interleaves
+    /// the chrome shadows and frames (ADR-0057): `None` for the plane slot
+    /// and the shadow sections (machinery's), `Some(morph)` for frames.
+    /// The envelope walk consults this instead of index arithmetic — the
+    /// driver built the order, so the mapping is a lookup.
+    root_owners: Vec<Option<uuid::Uuid>>,
     /// Protocol section id → owning morph (frames and their subtrees; the
     /// root resolves to nothing — screen-level events drop unless a view
     /// owns them).
@@ -184,6 +195,7 @@ impl Driver {
             reconciler: Reconciler::new(),
             board_morphs: Vec::new(),
             screen_morphs: Vec::new(),
+            root_owners: Vec::new(),
             owners: std::collections::HashMap::new(),
             frame_of: std::collections::HashMap::new(),
         }
@@ -269,7 +281,9 @@ impl Driver {
         // sized to the derived extent (the bounding box over the board's
         // morphs — boards carry no stored geometry). Pan moves one section;
         // the frames keep their stored coordinates. An absent board renders
-        // an empty scene (no plane).
+        // an empty scene (no plane). The plane is machinery's — root child
+        // 0, ahead of the chrome's shadow/frame pairs (ADR-0057).
+        let mut root_owners: Vec<Option<uuid::Uuid>> = Vec::new();
         if let Some(board_id) = board_id {
             let origin = m
                 .checkout
@@ -314,10 +328,23 @@ impl Driver {
                 ids.ui_section,
                 vec![plane.into_map(), Value::list(plane_children)],
             ));
+            root_owners.push(None);
         }
         for morph in &screen_morphs {
             match invoke_view(m, &ids, *morph) {
-                Ok(tree) => children.push(tree),
+                Ok(tree) => {
+                    // The chrome shadow (ADR-0057): a machinery sibling
+                    // section immediately before the frame — offset 3
+                    // logical pixels down-right, sized morph.size, capturing
+                    // nothing — so painter's order stacks overlapping chrome
+                    // and routes clicks through the exposed margin. Shadow
+                    // and frame rise and fall together: a failed invocation
+                    // drops both (the shadow of nothing renders nothing).
+                    children.push(shadow_section(m, &ids, *morph)?);
+                    root_owners.push(None);
+                    children.push(tree);
+                    root_owners.push(Some(*morph));
+                }
                 Err(why) => {
                     containment.push(format!(
                         "view runtime: morph {morph} render failed ({why}); its frame is dropped"
@@ -325,6 +352,7 @@ impl Driver {
                 }
             }
         }
+        self.root_owners = root_owners;
         for line in containment {
             m.emit(format!("{line}\n"));
         }
@@ -338,20 +366,19 @@ impl Driver {
         // The envelope table: the driver built the frames, so the
         // section-id → morph mapping is its own assembly walked through the
         // shadow (ADR-0054 decision 3/5). Path [] is the root; [0] the board
-        // plane (machinery's — no owner); [0, i, …] a board frame and its
-        // subtree; [j, …] (j ≥ 1) a screen frame and its subtree.
+        // plane or the first chrome shadow when the plane is absent
+        // (machinery's — no owner); [0, i, …] a board frame and its subtree;
+        // [j, …] (j ≥ 1) a screen frame, its subtree, or a chrome shadow —
+        // the root_owners table the assembly built (ADR-0057).
         self.owners.clear();
         self.frame_of.clear();
         if let Some(paths) = self.reconciler.shadow_paths() {
             for (path, id) in paths {
                 let owner = match path.as_slice() {
                     [] => None,
-                    [0] => None, // the board plane: machinery's (ADR-0055)
+                    [0] => None, // the plane — and the first shadow, also machinery's
                     [0, i, ..] => self.board_morphs.get(*i).copied(),
-                    [j, ..] => j
-                        .checked_sub(1)
-                        .and_then(|k| self.screen_morphs.get(k))
-                        .copied(),
+                    [j, ..] => self.root_owners.get(*j).copied().flatten(),
                 };
                 if let Some(morph) = owner {
                     let frame = match path.len() {
@@ -523,6 +550,11 @@ struct Ids {
     morph_view: uuid::Uuid,
     morph_parent: uuid::Uuid,
     view_handle: uuid::Uuid,
+    ui_rect: uuid::Uuid,
+    rect_position: uuid::Uuid,
+    rect_size: uuid::Uuid,
+    rect_style: uuid::Uuid,
+    shadow_style: uuid::Uuid,
 }
 
 impl Ids {
@@ -550,6 +582,11 @@ impl Ids {
             morph_view: id(m, "morph.view")?,
             morph_parent: id(m, "morph.parent")?,
             view_handle: id(m, "view.handle")?,
+            ui_rect: id(m, "ui.rect")?,
+            rect_position: id(m, "ui.rect.position")?,
+            rect_size: id(m, "ui.rect.size")?,
+            rect_style: id(m, "ui.rect.style")?,
+            shadow_style: id(m, "ui.style.shadow")?,
         })
     }
 }
@@ -739,6 +776,38 @@ fn invoke_view(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, S
     Ok(Value::box_(
         ids.ui_section,
         vec![props.into_map(), Value::list(vec![tree])],
+    ))
+}
+
+/// The chrome shadow's machinery section (ADR-0057): offset 3 logical
+/// pixels down and right of `morph.position`, sized `morph.size`, one
+/// full-bleed rect in the shadow style, capturing nothing. The frame
+/// paints over the overlap; the exposed right/bottom margins carry the
+/// dither; the section routes nothing (strict capture-or-nothing). The
+/// rect's style entity ref rides the ordinary resource upload — the
+/// reconciler resolves and uploads it like any view's.
+fn shadow_section(m: &Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, String> {
+    const OFFSET: f64 = 3.0;
+    let position = one_attr(m, morph, ids.morph_position, "morph.position")?;
+    let size = one_attr(m, morph, ids.morph_size, "morph.size")?;
+    let (x, y) = stored_pair(ids, &position).ok_or("morph.position is not a point")?;
+    let (w, h) = stored_pair(ids, &size).ok_or("morph.size is not a size")?;
+    let mut props = PropBuilder::new();
+    props.set(
+        ids.sec_position,
+        geometry(ids.ui_position, x + OFFSET, y + OFFSET),
+    );
+    props.set(ids.sec_size, geometry(ids.ui_size, w, h));
+    let mut rect = PropBuilder::new();
+    rect.set(ids.rect_position, geometry(ids.ui_position, 0.0, 0.0));
+    rect.set(ids.rect_size, geometry(ids.ui_size, w, h));
+    rect.set(ids.rect_style, Value::box_(ids.shadow_style, Vec::new()));
+    Ok(Value::box_(
+        ids.ui_section,
+        vec![
+            props.into_map(),
+            Value::list(vec![Value::box_(ids.ui_rect, vec![rect.into_map()])]),
+        ],
     ))
 }
 
@@ -2075,6 +2144,201 @@ mod tests {
         let canvas = comp.section(root).expect("root section").size;
         comp.paint(canvas, 2);
         assert!(comp.take_warnings().is_empty(), "no compositor warnings");
+    }
+
+    #[test]
+    fn chrome_carries_the_driver_shadow() {
+        // ADR-0057: each screen-parented morph's frame has a machinery
+        // sibling shadow — interleaved immediately before it in the root's
+        // children, offset 3px down-right, sized morph.size, capturing
+        // nothing — and board morphs have none. The seed's inspector sits
+        // past the home board's extent, so the test widens the plane with
+        // one more board morph to cover the shadow's bottom margin.
+        let mut d = driver();
+        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        let home = id(&d.machine, "demo.board").expect("demo.board ident");
+        let wide = uuid::Uuid::now_v7();
+        d.machine
+            .transact(
+                vec![
+                    (
+                        crate::db::Op::Assert,
+                        wide,
+                        id(&d.machine, "morph.view").expect("ident"),
+                        Value::box_(id(&d.machine, "demo.card").expect("ident"), Vec::new()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        wide,
+                        id(&d.machine, "morph.position").expect("ident"),
+                        geometry(id(&d.machine, "point").expect("ident"), 200.0, 100.0),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        wide,
+                        id(&d.machine, "morph.size").expect("ident"),
+                        geometry(id(&d.machine, "size").expect("ident"), 200.0, 200.0),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        wide,
+                        id(&d.machine, "morph.parent").expect("ident"),
+                        Value::box_(home, Vec::new()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        wide,
+                        id(&d.machine, "morph.value").expect("ident"),
+                        Value::string("wide".into()),
+                    ),
+                ],
+                Value::string("a wide card".into()),
+            )
+            .expect("the wide card commits");
+        d.render().expect("warm render");
+
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let root = d.root_id().expect("root");
+        let plane = d.board_plane_id().expect("plane");
+        let kids = comp.section(root).expect("root").children.clone();
+        assert_eq!(kids.len(), 3, "plane, the inspector's shadow, its frame");
+        assert_eq!(kids[0], plane, "the plane paints first");
+        let shadow = kids[1];
+        let frame = kids[2];
+        assert_eq!(
+            frame, d.frame_of[&seed.inspector],
+            "the frame follows its shadow"
+        );
+        let shadow_sec = comp.section(shadow).expect("shadow section");
+        assert_eq!(
+            shadow_sec.position,
+            render::Point::new(339.0, 11.0),
+            "morph.position + (3, 3)"
+        );
+        assert_eq!(
+            shadow_sec.size,
+            render::Size::new(136.0, 160.0),
+            "morph.size"
+        );
+        assert!(shadow_sec.capture.is_empty(), "the shadow captures nothing");
+        assert!(shadow_sec.children.is_empty(), "no child sections");
+        assert!(!d.owners.contains_key(&shadow), "the shadow is machinery's");
+        assert!(
+            !d.frame_of.values().any(|f| *f == shadow),
+            "the shadow is no one's frame"
+        );
+        assert_eq!(
+            d.owners[&frame], seed.inspector,
+            "the frame owns to the chrome"
+        );
+
+        // Board frames keep plain plane children — no interleaved shadows.
+        let plane_kids = comp.section(plane).expect("plane").children.clone();
+        assert_eq!(plane_kids.len(), 4, "four board frames");
+        for kid in &plane_kids {
+            assert!(
+                d.owners.contains_key(kid),
+                "every plane child is a morph frame"
+            );
+        }
+
+        // Routing (the compositor's half): the exposed bottom margin is
+        // click-through — the press falls through the shadow to the plane —
+        // while the frame itself routes to the chrome.
+        let (fx, fy, fw, fh) = {
+            let f = comp.section(frame).expect("frame");
+            (f.position.x, f.position.y, f.size.w, f.size.h)
+        };
+        let hit = comp.pointer_down(render::Point::new(fx + 4.0, fy + fh + 1.0));
+        assert_eq!(hit, Some(plane), "the margin falls through to the plane");
+        comp.pointer_up(render::Point::new(fx + 4.0, fy + fh + 1.0));
+        let hit = comp.pointer_down(render::Point::new(fx + fw - 8.0, fy + 52.0));
+        assert_eq!(hit, Some(frame), "the frame routes to the chrome");
+        comp.pointer_up(render::Point::new(fx + fw - 8.0, fy + 52.0));
+
+        // The scene paints clean.
+        let canvas = comp.section(root).expect("root").size;
+        comp.paint(canvas, 2);
+        assert!(comp.take_warnings().is_empty(), "no compositor warnings");
+    }
+
+    #[test]
+    fn chrome_failure_drops_shadow_and_frame_together() {
+        // ADR-0057 with ADR-0054 decision 7: a screen-parented morph whose
+        // view cannot render drops the frame, and the shadow of nothing
+        // renders nothing — no pair, no orphan section, plane and chrome
+        // survive.
+        let mut d = driver();
+        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        d.render().expect("warm render");
+        let screen = id(&d.machine, "screen.root").expect("screen ident");
+        let broken = uuid::Uuid::now_v7();
+        d.machine
+            .transact(
+                vec![
+                    (
+                        crate::db::Op::Assert,
+                        broken,
+                        crate::idents::DB_IDENT,
+                        Value::string("demo.broken.chrome".into()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        broken,
+                        id(&d.machine, "morph.position").expect("ident"),
+                        geometry(id(&d.machine, "point").expect("ident"), 20.0, 200.0),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        broken,
+                        id(&d.machine, "morph.size").expect("ident"),
+                        geometry(id(&d.machine, "size").expect("ident"), 40.0, 40.0),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        broken,
+                        id(&d.machine, "morph.parent").expect("ident"),
+                        Value::box_(screen, Vec::new()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        broken,
+                        id(&d.machine, "morph.value").expect("ident"),
+                        Value::string("broken chrome".into()),
+                    ),
+                ],
+                Value::string("broken chrome".into()),
+            )
+            .expect("the broken chrome commits");
+        d.render().expect("the chrome still renders");
+        assert_eq!(d.screen_morphs.len(), 2, "both screen morphs presented");
+        let frames: Vec<_> = d.frame_of.values().copied().collect();
+        assert_eq!(
+            frames.len(),
+            4,
+            "the three board frames plus the inspector — nothing for the broken chrome"
+        );
+        assert!(
+            !d.frame_of.contains_key(&broken),
+            "the broken morph has no frame"
+        );
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let root = d.root_id().expect("root");
+        assert_eq!(
+            comp.section(root).expect("root").children.len(),
+            3,
+            "plane, the inspector's shadow, its frame — no pair for the broken morph"
+        );
+        let canvas = comp.section(root).expect("root").size;
+        comp.paint(canvas, 2);
+        assert!(comp.take_warnings().is_empty(), "no compositor warnings");
+        let emitted = d.machine.drain_emitted();
+        assert!(
+            emitted.iter().any(|l| l.contains("render failed")),
+            "the failure reports through the log channel: {emitted:?}"
+        );
     }
 
     #[test]
