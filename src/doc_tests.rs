@@ -1398,9 +1398,13 @@ fn glossary_entry_count() {
     // with its label extra-data attr; 8 more for the three-board demo: the
     // demo.board.label/demo.selected/demo.shape.label/demo.inspector.home
     // attrs and the demo.doc/demo.shape/demo.inspector/demo.gallery views
+    // 1 more for ADR-0056: demo.style.field — the reference field's buffer
+    // style, decoupled from the body style so the field's monospace-cell
+    // arithmetic keeps the metric-trivial harness face while the app rides
+    // the proportional headline face
     assert_eq!(
         entries.len(),
-        328,
+        329,
         "glossary entry count changed; update this test deliberately"
     );
 }

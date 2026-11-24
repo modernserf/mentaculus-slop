@@ -38,7 +38,6 @@
 //! messages exactly as the future JS compositor will.
 
 pub mod font;
-mod font_data;
 pub mod golden;
 pub mod raster;
 pub mod scene;
@@ -824,7 +823,7 @@ fn fixture_log() -> Vec<Message> {
     ];
     for (i, line) in lines.iter().enumerate() {
         ops.push(DrawOp::Text {
-            position: Point::new(4.0, 30.0 + i as f64 * metrics.cell_height),
+            position: Point::new(4.0, 30.0 + i as f64 * metrics.line_height),
             style: 11,
             text: line.clone(),
         });

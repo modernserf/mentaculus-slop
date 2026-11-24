@@ -175,11 +175,13 @@ impl Pattern {
 /// Text styling (glossary `ui.text.style`).
 ///
 /// Provisional: `font_style` flags' representation is open (DESIGN.md #23) so
-/// they ride as a flag-name list; the bundled bitmap face ignores them (a
-/// single fixed face is part of the harness's published metrics contract).
-/// `font_size` must be a positive multiple of the face's native 8px cell for
-/// crisp scaling; other sizes round to the nearest whole multiple (minimum 1)
-/// per the published-metrics rule in [`crate::render::font`].
+/// they ride as a flag-name list; the compiled bitmap faces ignore them (no
+/// face ships a bold/italic variant — ADR-0056). `font_face` names a bundled
+/// face ("headline", the app face, or "harness", the 8×8 reference cell);
+/// unknown names resolve to the app face. `font_size` selects an integer
+/// zoom of the face's native line height for crisp scaling; other sizes
+/// round to the nearest whole multiple (minimum 1) per the
+/// published-metrics rule in [`crate::render::font`].
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct TextStyle {
     pub font_face: String,

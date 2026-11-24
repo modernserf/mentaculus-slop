@@ -8,6 +8,9 @@ import sys
 from functools import partial
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8123
+# bind host: loopback by default; pass e.g. 0.0.0.0 to serve beyond localhost
+# (a published sandbox port reaches the service only if it listens on eth0)
+HOST = sys.argv[2] if len(sys.argv) > 2 else "127.0.0.1"
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -24,6 +27,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    addr = ("127.0.0.1", PORT)
-    print(f"serving web/ at http://localhost:{PORT}/ (SharedWorker needs http, not file://)")
+    addr = (HOST, PORT)
+    print(f"serving web/ at http://{HOST}:{PORT}/ (SharedWorker needs http, not file://)")
     http.server.ThreadingHTTPServer(addr, partial(Handler, directory="web")).serve_forever()

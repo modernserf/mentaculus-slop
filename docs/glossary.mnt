@@ -1927,7 +1927,9 @@ ui.style.font_face(
     db.id("01a1f02b-1fe5-7088-a294-e2aa60e093d2")
     db.doc([
         text.para([
-            "Typeface name for ui.text.style. Naming scheme (system fonts vs. entities bundling font data) is undecided."
+            "Typeface name for ui.text.style: names a compiled bundled face — headline (the app's face, generated at build time from the checked-in Bits'n'Picas source) or harness (the metric-trivial 8×8 reference cell the contract fixtures ride). Not system fonts, not font-data entities: faces are harness resources, and unknown names resolve to headline so layout stays deterministic (",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            ")."
         ])
     ])
     db.schema(db.attr())
@@ -5701,7 +5703,26 @@ demo.style.body(
     db.id("01a1f02b-1fe5-7088-a294-e2f243eab497")
     db.doc([
         text.para([
-            "The demo scene's text style: the harness's bundled bitmap face at 8px, foreground color. The face name is whatever the harness publishes — the bundled 8×8 bitmap font is the only one."
+            "The demo scene's text style: the app's face — Headline, the handmade proportional bitmap face compiled from the checked-in Bits'n'Picas source at build time (",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            ") — at 16px, its native 1× line height, foreground color."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face("headline")
+    ui.style.font_size(16.0)
+    ui.style.text_color(color.foreground())
+)
+
+demo.style.field(
+    db.id("01a2f5e0-7f8c-779b-b487-35d5362a11d0")
+    db.doc([
+        text.para([
+            "The reference field's buffer style: the metric-trivial harness cell at 8px, foreground — the field's caret, selection, and cell geometry are monospace-cell arithmetic over this face's uniform advance, so the buffer rides the same cell (",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            "). Proportional editing waits for the in-language measurement primitives (8.7). Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data."
         ])
     ])
     db.schema(ui.text.style())
@@ -5767,25 +5788,25 @@ demo.scene(
         out = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(160.0, 110.0)
+                ui.section.size() => ui.size(160.0, 132.0)
                 ui.section.theme() => demo.theme.classic()
             },
             [
                 ui.section(
                     {
                         ui.section.position() => ui.position(12.0, 10.0)
-                        ui.section.size() => ui.size(136.0, 90.0)
+                        ui.section.size() => ui.size(136.0, 112.0)
                     },
                     [
                         ui.rect({
                             ui.rect.position() => ui.position(0.0, 0.0)
-                            ui.rect.size() => ui.size(136.0, 90.0)
+                            ui.rect.size() => ui.size(136.0, 112.0)
                             ui.rect.style() => demo.style.card()
                         })
                         ui.section(
                             {
                                 ui.section.position() => ui.position(8.0, 8.0)
-                                ui.section.size() => ui.size(120.0, 72.0)
+                                ui.section.size() => ui.size(120.0, 96.0)
                             },
                             [
                                 ui.text({
@@ -5794,29 +5815,25 @@ demo.scene(
                                 }, "Mentaculus")
                                 ui.line({
                                     ui.line.style() => demo.style.rule()
-                                }, ui.position(4.0, 16.0), ui.position(116.0, 16.0))
+                                }, ui.position(4.0, 24.0), ui.position(116.0, 24.0))
                                 ui.line({
                                     ui.line.style() => demo.style.example()
-                                }, ui.position(4.0, 22.0), ui.position(14.0, 22.0))
-                                ui.text({
-                                    ui.text.position() => ui.position(4.0, 30.0)
-                                    ui.text.style() => demo.style.body()
-                                }, "Mentaculus")
-                                ui.text({
-                                    ui.text.position() => ui.position(4.0, 38.0)
-                                    ui.text.style() => demo.style.body()
-                                }, "sends; the")
+                                }, ui.position(4.0, 30.0), ui.position(14.0, 30.0))
                                 ui.text({
                                     ui.text.position() => ui.position(4.0, 46.0)
                                     ui.text.style() => demo.style.body()
-                                }, "screen obeys.")
+                                }, "Mentaculus sends;")
+                                ui.text({
+                                    ui.text.position() => ui.position(4.0, 62.0)
+                                    ui.text.style() => demo.style.body()
+                                }, "the screen obeys.")
                                 ui.rect({
-                                    ui.rect.position() => ui.position(4.0, 58.0)
+                                    ui.rect.position() => ui.position(4.0, 82.0)
                                     ui.rect.size() => ui.size(24.0, 12.0)
                                     ui.rect.style() => demo.style.swatch()
                                 })
                                 ui.image({
-                                    ui.image.position() => ui.position(40.0, 58.0)
+                                    ui.image.position() => ui.position(40.0, 82.0)
                                     ui.image.image() => demo.gradient()
                                 })
                             ]
@@ -5855,14 +5872,14 @@ ui.doc.style.body(
     db.id("01a1f02b-1fe5-7088-a294-e2f89f25bf28")
     db.doc([
         text.para([
-            "The doc view's body role style: the bundled face at 8px, foreground. The role-to-style table is glossary data on purpose — markup is semantic, never visual (see ",
+            "The doc view's body role style: the app's face at 1× (16px, its native line height), foreground. The role-to-style table is glossary data on purpose — markup is semantic, never visual (see ",
             text.code("text.em"),
             "): restyling the doc view means editing these entities, not the view."
         ])
     ])
     db.schema(ui.text.style())
-    ui.style.font_face("harness")
-    ui.style.font_size(8.0)
+    ui.style.font_face("headline")
+    ui.style.font_size(16.0)
     ui.style.text_color(color.foreground())
 )
 
@@ -5870,14 +5887,14 @@ ui.doc.style.heading(
     db.id("01a1f02b-1fe5-7088-a294-e2f93bc05277")
     db.doc([
         text.para([
-            "The doc view's heading role style: the bundled face at 2× (16px, the integer cell zoom), foreground. One heading level per ",
+            "The doc view's heading role style: the app's face at 2× (32px, the integer zoom), foreground. One heading level per ",
             text.code("text.heading"),
             "'s own ruling."
         ])
     ])
     db.schema(ui.text.style())
-    ui.style.font_face("harness")
-    ui.style.font_size(16.0)
+    ui.style.font_face("headline")
+    ui.style.font_size(32.0)
     ui.style.text_color(color.foreground())
 )
 
@@ -5885,12 +5902,12 @@ ui.doc.style.code(
     db.id("01a1f02b-1fe5-7088-a294-e2fabef1aad6")
     db.doc([
         text.para([
-            "The doc view's code role style: the bundled face at 8px, tone — the retro-terminal color. Verbatim strings wrap physically like any text (the wrap rule breaks on spaces of the flattened line); verbatim-ness is presentation, not wrapping semantics."
+            "The doc view's code role style: the app's face at 1× (16px), tone — the retro-terminal color. Verbatim strings wrap physically like any text (the wrap rule breaks on spaces of the flattened line); verbatim-ness is presentation, not wrapping semantics."
         ])
     ])
     db.schema(ui.text.style())
-    ui.style.font_face("harness")
-    ui.style.font_size(8.0)
+    ui.style.font_face("headline")
+    ui.style.font_size(16.0)
     ui.style.text_color(color.tone())
 )
 
@@ -5898,14 +5915,14 @@ ui.doc.style.link(
     db.id("01a1f02b-1fe5-7088-a294-e2fbbcd34e15")
     db.doc([
         text.para([
-            "The doc view's link role style: the bundled face at 8px, tone, plus the provisional underline (",
+            "The doc view's link role style: the app's face at 1× (16px), tone, plus the provisional underline (",
             text.code("ui.doc.style.underline"),
             ") — the link affordance the face cannot express any other way."
         ])
     ])
     db.schema(ui.text.style())
-    ui.style.font_face("harness")
-    ui.style.font_size(8.0)
+    ui.style.font_face("headline")
+    ui.style.font_size(16.0)
     ui.style.text_color(color.tone())
 )
 
@@ -5949,11 +5966,13 @@ ui.doc.view(
         text.para([
             "The role-to-style table is glossary data (",
             text.code("ui.doc.style.*"),
-            "): body/em/strong foreground (identity styling — the bundled face has no bold/italic), code and links tone, links underlined with a drawn 1px line. ",
+            "): body/em/strong foreground (identity styling — the compiled face has no bold/italic), code and links tone, links underlined with a drawn 1px line. ",
             text.code("text.link"),
             "'s entity targets synthesize their labels from ",
             text.code("db.ident"),
-            "; unresolved names render inert. Layout constants: 8px body cells, 16px headings, one-cell block gaps (headings take an extra), 16px item indent with a drawn 3px bullet dash — pinned by the doc golden (docs/screenshots/doc.bmp). Engine-side because run-aware wrapping is hot layout (the Tier-K stance): the measurement/wrap primitives it uses internally are the future in-language surface."
+            "; unresolved names render inert. Layout derives from the published metrics (",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            "): body roles at 1× (16px line height), headings at 2× (32px), block gaps and heading extras one body line, item indent two body lines with a drawn 3/8-line bullet dash — pinned by the doc golden (docs/screenshots/doc.bmp). Engine-side because run-aware wrapping is hot layout (the Tier-K stance): the measurement/wrap primitives it uses internally are the future in-language surface."
         ])
     ])
     db.schema(predicate.builtin())
@@ -5989,19 +6008,19 @@ demo.doc.scene(
         out = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(300.0, 230.0)
+                ui.section.size() => ui.size(300.0, 292.0)
                 ui.section.theme() => demo.theme.classic()
             },
             [
                 ui.rect({
                     ui.rect.position() => ui.position(12.0, 10.0)
-                    ui.rect.size() => ui.size(276.0, 210.0)
+                    ui.rect.size() => ui.size(276.0, 272.0)
                     ui.rect.style() => demo.style.card()
                 })
                 ui.section(
                     {
                         ui.section.position() => ui.position(18.0, 16.0)
-                        ui.section.size() => ui.size(260.0, 198.0)
+                        ui.section.size() => ui.size(260.0, 256.0)
                     },
                     [rendered]
                 )
@@ -6844,7 +6863,7 @@ demo.editor.view(
                 })
                 ui.text({
                     ui.text.position() => ui.position(0.0, 0.0)
-                    ui.text.style() => demo.style.body()
+                    ui.text.style() => demo.style.field()
                 }, s)
             ]
         )
@@ -7155,7 +7174,7 @@ demo.inspector(
                 }, "inspector")
                 ui.line({
                     ui.line.style() => demo.style.rule()
-                }, ui.position(8.0, 26.0), ui.position(w - 12.0, 26.0))
+                }, ui.position(8.0, 32.0), ui.position(w - 12.0, 32.0))
                 ui.text({
                     ui.text.position() => ui.position(12.0, 36.0)
                     ui.text.style() => demo.style.body()
@@ -7179,7 +7198,7 @@ demo.inspector(
                             ui.rect.style() => demo.style.card()
                         })
                         ui.text({
-                            ui.text.position() => ui.position(28.0, 8.0)
+                            ui.text.position() => ui.position(28.0, 4.0)
                             ui.text.style() => demo.style.body()
                         }, "home")
                     ]
@@ -7290,7 +7309,7 @@ demo.gallery(
                 }, "primitives")
                 ui.line({
                     ui.line.style() => demo.style.rule()
-                }, ui.position(8.0, 26.0), ui.position(w - 16.0, 26.0))
+                }, ui.position(8.0, 32.0), ui.position(w - 16.0, 32.0))
                 ui.rect({
                     ui.rect.position() => ui.position(12.0, 40.0)
                     ui.rect.size() => ui.size(48.0, 48.0)

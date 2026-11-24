@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE kbits PUBLIC "-//Kreative//DTD BitsNPicasBitmap 1.0//EN" "http://www.kreativekorp.com/dtd/kbitx.dtd">
+<kbits>
+<prop id="emAscent" value="10"/>
+<prop id="emDescent" value="2"/>
+<prop id="lineAscent" value="12"/>
+<prop id="lineDescent" value="3"/>
+<prop id="lineGap" value="1"/>
+<prop id="xHeight" value="6"/>
+<prop id="capHeight" value="9"/>
+<prop id="newGlyphWidth" value="7"/>
+<name id="1" value="Headline"/>
+<name id="2" value="Regular"/>
+<name id="3" value="BitsNPicas: Headline: 2026"/>
+<name id="4" value="Headline"/>
+<name id="5" value="Version 1.0"/>
+<name id="6" value="Headline"/>
+<name id="8" value="Made with Bits&#39;n&#39;Picas by Kreative Software"/>
+<name id="11" value="http://www.kreativekorp.com/software/bitsnpicas/"/>
+<g u="32" x="0" y="0" w="7" d="AAA"/>
+<g u="33" x="0" y="12" w="3" d="DAJSAkQ"/>
+<g u="34" x="0" y="12" w="5" d="AwVCAUQBRAFC"/>
+<g u="35" x="0" y="12" w="7" d="DAcBQgFCAkIBQgJCAUIBTgFCAUICQgFCAU4BQgFCAkIBQgJCAUIB"/>
+<g u="36" x="0" y="13" w="8" d="DgcDQQVDA0UBQsMA/wBEwgD/AkPCAP8EQwVDBUMEwv8ARMMA/wBCAUUDQwVBAw"/>
+<g u="39" x="0" y="12" w="2" d="AwJG"/>
+<g u="40" x="0" y="12" w="6" d="DAUCQwFCAkIDQgNCA0IDQgNCA0IDQgRCBEM"/>
+<g u="41" x="0" y="12" w="6" d="DAVDBEIEQgNCA0IDQgNCA0IDQgNCAkIBQwI"/>
+<g u="42" x="0" y="6" w="6" d="BgUCQQLG/wD/AP8AQwJDxgD/AP8A/wJBAg"/>
+<g u="43" x="0" y="6" w="7" d="BgYCQgRCAkwCQgRCAg"/>
+<g u="44" x="0" y="2" w="3" d="AwMBQgFEAQ"/>
+<g u="45" x="0" y="6" w="5" d="AgVK"/>
+<g u="46" x="0" y="2" w="2" d="AgJE"/>
+<g u="47" x="0" y="12" w="6" d="DAUDQgNCA0ICQgNCA0ICQgNCA0ICQgNCA0ID"/>
+<g u="48" x="0" y="12" w="7" d="DAcBRQFJA0QDRANEA0QDRANEA0QDSQFFAQ"/>
+<g u="49" x="0" y="12" w="5" d="DAUCQgJDAUQDQgNCA0IDQgNCA0IDQgJEAUQ"/>
+<g u="50" x="0" y="12" w="7" d="DAcCQwNFAUIDQwRCBUIEQgNDA0MDQgVCBU4"/>
+<g u="51" x="0" y="12" w="7" d="DAdOBUIFQgVCBEICRQJFBUQESQFFAQ"/>
+<g u="52" x="0" y="12" w="7" d="DAdCAkIBQgJCAUICQgFCAkIBQgJCAUICQgFOBEIFQgVCBUIB"/>
+<g u="53" x="0" y="12" w="7" d="DAdQBUIFQgVCBkUDRQVDBEkBRQE"/>
+<g u="54" x="0" y="12" w="7" d="DAcBRQFJA0QFQgVCBUYBSQNEA0kBRQE"/>
+<g u="55" x="0" y="12" w="7" d="DAdOBUIFQgRCBUIEQgVCBEIFQgVCBUID"/>
+<g u="56" x="0" y="12" w="7" d="DAcCQwNFAUIDRANEA0QDQgFFAUkDRANCAUUDQwI"/>
+<g u="57" x="0" y="12" w="7" d="DAcBRQFJA0QDRANEA0kBRQVCBEMDQwNDAw"/>
+<g u="58" x="0" y="6" w="2" d="BgJEBEQ"/>
+<g u="59" x="0" y="6" w="2" d="BwMBQgFCB0IBRAE"/>
+<g u="60" x="0" y="6" w="6" d="BwUDQgJCAkICQgRCBEIEQg"/>
+<g u="61" x="0" y="6" w="7" d="BgZMDEw"/>
+<g u="62" x="0" y="6" w="6" d="BwVCBEIEQgRCAkICQgJCAw"/>
+<g u="63" x="0" y="12" w="7" d="DAYBQwJCAULCAP8DQgRCBEIEQgNCAkMDQgpCBEID"/>
+<g u="64" x="0" y="8" w="11" d="CgoCRgNCBcL/AEICQwFEAUICRQFCA0QBQgNEAUICRQJDAUIBQglGAg"/>
+<g u="65" x="0" y="12" w="8" d="DAcBRQFJA0QDRANEA1IDRANEA0QDQg"/>
+<g u="66" x="0" y="12" w="8" d="DAdGAUkDRANEA0QDSAFJA0QDTwE"/>
+<g u="67" x="0" y="12" w="8" d="DAcCRAJJAkQFQgVCBUIFQgVCBUMCQgFGAkQB"/>
+<g u="68" x="0" y="12" w="8" d="DAdFAkYBQgNEA0QDRANEA0QDRANEA0gBRQI"/>
+<g u="69" x="0" y="12" w="8" d="DAdQBUIFQgVCBUYBRgFCBUIFTg"/>
+<g u="70" x="0" y="12" w="8" d="DAdQBUIFQgVCBUYBRgFCBUIFQgVCBQ"/>
+<g u="71" x="0" y="12" w="8" d="DAcBRQFJA0QFQgVCBUICRQJFA0QDSQFFAQ"/>
+<g u="72" x="0" y="12" w="8" d="DAdCA0QDRANEA0QDRANSA0QDRANEA0I"/>
+<g u="73" x="0" y="12" w="5" d="DARIAUICQgJCAkICQgJCAkICQgFI"/>
+<g u="74" x="0" y="12" w="6" d="DAUBRAFEAkIDQgNCA0IDQgNCA0LDAP8AQgFEAkIC"/>
+<g u="75" x="0" y="12" w="8" d="DAdCA0QDRANEAkIBQgJCAUIBQgJEA0UCQgFDAUICRQNEA0I"/>
+<g u="76" x="0" y="12" w="6" d="DAVCA0IDQgNCA0IDQgNCA0IDQgNCA0o"/>
+<g u="77" x="0" y="12" w="13" d="DAxCCEQIRQZGBkcERsIA/wTC/wBEAUICQgFEAUICQgFEAkQCRAJEAkQDQgNEA0IDQg"/>
+<g u="78" x="0" y="12" w="9" d="DAhCBEUDRQNFA0YCRgJEAUIBRAFCAUQBQgFEAkYCRgND"/>
+<g u="79" x="0" y="12" w="10" d="DAkDQwVFA0IDQgFCBUQFRAVEBUQFRAVCAUIDQgNFBUMD"/>
+<g u="80" x="0" y="12" w="8" d="DAdFAkYBQgNEA0QDRANIAUUCQgVCBUIFQgU"/>
+<g u="81" x="0" y="12" w="10" d="DAkDQwVFA0IDQgFCBUQFRAVEBUQCQgFEAkIBQgFCAkMDRwNDAUI"/>
+<g u="82" x="0" y="12" w="8" d="DAdFAkYBQgNEA0QDRANIAUUCQgJCAUIDRANEA0I"/>
+<g u="83" x="0" y="12" w="8" d="DAcCQwNFAUIDRARDBkIGQwVDBkQDQgFFA0MC"/>
+<g u="84" x="0" y="12" w="7" d="DAZMAkIEQgRCBEIEQgRCBEIEQgRCBEIC"/>
+<g u="85" x="0" y="12" w="8" d="DAdCA0QDRANEA0QDRANEA0QDRANEA0IBRQNDAg"/>
+<g u="86" x="0" y="12" w="8" d="DAdCA0QDRANEA0QDRANEA0IBQgFCAkIBQgPD/wD/BEMFQQM"/>
+<g u="87" x="0" y="12" w="11" d="DApCAkICRAJCAkQCQgJEAkICRAJCAkQCQgJEAkICRAJCAkQCQgJFAUIBQwFIAkIBQgFCAQ"/>
+<g u="88" x="0" y="12" w="8" d="DAdCA0QDRANCAUIBQgJCAUICQgFCA0MDRQJCAUIBQgNEA0QDQg"/>
+<g u="89" x="0" y="12" w="9" d="DAhCBEQERAREBEQERARCAUICQgNEBUIGQgZCBkID"/>
+<g u="90" x="0" y="12" w="8" d="DAdOBUIEQgVCBEIEQgRCBUIEQgVO"/>
+<g u="91" x="0" y="12" w="5" d="DARKAkICQgJCAkICQgJCAkICSA"/>
+<g u="92" x="0" y="12" w="6" d="DAVCA0IDQgRCA0IDQgRCA0IDQgRCA0IDQg"/>
+<g u="93" x="0" y="12" w="5" d="DARIAkICQgJCAkICQgJCAkICSg"/>
+<g u="94" x="0" y="12" w="8" d="BgcDQQVDA0UBQwFFA0MFQQ"/>
+<g u="95" x="0" y="2" w="11" d="AgtW"/>
+<g u="96" x="0" y="12" w="5" d="AwRCA0IDQg"/>
+<g u="97" x="0" y="6" w="8" d="BgcBQwFEAkUDRANEAkMBQwFC"/>
+<g u="98" x="0" y="12" w="8" d="DAdCBUIFQgVCBUIFQgVGAUIDRANEA0QDQgFFAQ"/>
+<g u="99" x="0" y="6" w="7" d="BgcBRQFCA0QFQgVCA0IBRQE"/>
+<g u="100" x="0" y="12" w="8" d="DAcFQgVCBUIFQgVCBUIBSANEA0QDRANCAUUB"/>
+<g u="101" x="0" y="6" w="8" d="BgcBRQFCA0sFQgTC/wBFAQ"/>
+<g u="102" x="0" y="12" w="7" d="DAYDQgNCwwD/AEIEQgRCBEIDRQJCBEIEQgRCBEID"/>
+<g u="103" x="0" y="6" w="8" d="CgcBRQFCA0QDRANEA0IBRgVCBULCAP8DQgJEAQ"/>
+<g u="104" x="0" y="12" w="7" d="DAZCBEIEQgRCBEIEQgRCAUIBSQFEAkQCRAJC"/>
+<g u="105" x="0" y="9" w="3" d="CQJEAkw"/>
+<g u="106" x="0" y="9" w="6" d="CgUDQgNCCEIDQgNCA0IDRAFCAUMB"/>
+<g u="107" x="0" y="12" w="7" d="DAZCBEIEQgRCBEIEQgRCAkQBQgFEAkQCQgFCAUICQg"/>
+<g u="108" x="0" y="12" w="3" d="DAJY"/>
+<g u="109" x="0" y="6" w="11" d="BgpCAUMBQgFDAUMBRAJCAkQCQgJEAkICRAJCAkI"/>
+<g u="110" x="0" y="6" w="7" d="BgZCAUIBQwFEAkQCRAJEAkI"/>
+<g u="111" x="0" y="6" w="8" d="BgcBRQFCA0QDRANEA0IBRQE"/>
+<g u="112" x="0" y="6" w="8" d="CQcBRQFCA0QDRANEA0gBQgVCBUIF"/>
+<g u="113" x="0" y="6" w="8" d="CQcBRQFCA0QDRANEA0IBRgVCBUIFQg"/>
+<g u="114" x="0" y="6" w="7" d="BgZCAUIBQwJDBEIEQgRCBA"/>
+<g u="115" x="0" y="6" w="7" d="BgYBRAFCA0UERQNCAUQB"/>
+<g u="116" x="0" y="12" w="6" d="DAUBQgNCA0IDQgNCA0ICRQFCA0IDQgNEAkIB"/>
+<g u="117" x="0" y="6" w="7" d="BgZCAkQCRAJEAkQCQgFEAQ"/>
+<g u="118" x="0" y="6" w="7" d="BgZCAkQCRAJCwwD/AEICRANCAg"/>
+<g u="119" x="0" y="6" w="11" d="BgpCAkICRAJCAkQCQgJEAkICRAFDAUMBQgFDAUI"/>
+<g u="120" x="0" y="6" w="7" d="BgZCAkIBRANCBEIDRAFCAkI"/>
+<g u="121" x="0" y="6" w="7" d="CgZCAkQCRAJEAkQCQgFFBEIEQgNCAkMC"/>
+<g u="122" x="0" y="6" w="7" d="BgZGA0IDQgNCA0IERg"/>
+<g u="123" x="0" y="12" w="5" d="DAQCQgFCAkICQgJCAkIBQgNCAkICQgJCA0I"/>
+<g u="124" x="0" y="12" w="3" d="EAJh"/>
+<g u="125" x="0" y="12" w="5" d="DARCA0ICQgJCAkICQgNCAUICQgJCAkIBQgI"/>
+<g u="126" x="0" y="6" w="10" d="AwgBQwJEAUIBRAJDAQ"/>
+</kbits>

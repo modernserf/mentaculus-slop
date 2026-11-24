@@ -5359,21 +5359,48 @@ pub fn db_write2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>, op: Op) -
 // split on spaces of the concatenated text, and each line re-merges into
 // same-role fragments. Markup is semantic: the role-to-style table is
 // glossary data (`ui.doc.style.*`, resolved at draw time like any style),
-// em/strong are identity styling (the bundled face has no bold/italic
+// em/strong are identity styling (the compiled faces have no bold/italic
 // variants), code and links ride the tone slot, and links underline
-// provisionally (a 1px line at the cell's last row). `text.link`'s
+// provisionally (a 1px line on the baseline row). `text.link`'s
 // entity targets synthesize their labels from `db.ident` (ADR-0035);
 // unresolved names render as the empty label — inert per the vocabulary's
-// own ruling. Layout constants are pinned by the doc golden
-// (docs/screenshots/doc.bmp).
+// own ruling. Layout is derived from the published metrics (ADR-0056) and
+// pinned by the doc golden (docs/screenshots/doc.bmp).
 
-const DOC_CELL: f64 = 8.0;
-const DOC_GAP: f64 = 8.0;
-const DOC_HEADING_EXTRA: f64 = 8.0;
-const DOC_ITEM_INDENT: f64 = 16.0;
-const DOC_BULLET_LEN: f64 = 3.0;
-const DOC_UNDERLINE_ROW: f64 = 7.0;
-const DOC_HEADING_CELL: f64 = 16.0; // the bundled face at 2× — integer zoom
+/// The doc view's layout constants (ADR-0056): the sizes the
+/// `ui.doc.style.*` entities carry — body 1×, headings 2× of the app face's
+/// native line height; keep the two in sync, the entities are the
+/// restyling surface and these are the measuring surface. Every other
+/// spacing derives from the published metrics: gaps and indents in body
+/// line multiples, the link underline on the baseline row.
+const DOC_BODY_SIZE: f64 = 16.0;
+const DOC_HEADING_SIZE: f64 = 32.0;
+
+/// The view's layout resources: the published metrics for the two roles
+/// plus the derived spacings (one body line between blocks and after a
+/// heading, a two-line item indent, a 3/8-line bullet dash).
+struct DocLayout {
+    body: crate::render::font::FontMetrics,
+    heading: crate::render::font::FontMetrics,
+    gap: f64,
+    heading_extra: f64,
+    indent: f64,
+    bullet_len: f64,
+}
+
+fn doc_layout() -> DocLayout {
+    let body = crate::render::font::bundled_metrics("headline", DOC_BODY_SIZE);
+    let heading = crate::render::font::bundled_metrics("headline", DOC_HEADING_SIZE);
+    let line = body.line_height;
+    DocLayout {
+        gap: line,
+        heading_extra: line,
+        indent: 2.0 * line,
+        bullet_len: 0.375 * line,
+        body,
+        heading,
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum DocRole {
@@ -5699,11 +5726,20 @@ fn doc_blocks(m: &mut Machine, doc: &Value, vocab: &DocVocab) -> Result<Vec<DocB
 
 /// The wrap rule extended to runs (the reference `wrap`'s greedy contract,
 /// over concatenated text): words split on U+0020, a word joins the line
-/// iff line + space + word fits the column in cells, an over-long word
-/// overflows alone on its own line. Word separators carry the preceding
-/// glyph's role; empty words are boundaries, never content.
-fn doc_wrap(glyphs: &[DocGlyph], cell: f64, width: f64) -> Vec<Vec<DocGlyph>> {
-    let capacity = (width / cell).floor().max(1.0) as usize;
+/// iff line + space + word fits the column in measured advances, an
+/// over-long word overflows alone on its own line. Word separators carry
+/// the preceding glyph's role; empty words are boundaries, never content.
+fn doc_wrap(
+    glyphs: &[DocGlyph],
+    m: &crate::render::font::FontMetrics,
+    width: f64,
+) -> Vec<Vec<DocGlyph>> {
+    let space = crate::render::font::advance(m, " ");
+    let word_width = |w: &[DocGlyph]| -> f64 {
+        w.iter()
+            .map(|g| crate::render::font::advance(m, &g.g))
+            .sum()
+    };
     let mut words: Vec<Vec<DocGlyph>> = vec![Vec::new()];
     for g in glyphs {
         if g.g == " " {
@@ -5717,19 +5753,24 @@ fn doc_wrap(glyphs: &[DocGlyph], cell: f64, width: f64) -> Vec<Vec<DocGlyph>> {
     words.retain(|w| !w.is_empty());
     let mut lines: Vec<Vec<DocGlyph>> = Vec::new();
     let mut cur: Vec<DocGlyph> = Vec::new();
+    let mut cur_width = 0.0;
     for w in words {
+        let w_width = word_width(&w);
         if cur.is_empty() {
             cur = w;
-        } else if cur.len() + 1 + w.len() <= capacity {
+            cur_width = w_width;
+        } else if cur_width + space + w_width <= width {
             let role = cur.last().unwrap().role;
             cur.push(DocGlyph {
                 g: " ".to_string(),
                 role,
             });
             cur.extend(w);
+            cur_width += space + w_width;
         } else {
             lines.push(std::mem::take(&mut cur));
             cur = w;
+            cur_width = w_width;
         }
     }
     if !cur.is_empty() {
@@ -5750,29 +5791,24 @@ fn doc_fragments(line: &[DocGlyph]) -> Vec<(String, DocRole)> {
     frags
 }
 
-/// One laid-out line of fragments at `(x0, y)` — link fragments underline.
+/// One laid-out line of fragments at `(x0, y)` — link fragments underline
+/// on the baseline row, the line's measured extent.
 fn doc_line_elements(
-    vocab: &DocVocab,
+    m: &crate::render::font::FontMetrics,
     line: &[DocGlyph],
     x0: f64,
     y: f64,
-    cell: f64,
     text_style: uuid::Uuid,
+    vocab: &DocVocab,
 ) -> Vec<Value> {
     let mut els = Vec::new();
     let mut x = x0;
     for (frag, role) in doc_fragments(line) {
-        let w = frag.graphemes(true).count() as f64 * cell;
+        let w = crate::render::font::measure(&frag, m);
         els.push(doc_text_el(vocab, x, y, text_style, &frag));
         if role == DocRole::Link {
             let style = vocab.style_underline;
-            els.push(doc_line_el(
-                vocab,
-                x,
-                y + DOC_UNDERLINE_ROW,
-                x + w - 1.0,
-                style,
-            ));
+            els.push(doc_line_el(vocab, x, y + m.ascent, x + w - 1.0, style));
         }
         x += w;
     }
@@ -5781,36 +5817,42 @@ fn doc_line_elements(
 
 /// Lays one block out as a section at `(0, y)`; returns the element and the
 /// block's height.
-fn doc_layout_block(vocab: &DocVocab, block: &DocBlock, y: f64, width: f64) -> (Value, f64) {
+fn doc_layout_block(
+    vocab: &DocVocab,
+    layout: &DocLayout,
+    block: &DocBlock,
+    y: f64,
+    width: f64,
+) -> (Value, f64) {
     match block {
         DocBlock::Para(glyphs) => {
-            let lines = doc_wrap(glyphs, DOC_CELL, width);
-            let h = lines.len() as f64 * DOC_CELL;
+            let lines = doc_wrap(glyphs, &layout.body, width);
+            let h = lines.len() as f64 * layout.body.line_height;
             let mut els = Vec::new();
             for (i, line) in lines.iter().enumerate() {
                 els.extend(doc_line_elements(
-                    vocab,
+                    &layout.body,
                     line,
                     0.0,
-                    i as f64 * DOC_CELL,
-                    DOC_CELL,
+                    i as f64 * layout.body.line_height,
                     vocab.style_body,
+                    vocab,
                 ));
             }
             (doc_block_el(vocab, y, width, h, els), h)
         }
         DocBlock::Heading(glyphs) => {
-            let lines = doc_wrap(glyphs, DOC_HEADING_CELL, width);
-            let h = lines.len() as f64 * DOC_HEADING_CELL;
+            let lines = doc_wrap(glyphs, &layout.heading, width);
+            let h = lines.len() as f64 * layout.heading.line_height;
             let mut els = Vec::new();
             for (i, line) in lines.iter().enumerate() {
                 els.extend(doc_line_elements(
-                    vocab,
+                    &layout.heading,
                     line,
                     0.0,
-                    i as f64 * DOC_HEADING_CELL,
-                    DOC_HEADING_CELL,
+                    i as f64 * layout.heading.line_height,
                     vocab.style_heading,
+                    vocab,
                 ));
             }
             (doc_block_el(vocab, y, width, h, els), h)
@@ -5823,22 +5865,22 @@ fn doc_layout_block(vocab: &DocVocab, block: &DocBlock, y: f64, width: f64) -> (
                 els.push(doc_line_el(
                     vocab,
                     0.0,
-                    iy + 3.0,
-                    DOC_BULLET_LEN - 1.0,
+                    iy + layout.body.ascent * 0.5,
+                    layout.bullet_len - 1.0,
                     vocab.style_marker,
                 ));
-                let lines = doc_wrap(item, DOC_CELL, width - DOC_ITEM_INDENT);
+                let lines = doc_wrap(item, &layout.body, width - layout.indent);
                 for (i, line) in lines.iter().enumerate() {
                     els.extend(doc_line_elements(
-                        vocab,
+                        &layout.body,
                         line,
-                        DOC_ITEM_INDENT,
-                        iy + i as f64 * DOC_CELL,
-                        DOC_CELL,
+                        layout.indent,
+                        iy + i as f64 * layout.body.line_height,
                         vocab.style_body,
+                        vocab,
                     ));
                 }
-                iy += lines.len() as f64 * DOC_CELL;
+                iy += lines.len() as f64 * layout.body.line_height;
             }
             (doc_block_el(vocab, y, width, iy, els), iy)
         }
@@ -5877,19 +5919,18 @@ pub fn ui_doc_view(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
     };
     let mut children = Vec::new();
     let mut y = 0.0;
-    let total = blocks.len();
+    let layout = doc_layout();
     for (i, block) in blocks.iter().enumerate() {
         if i > 0 {
-            y += DOC_GAP;
+            y += layout.gap;
             if matches!(block, DocBlock::Heading(_)) {
-                y += DOC_HEADING_EXTRA;
+                y += layout.heading_extra;
             }
         }
-        let (el, h) = doc_layout_block(&vocab, block, y, width);
+        let (el, h) = doc_layout_block(&vocab, &layout, block, y, width);
         children.push(el);
         y += h;
     }
-    let _ = total;
     let root = doc_block_el(&vocab, 0.0, width, y, children);
     let Some(out) = materialize(&m.subst, &args[0]) else {
         return Flow::Fail;

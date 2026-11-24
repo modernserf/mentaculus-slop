@@ -931,7 +931,9 @@ pub fn seed_demo(m: &mut Machine) -> Result<DemoSeed, String> {
         ids.morph_position,
         geometry(ids.point, 24.0, 24.0)
     );
-    assert!(home_doc, ids.morph_size, geometry(ids.size, 232.0, 200.0));
+    // generous height over the welcome doc's measured extent at the
+    // headline metrics (ADR-0056): 352px of content + frame padding
+    assert!(home_doc, ids.morph_size, geometry(ids.size, 232.0, 368.0));
     assert!(home_doc, ids.morph_parent, Value::box_(home, Vec::new()));
     assert!(home_doc, ids.morph_value, welcome);
     assert!(
@@ -942,7 +944,7 @@ pub fn seed_demo(m: &mut Machine) -> Result<DemoSeed, String> {
     assert!(
         link_text,
         ids.morph_position,
-        geometry(ids.point, 24.0, 232.0)
+        geometry(ids.point, 24.0, 416.0)
     );
     assert!(link_text, ids.morph_size, geometry(ids.size, 96.0, 40.0));
     assert!(link_text, ids.morph_parent, Value::box_(home, Vec::new()));
@@ -960,7 +962,7 @@ pub fn seed_demo(m: &mut Machine) -> Result<DemoSeed, String> {
     assert!(
         link_graphics,
         ids.morph_position,
-        geometry(ids.point, 136.0, 232.0)
+        geometry(ids.point, 136.0, 416.0)
     );
     assert!(
         link_graphics,
@@ -1023,7 +1025,9 @@ pub fn seed_demo(m: &mut Machine) -> Result<DemoSeed, String> {
         ids.morph_position,
         geometry(ids.point, 24.0, 24.0)
     );
-    assert!(text_doc, ids.morph_size, geometry(ids.size, 232.0, 320.0));
+    // generous height over the showcase's measured extent at the headline
+    // metrics (ADR-0056): 336px of content + frame padding
+    assert!(text_doc, ids.morph_size, geometry(ids.size, 232.0, 352.0));
     assert!(
         text_doc,
         ids.morph_parent,
@@ -1035,7 +1039,7 @@ pub fn seed_demo(m: &mut Machine) -> Result<DemoSeed, String> {
     let caret = buffer.chars().count() as i64;
     assert!(editor, crate::idents::DB_IDENT, str_val("demo.editor"));
     assert!(editor, ids.morph_view, Value::box_(editor_view, Vec::new()));
-    assert!(editor, ids.morph_position, geometry(ids.point, 24.0, 360.0));
+    assert!(editor, ids.morph_position, geometry(ids.point, 24.0, 400.0));
     assert!(editor, ids.morph_size, geometry(ids.size, 232.0, 16.0));
     assert!(
         editor,

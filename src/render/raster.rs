@@ -26,8 +26,9 @@
 //!   patterns stay anchored to the section grid, not the shape. (Provisional
 //!   anchor choice; revisit if shapes-with-patterns must move in lockstep.)
 //! - **Text and images** snap their cell/row origins to the nearest device
-//!   pixel; each glyph is the bundled font's 8×8 bitmap at integer zoom
-//!   ([`super::font`]), each image pixel one logical pixel.
+//!   pixel; each glyph is its face's bitmap placed by left bearing and
+//!   baseline offset at integer zoom ([`super::font`], ADR-0056), each
+//!   image pixel one logical pixel.
 //! - **Colors** resolve theme slots at draw time (ADR-0002) and composite
 //!   source-over with round-to-nearest 8-bit arithmetic.
 
@@ -391,38 +392,46 @@ impl<'a> Painter<'a> {
         );
     }
 
-    /// Blit one line of text (glossary `ui.text`): grapheme clusters, one
-    /// bundled-font cell each, cell origin snapped to the nearest device
-    /// pixel. Graphemes without a bundled glyph render as blank cells at
-    /// full advance; combining sequences use their base char's glyph.
+    /// Blit one line of text (glossary `ui.text`): grapheme clusters at
+    /// their face's per-glyph advances, glyph ink placed by left bearing
+    /// and baseline offset (ADR-0056), the line-box origin snapped to the
+    /// nearest device pixel. Graphemes without a glyph paint no ink and
+    /// advance the face's blank advance; combining sequences use their
+    /// base char's glyph.
     pub fn blit_text(&mut self, position: Point, style: &TextStyle, text: &str) {
         let Some(rgba) = self.resolve(style.text_color, "text") else {
             return;
         };
-        // the cell is 8 font pixels at integer zoom `zoom` logical px each,
-        // and one logical pixel is `scale` device px
-        let zoom = font::cell_scale(style.font_size) as usize;
+        let fce = font::face(&style.font_face);
+        // font pixels are `zoom` logical px each, and one logical pixel is
+        // `scale` device px
+        let zoom = font::cell_scale(fce, style.font_size) as usize;
         let k = self.scale as usize;
         let font_px = zoom * k; // device px per font bitmap pixel
-        let cell = 8 * font_px; // device px per cell
+        let ascent = fce.ascent as i64 * font_px as i64;
         let p = self.plane(position);
         let dx0 = (p.x * self.scale as f64).round() as i64;
         let dy0 = (p.y * self.scale as f64).round() as i64;
         let clip = self.clip;
         let (w, h) = (self.fb.width as i64, self.fb.height as i64);
-        let mut gx = 0i64;
+        let mut pen = 0i64;
         for g in text.graphemes(true) {
-            let glyph = g.chars().next().and_then(font::glyph);
-            if let Some(bits) = glyph {
-                for r in 0..8usize {
-                    for c in 0..8usize {
-                        if (bits[r] >> c) & 1 == 0 {
+            let glyph = g.chars().next().and_then(|c| fce.glyph(c));
+            if let Some(glyph) = glyph {
+                // the bitmap's top-left: baseline row minus the glyph's
+                // baseline offset, pen plus its left bearing
+                let gy0 = dy0 + ascent - glyph.y as i64 * font_px as i64;
+                let gx0 = dx0 + pen + glyph.x as i64 * font_px as i64;
+                for r in 0..glyph.height as usize {
+                    let word = glyph.rows[r];
+                    for c in 0..glyph.width as usize {
+                        if (word >> c) & 1 == 0 {
                             continue;
                         }
                         for sj in 0..font_px {
                             for si in 0..font_px {
-                                let i = dx0 + gx * cell as i64 + (c * font_px + si) as i64;
-                                let j = dy0 + (r * font_px + sj) as i64;
+                                let i = gx0 + (c * font_px + si) as i64;
+                                let j = gy0 + (r * font_px + sj) as i64;
                                 if i < 0 || j < 0 || i >= w || j >= h {
                                     continue;
                                 }
@@ -441,7 +450,11 @@ impl<'a> Painter<'a> {
                     }
                 }
             }
-            gx += 1;
+            pen += match glyph {
+                Some(glyph) => glyph.advance,
+                None => fce.blank_advance,
+            } as i64
+                * font_px as i64;
         }
     }
 

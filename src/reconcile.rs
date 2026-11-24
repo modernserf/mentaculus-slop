@@ -570,13 +570,14 @@ fn resolve_style(m: &Machine, entity: uuid::Uuid) -> Result<ShadowRes, String> {
         .ok_or_else(|| format!("style entity {entity} declares no ui.*.style schema"))?;
     let content = match kind.as_str() {
         "ui.text.style" => Resource::Style(ShadowStyle::Text(TextStyle {
+            // defaults are the app face at its native 1× size (ADR-0056)
             font_face: match one(m, entity, ident_of(m, "ui.style.font_face")?, "font face")? {
                 Some(v) => string_of(&v, "ui.style.font_face")?,
-                None => "harness".into(),
+                None => "headline".into(),
             },
-            font_size: opt_width(m, entity, "ui.style.font_size")?.unwrap_or(8.0),
-            // the flags' representation is open (DESIGN.md #23); the bundled
-            // face ignores them anyway
+            font_size: opt_width(m, entity, "ui.style.font_size")?.unwrap_or(16.0),
+            // the flags' representation is open (DESIGN.md #23); the compiled
+            // bitmap faces ignore them anyway
             font_style: Vec::new(),
             text_color: opt_color(m, entity, "ui.style.text_color")?.unwrap_or(Color::Foreground),
         })),

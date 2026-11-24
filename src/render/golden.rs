@@ -2,14 +2,15 @@
 //! side of ADR-0010's published text metrics and wrap rule.
 //!
 //! The protocol publishes a text-measurement contract — the metrics
-//! resource ([`font::metrics_for`], derived from the bundled cell via
-//! [`font::cell_scale`]), the measurement function ([`font::measure`]), and
-//! the wrap rule ([`font::wrap`]) — and view code computes layout from it
-//! *before* anything paints: line boxes, stacking, underlines, and column
-//! widths are all measured, not observed. Conformance means the pixels
-//! agree with that computation: painted text never escapes the measured
-//! rect, glyphs advance exactly the published advance, lines stack by the
-//! published cell height, and a measured-width box hugs its text.
+//! resource ([`font::metrics_for`], derived from a compiled face via
+//! [`font::cell_scale`]), the per-glyph advance ([`font::advance`]), the
+//! measurement function ([`font::measure`]), and the wrap rule
+//! ([`font::wrap`]) — and view code computes layout from it *before*
+//! anything paints: line boxes, stacking, underlines, and column widths
+//! are all measured, not observed. Conformance means the pixels agree with
+//! that computation: painted text never escapes the measured rect, glyphs
+//! advance exactly the published advances, lines stack by the published
+//! line height, and a measured-width box hugs its text.
 //!
 //! This module pins that claim two ways:
 //!
@@ -45,13 +46,13 @@
 //!
 //! - `metrics-wrap` — the wrap rule: a paragraph wrapped by [`font::wrap`]
 //!   (greedy, break on spaces, exact-fit joins, overflow words never
-//!   split), stacked at `cell_height`; beside it the first lines spread
+//!   split), stacked at the line height; beside it the first lines spread
 //!   out, each hugged by a measured-width box and underlined by a line of
 //!   exactly the measured extent. A non-ASCII grapheme (`é`) rides the
 //!   text: it measures a full cell and paints blank, and the layout shows
 //!   it.
 //! - `metrics-scales` — the metrics resource: one string at font sizes
-//!   8/12/16/24/3, each row's box exactly `measure × cell_height` and its
+//!   8/12/16/24/3, each row's box exactly `measure × line_height` and its
 //!   baseline line at `y + ascent`. The 12px row renders at 2× (rounding)
 //!   and the 3px row at 1× (minimum zoom), pinning [`font::cell_scale`]
 //!   visually and bytewise.
@@ -62,6 +63,11 @@
 //!   positions snap to the nearest device pixel as a unit while box edges
 //!   center-sample; the 1:1 and 2:1 goldens show a half-pixel pair landing
 //!   a device pixel apart at 1:1 and collapsing at 2:1.
+//! - `metrics-proportional` — the per-glyph contract (ADR-0056): the app's
+//!   Headline face wrapping through the same published functions, each
+//!   line's measured-width box hugging its proportional extents, lines
+//!   stacked at the face's line height. This fixture's bytes churn with
+//!   every Headline re-export — bless after each font iteration.
 
 use super::scene::{
     Color, DrawOp, Id, Image, LineStyle, Message, Point, RectStyle, Rgba, Section, Size, Style,
@@ -117,9 +123,9 @@ fn scene_log(name: &'static str, canvas: Size, uploads: Vec<Message>, ops: Vec<D
     }
 }
 
-fn text_style(font_size: f64) -> TextStyle {
+fn text_style(face: &str, font_size: f64) -> TextStyle {
     TextStyle {
-        font_face: "harness".into(),
+        font_face: face.into(),
         font_size,
         font_style: vec![],
         text_color: Color::Foreground,
@@ -157,7 +163,7 @@ const WRAP_ANNOTATED: usize = 4;
 const WRAP_PITCH: f64 = 20.0;
 
 /// The wrap rule: left column stacks the wrapped lines at exactly
-/// `cell_height` (the classic layout `wrap` exists to enable); right column
+/// `line_height` (the classic layout `wrap` exists to enable); right column
 /// spreads the first lines, each in a measured-width box over a
 /// measured-extent underline — hugging, pinned in pixels.
 fn wrap_fixture() -> Fixture {
@@ -169,7 +175,7 @@ fn wrap_fixture() -> Fixture {
     // left: the plain stacked layout
     for (i, line) in lines.iter().enumerate() {
         ops.push(DrawOp::Text {
-            position: Point::new(x0, y0 + i as f64 * m.cell_height),
+            position: Point::new(x0, y0 + i as f64 * m.line_height),
             style: 10,
             text: line.clone(),
         });
@@ -180,7 +186,7 @@ fn wrap_fixture() -> Fixture {
         let w = font::measure(line, &m);
         ops.push(DrawOp::Rect {
             position: Point::new(xa, y),
-            size: Size::new(w, m.cell_height),
+            size: Size::new(w, m.line_height),
             style: 20,
         });
         ops.push(DrawOp::Text {
@@ -189,17 +195,17 @@ fn wrap_fixture() -> Fixture {
             text: line.clone(),
         });
         ops.push(DrawOp::Line {
-            from: Point::new(xa, y + m.cell_height),
-            to: Point::new(xa + w - 1.0, y + m.cell_height),
+            from: Point::new(xa, y + m.line_height),
+            to: Point::new(xa + w - 1.0, y + m.line_height),
             style: 21,
         });
     }
-    let height = ya + (WRAP_ANNOTATED - 1) as f64 * WRAP_PITCH + m.cell_height + 1.0 + 7.0;
+    let height = ya + (WRAP_ANNOTATED - 1) as f64 * WRAP_PITCH + m.line_height + 1.0 + 7.0;
     scene_log(
         "metrics-wrap",
         Size::new(192.0, height),
         vec![
-            Message::UploadStyle(10, Style::Text(text_style(8.0))),
+            Message::UploadStyle(10, Style::Text(text_style("harness", 8.0))),
             Message::UploadStyle(20, Style::Rect(fill_style())),
             Message::UploadStyle(21, Style::Line(line_style())),
         ],
@@ -208,7 +214,7 @@ fn wrap_fixture() -> Fixture {
 }
 
 /// The metrics resource: "Mentaculus" at font sizes 8/12/16/24/3 — one box
-/// per row, exactly `measure × cell_height` (the yellow always fits the
+/// per row, exactly `measure × line_height` (the yellow always fits the
 /// text it was measured for), and a baseline line at `y + ascent`. The 12px
 /// row renders at 2× cell (round-half) and the 3px row at 1× (minimum
 /// zoom), so `cell_scale`'s rounding is visible in the golden bytes.
@@ -220,13 +226,13 @@ fn scales_fixture() -> Fixture {
     let mut uploads = Vec::new();
     let mut ops = Vec::new();
     for (n, size) in SIZES.iter().enumerate() {
-        let style = text_style(*size);
+        let style = text_style("harness", *size);
         let m = font::metrics_for(&style);
         let w = font::measure(TEXT, &m);
         uploads.push(Message::UploadStyle(30 + n as Id, Style::Text(style)));
         ops.push(DrawOp::Rect {
             position: Point::new(x0, y),
-            size: Size::new(w, m.cell_height),
+            size: Size::new(w, m.line_height),
             style: 20,
         });
         ops.push(DrawOp::Line {
@@ -239,7 +245,7 @@ fn scales_fixture() -> Fixture {
             style: 30 + n as Id,
             text: TEXT.into(),
         });
-        y += m.cell_height + 8.0;
+        y += m.line_height + 8.0;
     }
     let width = x0 + 8.0 * 3.0 * 10.0 + 8.0; // the 24px row is 240 logical px wide
     scene_log(
@@ -266,9 +272,9 @@ fn fit_fixture() -> Fixture {
     let word = "conform";
     let w = font::measure(word, &m);
     let rows: [(f64, f64, &str); 3] = [
-        (8.0, w + m.advance, "+1 cell"),
+        (8.0, w + font::advance(&m, " "), "+1 cell"),
         (88.0, w, "measured"),
-        (160.0, w - m.advance, "-1 cell"),
+        (160.0, w - font::advance(&m, " "), "-1 cell"),
     ];
     let mut ops = Vec::new();
     for (x, box_w, caption) in rows {
@@ -292,7 +298,7 @@ fn fit_fixture() -> Fixture {
         "metrics-fit",
         Size::new(216.0, 48.0),
         vec![
-            Message::UploadStyle(10, Style::Text(text_style(8.0))),
+            Message::UploadStyle(10, Style::Text(text_style("harness", 8.0))),
             Message::UploadStyle(20, Style::Rect(fill_style())),
         ],
         ops,
@@ -342,7 +348,7 @@ fn snap_fixture() -> Fixture {
         "metrics-snap",
         Size::new(112.0, 76.0),
         vec![
-            Message::UploadStyle(10, Style::Text(text_style(8.0))),
+            Message::UploadStyle(10, Style::Text(text_style("harness", 8.0))),
             Message::UploadStyle(20, Style::Rect(fill_style())),
             Message::UploadImage(
                 40,
@@ -368,6 +374,54 @@ impl Fixture {
     }
 }
 
+/// The per-glyph contract on the app's proportional face (ADR-0056):
+/// Headline at 1× — a paragraph wrapped by the same published functions,
+/// each line in a measured-width box over a measured-extent underline
+/// (hugging proportional extents: no two lines' boxes match), lines
+/// stacked at the face's line height. The exact-fit row shows one space
+/// advance deciding a join. This fixture's bytes churn with every
+/// Headline re-export.
+fn proportional_fixture() -> Fixture {
+    let m = font::bundled_metrics("headline", 16.0);
+    let text = "The quick brown fox jumps over a lazy dog";
+    let column = 176.0;
+    let lines = font::wrap(text, &m, column);
+    let (x0, y0) = (8.0, 8.0);
+    let mut ops = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let y = y0 + i as f64 * m.line_height;
+        let w = font::measure(line, &m);
+        ops.push(DrawOp::Rect {
+            position: Point::new(x0, y),
+            size: Size::new(w, m.line_height),
+            style: 20,
+        });
+        ops.push(DrawOp::Text {
+            position: Point::new(x0, y),
+            style: 10,
+            text: line.clone(),
+        });
+        // the measured extent, in the line box's last row — Headline's
+        // gap row, free of ink even under descenders
+        ops.push(DrawOp::Line {
+            from: Point::new(x0, y + m.line_height - 1.0),
+            to: Point::new(x0 + w - 1.0, y + m.line_height - 1.0),
+            style: 21,
+        });
+    }
+    let height = y0 + lines.len() as f64 * m.line_height + 8.0;
+    scene_log(
+        "metrics-proportional",
+        Size::new(column + 16.0, height),
+        vec![
+            Message::UploadStyle(10, Style::Text(text_style("headline", 16.0))),
+            Message::UploadStyle(20, Style::Rect(fill_style())),
+            Message::UploadStyle(21, Style::Line(line_style())),
+        ],
+        ops,
+    )
+}
+
 /// The fixture suite, one contract facet each (module docs).
 pub fn fixtures() -> Vec<Fixture> {
     vec![
@@ -375,6 +429,7 @@ pub fn fixtures() -> Vec<Fixture> {
         scales_fixture(),
         fit_fixture(),
         snap_fixture(),
+        proportional_fixture(),
     ]
 }
 
@@ -491,11 +546,12 @@ mod tests {
         paint(&fixture, scale)
     }
 
-    /// The published cell rendering of `text`, restated from the contract —
-    /// glyph bits ([`font::glyph`]) × the integer zoom ([`font::cell_scale`])
-    /// × the nearest-device-pixel snap — independently of the rasterizer's
-    /// text path. This is the conformance target the assertions below check
-    /// the painted pixels against.
+    /// The published rendering of `text`, restated from the contract —
+    /// the face's glyph bits ([`font::Face::glyph`]) at their own advances
+    /// × the integer zoom ([`font::cell_scale`]) × the nearest-device-pixel
+    /// snap — independently of the rasterizer's text path. This is the
+    /// conformance target the assertions below check the painted pixels
+    /// against.
     fn published_ink(
         text: &str,
         style: &TextStyle,
@@ -508,26 +564,33 @@ mod tests {
             (canvas.w * scale as f64).round() as i64,
             (canvas.h * scale as f64).round() as i64,
         );
-        let font_px = font::cell_scale(style.font_size) as i64 * k;
-        let cell = 8 * font_px;
+        let fce = font::face(&style.font_face);
+        let font_px = font::cell_scale(fce, style.font_size) as i64 * k;
+        let ascent = fce.ascent as i64 * font_px;
         let (dx0, dy0) = (
             (at.x * scale as f64).round() as i64,
             (at.y * scale as f64).round() as i64,
         );
         let mut set = BTreeSet::new();
-        for (gx, g) in text.graphemes(true).enumerate() {
-            let Some(bits) = g.chars().next().and_then(font::glyph) else {
-                continue; // blank cell: advances (gx increments), paints nothing
+        let mut pen = 0i64;
+        for g in text.graphemes(true) {
+            let glyph = g.chars().next().and_then(|c| fce.glyph(c));
+            let Some(glyph) = glyph else {
+                // blank: advances the blank advance, paints nothing
+                pen += fce.blank_advance as i64 * font_px;
+                continue;
             };
-            for r in 0..8i64 {
-                for c in 0..8i64 {
-                    if (bits[r as usize] >> c) & 1 == 0 {
+            let gy0 = dy0 + ascent - glyph.y as i64 * font_px;
+            let gx0 = dx0 + pen + glyph.x as i64 * font_px;
+            for r in 0..glyph.height as usize {
+                for c in 0..glyph.width as usize {
+                    if (glyph.rows[r] >> c) & 1 == 0 {
                         continue;
                     }
                     for sj in 0..font_px {
                         for si in 0..font_px {
-                            let i = dx0 + gx as i64 * cell + c * font_px + si;
-                            let j = dy0 + r * font_px + sj;
+                            let i = gx0 + c as i64 * font_px + si;
+                            let j = gy0 + r as i64 * font_px + sj;
                             if i >= 0 && j >= 0 && i < w_dev && j < h_dev {
                                 set.insert((i as u32, j as u32));
                             }
@@ -535,32 +598,36 @@ mod tests {
                     }
                 }
             }
+            pen += glyph.advance as i64 * font_px;
         }
         set
     }
 
     /// The core conformance claim: the compositor paints text exactly as
     /// the published contract predicts — across texts (including blank
-    /// cells), font sizes (including the 12→2× rounding and the 3→1×
-    /// minimum), integer and fractional origins, and scales 1–4.
+    /// graphemes), both faces, font sizes (including each face's rounding
+    /// and minimum zoom), integer and fractional origins, and scales 1–4.
     #[test]
-    fn painted_text_is_exactly_the_published_cell_rendering() {
+    fn painted_text_is_exactly_the_published_rendering() {
         let texts = ["Mentaculus", "conform", "ay yq _", "é x 🄰", "Mi l1 ."];
         let sizes = [8.0, 12.0, 16.0, 24.0, 3.0];
+        let headline_sizes = [16.0, 24.0, 32.0, 8.0, 48.0];
         let origins = [(4.0, 4.0), (15.4, 35.5), (2.6, 0.0), (0.0, 0.0)];
         let canvas = Size::new(128.0, 64.0);
         for scale in [1, 2, 3, 4] {
-            for size in sizes {
-                let style = text_style(size);
-                for text in texts {
-                    for (x, y) in origins {
-                        let at = Point::new(x, y);
-                        let fb = render_one_text(&style, at, text, canvas, scale);
-                        assert_eq!(
-                            ink(&fb),
-                            published_ink(text, &style, at, scale, canvas),
-                            "text {text:?} at ({x},{y}) size {size} scale {scale}"
-                        );
+            for (face, sizes) in [("harness", sizes), ("headline", headline_sizes)] {
+                for size in sizes {
+                    let style = text_style(face, size);
+                    for text in texts {
+                        for (x, y) in origins {
+                            let at = Point::new(x, y);
+                            let fb = render_one_text(&style, at, text, canvas, scale);
+                            assert_eq!(
+                                ink(&fb),
+                                published_ink(text, &style, at, scale, canvas),
+                                "text {text:?} at ({x},{y}) {face} size {size} scale {scale}"
+                            );
+                        }
                     }
                 }
             }
@@ -569,8 +636,13 @@ mod tests {
 
     /// The published claim view code relies on: painted ink stays inside
     /// the measured rect — `[origin, origin + measure) × [origin, origin +
-    /// cell_height)`, snapped. Blank graphemes measure; nothing paints
-    /// outside what measuring predicts.
+    /// line_height)`, snapped. Blank graphemes measure; nothing paints
+    /// outside what measuring predicts. Harness-face only: Headline's
+    /// first export draws some glyphs past its own declared metrics (`$`
+    /// above the ascent, `g`/`y` below the descent — the very proportions
+    /// being redrawn), so the measured-rect claim is the corrected cut's
+    /// to carry; the exact-rendering equality above already pins Headline
+    /// ink to its glyph boxes.
     #[test]
     fn text_ink_never_escapes_the_measured_rect() {
         let texts = ["Mentaculus", "conform", "ay yq _", "é x 🄰", "Mi l1 ."];
@@ -578,7 +650,7 @@ mod tests {
         let canvas = Size::new(128.0, 64.0);
         for scale in [1, 2, 3, 4] {
             for size in sizes {
-                let style = text_style(size);
+                let style = text_style("harness", size);
                 let m = font::metrics_for(&style);
                 for text in texts {
                     for (x, y) in [(4.0, 4.0), (15.4, 35.5), (2.6, 0.0)] {
@@ -586,13 +658,12 @@ mod tests {
                         let fb = render_one_text(&style, at, text, canvas, scale);
                         let dx0 = (at.x * scale as f64).round() as i64;
                         let dy0 = (at.y * scale as f64).round() as i64;
-                        let advance = (m.advance * scale as f64) as i64;
-                        let height = (m.cell_height * scale as f64) as i64;
-                        let cells = text.graphemes(true).count() as i64;
+                        let width = (font::measure(text, &m) * scale as f64) as i64;
+                        let height = (m.line_height * scale as f64) as i64;
                         for (i, j) in ink(&fb) {
                             assert!(
                                 i as i64 >= dx0
-                                    && (i as i64) < dx0 + cells * advance
+                                    && (i as i64) < dx0 + width
                                     && j as i64 >= dy0
                                     && (j as i64) < dy0 + height,
                                 "text {text:?} at ({x},{y}) size {size} scale {scale}: ink ({i},{j}) outside the measured rect"
@@ -652,6 +723,7 @@ mod tests {
                 ("metrics-scales", true),
                 ("metrics-fit", true),
                 ("metrics-snap", false),
+                ("metrics-proportional", true),
             ]
         );
     }
@@ -692,7 +764,7 @@ mod tests {
             let fixture = wrap_fixture();
             let fb = paint(&fixture, scale);
             for (i, line) in lines.iter().take(WRAP_ANNOTATED).enumerate() {
-                let y = 8.0 + i as f64 * WRAP_PITCH + m.cell_height;
+                let y = 8.0 + i as f64 * WRAP_PITCH + m.line_height;
                 let w = font::measure(line, &m);
                 let (j0, j1) = ((y * scale as f64) as u32, ((y + 1.0) * scale as f64) as u32);
                 let mut cols = BTreeSet::new();
@@ -722,7 +794,7 @@ mod tests {
     /// the scene data.
     #[test]
     fn half_pixel_origins_snap_by_scale() {
-        let style = text_style(8.0);
+        let style = text_style("harness", 8.0);
         let canvas = Size::new(64.0, 32.0);
         let a = Point::new(15.4, 8.0);
         let b = Point::new(15.6, 8.0);

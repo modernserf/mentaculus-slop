@@ -36,8 +36,9 @@
 //! Churn discipline (the screenshot-suite failure mode): goldens are few,
 //! updates are explicit (`render-demo --bless`), failures write the actual
 //! bytes to target/screenshots/ and say where, and the renderer is
-//! bit-deterministic — pure IEEE arithmetic, integer pattern ops, a
-//! checked-in font — so a diff always means a real change.
+//! bit-deterministic — pure IEEE arithmetic, integer pattern ops, font
+//! sources compiled in at build (ADR-0056) — so a diff always means a real
+//! change.
 
 use crate::interp::machine::Machine;
 use crate::interp::printer;
@@ -555,16 +556,16 @@ mod tests {
         let canvas = comp.section(1).unwrap().size;
         let fb = comp.paint(canvas, GOLDEN_SCALE);
         assert_eq!(comp.take_warnings(), Vec::<String>::new());
-        assert_eq!((fb.width, fb.height), (320, 220));
+        assert_eq!((fb.width, fb.height), (320, 264));
 
         // the card's top border is the tone slot: card at logical (12,10),
         // 2px inset stroke → device rows 20..24
         assert_eq!(fb.pixel(100, 21), Some([75, 75, 130, 255]));
         // the swatch's pattern: interior logical pixels either side of the
-        // 50% gray mask — (44,78) is mask-0 → card background, (45,78) is
+        // 50% gray mask — (44,110) is mask-0 → card background, (45,110) is
         // mask-1 → tint (pattern sampled at the section-local grid)
-        assert_eq!(fb.pixel(89, 157), Some([255, 255, 255, 255]));
-        assert_eq!(fb.pixel(91, 157), Some([255, 255, 0, 255]));
+        assert_eq!(fb.pixel(89, 221), Some([255, 255, 255, 255]));
+        assert_eq!(fb.pixel(91, 221), Some([255, 255, 0, 255]));
     }
 
     #[test]
