@@ -5838,11 +5838,12 @@ demo.scene(
             text.code("ui.section"),
             " value whose props maps are keyed by property attrs and whose children list carries painter's order. Not stdlib vocabulary: ",
             text.code("demo.*"),
-            " entities are the renderer demo scene's data; the screenshot manifest (",
+            " entities are the renderer demo scene's data; the entity carries its ",
             text.code("test.screenshot"),
-            ") points here, and the body text is post-layout (wrapped with the published metrics)."
+            " golden path, and the body text is post-layout (wrapped with the published metrics)."
         ])
     ])
+    test.screenshot("docs/screenshots/demo.bmp")
     [out]::
         out = ui.section(
             {
@@ -5908,23 +5909,16 @@ test.screenshot(
     db.id("01a1f02b-1fe5-7088-a294-e2f7241d69bd")
     db.doc([
         text.para([
-            "Screenshot manifest: each clause names one golden screenshot — a view (a ",
-            text.code("demo.*"),
-            " clause whose solution is the element tree) and the repository path its rendered bytes are blessed at. Not stdlib vocabulary: the manifest is data for the Rust screenshot runner, which solves this predicate through the ordinary dispatch path, emits the element tree as protocol messages (",
+            "Screenshot manifest: an entity carrying this attr names one golden screenshot — the value is the repository path its rendered bytes are blessed at, the carrier a view whose clause's solution is the element tree. Not stdlib vocabulary: the manifest is data for the Rust screenshot runner, which scans the datoms, solves each carrier's clause through the ordinary dispatch path, emits the element tree as protocol messages (",
             text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
             "), paints at the pinned golden scale, and byte-compares against the stored file. Bless with ",
             text.code("render-demo --bless"),
             "; the tracked goldens live under docs/screenshots/."
         ])
     ])
-    [scene, file_path]::
-        scene = demo.scene()
-        file_path = "docs/screenshots/demo.bmp"
-    end
-    [scene, file_path]::
-        scene = demo.doc.scene()
-        file_path = "docs/screenshots/doc.bmp"
-    end
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
 )
 
 ui.doc.style.body(
@@ -6060,6 +6054,7 @@ demo.doc.scene(
             " entities are the renderer demo scene's data."
         ])
     ])
+    test.screenshot("docs/screenshots/doc.bmp")
     [out]::
         db.datom(text.link(), db.doc(), doc)
         text.of(blocks, doc)

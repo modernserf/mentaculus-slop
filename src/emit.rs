@@ -15,12 +15,13 @@
 //! images) stay entities, referenced by ref from the tree; the element
 //! themselves are values, never stored per-element.
 //!
-//! The manifest is the `test.screenshot(scene, file_path)` clauses: one
-//! clause per golden screenshot, solved here through the ordinary dispatch
-//! path (builtins → session → the DB-resident ordered search), never
-//! re-implemented. For each solution the runner solves the named view,
-//! emits the tree, paints at the pinned golden scale, and byte-compares
-//! against the tracked file under `docs/screenshots/`.
+//! The manifest is the `test.screenshot` datoms: an entity carrying the
+//! attr is one golden screenshot — the value is the repository-relative
+//! path its rendered bytes are blessed at, the entity itself a view whose
+//! clause's solution is the element tree. The runner scans the datoms,
+//! solves each carrier's clause through the ordinary dispatch path, emits
+//! the tree, paints at the pinned golden scale, and byte-compares against
+//! the tracked file under `docs/screenshots/`.
 //!
 //! Ids cross the seam by translation, not identity: the element tree is
 //! anonymous (values have no identity), so the emitter assigns sequential
@@ -55,9 +56,6 @@ pub const GOLDEN_SCALE: u32 = 2;
 /// prettier than the golden, never compared.
 pub const EYEBALL_SCALE: u32 = 4;
 
-/// The manifest predicate, solved as an ordinary goal through dispatch.
-const MANIFEST_GOAL: &str = "test.screenshot(scene, file_path)";
-
 /// One manifest solution: the scene view (an entity whose clause's solution
 /// is the element tree) and the repository-relative path its rendered bytes
 /// are blessed at.
@@ -66,52 +64,35 @@ pub struct Golden {
     pub path: String,
 }
 
-/// Loads the real glossary and solves the manifest through the ordinary
-/// dispatch path (builtins → session → DB-resident ordered search, ADR-0048).
+/// Scans the `test.screenshot` datoms for the manifest: an entity carrying
+/// the attr is one golden — the value is the repository-relative path, the
+/// entity itself a view whose clause's solution is the element tree. Sorted
+/// by path so the report order and the eyeball render's pick are stable
+/// regardless of entity-id order.
 pub fn manifest(m: &mut Machine) -> Result<Vec<Golden>, String> {
-    let items = crate::parser::parse_top(MANIFEST_GOAL)
-        .map_err(|e| format!("manifest goal does not parse: {e:?}"))?;
-    let (predicate, named) = crate::interp::lower::lower(&items, &mut m.idents)
-        .map_err(|e| format!("manifest goal does not lower: {e}"))?;
+    let attr = ident_of(m, "test.screenshot")?;
     let mut goldens = Vec::new();
-    let mut sols = m.ask(predicate, named);
-    loop {
-        match sols.next() {
-            Some(Ok(sol)) => {
-                let mut scene = None;
-                let mut path = None;
-                for (name, v) in &sol.bindings {
-                    if name == "scene" {
-                        scene = Some(v.clone());
-                    }
-                    if name == "file_path" {
-                        path = Some(v.clone());
-                    }
-                }
-                let scene = scene.ok_or("manifest solution binds no scene")?;
-                let path = path.ok_or("manifest solution binds no file_path")?;
-                let (id, items) = scene
-                    .resolve_box()
-                    .map_err(|_| "manifest scene is not a view ref (a 0-item box)")?;
-                if !items.is_empty() {
-                    return Err("manifest scene ref carries items".into());
-                }
-                let p = path
-                    .resolve_string()
-                    .map_err(|_| "manifest file_path is not a string")?
-                    .to_string();
-                goldens.push(Golden { scene: id, path: p });
+    for scene in m.checkout.entities_with(attr) {
+        let vals = m.checkout.attr_values(scene, attr);
+        let value = match vals.as_slice() {
+            [value] => value,
+            _ => {
+                let name = m.idents.name(&scene).unwrap_or("?");
+                return Err(format!(
+                    "manifest carrier `{name}` carries several test.screenshot values"
+                ));
             }
-            Some(Err(v)) => {
-                let detail = printer::render(&v, sols.idents());
-                return Err(format!("manifest goal threw: {detail}"));
-            }
-            None => break,
-        }
+        };
+        let path = value
+            .resolve_string()
+            .map_err(|_| "manifest path value is not a string")?
+            .to_string();
+        goldens.push(Golden { scene, path });
     }
     if goldens.is_empty() {
-        return Err("test.screenshot has no solutions — the manifest is empty".into());
+        return Err("no test.screenshot datoms — the manifest is empty".into());
     }
+    goldens.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(goldens)
 }
 
@@ -525,14 +506,14 @@ mod tests {
     }
 
     #[test]
-    fn manifest_solves_through_dispatch() {
+    fn manifest_scans_screenshot_attrs() {
         let mut m = demo_machine();
         let goldens = manifest(&mut m).expect("manifest solves");
         assert_eq!(
             goldens.iter().map(|g| g.path.as_str()).collect::<Vec<_>>(),
             vec!["docs/screenshots/demo.bmp", "docs/screenshots/doc.bmp"]
         );
-        // each scene ref names a real entity: it carries the named ident
+        // each carrier is the named scene entity
         for (golden, name) in goldens.iter().zip(["demo.scene", "demo.doc.scene"]) {
             assert_eq!(
                 m.checkout
