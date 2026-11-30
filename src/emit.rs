@@ -397,9 +397,7 @@ fn root_section(msgs: &[Message]) -> Result<u64, String> {
 /// `bless` from a test — blessing is a human decision made through the
 /// `render-demo --bless` subcommand.
 pub fn check_goldens(bless: bool) -> Result<Vec<String>, String> {
-    let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH)
-        .map_err(|e| format!("reading the glossary: {e}"))?;
-    let mut m = crate::glossary::load_glossary_machine(&text);
+    let mut m = crate::glossary::load_disk_machine();
     let goldens = manifest(&mut m)?;
     let mut report = Vec::new();
     for g in &goldens {
@@ -466,9 +464,7 @@ pub fn check_goldens(bless: bool) -> Result<Vec<String>, String> {
 /// Renders the manifest's first golden at the eyeball scale and writes it to
 /// `path` (relative to the working directory) — never read by any test.
 pub fn render_eyeball(path: &str) -> Result<(), String> {
-    let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH)
-        .map_err(|e| format!("reading the glossary: {e}"))?;
-    let mut m = crate::glossary::load_glossary_machine(&text);
+    let mut m = crate::glossary::load_disk_machine();
     let golden = manifest(&mut m)?
         .into_iter()
         .next()
@@ -500,9 +496,7 @@ mod tests {
     use super::*;
 
     fn demo_machine() -> Machine {
-        let text =
-            std::fs::read_to_string(crate::validator::GLOSSARY_PATH).expect("glossary readable");
-        crate::glossary::load_glossary_machine(&text)
+        crate::glossary::load_disk_machine()
     }
 
     #[test]

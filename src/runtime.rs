@@ -99,6 +99,12 @@ pub struct DemoSeed {
 /// drift tests keep the bundle honest by construction (it IS the file).
 pub const GLOSSARY_SOURCE: &str = include_str!("../docs/glossary.mnt");
 
+/// The demo data file, bundled into the binary. The browser shell's demo
+/// content ships with the core — there is no filesystem to read from
+/// (ADR-0051); the native harness reads the same file from disk, and the
+/// drift tests keep the bundle honest by construction (it IS the file).
+pub const DEMO_SOURCE: &str = include_str!("../docs/demo.mnt");
+
 /// Load the bundled glossary as one transaction plus the ident sync — the
 /// REPL's `:load` mechanics minus the file IO, the web session's vocabulary
 /// boot. Returns whether it loaded: a correctness-mode reload over a log
@@ -107,20 +113,22 @@ pub const GLOSSARY_SOURCE: &str = include_str!("../docs/glossary.mnt");
 /// dev-mode edit-and-keep-state loop: rebuild the core, boot with force,
 /// the carried retracts re-land the edited source over the old frames).
 pub fn load_bundled_glossary(m: &mut Machine, force: bool) -> Result<bool, String> {
-    // The freshness probe names the current vocabulary's newest demo
-    // requirement, not just any glossary presence: a log recorded by an
-    // older core replays with "ui.section" resolving, so probing it alone
-    // would strand every session that predates a vocabulary change (the
-    // boot over a pre-screen.origin log rendered exactly that failure).
-    // When the probe fails, the bundled source re-lands over the old
-    // frames — the loader's replace-the-arity re-land, the dev-mode
-    // edit-and-keep-state mechanic, sound in correctness mode too because
-    // the re-land is an ordinary recorded transaction (the next boot's
-    // probe passes; the replay is deterministic and converges).
+    // The freshness probe names the current vocabulary's newest requirement,
+    // not just any glossary presence: a log recorded by an older core
+    // replays with "ui.section" resolving, so probing it alone would strand
+    // every session that predates a vocabulary change (the boot over a
+    // pre-screen.origin log rendered exactly that failure). The demo
+    // namespace is not part of this probe — it lives in its own seed-once
+    // file with its own probe (load_demo_text). When the probe fails, the
+    // bundled source re-lands over the old frames — the loader's
+    // replace-the-arity re-land, the dev-mode edit-and-keep-state mechanic,
+    // sound in correctness mode too because the re-land is an ordinary
+    // recorded transaction (the next boot's probe passes; the replay is
+    // deterministic and converges).
     if !force
         && id(m, "ui.section").is_ok()
         && id(m, "screen.origin").is_ok()
-        && id(m, "demo.inspector").is_ok()
+        && id(m, "ui.style.shadow").is_ok()
     {
         return Ok(false);
     }
@@ -145,6 +153,63 @@ pub fn load_bundled_glossary(m: &mut Machine, force: bool) -> Result<bool, Strin
         summary.entities_minted, summary.entities_registered
     ));
     Ok(true)
+}
+
+/// Load the demo data (seed-once): the probe — does `demo.scene` resolve? —
+/// skips when the session already carries the demo, whether from a previous
+/// boot's demo-file frames or from an older log's glossary frames; either
+/// way the source never clobbers stored demo state (the boards are content
+/// the user may have edited — a hard reset re-seeds). `force` re-lands the
+/// definitions regardless (the dev-mode edit-and-keep-state loop). The one
+/// fork the posture cannot absorb — a log whose demo idents point at
+/// entities this file's pinned ids disagree with — refuses the load; the
+/// boot continues without it, loudly (hard reset to re-seed). Returns
+/// whether it loaded.
+pub fn load_demo_text(m: &mut Machine, text: &str, force: bool) -> Result<bool, String> {
+    if !force && id(m, "demo.scene").is_ok() {
+        return Ok(false);
+    }
+    let provenance = crate::value::Value::string("the bundled demo seed".to_string());
+    match crate::glossary::load_glossary_into(
+        &mut m.db,
+        &mut m.checkout,
+        text,
+        Some(provenance),
+        crate::db::TxStamp::Fresh,
+    ) {
+        Ok(summary) => {
+            m.sync_ident_datoms();
+            m.emit(format!(
+                "view runtime: demo data loaded ({} entities minted)\n",
+                summary.entities_minted
+            ));
+            Ok(true)
+        }
+        Err(
+            e @ (crate::glossary::LoadError::DbIdMismatch { .. }
+            | crate::glossary::LoadError::DbIdCollision { .. }),
+        ) => {
+            let _ = e.message();
+            m.emit(
+                "view runtime: the stored session's demo data predates the bundled demo file (ident fork) — hard reset to re-seed\n"
+                    .to_string(),
+            );
+            Ok(false)
+        }
+        Err(e) => Err(match e {
+            crate::glossary::LoadError::Parse(errors) => {
+                format!("bundled demo data failed to parse: {}", errors[0].message)
+            }
+            e => e.message(),
+        }),
+    }
+}
+
+/// Load the bundled demo data — the web session's demo boot (the native
+/// harness reads the same file from disk and calls [`load_demo_text`]).
+/// Returns whether it loaded (see [`load_demo_text`] for the semantics).
+pub fn load_bundled_demo(m: &mut Machine, force: bool) -> Result<bool, String> {
+    load_demo_text(m, DEMO_SOURCE, force)
 }
 
 /// The outcome of one delivery (ADR-0054 decision 5/7).
@@ -1401,9 +1466,7 @@ fn stored_pair(ids: &Ids, stored: &Value) -> Option<(f64, f64)> {
 /// `board-demo` subcommand. The vertical slice's answer to "what does the
 /// machine see": one board, its morphs, one message log.
 pub fn board_demo(path: &str, board: Option<&str>) -> Result<(), String> {
-    let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH)
-        .map_err(|e| format!("reading the glossary: {e}"))?;
-    let mut driver = Driver::new(crate::glossary::load_glossary_machine(&text));
+    let mut driver = Driver::new(crate::glossary::load_disk_machine());
     seed_demo(&mut driver.machine)?;
     // A named board is presented by the navigation command path (clear then
     // re-assert, the demo.editor.clear discipline), so the BMP shows that
@@ -1487,9 +1550,7 @@ mod tests {
     use crate::render::{Compositor, Event, EventKind};
 
     fn driver() -> Driver {
-        let text =
-            std::fs::read_to_string(crate::validator::GLOSSARY_PATH).expect("glossary readable");
-        Driver::new(crate::glossary::load_glossary_machine(&text))
+        Driver::new(crate::glossary::load_disk_machine())
     }
 
     fn run(m: &mut Machine, src: &str) -> Vec<Result<Solution, Value>> {
@@ -1818,15 +1879,64 @@ mod tests {
     }
 
     #[test]
+    fn demo_data_seeds_once_and_forks_skip_loudly() {
+        // Seed-once semantics: a fresh vocabulary-only machine seeds; a
+        // second load skips (the probe — the source never clobbers stored
+        // demo state, a hard reset re-seeds); force re-lands (the dev
+        // loop); and a log whose demo idents point at foreign entities (a
+        // structure change the pinned ids disagree with) refuses the load
+        // and skips loudly — the boot continues without re-seeding.
+        let glossary =
+            std::fs::read_to_string(crate::validator::GLOSSARY_PATH).expect("glossary readable");
+        let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).expect("demo readable");
+        let mut machine = crate::glossary::load_machine_with(&[&glossary]);
+        assert!(
+            id(&machine, "demo.scene").is_err(),
+            "the vocabulary alone carries no demo"
+        );
+        assert!(
+            load_demo_text(&mut machine, &demo, false).expect("load"),
+            "a fresh machine seeds"
+        );
+        assert!(id(&machine, "demo.scene").is_ok());
+        assert!(
+            !load_demo_text(&mut machine, &demo, false).expect("skip"),
+            "a second load skips"
+        );
+        assert!(
+            load_demo_text(&mut machine, &demo, true).expect("force"),
+            "force re-lands"
+        );
+        seed_demo(&mut machine).expect("the demo idents resolve for the seed");
+
+        // The fork posture: a log whose demo idents point elsewhere — the
+        // load refuses, the boot continues without re-seeding.
+        let mut forked = crate::glossary::load_machine_with(&[&glossary]);
+        let foreign = crate::ids::now_v7();
+        forked
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    foreign,
+                    crate::idents::DB_IDENT,
+                    Value::string("demo.card".into()),
+                )],
+                Value::string("age: a foreign entry ident".into()),
+            )
+            .expect("aged");
+        assert!(
+            !load_demo_text(&mut forked, &demo, false).expect("fork skips"),
+            "a forked log skips the seed"
+        );
+    }
+
+    #[test]
     fn stale_vocabulary_re_lands_and_boot_repair_defaults_the_origin() {
         // The user's scenario: a log recorded before screen.origin existed.
-        // Correctness-mode boot replays it; the freshness probe (now naming
-        // the newest demo vocabulary) fails; the bundled source re-lands;
-        // boot repair defaults the stored screen's missing attr; the driver
-        // renders.
-        let text =
-            std::fs::read_to_string(crate::validator::GLOSSARY_PATH).expect("glossary readable");
-        let mut machine = crate::glossary::load_glossary_machine(&text);
+        // Correctness-mode boot replays it; the freshness probe (naming the
+        // newest vocabulary) fails; the bundled source re-lands; boot repair
+        // defaults the stored screen's missing attr; the driver renders.
+        let mut machine = crate::glossary::load_disk_machine();
         seed_demo(&mut machine).expect("seed commits");
 
         // Age the log: retract the screen.origin entry's ident record and
@@ -2482,9 +2592,7 @@ mod wire_integration_tests {
     /// a corrupted Message (garbage Vec headers) traps there.
     #[test]
     fn demo_boot_log_serializes() {
-        let text =
-            std::fs::read_to_string(crate::validator::GLOSSARY_PATH).expect("glossary readable");
-        let mut driver = Driver::new(crate::glossary::load_glossary_machine(&text));
+        let mut driver = Driver::new(crate::glossary::load_disk_machine());
         seed_demo(&mut driver.machine).expect("seed commits");
         let msgs = driver.render().expect("first render");
         let json = messages_json(&msgs);
@@ -2504,11 +2612,12 @@ mod wire_integration_tests {
         let path = dir.join("session.mntlog");
 
         // Boot 1: fresh durable session over the file log, the web shell's
-        // exact sequence (open → glossary → seed → render).
+        // exact sequence (open → glossary → demo → seed → render).
         let (frames, log) = crate::storage::FrameLog::open(&path).unwrap();
         assert!(frames.is_empty());
         let mut machine = Machine::open_bytes(&[], false, log, "reload test").unwrap();
         crate::runtime::load_bundled_glossary(&mut machine, false).unwrap();
+        crate::runtime::load_bundled_demo(&mut machine, false).unwrap();
         seed_demo(&mut machine).unwrap();
         let mut driver = Driver::new(machine);
         let first = driver.render().unwrap();

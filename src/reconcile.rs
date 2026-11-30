@@ -1182,9 +1182,7 @@ mod tests {
     use builders::*;
 
     fn demo_machine() -> Machine {
-        let text =
-            std::fs::read_to_string(crate::validator::GLOSSARY_PATH).expect("glossary readable");
-        crate::glossary::load_glossary_machine(&text)
+        crate::glossary::load_disk_machine()
     }
 
     /// Solves one goal, returning the named output's first binding.

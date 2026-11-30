@@ -1,0 +1,1624 @@
+// The demo data file: the demo namespace's entities — the renderer demo
+// scene's design tokens and golden scenes, the demo boards' views and
+// extra-data attrs, and the demo's boards and morphs. Vocabulary stays in
+// glossary.mnt; this file is application data: entries document themselves
+// only where they have something to say (db.doc is optional here), and the
+// loader seeds it once — a stored session's demo data is never clobbered by
+// a source change (a hard reset re-seeds). The native harness reads this
+// file from disk; the wasm shell bundles it (runtime::DEMO_SOURCE), and the
+// drift tests keep the bundle honest by construction.
+
+demo.theme.classic(
+    db.id("01a1f02b-1fe5-7088-a294-e2eeabe1dd91")
+    db.doc([
+        text.para([
+            "The demo scene's ",
+            text.code("color.theme"),
+            ": a classic light palette — background white, tint yellow, tone indigo, foreground black (",
+            text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
+            "'s example). Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data."
+        ])
+    ])
+    db.schema(color.theme())
+    color.background(color.rgba(255, 255, 255, 1.0))
+    color.tint(color.rgba(255, 255, 0, 1.0))
+    color.tone(color.rgba(75, 75, 130, 1.0))
+    color.foreground(color.rgba(0, 0, 0, 1.0))
+)
+
+demo.pattern.gray50(
+    db.id("01a1f02b-1fe5-7088-a294-e2efd3d3d26f")
+    db.doc([
+        text.para([
+            "The demo scene's 50% gray: an 8×8 checkerboard ",
+            text.code("pattern"),
+            " — the classic Mac dither, one logical pixel per cell. Byte packing is row-major, rows byte-aligned, MSB-first (see the glossary's ",
+            text.code("pattern"),
+            " entry), so the rows alternate ",
+            text.code("$55"),
+            " and ",
+            text.code("$AA"),
+            "."
+        ])
+    ])
+    db.schema(pattern())
+    pattern.size([8, 8])
+    pattern.data($55AA55AA55AA55AA)
+)
+
+demo.style.card(
+    db.id("01a1f02b-1fe5-7088-a294-e2f009b001d2")
+    db.doc([
+        text.para([
+            "The demo scene's card style: background fill, 2px tone stroke, 6px rounded corners — the demo window's chrome. Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.tone())
+    ui.style.stroke_width(2.0)
+    ui.style.corner_radius([6.0, 6.0])
+    ui.style.fill_color(color.background())
+)
+
+demo.style.panel(
+    db.id("01a20b17-7f8c-779b-b487-35d5362a0003")
+    db.doc([
+        text.para([
+            "The demo chrome's panel style: background fill with a 2px tone stroke, square corners — the inspector paints its whole frame with it, full-bleed, so the driver's chrome shadow reads cleanly behind the chrome (",
+            text.link("adr/0057-screen-chrome-drop-shadow.md", ["ADR-0057"]),
+            "). Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.tone())
+    ui.style.stroke_width(2.0)
+    ui.style.fill_color(color.background())
+)
+
+demo.style.swatch(
+    db.id("01a1f02b-1fe5-7088-a294-e2f1f3a565aa")
+    db.doc([
+        text.para([
+            "The demo scene's pattern swatch style: tint fill modulated by the 50% gray pattern, 1px foreground stroke — exercising ",
+            text.code("ui.style.fill_pattern"),
+            " in the golden screenshot."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(1.0)
+    ui.style.fill_color(color.tint())
+    ui.style.fill_pattern(demo.pattern.gray50())
+)
+
+demo.style.body(
+    db.id("01a1f02b-1fe5-7088-a294-e2f243eab497")
+    db.doc([
+        text.para([
+            "The demo scene's text style: the app's face — Headline, the handmade proportional bitmap face compiled from the checked-in Bits'n'Picas source at build time (",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            ") — at 16px, its native 1× line height, foreground color."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face("headline")
+    ui.style.font_size(16.0)
+    ui.style.text_color(color.foreground())
+)
+
+demo.style.field(
+    db.id("01a2f5e0-7f8c-779b-b487-35d5362a11d0")
+    db.doc([
+        text.para([
+            "The reference field's buffer style: the metric-trivial harness cell at 8px, foreground — the field's caret, selection, and cell geometry are monospace-cell arithmetic over this face's uniform advance, so the buffer rides the same cell (",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            "). Proportional editing waits for the in-language measurement primitives (8.7). Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face("harness")
+    ui.style.font_size(8.0)
+    ui.style.text_color(color.foreground())
+)
+
+demo.style.rule(
+    db.id("01a1f02b-1fe5-7088-a294-e2f3b447ae03")
+    db.doc([
+        text.para([
+            "The demo scene's horizontal-rule style: 2px tone stroke."
+        ])
+    ])
+    db.schema(ui.line.style())
+    ui.style.stroke_color(color.tone())
+    ui.style.stroke_width(2.0)
+)
+
+demo.style.example(
+    db.id("01a1f02b-1fe5-7088-a294-e2f4c22b9d68")
+    db.doc([
+        text.para([
+            "The demo scene's worked-example style: a 3px foreground stroke — drawn as the glossary's ",
+            text.code("ui.line"),
+            " worked example, (0,0) to (10,0), whose outset geometry the rasterizer pins."
+        ])
+    ])
+    db.schema(ui.line.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(3.0)
+)
+
+demo.gradient(
+    db.id("01a1f02b-1fe5-7088-a294-e2f52037f545")
+    db.doc([
+        text.para([
+            "The demo scene's image: an 8×6 indigo gradient in the provisional raw RGBA8 encoding (question #26 still open — see ",
+            text.code("image.data"),
+            ")."
+        ])
+    ])
+    db.schema(image())
+    image.size([8, 6])
+    image.data($004B82FF244B82FF484B82FF6D4B82FF914B82FFB64B82FFDA4B82FFFF4B82FF_004B96FF244B96FF484B96FF6D4B96FF914B96FFB64B96FFDA4B96FFFF4B96FF_004BAAFF244BAAFF484BAAFF6D4BAAFF914BAAFFB64BAAFFDA4BAAFFFF4BAAFF_004BBEFF244BBEFF484BBEFF6D4BBEFF914BBEFFB64BBEFFDA4BBEFFFF4BBEFF_004BD2FF244BD2FF484BD2FF6D4BD2FF914BD2FFB64BD2FFDA4BD2FFFF4BD2FF_004BE6FF244BE6FF484BE6FF6D4BE6FF914BE6FFB64BE6FFDA4BE6FFFF4BE6FF)
+)
+
+demo.scene(
+    db.id("01a1f02b-1fe5-7088-a294-e2f678d7a1b5")
+    db.doc([
+        text.para([
+            "The demo scene as a view: the clause's solution is the element tree — one nested ",
+            text.code("ui.section"),
+            " value whose props maps are keyed by property attrs and whose children list carries painter's order. Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data; the entity carries its ",
+            text.code("test.screenshot"),
+            " golden path, and the body text is post-layout (wrapped with the published metrics)."
+        ])
+    ])
+    test.screenshot("docs/screenshots/demo.bmp")
+    [out]::
+        out = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(160.0, 132.0)
+                ui.section.theme() => demo.theme.classic()
+            },
+            [
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(12.0, 10.0)
+                        ui.section.size() => ui.size(136.0, 112.0)
+                    },
+                    [
+                        ui.rect({
+                            ui.rect.position() => ui.position(0.0, 0.0)
+                            ui.rect.size() => ui.size(136.0, 112.0)
+                            ui.rect.style() => demo.style.card()
+                        })
+                        ui.section(
+                            {
+                                ui.section.position() => ui.position(8.0, 8.0)
+                                ui.section.size() => ui.size(120.0, 96.0)
+                            },
+                            [
+                                ui.text({
+                                    ui.text.position() => ui.position(4.0, 4.0)
+                                    ui.text.style() => demo.style.body()
+                                }, "Mentaculus")
+                                ui.line({
+                                    ui.line.style() => demo.style.rule()
+                                }, ui.position(4.0, 24.0), ui.position(116.0, 24.0))
+                                ui.line({
+                                    ui.line.style() => demo.style.example()
+                                }, ui.position(4.0, 30.0), ui.position(14.0, 30.0))
+                                ui.text({
+                                    ui.text.position() => ui.position(4.0, 46.0)
+                                    ui.text.style() => demo.style.body()
+                                }, "Mentaculus sends;")
+                                ui.text({
+                                    ui.text.position() => ui.position(4.0, 62.0)
+                                    ui.text.style() => demo.style.body()
+                                }, "the screen obeys.")
+                                ui.rect({
+                                    ui.rect.position() => ui.position(4.0, 82.0)
+                                    ui.rect.size() => ui.size(24.0, 12.0)
+                                    ui.rect.style() => demo.style.swatch()
+                                })
+                                ui.image({
+                                    ui.image.position() => ui.position(40.0, 82.0)
+                                    ui.image.image() => demo.gradient()
+                                })
+                            ]
+                        )
+                    ]
+                )
+            ]
+        )
+    end
+)
+
+demo.doc.scene(
+    db.id("01a1f02b-1fe5-7088-a294-e2fe9a43cf0f")
+    db.doc([
+        text.para([
+            "The doc golden's scene: reads ",
+            text.link(text.link()),
+            "'s own ",
+            text.code("db.doc"),
+            " by query (",
+            text.code("db.datom"),
+            "), normalizes it with ",
+            text.code("text.of"),
+            ", lays it with ",
+            text.code("ui.doc.view"),
+            " at a 260px column, and frames the result on a card — the first end-to-end ride of the view pipeline over real database state. Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data."
+        ])
+    ])
+    test.screenshot("docs/screenshots/doc.bmp")
+    [out]::
+        db.datom(text.link(), db.doc(), doc)
+        text.of(blocks, doc)
+        ui.doc.view(rendered, blocks, 260.0)
+        out = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(300.0, 292.0)
+                ui.section.theme() => demo.theme.classic()
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(12.0, 10.0)
+                    ui.rect.size() => ui.size(276.0, 272.0)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(18.0, 16.0)
+                        ui.section.size() => ui.size(260.0, 256.0)
+                    },
+                    [rendered]
+                )
+            ]
+        )
+    end
+)
+
+demo.style.select(
+    db.id("01a1f955-a7e1-7183-9972-6e9b400d56f8")
+    db.doc([
+        text.para([
+            "The editor demo's selection style: tint fill, no stroke — the highlight the reference field draws under its buffer text. Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.tint())
+)
+demo.editor.cell(
+    db.id("01a1fb3b-569b-719d-a96c-5c162cfdf019")
+    db.doc([
+        text.para([
+            "The reference field's cell width: the monospace cell the field's geometry arithmetic runs at, in logical pixels (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            "; the wrap-aware general helpers wait for the measurement primitives, 8.7). Extra data on the editor morph — the view's own vocabulary riding the morph entity (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            ")."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(float())
+    db.constraint(db.constraint.one())
+)
+demo.editor.caret(
+    db.id("01a1f955-a7e1-7183-9972-6e9d0442179a")
+    db.doc([
+        text.para([
+            "The reference editor's caret: the grapheme index typing happens at (0-based, ",
+            text.code("string.length"),
+            "'s unit). A state attr of the reference gesture (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            "); the buffer it indexes lives as ",
+            text.code("morph.value"),
+            " — the ADR-0054 fold-in."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+demo.editor.anchor(
+    db.id("01a1f955-a7e1-7183-9972-6e9e42b99c05")
+    db.doc([
+        text.para([
+            "The reference editor's selection anchor: the grapheme index the selection was placed at. The selection is the span between anchor and caret (either order); equal indices are the collapsed case. A state attr of the reference gesture (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            "); the buffer it indexes lives as ",
+            text.code("morph.value"),
+            " — the ADR-0054 fold-in."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+demo.card(
+    db.id("01a1fb3b-569b-719d-a96c-5c17f37c7cc7")
+    db.doc([
+        text.para([
+            "The demo board's card: a minimal value-driven view — the morph's ",
+            text.code("morph.value"),
+            " as a text label on a card rect, sized from ",
+            text.code("morph.size"),
+            ". Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the demo scene's data; this one is a seeded morph proving the view model's value-driven half beside the editor and the board link (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            ")."
+        ])
+    ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, morph.value(), s)
+        db.datom(morph, morph.size(), size(w, h))
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(4.0, 4.0)
+                    ui.rect.size() => ui.size(w - 8.0, h - 8.0)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(10.0, 12.0)
+                    ui.text.style() => demo.style.body()
+                }, s)
+            ]
+        )
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, morph.value(), "hi"]
+            [m, morph.size(), size(96.0, 40.0)]
+        ])
+        db.datom(demo.card(), view.render(), clause)
+        apply([tree, m], clause)
+        ui.section(_, children) = tree
+        children = [card_rect, label]
+        ui.rect(rprops) = card_rect
+        map.get(ok(ui.size(88.0, 32.0)), rprops, ui.rect.size())
+        ui.text(_, s) = label
+        test.eq("hi", s)
+    end
+)
+
+demo.link.label(
+    db.id("01a20942-c781-779b-b487-35d5362a4dd5")
+    db.doc([
+        text.para([
+            "The board link's label: the string the link card renders. Extra data on the link morph — the view's own vocabulary riding the morph entity, the editor cell's precedent (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            "). A board-title convention for labels synthesized from the board itself waits for the vocabulary decision; the link's label is its own data for now."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+
+demo.link(
+    db.id("01a20942-c781-779b-b487-35d6aba99da4")
+    db.doc([
+        text.para([
+            "The board link view: a morph whose ",
+            text.code("morph.value"),
+            " is a ",
+            text.code("board()"),
+            " ref and whose ",
+            text.code("demo.link.label"),
+            " extra data names it, rendered as a labeled card capturing clicks — the click handler navigates by re-pointing ",
+            text.code("screen.board"),
+            " and resetting ",
+            text.code("screen.origin"),
+            " to (0, 0) through the standing command flow (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            "). Navigation-as-content: the web page's list of links, at morph scale."
+        ])
+        text.para([
+            "The retraction discipline is ",
+            text.code("demo.editor.clear"),
+            "'s — a cardinality-one update retracts what is present before asserting, and both ",
+            text.code("screen.board"),
+            " and ",
+            text.code("screen.origin"),
+            " may be absent on a fresh screen — three commands per navigation, one quiescent batch, one render. The screen is found structurally — ",
+            text.code("db.datom(s, screen.board(), b)"),
+            " — because ",
+            text.code("screen.root"),
+            " is a runtime ident record, not a glossary entry head."
+        ])
+        text.para([
+            "The capture set names both ",
+            text.code("pointer.down"),
+            " and ",
+            text.code("click"),
+            " — a click-only section loses its press to the board plane's pan capture (the plane grabs, the client pans), and the release-inside click commit addresses the grabber, so a view that wants clicks must win the press (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            " routing over the ",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            " plane's capture set)."
+        ])
+    ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, demo.link.label(), s)
+        db.datom(morph, morph.size(), size(w, h))
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(4.0, 4.0)
+                    ui.rect.size() => ui.size(w - 8.0, h - 8.0)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(10.0, 12.0)
+                    ui.text.style() => demo.style.body()
+                }, s)
+            ]
+        )
+    end
+
+    view.handle(morph, event)::
+        try event = ui.event.click(_)
+        then
+            db.datom(morph, morph.value(), board)
+            db.datom(s, screen.board(), b)
+            db.retract(_, [[s, screen.board(), b]])
+            try db.datom(s, screen.origin(), o)
+            then db.retract(_, [[s, screen.origin(), o]])
+            else ok()
+            end
+            db.transact(_, [
+                [s, screen.board(), board]
+                [s, screen.origin(), point(0.0, 0.0)]
+            ])
+        else ok()
+        end
+    end
+
+    test()::
+        uuid.now(screen)
+        uuid.now(board)
+        uuid.now(target)
+        uuid.now(link)
+        db.transact(_, [
+            [screen, screen.size(), size(280.0, 140.0)]
+            [screen, screen.origin(), point(0.0, 0.0)]
+            [screen, screen.board(), board]
+        ])
+        db.transact(_, [
+            [link, morph.view(), demo.link()]
+            [link, morph.position(), point(340.0, 200.0)]
+            [link, morph.size(), size(96.0, 40.0)]
+            [link, morph.parent(), board]
+            [link, morph.value(), target]
+            [link, demo.link.label(), "notes"]
+        ])
+        db.datom(demo.link(), view.render(), rclause)
+        apply([tree, link], rclause)
+        ui.section(props, children) = tree
+        map.get(ok(ui.capture(kinds)), props, ui.section.capture())
+        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
+        db.datom(demo.link(), view.handle(), hclause)
+        provide(evt:: apply([link, evt], hclause) end, [use(ui.event.click(ui.position(10.0, 10.0)))])
+        db.datom(screen, screen.board(), presented)
+        test.eq(target, presented)
+        db.datom(screen, screen.origin(), at)
+        test.eq(point(0.0, 0.0), at)
+    end
+)
+
+demo.editor.clear(
+    db.id("01a1f955-a7e1-7183-9972-6e9f3b7d9302")
+    db.doc([
+        text.para([
+            "Retracts a state attr's current value if it has one; always succeeds — the fresh-entity case has nothing to retract. The write helper's first half: a cardinality-one update rides ",
+            text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
+            "'s explicit retraction."
+        ])
+    ])
+    [state, attr]::
+        try db.datom(state, attr, old)
+        then db.retract(_, [[state, attr, old]])
+        else ok()
+        end
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.clear(e, morph.value())
+        db.transact(_, [[e, morph.value(), "x"]])
+        demo.editor.clear(e, morph.value())
+        test.fail(db.datom(e, morph.value(), "x"))
+        demo.editor.clear(e, morph.value())
+    end
+)
+demo.editor.write(
+    db.id("01a1f955-a7e1-7183-9972-6ea0b27985c0")
+    db.doc([
+        text.para([
+            "The reference editor's write: retracts whatever buffer/caret/anchor the state entity carries and asserts the given values — the one handler run's state update, as many commands as the retraction discipline needs (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            " decision 3: transaction granularity is handler policy)."
+        ])
+    ])
+    [state, buffer, caret, anchor]::
+        demo.editor.clear(state, morph.value())
+        demo.editor.clear(state, demo.editor.caret())
+        demo.editor.clear(state, demo.editor.anchor())
+        db.transact(_, [
+            [state, morph.value(), buffer]
+            [state, demo.editor.caret(), caret]
+            [state, demo.editor.anchor(), anchor]
+        ])
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "hi", 1, 1)
+        test.ok(db.datom(e, morph.value(), "hi"))
+        db.datom(e, demo.editor.caret(), c)
+        test.eq(c, 1)
+        demo.editor.write(e, "ho", 2, 0)
+        test.fail(db.datom(e, morph.value(), "hi"))
+        test.ok(db.datom(e, morph.value(), "ho"))
+        db.datom(e, demo.editor.anchor(), a)
+        test.eq(a, 0)
+    end
+)
+demo.editor.splice(
+    db.id("01a1f955-a7e1-7183-9972-6ea142ca62d6")
+    db.doc([
+        text.para([
+            "The buffer edit primitive: ",
+            text.code("demo.editor.splice(out, s, i, j, insertion)"),
+            " is s with the half-open grapheme range [i, j) replaced by ",
+            text.code("insertion"),
+            " — an insertion when i = j, a deletion when ",
+            text.code("insertion"),
+            " is empty, a replacement otherwise. Out-of-range bounds clip (the ranges enumerate only what ",
+            text.code("list.at"),
+            " answers), so the predicate is total."
+        ])
+    ])
+    [out, s, i, j, insertion]::
+        string.graphemes(gs, s)
+        string.length(n, s)
+        before = [g for range.to(k, 0, i), list.at(g, gs, k)]
+        after = [g for range.to(k, j, n), list.at(g, gs, k)]
+        string.join(head, before, "")
+        string.join(tail, after, "")
+        string.concat(left, head, insertion)
+        string.concat(out, left, tail)
+    end
+
+    test()::
+        demo.editor.splice(out, "hello", 1, 3, "L")
+        test.eq("hLlo", out)
+        demo.editor.splice(ins, "hello", 2, 2, ", world")
+        test.eq("he, worldllo", ins)
+        demo.editor.splice(app, "hello", 5, 5, "!")
+        test.eq("hello!", app)
+        demo.editor.splice(del, "hello", 1, 4, "")
+        test.eq("ho", del)
+        demo.editor.splice(clip, "hello", 3, 99, "")
+        test.eq("hel", clip)
+    end
+)
+demo.editor.index.at(
+    db.id("01a1f955-a7e1-7183-9972-6ea2d8177c1f")
+    db.doc([
+        text.para([
+            "The monospace caret math: ",
+            text.code("demo.editor.index.at(out, x, cell, s)"),
+            " binds out to the grapheme index whose cell x lands nearest — the count of cell boundaries b in 0..",
+            text.code("string.length(s)"),
+            " with b·cell at-or-left of x plus half a cell (round-to-nearest), so it clamps to [0, length] by construction. The reference gesture's stopgap over the bundled face's fixed cell; the wrap-aware general helpers wait for the measurement primitives (8.7) (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+    ])
+    [out, x, cell, s]::
+        string.length(n, s)
+        limit = x + cell / 2
+        list.count(out, [b]::
+            range.to(b, 1, n + 1)
+            b * cell <= limit
+        end)
+    end
+
+    test()::
+        demo.editor.index.at(i, 0.0, 8.0, "hello")
+        test.eq(i, 0)
+        demo.editor.index.at(mid, 12.0, 8.0, "hello")
+        test.eq(mid, 2)
+        demo.editor.index.at(left, 9.0, 8.0, "hello")
+        test.eq(left, 1)
+        demo.editor.index.at(past, 999.0, 8.0, "hello")
+        test.eq(past, 5)
+    end
+)
+demo.editor.mods.plain(
+    db.id("01a1f955-a7e1-7183-9972-6ea3fa697036")
+    db.doc([
+        text.para([
+            "The reference field's chord test: succeeds iff the mods set carries no command modifier (",
+            text.link(ui.event.mod.control()),
+            " or ",
+            text.link(ui.event.mod.meta()),
+            "). Shift stays an insert — the key text is already shifted (the W3C key-name convention); alt composes its own key text on the platforms that do. Handler policy, not protocol (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+    ])
+    [mods]::
+        try map.member(ui.event.mod.control(), mods)
+        then fail()
+        else ok()
+        end
+        try map.member(ui.event.mod.meta(), mods)
+        then fail()
+        else ok()
+        end
+    end
+
+    test()::
+        test.ok(demo.editor.mods.plain({}))
+        test.ok(demo.editor.mods.plain({ui.event.mod.shift()}))
+        test.fail(demo.editor.mods.plain({ui.event.mod.meta()}))
+        test.fail(demo.editor.mods.plain({ui.event.mod.control()}))
+    end
+)
+demo.editor.insertable(
+    db.id("01a1f96a-63f4-7513-9f30-2b4ff42e5ea5")
+    db.doc([
+        text.para([
+            "The insert guard: the key text is one grapheme and the mods set carries no chord modifier (",
+            text.link(demo.editor.mods.plain()),
+            ") — the key dispatch's readable spelling of its insert case."
+        ])
+    ])
+    [text, mods]::
+        string.length(1, text)
+        demo.editor.mods.plain(mods)
+    end
+
+    test()::
+        test.ok(demo.editor.insertable("x", {}))
+        test.ok(demo.editor.insertable("O", {ui.event.mod.shift()}))
+        test.fail(demo.editor.insertable("ab", {}))
+        test.fail(demo.editor.insertable("c", {ui.event.mod.control()}))
+        test.fail(demo.editor.insertable("arrow_up", {}))
+    end
+)
+demo.editor.insert(
+    db.id("01a1f955-a7e1-7183-9972-6ea4e9b39f91")
+    db.doc([
+        text.para([
+            "One keystroke's insertion: replaces the selection when one exists (anchor ≠ caret), else inserts at the caret; the caret lands after the inserted text and the anchor collapses onto it. One handler run's edit, committed through the write helper (",
+            text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]),
+            "'s standing flow)."
+        ])
+    ])
+    [state, text]::
+        db.datom(state, demo.editor.anchor(), a)
+        db.datom(state, demo.editor.caret(), c)
+        db.datom(state, morph.value(), s)
+        ord.min(lo, a, c)
+        ord.max(hi, a, c)
+        string.length(w, text)
+        caret = lo + w
+        demo.editor.splice(spliced, s, lo, hi, text)
+        demo.editor.write(state, spliced, caret, caret)
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "hello", 2, 2)
+        demo.editor.insert(e, "X")
+        test.ok(db.datom(e, morph.value(), "heXllo"))
+        db.datom(e, demo.editor.caret(), c)
+        test.eq(c, 3)
+        demo.editor.write(e, "hello", 1, 3)
+        demo.editor.insert(e, "!")
+        test.ok(db.datom(e, morph.value(), "h!lo"))
+        db.datom(e, demo.editor.caret(), c2)
+        test.eq(c2, 2)
+        db.datom(e, demo.editor.anchor(), a2)
+        test.eq(a2, 2)
+    end
+)
+demo.editor.backspace(
+    db.id("01a1f955-a7e1-7183-9972-6ea5154ab142")
+    db.doc([
+        text.para([
+            "The backspace key: deletes the selection when one exists, else the grapheme before the caret (a no-op at the buffer start); caret and anchor collapse to the join."
+        ])
+    ])
+    [state]::
+        db.datom(state, demo.editor.anchor(), a)
+        db.datom(state, demo.editor.caret(), c)
+        db.datom(state, morph.value(), s)
+        ord.min(lo, a, c)
+        ord.max(hi, a, c)
+        try hi > lo
+        then demo.editor.splice(spliced, s, lo, hi, "")
+             caret = lo
+        else try lo > 0
+             then demo.editor.splice(spliced, s, lo - 1, lo, "")
+                  caret = lo - 1
+             else spliced = s
+                  caret = lo
+             end
+        end
+        demo.editor.write(state, spliced, caret, caret)
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "hello", 5, 5)
+        demo.editor.backspace(e)
+        test.ok(db.datom(e, morph.value(), "hell"))
+        db.datom(e, demo.editor.caret(), c)
+        test.eq(c, 4)
+        demo.editor.write(e, "hello", 0, 0)
+        demo.editor.backspace(e)
+        test.ok(db.datom(e, morph.value(), "hello"))
+        db.datom(e, demo.editor.caret(), c0)
+        test.eq(c0, 0)
+        demo.editor.write(e, "hello", 1, 4)
+        demo.editor.backspace(e)
+        test.ok(db.datom(e, morph.value(), "ho"))
+        db.datom(e, demo.editor.caret(), c2)
+        test.eq(c2, 1)
+    end
+)
+demo.editor.delete(
+    db.id("01a1f955-a7e1-7183-9972-6ea6cc02c253")
+    db.doc([
+        text.para([
+            "The forward-delete key: deletes the selection when one exists, else the grapheme at the caret (a no-op at the buffer end); caret and anchor stay at the join."
+        ])
+    ])
+    [state]::
+        db.datom(state, demo.editor.anchor(), a)
+        db.datom(state, demo.editor.caret(), c)
+        db.datom(state, morph.value(), s)
+        ord.min(lo, a, c)
+        ord.max(hi, a, c)
+        string.length(n, s)
+        try hi > lo
+        then demo.editor.splice(spliced, s, lo, hi, "")
+        else try c < n
+             then demo.editor.splice(spliced, s, c, c + 1, "")
+             else spliced = s
+             end
+        end
+        demo.editor.write(state, spliced, lo, lo)
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "hello", 0, 0)
+        demo.editor.delete(e)
+        test.ok(db.datom(e, morph.value(), "ello"))
+        db.datom(e, demo.editor.caret(), c)
+        test.eq(c, 0)
+        demo.editor.write(e, "hello", 5, 5)
+        demo.editor.delete(e)
+        test.ok(db.datom(e, morph.value(), "hello"))
+        demo.editor.write(e, "hello", 1, 4)
+        demo.editor.delete(e)
+        test.ok(db.datom(e, morph.value(), "ho"))
+        db.datom(e, demo.editor.caret(), c2)
+        test.eq(c2, 1)
+    end
+)
+demo.editor.move(
+    db.id("01a1f955-a7e1-7183-9972-6ea7bdcf7364")
+    db.doc([
+        text.para([
+            "One caret move by delta — the plain arrow keys' reading, clamped to the buffer bounds; the anchor collapses onto the caret, so plain arrows clear the selection."
+        ])
+    ])
+    [state, delta]::
+        db.datom(state, demo.editor.caret(), c)
+        db.datom(state, morph.value(), s)
+        string.length(n, s)
+        moved = c + delta
+        try moved < 0
+        then caret = 0
+        else try moved > n
+             then caret = n
+             else caret = moved
+             end
+        end
+        demo.editor.write(state, s, caret, caret)
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "hello", 2, 4)
+        demo.editor.move(e, -1)
+        db.datom(e, demo.editor.caret(), c)
+        db.datom(e, demo.editor.anchor(), a)
+        test.eq(c, 1)
+        test.eq(a, 1)
+        demo.editor.move(e, -9)
+        db.datom(e, demo.editor.caret(), c0)
+        test.eq(c0, 0)
+        demo.editor.move(e, 99)
+        db.datom(e, demo.editor.caret(), cn)
+        test.eq(cn, 5)
+    end
+)
+demo.editor.key(
+    db.id("01a1f955-a7e1-7183-9972-6ea8ecc1f2ae")
+    db.doc([
+        text.para([
+            "The editing keys: the reference field's whole keyboard policy. The named editing keys map to their edits (backspace, delete, the two arrow directions); a key whose text is one grapheme without a chord modifier inserts; anything else — escape, the vertical arrows, F-keys, chords — changes nothing."
+        ])
+        text.para([
+            "One clause, on purpose: the dispatch is a try chain, and the key text is unified against each shape in order — a multi-clause effectful search would enumerate every matching clause (",
+            text.link("adr/0048-code-in-db-landing.md", ["ADR-0048, stage 2"]),
+            "'s ordered search is a generator, not a commit), and every solution's writes are effects that commit. Effectful dispatch is single-solution by construction."
+        ])
+    ])
+    [state, text, mods]::
+        try text = "backspace"
+        then demo.editor.backspace(state)
+        else try text = "delete"
+             then demo.editor.delete(state)
+             else try text = "arrow_left"
+                  then demo.editor.move(state, -1)
+                  else try text = "arrow_right"
+                       then demo.editor.move(state, 1)
+                       else try demo.editor.insertable(text, mods)
+                            then demo.editor.insert(state, text)
+                            else ok()
+                            end
+                       end
+                  end
+             end
+        end
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "he", 2, 2)
+        demo.editor.key(e, "l", {})
+        demo.editor.key(e, "l", {})
+        demo.editor.key(e, "backspace", _)
+        demo.editor.key(e, "l", {})
+        demo.editor.key(e, "o", {})
+        test.ok(db.datom(e, morph.value(), "hello"))
+        demo.editor.key(e, "arrow_left", _)
+        demo.editor.key(e, "arrow_left", _)
+        demo.editor.key(e, "delete", _)
+        test.ok(db.datom(e, morph.value(), "helo"))
+        demo.editor.key(e, "c", {ui.event.mod.control()})
+        demo.editor.key(e, "escape", {})
+        test.ok(db.datom(e, morph.value(), "helo"))
+        db.datom(e, demo.editor.caret(), c)
+        test.eq(c, 3)
+    end
+)
+demo.editor.down(
+    db.id("01a1f955-a7e1-7183-9972-6ea910b7af15")
+    db.doc([
+        text.para([
+            "The pointer press: places the caret at the point (the monospace index math) and collapses the anchor onto it — the press starts a fresh selection, whatever the old one was — and sends ",
+            text.code("ui.focus(state)"),
+            ": click-to-focus is this handler's own policy (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            " decision 4), the display driver translating the send into ",
+            text.code("SetFocus"),
+            " on the morph's frame (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            " decision 6; the send skips the servicing receiver, so it reaches the base handler)."
+        ])
+    ])
+    [state, ui.position(px, _), cell]::
+        ui.focus(state)
+        db.datom(state, morph.value(), s)
+        demo.editor.index.at(i, px, cell, s)
+        demo.editor.write(state, s, i, i)
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "hello world", 0, 0)
+        demo.editor.down(e, ui.position(10.0, 0.0), 8.0)
+        db.datom(e, demo.editor.caret(), c)
+        db.datom(e, demo.editor.anchor(), a)
+        test.eq(c, 1)
+        test.eq(a, 1)
+    end
+)
+demo.editor.drag(
+    db.id("01a1f955-a7e1-7183-9972-6eaa80de1510")
+    db.doc([
+        text.para([
+            "A pointer move mid-drag: extends the selection by moving the caret, the anchor staying where the press put it. Delivered under the grab, capture-gated, moves collapsed to the latest pending (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+    ])
+    [state, ui.position(px, _), cell]::
+        db.datom(state, morph.value(), s)
+        db.datom(state, demo.editor.anchor(), a)
+        demo.editor.index.at(i, px, cell, s)
+        demo.editor.write(state, s, i, a)
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "hello world", 0, 0)
+        demo.editor.down(e, ui.position(4.0, 0.0), 8.0)
+        demo.editor.drag(e, ui.position(36.0, 0.0), 8.0)
+        db.datom(e, demo.editor.caret(), c)
+        db.datom(e, demo.editor.anchor(), a)
+        test.eq(c, 5)
+        test.eq(a, 1)
+    end
+)
+demo.editor.deliver(
+    db.id("01a1f955-a7e1-7183-9972-6eacbb2e57b6")
+    db.doc([
+        text.para([
+            "The receiver-side dispatch: one clause, a try chain unifying the event against each shape the field handles — press, drag, key — with the catch-all no-op (the release inside the grab, the click it commits, the focus pairs) as the final else, because delivery is exactly what the view's context asked for and the grab's stream includes events the field ignores; the press already placed the caret, so a post-drag release commit must not collapse the selection. Single-solution like the key dispatch: the writes are effects (",
+            text.link("adr/0048-code-in-db-landing.md", ["ADR-0048, stage 2"]),
+            "'s enumeration would multiply them). The runtime translates the routed envelope into ",
+            text.code("use"),
+            " sends (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            " decision 5); until the interactive-morphs wiring lands, the prototype delivers against explicitly established provides — which is what the test attr scripts."
+        ])
+    ])
+    [state, ev, cell]::
+        try ev = ui.event.pointer.down(pt)
+        then demo.editor.down(state, pt, cell)
+        else try ev = ui.event.pointer.move(pt)
+             then demo.editor.drag(state, pt, cell)
+             else try ev = ui.event.key(text, mods)
+                  then demo.editor.key(state, text, mods)
+                  else ok()
+                  end
+             end
+        end
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "", 0, 0)
+        provide(
+            evt1::
+                demo.editor.deliver(e, evt1, 8.0)
+            end,
+            [use(ui.event.key("h", {}))]
+        )
+        provide(
+            evt2::
+                demo.editor.deliver(e, evt2, 8.0)
+            end,
+            [use(ui.event.key("i", {}))]
+        )
+        provide(
+            evt3::
+                demo.editor.deliver(e, evt3, 8.0)
+            end,
+            [use(ui.event.key("backspace", _))]
+        )
+        provide(
+            evt4::
+                demo.editor.deliver(e, evt4, 8.0)
+            end,
+            [use(ui.event.key("!", {ui.event.mod.shift()}))]
+        )
+        provide(
+            evt5::
+                demo.editor.deliver(e, evt5, 8.0)
+            end,
+            [use(ui.event.focus.gained())]
+        )
+        test.ok(db.datom(e, morph.value(), "h!"))
+        db.datom(e, demo.editor.caret(), c)
+        db.datom(e, demo.editor.anchor(), a)
+        test.eq(c, 2)
+        test.eq(a, 2)
+    end
+)
+demo.editor.view(
+    db.id("01a1f955-a7e1-7183-9972-6eadbef971a8")
+    db.doc([
+        text.para([
+            "The reference field's element tree: one editing section — the capture set naming what it handles, the ",
+            text.code("ui.section.caret"),
+            " prop placing the compositor's caret bar at the caret index's cell — with the selection rect (anchor ≠ caret) drawn under the buffer text. All geometry is monospace-cell arithmetic over the published metrics at the given ",
+            text.code("cell"),
+            " width; the prop rides unconditionally, the focus gate deciding visibility (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+        text.para([
+            "The field is a ",
+            text.code("view()"),
+            " entity: its render clause wraps this ",
+            text.code("demo.editor.view(tree, morph, cell)"),
+            " spelling with the cell read from the morph's extra data, and its handle clause dispatches to ",
+            text.code("demo.editor.deliver"),
+            " the same way — the ADR-0053 state entity folded into a morph, the buffer as ",
+            text.code("morph.value"),
+            " (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            ")."
+        ])
+    ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, demo.editor.cell(), cell)
+        demo.editor.view(tree, morph, cell)
+    end
+
+    view.handle(morph, event)::
+        db.datom(morph, demo.editor.cell(), cell)
+        demo.editor.deliver(morph, event, cell)
+    end
+    [out, state, cell]::
+        db.datom(state, morph.value(), s)
+        db.datom(state, demo.editor.caret(), c)
+        db.datom(state, demo.editor.anchor(), a)
+        ord.min(lo, a, c)
+        ord.max(hi, a, c)
+        cx = c * cell
+        sx = lo * cell
+        span = hi - lo
+        sw = span * cell
+        out = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(240.0, 8.0)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+                )
+                ui.section.caret() => ui.caret(ui.position(cx, 0.0), 8.0)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(sx, 0.0)
+                    ui.rect.size() => ui.size(sw, 8.0)
+                    ui.rect.style() => demo.style.select()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(0.0, 0.0)
+                    ui.text.style() => demo.style.field()
+                }, s)
+            ]
+        )
+    end
+
+    test()::
+        uuid.now(e)
+        demo.editor.write(e, "hello", 1, 3)
+        demo.editor.view(tree, e, 8.0)
+        ui.section(props, children) = tree
+        map.get(ok(ui.capture(kinds)), props, ui.section.capture())
+        test.eq(
+            {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()},
+            kinds
+        )
+        map.get(ok(ui.caret(cp, ch)), props, ui.section.caret())
+        test.eq(cp, ui.position(8.0, 0.0))
+        test.eq(ch, 8.0)
+        children = [sel, txt]
+        ui.rect(rprops) = sel
+        map.get(ok(ui.size(16.0, 8.0)), rprops, ui.rect.size())
+        ui.text(_, s) = txt
+        test.eq("hello", s)
+    end
+)
+demo.board.label(
+    db.id("01a20a17-7f8c-7667-8b7c-b57f9d9dc809")
+    db.doc([
+        text.para([
+            "The board's display name: the string the inspector's render shows for the presented board. Extra data on the board entity — the ",
+            text.code("demo.link.label"),
+            " precedent, the board-title convention for labels synthesized from the board itself still waiting for the vocabulary decision. Absent label: the inspector renders ",
+            text.code("\"?\""),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+
+demo.selected(
+    db.id("01a20a17-7f8c-7667-8b7c-b580b621ad0f")
+    db.doc([
+        text.para([
+            "The demo's selection: the screen's currently picked morph, stored as a ref on the screen entity and read by the inspector's render. Set by selectable views' ",
+            text.code("view.handle"),
+            " clauses through the standing command flow (",
+            text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]),
+            ") — chrome reading database state, cross-morph communication through the database. A demo-layer convention, not protocol vocabulary: the gesture-based ",
+            text.code("ui.event.selected"),
+            " (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            ") remains the pinned follow-up, and focus is display state no view can read — the ",
+            text.code("SetFocus"),
+            " mechanic never enters the checkout."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+)
+
+
+demo.inspector.home(
+    db.id("01a20a17-7f8c-7667-8b7c-b5826805bcbc")
+    db.doc([
+        text.para([
+            "The inspector's navigation target: the board ref its home button presents. Extra data on the inspector morph — the link label's precedent; the view never names ",
+            text.code("demo.board"),
+            " in code, because a runtime ident record is not a glossary definition and the clause must load and run in any checkout that seeds the morph."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+)
+
+demo.doc(
+    db.id("01a20a17-7f8c-7667-8b7c-b5835017d5f7")
+    db.doc([
+        text.para([
+            "The document morph's view: a morph whose ",
+            text.code("morph.value"),
+            " is a structured-text document — the ",
+            text.code("text.*"),
+            " block/inline vocabulary (",
+            text.link("adr/0035-structured-text.md", ["ADR-0035"]),
+            ") — laid out by the standard doc view on a card, the ",
+            text.code("demo.doc.scene"),
+            " framing at morph scale (foreground text is unreadable on the board's background). The view's tree is frame-local and clipped to ",
+            text.code("morph.size"),
+            ", so a seeded morph carries a generous height and the slack rides the derived extent harmlessly (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            ")."
+        ])
+    ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, morph.value(), doc)
+        db.datom(morph, morph.size(), size(w, h))
+        ui.doc.view(rendered, doc, w - 16.0)
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(0.0, 0.0)
+                    ui.rect.size() => ui.size(w, h)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(8.0, 8.0)
+                        ui.section.size() => ui.size(w - 16.0, h - 16.0)
+                    },
+                    [rendered]
+                )
+            ]
+        )
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, morph.value(), [text.heading(["Hi"]), text.para(["a body line"])]]
+            [m, morph.size(), size(80.0, 60.0)]
+        ])
+        db.datom(demo.doc(), view.render(), clause)
+        apply([tree, m], clause)
+        ui.section(props, children) = tree
+        map.get(ok(ui.size(w, _)), props, ui.section.size())
+        test.eq(80.0, w)
+        children = [card, wrapper]
+        ui.rect(cprops) = card
+        map.get(ok(ui.size(cw, ch)), cprops, ui.rect.size())
+        test.eq(80.0, cw)
+        test.eq(60.0, ch)
+        ui.section(wprops, wkids) = wrapper
+        map.get(ok(ui.size(ww, wh)), wprops, ui.section.size())
+        test.eq(64.0, ww)
+        test.eq(44.0, wh)
+        wkids = [rendered]
+        ui.section(_, bkids) = rendered
+        bkids = [hsec, psec]
+        ui.section(_, hels) = hsec
+        hels = [htxt]
+        ui.text(_, "Hi") = htxt
+    end
+)
+
+demo.shape(
+    db.id("01a20a17-7f8c-7667-8b7c-b5849a5e66be")
+    db.doc([
+        text.para([
+            "The selectable shape: a labeled card that selects itself on click — the label the morph's ",
+            text.code("morph.value"),
+            " string, the ",
+            text.code("demo.card"),
+            " value-driven precedent. The capture set names both ",
+            text.code("pointer.down"),
+            " and ",
+            text.code("click"),
+            " — the press so the card wins the pointer stream from the board plane's pan capture (a click-only section loses its press to the plane, which grabs and pans, and the release-inside click commit addresses the grabber; ",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            " and ",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            "). The handler finds the screen through the shape's own board — ",
+            text.code("morph.parent"),
+            " first, then the screen presenting it, one solution each — and writes the screen's ",
+            text.code("demo.selected"),
+            " through the ",
+            text.code("demo.editor.clear"),
+            " retraction discipline: one cardinality-one update, the command flow's ordinary path, the handler single-solution by construction (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+    ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, morph.value(), s)
+        db.datom(morph, morph.size(), size(w, h))
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(4.0, 4.0)
+                    ui.rect.size() => ui.size(w - 8.0, h - 8.0)
+                    ui.rect.style() => demo.style.swatch()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(10.0, 12.0)
+                    ui.text.style() => demo.style.body()
+                }, s)
+            ]
+        )
+    end
+
+    view.handle(morph, event)::
+        try event = ui.event.click(_)
+        then
+            db.datom(morph, morph.parent(), b)
+            db.datom(s, screen.board(), b)
+            demo.editor.clear(s, demo.selected())
+            db.transact(_, [[s, demo.selected(), morph]])
+        else ok()
+        end
+    end
+
+    test()::
+        uuid.now(screen)
+        uuid.now(board)
+        uuid.now(shape)
+        db.transact(_, [
+            [screen, screen.size(), size(280.0, 140.0)]
+            [screen, screen.board(), board]
+            [shape, morph.view(), demo.shape()]
+            [shape, morph.position(), point(10.0, 10.0)]
+            [shape, morph.size(), size(96.0, 40.0)]
+            [shape, morph.parent(), board]
+            [shape, morph.value(), "alpha"]
+        ])
+        db.datom(demo.shape(), view.render(), rclause)
+        apply([tree, shape], rclause)
+        ui.section(props, _) = tree
+        map.get(ok(ui.capture(kinds)), props, ui.section.capture())
+        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
+        db.datom(demo.shape(), view.handle(), hclause)
+        provide(evt:: apply([shape, evt], hclause) end, [use(ui.event.click(ui.position(10.0, 10.0)))])
+        db.datom(screen, demo.selected(), picked)
+        test.eq(shape, picked)
+    end
+)
+
+demo.inspector(
+    db.id("01a20a17-7f8c-7667-8b7c-b58511e1d67b")
+    db.doc([
+        text.para([
+            "The inspector: the demo's viewport-fixed chrome — a screen-parented morph whose render reads the checkout and whose home button navigates. The board line shows the presented board's ",
+            text.code("demo.board.label"),
+            ", the pick line shows the selected morph's ",
+            text.code("morph.value"),
+            " (",
+            text.code("demo.selected"),
+            " on the screen; absent: ",
+            text.code("\"nothing\""),
+            "), each with a fallback for absent data. The screen is found through the chrome's own ",
+            text.code("morph.parent"),
+            " — the handle single-solution by construction (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            "), a free-entity screen scan's concurrent solutions racing their own retracts under the constraint checks being exactly the shape to avoid. Navigation is the board link's handler with the target from ",
+            text.code("demo.inspector.home"),
+            " — clear-then-reassert ",
+            text.code("screen.board"),
+            " and ",
+            text.code("screen.origin"),
+            ", three commands, one quiescent batch (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            "). Chrome re-renders with every batch, so pan and board switches repaint it in place (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            ")."
+        ])
+    ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, morph.size(), size(w, h))
+        db.datom(morph, morph.parent(), s)
+        db.datom(s, screen.board(), b)
+        try db.datom(b, demo.board.label(), name)
+        then ok()
+        else name = "?"
+        end
+        try db.datom(s, demo.selected(), sel)
+        then
+            try db.datom(sel, morph.value(), lbl)
+            then ok()
+            else lbl = "?"
+            end
+        else lbl = "nothing"
+        end
+        string.concat(boardline, "board: ", name)
+        string.concat(pickline, "picked: ", lbl)
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(0.0, 0.0)
+                    ui.rect.size() => ui.size(w, h)
+                    ui.rect.style() => demo.style.panel()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(12.0, 12.0)
+                    ui.text.style() => demo.style.body()
+                }, "inspector")
+                ui.line({
+                    ui.line.style() => demo.style.rule()
+                }, ui.position(8.0, 32.0), ui.position(w - 12.0, 32.0))
+                ui.text({
+                    ui.text.position() => ui.position(12.0, 36.0)
+                    ui.text.style() => demo.style.body()
+                }, boardline)
+                ui.text({
+                    ui.text.position() => ui.position(12.0, 52.0)
+                    ui.text.style() => demo.style.body()
+                }, pickline)
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(12.0, h - 36.0)
+                        ui.section.size() => ui.size(w - 24.0, 24.0)
+                        ui.section.capture() => ui.capture(
+                            {ui.event.pointer.down(), ui.event.click()}
+                        )
+                    },
+                    [
+                        ui.rect({
+                            ui.rect.position() => ui.position(4.0, 4.0)
+                            ui.rect.size() => ui.size(w - 40.0, 16.0)
+                            ui.rect.style() => demo.style.card()
+                        })
+                        ui.text({
+                            ui.text.position() => ui.position(28.0, 4.0)
+                            ui.text.style() => demo.style.body()
+                        }, "home")
+                    ]
+                )
+            ]
+        )
+    end
+
+    view.handle(morph, event)::
+        try event = ui.event.click(_)
+        then
+            db.datom(morph, demo.inspector.home(), home)
+            db.datom(morph, morph.parent(), s)
+            demo.editor.clear(s, screen.board())
+            demo.editor.clear(s, screen.origin())
+            db.transact(_, [
+                [s, screen.board(), home]
+                [s, screen.origin(), point(0.0, 0.0)]
+            ])
+        else ok()
+        end
+    end
+
+    test()::
+        uuid.now(screen)
+        uuid.now(home)
+        uuid.now(elsewhere)
+        uuid.now(shape)
+        uuid.now(insp)
+        db.transact(_, [
+            [screen, screen.size(), size(136.0, 160.0)]
+            [screen, screen.board(), elsewhere]
+            [screen, screen.origin(), point(12.0, 34.0)]
+            [elsewhere, demo.board.label(), "away"]
+            [home, demo.board.label(), "home"]
+            [insp, morph.view(), demo.inspector()]
+            [insp, morph.position(), point(336.0, 8.0)]
+            [insp, morph.size(), size(136.0, 160.0)]
+            [insp, morph.parent(), screen]
+            [insp, demo.inspector.home(), home]
+        ])
+        db.datom(demo.inspector(), view.render(), rclause)
+        apply([tree, insp], rclause)
+        ui.section(_, kids) = tree
+        kids = [bg, title, rule, bline, pline, btn]
+        ui.text(_, "inspector") = title
+        ui.text(_, "board: away") = bline
+        ui.text(_, "picked: nothing") = pline
+        ui.section(bprops, _) = btn
+        map.get(ok(ui.capture(kinds)), bprops, ui.section.capture())
+        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
+        db.transact(_, [
+            [shape, morph.value(), "alpha"]
+            [screen, demo.selected(), shape]
+        ])
+        apply([tree2, insp], rclause)
+        ui.section(_, kids2) = tree2
+        kids2 = [_, _, _, _, pline2, _]
+        ui.text(_, "picked: alpha") = pline2
+        db.datom(demo.inspector(), view.handle(), hclause)
+        provide(evt:: apply([insp, evt], hclause) end, [use(ui.event.click(ui.position(40.0, 8.0)))])
+        db.datom(screen, screen.board(), presented)
+        test.eq(home, presented)
+        db.datom(screen, screen.origin(), at)
+        test.eq(point(0.0, 0.0), at)
+    end
+)
+
+demo.gallery(
+    db.id("01a20a17-7f8c-7667-8b7c-b586d864c1dd")
+    db.doc([
+        text.para([
+            "The graphics board's static showcase: one morph whose render composes the display protocol's primitives inside its frame — the shared ",
+            text.code("demo.style.*"),
+            " and ",
+            text.code("demo.pattern.gray50"),
+            " entities referenced by ref, the ",
+            text.code("demo.gradient"),
+            " image, the outset stroke of ",
+            text.code("ui.line"),
+            " against the inset border-box of ",
+            text.code("ui.rect"),
+            " with corner rounding. The ",
+            text.code("demo.scene"),
+            " clause's rendering grammar at morph scale; the interactive shapes beside it are ",
+            text.code("demo.shape"),
+            " morphs."
+        ])
+    ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, morph.size(), size(w, h))
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(4.0, 4.0)
+                    ui.rect.size() => ui.size(w - 8.0, h - 8.0)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(12.0, 12.0)
+                    ui.text.style() => demo.style.body()
+                }, "primitives")
+                ui.line({
+                    ui.line.style() => demo.style.rule()
+                }, ui.position(8.0, 32.0), ui.position(w - 16.0, 32.0))
+                ui.rect({
+                    ui.rect.position() => ui.position(12.0, 40.0)
+                    ui.rect.size() => ui.size(48.0, 48.0)
+                    ui.rect.style() => demo.style.swatch()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(12.0, 96.0)
+                    ui.text.style() => demo.style.body()
+                }, "pattern")
+                ui.image({
+                    ui.image.position() => ui.position(84.0, 56.0)
+                    ui.image.image() => demo.gradient()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(76.0, 96.0)
+                    ui.text.style() => demo.style.body()
+                }, "image")
+                ui.rect({
+                    ui.rect.position() => ui.position(132.0, 40.0)
+                    ui.rect.size() => ui.size(44.0, 48.0)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(132.0, 96.0)
+                    ui.text.style() => demo.style.body()
+                }, "rounded")
+                ui.line({
+                    ui.line.style() => demo.style.example()
+                }, ui.position(12.0, 120.0), ui.position(120.0, 120.0))
+                ui.text({
+                    ui.text.position() => ui.position(12.0, 132.0)
+                    ui.text.style() => demo.style.body()
+                }, "3px, outset")
+            ]
+        )
+    end
+
+    test()::
+        uuid.now(g)
+        db.transact(_, [[g, morph.size(), size(200.0, 160.0)]])
+        db.datom(demo.gallery(), view.render(), clause)
+        apply([tree, g], clause)
+        ui.section(props, kids) = tree
+        map.get(ok(ui.size(w, hh)), props, ui.section.size())
+        test.eq(200.0, w)
+        list.length(n, kids)
+        test.ok(n > 6)
+    end
+)

@@ -266,8 +266,13 @@ pub extern "C" fn ment_session_new(log_ptr: *const u8, log_len: u32, dev: u32) -
         return fail(e);
     }
     if log_bytes.is_empty() {
-        // Fresh machine: the demo seed — screen, board, morphs (ADR-0054).
-        // The seed's commits are the log's first user frames.
+        // Fresh machine: the demo data file (bundled; seed-once — though on
+        // a fresh log it always lands) then the demo seed — screen, boards,
+        // morphs (ADR-0054). The seed's commits are the log's first user
+        // frames.
+        if let Err(e) = crate::runtime::load_bundled_demo(&mut driver.machine, dev != 0) {
+            return fail(e);
+        }
         if let Err(e) = crate::runtime::seed_demo(&mut driver.machine) {
             return fail(e);
         }

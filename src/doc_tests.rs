@@ -294,6 +294,7 @@ fn provide_and_catch_examples_execute() {
 #[test]
 fn text_editing_gesture_end_to_end() {
     let text = read_doc(crate::validator::GLOSSARY_PATH);
+    let demo = read_doc(crate::validator::DEMO_PATH);
     let run = |machine: &mut crate::interp::machine::Machine, src: &str| -> Vec<Solution> {
         let items = parse_top(src).expect("editor source parses");
         let (p, named) =
@@ -311,7 +312,7 @@ fn text_editing_gesture_end_to_end() {
             .map(|(_, v)| v.clone())
             .unwrap_or_else(|| panic!("solution binds no {name}"))
     };
-    let mut machine = crate::glossary::load_glossary_machine(&text);
+    let mut machine = crate::glossary::load_machine_with(&[&text, &demo]);
 
     // The state entity: one write of the boundary-internal path (test
     // setup, ADR-0049 decision 5's boundary-internal arm). ADR-0054's
@@ -585,7 +586,7 @@ fn event_use_source(ev: &crate::render::Event) -> String {
 fn event_delivery_rides_use_sends() {
     let text = read_doc(crate::validator::GLOSSARY_PATH);
     let run = |src: &str| -> Vec<Solution> {
-        let mut machine = crate::glossary::load_glossary_machine(&text);
+        let mut machine = crate::glossary::load_machine_with(&[&text]);
         let items = parse_top(src).expect("event delivery source parses");
         let (p, named) = crate::interp::lower::lower(&items, &mut machine.idents)
             .expect("event delivery source lowers");
@@ -642,7 +643,7 @@ fn event_delivery_rides_use_sends() {
 }
 
 fn m_ident(text: &str, name: &str) -> uuid::Uuid {
-    let machine = crate::glossary::load_glossary_machine(text);
+    let machine = crate::glossary::load_machine_with(&[text]);
     *machine
         .checkout
         .entities_by_value(
@@ -1222,6 +1223,15 @@ fn glossary_lint() {
     }
 }
 
+/// The demo data file lints too — as data: db.doc is optional, every
+/// other rule (item heads resolve, db.doc shapes, db.shape arities) stands.
+#[test]
+fn demo_data_lint() {
+    if let Err(e) = crate::validator::lint_demo() {
+        panic!("demo.mnt lint failed: {e}");
+    }
+}
+
 /// AC.6 — no legacy string-scanner symbols remain in `src/main.rs`
 /// (read-own-source pattern, same as reading GLOSSARY_PATH). Scoped to
 /// main.rs deliberately: validator.rs legitimately uses some of these names
@@ -1405,9 +1415,14 @@ fn glossary_entry_count() {
     // 3 more for ADR-0057: ui.pattern.dither50 and ui.style.shadow (the
     // driver's chrome-shadow resources) and demo.style.panel (the
     // inspector's full-bleed chrome style)
+    // −41 for the demo data split: the whole demo namespace moved to
+    // docs/demo.mnt (the demo data file — the renderer demo scene's design
+    // tokens and golden scenes, the boards' views and extra-data attrs),
+    // where db.doc is optional and the loader seeds once; vocabulary
+    // stays, demo data seeds
     assert_eq!(
         entries.len(),
-        332,
+        291,
         "glossary entry count changed; update this test deliberately"
     );
 }
@@ -1967,7 +1982,8 @@ fn adr_0017_recorded() {
 #[test]
 fn dbg_dump_insert_attrs() {
     let text = read_doc(crate::validator::GLOSSARY_PATH);
-    let machine = crate::glossary::load_glossary_machine(&text);
+    let demo = read_doc(crate::validator::DEMO_PATH);
+    let machine = crate::glossary::load_machine_with(&[&text, &demo]);
     let e = *machine
         .checkout
         .entities_by_value(

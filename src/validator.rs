@@ -329,15 +329,38 @@ fn validate_block_list(blocks: &[crate::ast::Spanned<Ast>], ctx: &str, errors: &
 /// shape-required entities carry `db.shape`; `db.doc` values are strings or
 /// well-formed structured-text block lists (ADR-0035).
 pub fn validate(entries: &[Entry]) -> Result<(), String> {
+    validate_impl(entries, entries.len())
+}
+
+/// Validate data-only entries: everything `validate` checks except the
+/// `db.doc` presence requirement. Application data may document itself
+/// only where it has something to say — vocabulary still must define its
+/// entries; data can just be data.
+pub fn validate_data(entries: &[Entry]) -> Result<(), String> {
+    validate_impl(entries, 0)
+}
+
+/// Validate the glossary entries together with the demo data file's
+/// entries: heads and idents resolve against the union (the data file
+/// rides the vocabulary), while the `db.doc` presence rule applies to the
+/// glossary entries only ([`validate_data`]'s exemption, scoped by file).
+pub fn validate_glossary_and_data(glossary: &[Entry], data: &[Entry]) -> Result<(), String> {
+    let mut all = glossary.to_vec();
+    all.extend_from_slice(data);
+    validate_impl(&all, glossary.len())
+}
+
+fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), String> {
     let mut errors: Vec<String> = Vec::new();
     let heads: Vec<&str> = entries.iter().map(|e| e.head.as_str()).collect();
 
-    for entry in entries {
-        // 1. db.doc presence
-        if !entry
-            .items
-            .iter()
-            .any(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.doc"))
+    for (index, entry) in entries.iter().enumerate() {
+        // 1. db.doc presence (vocabulary only — data entries are exempt)
+        if index < doc_required_up_to
+            && !entry
+                .items
+                .iter()
+                .any(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.doc"))
         {
             errors.push(format!("entry {} is missing db.doc", entry.head));
         }
@@ -575,6 +598,11 @@ pub fn code_fences(doc: &str) -> Result<Vec<&str>, String> {
 
 pub const GLOSSARY_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/glossary.mnt");
 
+/// The demo data file (docs/demo.mnt): the demo namespace's entities —
+/// vocabulary's data-shaped counterpart. Validated with [`validate_data`]
+/// (db.doc optional), loaded seed-once by the runtime.
+pub const DEMO_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/demo.mnt");
+
 /// Full pipeline: parse the glossary data file directly (it is pure
 /// DB-notation — no markdown fences) and validate.
 pub fn lint_glossary() -> Result<(), String> {
@@ -594,6 +622,36 @@ fn lint_glossary_data(data: &str) -> Result<(), String> {
         return Err("no entries parsed from glossary".into());
     }
     validate(&entries)
+}
+
+/// Full pipeline for the demo data file: parse docs/demo.mnt directly (it
+/// is pure DB-notation — no markdown fences) and validate as data
+/// (`db.doc` optional; every other rule — item heads resolve, db.doc
+/// shapes, db.shape arities — stands).
+/// Full pipeline for the demo data file: parse docs/demo.mnt and validate
+/// against the union with the glossary — the demo entries reference the
+/// vocabulary, so their idents (and their db.doc prose's text.* shapes)
+/// resolve against both files; the db.doc presence rule stays scoped to
+/// the glossary ([`validate_data`]'s exemption, scoped by file).
+pub fn lint_demo() -> Result<(), String> {
+    let glossary = std::fs::read_to_string(GLOSSARY_PATH)
+        .map_err(|e| format!("cannot read {GLOSSARY_PATH}: {e}"))?;
+    let doc =
+        std::fs::read_to_string(DEMO_PATH).map_err(|e| format!("cannot read {DEMO_PATH}: {e}"))?;
+    let parse = |text: &str, what: &str| -> Result<Vec<Entry>, String> {
+        parse_entries(text).map_err(|e| {
+            e.iter()
+                .map(|e| format!("{what} parse error at byte {}: {}", e.span.start, e.message))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+    };
+    let base = parse(&glossary, "glossary")?;
+    let data = parse(&doc, "demo.mnt")?;
+    if data.is_empty() {
+        return Err("no entries parsed from the demo data file".into());
+    }
+    validate_glossary_and_data(&base, &data)
 }
 
 /// Validate DB-notation example fences embedded in a markdown doc: parse

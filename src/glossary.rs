@@ -1647,22 +1647,25 @@ fn resolve_clause_head(
 // that deterministic environment first; database predicates would couple tests
 // to the loaded glossary's own datoms (the session basis IS the loaded
 // file), so write-side assertions want their own fixture story first.
-/// Load `text` into a fresh machine and sync the session ident table
-/// (the `:load` walk, ADR-0023(a)). Panics on a load failure (callers feed
-/// it known-good text; load errors are the loader's own tests' business).
-/// The shared setup for every glossary-consuming runner — the test-attr
-/// runner and the screenshot manifest runner (`render-demo --bless`, so
-/// this is runtime code, not test code).
-pub(crate) fn load_glossary_machine(text: &str) -> crate::interp::machine::Machine {
+/// Load each source in order into a fresh machine and sync the session
+/// ident table (the `:load` walk, ADR-0023(a)). Panics on a load failure
+/// (callers feed it known-good text; load errors are the loader's own
+/// tests' business). The shared setup for every glossary-consuming runner
+/// — the test-attr runner and the screenshot runner (`render-demo --bless`,
+/// so this is runtime code, not test code). Multi-source callers load the
+/// vocabulary first so a later source's idents resolve against it.
+pub(crate) fn load_machine_with(texts: &[&str]) -> crate::interp::machine::Machine {
     let mut m = crate::interp::machine::Machine::new();
-    load_glossary_into(
-        &mut m.db,
-        &mut m.checkout,
-        text,
-        None,
-        crate::db::TxStamp::Fresh,
-    )
-    .unwrap_or_else(|e| panic!("glossary load failed: {e:?}"));
+    for text in texts {
+        load_glossary_into(
+            &mut m.db,
+            &mut m.checkout,
+            text,
+            None,
+            crate::db::TxStamp::Fresh,
+        )
+        .unwrap_or_else(|e| panic!("glossary load failed: {e:?}"));
+    }
     // The direct load bypasses the command channel (the boundary-internal
     // write path, ADR-0049 decision 5), so the running
     // task's read snapshot must be advanced by hand (ADR-0045 decision
@@ -1682,9 +1685,22 @@ pub(crate) fn load_glossary_machine(text: &str) -> crate::interp::machine::Machi
     m
 }
 
+/// The native harness's setup: the disk glossary plus the disk demo data
+/// file, loaded in order onto one fresh machine — the vocabulary first, so
+/// the demo entries' idents resolve against it. Reading from disk (not the
+/// bundled constants) keeps the dev loop rebuild-free; the drift tests
+/// keep the bundled copies honest by construction (they ARE the files).
+/// Panics on a load failure (same contract as [`load_machine_with`]).
+pub(crate) fn load_disk_machine() -> crate::interp::machine::Machine {
+    let glossary =
+        std::fs::read_to_string(crate::validator::GLOSSARY_PATH).expect("glossary readable");
+    let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).expect("demo data readable");
+    load_machine_with(&[&glossary, &demo])
+}
+
 #[cfg(test)]
 pub(crate) mod test_runner {
-    use crate::glossary::load_glossary_machine;
+    use super::load_machine_with;
     use crate::interp::machine::Machine;
     use crate::interp::printer;
 
@@ -1720,8 +1736,8 @@ pub(crate) mod test_runner {
     /// Load `text` and run every `test` attr clause, in EAVT datom order.
     /// Panics on a load failure (the harness's input is known-good; load
     /// errors are the loader's own tests' business).
-    pub(crate) fn run_glossary_tests(text: &str) -> Vec<TestOutcome> {
-        let mut m = load_glossary_machine(text);
+    pub(crate) fn run_test_attrs(texts: &[&str]) -> Vec<TestOutcome> {
+        let mut m = load_machine_with(texts);
         // the `test` attr entity: resolve through the loaded db.ident datoms
         let test_attr = m
             .checkout
@@ -2789,9 +2805,11 @@ splat.param(
     #[test]
     fn glossary_test_attrs_pass() {
         // the executable-test-suite pin: every `test()` attr in the real
-        // glossary passes, and range.to's documented clause is among them
+        // glossary — and in the demo data file, whose entries ride the same
+        // machinery — passes, and range.to's documented clause is among them
         let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
-        let outcomes = test_runner::run_glossary_tests(&text);
+        let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).unwrap();
+        let outcomes = test_runner::run_test_attrs(&[&text, &demo]);
         assert!(!outcomes.is_empty(), "the glossary carries no test attrs");
         for o in &outcomes {
             assert!(
@@ -2805,6 +2823,10 @@ splat.param(
         assert!(
             outcomes.iter().any(|o| o.entity == "range.to"),
             "range.to's documented test clause must run: {outcomes:?}"
+        );
+        assert!(
+            outcomes.iter().any(|o| o.entity.starts_with("demo.")),
+            "the demo data file's test attrs must run alongside the glossary's: {outcomes:?}"
         );
     }
 
@@ -2823,7 +2845,7 @@ splat.param(
             + "    test():: test.fail(ok()) end\n"
             + ")\n"
             + "zero(db.id(\"a1400000-0000-4000-8000-0000000000a3\") db.doc(\"z\") test():: fail() end)\n";
-        let outcomes = test_runner::run_glossary_tests(&text);
+        let outcomes = test_runner::run_test_attrs(&[&text]);
         let by_entity = |name: &str| -> Vec<&test_runner::TestOutcome> {
             outcomes.iter().filter(|o| o.entity == name).collect()
         };
