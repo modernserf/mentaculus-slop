@@ -6,7 +6,7 @@
 //!
 //! The contract, per ADR-0054:
 //!
-//! **Assemble** — the scene root is the screen's (the boot-seeded
+//! **Assemble** — the scene root is the screen's (the demo file's
 //! `screen.root` singleton: `screen.size` the viewport, `screen.origin` the
 //! pan position, `screen.board` the presented board). The root's first child
 //! is the machinery-made **board plane section** — positioned at
@@ -66,8 +66,10 @@ use crate::reconcile::Reconciler;
 use crate::render::{self, Message};
 use crate::value::{Value, ValueData, VarId};
 
-/// The demo seed's handles: the entities later steps (tests, the REPL, the
-/// browser shell) address by name. Three boards (ADR-0055's
+/// The demo's entity handles: the entities later steps (tests, the REPL,
+/// the browser shell) address by name. The demo content is demo.mnt data
+/// now — the boards and morphs are entries with stable pinned ids, so this
+/// is a resolve-by-ident after boot, not a seed. Three boards (ADR-0055's
 /// navigation-as-content): `board` the home board presented on boot — a
 /// welcome document and the two board links — plus the text board (a
 /// structured-text showcase, the editor, the card, its home link) and the
@@ -609,7 +611,6 @@ struct Ids {
     event_pointer_down: uuid::Uuid,
     event_scrolled: uuid::Uuid,
     board_theme: uuid::Uuid,
-    morph_value: uuid::Uuid,
     morph_position: uuid::Uuid,
     morph_size: uuid::Uuid,
     morph_view: uuid::Uuid,
@@ -641,7 +642,6 @@ impl Ids {
             event_pointer_down: id(m, "ui.event.pointer.down")?,
             event_scrolled: id(m, "ui.event.scrolled")?,
             board_theme: id(m, "board.theme")?,
-            morph_value: id(m, "morph.value")?,
             morph_position: id(m, "morph.position")?,
             morph_size: id(m, "morph.size")?,
             morph_view: id(m, "morph.view")?,
@@ -946,392 +946,40 @@ fn subtree_captures(
 }
 
 // ---------------------------------------------------------------------------
-// the demo seed (ADR-0054 follow-up: seeded by an ordinary transaction, not
-// a boot schema frame)
+// the demo entities (the boards and morphs are demo.mnt entries now — the
+// seed transaction is gone; what remains is resolve-by-ident)
 
-/// Seeds the screen, the three boards, and their morphs: the home board
-/// presented on boot (a welcome document plus board links to the text and
-/// graphics boards, ADR-0055's navigation-as-content), the text board (a
-/// structured-text showcase, the reference editor, the card, its home
-/// link), the graphics board (the primitives gallery, two selectable
-/// shapes, its home link), and the inspector — the screen-parented chrome
-/// morph whose home button navigates and whose readout tracks the
-/// presented board and the selection. One transaction, the command
-/// stamped; entities named for source-level addressing (`screen.root`,
-/// `demo.board`, `demo.board.text`, `demo.board.graphics`, `demo.editor`).
-pub fn seed_demo(m: &mut Machine) -> Result<DemoSeed, String> {
-    let ids = Ids::resolve(m)?;
-    let screen = crate::ids::now_v7();
-    let home = crate::ids::now_v7();
-    let text_board = crate::ids::now_v7();
-    let graphics_board = crate::ids::now_v7();
-    let home_doc = crate::ids::now_v7();
-    let link_text = crate::ids::now_v7();
-    let link_graphics = crate::ids::now_v7();
-    let text_doc = crate::ids::now_v7();
-    let editor = crate::ids::now_v7();
-    let card = crate::ids::now_v7();
-    let text_home_link = crate::ids::now_v7();
-    let gallery = crate::ids::now_v7();
-    let shape_a = crate::ids::now_v7();
-    let shape_b = crate::ids::now_v7();
-    let graphics_home_link = crate::ids::now_v7();
-    let inspector = crate::ids::now_v7();
-    let doc_view = id(m, "demo.doc")?;
-    let editor_view = id(m, "demo.editor.view")?;
-    let card_view = id(m, "demo.card")?;
-    let link_view = id(m, "demo.link")?;
-    let shape_view = id(m, "demo.shape")?;
-    let gallery_view = id(m, "demo.gallery")?;
-    let inspector_view = id(m, "demo.inspector")?;
-    let theme = id(m, "demo.theme.classic")?;
-    let board_label = id(m, "demo.board.label")?;
-    let link_label = id(m, "demo.link.label")?;
-    let inspector_home = id(m, "demo.inspector.home")?;
-    let editor_cell = id(m, "demo.editor.cell")?;
-    let editor_caret = id(m, "demo.editor.caret")?;
-    let editor_anchor = id(m, "demo.editor.anchor")?;
-    let text_heading = id(m, "text.heading")?;
-    let text_para = id(m, "text.para")?;
-    let text_items = id(m, "text.items")?;
-    let text_em = id(m, "text.em")?;
-    let text_strong = id(m, "text.strong")?;
-    let text_code = id(m, "text.code")?;
-    let text_link = id(m, "text.link")?;
-    let str_val = |s: &str| Value::string(s.to_string());
-    let runs = |r: Vec<Value>| Value::list(r);
-    let heading_block = |list: Value| Value::box_(text_heading, vec![list]);
-    let para_block = |list: Value| Value::box_(text_para, vec![list]);
-    let items_block = |rs: Vec<Vec<Value>>| {
-        Value::box_(
-            text_items,
-            vec![Value::list(
-                rs.into_iter().map(|r| Value::list(r)).collect::<Vec<_>>(),
-            )],
-        )
-    };
-    let mut batch: Vec<(crate::db::Op, uuid::Uuid, uuid::Uuid, Value)> = Vec::new();
-    macro_rules! assert {
-        ($e:expr, $a:expr, $v:expr) => {
-            batch.push((crate::db::Op::Assert, $e, $a, $v))
-        };
-    }
-
-    // The screen singleton: 480×280, presenting the home board.
-    assert!(screen, crate::idents::DB_IDENT, str_val("screen.root"));
-    assert!(screen, ids.screen_size, geometry(ids.size, 480.0, 280.0));
-    assert!(screen, ids.screen_origin, geometry(ids.point, 0.0, 0.0));
-    assert!(screen, ids.screen_board, Value::box_(home, Vec::new()));
-
-    // The boards: no stored geometry (ADR-0055); theme + display label.
-    assert!(home, crate::idents::DB_IDENT, str_val("demo.board"));
-    assert!(home, ids.board_theme, Value::box_(theme, Vec::new()));
-    assert!(home, board_label, str_val("home"));
-    assert!(
-        text_board,
-        crate::idents::DB_IDENT,
-        str_val("demo.board.text")
-    );
-    assert!(text_board, ids.board_theme, Value::box_(theme, Vec::new()));
-    assert!(text_board, board_label, str_val("text"));
-    assert!(
-        graphics_board,
-        crate::idents::DB_IDENT,
-        str_val("demo.board.graphics")
-    );
-    assert!(
-        graphics_board,
-        ids.board_theme,
-        Value::box_(theme, Vec::new())
-    );
-    assert!(graphics_board, board_label, str_val("graphics"));
-
-    // The home board: a welcome document plus the two board links.
-    let welcome = Value::list(vec![
-        heading_block(runs(vec![str_val("Mentaculus")])),
-        para_block(runs(vec![str_val(
-            "This is a board — a large two-dimensional space the viewport pans over. Everything on it is a morph: a value plus a view, positioned in the database.",
-        )])),
-        para_block(runs(vec![str_val(
-            "The panel at the right is viewport-fixed chrome — a screen morph. It stays put while the board pans, and it survives board switches.",
-        )])),
-        para_block(runs(vec![str_val(
-            "The two cards below are board links: morphs whose value is another board. Clicking one presents that board; the chrome's home button and each board's own home link return.",
-        )])),
-    ]);
-    assert!(home_doc, ids.morph_view, Value::box_(doc_view, Vec::new()));
-    assert!(
-        home_doc,
-        ids.morph_position,
-        geometry(ids.point, 24.0, 24.0)
-    );
-    // generous height over the welcome doc's measured extent at the
-    // headline metrics (ADR-0056): 352px of content + frame padding
-    assert!(home_doc, ids.morph_size, geometry(ids.size, 232.0, 368.0));
-    assert!(home_doc, ids.morph_parent, Value::box_(home, Vec::new()));
-    assert!(home_doc, ids.morph_value, welcome);
-    assert!(
-        link_text,
-        ids.morph_view,
-        Value::box_(link_view, Vec::new())
-    );
-    assert!(
-        link_text,
-        ids.morph_position,
-        geometry(ids.point, 24.0, 416.0)
-    );
-    assert!(link_text, ids.morph_size, geometry(ids.size, 96.0, 40.0));
-    assert!(link_text, ids.morph_parent, Value::box_(home, Vec::new()));
-    assert!(
-        link_text,
-        ids.morph_value,
-        Value::box_(text_board, Vec::new())
-    );
-    assert!(link_text, link_label, str_val("text"));
-    assert!(
-        link_graphics,
-        ids.morph_view,
-        Value::box_(link_view, Vec::new())
-    );
-    assert!(
-        link_graphics,
-        ids.morph_position,
-        geometry(ids.point, 136.0, 416.0)
-    );
-    assert!(
-        link_graphics,
-        ids.morph_size,
-        geometry(ids.size, 96.0, 40.0)
-    );
-    assert!(
-        link_graphics,
-        ids.morph_parent,
-        Value::box_(home, Vec::new())
-    );
-    assert!(
-        link_graphics,
-        ids.morph_value,
-        Value::box_(graphics_board, Vec::new())
-    );
-    assert!(link_graphics, link_label, str_val("graphics"));
-
-    // The text board: the structured-text showcase, the editor, the card,
-    // and the home link.
-    let showcase = Value::list(vec![
-        heading_block(runs(vec![str_val("Structured text")])),
-        para_block(runs(vec![
-            str_val(
-                "Documents are values: a list of blocks whose inline content is plain strings or semantic markup — ",
-            ),
-            Value::box_(text_em, vec![Value::list(vec![str_val("stress")])]),
-            str_val(", "),
-            Value::box_(
-                text_strong,
-                vec![Value::list(vec![str_val("weight above em")])],
-            ),
-            str_val(", "),
-            Value::box_(text_code, vec![str_val("no markup hides in strings")]),
-            str_val("."),
-        ])),
-        items_block(vec![
-            vec![str_val("the em run stresses")],
-            vec![str_val("the strong run weighs more")],
-            vec![str_val("the code run is verbatim")],
-        ]),
-        para_block(runs(vec![
-            str_val("Links are values too — this one cites the structured-text decision: "),
-            Value::box_(
-                text_link,
-                vec![
-                    str_val("adr/0035-structured-text.md"),
-                    runs(vec![str_val("ADR-0035")]),
-                ],
-            ),
-            str_val("."),
-        ])),
-        para_block(runs(vec![str_val(
-            "The field below is a live editor morph: click it and type.",
-        )])),
-    ]);
-    assert!(text_doc, ids.morph_view, Value::box_(doc_view, Vec::new()));
-    assert!(
-        text_doc,
-        ids.morph_position,
-        geometry(ids.point, 24.0, 24.0)
-    );
-    // generous height over the showcase's measured extent at the headline
-    // metrics (ADR-0056): 336px of content + frame padding
-    assert!(text_doc, ids.morph_size, geometry(ids.size, 232.0, 352.0));
-    assert!(
-        text_doc,
-        ids.morph_parent,
-        Value::box_(text_board, Vec::new())
-    );
-    assert!(text_doc, ids.morph_value, showcase);
-
-    let buffer = "morphs!";
-    let caret = buffer.chars().count() as i64;
-    assert!(editor, crate::idents::DB_IDENT, str_val("demo.editor"));
-    assert!(editor, ids.morph_view, Value::box_(editor_view, Vec::new()));
-    assert!(editor, ids.morph_position, geometry(ids.point, 24.0, 400.0));
-    assert!(editor, ids.morph_size, geometry(ids.size, 232.0, 16.0));
-    assert!(
-        editor,
-        ids.morph_parent,
-        Value::box_(text_board, Vec::new())
-    );
-    assert!(editor, ids.morph_value, str_val(buffer));
-    assert!(editor, editor_cell, Value::float(8.0));
-    assert!(editor, editor_caret, Value::int(caret));
-    assert!(editor, editor_anchor, Value::int(caret));
-
-    assert!(card, crate::idents::DB_IDENT, str_val("demo.card"));
-    assert!(card, ids.morph_view, Value::box_(card_view, Vec::new()));
-    assert!(card, ids.morph_position, geometry(ids.point, 272.0, 360.0));
-    assert!(card, ids.morph_size, geometry(ids.size, 96.0, 40.0));
-    assert!(card, ids.morph_parent, Value::box_(text_board, Vec::new()));
-    assert!(card, ids.morph_value, str_val("a morph"));
-
-    assert!(
-        text_home_link,
-        ids.morph_view,
-        Value::box_(link_view, Vec::new())
-    );
-    assert!(
-        text_home_link,
-        ids.morph_position,
-        geometry(ids.point, 272.0, 416.0)
-    );
-    assert!(
-        text_home_link,
-        ids.morph_size,
-        geometry(ids.size, 96.0, 40.0)
-    );
-    assert!(
-        text_home_link,
-        ids.morph_parent,
-        Value::box_(text_board, Vec::new())
-    );
-    assert!(
-        text_home_link,
-        ids.morph_value,
-        Value::box_(home, Vec::new())
-    );
-    assert!(text_home_link, link_label, str_val("home"));
-
-    // The graphics board: the primitives gallery, two selectable shapes,
-    // and the home link.
-    assert!(
-        gallery,
-        ids.morph_view,
-        Value::box_(gallery_view, Vec::new())
-    );
-    assert!(gallery, ids.morph_position, geometry(ids.point, 24.0, 24.0));
-    assert!(gallery, ids.morph_size, geometry(ids.size, 200.0, 160.0));
-    assert!(
-        gallery,
-        ids.morph_parent,
-        Value::box_(graphics_board, Vec::new())
-    );
-    assert!(gallery, ids.morph_value, str_val("primitives"));
-
-    assert!(shape_a, ids.morph_view, Value::box_(shape_view, Vec::new()));
-    assert!(
-        shape_a,
-        ids.morph_position,
-        geometry(ids.point, 240.0, 24.0)
-    );
-    assert!(shape_a, ids.morph_size, geometry(ids.size, 96.0, 40.0));
-    assert!(
-        shape_a,
-        ids.morph_parent,
-        Value::box_(graphics_board, Vec::new())
-    );
-    assert!(shape_a, ids.morph_value, str_val("alpha"));
-
-    assert!(shape_b, ids.morph_view, Value::box_(shape_view, Vec::new()));
-    assert!(
-        shape_b,
-        ids.morph_position,
-        geometry(ids.point, 240.0, 80.0)
-    );
-    assert!(shape_b, ids.morph_size, geometry(ids.size, 96.0, 40.0));
-    assert!(
-        shape_b,
-        ids.morph_parent,
-        Value::box_(graphics_board, Vec::new())
-    );
-    assert!(shape_b, ids.morph_value, str_val("beta"));
-
-    assert!(
-        graphics_home_link,
-        ids.morph_view,
-        Value::box_(link_view, Vec::new())
-    );
-    assert!(
-        graphics_home_link,
-        ids.morph_position,
-        geometry(ids.point, 24.0, 200.0)
-    );
-    assert!(
-        graphics_home_link,
-        ids.morph_size,
-        geometry(ids.size, 96.0, 40.0)
-    );
-    assert!(
-        graphics_home_link,
-        ids.morph_parent,
-        Value::box_(graphics_board, Vec::new())
-    );
-    assert!(
-        graphics_home_link,
-        ids.morph_value,
-        Value::box_(home, Vec::new())
-    );
-    assert!(graphics_home_link, link_label, str_val("home"));
-
-    // The chrome: the inspector on the screen — readout plus home button;
-    // its target the home board, its pick line reading demo.selected.
-    assert!(
-        inspector,
-        ids.morph_view,
-        Value::box_(inspector_view, Vec::new())
-    );
-    assert!(
-        inspector,
-        ids.morph_position,
-        geometry(ids.point, 336.0, 8.0)
-    );
-    assert!(inspector, ids.morph_size, geometry(ids.size, 136.0, 160.0));
-    assert!(inspector, ids.morph_parent, Value::box_(screen, Vec::new()));
-    assert!(inspector, ids.morph_value, str_val("inspector"));
-    assert!(inspector, inspector_home, Value::box_(home, Vec::new()));
-
-    m.transact(batch, Value::string("demo seed".to_string()))
-        .map_err(|e| throw_string(m, &builtins::write_tx_error(e)))?;
+/// Resolves the demo's entities by ident after boot: the screen, the three
+/// boards, and the morphs the driver tests and the navigation paths
+/// address by name (`screen.root`, `demo.board*`, the `demo.morph.*`
+/// entries, `demo.editor`). The demo.mnt load put the idents in place —
+/// a session whose demo data predates the file has its own entities under
+/// the old idents, which this deliberately does not chase (seed-once: the
+/// source never clobbers stored state).
+pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
     Ok(DemoSeed {
-        screen,
-        board: home,
-        text_board,
-        graphics_board,
-        home_doc,
-        link_text,
-        link_graphics,
-        text_doc,
-        editor,
-        card,
-        text_home_link,
-        gallery,
-        shape_a,
-        shape_b,
-        graphics_home_link,
-        inspector,
+        screen: id(m, "screen.root")?,
+        board: id(m, "demo.board")?,
+        text_board: id(m, "demo.board.text")?,
+        graphics_board: id(m, "demo.board.graphics")?,
+        home_doc: id(m, "demo.morph.home.welcome")?,
+        link_text: id(m, "demo.morph.home.link.text")?,
+        link_graphics: id(m, "demo.morph.home.link.graphics")?,
+        text_doc: id(m, "demo.morph.text.showcase")?,
+        editor: id(m, "demo.editor")?,
+        card: id(m, "demo.morph.text.card")?,
+        text_home_link: id(m, "demo.morph.text.home")?,
+        gallery: id(m, "demo.morph.graphics.gallery")?,
+        shape_a: id(m, "demo.morph.graphics.shape.a")?,
+        shape_b: id(m, "demo.morph.graphics.shape.b")?,
+        graphics_home_link: id(m, "demo.morph.graphics.home")?,
+        inspector: id(m, "demo.morph.chrome")?,
     })
 }
 
 /// Boot repair (the dev-phase posture for vocabulary evolution): a log
 /// recorded before a vocabulary change may carry a screen predating a
-/// newly required attr — default it the way the seed would have. A
+/// newly required attr — default it the way the demo file would have. A
 /// boundary-internal write like resize, recorded as an ordinary frame, so
 /// the replay is deterministic and the repair runs exactly once (the next
 /// boot finds the attr present and moves on). Real schema migration over
@@ -1467,7 +1115,6 @@ fn stored_pair(ids: &Ids, stored: &Value) -> Option<(f64, f64)> {
 /// machine see": one board, its morphs, one message log.
 pub fn board_demo(path: &str, board: Option<&str>) -> Result<(), String> {
     let mut driver = Driver::new(crate::glossary::load_disk_machine());
-    seed_demo(&mut driver.machine)?;
     // A named board is presented by the navigation command path (clear then
     // re-assert, the demo.editor.clear discipline), so the BMP shows that
     // board with the chrome's readout agreeing.
@@ -1622,7 +1269,7 @@ mod tests {
     #[test]
     fn seeds_and_renders_the_board() {
         let mut d = driver();
-        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        let seed = demo_entities(&d.machine).expect("demo entities");
         let first = d.render().expect("the first render");
         for line in d.machine.drain_emitted() {
             println!("{line}");
@@ -1660,7 +1307,7 @@ mod tests {
         // warm compositor fed the first emission plus the delta after an
         // edit paints exactly what a fresh full emission paints.
         let mut warm = driver();
-        let seed_w = seed_demo(&mut warm.machine).expect("seed commits");
+        let seed_w = demo_entities(&warm.machine).expect("demo entities");
         let warm_first = warm.render().expect("first");
         let nav = navigate_to_text(&mut warm, &seed_w);
         let first = [warm_first, nav].concat();
@@ -1681,7 +1328,7 @@ mod tests {
         comp_warm.apply_log(&deltas);
 
         let mut fresh = driver();
-        let seed_f = seed_demo(&mut fresh.machine).expect("seed commits");
+        let seed_f = demo_entities(&fresh.machine).expect("demo entities");
         // Same sequence, replayed through the same delivery path: a warm
         // render, the navigation, the key, then the machine moves into a
         // fresh driver whose first emission is the full log of the
@@ -1716,7 +1363,7 @@ mod tests {
     #[test]
     fn delivers_keys_through_the_handler() {
         let mut d = driver();
-        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        let seed = demo_entities(&d.machine).expect("demo entities");
         let warm = d.render().expect("warm render");
         assert!(!warm.is_empty());
         navigate_to_text(&mut d, &seed);
@@ -1770,7 +1417,6 @@ mod tests {
     #[test]
     fn drops_events_outside_the_scene() {
         let mut d = driver();
-        seed_demo(&mut d.machine).expect("seed commits");
         d.render().expect("warm render");
         let dropped = d
             .deliver(&Event {
@@ -1786,7 +1432,6 @@ mod tests {
         // The plane section owns to the driver, never a morph (ADR-0055):
         // an event addressed to it drops — undelivered is a normal outcome.
         let mut d = driver();
-        seed_demo(&mut d.machine).expect("seed commits");
         d.render().expect("warm render");
         let plane = d.board_plane_id().expect("the plane section exists");
         let dropped = d
@@ -1805,7 +1450,7 @@ mod tests {
         // and the next render moves the plane. The text board is the
         // pannable one (the home board fits the viewport).
         let mut d = driver();
-        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
         navigate_to_text(&mut d, &seed);
         let plane = d.board_plane_id().expect("plane");
@@ -1907,7 +1552,7 @@ mod tests {
             load_demo_text(&mut machine, &demo, true).expect("force"),
             "force re-lands"
         );
-        seed_demo(&mut machine).expect("the demo idents resolve for the seed");
+        demo_entities(&machine).expect("the demo idents resolve");
 
         // The fork posture: a log whose demo idents point elsewhere — the
         // load refuses, the boot continues without re-seeding.
@@ -1937,7 +1582,6 @@ mod tests {
         // newest vocabulary) fails; the bundled source re-lands; boot repair
         // defaults the stored screen's missing attr; the driver renders.
         let mut machine = crate::glossary::load_disk_machine();
-        seed_demo(&mut machine).expect("seed commits");
 
         // Age the log: retract the screen.origin entry's ident record and
         // the screen's origin datom — exactly what a pre-ADR-0055 log lacks.
@@ -1995,7 +1639,7 @@ mod tests {
         // viewport 480×280. Page semantics: origin clamps to
         // [0, extent − size] per axis (ADR-0055).
         let mut d = driver();
-        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
         navigate_to_text(&mut d, &seed);
 
@@ -2040,7 +1684,7 @@ mod tests {
         // render presents the linked board — and the board's own home link
         // returns.
         let mut d = driver();
-        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
         let frame = d.frame_of[&seed.link_text];
 
@@ -2116,7 +1760,7 @@ mod tests {
     #[test]
     fn focus_sends_translate_to_set_focus_on_the_frame() {
         let mut d = driver();
-        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
         navigate_to_text(&mut d, &seed);
         let frame = d.frame_of[&seed.editor];
@@ -2155,7 +1799,6 @@ mod tests {
     #[test]
     fn failed_render_is_contained_per_morph() {
         let mut d = driver();
-        seed_demo(&mut d.machine).expect("seed commits");
         // A morph whose view entity has no view.render clause: the frame
         // drops, the plane renders, the machine survives, and the failure
         // reports through the log channel.
@@ -2229,7 +1872,7 @@ mod tests {
         // coordinates, keeps its frame across pan and board switches, and
         // the scene paints clean throughout (ADR-0054/0055).
         let mut d = driver();
-        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
         let frame = d.frame_of[&seed.inspector];
 
@@ -2265,7 +1908,7 @@ mod tests {
         // past the home board's extent, so the test widens the plane with
         // one more board morph to cover the shadow's bottom margin.
         let mut d = driver();
-        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        let seed = demo_entities(&d.machine).expect("demo entities");
         let home = id(&d.machine, "demo.board").expect("demo.board ident");
         let wide = uuid::Uuid::now_v7();
         d.machine
@@ -2380,7 +2023,7 @@ mod tests {
         // renders nothing — no pair, no orphan section, plane and chrome
         // survive.
         let mut d = driver();
-        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
         let screen = id(&d.machine, "screen.root").expect("screen ident");
         let broken = uuid::Uuid::now_v7();
@@ -2458,7 +2101,7 @@ mod tests {
         // release-inside click commits to the grabber, the handler writes
         // demo.selected, and the chrome's pick line follows.
         let mut d = driver();
-        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
         navigate_to_graphics(&mut d, &seed);
         let plane = d.board_plane_id().expect("plane");
@@ -2528,7 +2171,7 @@ mod tests {
         // compositor hit-test (chrome paints above the plane), and the
         // release-inside click commits the navigation home.
         let mut d = driver();
-        let seed = seed_demo(&mut d.machine).expect("seed commits");
+        let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
         navigate_to_text(&mut d, &seed);
         pan_screen(&mut d.machine, 20.0, 30.0).expect("pan commits");
@@ -2593,7 +2236,6 @@ mod wire_integration_tests {
     #[test]
     fn demo_boot_log_serializes() {
         let mut driver = Driver::new(crate::glossary::load_disk_machine());
-        seed_demo(&mut driver.machine).expect("seed commits");
         let msgs = driver.render().expect("first render");
         let json = messages_json(&msgs);
         assert!(json.len() > 1000);
@@ -2618,7 +2260,6 @@ mod wire_integration_tests {
         let mut machine = Machine::open_bytes(&[], false, log, "reload test").unwrap();
         crate::runtime::load_bundled_glossary(&mut machine, false).unwrap();
         crate::runtime::load_bundled_demo(&mut machine, false).unwrap();
-        seed_demo(&mut machine).unwrap();
         let mut driver = Driver::new(machine);
         let first = driver.render().unwrap();
         let first_json = messages_json(&first);

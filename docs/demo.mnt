@@ -1622,3 +1622,199 @@ demo.gallery(
         test.ok(n > 6)
     end
 )
+
+// The demo boards and their content: the screen singleton, the three
+// boards, and the morphs — entry data now, seeded once with the rest of
+// this file (stable pinned ids; the Rust seed transaction is gone). The
+// entries stand in painter's order per parent, which the ascending minted
+// ids preserve — the driver sorts each parent's morphs by entity id.
+
+screen.root(
+    db.id("01a22e1e-620a-71c2-9aed-134a76e0143a")
+    screen.size(size(480.0, 280.0))
+    screen.origin(point(0.0, 0.0))
+    screen.board(demo.board())
+)
+
+demo.board(
+    db.id("01a22e1e-620a-71c2-9aed-134bd913c5d2")
+    board.theme(demo.theme.classic())
+    demo.board.label("home")
+)
+
+demo.board.text(
+    db.id("01a22e1e-620a-71c2-9aed-134c419dbb07")
+    board.theme(demo.theme.classic())
+    demo.board.label("text")
+)
+
+demo.board.graphics(
+    db.id("01a22e1e-620a-71c2-9aed-134de5f44f62")
+    board.theme(demo.theme.classic())
+    demo.board.label("graphics")
+)
+
+demo.morph.home.welcome(
+    db.id("01a22e1e-620a-71c2-9aed-134edce4a657")
+    db.doc([
+        text.para([
+            "The home board's welcome document. Its size is generous over the doc's measured extent at the headline metrics (",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            "): 352px of content plus frame padding."
+        ])
+    ])
+    morph.view(demo.doc())
+    morph.position(point(24.0, 24.0))
+    morph.size(size(232.0, 368.0))
+    morph.parent(demo.board())
+    morph.value([
+        text.heading(["Mentaculus"])
+        text.para([
+            "This is a board — a large two-dimensional space the viewport pans over. Everything on it is a morph: a value plus a view, positioned in the database."
+        ])
+        text.para([
+            "The panel at the right is viewport-fixed chrome — a screen morph. It stays put while the board pans, and it survives board switches."
+        ])
+        text.para([
+            "The two cards below are board links: morphs whose value is another board. Clicking one presents that board; the chrome's home button and each board's own home link return."
+        ])
+    ])
+)
+
+demo.morph.home.link.text(
+    db.id("01a22e1e-620a-71c2-9aed-134f7ded4be7")
+    morph.view(demo.link())
+    morph.position(point(24.0, 416.0))
+    morph.size(size(96.0, 40.0))
+    morph.parent(demo.board())
+    morph.value(demo.board.text())
+    demo.link.label("text")
+)
+
+demo.morph.home.link.graphics(
+    db.id("01a22e1e-620a-71c2-9aed-1350f9df953e")
+    morph.view(demo.link())
+    morph.position(point(136.0, 416.0))
+    morph.size(size(96.0, 40.0))
+    morph.parent(demo.board())
+    morph.value(demo.board.graphics())
+    demo.link.label("graphics")
+)
+
+demo.morph.text.showcase(
+    db.id("01a22e1e-620a-71c2-9aed-13515604e424")
+    db.doc([
+        text.para([
+            "The text board's structured-text showcase. Its size is generous over the doc's measured extent at the headline metrics (",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            "): 336px of content plus frame padding."
+        ])
+    ])
+    morph.view(demo.doc())
+    morph.position(point(24.0, 24.0))
+    morph.size(size(232.0, 352.0))
+    morph.parent(demo.board.text())
+    morph.value([
+        text.heading(["Structured text"])
+        text.para([
+            "Documents are values: a list of blocks whose inline content is plain strings or semantic markup — ",
+            text.em(["stress"]),
+            ", ",
+            text.strong(["weight above em"]),
+            ", ",
+            text.code("no markup hides in strings")
+            "."
+        ])
+        text.items([
+            ["the em run stresses"]
+            ["the strong run weighs more"]
+            ["the code run is verbatim"]
+        ])
+        text.para([
+            "Links are values too — this one cites the structured-text decision: ",
+            text.link("adr/0035-structured-text.md", ["ADR-0035"]),
+            "."
+        ])
+        text.para([
+            "The field below is a live editor morph: click it and type."
+        ])
+    ])
+)
+
+demo.editor(
+    db.id("01a22e1e-620a-71c2-9aed-135268a9c20b")
+    morph.view(demo.editor.view())
+    morph.position(point(24.0, 400.0))
+    morph.size(size(232.0, 16.0))
+    morph.parent(demo.board.text())
+    morph.value("morphs!")
+    demo.editor.cell(8.0)
+    demo.editor.caret(7)
+    demo.editor.anchor(7)
+)
+
+demo.morph.text.card(
+    db.id("01a22e1e-620a-71c2-9aed-135316ef4e29")
+    morph.view(demo.card())
+    morph.position(point(272.0, 360.0))
+    morph.size(size(96.0, 40.0))
+    morph.parent(demo.board.text())
+    morph.value("a morph")
+)
+
+demo.morph.text.home(
+    db.id("01a22e1e-620a-71c2-9aed-13549ba88311")
+    morph.view(demo.link())
+    morph.position(point(272.0, 416.0))
+    morph.size(size(96.0, 40.0))
+    morph.parent(demo.board.text())
+    morph.value(demo.board())
+    demo.link.label("home")
+)
+
+demo.morph.graphics.gallery(
+    db.id("01a22e1e-620a-71c2-9aed-13552f72e405")
+    morph.view(demo.gallery())
+    morph.position(point(24.0, 24.0))
+    morph.size(size(200.0, 160.0))
+    morph.parent(demo.board.graphics())
+    morph.value("primitives")
+)
+
+demo.morph.graphics.shape.a(
+    db.id("01a22e1e-620a-71c2-9aed-1356530b104d")
+    morph.view(demo.shape())
+    morph.position(point(240.0, 24.0))
+    morph.size(size(96.0, 40.0))
+    morph.parent(demo.board.graphics())
+    morph.value("alpha")
+)
+
+demo.morph.graphics.shape.b(
+    db.id("01a22e1e-620a-71c2-9aed-1357698ca3a6")
+    morph.view(demo.shape())
+    morph.position(point(240.0, 80.0))
+    morph.size(size(96.0, 40.0))
+    morph.parent(demo.board.graphics())
+    morph.value("beta")
+)
+
+demo.morph.graphics.home(
+    db.id("01a22e1e-620a-71c2-9aed-13587f84a57b")
+    morph.view(demo.link())
+    morph.position(point(24.0, 200.0))
+    morph.size(size(96.0, 40.0))
+    morph.parent(demo.board.graphics())
+    morph.value(demo.board())
+    demo.link.label("home")
+)
+
+demo.morph.chrome(
+    db.id("01a22e1e-620a-71c2-9aed-13594b5eb956")
+    morph.view(demo.inspector())
+    morph.position(point(336.0, 8.0))
+    morph.size(size(136.0, 160.0))
+    morph.parent(screen.root())
+    morph.value("inspector")
+    demo.inspector.home(demo.board())
+)

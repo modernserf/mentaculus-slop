@@ -347,13 +347,21 @@ fn text_editing_gesture_end_to_end() {
                     attr("demo.editor.cell"),
                     crate::value::Value::float(8.0),
                 ),
+                (
+                    crate::db::Op::Assert,
+                    state,
+                    crate::idents::DB_IDENT,
+                    crate::value::Value::string("the editor gesture test's field".into()),
+                ),
             ],
             crate::value::Value::string("editor test setup".into()),
         )
         .expect("setup commits");
     // Every later ask self-locates the state entity: exactly one entity
-    // carries a demo.editor.cell datom (the editor morph's extra data).
-    const STATE: &str = "db.datom(e, demo.editor.cell(), _cell)";
+    // carries the field's ident record — the machine also carries the demo
+    // editor morph (demo.mnt), whose cell datom would otherwise match the
+    // old cell scan twice.
+    const STATE: &str = "db.datom(e, db.ident(), \"the editor gesture test's field\")";
 
     // Emit the view (a fresh reconciler's first emission: the full log).
     let solve_tree = |machine: &mut crate::interp::machine::Machine| -> crate::value::Value {
