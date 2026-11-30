@@ -13,7 +13,12 @@
 
 'use strict';
 
-const SCALE = 3; // must match the worker's paint scale (it rides the messages too)
+// The rasterizer zooms by an integer — device pixels per logical pixel in
+// the framebuffer (the paint seam's scale parameter is a u32). The display
+// downsamples the framebuffer 2:1, so the on-screen scaling factor is half
+// of the previous straight 3× render: PAINT_SCALE / 2 = 1.5.
+const PAINT_SCALE = 3;
+const DISPLAY_SCALE = PAINT_SCALE / 2;
 
 const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d');
@@ -118,10 +123,14 @@ function paint() {
   const w = comp.sectionW(root);
   const h = comp.sectionH(root);
   if (!w || !h) return;
-  canvas.width = Math.round(w * SCALE);
-  canvas.height = Math.round(h * SCALE);
-  const pixels = comp.paint(w, h, SCALE);
+  canvas.width = Math.round(w * PAINT_SCALE);
+  canvas.height = Math.round(h * PAINT_SCALE);
+  const pixels = comp.paint(w, h, PAINT_SCALE);
   if (!pixels.length) return;
+  // The 2:1 display downsample: the backing store stays the 3× rasterizer
+  // output; the CSS size halves it onto the screen.
+  canvas.style.width = `${Math.round(w * DISPLAY_SCALE)}px`;
+  canvas.style.height = `${Math.round(h * DISPLAY_SCALE)}px`;
   const img = new ImageData(
     new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.length),
     canvas.width,
@@ -181,8 +190,8 @@ worker.port.onmessage = async (ev) => {
 
 function toLogical(e) {
   const rect = canvas.getBoundingClientRect();
-  const x = ((e.clientX - rect.left) * canvas.width) / rect.width / SCALE;
-  const y = ((e.clientY - rect.top) * canvas.height) / rect.height / SCALE;
+  const x = ((e.clientX - rect.left) * canvas.width) / rect.width / PAINT_SCALE;
+  const y = ((e.clientY - rect.top) * canvas.height) / rect.height / PAINT_SCALE;
   return [x, y];
 }
 
@@ -312,8 +321,8 @@ document.addEventListener('keydown', (e) => {
 let sessionUp = false;
 function reportViewport() {
   if (!sessionUp) return;
-  const w = Math.max(160, Math.floor((window.innerWidth - 32) / SCALE));
-  const h = Math.max(120, Math.floor((window.innerHeight - 96) / SCALE));
+  const w = Math.max(160, Math.floor((window.innerWidth - 32) / DISPLAY_SCALE));
+  const h = Math.max(120, Math.floor((window.innerHeight - 96) / DISPLAY_SCALE));
   worker.port.postMessage({ type: 'resize', w, h });
 }
 window.addEventListener('resize', reportViewport);
