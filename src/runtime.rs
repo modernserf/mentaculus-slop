@@ -157,7 +157,7 @@ pub fn load_bundled_glossary(m: &mut Machine, force: bool) -> Result<bool, Strin
     Ok(true)
 }
 
-/// Load the demo data (seed-once): the probe — does `demo.scene` resolve? —
+/// Load the demo data (seed-once): the probe — does `demo.theme.classic` resolve? —
 /// skips when the session already carries the demo, whether from a previous
 /// boot's demo-file frames or from an older log's glossary frames; either
 /// way the source never clobbers stored demo state (the boards are content
@@ -168,7 +168,7 @@ pub fn load_bundled_glossary(m: &mut Machine, force: bool) -> Result<bool, Strin
 /// boot continues without it, loudly (hard reset to re-seed). Returns
 /// whether it loaded.
 pub fn load_demo_text(m: &mut Machine, text: &str, force: bool) -> Result<bool, String> {
-    if !force && id(m, "demo.scene").is_ok() {
+    if !force && id(m, "demo.theme.classic").is_ok() {
         return Ok(false);
     }
     let provenance = crate::value::Value::string("the bundled demo seed".to_string());
@@ -798,9 +798,9 @@ fn is_element(m: &Machine, tree: &Value) -> bool {
 /// Invoke one morph's view and wrap it in its frame (ADR-0054 decision 3):
 /// the frame is machinery's — position/size from the morph entity, capturing
 /// nothing — and the view's tree is frame-local content.
-fn invoke_view(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, String> {
-    let position = one_attr(m, morph, ids.morph_position, "morph.position")?;
-    let size = one_attr(m, morph, ids.morph_size, "morph.size")?;
+/// The view invocation's tree: the morph's view entity's `view.render`
+/// clause solved once over the morph — the frame's child.
+fn view_tree(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, String> {
     let view = one_attr(m, morph, ids.morph_view, "morph.view")?;
     let view = ref_of(&view);
     let clause = one_attr(m, view, id(m, "view.render")?, "view.render")
@@ -815,6 +815,13 @@ fn invoke_view(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, S
     if !is_element(m, &tree) {
         return Err("the render clause did not bind an element value".into());
     }
+    Ok(tree)
+}
+
+fn invoke_view(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, String> {
+    let position = one_attr(m, morph, ids.morph_position, "morph.position")?;
+    let size = one_attr(m, morph, ids.morph_size, "morph.size")?;
+    let tree = view_tree(m, ids, morph)?;
     let mut props = PropBuilder::new();
     props.set(ids.sec_position, convert(ids, ids.ui_position, position)?);
     props.set(ids.sec_size, convert(ids, ids.ui_size, size)?);
@@ -837,6 +844,33 @@ fn invoke_view(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, S
             ids.sec_capture,
             Value::box_(ids.ui_capture, vec![Value::map(members)]),
         );
+    }
+    Ok(Value::box_(
+        ids.ui_section,
+        vec![props.into_map(), Value::list(vec![tree])],
+    ))
+}
+
+/// The screenshot runner's morph-carrier path: one morph rendered in
+/// isolation — the view invocation's tree in a root section at the morph's
+/// size, positioned at the origin, themed from the parent board (the same
+/// theme rule the driver applies to the scene root). The frameless frame
+/// content: what the driver would splice inside the morph's frame, alone.
+pub(crate) fn render_isolated(m: &mut Machine, morph: uuid::Uuid) -> Result<Value, String> {
+    let ids = Ids::resolve(m)?;
+    let size = one_attr(m, morph, ids.morph_size, "morph.size")?;
+    let tree = view_tree(m, &ids, morph)?;
+    let mut props = PropBuilder::new();
+    props.set(ids.sec_position, geometry(ids.ui_position, 0.0, 0.0));
+    props.set(ids.sec_size, convert(&ids, ids.ui_size, size)?);
+    let parent = one_attr(m, morph, ids.morph_parent, "morph.parent")?;
+    if let Some(theme) = m
+        .checkout
+        .attr_values(ref_of(&parent), ids.board_theme)
+        .into_iter()
+        .next()
+    {
+        props.set(ids.sec_theme, theme);
     }
     Ok(Value::box_(
         ids.ui_section,
@@ -1536,14 +1570,14 @@ mod tests {
         let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).expect("demo readable");
         let mut machine = crate::glossary::load_machine_with(&[&glossary]);
         assert!(
-            id(&machine, "demo.scene").is_err(),
+            id(&machine, "demo.theme.classic").is_err(),
             "the vocabulary alone carries no demo"
         );
         assert!(
             load_demo_text(&mut machine, &demo, false).expect("load"),
             "a fresh machine seeds"
         );
-        assert!(id(&machine, "demo.scene").is_ok());
+        assert!(id(&machine, "demo.theme.classic").is_ok());
         assert!(
             !load_demo_text(&mut machine, &demo, false).expect("skip"),
             "a second load skips"

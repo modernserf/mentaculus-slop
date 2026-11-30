@@ -953,9 +953,9 @@ impl Reconciler {
     pub fn reconcile_view(
         &mut self,
         m: &mut Machine,
-        view: uuid::Uuid,
+        morph: uuid::Uuid,
     ) -> Result<Vec<Message>, String> {
-        let tree = crate::emit::solve_scene(m, view)?;
+        let tree = crate::runtime::render_isolated(m, morph)?;
         self.reconcile(m, &tree)
     }
 
@@ -1261,8 +1261,8 @@ mod tests {
         // emitter's log exactly — the id discipline and message order are
         // the pinned seam contract
         let mut m = demo_machine();
-        let scene = crate::emit::ident_of(&m, "demo.scene").expect("demo.scene defined");
-        let fresh = emit_scene(&mut m, scene).expect("scene emits");
+        let scene = crate::emit::ident_of(&m, "demo.morph.graphics.gallery").expect("defined");
+        let fresh = emit_scene(&mut m, scene).expect("golden emits");
         let mut rec = Reconciler::new();
         let delta = rec.reconcile_view(&mut m, scene).expect("reconciles");
         assert_eq!(delta, fresh, "first emission == the static emitter's log");
@@ -1273,7 +1273,7 @@ mod tests {
     #[test]
     fn unchanged_reemission_emits_nothing() {
         let mut m = demo_machine();
-        let scene = crate::emit::ident_of(&m, "demo.scene").expect("demo.scene defined");
+        let scene = crate::emit::ident_of(&m, "demo.morph.graphics.gallery").expect("defined");
         let mut rec = Reconciler::new();
         let first = rec.reconcile_view(&mut m, scene).expect("reconciles");
         assert!(!first.is_empty());
@@ -1679,8 +1679,8 @@ mod tests {
         let para = "the quick brown fox jumps over the lazy dog and keeps \
                     running through the meadow beyond the old stone wall";
         // the raw ui.doc.view output carries no theme — frame it like the
-        // golden's demo.doc.scene does (a themed root; the doc's own root
-        // is the frame's one section child)
+        // doc golden's carrier is (a themed root; the view's own root is
+        // the frame's one section child)
         let frame = |m: &Machine, rendered: Value| {
             section(
                 m,
@@ -1770,11 +1770,11 @@ mod tests {
 
     #[test]
     fn replacing_the_scene_entirely_paints_the_same() {
-        // the stress case: reconciling a different view's tree against the
-        // demo scene's — one reconciler, wholesale churn, identical paint
+        // the stress case: reconciling a different morph's tree against the
+        // gallery's — one reconciler, wholesale churn, identical paint
         let mut m = demo_machine();
-        let demo = crate::emit::ident_of(&m, "demo.scene").expect("defined");
-        let doc = crate::emit::ident_of(&m, "demo.doc.scene").expect("defined");
+        let demo = crate::emit::ident_of(&m, "demo.morph.graphics.gallery").expect("defined");
+        let doc = crate::emit::ident_of(&m, "demo.morph.text.showcase").expect("defined");
         let mut rec = Reconciler::new();
         let first = rec.reconcile_view(&mut m, demo).expect("first emission");
         rec.reconcile_view(&mut m, doc).expect("replacement");

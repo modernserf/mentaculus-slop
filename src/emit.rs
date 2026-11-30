@@ -7,21 +7,22 @@
 //! position across emissions, deltas instead of full logs — lives in
 //! [`crate::reconcile`] (7.3).
 //!
-//! The demo scene lives in `docs/glossary.mnt` as a *view*: the
-//! `demo.scene(out)` clause's solution is one nested element value —
-//! `ui.section(props, children)` per ADR-0036's per-arity shapes, props
-//! maps keyed by property attrs (`ui.section.position() => ui.position(...)`),
-//! children in painter's order. Shared resources (styles, patterns, themes,
-//! images) stay entities, referenced by ref from the tree; the element
-//! themselves are values, never stored per-element.
+//! The demo views live in `docs/demo.mnt`: a view entry's clause solution
+//! is one nested element value — `ui.section(props, children)` per
+//! ADR-0036's per-arity shapes, props maps keyed by property attrs
+//! (`ui.section.position() => ui.position(...)`), children in painter's
+//! order. Shared resources (styles, patterns, themes, images) stay
+//! entities, referenced by ref from the tree; the elements themselves are
+//! values, never stored per-element.
 //!
 //! The manifest is the `test.screenshot` datoms: an entity carrying the
 //! attr is one golden screenshot — the value is the repository-relative
-//! path its rendered bytes are blessed at, the entity itself a view whose
-//! clause's solution is the element tree. The runner scans the datoms,
-//! solves each carrier's clause through the ordinary dispatch path, emits
-//! the tree, paints at the pinned golden scale, and byte-compares against
-//! the tracked file under `docs/screenshots/`.
+//! path its rendered bytes are blessed at, the carrier a demo morph whose
+//! view renders in isolation (the view invocation's tree in a root section
+//! at the morph's size, themed from the parent board — the frameless frame
+//! content). The runner scans the datoms, renders each carrier, emits the
+//! tree, paints at the pinned golden scale, and byte-compares against the
+//! tracked file under `docs/screenshots/`.
 //!
 //! Ids cross the seam by translation, not identity: the element tree is
 //! anonymous (values have no identity), so the emitter assigns sequential
@@ -42,7 +43,6 @@
 //! change.
 
 use crate::interp::machine::Machine;
-use crate::interp::printer;
 use crate::render::Compositor;
 use crate::render::scene::{Caret, Color, Message, Point, Rgba, Size};
 use crate::value::Value;
@@ -56,9 +56,8 @@ pub const GOLDEN_SCALE: u32 = 2;
 /// prettier than the golden, never compared.
 pub const EYEBALL_SCALE: u32 = 4;
 
-/// One manifest solution: the scene view (an entity whose clause's solution
-/// is the element tree) and the repository-relative path its rendered bytes
-/// are blessed at.
+/// One manifest solution: the golden's morph (rendered in isolation) and
+/// the repository-relative path its rendered bytes are blessed at.
 pub struct Golden {
     pub scene: uuid::Uuid,
     pub path: String,
@@ -66,9 +65,9 @@ pub struct Golden {
 
 /// Scans the `test.screenshot` datoms for the manifest: an entity carrying
 /// the attr is one golden — the value is the repository-relative path, the
-/// entity itself a view whose clause's solution is the element tree. Sorted
-/// by path so the report order and the eyeball render's pick are stable
-/// regardless of entity-id order.
+/// carrier a demo morph rendered in isolation. Sorted by path so the
+/// report order and the eyeball render's pick are stable regardless of
+/// entity-id order.
 pub fn manifest(m: &mut Machine) -> Result<Vec<Golden>, String> {
     let attr = ident_of(m, "test.screenshot")?;
     let mut goldens = Vec::new();
@@ -94,44 +93,6 @@ pub fn manifest(m: &mut Machine) -> Result<Vec<Golden>, String> {
     }
     goldens.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(goldens)
-}
-
-/// Solves the named view through dispatch and returns its first solution —
-/// the element tree. The view's name renders through the printer's
-/// canonical form (ADR-0030(7)) so stropped names still parse as goals.
-pub(crate) fn solve_scene(m: &mut Machine, view: uuid::Uuid) -> Result<Value, String> {
-    let name = m
-        .idents
-        .name(&view)
-        .ok_or_else(|| format!("scene ref {view} names no entity"))?
-        .to_string();
-    let canonical = printer::render_ident_name(&name).unwrap_or_else(|| name.clone());
-    let goal = format!("{canonical}(scene_tree)");
-    let items = crate::parser::parse_top(&goal)
-        .map_err(|e| format!("scene goal `{goal}` does not parse: {e:?}"))?;
-    let (predicate, named) = crate::interp::lower::lower(&items, &mut m.idents)
-        .map_err(|e| format!("scene goal `{goal}` does not lower: {e}"))?;
-    let mut first = None;
-    let mut sols = m.ask(predicate, named);
-    loop {
-        match sols.next() {
-            Some(Ok(sol)) => {
-                if first.is_none() {
-                    for (n, v) in &sol.bindings {
-                        if n == "scene_tree" {
-                            first = Some(v.clone());
-                        }
-                    }
-                }
-            }
-            Some(Err(v)) => {
-                let detail = printer::render(&v, sols.idents());
-                return Err(format!("scene goal `{goal}` threw: {detail}"));
-            }
-            None => break,
-        }
-    }
-    first.ok_or_else(|| format!("the scene view `{name}` has no solutions"))
 }
 
 // ---------------------------------------------------------------------------
@@ -357,12 +318,14 @@ pub(crate) fn prop(
     Ok(None)
 }
 
-/// Emits the element tree produced by the named scene view as the ADR-0010
-/// message log: theme first (draw-time slot resolution reads it at paint,
-/// but the log reads better with the theme up front), then sections
-/// pre-order with their draws.
-pub fn emit_scene(m: &mut Machine, view: uuid::Uuid) -> Result<Vec<Message>, String> {
-    let tree = solve_scene(m, view)?;
+/// Emits the element tree of the manifest's golden carrier — a morph
+/// rendered in isolation (its view invocation, wrapped at the morph's size
+/// and themed from its parent board) — as the ADR-0010 message log: theme
+/// first (draw-time slot resolution reads it at paint, but the log reads
+/// better with the theme up front), then sections pre-order with their
+/// draws.
+pub fn emit_scene(m: &mut Machine, morph: uuid::Uuid) -> Result<Vec<Message>, String> {
+    let tree = crate::runtime::render_isolated(m, morph)?;
     emit_tree(m, &tree)
 }
 
@@ -392,8 +355,9 @@ fn root_section(msgs: &[Message]) -> Result<u64, String> {
     }
 }
 
-/// Checks (or, with `bless`, rewrites) every manifest golden: solve the view
-/// → emit → paint at [`GOLDEN_SCALE`] → byte-compare. Never called with
+/// Checks (or, with `bless`, rewrites) every manifest golden: render the
+/// carrier morph in isolation → emit → paint at [`GOLDEN_SCALE`] →
+/// byte-compare. Never called with
 /// `bless` from a test — blessing is a human decision made through the
 /// `render-demo --bless` subcommand.
 pub fn check_goldens(bless: bool) -> Result<Vec<String>, String> {
@@ -461,8 +425,9 @@ pub fn check_goldens(bless: bool) -> Result<Vec<String>, String> {
     Ok(report)
 }
 
-/// Renders the manifest's first golden at the eyeball scale and writes it to
-/// `path` (relative to the working directory) — never read by any test.
+/// Renders the manifest's first golden (its morph, in isolation) at the
+/// eyeball scale and writes it to `path` (relative to the working
+/// directory) — never read by any test.
 pub fn render_eyeball(path: &str) -> Result<(), String> {
     let mut m = crate::glossary::load_disk_machine();
     let golden = manifest(&mut m)?
@@ -507,8 +472,11 @@ mod tests {
             goldens.iter().map(|g| g.path.as_str()).collect::<Vec<_>>(),
             vec!["docs/screenshots/demo.bmp", "docs/screenshots/doc.bmp"]
         );
-        // each carrier is the named scene entity
-        for (golden, name) in goldens.iter().zip(["demo.scene", "demo.doc.scene"]) {
+        // each carrier is the named golden morph
+        for (golden, name) in goldens
+            .iter()
+            .zip(["demo.morph.graphics.gallery", "demo.morph.text.showcase"])
+        {
             assert_eq!(
                 m.checkout
                     .entities_by_value(crate::idents::DB_IDENT, &Value::string(name.into())),
@@ -518,10 +486,11 @@ mod tests {
     }
 
     #[test]
-    fn emitted_scene_paints_clean() {
+    fn emitted_golden_paints_clean() {
         let mut m = demo_machine();
         let golden = manifest(&mut m).expect("manifest solves").remove(0);
-        let msgs = emit_scene(&mut m, golden.scene).expect("scene emits");
+        assert_eq!(golden.path, "docs/screenshots/demo.bmp");
+        let msgs = emit_scene(&mut m, golden.scene).expect("golden emits");
         // theme first, then the root section as the first translation (id 1)
         assert!(matches!(msgs.first(), Some(Message::SetTheme(_))));
         assert!(matches!(msgs.get(1), Some(Message::UpsertSection(s)) if s.id == 1));
@@ -531,16 +500,17 @@ mod tests {
         let canvas = comp.section(1).unwrap().size;
         let fb = comp.paint(canvas, GOLDEN_SCALE);
         assert_eq!(comp.take_warnings(), Vec::<String>::new());
-        assert_eq!((fb.width, fb.height), (320, 264));
+        // the gallery morph: 200×160 logical, golden scale 2
+        assert_eq!((fb.width, fb.height), (400, 320));
 
-        // the card's top border is the tone slot: card at logical (12,10),
-        // 2px inset stroke → device rows 20..24
-        assert_eq!(fb.pixel(100, 21), Some([75, 75, 130, 255]));
+        // the card's top border is the tone slot: card at logical (4,4),
+        // 2px inset stroke → device rows 8..12
+        assert_eq!(fb.pixel(100, 9), Some([75, 75, 130, 255]));
         // the swatch's pattern: interior logical pixels either side of the
-        // 50% gray mask — (44,110) is mask-0 → card background, (45,110) is
+        // 50% gray mask — (20,60) is mask-0 → card background, (21,60) is
         // mask-1 → tint (pattern sampled at the section-local grid)
-        assert_eq!(fb.pixel(89, 221), Some([255, 255, 255, 255]));
-        assert_eq!(fb.pixel(91, 221), Some([255, 255, 0, 255]));
+        assert_eq!(fb.pixel(40, 120), Some([255, 255, 255, 255]));
+        assert_eq!(fb.pixel(42, 120), Some([255, 255, 0, 255]));
     }
 
     #[test]

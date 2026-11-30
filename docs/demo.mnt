@@ -169,129 +169,6 @@ demo.gradient(
     image.data($004B82FF244B82FF484B82FF6D4B82FF914B82FFB64B82FFDA4B82FFFF4B82FF_004B96FF244B96FF484B96FF6D4B96FF914B96FFB64B96FFDA4B96FFFF4B96FF_004BAAFF244BAAFF484BAAFF6D4BAAFF914BAAFFB64BAAFFDA4BAAFFFF4BAAFF_004BBEFF244BBEFF484BBEFF6D4BBEFF914BBEFFB64BBEFFDA4BBEFFFF4BBEFF_004BD2FF244BD2FF484BD2FF6D4BD2FF914BD2FFB64BD2FFDA4BD2FFFF4BD2FF_004BE6FF244BE6FF484BE6FF6D4BE6FF914BE6FFB64BE6FFDA4BE6FFFF4BE6FF)
 )
 
-demo.scene(
-    db.id("01a1f02b-1fe5-7088-a294-e2f678d7a1b5")
-    db.doc([
-        text.para([
-            "The demo scene as a view: the clause's solution is the element tree — one nested ",
-            text.code("ui.section"),
-            " value whose props maps are keyed by property attrs and whose children list carries painter's order. Not stdlib vocabulary: ",
-            text.code("demo.*"),
-            " entities are the renderer demo scene's data; the entity carries its ",
-            text.code("test.screenshot"),
-            " golden path, and the body text is post-layout (wrapped with the published metrics)."
-        ])
-    ])
-    test.screenshot("docs/screenshots/demo.bmp")
-    [out]::
-        out = ui.section(
-            {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(160.0, 132.0)
-                ui.section.theme() => demo.theme.classic()
-            },
-            [
-                ui.section(
-                    {
-                        ui.section.position() => ui.position(12.0, 10.0)
-                        ui.section.size() => ui.size(136.0, 112.0)
-                    },
-                    [
-                        ui.rect({
-                            ui.rect.position() => ui.position(0.0, 0.0)
-                            ui.rect.size() => ui.size(136.0, 112.0)
-                            ui.rect.style() => demo.style.card()
-                        })
-                        ui.section(
-                            {
-                                ui.section.position() => ui.position(8.0, 8.0)
-                                ui.section.size() => ui.size(120.0, 96.0)
-                            },
-                            [
-                                ui.text({
-                                    ui.text.position() => ui.position(4.0, 4.0)
-                                    ui.text.style() => demo.style.body()
-                                }, "Mentaculus")
-                                ui.line({
-                                    ui.line.style() => demo.style.rule()
-                                }, ui.position(4.0, 24.0), ui.position(116.0, 24.0))
-                                ui.line({
-                                    ui.line.style() => demo.style.example()
-                                }, ui.position(4.0, 30.0), ui.position(14.0, 30.0))
-                                ui.text({
-                                    ui.text.position() => ui.position(4.0, 46.0)
-                                    ui.text.style() => demo.style.body()
-                                }, "Mentaculus sends;")
-                                ui.text({
-                                    ui.text.position() => ui.position(4.0, 62.0)
-                                    ui.text.style() => demo.style.body()
-                                }, "the screen obeys.")
-                                ui.rect({
-                                    ui.rect.position() => ui.position(4.0, 82.0)
-                                    ui.rect.size() => ui.size(24.0, 12.0)
-                                    ui.rect.style() => demo.style.swatch()
-                                })
-                                ui.image({
-                                    ui.image.position() => ui.position(40.0, 82.0)
-                                    ui.image.image() => demo.gradient()
-                                })
-                            ]
-                        )
-                    ]
-                )
-            ]
-        )
-    end
-)
-
-demo.doc.scene(
-    db.id("01a1f02b-1fe5-7088-a294-e2fe9a43cf0f")
-    db.doc([
-        text.para([
-            "The doc golden's scene: reads ",
-            text.link(text.link()),
-            "'s own ",
-            text.code("db.doc"),
-            " by query (",
-            text.code("db.datom"),
-            "), normalizes it with ",
-            text.code("text.of"),
-            ", lays it with ",
-            text.code("ui.doc.view"),
-            " at a 260px column, and frames the result on a card — the first end-to-end ride of the view pipeline over real database state. Not stdlib vocabulary: ",
-            text.code("demo.*"),
-            " entities are the renderer demo scene's data."
-        ])
-    ])
-    test.screenshot("docs/screenshots/doc.bmp")
-    [out]::
-        db.datom(text.link(), db.doc(), doc)
-        text.of(blocks, doc)
-        ui.doc.view(rendered, blocks, 260.0)
-        out = ui.section(
-            {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(300.0, 292.0)
-                ui.section.theme() => demo.theme.classic()
-            },
-            [
-                ui.rect({
-                    ui.rect.position() => ui.position(12.0, 10.0)
-                    ui.rect.size() => ui.size(276.0, 272.0)
-                    ui.rect.style() => demo.style.card()
-                })
-                ui.section(
-                    {
-                        ui.section.position() => ui.position(18.0, 16.0)
-                        ui.section.size() => ui.size(260.0, 256.0)
-                    },
-                    [rendered]
-                )
-            ]
-        )
-    end
-)
-
 demo.style.select(
     db.id("01a1f955-a7e1-7183-9972-6e9b400d56f8")
     db.doc([
@@ -1215,9 +1092,7 @@ demo.doc(
             text.code("text.*"),
             " block/inline vocabulary (",
             text.link("adr/0035-structured-text.md", ["ADR-0035"]),
-            ") — laid out by the standard doc view on a card, the ",
-            text.code("demo.doc.scene"),
-            " framing at morph scale (foreground text is unreadable on the board's background). The view's tree is frame-local and clipped to ",
+            ") — laid out by the standard doc view on a card (foreground text is unreadable on the board's background). The view's tree is frame-local and clipped to ",
             text.code("morph.size"),
             ", so a seeded morph carries a generous height and the slack rides the derived extent harmlessly (",
             text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
@@ -1544,9 +1419,9 @@ demo.gallery(
             text.code("ui.line"),
             " against the inset border-box of ",
             text.code("ui.rect"),
-            " with corner rounding. The ",
-            text.code("demo.scene"),
-            " clause's rendering grammar at morph scale; the interactive shapes beside it are ",
+            " with corner rounding. The screenshot golden (",
+            text.code("test.screenshot"),
+            ") renders this morph in isolation; the interactive shapes beside it are ",
             text.code("demo.shape"),
             " morphs."
         ])
@@ -1710,6 +1585,7 @@ demo.morph.text.showcase(
             "): 336px of content plus frame padding."
         ])
     ])
+    test.screenshot("docs/screenshots/doc.bmp")
     morph.view(demo.doc())
     morph.position(point(24.0, 24.0))
     morph.size(size(232.0, 352.0))
@@ -1774,6 +1650,7 @@ demo.morph.text.home(
 
 demo.morph.graphics.gallery(
     db.id("01a22e1e-620a-71c2-9aed-13552f72e405")
+    test.screenshot("docs/screenshots/demo.bmp")
     morph.view(demo.gallery())
     morph.position(point(24.0, 24.0))
     morph.size(size(200.0, 160.0))
