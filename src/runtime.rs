@@ -131,6 +131,8 @@ pub fn load_bundled_glossary(m: &mut Machine, force: bool) -> Result<bool, Strin
         && id(m, "ui.section").is_ok()
         && id(m, "screen.origin").is_ok()
         && id(m, "ui.style.shadow").is_ok()
+        && id(m, "screen.navigate").is_ok()
+        && id(m, "view.button").is_ok()
     {
         return Ok(false);
     }
@@ -1157,6 +1159,10 @@ pub fn board_demo(path: &str, board: Option<&str>) -> Result<(), String> {
         let screen = id(&driver.machine, "screen.root")?;
         let target = id(&driver.machine, name)?;
         let mut batch = Vec::new();
+        // The no-op suppression (the resize precedent): a same-EAV
+        // retract/assert pair nets to absence at commit, so unchanged values
+        // write nothing — navigating to the presented board with the origin
+        // it already has commits an empty batch.
         let mut old = driver
             .machine
             .checkout
@@ -1164,7 +1170,22 @@ pub fn board_demo(path: &str, board: Option<&str>) -> Result<(), String> {
             .into_iter()
             .next();
         if let Some(v) = old.take() {
-            batch.push((crate::db::Op::Retract, screen, ids.screen_board, v));
+            if ref_of(&v) != target {
+                batch.push((crate::db::Op::Retract, screen, ids.screen_board, v));
+                batch.push((
+                    crate::db::Op::Assert,
+                    screen,
+                    ids.screen_board,
+                    Value::box_(target, Vec::new()),
+                ));
+            }
+        } else {
+            batch.push((
+                crate::db::Op::Assert,
+                screen,
+                ids.screen_board,
+                Value::box_(target, Vec::new()),
+            ));
         }
         old = driver
             .machine
@@ -1172,21 +1193,15 @@ pub fn board_demo(path: &str, board: Option<&str>) -> Result<(), String> {
             .attr_values(screen, ids.screen_origin)
             .into_iter()
             .next();
-        if let Some(v) = old.take() {
-            batch.push((crate::db::Op::Retract, screen, ids.screen_origin, v));
-        }
-        batch.push((
-            crate::db::Op::Assert,
-            screen,
-            ids.screen_board,
-            Value::box_(target, Vec::new()),
-        ));
-        batch.push((
-            crate::db::Op::Assert,
-            screen,
-            ids.screen_origin,
-            geometry(ids.point, 0.0, 0.0),
-        ));
+        let origin = geometry(ids.point, 0.0, 0.0);
+        match old {
+            Some(v) if v != origin => {
+                batch.push((crate::db::Op::Retract, screen, ids.screen_origin, v));
+                batch.push((crate::db::Op::Assert, screen, ids.screen_origin, origin));
+            }
+            Some(_) => {}
+            None => batch.push((crate::db::Op::Assert, screen, ids.screen_origin, origin)),
+        };
         driver
             .machine
             .transact(batch, Value::string("board-demo navigate".into()))

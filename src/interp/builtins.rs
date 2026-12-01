@@ -357,12 +357,16 @@ pub const HEAD_NAMES: &[&str] = &[
     // `db.query` as the planned unit (Cont::QueryJoin); `db.transact`/
     // `db.retract` are the command vocabulary's generic write (T4.2,
     // ADR-0049) — send-through builtins since the migration, the base
-    // handler the default approver. All four feed the lowering collision
-    // check and seed the printer.
+    // handler the default approver. All five feed the lowering collision
+    // check and seed the printer. `db.command.commit` is ADR-0059's typed
+    // command commit — the ADR-0049 decision 3 typed-command case landed:
+    // the base handler decodes the command box and its op-tagged batch and
+    // commits one transaction stamped with the command box verbatim.
     "db.datom",
     "db.query",
     "db.transact",
     "db.retract",
+    "db.command.commit",
     // The list and map operation vocabulary (stdlib.md "Lists"/"Maps"):
     // deterministic accessors plus the two generators `list.member`/`map.item`
     // (Cont::ListItems/MapItems — the range/db.datom resume contract). All
@@ -5304,6 +5308,67 @@ pub(crate) fn decode_write_triples(
     Ok(triples)
 }
 
+/// The typed command's batch decoder (ADR-0059) — the `db.command.commit`
+/// base handler's input half. Each batch item is a 4-item list `[op,
+/// entity, attr, value]`: the stored datom shape minus its transaction slot,
+/// the op explicit so one transaction can carry the retracts its
+/// cardinality-one asserts require (ADR-0009). The op slot is a 0-item box
+/// matched by name through the ident table (`db.op.assert` / `db.op.retract`
+/// — the base handlers' name-match convention, glossary-stored v7 ids and
+/// machine derivations alike). Entity and attr slots must be ref values; the
+/// value slot must be ground (assert never binds). Wrong shapes throw
+/// `db.error.type_mismatch` carrying the expected notation, mirroring
+/// `decode_write_triples`.
+pub(crate) fn decode_op_batch(
+    subst: &Subst,
+    idents: &crate::interp::printer::Idents,
+    v: &Value,
+) -> Result<Vec<(Op, uuid::Uuid, uuid::Uuid, Value)>, Value> {
+    let d = deref_value(subst, v);
+    let bad = |received: &str| type_mismatch("[[op, entity, attr, value]]", received);
+    let ValueData::Box { id: list_id, items } = &*d.0 else {
+        return Err(bad(d.type_name()));
+    };
+    if *list_id != crate::idents::LIST {
+        return Err(bad(d.type_name()));
+    }
+    let mut batch = Vec::with_capacity(items.len());
+    for item in items {
+        let ValueData::Box {
+            id: t_id,
+            items: quad_items,
+        } = &*item.0
+        else {
+            return Err(bad(item.type_name()));
+        };
+        if *t_id != crate::idents::LIST || quad_items.len() != 4 {
+            return Err(bad(item.type_name()));
+        }
+        let op = match deref_value(subst, &quad_items[0]).resolve_box() {
+            Ok((op_head, op_items)) if op_items.is_empty() => match idents.name(&op_head) {
+                Some("db.op.assert") => Op::Assert,
+                Some("db.op.retract") => Op::Retract,
+                _ => return Err(bad("the op box")),
+            },
+            _ => return Err(bad(quad_items[0].type_name())),
+        };
+        let (Some(e), Some(a)) = (quad_items[1].ref_id(), quad_items[2].ref_id()) else {
+            let offending = if quad_items[1].ref_id().is_none() {
+                &quad_items[1]
+            } else {
+                &quad_items[2]
+            };
+            return Err(bad(offending.type_name()));
+        };
+        let rv = resolve_value(subst, &quad_items[3]);
+        if !resolved(subst, &rv) {
+            return Err(type_mismatch("ground", "var"));
+        }
+        batch.push((op, e, a, rv));
+    }
+    Ok(batch)
+}
+
 /// A `TxError` from the write path as a standard throw value — the base
 /// command handler's error surface (ADR-0049 decision 7: decode errors
 /// throw `db.error.type_mismatch`, engine rejection throws
@@ -5349,6 +5414,30 @@ pub fn db_write2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>, op: Op) -
         Op::Retract => crate::idents::id("db.retract"),
     };
     m.send(crate::value::Value::box_(head, vec![tx, triples]))
+}
+
+/// `db.command.commit/3` — the typed command's commit (ADR-0059, the
+/// ADR-0049 decision 3 typed-command case landed): the bare call dispatches
+/// as a builtin that SENDS through the channel (the generic write's
+/// mechanic) — the base handler decodes the command box and the op-tagged
+/// batch, commits exactly one transaction, and stamps it with the command
+/// box verbatim; the committed transaction's id binds the outputs-first tx
+/// slot. Heads reserved so a user clause can never split-brain the write; a
+/// policy provide on the head interposes instead (veto / decline /
+/// delegation, ADR-0049 decision 1). The in-language executor is the
+/// glossary's `db.command.execute` — this is the channel half it hands to.
+pub fn db_command_commit3(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let Some(tx) = materialize(&m.subst, &args[0]) else {
+        return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
+    };
+    let Some(cmd) = materialize(&m.subst, &args[1]) else {
+        return Flow::Fail;
+    };
+    let Some(batch) = materialize(&m.subst, &args[2]) else {
+        return Flow::Fail;
+    };
+    let head = crate::idents::id("db.command.commit");
+    m.send(crate::value::Value::box_(head, vec![tx, cmd, batch]))
 }
 
 // The standard doc view (`ui.doc.view(out, doc, width)` — browser.md

@@ -1423,6 +1423,14 @@ fn glossary_entry_count() {
     // 3 more for ADR-0057: ui.pattern.dither50 and ui.style.shadow (the
     // driver's chrome-shadow resources) and demo.style.panel (the
     // inspector's full-bleed chrome style)
+    // 11 more for ADR-0059, the typed commands: db.op and its two cases
+    // (the op-tagged batch items), db.command.batch (the expansion clause
+    // attr) and db.command.commit (the reserved send-through commit) and
+    // db.command.execute (the in-language executor), screen.navigate (the
+    // presentation command) and screen.of (the structural screen walk),
+    // view.button and view.button.label (the standard button) and
+    // ui.style.button (its chrome style); db.command gains the required
+    // batch attr
     // −41 for the demo data split: the whole demo namespace moved to
     // docs/demo.mnt (the demo data file — the renderer demo scene's design
     // tokens and golden scenes, the boards' views and extra-data attrs),
@@ -1430,7 +1438,7 @@ fn glossary_entry_count() {
     // stays, demo data seeds
     assert_eq!(
         entries.len(),
-        291,
+        302,
         "glossary entry count changed; update this test deliberately"
     );
 }

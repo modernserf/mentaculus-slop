@@ -40,8 +40,18 @@ impl VarId {
     /// ids are safe to store: every consumer of a stored clause alpha-renames
     /// it before unification (`call_clause`), so stored ids never touch
     /// caller state.
+    ///
+    /// The stored space is disjoint from the live one (the high bit set):
+    /// data-side unification touches stored varrefs WITHOUT alpha-renaming
+    /// — `db.datom` unifies row values against query variables, `=` compares
+    /// them, occurs-check walks them — and a stored `scoped(n)` colliding
+    /// with a live `fresh(n)` would alias (equal ids are the same logical
+    /// variable) or false-positive the occurs check. `fresh()` counts from
+    /// zero and never reaches the stored space; `scoped` is idempotent so
+    /// the value encoding's decode (`decode_value` reconstructs varrefs
+    /// through this constructor) round-trips the stored id exactly.
     pub fn scoped(n: u64) -> Self {
-        Self(n)
+        Self(n | 0x8000_0000_0000_0000)
     }
 
     #[cfg_attr(not(test), allow(dead_code))] // consumed by tests for now

@@ -1799,6 +1799,7 @@ pub(crate) mod test_runner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::value::VarId;
 
     /// The message-table drift test (ADR-0048): the boot-seeded message
     /// clauses (printer.rs's MESSAGE_CLAUSES_SOURCE, loaded by
@@ -2499,8 +2500,8 @@ dbl(
         // is what makes identical text compile to identical stored values
         // (the idempotence filter's untouched-side rule) while keeping
         // distinct variables distinct.
-        assert_eq!(x_outer.as_u64(), 0);
-        assert_eq!(x_inner.as_u64(), 2);
+        assert_eq!(x_outer.as_u64(), VarId::scoped(0).as_u64());
+        assert_eq!(x_inner.as_u64(), VarId::scoped(2).as_u64());
         // the collect's output var is the same value in both spliced slots
         let out_slot = match &*collect_args[0].0 {
             crate::value::ValueData::Var { id: Some(id), .. } => id.clone(),
@@ -2620,7 +2621,11 @@ splat.param(
         assert_eq!(probe_head, id_of(&db, "probe"));
         assert_eq!(probe_args.len(), 2);
         let slot = var_slot(&probe_args[0], "_");
-        assert_eq!(slot.as_u64(), 0, "the splat's fresh var, minted first");
+        assert_eq!(
+            slot.as_u64(),
+            VarId::scoped(0).as_u64(),
+            "the splat's fresh var, minted first"
+        );
         assert_eq!(probe_args[1], Value::int(9));
         let (eq_head, eq_args) = body[1].resolve_box().unwrap();
         // `=` is reserved: the hoisted-substituting predicate resolves to the
@@ -2662,8 +2667,8 @@ splat.param(
         );
         assert_eq!(pair_args[0], Value::var_trail("_".into(), t1.clone()));
         assert_eq!(pair_args[1], Value::var_trail("_".into(), t2.clone()));
-        assert_eq!(t1.as_u64(), 1);
-        assert_eq!(t2.as_u64(), 2);
+        assert_eq!(t1.as_u64(), VarId::scoped(1).as_u64());
+        assert_eq!(t2.as_u64(), VarId::scoped(2).as_u64());
 
         // pair(@probe(@probe(1))) → probe(t2, 1), probe(t1, t2), pair(t1) —
         // the inner splat's hoist lands first though its var minted second
@@ -2691,8 +2696,16 @@ splat.param(
             pair_args,
             im::vector![Value::var_trail("_".into(), t1.clone())]
         );
-        assert_eq!(t1.as_u64(), 1, "the outer splat's var minted first");
-        assert_eq!(t2.as_u64(), 2, "the inner splat's var minted second");
+        assert_eq!(
+            t1.as_u64(),
+            VarId::scoped(1).as_u64(),
+            "the outer splat's var minted first"
+        );
+        assert_eq!(
+            t2.as_u64(),
+            VarId::scoped(2).as_u64(),
+            "the inner splat's var minted second"
+        );
     }
 
     #[test]
@@ -2759,12 +2772,12 @@ splat.param(
         assert_eq!(probe_head, id_of(&db, "probe"));
         assert_eq!(
             var_slot(&probe_args[0], "_").as_u64(),
-            1,
+            VarId::scoped(1).as_u64(),
             "param hoist var, after out"
         );
         assert_eq!(probe_args[1], Value::var_trail("x".into(), x.clone()));
-        assert_eq!(out.as_u64(), 0);
-        assert_eq!(x.as_u64(), 2);
+        assert_eq!(out.as_u64(), VarId::scoped(0).as_u64());
+        assert_eq!(x.as_u64(), VarId::scoped(2).as_u64());
     }
 
     #[test]

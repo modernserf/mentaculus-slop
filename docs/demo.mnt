@@ -285,140 +285,6 @@ demo.card(
     end
 )
 
-demo.link.label(
-    db.id("01a20942-c781-779b-b487-35d5362a4dd5")
-    db.doc([
-        text.para([
-            "The board link's label: the string the link card renders. Extra data on the link morph — the view's own vocabulary riding the morph entity, the editor cell's precedent (",
-            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
-            "). A board-title convention for labels synthesized from the board itself waits for the vocabulary decision; the link's label is its own data for now."
-        ])
-    ])
-    db.schema(db.attr())
-    db.attr.type(string())
-    db.constraint(db.constraint.one())
-)
-
-demo.link(
-    db.id("01a20942-c781-779b-b487-35d6aba99da4")
-    db.doc([
-        text.para([
-            "The board link view: a morph whose ",
-            text.code("morph.value"),
-            " is a ",
-            text.code("board()"),
-            " ref and whose ",
-            text.code("demo.link.label"),
-            " extra data names it, rendered as a labeled card capturing clicks — the click handler navigates by re-pointing ",
-            text.code("screen.board"),
-            " and resetting ",
-            text.code("screen.origin"),
-            " to (0, 0) through the standing command flow (",
-            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
-            "). Navigation-as-content: the web page's list of links, at morph scale."
-        ])
-        text.para([
-            "The retraction discipline is ",
-            text.code("demo.editor.clear"),
-            "'s — a cardinality-one update retracts what is present before asserting, and both ",
-            text.code("screen.board"),
-            " and ",
-            text.code("screen.origin"),
-            " may be absent on a fresh screen — three commands per navigation, one quiescent batch, one render. The screen is found structurally — ",
-            text.code("db.datom(s, screen.board(), b)"),
-            " — because ",
-            text.code("screen.root"),
-            " is a runtime ident record, not a glossary entry head."
-        ])
-        text.para([
-            "The capture set names both ",
-            text.code("pointer.down"),
-            " and ",
-            text.code("click"),
-            " — a click-only section loses its press to the board plane's pan capture (the plane grabs, the client pans), and the release-inside click commit addresses the grabber, so a view that wants clicks must win the press (",
-            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            " routing over the ",
-            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
-            " plane's capture set)."
-        ])
-    ])
-    db.schema(view())
-
-    view.render(tree, morph)::
-        db.datom(morph, demo.link.label(), s)
-        db.datom(morph, morph.size(), size(w, h))
-        tree = ui.section(
-            {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, h)
-                ui.section.capture() => ui.capture(
-                    {ui.event.pointer.down(), ui.event.click()}
-                )
-            },
-            [
-                ui.rect({
-                    ui.rect.position() => ui.position(4.0, 4.0)
-                    ui.rect.size() => ui.size(w - 8.0, h - 8.0)
-                    ui.rect.style() => demo.style.card()
-                })
-                ui.text({
-                    ui.text.position() => ui.position(10.0, 12.0)
-                    ui.text.style() => demo.style.body()
-                }, s)
-            ]
-        )
-    end
-
-    view.handle(morph, event)::
-        try event = ui.event.click(_)
-        then
-            db.datom(morph, morph.value(), board)
-            db.datom(s, screen.board(), b)
-            db.retract(_, [[s, screen.board(), b]])
-            try db.datom(s, screen.origin(), o)
-            then db.retract(_, [[s, screen.origin(), o]])
-            else ok()
-            end
-            db.transact(_, [
-                [s, screen.board(), board]
-                [s, screen.origin(), point(0.0, 0.0)]
-            ])
-        else ok()
-        end
-    end
-
-    test()::
-        uuid.now(screen)
-        uuid.now(board)
-        uuid.now(target)
-        uuid.now(link)
-        db.transact(_, [
-            [screen, screen.size(), size(280.0, 140.0)]
-            [screen, screen.origin(), point(0.0, 0.0)]
-            [screen, screen.board(), board]
-        ])
-        db.transact(_, [
-            [link, morph.view(), demo.link()]
-            [link, morph.position(), point(340.0, 200.0)]
-            [link, morph.size(), size(96.0, 40.0)]
-            [link, morph.parent(), board]
-            [link, morph.value(), target]
-            [link, demo.link.label(), "notes"]
-        ])
-        db.datom(demo.link(), view.render(), rclause)
-        apply([tree, link], rclause)
-        ui.section(props, children) = tree
-        map.get(ok(ui.capture(kinds)), props, ui.section.capture())
-        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
-        db.datom(demo.link(), view.handle(), hclause)
-        provide(evt:: apply([link, evt], hclause) end, [use(ui.event.click(ui.position(10.0, 10.0)))])
-        db.datom(screen, screen.board(), presented)
-        test.eq(target, presented)
-        db.datom(screen, screen.origin(), at)
-        test.eq(point(0.0, 0.0), at)
-    end
-)
-
 demo.editor.clear(
     db.id("01a1f955-a7e1-7183-9972-6e9f3b7d9302")
     db.doc([
@@ -1033,9 +899,9 @@ demo.board.label(
     db.id("01a20a17-7f8c-7667-8b7c-b57f9d9dc809")
     db.doc([
         text.para([
-            "The board's display name: the string the inspector's render shows for the presented board. Extra data on the board entity — the ",
-            text.code("demo.link.label"),
-            " precedent, the board-title convention for labels synthesized from the board itself still waiting for the vocabulary decision. Absent label: the inspector renders ",
+            "The board's display name: the string the inspector's render shows for the presented board. Extra data on the board entity — the button label's precedent (",
+            text.code("view.button.label"),
+            "), the board-title convention for labels synthesized from the board itself still waiting for the vocabulary decision. Absent label: the inspector renders ",
             text.code("\"?\""),
             "."
         ])
@@ -1072,7 +938,7 @@ demo.inspector.home(
     db.id("01a20a17-7f8c-7667-8b7c-b5826805bcbc")
     db.doc([
         text.para([
-            "The inspector's navigation target: the board ref its home button presents. Extra data on the inspector morph — the link label's precedent; the view never names ",
+            "The inspector's navigation target: the board ref its home button presents. Extra data on the inspector morph — the button label's precedent; the view never names ",
             text.code("demo.board"),
             " in code, because a runtime ident record is not a glossary definition and the clause must load and run in any checkout that seeds the morph."
         ])
@@ -1262,14 +1128,16 @@ demo.inspector(
             text.code("morph.parent"),
             " — the handle single-solution by construction (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            "), a free-entity screen scan's concurrent solutions racing their own retracts under the constraint checks being exactly the shape to avoid. Navigation is the board link's handler with the target from ",
-            text.code("demo.inspector.home"),
-            " — clear-then-reassert ",
-            text.code("screen.board"),
-            " and ",
-            text.code("screen.origin"),
-            ", three commands, one quiescent batch (",
+            "), a free-entity screen scan's concurrent solutions racing their own retracts under the constraint checks being exactly the shape to avoid. Navigation is the typed command: ",
+            text.code("screen.of"),
+            " finds the screen and ",
+            text.code("db.command.execute"),
+            " commits one ",
+            text.code("screen.navigate"),
+            " — one command, one transaction, the no-op suppression in the command's own batch (",
             text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            "; ",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
             "). Chrome re-renders with every batch, so pan and board switches repaint it in place (",
             text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
             ")."
@@ -1349,13 +1217,8 @@ demo.inspector(
         try event = ui.event.click(_)
         then
             db.datom(morph, demo.inspector.home(), home)
-            db.datom(morph, morph.parent(), s)
-            demo.editor.clear(s, screen.board())
-            demo.editor.clear(s, screen.origin())
-            db.transact(_, [
-                [s, screen.board(), home]
-                [s, screen.origin(), point(0.0, 0.0)]
-            ])
+            screen.of(s, morph)
+            db.command.execute(_, screen.navigate(s, home, {}))
         else ok()
         end
     end
@@ -1551,29 +1414,42 @@ demo.morph.home.welcome(
             "The panel at the right is viewport-fixed chrome — a screen morph. It stays put while the board pans, and it survives board switches."
         ])
         text.para([
-            "The two cards below are board links: morphs whose value is another board. Clicking one presents that board; the chrome's home button and each board's own home link return."
+            "The two cards below are buttons: morphs whose value is a screen.navigate command. Clicking one executes the command; the board it names is presented."
         ])
     ])
 )
 
 demo.morph.home.link.text(
     db.id("01a22e1e-620a-71c2-9aed-134f7ded4be7")
-    morph.view(demo.link())
+    db.doc([
+        text.para([
+            "A board button: the morph's value is a subject-open ",
+            text.code("screen.navigate"),
+            " command — the target board and params, the screen left for the executing view to supply (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "). ",
+            text.link(view.button()),
+            "'s handler prepends the screen presenting the morph at gesture time, so the stored command stays re-parentable and the transaction stamps the completed command. The label is extra data (",
+            text.code("view.button.label"),
+            "); absent, the button would label itself from the command head's ident."
+        ])
+    ])
+    morph.view(view.button())
     morph.position(point(24.0, 416.0))
     morph.size(size(96.0, 40.0))
     morph.parent(demo.board())
-    morph.value(demo.board.text())
-    demo.link.label("text")
+    morph.value(screen.navigate(demo.board.text(), {}))
+    view.button.label("text")
 )
 
 demo.morph.home.link.graphics(
     db.id("01a22e1e-620a-71c2-9aed-1350f9df953e")
-    morph.view(demo.link())
+    morph.view(view.button())
     morph.position(point(136.0, 416.0))
     morph.size(size(96.0, 40.0))
     morph.parent(demo.board())
-    morph.value(demo.board.graphics())
-    demo.link.label("graphics")
+    morph.value(screen.navigate(demo.board.graphics(), {}))
+    view.button.label("graphics")
 )
 
 demo.morph.text.showcase(
@@ -1640,12 +1516,12 @@ demo.morph.text.card(
 
 demo.morph.text.home(
     db.id("01a22e1e-620a-71c2-9aed-13549ba88311")
-    morph.view(demo.link())
+    morph.view(view.button())
     morph.position(point(272.0, 416.0))
     morph.size(size(96.0, 40.0))
     morph.parent(demo.board.text())
-    morph.value(demo.board())
-    demo.link.label("home")
+    morph.value(screen.navigate(demo.board(), {}))
+    view.button.label("home")
 )
 
 demo.morph.graphics.gallery(
@@ -1678,12 +1554,12 @@ demo.morph.graphics.shape.b(
 
 demo.morph.graphics.home(
     db.id("01a22e1e-620a-71c2-9aed-13587f84a57b")
-    morph.view(demo.link())
+    morph.view(view.button())
     morph.position(point(24.0, 200.0))
     morph.size(size(96.0, 40.0))
     morph.parent(demo.board.graphics())
-    morph.value(demo.board())
-    demo.link.label("home")
+    morph.value(screen.navigate(demo.board(), {}))
+    view.button.label("home")
 )
 
 demo.morph.chrome(

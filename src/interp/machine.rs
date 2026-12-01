@@ -59,7 +59,7 @@ use crate::interp::builtins::{self, Cont, Flow};
 use crate::interp::ir::{Predicate, Term};
 use crate::interp::printer::Idents;
 use crate::interp::unify::{
-    Subst, deref_value, materialize, resolve_value, unify_term_value, unify_values,
+    Subst, deref_value, materialize, resolve_value, resolved, unify_term_value, unify_values,
 };
 use crate::value::{Value, ValueData, VarId};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -1659,6 +1659,17 @@ impl Machine {
                 };
                 return self.command_base_handler(&items[0], &items[1], op);
             }
+            // db.command.commit — the typed command's commit (ADR-0059, the
+            // ADR-0049 decision 3 typed-command case): the base handler
+            // decodes the command box (a ground box whose head is the
+            // command entity — the stamp is this box verbatim, the record
+            // undo and audit read) and the op-tagged batch, and commits
+            // exactly one transaction. Same error surface as the generic
+            // write (decision 7); cancellation was observed at the send
+            // boundary (decision 8).
+            if self.idents.name(id) == Some("db.command.commit") && items.len() == 3 {
+                return self.typed_command_base_handler(&items[0], &items[1], &items[2]);
+            }
         }
         Flow::Throw(unmatched_use_marker(sent))
     }
@@ -1695,6 +1706,55 @@ impl Machine {
             .map(|(entity, attribute, value)| (op, entity, attribute, value))
             .collect();
         match self.transact(triples, command) {
+            Ok(tx) => {
+                let fresh = Value::box_(tx.0, Vec::new());
+                let out = deref_value(&self.subst, tx_slot);
+                if !unify_values(&mut self.subst, &out, &fresh) {
+                    return Flow::Fail; // pre-bound slot mismatch: committed, no solution
+                }
+                self.predicates.push_front(Predicate::Yield);
+                Flow::Proceed
+            }
+            Err(e) => Flow::Throw(builtins::write_tx_error(e)),
+        }
+    }
+
+    /// The typed command's base handler (ADR-0059, ADR-0049 decision 3's
+    /// typed-command case landed): decode the command box — a ground box
+    /// whose head is the command entity, stamped verbatim so the log records
+    /// the intent the way it was sent — and the op-tagged batch, then commit
+    /// exactly one transaction. Same unification surface as the generic
+    /// write: a pre-bound tx slot that mismatches the committed id reads as
+    /// plain failure (the transaction is an effect, never rolled back).
+    fn typed_command_base_handler(
+        &mut self,
+        tx_slot: &Value,
+        cmd_val: &Value,
+        batch_val: &Value,
+    ) -> Flow {
+        let cmd = deref_value(&self.subst, cmd_val);
+        let ValueData::Box { .. } = &*cmd.0 else {
+            return Flow::Throw(builtins::type_mismatch(
+                "a db.command() value",
+                cmd.type_name(),
+            ));
+        };
+        // The stamp is stored verbatim: the command box must be fully
+        // materialized (ground per the store's discipline — the same rule
+        // the batch's value slots obey).
+        let cmd = resolve_value(&self.subst, &cmd);
+        if !resolved(&self.subst, &cmd) {
+            return Flow::Throw(builtins::type_mismatch("ground", "var"));
+        }
+        let batch = match builtins::decode_op_batch(&self.subst, &self.idents, batch_val) {
+            Ok(b) => b,
+            Err(throw) => return Flow::Throw(throw),
+        };
+        let triples = batch
+            .into_iter()
+            .map(|(op, e, a, v)| (op, e, a, v))
+            .collect();
+        match self.transact(triples, cmd) {
             Ok(tx) => {
                 let fresh = Value::box_(tx.0, Vec::new());
                 let out = deref_value(&self.subst, tx_slot);
@@ -1899,9 +1959,14 @@ impl Machine {
             // write dispatches as a send-through builtin (log's mechanic) —
             // `db.transact(tx, triples)` / `db.retract(tx, triples)`,
             // outputs-first tx slot (ADR-0006); the base handler in `send`
-            // is the default approver.
+            // is the default approver. ADR-0059 joins the typed command's
+            // commit on the same mechanic: `db.command.commit(tx, cmd,
+            // batch)` — the base handler stamps the command box itself
+            // (decision 3's typed-command case), the glossary's
+            // `db.command.execute` the in-language half that expands.
             ("db.transact", 2) => builtins::db_write2(self, args, cont, Op::Assert),
             ("db.retract", 2) => builtins::db_write2(self, args, cont, Op::Retract),
+            ("db.command.commit", 3) => builtins::db_command_commit3(self, args, cont),
             // The list and map operation vocabulary (stdlib.md
             // "Lists"/"Maps"). `list.member`/`map.item` are generators (the
             // Cont::ListItems/MapItems state, the range/db.datom resume

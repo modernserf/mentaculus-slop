@@ -610,12 +610,24 @@ db.command(
         text.para([
             "A command is a value: the transaction records it in its ",
             text.code("db.tx.command"),
-            " attr — no command entity, no command id; the transaction id is the handle. The generic write stamps its triple list verbatim; boundary-internal writers (boot seeding, defines, :load) stamp their subject; future typed commands stamp their command box. Two write paths record commands uniformly: in-language sends and boundary-internal writes. See ",
+            " attr — no command entity, no command id; the transaction id is the handle. The generic write stamps its triple list verbatim; boundary-internal writers (boot seeding, defines, :load) stamp their subject; typed commands stamp their command box. Two write paths record commands uniformly: in-language sends and boundary-internal writes. See ",
             text.link("database.md § Commands", ["Commands in database.md"]),
             "."
         ])
+        text.para([
+            "The typed vocabulary landed (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "): a command value is a box headed by a member of this schema, and the member implements the ",
+            text.code("db.command.batch"),
+            " expansion clause — the pure function from the box's items to the op-tagged batch the command commits. ",
+            text.code("db.command.execute(tx, cmd)"),
+            " expands and commits through the reserved ",
+            text.code("db.command.commit"),
+            ", whose transaction stamps the box itself. The subject is the box's first item (ADR-0006's subject-first) — the slot a context-supplying view leaves open and completes at gesture time."
+        ])
     ])
     db.schema(db.schema())
+    db.schema.attr_required(db.command.batch())
 )
 db.entity(
     db.id("01a1f02b-1fe5-7088-a294-e282397b70b1")
@@ -647,7 +659,9 @@ db.tx.command(
             ")."
         ])
         text.para([
-            "The value's shape follows the vocabulary that sends it: the generic write (db.transact/db.retract) stamps its triples list verbatim, a definition stamps its clause value, the REPL's :load stamps the loaded path. Boot and seed transactions carry none — absence is the conventional no-triggering-command marker. Because a command is a value, undo re-reads and re-sends exactly what it compensates; a compensating transaction carries its own stamp (ADR-0009's self-inversion). See ",
+            "The value's shape follows the vocabulary that sends it: the generic write (db.transact/db.retract) stamps its triples list verbatim, a definition stamps its clause value, the REPL's :load stamps the loaded path, a typed command stamps its command box (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "). Boot and seed transactions carry none — absence is the conventional no-triggering-command marker. Because a command is a value, undo re-reads and re-sends exactly what it compensates; a compensating transaction carries its own stamp (ADR-0009's self-inversion). See ",
             text.link("database.md § Commands", ["Commands in database.md"]),
             "."
         ])
@@ -655,6 +669,192 @@ db.tx.command(
     db.schema(db.attr())
     db.constraint(db.constraint.one())
     db.attr.type(value())
+)
+db.op(
+    db.id("01a1f02b-1fe5-7088-a294-e2e0a756ba72")
+    db.doc([
+        text.para([
+            "Enum-type schema over the datom ops: the op slot of a typed command's batch items — the stored datom's first field made data, so one command, one transaction can carry the retracts its cardinality-one asserts require (",
+            text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
+            "; ",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "). The generic write needs no op value — its op rides the head (db.transact/db.retract)."
+        ])
+    ])
+    db.schema(db.schema())
+)
+db.op.assert(
+    db.id("01a1f02b-1fe5-7088-a294-e2e1e6f1e79f")
+    db.doc([
+        text.para([
+            "The assert op: a batch item ",
+            text.code("[db.op.assert(), entity, attr, value]"),
+            " asserts the datom — the 4-item spelling of a db.transact triple with the op explicit. See ",
+            text.link(db.op()),
+            "."
+        ])
+    ])
+    db.schema(db.op())
+)
+db.op.retract(
+    db.id("01a1f02b-1fe5-7088-a294-e2e29d3b1b06")
+    db.doc([
+        text.para([
+            "The retract op: a batch item ",
+            text.code("[db.op.retract(), entity, attr, value]"),
+            " retracts the exact datom — the explicit-retraction half of a cardinality-one update, carried in the same transaction as its asserts (",
+            text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
+            "). See ",
+            text.link(db.op()),
+            "."
+        ])
+    ])
+    db.schema(db.op())
+)
+db.command.batch(
+    db.id("01a1f02b-1fe5-7088-a294-e2e39693c3c8")
+    db.doc([
+        text.para([
+            "The expansion clause of a ",
+            text.code("db.command()"),
+            " entity: a predicate-typed attr — the command box's items as parameters after an outputs-first batch slot — whose solution is the op-tagged batch the command commits (",
+            text.code("[db.op.assert(), entity, attr, value]"),
+            " / ",
+            text.code("[db.op.retract(), entity, attr, value]"),
+            " 4-item lists; ",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "). Required on commands (",
+            text.code("db.schema.attr_required"),
+            " on ",
+            text.link(db.command()),
+            "; the card-one constraint below is what makes the executor's single-clause read single-valued — a second clause cannot coexist)."
+        ])
+        text.para([
+            "Pure, like ",
+            text.link(view.render()),
+            ": the clause reads the checkout and performs nothing — no writes, no use sends — so the expansion is deterministic, the command is inspectable before it commits, and the same command value expands identically on every checkout it meets. Failure is a veto (the command produces no transaction — silent, the head-match-commitment discipline); a throw is a loud decline; the clause is total by construction where it can be (screen.navigate's absent-value cases)."
+        ])
+        text.para([
+            "The interface-method pattern: ",
+            text.code("predicate()"),
+            " is not a type expression in the closed type grammar — the predicate-typed attr is the documented exception, ",
+            text.link(db.error.message()),
+            "'s precedent. The executor reads the stored clause value and applies it to the command box's items."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(predicate())
+    db.constraint(db.constraint.one())
+)
+db.command.commit(
+    db.doc([
+        text.para([
+            "The typed command's commit: ",
+            text.code("db.command.commit(tx, cmd, batch)"),
+            " sends through the effect channel (",
+            text.link(db.transact()),
+            "'s mechanic) — the base handler decodes the command box (a ground box headed by the command entity) and the op-tagged batch, commits exactly one transaction, and stamps it with the command box verbatim in its ",
+            text.code("db.tx.command"),
+            " attr; the committed transaction's id binds the outputs-first tx slot (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            ")."
+        ])
+        text.para([
+            "Reserved against user-clause split-brain like every command head; a policy ",
+            text.code("provide"),
+            " interposes innermost-first — veto by failure, loud decline by throw, delegation by re-send (",
+            text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]),
+            "). Decode errors and constraint rejections ride the existing throws (decision 7). In-language callers go through ",
+            text.link(db.command.execute()),
+            ", which expands and hands over; the bare call exists for policy scopes and tests."
+        ])
+    ])
+    db.schema(predicate.builtin())
+)
+db.command.execute(
+    db.id("01a1f02b-1fe5-7088-a294-e2e4bc0a99a1")
+    db.doc([
+        text.para([
+            "The typed command's executor: ",
+            text.code("db.command.execute(tx, cmd)"),
+            " expands and commits one command — destructure the box (",
+            text.code("box/3"),
+            "), read the head's ",
+            text.link(db.command.batch()),
+            " clause, apply it to the box's items for the op-tagged batch, and hand the command box and its batch to ",
+            text.link(db.command.commit()),
+            ", whose transaction stamps the box (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "). The committed transaction's id binds the outputs-first tx slot."
+        ])
+        text.para([
+            "The expansion is collected and checked before anything commits: zero solutions is a veto (the command produces no transaction — silent); more than one is a malformed command definition and throws ",
+            text.code("db.error.type_mismatch(\"one batch\", batches)"),
+            " (one command, one transaction, ADR-0049 decision 4 — never one transaction per expansion solution). A box short of its clause's arity — the subject-open spelling a context-supplying view completes before executing — throws the same way: the executor has no context to complete with. A box whose head carries no batch clause is not a command — type_mismatch; a non-box fails (",
+            text.code("box/3"),
+            " never throws)."
+        ])
+        text.para([
+            "Not engine-reserved, on purpose: the executor is ordinary vocabulary and a definition replaces it as policy — the write itself stays gated, the commit head being reserved and every path to it riding the approval flow."
+        ])
+    ])
+    db.schema(predicate())
+
+    [tx, cmd]::
+        box(cmd, head, items)
+        try db.datom(head, db.command.batch(), clause)
+        then ok()
+        else throw(db.error.type_mismatch("a db.command() value", cmd))
+        end
+        box(clause, _, [params, _, _])
+        list.length(n_params, params)
+        list.length(n_items, items)
+        try n_params = n_items + 1
+        then ok()
+        else throw(db.error.type_mismatch("the command's full item list", items))
+        end
+        list.collect(batches, [b]::
+            list.append(args, [b], items)
+            apply(args, clause)
+        end)
+        list.length(n, batches)
+        try n = 0
+        then fail()
+        else try n = 1
+             then batches = [batch]
+             else throw(db.error.type_mismatch("one batch", batches))
+             end
+        end
+        db.command.commit(tx, cmd, batch)
+    end
+
+    test()::
+        uuid.now(screen)
+        uuid.now(board)
+        uuid.now(target)
+        db.transact(_, [
+            [screen, screen.board(), board]
+            [screen, screen.origin(), point(12.0, 34.0)]
+        ])
+        db.command.execute(tx, screen.navigate(screen, target, {}))
+        test.ok(db.datom(screen, screen.board(), target))
+        test.ok(db.datom(screen, screen.origin(), point(0.0, 0.0)))
+        db.datom(tx, db.tx.command(), stamp)
+        test.eq(screen.navigate(screen, target, {}), stamp)
+        test.fail(db.command.execute(_, `not-a-command`))
+        catch(
+            db.error(e)::
+                test.eq(db.error.type_mismatch("a db.command() value", point(1.0, 2.0)), e)
+            end,
+            [db.command.execute(_, point(1.0, 2.0))]
+        )
+        catch(
+            db.error(e2)::
+                test.eq(db.error.type_mismatch("map", "string"), e2)
+            end,
+            [db.command.execute(_, screen.navigate(screen, target, "garbage"))]
+        )
+    end
 )
 
 db.commit(
@@ -946,6 +1146,145 @@ view.handle(
     db.constraint(db.constraint.one())
 )
 
+view.button.label(
+    db.id("01a22e1e-620a-71c2-9aed-135c2b8d4e33")
+    db.doc([
+        text.para([
+            "The button's label: the string ",
+            text.link(view.button()),
+            " renders. Extra data on the morph — the view's own vocabulary riding the morph entity (the editor cell's precedent; ",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            "). Absent: the label synthesizes from the command head's ",
+            text.link(db.ident()),
+            " name, so a bare button reads as its intent."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+
+view.button(
+    db.id("01a22e1e-620a-71c2-9aed-135d76e1a044")
+    db.doc([
+        text.para([
+            "The standard button: a view of a ",
+            text.link(db.command()),
+            " value — the morph's ",
+            text.code("morph.value"),
+            " is the command a click executes. The render draws the labeled card (",
+            text.link(ui.style.button()),
+            " chrome, the label at ",
+            text.link(ui.doc.style.body()),
+            ") capturing {pointer.down, click} — the press so the card wins the pointer stream from the board plane's pan capture, the release-inside click commit addressing the grabber (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "; ",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            ")."
+        ])
+        text.para([
+            "The handle is the context binding (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "): a click reads the command, completes a subject-open box — one item short of its clause's arity, the subject slot (ADR-0006's subject-first) — by prepending ",
+            text.link(screen.of()),
+            "'s screen, and hands the whole command to ",
+            text.link(db.command.execute()),
+            ". The morph's data carries the partial command because the log, not the button, is truth: the transaction stamps the completed command, so undo and audit read what actually ran, while the stored value stays re-parentable — the button navigates the screen it is presented on, wherever that is. The command itself stays pure: the command names its intent, the executing view plays the application service that binds the gesture's context (the CQRS division of labor)."
+        ])
+    ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, morph.size(), size(w, h))
+        try db.datom(morph, view.button.label(), s)
+        then ok()
+        else
+            db.datom(morph, morph.value(), cmd)
+            box(cmd, head, _)
+            db.datom(head, db.ident(), name)
+            s = name
+        end
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(4.0, 4.0)
+                    ui.rect.size() => ui.size(w - 8.0, h - 8.0)
+                    ui.rect.style() => ui.style.button()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(10.0, 12.0)
+                    ui.text.style() => ui.doc.style.body()
+                }, s)
+            ]
+        )
+    end
+
+    view.handle(morph, event)::
+        try event = ui.event.click(_)
+        then
+            db.datom(morph, morph.value(), cmd)
+            view.button(morph, cmd)
+        else ok()
+        end
+    end
+
+    [morph, cmd]::
+        box(cmd, head, items)
+        db.datom(head, db.command.batch(), clause)
+        box(clause, _, [params, _, _])
+        list.length(n_params, params)
+        list.length(n_items, items)
+        try n_params = n_items + 1
+        then db.command.execute(_, cmd)
+        else try n_params = n_items + 2
+             then
+                 screen.of(s, morph)
+                 list.append(with_subject, [s], items)
+                 box(full, head, with_subject)
+                 db.command.execute(_, full)
+             else throw(db.error.type_mismatch("the command's full item list", items))
+             end
+        end
+    end
+
+    test()::
+        uuid.now(screen)
+        uuid.now(board)
+        uuid.now(target)
+        uuid.now(morph)
+        db.transact(_, [
+            [screen, screen.size(), size(280.0, 140.0)]
+            [screen, screen.board(), board]
+            [screen, screen.origin(), point(0.0, 0.0)]
+            [morph, morph.view(), view.button()]
+            [morph, morph.position(), point(10.0, 10.0)]
+            [morph, morph.size(), size(96.0, 40.0)]
+            [morph, morph.parent(), board]
+            [morph, morph.value(), screen.navigate(target, {})]
+            [morph, view.button.label(), "go"]
+        ])
+        db.datom(view.button(), view.render(), rclause)
+        apply([tree, morph], rclause)
+        ui.section(props, children) = tree
+        map.get(ok(ui.capture(kinds)), props, ui.section.capture())
+        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
+        children = [_, label]
+        ui.text(_, s) = label
+        test.eq("go", s)
+        db.datom(view.button(), view.handle(), hclause)
+        provide(evt:: apply([morph, evt], hclause) end, [use(ui.event.click(ui.position(10.0, 10.0)))])
+        test.ok(db.datom(screen, screen.board(), target))
+        test.ok(db.datom(screen, screen.origin(), point(0.0, 0.0)))
+    end
+)
+
 screen.size(
     db.id("01a1fb3b-569b-719d-a96c-5c0e2bbaa682")
     db.doc([
@@ -992,6 +1331,153 @@ screen.board(
     db.schema(db.attr())
     db.attr.type(board())
     db.constraint(db.constraint.one())
+)
+
+screen.navigate(
+    db.id("01a22e1e-620a-71c2-9aed-135a4a2c8b01")
+    db.doc([
+        text.para([
+            "The presentation command: ",
+            text.code("screen.navigate(screen, board, params)"),
+            " re-points the screen's presented board (",
+            text.link(screen.board()),
+            ") and resets the pan (",
+            text.link(screen.origin()),
+            ") — board-link navigation as one command, one transaction (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            " decision 7's navigation-as-content, now typed: ",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            ")."
+        ])
+        text.para([
+            "The batch carries the retracts its cardinality-one writes require (",
+            text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
+            "): whatever board and origin are present retract in the same transaction that asserts the new ones — the three-transaction navigation the demo views used to spell by hand, retired. Unchanged values write nothing (the resize precedent's no-op suppression: a same-EAV retract/assert pair would net to absence, so a navigation to the presented board with the origin it already has commits an empty batch). params recognizes one key, ",
+            text.code("screen.origin()"),
+            " — a ",
+            text.code("point()"),
+            " the navigation lands on instead of the (0, 0) reset; unrecognized keys are ignored, so older cores read newer commands (the branching-log world's forward compatibility). The subject is the box's first item (ADR-0006's subject-first) — exactly the slot a context-supplying view leaves open: ",
+            text.code("screen.navigate(board, {})"),
+            " with the screen prepended by ",
+            text.link(view.button()),
+            "'s handler at gesture time."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([screen(), board(), map()])
+
+    db.command.batch(batch, screen, board, params)::
+        try map.get(ok(forced), params, screen.origin())
+        then origin = forced
+        else origin = point(0.0, 0.0)
+        end
+        try db.datom(screen, screen.board(), old_board)
+        then try old_board = board
+             then board_moves = []
+             else board_moves = [
+                 [db.op.retract(), screen, screen.board(), old_board]
+                 [db.op.assert(), screen, screen.board(), board]
+             ]
+             end
+        else board_moves = [[db.op.assert(), screen, screen.board(), board]]
+        end
+        try db.datom(screen, screen.origin(), old_origin)
+        then try old_origin = origin
+             then origin_moves = []
+             else origin_moves = [
+                 [db.op.retract(), screen, screen.origin(), old_origin]
+                 [db.op.assert(), screen, screen.origin(), origin]
+             ]
+             end
+        else origin_moves = [[db.op.assert(), screen, screen.origin(), origin]]
+        end
+        list.append(batch, board_moves, origin_moves)
+    end
+
+    test()::
+        uuid.now(screen)
+        uuid.now(board)
+        uuid.now(target)
+        db.transact(_, [
+            [screen, screen.size(), size(100.0, 100.0)]
+            [screen, screen.board(), board]
+            [screen, screen.origin(), point(12.0, 34.0)]
+        ])
+        db.datom(screen.navigate(), db.command.batch(), clause)
+        apply([batch, screen, target, {}], clause)
+        test.eq(
+            [
+                [db.op.retract(), screen, screen.board(), board]
+                [db.op.assert(), screen, screen.board(), target]
+                [db.op.retract(), screen, screen.origin(), point(12.0, 34.0)]
+                [db.op.assert(), screen, screen.origin(), point(0.0, 0.0)]
+            ],
+            batch
+        )
+        db.command.execute(_, screen.navigate(screen, target, {screen.origin() => point(5.0, 6.0)}))
+        test.ok(db.datom(screen, screen.board(), target))
+        test.ok(db.datom(screen, screen.origin(), point(5.0, 6.0)))
+        db.command.execute(_, screen.navigate(screen, target, {screen.origin() => point(5.0, 6.0)}))
+        test.ok(db.datom(screen, screen.origin(), point(5.0, 6.0)))
+    end
+)
+
+screen.of(
+    db.id("01a22e1e-620a-71c2-9aed-135b1c9f7d22")
+    db.doc([
+        text.para([
+            "The structural screen walk: ",
+            text.code("screen.of(out, entity)"),
+            " binds out to the screen presenting entity's plane — the screen itself, the board it presents, or any morph up the parent chain to either (",
+            text.link(morph.parent()),
+            ", ",
+            text.link(screen.board()),
+            "). The reads the demo views' handlers repeated — the board link's free-screen scan, the shape's parent-then-board probe, the chrome's morph.parent — unified as one predicate (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            ")."
+        ])
+        text.para([
+            "Single-solution under the presentation model: exactly one screen presents at a time (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            "), so the walk yields one screen; multi-screen presentation reopens this clause. An entity on no presented plane — an unpresented board, an orphan — fails: absence, never a throw. Effectful callers (view handlers) rest on the single-solution reading: every solution's writes would commit."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, entity]::
+        try db.datom(out, screen.board(), entity)
+        then ok()
+        else try db.datom(entity, screen.board(), _)
+             then out = entity
+             else try db.datom(entity, morph.parent(), parent)
+                  then screen.of(out, parent)
+                  else fail()
+                  end
+             end
+        end
+    end
+
+    test()::
+        uuid.now(screen)
+        uuid.now(board)
+        uuid.now(m)
+        uuid.now(inner)
+        uuid.now(orphan)
+        db.transact(_, [
+            [screen, screen.board(), board]
+            [m, morph.parent(), board]
+            [inner, morph.parent(), m]
+        ])
+        screen.of(s1, screen)
+        test.eq(screen, s1)
+        screen.of(s2, board)
+        test.eq(screen, s2)
+        screen.of(s3, m)
+        test.eq(screen, s3)
+        screen.of(s4, inner)
+        test.eq(screen, s4)
+        test.fail(screen.of(_, orphan))
+    end
 )
 
 board.theme(
@@ -1898,6 +2384,25 @@ ui.style.shadow(
     db.schema(ui.rect.style())
     ui.style.fill_color(color.foreground())
     ui.style.fill_pattern(ui.pattern.dither50())
+)
+ui.style.button(
+    db.id("01a22e1e-620a-71c2-9aed-135e58f3c915")
+    db.doc([
+        text.para([
+            "The standard button's chrome: background fill, 1px foreground stroke, 4px rounded corners — ",
+            text.link(view.button()),
+            "'s default card, resolved against the presented board's theme at draw time like every style (",
+            text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
+            "). Restyling the button means editing this entity, not the view (",
+            text.link(ui.doc.style.body()),
+            "'s precedent)."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(1.0)
+    ui.style.fill_color(color.background())
+    ui.style.corner_radius([4.0, 4.0])
 )
 ui.style.stroke_color(
     db.id("01a1f02b-1fe5-7088-a294-e2a44a603326")
