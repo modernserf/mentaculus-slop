@@ -911,28 +911,6 @@ demo.board.label(
     db.constraint(db.constraint.one())
 )
 
-demo.selected(
-    db.id("01a20a17-7f8c-7667-8b7c-b580b621ad0f")
-    db.doc([
-        text.para([
-            "The demo's selection: the screen's currently picked morph, stored as a ref on the screen entity and read by the inspector's render. Set by selectable views' ",
-            text.code("view.handle"),
-            " clauses through the standing command flow (",
-            text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]),
-            ") — chrome reading database state, cross-morph communication through the database. A demo-layer convention, not protocol vocabulary: the gesture-based ",
-            text.code("ui.event.selected"),
-            " (",
-            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            ") remains the pinned follow-up, and focus is display state no view can read — the ",
-            text.code("SetFocus"),
-            " mechanic never enters the checkout."
-        ])
-    ])
-    db.schema(db.attr())
-    db.attr.type(value())
-    db.constraint(db.constraint.one())
-)
-
 
 demo.inspector.home(
     db.id("01a20a17-7f8c-7667-8b7c-b5826805bcbc")
@@ -1038,13 +1016,17 @@ demo.shape(
             text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
             " and ",
             text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
-            "). The handler finds the screen through the shape's own board — ",
-            text.code("morph.parent"),
-            " first, then the screen presenting it, one solution each — and writes the screen's ",
-            text.code("demo.selected"),
-            " through the ",
-            text.code("demo.editor.clear"),
-            " retraction discipline: one cardinality-one update, the command flow's ordinary path, the handler single-solution by construction (",
+            "). The handler finds the screen through the shared walk — ",
+            text.code("screen.of"),
+            " — and writes the screen's ",
+            text.code("screen.selected"),
+            " through the standard selection command ",
+            text.code("screen.select"),
+            " (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "'s follow-up, landed with ",
+            text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
+            "): the retract carried, unchanged values writing nothing, one command, one transaction, the handler single-solution by construction (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
             ")."
         ])
@@ -1079,10 +1061,8 @@ demo.shape(
     view.handle(morph, event)::
         try event = ui.event.click(_)
         then
-            db.datom(morph, morph.parent(), b)
-            db.datom(s, screen.board(), b)
-            demo.editor.clear(s, demo.selected())
-            db.transact(_, [[s, demo.selected(), morph]])
+            screen.of(s, morph)
+            db.command.execute(_, screen.select(s, morph))
         else ok()
         end
     end
@@ -1107,7 +1087,7 @@ demo.shape(
         test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
         db.datom(demo.shape(), view.handle(), hclause)
         provide(evt:: apply([shape, evt], hclause) end, [use(ui.event.click(ui.position(10.0, 10.0)))])
-        db.datom(screen, demo.selected(), picked)
+        db.datom(screen, screen.selected(), picked)
         test.eq(shape, picked)
     end
 )
@@ -1121,7 +1101,7 @@ demo.inspector(
             ", the pick line shows the selected morph's ",
             text.code("morph.value"),
             " (",
-            text.code("demo.selected"),
+            text.code("screen.selected"),
             " on the screen; absent: ",
             text.code("\"nothing\""),
             "), each with a fallback for absent data. The screen is found through the chrome's own ",
@@ -1153,7 +1133,7 @@ demo.inspector(
         then ok()
         else name = "?"
         end
-        try db.datom(s, demo.selected(), sel)
+        try db.datom(s, screen.selected(), sel)
         then
             try db.datom(sel, morph.value(), lbl)
             then ok()
@@ -1253,7 +1233,7 @@ demo.inspector(
         test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
         db.transact(_, [
             [shape, morph.value(), "alpha"]
-            [screen, demo.selected(), shape]
+            [screen, screen.selected(), shape]
         ])
         apply([tree2, insp], rclause)
         ui.section(_, kids2) = tree2
@@ -1524,6 +1504,66 @@ demo.morph.text.home(
     view.button.label("home")
 )
 
+demo.query.label_value(
+    db.id("01a23331-ba3a-705c-95ee-4c669a7772ad")
+    db.doc([
+        text.para([
+            "The graphics query morph's row label: the row's ",
+            text.code("morph.value()"),
+            " string — the view.query.label clause as a named predicate, the apply-dispatch reading (a 0-item ref on the morph calls this clause; ",
+            text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
+            "). Clause literals are not loader-writable attr values, so demo filter/label vocabulary rides named predicates."
+        ])
+    ])
+    db.schema(predicate())
+
+    [s, row]::
+        db.datom(row, morph.value(), s)
+    end
+)
+
+demo.query.labeled(
+    db.id("01a23331-ba3a-705c-95ee-4c6754ea5278")
+    db.doc([
+        text.para([
+            "The graphics query morph's filter: keep the rows whose ",
+            text.code("morph.value()"),
+            " is a string — the listing shows the board's labeled morphs, the query morph itself (a query-box value) filtering out. The named-predicate form of a ",
+            text.code("view.query.filter"),
+            " clause."
+        ])
+    ])
+    db.schema(predicate())
+
+    [row]::
+        db.datom(row, morph.value(), v)
+        string(v)
+    end
+)
+
+demo.board_morphs.query(
+    db.id("01a23330-5a60-72c6-bdea-c6fc84093f34")
+    db.doc([
+        text.para([
+            "The demo's stored query: the morphs of a board — ",
+            text.code("demo.board_morphs.query(board)"),
+            " (",
+            text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
+            "). The rows clause is the load-and-dispatch specimen beside ",
+            text.code("example.query"),
+            "; the graphics board's query morph carries it complete, so the listing renders wherever the morph is placed, and a subject-open ",
+            text.code("demo.board_morphs.query()"),
+            " would follow the presenting screen instead."
+        ])
+    ])
+    db.schema(db.query())
+    db.shape([board()])
+
+    db.query.rows(row, b)::
+        db.datom(row, morph.parent(), b)
+    end
+)
+
 demo.morph.graphics.gallery(
     db.id("01a22e1e-620a-71c2-9aed-13552f72e405")
     test.screenshot("docs/screenshots/demo.bmp")
@@ -1550,6 +1590,18 @@ demo.morph.graphics.shape.b(
     morph.size(size(96.0, 40.0))
     morph.parent(demo.board.graphics())
     morph.value("beta")
+)
+
+demo.morph.graphics.query(
+    db.id("01a23330-5a60-72c6-bdea-c6fd6fe0fd28")
+    test.screenshot("docs/screenshots/query.bmp")
+    morph.view(view.query())
+    morph.position(point(240.0, 136.0))
+    morph.size(size(96.0, 48.0))
+    morph.parent(demo.board.graphics())
+    morph.value(demo.board_morphs.query(demo.board.graphics()))
+    view.query.label(demo.query.label_value())
+    view.query.filter(demo.query.labeled())
 )
 
 demo.morph.graphics.home(

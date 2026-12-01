@@ -2148,7 +2148,7 @@ mod tests {
         // The press-fix and the selection loop end to end: a press over a
         // shape routes to the shape — not the plane's pan capture — the
         // release-inside click commits to the grabber, the handler writes
-        // demo.selected, and the chrome's pick line follows.
+        // screen.selected, and the chrome's pick line follows.
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
@@ -2186,7 +2186,7 @@ mod tests {
 
         // The selection is database state on the screen, and the chrome's
         // pick line agrees.
-        let sel_attr = id(&d.machine, "demo.selected").expect("ident");
+        let sel_attr = id(&d.machine, "screen.selected").expect("ident");
         let screen = id(&d.machine, "screen.root").expect("screen");
         let sel = d
             .machine
@@ -2271,6 +2271,54 @@ mod tests {
         fn delivered_or_panic(&self) {
             assert!(matches!(self, Delivery::Delivered(_)), "{self:?}");
         }
+    }
+    #[test]
+    fn query_view_selects_through_the_default() {
+        // The demo query morph's payoff shot (ADR-0060's follow-up): a
+        // click on the graphics board's listing row selects the morph behind
+        // it — the DEFAULT screen.select head, no extra data — and the
+        // inspector's pick line follows.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        navigate_to_graphics(&mut d, &seed);
+
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+
+        // The query morph's card, then its second row band ("alpha" — the
+        // rows are the board's string-valued morphs in mint order: gallery,
+        // alpha, beta; the card sits at (240, 136), so the world point
+        // (290, 156) is local (50, 20), band [16, 32)).
+        let qid = id(&d.machine, "demo.morph.graphics.query").expect("ident");
+        let hit = comp.pointer_down(render::Point::new(290.0, 156.0));
+        let section = hit.expect("the query card captures the press");
+        assert_eq!(
+            d.owners[&section], qid,
+            "the press routed to the query morph"
+        );
+        comp.pointer_up(render::Point::new(290.0, 156.0));
+        let evs = comp.take_events();
+        let click = evs
+            .iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("the release inside the grab commits the click");
+        d.deliver(click)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+
+        let sel_attr = id(&d.machine, "screen.selected").expect("ident");
+        let screen = id(&d.machine, "screen.root").expect("screen");
+        let sel = d
+            .machine
+            .checkout
+            .attr_values(screen, sel_attr)
+            .into_iter()
+            .next()
+            .expect("the row selected the morph behind it");
+        assert_eq!(ref_of(&sel), seed.shape_a);
+        assert_eq!(picked_of(&mut d), "picked: alpha");
     }
 }
 

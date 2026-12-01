@@ -1414,8 +1414,10 @@ fn glossary_entry_count() {
     // the ui.focus/ui.unfocus display sends, and the demo.card view; 3 more
     // for the board plane (ADR-0055): screen.origin and the demo.link view
     // with its label extra-data attr; 8 more for the three-board demo: the
-    // demo.board.label/demo.selected/demo.shape.label/demo.inspector.home
+    // demo.board.label/demo.shape.label/demo.inspector.home
     // attrs and the demo.doc/demo.shape/demo.inspector/demo.gallery views
+    // (demo.selected since retired onto the screen.selected vocabulary,
+    // ADR-0060's follow-up)
     // 1 more for ADR-0056: demo.style.field — the reference field's buffer
     // style, decoupled from the body style so the field's monospace-cell
     // arithmetic keeps the metric-trivial harness face while the app rides
@@ -1438,7 +1440,7 @@ fn glossary_entry_count() {
     // stays, demo data seeds
     assert_eq!(
         entries.len(),
-        302,
+        320,
         "glossary entry count changed; update this test deliberately"
     );
 }

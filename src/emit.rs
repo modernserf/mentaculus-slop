@@ -470,7 +470,11 @@ mod tests {
         let goldens = manifest(&mut m).expect("manifest solves");
         assert_eq!(
             goldens.iter().map(|g| g.path.as_str()).collect::<Vec<_>>(),
-            vec!["docs/screenshots/demo.bmp", "docs/screenshots/doc.bmp"]
+            vec![
+                "docs/screenshots/demo.bmp",
+                "docs/screenshots/doc.bmp",
+                "docs/screenshots/query.bmp"
+            ]
         );
         // each carrier is the named golden morph
         for (golden, name) in goldens
