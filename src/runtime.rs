@@ -544,6 +544,10 @@ impl Driver {
             // sent; the plane's own commits never reach this arm (the plane
             // is machinery's, ADR-0055).
             EventKind::Scrolled(p) => event_box(m, "ui.event.scrolled", p)?,
+            // The pure-local move gesture's commit (ADR-0061): the drag
+            // frame's new position in the frame's parent's coordinates —
+            // the machine reads it straight into morph.position.
+            EventKind::Moved(p) => event_box(m, "ui.event.moved", p)?,
         };
 
         // One provide extent per event — a fresh pattern scope per delivery,
@@ -923,6 +927,18 @@ fn subtree_captures(
     tree: &Value,
     out: &mut Vec<String>,
 ) -> Result<(), String> {
+    // The pure-local gesture commits (ADR-0052 decision 1's family; the
+    // move gesture landed, ADR-0061): opt-ins the browser reads off the
+    // GRABBING section alone — the union exists so keys reach a focused
+    // frame and clicks catch what leaks into a morph's empty areas, and a
+    // unioned moved would make every press of the morph begin a drag. The
+    // events never route frame-ward, so the union must not carry them.
+    const GESTURE_COMMITS: [&str; 4] = [
+        "ui.event.moved",
+        "ui.event.resized",
+        "ui.event.scrolled",
+        "ui.event.selected",
+    ];
     let (box_id, items) = tree
         .resolve_box()
         .map_err(|_| "element tree node is not a box".to_string())?;
@@ -961,6 +977,9 @@ fn subtree_captures(
                         .resolve_box()
                         .map_err(|_| "a capture member is not a box".to_string())?;
                     if let Some(name) = m.idents.name(&kind_head) {
+                        if GESTURE_COMMITS.contains(&name) {
+                            continue; // a gesture opt-in: grabber-exact, never unioned
+                        }
                         if !out.iter().any(|n| n == name) {
                             out.push(name.to_string());
                         }
@@ -1298,7 +1317,7 @@ mod tests {
             &mut d.machine,
             "db.datom(s, screen.size(), _), db.datom(morph, morph.parent(), s),\
              db.datom(demo.inspector(), view.render(), clause), apply([tree, morph], clause),\
-             ui.section(_, kids) = tree, kids = [_, _, _, _, pline, _], ui.text(_, picked) = pline",
+             ui.section(_, kids) = tree, kids = [_, _, _, _, pline, _, _], ui.text(_, picked) = pline",
         );
         assert_eq!(sols.len(), 1, "the readout ask has one solution");
         match &sols[0] {
@@ -2230,8 +2249,11 @@ mod tests {
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
 
-        // The button: the inspector frame at (336, 8), its button section
-        // at (12, 124) sized 112×24 — screen point (353, 142).
+        // The button: the inspector frame at (336, 8); the press lands at
+        // screen point (353, 142) — inside the button section at (12, 124)
+        // sized 112×24, which captures only the click, so the frame's
+        // subtree union wins the press and the release-inside click routes
+        // to the chrome below the grip band.
         let hit = comp.pointer_down(render::Point::new(353.0, 142.0));
         let section = hit.expect("the button captures the press");
         assert_eq!(
@@ -2265,6 +2287,135 @@ mod tests {
             "picked: nothing",
             "no selection was made"
         );
+    }
+
+    #[test]
+    fn inspector_grip_drags_the_chrome() {
+        // The placeholder drag surface, end to end through the real
+        // compositor (ADR-0061's pure-local shape): the grip band wins the
+        // press from the frame's subtree union and carries the moved opt-in,
+        // mid-gesture moves stream NOTHING (the browser paints the ghost;
+        // the machine sees no events), the release commits one moved — the
+        // drag frame's new position, one handler write — and no click (a
+        // title-bar press-release is not navigation).
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+
+        // The frame at (336, 8), the grip band its top 18px: the press at
+        // screen (376, 17) routes to the band, which opted in; the frame
+        // did not (the union never carries the gesture commits).
+        let frame = d.frame_of[&seed.inspector];
+        let hit = comp.pointer_down(render::Point::new(376.0, 17.0));
+        let band = hit.expect("the grip captures the press");
+        assert_ne!(band, frame, "the band, not the frame");
+        assert_eq!(
+            d.owners[&band], seed.inspector,
+            "the press routed to the chrome"
+        );
+        assert!(comp.captures(band, "ui.event.moved"), "the band opted in");
+        assert!(
+            !comp.captures(band, "ui.event.pointer.move"),
+            "no mid-gesture streaming: the band asks for no moves"
+        );
+        assert!(
+            !comp.captures(frame, "ui.event.moved"),
+            "the union never carries the gesture opt-in"
+        );
+        let evs = comp.take_events();
+        assert_eq!(evs.len(), 1, "the press delivered");
+        d.deliver(&evs[0])
+            .expect("delivery runs")
+            .delivered_or_panic();
+
+        // Moves mid-gesture deliver nothing — the client paints the ghost
+        // (set_gesture_pan; the pan's mechanism, now on the frame), the
+        // machine is silent until the release.
+        comp.pointer_move(render::Point::new(400.0, 29.0));
+        comp.set_gesture_pan(frame, render::Point::new(24.0, 12.0));
+        assert_eq!(comp.take_events().len(), 0, "a move drag streams no events");
+
+        // The release commits the moved event: (336, 8) + the (24, 12)
+        // delta — the drag frame's new position in its parent's coordinates
+        // — addressed to the grabber, no click beside it.
+        comp.pointer_up(render::Point::new(400.0, 29.0));
+        let evs = comp.take_events();
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e.kind, EventKind::PointerUp(_))),
+            "the release delivered to the grabber"
+        );
+        let moved = evs
+            .iter()
+            .find(|e| matches!(e.kind, EventKind::Moved(_)))
+            .expect("the release commits the move");
+        assert_eq!(
+            moved.kind,
+            EventKind::Moved(render::Point::new(360.0, 20.0)),
+            "frame position + delta"
+        );
+        assert!(
+            !evs.iter().any(|e| matches!(e.kind, EventKind::Click(_))),
+            "no click on a band release"
+        );
+        d.deliver(moved)
+            .expect("delivery runs")
+            .delivered_or_panic();
+
+        // The commit is database state, and the frame follows on the next
+        // emission — same section id, new geometry.
+        let pos_attr = id(&d.machine, "morph.position").expect("ident");
+        let pos = d
+            .machine
+            .checkout
+            .attr_values(seed.inspector, pos_attr)
+            .into_iter()
+            .next()
+            .expect("the position moved");
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        assert_eq!(
+            stored_pair(&ids, &pos),
+            Some((360.0, 20.0)),
+            "the commit wrote morph.position"
+        );
+        d.render().expect("render");
+        comp.apply_log(d.log());
+        let frame_sec = comp.section(frame).expect("frame section");
+        assert_eq!(
+            frame_sec.position,
+            render::Point::new(360.0, 20.0),
+            "the frame follows the morph"
+        );
+
+        // A press-release on the band (no movement) commits nothing: a
+        // title-bar click, not a move and not a navigation. Only the
+        // release arrives — no click, no moved.
+        let hit = comp.pointer_down(render::Point::new(370.0, 25.0));
+        assert!(hit.is_some(), "the moved band again");
+        comp.pointer_up(render::Point::new(370.0, 25.0));
+        let evs = comp.take_events();
+        assert_eq!(
+            evs.len(),
+            2,
+            "a zero-delta release: the press and the release, nothing else"
+        );
+        assert!(
+            matches!(evs[0].kind, EventKind::PointerDown(_))
+                && matches!(evs[1].kind, EventKind::PointerUp(_)),
+            "no commit for a zero-delta release: {evs:?}"
+        );
+
+        // The drag outline rides with the ghost while the pointer moves;
+        // the scene still paints clean with it floating above.
+        comp.set_gesture_outline(frame, render::Point::new(10.0, 5.0));
+
+        // The scene paints clean throughout.
+        let canvas = comp.section(d.root_id().expect("root")).expect("root").size;
+        comp.paint(canvas, 2);
+        assert!(comp.take_warnings().is_empty(), "no compositor warnings");
     }
 
     impl Delivery {

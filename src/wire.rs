@@ -199,6 +199,10 @@ mod tests {
                 section: 2,
                 kind: EventKind::Scrolled(Point::new(156.0, 100.0)),
             },
+            Event {
+                section: 2,
+                kind: EventKind::Moved(Point::new(360.0, 20.0)),
+            },
         ]
     }
 

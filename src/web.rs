@@ -688,6 +688,43 @@ pub unsafe extern "C" fn ment_compositor_pointer_up(c: *mut WebCompositor, x: f6
     })
 }
 
+/// Whether a section captures an event kind (or the `ui.event.any`
+/// wildcard). The client's gesture engine reads the pure-local move
+/// gesture's opt-in off the press's hit: the grabber capturing
+/// `ui.event.moved` (ADR-0061). Returns 0/1; 0 also when the section is
+/// absent.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned; `[kind_ptr,
+/// kind_ptr + kind_len)` readable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_captures(
+    c: *mut WebCompositor,
+    id: Id,
+    kind_ptr: *const u8,
+    kind_len: u32,
+) -> u32 {
+    let kind = if kind_ptr.is_null() || kind_len == 0 {
+        String::new()
+    } else {
+        let bytes = unsafe { std::slice::from_raw_parts(kind_ptr, kind_len as usize) };
+        String::from_utf8_lossy(bytes).into_owned()
+    };
+    let captures = with_comp(c, |wc| wc.comp.captures(id, &kind));
+    u32::from(captures)
+}
+
+/// The move gesture's drag frame for a grabbed section (ADR-0061): the
+/// ancestor the gesture translates — the morph frame. 0 when the walk
+/// finds none.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_gesture_frame(c: *mut WebCompositor, id: Id) -> Id {
+    with_comp(c, |wc| wc.comp.gesture_frame(id)).unwrap_or(0)
+}
+
 /// A pure-local scroll commit (ADR-0055 decision 6): the browser pans
 /// provisionally during the gesture and commits once — `origin` the
 /// absolute new viewport origin in board coordinates, `(x, y)` the pointer
@@ -733,6 +770,27 @@ pub unsafe extern "C" fn ment_compositor_paint_pan(
     with_comp(c, |wc| {
         wc.comp
             .set_gesture_pan(id, crate::render::scene::Point::new(ox, oy))
+    })
+}
+
+/// The drag outline (ADR-0061): the named section's bounding box paints as
+/// a 1-logical-pixel foreground outline translated by `(ox, oy)` — the
+/// classic drag outline, floating above the painted scene, moving with the
+/// subtree ghost. Not a section: hit-testing never sees it. Zero offsets
+/// clear.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_paint_outline(
+    c: *mut WebCompositor,
+    id: Id,
+    ox: f64,
+    oy: f64,
+) {
+    with_comp(c, |wc| {
+        wc.comp
+            .set_gesture_outline(id, crate::render::scene::Point::new(ox, oy))
     })
 }
 

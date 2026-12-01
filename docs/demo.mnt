@@ -81,6 +81,22 @@ demo.style.panel(
     ui.style.fill_color(color.background())
 )
 
+demo.style.grip(
+    db.id("01a23397-1f7b-70b0-88dd-957067c44b8f")
+    db.doc([
+        text.para([
+            "The inspector's grip-bar style: tone fill modulated by the 50% gray pattern, 1px tone stroke — the placeholder grab surface across the chrome's top, an unlabeled palette title bar for drag testing only (the real inspector story is still open). Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.tone())
+    ui.style.stroke_width(1.0)
+    ui.style.fill_color(color.tone())
+    ui.style.fill_pattern(demo.pattern.gray50())
+)
+
 demo.style.swatch(
     db.id("01a1f02b-1fe5-7088-a294-e2f1f3a565aa")
     db.doc([
@@ -926,6 +942,52 @@ demo.inspector.home(
     db.constraint(db.constraint.one())
 )
 
+demo.inspector.place(
+    db.id("01a23397-1f7b-7d94-875c-bb2b9edb3250")
+    db.doc([
+        text.para([
+            "The move gesture's commit writer: ",
+            text.code("demo.inspector.place(morph, pt)"),
+            " — pt is the drag frame's new position the ",
+            text.code("ui.event.moved"),
+            " commit carries (the frame's parent's coordinates, so for the chrome it reads straight in as ",
+            text.code("morph.position"),
+            "). One commit per gesture — the whole drag's semantic payload, the browser having painted the gesture provisionally (ADR-0061). Unchanged values write nothing: the same-EAV retract/assert pair nets to absence, and a press-release on the band (a title-bar click, the zero-delta commit the compositor already suppresses) must stay inert. Constraint-one discipline: the previous position retracts explicitly before the new one asserts (the editor's ",
+            text.code("demo.editor.clear"),
+            " precedent)."
+        ])
+    ])
+    [morph, ui.position(nx, ny)]::
+        try db.datom(morph, morph.position(), point(nx, ny))
+        then ok()
+        else
+            db.datom(morph, morph.position(), previous)
+            db.retract(_, [[morph, morph.position(), previous]])
+            db.transact(_, [[morph, morph.position(), point(nx, ny)]])
+        end
+    end
+)
+
+demo.inspector.click(
+    db.id("01a23397-1f7b-77a0-85d9-2e0ad5338285")
+    db.doc([
+        text.para([
+            "The click dispatch: a point in the bar's band does nothing (a band press-release is a title-bar click — the band captures no ",
+            text.code("ui.event.click"),
+            ", so the real machine never delivers one; the guard keeps the synthetic deliveries honest), anywhere else is the home navigation the chrome has always made."
+        ])
+    ])
+    [morph, ui.position(_, cy)]::
+        try cy < 18.0
+        then ok()
+        else
+            db.datom(morph, demo.inspector.home(), home)
+            screen.of(s, morph)
+            db.command.execute(_, screen.navigate(s, home, {}))
+        end
+    end
+)
+
 demo.doc(
     db.id("01a20a17-7f8c-7667-8b7c-b5835017d5f7")
     db.doc([
@@ -1122,6 +1184,19 @@ demo.inspector(
             text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
             ")."
         ])
+        text.para([
+            "The top band is a placeholder drag surface: an 18px patterned grip bar (",
+            text.code("demo.style.grip"),
+            ") that opts into the pure-local move gesture by capturing ",
+            text.code("ui.event.moved"),
+            " — the browser ghosts the morph while the pointer moves (paint-time-only feedback, no machine events mid-gesture) and the release commits one ",
+            text.code("ui.event.moved"),
+            " carrying the drag frame's new position, which ",
+            text.code("demo.inspector.place"),
+            " writes as ",
+            text.code("morph.position"),
+            " (ADR-0061; the pan gesture's shape, ADR-0055). A press-release on the band moves nothing and navigates nowhere — a title-bar click. Clicks below the band navigate home as before; the button section captures only the click, the frame's subtree union carrying the press."
+        ])
     ])
     db.schema(view())
 
@@ -1155,27 +1230,41 @@ demo.inspector(
                     ui.rect.style() => demo.style.panel()
                 })
                 ui.text({
-                    ui.text.position() => ui.position(12.0, 12.0)
+                    ui.text.position() => ui.position(12.0, 26.0)
                     ui.text.style() => demo.style.body()
                 }, "inspector")
                 ui.line({
                     ui.line.style() => demo.style.rule()
-                }, ui.position(8.0, 32.0), ui.position(w - 12.0, 32.0))
+                }, ui.position(8.0, 44.0), ui.position(w - 12.0, 44.0))
                 ui.text({
-                    ui.text.position() => ui.position(12.0, 36.0)
+                    ui.text.position() => ui.position(12.0, 48.0)
                     ui.text.style() => demo.style.body()
                 }, boardline)
                 ui.text({
-                    ui.text.position() => ui.position(12.0, 52.0)
+                    ui.text.position() => ui.position(12.0, 64.0)
                     ui.text.style() => demo.style.body()
                 }, pickline)
                 ui.section(
                     {
+                        ui.section.position() => ui.position(0.0, 0.0)
+                        ui.section.size() => ui.size(w, 18.0)
+                        ui.section.capture() => ui.capture(
+                            {ui.event.pointer.down(), ui.event.moved()}
+                        )
+                    },
+                    [
+                        ui.rect({
+                            ui.rect.position() => ui.position(0.0, 0.0)
+                            ui.rect.size() => ui.size(w, 18.0)
+                            ui.rect.style() => demo.style.grip()
+                        })
+                    ]
+                )
+                ui.section(
+                    {
                         ui.section.position() => ui.position(12.0, h - 36.0)
                         ui.section.size() => ui.size(w - 24.0, 24.0)
-                        ui.section.capture() => ui.capture(
-                            {ui.event.pointer.down(), ui.event.click()}
-                        )
+                        ui.section.capture() => ui.capture({ui.event.click()})
                     },
                     [
                         ui.rect({
@@ -1194,12 +1283,12 @@ demo.inspector(
     end
 
     view.handle(morph, event)::
-        try event = ui.event.click(_)
-        then
-            db.datom(morph, demo.inspector.home(), home)
-            screen.of(s, morph)
-            db.command.execute(_, screen.navigate(s, home, {}))
-        else ok()
+        try event = ui.event.moved(pt)
+        then demo.inspector.place(morph, pt)
+        else try event = ui.event.click(pt)
+             then demo.inspector.click(morph, pt)
+             else ok()
+             end
         end
     end
 
@@ -1224,23 +1313,57 @@ demo.inspector(
         db.datom(demo.inspector(), view.render(), rclause)
         apply([tree, insp], rclause)
         ui.section(_, kids) = tree
-        kids = [bg, title, rule, bline, pline, btn]
+        kids = [bg, title, rule, bline, pline, grip, btn]
         ui.text(_, "inspector") = title
         ui.text(_, "board: away") = bline
         ui.text(_, "picked: nothing") = pline
+        ui.section(gprops, _) = grip
+        map.get(ok(ui.capture(gkinds)), gprops, ui.section.capture())
+        test.eq({ui.event.pointer.down(), ui.event.moved()}, gkinds)
         ui.section(bprops, _) = btn
-        map.get(ok(ui.capture(kinds)), bprops, ui.section.capture())
-        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
+        map.get(ok(ui.capture(bkinds)), bprops, ui.section.capture())
+        test.eq({ui.event.click()}, bkinds)
         db.transact(_, [
             [shape, morph.value(), "alpha"]
             [screen, screen.selected(), shape]
         ])
         apply([tree2, insp], rclause)
         ui.section(_, kids2) = tree2
-        kids2 = [_, _, _, _, pline2, _]
+        kids2 = [_, _, _, _, pline2, _, _]
         ui.text(_, "picked: alpha") = pline2
         db.datom(demo.inspector(), view.handle(), hclause)
-        provide(evt:: apply([insp, evt], hclause) end, [use(ui.event.click(ui.position(40.0, 8.0)))])
+
+        // The move gesture, handler-side: the commit lands once per gesture
+        // (the browser painted the gesture provisionally), an unchanged
+        // value writes nothing, and a band press-release navigates nowhere.
+        provide(
+            evt1:: apply([insp, evt1], hclause) end,
+            [use(ui.event.moved(ui.position(360.0, 20.0)))]
+        )
+        db.datom(insp, morph.position(), here)
+        test.eq(here, point(360.0, 20.0))
+        provide(
+            evt2:: apply([insp, evt2], hclause) end,
+            [use(ui.event.moved(ui.position(360.0, 20.0)))]
+        )
+        db.datom(insp, morph.position(), unmoved)
+        test.eq(unmoved, point(360.0, 20.0))
+        provide(
+            evt3:: apply([insp, evt3], hclause) end,
+            [use(ui.event.moved(ui.position(380.0, 40.0)))]
+        )
+        db.datom(insp, morph.position(), there)
+        test.eq(there, point(380.0, 40.0))
+        provide(
+            evt4:: apply([insp, evt4], hclause) end,
+            [use(ui.event.click(ui.position(10.0, 4.0)))]
+        )
+        db.datom(screen, screen.board(), still)
+        test.eq(still, elsewhere)
+        provide(
+            evt5:: apply([insp, evt5], hclause) end,
+            [use(ui.event.click(ui.position(40.0, 30.0)))]
+        )
         db.datom(screen, screen.board(), presented)
         test.eq(home, presented)
         db.datom(screen, screen.origin(), at)

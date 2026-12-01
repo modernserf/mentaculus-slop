@@ -95,17 +95,30 @@ pub struct Compositor {
     /// The pointer grab (ADR-0052 decision 3): the section a delivered
     /// `pointer.down` granted the stream to, until the matching release.
     /// Gesture state, not cache state — it never enters the reproducible
-    /// display state and never outlives the release.
+    /// display state and never outlives the release. `grab_press` is the
+    /// press point the grab was granted at — the move gesture's delta
+    /// anchor (ADR-0061).
     grab: Option<Id>,
-    /// The provisional pan (ADR-0055 decision 6): the section subtree and
-    /// logical-pixel offset a pure-local pan gesture paints with — browser
-    /// gesture feedback, never display state (the drag-ghost precedent,
-    /// ADR-0010's provisional contracts). Hit-testing ignores it: the
-    /// authoritative scene is the routing truth. Paint translates the
-    /// subtree — its bounds and clip move with it; the ancestors' clip
-    /// (the viewport) stays put. Cleared when the commit's authoritative
-    /// render arrives.
-    gesture_pan: Option<(Id, Point)>,
+    grab_press: Point,
+    /// The provisional gesture offsets (ADR-0055 decision 6, generalized
+    /// by ADR-0061): the section subtrees and logical-pixel offsets pure-
+    /// local gestures paint with — browser gesture feedback, never display
+    /// state (the drag-ghost precedent, ADR-0010's provisional contracts).
+    /// Hit-testing ignores them: the authoritative scene is the routing
+    /// truth. Paint translates each named subtree — its bounds and clip
+    /// move with it; the ancestors' clip (the viewport) stays put. Usually
+    /// one entry (the panning plane); the move gesture ghosts two (a
+    /// chrome morph's frame and its ADR-0057 shadow, paired client-side).
+    /// Cleared when the commit's authoritative render arrives.
+    gesture_pans: Vec<(Id, Point)>,
+    /// The drag outline (ADR-0061): the section whose bounding box paints
+    /// as a 1-logical-pixel foreground outline translated by the offset —
+    /// the classic drag outline, floating above the painted scene (the
+    /// move gesture's second ghost channel, riding beside the subtree
+    /// translation). Browser gesture feedback, never display state; it is
+    /// not a section, so routing never sees it. Zero offset clears; NaN
+    /// clears (the same JSON-null poison the pans guard).
+    gesture_outline: Option<(Id, Point)>,
     /// Delivered events (the browser → Mentaculus direction), drained by
     /// [`Compositor::take_events`] — routing produced them, the environment
     /// runtime delivers them in-language as `use` sends (ADR-0052 decision 5).
@@ -281,6 +294,7 @@ impl Compositor {
         match self.hit_test(world, "ui.event.pointer.down") {
             Some(flat) => {
                 self.grab = Some(flat.id);
+                self.grab_press = world;
                 self.events.push(Event {
                     section: flat.id,
                     kind: EventKind::PointerDown(Point::new(
@@ -303,6 +317,17 @@ impl Compositor {
     /// commits iff the release lands inside the grabbing section's bounds,
     /// gated on the grabber capturing `ui.event.click`. Without a grab, the
     /// release hit-tests like a press for `ui.event.pointer.up`.
+    ///
+    /// The pure-local move gesture's commit (ADR-0061) joins the release: a
+    /// grabber that opted in by capturing `ui.event.moved` commits one
+    /// `moved` event — the drag frame's new position in the frame's
+    /// parent's coordinates (the frame `drag_frame` names; the machine
+    /// reads it straight into `morph.position`). The client painted the
+    /// gesture provisionally (`set_gesture_pan`), so this one commit is the
+    /// whole drag's semantic payload — nothing streamed mid-gesture, the
+    /// pan's shape. A zero-delta release commits nothing: a press-and-
+    /// release on the handle is a click, not a move (the no-op resize
+    /// precedent).
     #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
     pub fn pointer_up(&mut self, world: Point) {
         let Some(grab) = self.grab else {
@@ -318,7 +343,8 @@ impl Compositor {
             return;
         };
         self.grab = None;
-        let Some(flat) = self.flatten().into_iter().find(|f| f.id == grab) else {
+        let flats = self.flatten();
+        let Some(flat) = flats.iter().find(|f| f.id == grab) else {
             // the grabber is gone (DeleteSection clears the grab first —
             // this arm is unreachable through apply; defensive)
             return;
@@ -328,6 +354,26 @@ impl Compositor {
             section: grab,
             kind: EventKind::PointerUp(local),
         });
+        let delta = Point::new(world.x - self.grab_press.x, world.y - self.grab_press.y);
+        if delta != Point::default()
+            && self
+                .sections
+                .get(&grab)
+                .is_some_and(|s| s.captures("ui.event.moved"))
+        {
+            if let Some(frame) = self.drag_frame(&flats, grab) {
+                if let Some(frame_section) = self.sections.get(&frame) {
+                    let moved = Point::new(
+                        frame_section.position.x + delta.x,
+                        frame_section.position.y + delta.y,
+                    );
+                    self.events.push(Event {
+                        section: grab,
+                        kind: EventKind::Moved(moved),
+                    });
+                }
+            }
+        }
         if flat.bounds.contains(world.x, world.y)
             && self
                 .sections
@@ -374,6 +420,60 @@ impl Compositor {
     /// move drops: hover tracking stays deferred (cursor styling is 7.7),
     /// and the capture member's non-grab reading joins when hover does.
     #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    /// The move gesture's drag frame (ADR-0061): the grabbed section's
+    /// ancestor that the gesture translates — the morph frame, ADR-0054's
+    /// "the unit the driver moves on a geometry change". Structural, not
+    /// tabulated: the ancestor whose parent is the scene root — except
+    /// when that ancestor is the board plane (the root's first child per
+    /// ADR-0055's assembly contract, recognized here by its scrolled
+    /// capture, the pan gesture's opt-in), in which case the frame is its
+    /// child on the chain. Chrome presses name the frame directly; board
+    /// presses climb one higher and step back down. `flats` is the gesture
+    /// release's flatten — the walk the delivery already paid for.
+    fn drag_frame(&self, flats: &[FlatSection], grabber: Id) -> Option<Id> {
+        let mut chain = vec![grabber];
+        loop {
+            let Some(&cur) = chain.last() else {
+                return None;
+            };
+            match flats.iter().find(|f| f.id == cur).and_then(|f| f.parent) {
+                Some(parent) => chain.push(parent),
+                None => break,
+            }
+        }
+        let root = *chain.last()?;
+        if chain.len() < 2 {
+            return None;
+        }
+        let top = chain[chain.len() - 2];
+        let plane = self
+            .sections
+            .get(&root)
+            .and_then(|r| r.children.first().copied());
+        if plane == Some(top) && chain.len() >= 3 {
+            Some(chain[chain.len() - 3])
+        } else {
+            Some(top)
+        }
+    }
+
+    /// The public entry the window bindings use: the drag frame for a
+    /// grabbed section (the query pays its own flatten).
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn gesture_frame(&mut self, id: Id) -> Option<Id> {
+        let flats = self.flatten();
+        self.drag_frame(&flats, id)
+    }
+
+    /// Whether a section captures an event kind (or the wildcard
+    /// `ui.event.any`). The client's gesture engine reads it off the
+    /// press's hit — the pure-local move gesture's opt-in is the grabber
+    /// capturing `ui.event.moved` (ADR-0061).
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn captures(&self, id: Id, kind: &str) -> bool {
+        self.sections.get(&id).is_some_and(|s| s.captures(kind))
+    }
+
     pub fn pointer_move(&mut self, world: Point) {
         let Some(grab) = self.grab else {
             return;
@@ -446,17 +546,43 @@ impl Compositor {
         }
     }
 
-    /// Sets the provisional pan (ADR-0055 decision 6): the named section's
-    /// subtree paints translated by `offset` (logical pixels) until cleared
-    /// or superseded — browser gesture feedback, overwritten by the next
-    /// authoritative paint. Hit-testing ignores it. A zero offset clears.
-    /// A non-finite offset (a client's arithmetic gone NaN) clears too — a
-    /// NaN translation would glitch the whole subtree's paint, and a NaN
-    /// event payload would serialize as JSON null (no NaN in JSON) and the
-    /// worker would drop the batch.
+    /// Sets the provisional gesture offset for one section's subtree (the
+    /// panning plane, a dragged morph's frame): the subtree paints
+    /// translated by `offset` (logical pixels) until cleared or superseded
+    /// — browser gesture feedback, overwritten by the next authoritative
+    /// paint. Hit-testing ignores it. Several subtrees can ghost at once
+    /// (a chrome morph's frame and its ADR-0057 shadow, paired by the
+    /// client); a repeat call for the same id replaces. A zero offset
+    /// clears that id. A non-finite offset (a client's arithmetic gone NaN)
+    /// clears too — a NaN translation would glitch the whole subtree's
+    /// paint, and a NaN event payload would serialize as JSON null (no NaN
+    /// in JSON) and the worker would drop the batch.
     #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
     pub fn set_gesture_pan(&mut self, id: Id, offset: Point) {
-        self.gesture_pan =
+        self.gesture_pans.retain(|(pid, _)| *pid != id);
+        if offset != Point::default() && offset.x.is_finite() && offset.y.is_finite() {
+            self.gesture_pans.push((id, offset));
+        }
+    }
+
+    #[cfg(test)]
+    /// The provisional gesture offsets, for the tests.
+    pub fn gesture_pans(&self) -> &[(Id, Point)] {
+        &self.gesture_pans
+    }
+
+    /// Sets the provisional drag outline (ADR-0061): the named section's
+    /// bounding box paints as a 1-logical-pixel foreground outline
+    /// translated by `offset`, floating above the painted scene — the
+    /// classic drag feedback, moving with the subtree ghost. Not a
+    /// section: hit-testing never sees it, the authoritative bounds are
+    /// the only routing truth. A repeat call replaces; a zero offset
+    /// clears; a non-finite offset clears (the pans' NaN guard — the
+    /// feedback is client arithmetic, trusted exactly as far as it stays
+    /// finite).
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn set_gesture_outline(&mut self, id: Id, offset: Point) {
+        self.gesture_outline =
             if offset == Point::default() || !offset.x.is_finite() || !offset.y.is_finite() {
                 None
             } else {
@@ -465,9 +591,9 @@ impl Compositor {
     }
 
     #[cfg(test)]
-    /// The provisional pan, for the tests.
-    pub fn gesture_pan(&self) -> Option<(Id, Point)> {
-        self.gesture_pan
+    /// The provisional drag outline, for the tests.
+    pub fn gesture_outline(&self) -> Option<(Id, Point)> {
+        self.gesture_outline
     }
 
     /// Drains the events routed since the last drain — pointer deliveries,
@@ -513,7 +639,7 @@ impl Compositor {
             y1: f64::INFINITY,
         };
         for id in roots {
-            self.flatten_section(id, Point::default(), whole, &mut out, &mut visited);
+            self.flatten_section(id, None, Point::default(), whole, &mut out, &mut visited);
         }
         out
     }
@@ -521,6 +647,7 @@ impl Compositor {
     fn flatten_section(
         &mut self,
         id: Id,
+        parent: Option<Id>,
         origin: Point,
         clip: raster::PlaneRect,
         out: &mut Vec<FlatSection>,
@@ -552,12 +679,13 @@ impl Compositor {
         };
         out.push(FlatSection {
             id,
+            parent,
             origin: pos,
             bounds,
             ancestor_clip: clip,
         });
         for child in &section.children {
-            self.flatten_section(*child, pos, inner, out, visited);
+            self.flatten_section(*child, Some(id), pos, inner, out, visited);
         }
     }
 
@@ -610,6 +738,33 @@ impl Compositor {
         for id in roots {
             self.paint_section(&mut fb, id, Point::default(), clip, scale, &mut visited);
         }
+        // The drag outline (ADR-0061) paints last: the ghosted frame's
+        // bounding box as a 1-logical-pixel foreground outline, floating
+        // above the scene — the classic drag feedback translated with the
+        // ghost. The outline hugs the section's own bounds (the outermost
+        // pixel row/column), theme-resolved at paint like every draw.
+        if let Some((id, off)) = self.gesture_outline {
+            if let Some(section) = self.sections.get(&id).cloned() {
+                let mut painter = Painter {
+                    fb: &mut fb,
+                    scale,
+                    origin: Point::new(section.position.x + off.x, section.position.y + off.y),
+                    clip,
+                    theme: self.theme,
+                    warnings: &mut self.warnings,
+                };
+                let w = section.size.w;
+                let h = section.size.h;
+                for edge in [
+                    (Point::new(0.0, 0.0), Size::new(w, 1.0)),
+                    (Point::new(0.0, h - 1.0), Size::new(w, 1.0)),
+                    (Point::new(0.0, 0.0), Size::new(1.0, h)),
+                    (Point::new(w - 1.0, 0.0), Size::new(1.0, h)),
+                ] {
+                    painter.fill_rect(edge.0, edge.1, Color::Foreground, None, None);
+                }
+            }
+        }
         fb
     }
 
@@ -633,10 +788,12 @@ impl Compositor {
                 .push(format!("section {id} re-entered (cycle); subtree skipped"));
             return;
         }
-        let pan = match self.gesture_pan {
-            Some((pid, off)) if pid == id => off,
-            _ => Point::default(),
-        };
+        let pan = self
+            .gesture_pans
+            .iter()
+            .find(|(pid, _)| *pid == id)
+            .map(|(_, off)| *off)
+            .unwrap_or_default();
         let pos = Point::new(
             origin.x + section.position.x + pan.x,
             origin.y + section.position.y + pan.y,
@@ -698,6 +855,7 @@ impl Compositor {
 #[derive(Clone, Copy, Debug)]
 struct FlatSection {
     id: Id,
+    parent: Option<Id>,
     origin: Point,
     bounds: raster::PlaneRect,
     /// The accumulated ancestor clip, *before* this section's own bounds
@@ -1101,9 +1259,9 @@ mod tests {
         // feedback — the gesture feedback is client arithmetic, trusted
         // exactly as far as it stays finite.
         comp.set_gesture_pan(CARD, Point::new(f64::NAN, 3.0));
-        assert_eq!(comp.gesture_pan(), None);
+        assert!(comp.gesture_pans().is_empty());
         comp.set_gesture_pan(CARD, Point::new(5.0, f64::INFINITY));
-        assert_eq!(comp.gesture_pan(), None);
+        assert!(comp.gesture_pans().is_empty());
 
         // Hit-testing ignores the provisional offset: the authoritative
         // bounds win. The offset would place the subtree at 5..25 × 3..23;
@@ -1124,7 +1282,82 @@ mod tests {
         comp.set_gesture_pan(CARD, Point::default());
         let cleared = comp.paint(Size::new(20.0, 20.0), 1);
         assert_eq!(cleared.data, before.data);
-        assert_eq!(comp.gesture_pan(), None);
+        assert!(comp.gesture_pans().is_empty());
+
+        // Two subtrees ghost at once — the move gesture pairs a chrome
+        // morph's frame with its ADR-0057 shadow — and a repeat call for
+        // the same id replaces, never duplicates.
+        comp.set_gesture_pan(CARD, Point::new(1.0, 0.0));
+        comp.set_gesture_pan(CARD, Point::new(2.0, 0.0));
+        assert_eq!(comp.gesture_pans().len(), 1, "replaced, not duplicated");
+        comp.set_gesture_pan(BADGE, Point::new(4.0, 0.0));
+        assert_eq!(comp.gesture_pans().len(), 2, "frame and shadow together");
+    }
+
+    #[test]
+    fn gesture_outline_paints_the_drag_outline() {
+        // ADR-0061's second ghost channel: the frame's bounding box as a
+        // 1-logical-pixel foreground outline, floating above the painted
+        // scene and translated with the ghost. Not a section — routing
+        // never sees it; a zero offset clears it.
+        let (mut comp, _) = setup(20.0);
+        comp.apply(&Message::UpsertSection(Section {
+            id: CARD,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(10.0, 10.0),
+            capture: vec![],
+            children: vec![],
+            caret: None,
+        }));
+        comp.apply(&Message::Draw {
+            section: CARD,
+            ops: vec![rect_op(10, 2.0, 2.0, 6.0, 6.0)],
+        });
+        let before = comp.paint(Size::new(20.0, 20.0), 1);
+        // No outline at (0,0) yet — the frame's outermost row/column is
+        // clear (the red card sits at (2,2), inside the bounds).
+        assert_eq!(before.pixel(0, 0), Some([0, 0, 0, 0]));
+
+        comp.set_gesture_outline(CARD, Point::new(5.0, 3.0));
+        let after = comp.paint(Size::new(20.0, 20.0), 1);
+        // The outline hugs the bounds translated by (5, 3): the bounds'
+        // outermost pixels (5..15, 3..13) are foreground, the interior is
+        // untouched.
+        let black = [0, 0, 0, 255];
+        assert_eq!(after.pixel(5, 3), Some(black), "top edge");
+        assert_eq!(after.pixel(14, 3), Some(black), "top edge, far corner");
+        assert_eq!(after.pixel(5, 12), Some(black), "bottom edge");
+        assert_eq!(after.pixel(14, 12), Some(black), "bottom edge, far corner");
+        assert_eq!(after.pixel(5, 8), Some(black), "left edge");
+        assert_eq!(after.pixel(14, 8), Some(black), "right edge");
+        assert_eq!(
+            after.pixel(6, 6),
+            Some([255, 0, 0, 255]),
+            "the interior keeps the scene"
+        );
+        assert_eq!(
+            after.pixel(10, 8),
+            Some([0, 0, 0, 0]),
+            "the untouched interior stays clear"
+        );
+        assert_eq!(
+            after.pixel(1, 1),
+            Some([0, 0, 0, 0]),
+            "nothing outside the bounds"
+        );
+
+        // A repeat call replaces; a zero offset clears, restoring the
+        // authoritative paint.
+        comp.set_gesture_outline(CARD, Point::new(1.0, 1.0));
+        assert_eq!(comp.gesture_outline(), Some((CARD, Point::new(1.0, 1.0))));
+        comp.set_gesture_outline(CARD, Point::default());
+        assert_eq!(comp.gesture_outline(), None);
+        let cleared = comp.paint(Size::new(20.0, 20.0), 1);
+        assert_eq!(cleared.data, before.data);
+
+        // A non-finite offset clears (the pans' NaN guard).
+        comp.set_gesture_outline(CARD, Point::new(f64::NAN, 3.0));
+        assert_eq!(comp.gesture_outline(), None);
     }
 
     #[test]

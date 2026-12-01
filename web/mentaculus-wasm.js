@@ -41,14 +41,7 @@
     // dependency bump that adds non-env imports fails loudly at load instead
     // of mysteriously at call time.
     const env = {};
-    for (const name of [
-      'ment_host_init',
-      'ment_host_append',
-      'ment_host_truncate',
-      'ment_host_panic',
-      'ment_host_random',
-      'ment_host_now',
-    ]) {
+    for (const name of ['ment_host_init', 'ment_host_append', 'ment_host_truncate', 'ment_host_panic', 'ment_host_random', 'ment_host_now']) {
       if (typeof hostEnv[name] !== 'function') {
         throw new Error(`MentaculusWasm.load: missing host import env.${name}`);
       }
@@ -184,9 +177,16 @@
         pointerDown: (x_, y_) => x.ment_compositor_pointer_down(c, x_, y_),
         pointerMove: (x_, y_) => x.ment_compositor_pointer_move(c, x_, y_),
         pointerUp: (x_, y_) => x.ment_compositor_pointer_up(c, x_, y_),
-        scrollCommit: (x_, y_, ox, oy, fallback) =>
-          x.ment_compositor_scroll_commit(c, x_, y_, ox, oy, fallback),
+        scrollCommit: (x_, y_, ox, oy, fallback) => x.ment_compositor_scroll_commit(c, x_, y_, ox, oy, fallback),
         paintPan: (id, ox, oy) => x.ment_compositor_paint_pan(c, id, ox, oy),
+        paintOutline: (id, ox, oy) => x.ment_compositor_paint_outline(c, id, ox, oy),
+        captures: (id, kind) => {
+          const [p, l] = this.writeStr(kind);
+          const hit = x.ment_compositor_captures(c, id, p, l);
+          x.ment_free(p, l);
+          return hit === 1;
+        },
+        gestureFrame: (id) => x.ment_compositor_gesture_frame(c, id),
         key: (text, modsMask) => {
           const [p, l] = this.writeStr(text);
           x.ment_compositor_key(c, p, l, modsMask);

@@ -391,8 +391,10 @@ pub enum Message {
 ///
 /// The semantic gesture commits join as their machinery lands: `scrolled`
 /// is here (the pure-local pan commit, ADR-0055 decision 6 — the absolute
-/// new viewport origin, not a delta); `moved`/`resized`/`selected` remain
-/// vocabulary-pinned (ADR-0052 decision 1) until their machinery lands.
+/// new viewport origin, not a delta) and `moved` joins (the pure-local move
+/// gesture's commit, ADR-0061 — the drag frame's new position in its
+/// parent's coordinates); `resized`/`selected` remain vocabulary-pinned
+/// (ADR-0052 decision 1) until their machinery lands.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Event {
     pub section: Id,
@@ -400,17 +402,19 @@ pub struct Event {
 }
 
 /// The routed event kinds (ADR-0052 decision 1's table, minus the still-
-/// deferred gesture commits, plus ADR-0053's `pointer.move` and ADR-0055's
-/// `scrolled`). Payload geometry is in the addressed section's local
-/// coordinates; `Key`'s `text` follows the browser key-name convention (the
-/// W3C `KeyboardEvent.key` spelling) and `mods` names `ui.event.mod.*`
-/// idents. `PointerMove` delivers only under a grab, capture-gated on the
-/// grabber (ADR-0053 decision 2); `text` — IME composition commits and
-/// paste — stays vocabulary-only, no compositor produces it yet (ADR-0053
-/// decision 2's deferral, the `moved` precedent). `Scrolled` carries the
-/// clamped absolute origin in BOARD coordinates (the addressed section —
-/// the board plane — machinery-owned; the driver pans, ADR-0055 decision
-/// 6).
+/// deferred gesture commits, plus ADR-0053's `pointer.move`, ADR-0055's
+/// `scrolled`, and ADR-0061's `moved`). Payload geometry is in the addressed
+/// section's local coordinates — `Moved` the exception: its payload is the
+/// drag frame's new position in the frame's PARENT's coordinates (the
+/// machine reads it straight into `morph.position`). `Key`'s `text` follows
+/// the browser key-name convention (the W3C `KeyboardEvent.key` spelling)
+/// and `mods` names `ui.event.mod.*` idents. `PointerMove` delivers only
+/// under a grab, capture-gated on the grabber (ADR-0053 decision 2);
+/// `text` — IME composition commits and paste — stays vocabulary-only, no
+/// compositor produces it yet (ADR-0053 decision 2's deferral, the
+/// `resized` precedent). `Scrolled` carries the clamped absolute origin in
+/// BOARD coordinates (the addressed section — the board plane —
+/// machinery-owned; the driver pans, ADR-0055 decision 6).
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum EventKind {
     PointerDown(#[cfg_attr(not(test), allow(dead_code))] Point),
@@ -426,6 +430,7 @@ pub enum EventKind {
     FocusGained,
     FocusLost,
     Scrolled(#[cfg_attr(not(test), allow(dead_code))] Point),
+    Moved(#[cfg_attr(not(test), allow(dead_code))] Point),
 }
 
 impl EventKind {
@@ -441,6 +446,7 @@ impl EventKind {
             EventKind::FocusGained => "ui.event.focus.gained",
             EventKind::FocusLost => "ui.event.focus.lost",
             EventKind::Scrolled(_) => "ui.event.scrolled",
+            EventKind::Moved(_) => "ui.event.moved",
         }
     }
 }

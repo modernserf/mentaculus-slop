@@ -2630,7 +2630,9 @@ morph.position(
             text.link(ui.position.of()),
             " converts at the frame (",
             text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
-            "). Required on morphs; changed only by commands until the gesture machinery lands."
+            "). Required on morphs; changed by commands and by the move gesture's commit (",
+            text.link("adr/0061-pure-local-move-gesture.md", ["ADR-0061"]),
+            ")."
         ])
     ])
     db.schema(db.attr())
@@ -3033,11 +3035,13 @@ ui.event.moved(
     db.id("01a1f5ca-5298-7423-9ae4-8831351cfe7e")
     db.doc([
         text.para([
-            "The pure-local move gesture's commit: one semantic event on release carrying the section's new position (",
+            "The pure-local move gesture's commit: one semantic event on release carrying the drag frame's new position — the frame's parent's coordinates, so the handler reads it straight in as ",
+            text.code("morph.position"),
+            " (",
             text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
-            "). Vocabulary pinned by ",
-            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            "; capture membership is the gesture's opt-in, the browser-side gesture machinery is follow-up work."
+            "). Opt-in is capture membership on the grabbing section alone — a section that captures ",
+            text.code("ui.event.moved"),
+            " begins the gesture when pressed; the frame's subtree union never carries it (a body press is not a drag, ADR-0061). The browser paints the gesture provisionally — the pan gesture's browser-local feedback, no machine events mid-gesture, one commit on release; a zero-delta release commits nothing (a title-bar click)."
         ])
     ])
     db.schema(ui.event())
