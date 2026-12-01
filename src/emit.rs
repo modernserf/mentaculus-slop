@@ -473,14 +473,17 @@ mod tests {
             vec![
                 "docs/screenshots/demo.bmp",
                 "docs/screenshots/doc.bmp",
-                "docs/screenshots/query.bmp"
+                "docs/screenshots/query.bmp",
+                "docs/screenshots/source.bmp"
             ]
         );
         // each carrier is the named golden morph
-        for (golden, name) in goldens
-            .iter()
-            .zip(["demo.morph.graphics.gallery", "demo.morph.text.showcase"])
-        {
+        for (golden, name) in goldens.iter().zip([
+            "demo.morph.graphics.gallery",
+            "demo.morph.text.showcase",
+            "demo.morph.graphics.query",
+            "demo.morph.graphics.source",
+        ]) {
             assert_eq!(
                 m.checkout
                     .entities_by_value(crate::idents::DB_IDENT, &Value::string(name.into())),

@@ -1438,9 +1438,13 @@ fn glossary_entry_count() {
     // tokens and golden scenes, the boards' views and extra-data attrs),
     // where db.doc is optional and the loader seeds once; vocabulary
     // stays, demo data seeds
+    // 3 more for the standard source view: string.render (the canonical
+    // source-form renderer — the writeq-style sibling of string.display,
+    // view.source's cell renderer), view.source (the per-datom table view
+    // of any entity), and view.source.row_sections (its row layout walk)
     assert_eq!(
         entries.len(),
-        320,
+        323,
         "glossary entry count changed; update this test deliberately"
     );
 }

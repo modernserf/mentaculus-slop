@@ -279,6 +279,11 @@ pub const HEAD_NAMES: &[&str] = &[
     "try_and",
     "string.concat",
     "string.display",
+    // The canonical source-form renderer (writeq-style — strings quoted,
+    // ready for parse_top): the source-style sibling of string.display and
+    // view.source's cell renderer. Feeds the lowering collision check and
+    // seeds the printer.
+    "string.render",
     // The canonical bytes↔text pair (stdlib.md "Strings", decided):
     // the trivial encode and the checked decode (the ok/fail value
     // reading — map.get's precedent). Both feed the lowering collision
@@ -2575,6 +2580,27 @@ pub fn string_display(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> F
         None => return Flow::Fail, // non-ground map key: predicate failure
     };
     let rendered = Value::string(printer::render_display(&v, &m.idents));
+    if unify_term_value(&mut m.subst, &args[0], &rendered) {
+        Flow::Proceed
+    } else {
+        Flow::Fail
+    }
+}
+
+/// `string.render/2` — `string.render(out, value)`: render `value` in the
+/// printer's canonical source form (writeq-style: strings quoted, ready for
+/// `parse_top` — the round-trip contract) and unify the string into `out`.
+/// Always succeeds: any value renders, including unbound variables. The
+/// source-style sibling of [`string_display`] — `view.source`'s cell
+/// renderer (the glossary entry documents the round-trip contract's standing
+/// exemptions: the `<box:id>` placeholder, id-carrying varrefs, unrenderable
+/// names).
+pub fn string_render(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let v = match materialize(&m.subst, &args[1]) {
+        Some(v) => v,
+        None => return Flow::Fail, // non-ground map key: predicate failure
+    };
+    let rendered = Value::string(printer::render(&v, &m.idents));
     if unify_term_value(&mut m.subst, &args[0], &rendered) {
         Flow::Proceed
     } else {

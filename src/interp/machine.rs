@@ -1880,6 +1880,7 @@ impl Machine {
             ("apply", 2) => builtins::apply2(self, args, cont),
             ("string.concat", 3) => builtins::string_concat(self, args, cont),
             ("string.display", 2) => builtins::string_display(self, args, cont),
+            ("string.render", 2) => builtins::string_render(self, args, cont),
             // The grapheme view (glossary string.length/string.graphemes,
             // stdlib.md "Strings" #49): graphemes are the user-facing
             // unit; segmentation pinned to UAX #29 / Unicode 17.0.0.

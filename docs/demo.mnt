@@ -1541,6 +1541,69 @@ demo.query.labeled(
     end
 )
 
+// The view toggle: the special-case morph-view editor — a command that
+// flips a morph's morph.view between two named views. The general
+// change-any-morph's-view vocabulary waits for the inspector story
+// (browser.md's open question).
+demo.view.toggle(
+    db.id("01a2336d-b912-72f5-8d2e-01e5cbd508cc")
+    db.doc([
+        text.para([
+            "The demo's view toggle: ",
+            text.code("demo.view.toggle(m, a, b)"),
+            " re-points morph m's ",
+            text.code("morph.view"),
+            " — a to b, anything else to a — one command, one transaction (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "). The special case of the general morph-view editor to come: the graphics board's toggle button (a standard ",
+            text.code("view.button"),
+            " morph) carries the command complete — no subject slot, the target is named — flipping the query morph between its listing (",
+            text.code("view.query()"),
+            ") and its source table (",
+            text.code("view.source()"),
+            "). The batch clause reads the checkout (",
+            text.code("db.command.batch"),
+            "'s purity contract): the current view decides the flip, the retract/assert pair carries the cardinality-one update (",
+            text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
+            "), and a morph with no view vetoes the toggle (failure — the silent decline)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([morph(), view(), view()])
+
+    db.command.batch(batch, m, a, b)::
+        db.datom(m, morph.view(), current)
+        try current = a
+        then v = b
+        else v = a
+        end
+        batch = [
+            [db.op.retract(), m, morph.view(), current]
+            [db.op.assert(), m, morph.view(), v]
+        ]
+    end
+
+    test()::
+        uuid.now(m)
+        uuid.now(bare)
+        db.transact(_, [[m, morph.view(), view.query()]])
+        db.datom(demo.view.toggle(), db.command.batch(), clause)
+        apply([batch, m, view.query(), view.source()], clause)
+        test.eq(
+            [
+                [db.op.retract(), m, morph.view(), view.query()]
+                [db.op.assert(), m, morph.view(), view.source()]
+            ],
+            batch
+        )
+        db.command.execute(_, demo.view.toggle(m, view.query(), view.source()))
+        test.ok(db.datom(m, morph.view(), view.source()))
+        db.command.execute(_, demo.view.toggle(m, view.query(), view.source()))
+        test.ok(db.datom(m, morph.view(), view.query()))
+        test.fail(db.command.execute(_, demo.view.toggle(bare, view.query(), view.source())))
+    end
+)
+
 demo.board_morphs.query(
     db.id("01a23330-5a60-72c6-bdea-c6fc84093f34")
     db.doc([
@@ -1597,7 +1660,7 @@ demo.morph.graphics.query(
     test.screenshot("docs/screenshots/query.bmp")
     morph.view(view.query())
     morph.position(point(240.0, 136.0))
-    morph.size(size(96.0, 48.0))
+    morph.size(size(240.0, 80.0))
     morph.parent(demo.board.graphics())
     morph.value(demo.board_morphs.query(demo.board.graphics()))
     view.query.label(demo.query.label_value())
@@ -1612,6 +1675,45 @@ demo.morph.graphics.home(
     morph.parent(demo.board.graphics())
     morph.value(screen.navigate(demo.board(), {}))
     view.button.label("home")
+)
+
+// The view.source specimen: a small data entity the standard source view
+// tabulates — one row per datom, attr and value in canonical source form.
+demo.source.specimen(
+    db.id("01a2335b-b101-72f1-b647-74d21da3b226")
+    db.doc("specimen")
+    db.schema(predicate())
+    db.attr.type(string())
+)
+
+demo.morph.graphics.source(
+    db.id("01a2335b-b101-72f1-b647-74d3d58e5b83")
+    test.screenshot("docs/screenshots/source.bmp")
+    morph.view(view.source())
+    morph.position(point(24.0, 252.0))
+    morph.size(size(240.0, 80.0))
+    morph.parent(demo.board.graphics())
+    morph.value(demo.source.specimen())
+)
+
+// The toggle: a standard button carrying the view-toggle command complete
+// (no subject slot — the target is named). Clicking flips the query morph
+// between its listing and its source table; the command stamps the
+// transaction, so the flip is undoable and auditable like any command.
+demo.morph.graphics.toggle(
+    db.id("01a2336d-b912-72f5-8d2e-01e6d0084e5b")
+    morph.view(view.button())
+    morph.position(point(280.0, 228.0))
+    morph.size(size(96.0, 40.0))
+    morph.parent(demo.board.graphics())
+    morph.value(
+        demo.view.toggle(
+            demo.morph.graphics.query()
+            view.query()
+            view.source()
+        )
+    )
+    view.button.label("toggle")
 )
 
 demo.morph.chrome(

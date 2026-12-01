@@ -74,6 +74,7 @@ UTF-8 concatenation is closed: `string.concat` of valid strings is always valid 
 - `string.length(out, s)` — grapheme-cluster count.
 - `string.graphemes(out, s)` — `out` is the list of 1-grapheme-cluster substrings, in order (a list value — lazy production over strings rides the producer convention, [Producers](#producers)).
 - `string.display(out, value)` — display-style rendering into a string (the `log` precedent: names over ids, `_` for unnamed vars, strings bare). Any value renders, including unbound variables, so the predicate always succeeds. This is the clause-side message builder — the test.ok/test.fail/test.eq clauses label their reports with it (ADR-0025's Tier-M migration).
+- `string.render(out, value)` — canonical source-form rendering into a string (strings quoted, names over ids; ready for `parse_top` — the round-trip contract, `<box:id>` the placeholder for an unnamed entity). Any value renders, so the predicate always succeeds. This is `view.source`'s cell renderer — the source-style sibling of `string.display`.
 - `string.utf8.encode(out, s)`, `string.utf8.decode(out, bytes)` — as above.
 
 **The convenience family** (output first, ADR-0006; the family failure convention: strict input slots throw `db.error.type_mismatch` — a non-string element of `join`'s list included, the `list.concat` item discipline — out slots unify, emptiness fails the predicate):
