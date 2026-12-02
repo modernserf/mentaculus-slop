@@ -474,6 +474,7 @@ mod tests {
                 "docs/screenshots/demo.bmp",
                 "docs/screenshots/doc.bmp",
                 "docs/screenshots/query.bmp",
+                "docs/screenshots/repl.bmp",
                 "docs/screenshots/source.bmp"
             ]
         );
@@ -482,6 +483,7 @@ mod tests {
             "demo.morph.graphics.gallery",
             "demo.morph.text.showcase",
             "demo.morph.graphics.query",
+            "demo.morph.repl",
             "demo.morph.graphics.source",
         ]) {
             assert_eq!(

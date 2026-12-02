@@ -1443,9 +1443,18 @@ fn glossary_entry_count() {
     // source-form renderer — the writeq-style sibling of string.display,
     // view.source's cell renderer), view.source (the per-datom table view
     // of any entity), and view.source.row_sections (its row layout walk)
+    // 47 more for the web REPL (ADR-0062): the repl.session state schema and
+    // its five attrs, the repl.entry transcript schema and its four attrs
+    // (the kind attr punned with its enum, three case members), the four
+    // session commands (edit/submit/next and the stamp-only eval), the
+    // view.repl field vocabulary (cell attr, splice/index/mods/insertable,
+    // write/insert/backspace/delete/move/key/enter/down/drag/deliver), the
+    // continuation scanner (needs_continuation, step, plain, token, the
+    // word/line/byte/space classifiers), the display-line helpers
+    // (entry.lines, error.line, lines), and view.repl itself
     assert_eq!(
         entries.len(),
-        323,
+        370,
         "glossary entry count changed; update this test deliberately"
     );
 }

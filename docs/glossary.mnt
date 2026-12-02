@@ -7525,3 +7525,1732 @@ ui.doc.view(
     end
 )
 
+repl.session(
+    db.id("01a2373d-3687-71bd-a5be-97cecda8b856")
+    db.doc([
+        text.para([
+            "Schema of a REPL session — the interactive surface's state entity: the input line being typed, the shell's binding environment, and the transcript counter. The transcript itself is not here: it is ",
+            text.code("repl.entry"),
+            " entities, one datom per append, so a growing history never rewrites a growing list value (the ",
+            text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
+            " discipline applied to the append shape). The web REPL is decided in ",
+            text.link("adr/0062-repl-session.md", ["ADR-0062"])
+        ])
+        text.para([
+            "The binding environment is SWI-style: each submitted goal is seeded by unifying the env's bindings into its same-named variables, and each accepted solution's ground bindings update the env — taking a solution by pressing enter again is accepting its bindings. Rebinding against a conflicting binding fails (unification). A presented session is shared state: every window showing it sees the same line."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema.attr_required(repl.session.input())
+    db.schema.attr_required(repl.session.caret())
+    db.schema.attr_required(repl.session.anchor())
+    db.schema.attr_required(repl.session.env())
+    db.schema.attr_required(repl.session.seq())
+)
+repl.session.input(
+    db.id("01a2373d-3687-71bd-a5be-97cf8e582ca0")
+    db.doc([
+        text.para([
+            "The session's input buffer: the line being typed, as raw source text. Source is truth — parsed forms are derived and stay unstored (the ",
+            text.link("adr/0007-ids-and-index-model.md", ["ADR-0007"]),
+            " derived-data stance), so the entry the transcript keeps is this string verbatim."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+repl.session.caret(
+    db.id("01a2373d-3687-71bd-a5be-97d0a5442177")
+    db.doc([
+        text.para([
+            "The session's caret: the grapheme index typing happens at (0-based, ",
+            text.code("string.length"),
+            "'s unit) — the ADR-0053 selection model, session-scoped so every window presenting the session sees the same line."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+repl.session.anchor(
+    db.id("01a2373d-3687-71bd-a5be-97d1b5445e88")
+    db.doc([
+        text.para([
+            "The session's selection anchor: the grapheme index the selection was placed at; the selection is the span between anchor and caret (either order), equal indices the collapsed case."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+repl.session.env(
+    db.id("01a2373d-3687-71bd-a5be-97d2bbc19165")
+    db.doc([
+        text.para([
+            "The session's binding environment: a map from variable name to ground value. Only ground values enter — the store's ground-before-assert discipline — so a variable bound to a variable stays out and renders as its placeholder. Updates ride the boundary transactions that append solution entries (",
+            text.link("adr/0062-repl-session.md", ["ADR-0062"]),
+            " decision 4)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(map.of(string(), value()))
+    db.constraint(db.constraint.one())
+)
+repl.session.seq(
+    db.id("01a2373d-3687-71bd-a5be-97d3a8a37027")
+    db.doc([
+        text.para([
+            "The session's transcript counter: the seq of the last appended ",
+            text.code("repl.entry"),
+            ". Order rides the counter each appender advances — ",
+            text.code("repl.entry.seq"),
+            " carries no unique constraint because ",
+            text.code("db.constraint.unique"),
+            " is global per attr and two sessions would collide on seq 1; v1 runs one seeded session, and multi-session compounds the key or revisits the constraint vocabulary when it arrives."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+repl.entry(
+    db.id("01a2373d-3687-71bd-a5be-97d41fb10a58")
+    db.doc([
+        text.para([
+            "Schema of a transcript entry: one entity per appended step of a session's history — the submitted source, each solution step's bindings, status lines, drained ",
+            text.code("log"),
+            " output, errors. Values are stored structured, never pre-rendered: the view renders through ",
+            text.code("string.render"),
+            ", so the log stays re-renderable data (",
+            text.link("adr/0062-repl-session.md", ["ADR-0062"]),
+            ")."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema.attr_required(repl.entry.session())
+    db.schema.attr_required(repl.entry.seq())
+    db.schema.attr_required(repl.entry.kind())
+    db.schema.attr_required(repl.entry.value())
+)
+repl.entry.session(
+    db.id("01a2373d-3687-71bd-a5be-97d5961dca56")
+    db.doc([
+        text.para([
+            "The session an entry belongs to: a ref value enumerating a session's history by the (attr, value) scan."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+)
+repl.entry.seq(
+    db.id("01a2373d-3687-71bd-a5be-97d6942bd785")
+    db.doc([
+        text.para([
+            "The entry's position in its session's transcript: an int ordered by ",
+            text.link(repl.session.seq()),
+            "'s counter. No unique constraint — see the counter's note."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+repl.entry.kind(
+    db.id("01a2373d-3687-71bd-a5be-97d7ffc02e22")
+    db.doc([
+        text.para([
+            "The transcript entry's kind, and the enum its values are members of — one ident in both roles, the ",
+            text.link(db.query()),
+            " pun (",
+            text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
+            "): an attr whose ",
+            text.code("db.attr.type"),
+            " names the enum-type schema declared on the same entity, roles disambiguated by position. The cases: ",
+            text.code("repl.entry.input()"),
+            " (a submitted source text), ",
+            text.code("repl.entry.output()"),
+            " (a solution's bindings map, an ",
+            text.code("ok()"),
+            " / ",
+            text.code("fail()"),
+            " status, or a drained ",
+            text.code("log"),
+            " line), and ",
+            text.code("repl.entry.error()"),
+            " (the wrapped ",
+            text.code("db.error.unhandled"),
+            " payload)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.schema(db.schema())
+    db.attr.type(repl.entry.kind())
+    db.constraint(db.constraint.one())
+)
+repl.entry.input(
+    db.id("01a2373d-3687-71bd-a5be-97d8d3d85282")
+    db.doc([
+        text.para([
+            "The input-entry kind: the entry carries a submitted source text. See ",
+            text.link(repl.entry.kind()),
+            "."
+        ])
+    ])
+    db.schema(repl.entry.kind())
+)
+repl.entry.output(
+    db.id("01a2373d-3687-71bd-a5be-97d9d5fe034b")
+    db.doc([
+        text.para([
+            "The output-entry kind: the entry carries a solution's bindings map, an ",
+            text.code("ok()"),
+            " / ",
+            text.code("fail()"),
+            " status, or a drained ",
+            text.code("log"),
+            " line as a string. See ",
+            text.link(repl.entry.kind()),
+            "."
+        ])
+    ])
+    db.schema(repl.entry.kind())
+)
+repl.entry.error(
+    db.id("01a2373d-3687-71bd-a5be-97dad096b146")
+    db.doc([
+        text.para([
+            "The error-entry kind: the entry carries the wrapped ",
+            text.code("db.error.unhandled"),
+            " payload a thrown goal produced at the boundary. See ",
+            text.link(repl.entry.kind()),
+            "."
+        ])
+    ])
+    db.schema(repl.entry.kind())
+)
+repl.entry.value(
+    db.id("01a2373d-3687-71bd-a5be-97db2ee6c2bc")
+    db.doc([
+        text.para([
+            "The entry's payload: the submitted source string, a bindings map, a status box, a log line, or an error value — structured data the view renders, never stored rendered text."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+)
+repl.session.edit(
+    db.id("01a2373d-3687-71bd-a5be-97dcb3efcfc5")
+    db.doc([
+        text.para([
+            "One keystroke's state update: ",
+            text.code("repl.session.edit(session, buffer, caret, anchor)"),
+            " retracts whatever input/caret/anchor the session carries and asserts the given values — the ADR-0053 write helper's retracts-and-asserts as one op-tagged batch, the ",
+            text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
+            " discipline and the no-op suppression both free (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "). One keystroke, one command, one transaction — the no-provisional-edits stance unchanged."
+        ])
+        text.para([
+            "The batch clause is total by construction: a session missing an attr (a fresh entity) reads the zero values, so the first edit bootstraps the state. View-side helpers execute it through ",
+            text.code("view.repl.write"),
+            "."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([repl.session(), string(), int(), int()])
+
+    db.command.batch(batch, session, buffer, caret, anchor)::
+        try db.datom(session, repl.session.input(), old_buffer)
+        then try old_buffer = buffer
+             then buffer_moves = []
+             else buffer_moves = [
+                 [db.op.retract(), session, repl.session.input(), old_buffer]
+                 [db.op.assert(), session, repl.session.input(), buffer]
+             ]
+             end
+        else buffer_moves = [[db.op.assert(), session, repl.session.input(), buffer]]
+        end
+        try db.datom(session, repl.session.caret(), old_caret)
+        then try old_caret = caret
+             then caret_moves = []
+             else caret_moves = [
+                 [db.op.retract(), session, repl.session.caret(), old_caret]
+                 [db.op.assert(), session, repl.session.caret(), caret]
+             ]
+             end
+        else caret_moves = [[db.op.assert(), session, repl.session.caret(), caret]]
+        end
+        try db.datom(session, repl.session.anchor(), old_anchor)
+        then try old_anchor = anchor
+             then anchor_moves = []
+             else anchor_moves = [
+                 [db.op.retract(), session, repl.session.anchor(), old_anchor]
+                 [db.op.assert(), session, repl.session.anchor(), anchor]
+             ]
+             end
+        else anchor_moves = [[db.op.assert(), session, repl.session.anchor(), anchor]]
+        end
+        list.append(a, buffer_moves, caret_moves)
+        list.append(batch, a, anchor_moves)
+    end
+
+    test()::
+        uuid.now(s)
+        db.transact(_, [
+            [s, repl.session.input(), "hello"]
+            [s, repl.session.caret(), 5]
+            [s, repl.session.anchor(), 5]
+            [s, repl.session.env(), {}]
+            [s, repl.session.seq(), 0]
+        ])
+        db.datom(repl.session.edit(), db.command.batch(), clause)
+        apply([batch, s, "he!", 3, 3], clause)
+        test.eq([
+            [db.op.retract(), s, repl.session.input(), "hello"]
+            [db.op.assert(), s, repl.session.input(), "he!"]
+            [db.op.retract(), s, repl.session.caret(), 5]
+            [db.op.assert(), s, repl.session.caret(), 3]
+            [db.op.retract(), s, repl.session.anchor(), 5]
+            [db.op.assert(), s, repl.session.anchor(), 3]
+        ], batch)
+        db.command.execute(_, repl.session.edit(s, "he!", 3, 3))
+        test.ok(db.datom(s, repl.session.input(), "he!"))
+        uuid.now(fresh)
+        db.command.execute(_, repl.session.edit(fresh, "x", 1, 1))
+        test.ok(db.datom(fresh, repl.session.input(), "x"))
+        db.datom(fresh, repl.session.caret(), c)
+        test.eq(c, 1)
+    end
+)
+repl.session.submit(
+    db.id("01a2373d-3687-71bd-a5be-97dda705f073")
+    db.doc([
+        text.para([
+            "The enter commit: ",
+            text.code("repl.session.submit(session, entry)"),
+            " appends the buffer as an ",
+            text.code("repl.entry.input"),
+            " entry (seq = counter + 1, computed purely in the batch), clears the buffer, resets the caret and anchor, and advances the counter. This command only records the intent — the evaluation itself is boundary-performed, the driver answering the stamped command (",
+            text.link("adr/0062-repl-session.md", ["ADR-0062"]),
+            " decision 4)."
+        ])
+        text.para([
+            "The ",
+            text.code("entry"),
+            " item makes this the first command vocabulary that creates entities: ",
+            text.code("uuid.now"),
+            " is a send (the entropy base handler) and a batch clause is pure — it cannot send — so the executing view mints the entry id at gesture time and hands it in, the view-as-application-service division applied to identity. Entity creation by command is a pattern: mint at the gesture, pass in the items."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([repl.session(), repl.entry()])
+
+    db.command.batch(batch, session, entry)::
+        try db.datom(session, repl.session.input(), src)
+        then try src = ""
+             then input_moves = []
+             else input_moves = [
+                 [db.op.retract(), session, repl.session.input(), src]
+                 [db.op.assert(), session, repl.session.input(), ""]
+             ]
+             end
+        else input_moves = [[db.op.assert(), session, repl.session.input(), ""]]
+        end
+        try db.datom(session, repl.session.caret(), old_caret)
+        then try old_caret = 0
+             then caret_moves = []
+             else caret_moves = [
+                 [db.op.retract(), session, repl.session.caret(), old_caret]
+                 [db.op.assert(), session, repl.session.caret(), 0]
+             ]
+             end
+        else caret_moves = [[db.op.assert(), session, repl.session.caret(), 0]]
+        end
+        try db.datom(session, repl.session.anchor(), old_anchor)
+        then try old_anchor = 0
+             then anchor_moves = []
+             else anchor_moves = [
+                 [db.op.retract(), session, repl.session.anchor(), old_anchor]
+                 [db.op.assert(), session, repl.session.anchor(), 0]
+             ]
+             end
+        else anchor_moves = [[db.op.assert(), session, repl.session.anchor(), 0]]
+        end
+        try db.datom(session, repl.session.seq(), n)
+        then next = n + 1
+             seq_moves = [
+                 [db.op.retract(), session, repl.session.seq(), n]
+                 [db.op.assert(), session, repl.session.seq(), next]
+             ]
+        else next = 1
+             seq_moves = [[db.op.assert(), session, repl.session.seq(), next]]
+        end
+        entry_moves = [
+            [db.op.assert(), entry, repl.entry.session(), session]
+            [db.op.assert(), entry, repl.entry.seq(), next]
+            [db.op.assert(), entry, repl.entry.kind(), repl.entry.input()]
+            [db.op.assert(), entry, repl.entry.value(), src]
+        ]
+        list.append(a, input_moves, caret_moves)
+        list.append(b, a, anchor_moves)
+        list.append(c, b, seq_moves)
+        list.append(batch, entry_moves, c)
+    end
+
+    test()::
+        uuid.now(s)
+        db.transact(_, [
+            [s, repl.session.input(), "1 + 2"]
+            [s, repl.session.caret(), 5]
+            [s, repl.session.anchor(), 5]
+            [s, repl.session.env(), {}]
+            [s, repl.session.seq(), 2]
+        ])
+        uuid.now(e)
+        db.datom(repl.session.submit(), db.command.batch(), clause)
+        apply([batch, s, e], clause)
+        next = 2 + 1
+        test.eq([
+            [db.op.assert(), e, repl.entry.session(), s]
+            [db.op.assert(), e, repl.entry.seq(), next]
+            [db.op.assert(), e, repl.entry.kind(), repl.entry.input()]
+            [db.op.assert(), e, repl.entry.value(), "1 + 2"]
+            [db.op.retract(), s, repl.session.input(), "1 + 2"]
+            [db.op.assert(), s, repl.session.input(), ""]
+            [db.op.retract(), s, repl.session.caret(), 5]
+            [db.op.assert(), s, repl.session.caret(), 0]
+            [db.op.retract(), s, repl.session.anchor(), 5]
+            [db.op.assert(), s, repl.session.anchor(), 0]
+            [db.op.retract(), s, repl.session.seq(), 2]
+            [db.op.assert(), s, repl.session.seq(), next]
+        ], batch)
+        db.command.execute(_, repl.session.submit(s, e))
+        test.ok(db.datom(e, repl.entry.value(), "1 + 2"))
+        test.ok(db.datom(e, repl.entry.kind(), repl.entry.input()))
+        db.datom(s, repl.session.seq(), sn)
+        test.eq(3, sn)
+        test.ok(db.datom(s, repl.session.caret(), 0))
+        uuid.now(e2)
+        db.retract(_, [[s, repl.session.input(), ""], [s, repl.session.caret(), 0]])
+        db.transact(_, [[s, repl.session.input(), "x"], [s, repl.session.caret(), 1]])
+        db.command.execute(_, repl.session.submit(s, e2))
+        db.datom(s, repl.session.seq(), sn2)
+        test.eq(4, sn2)
+        db.datom(e2, repl.entry.seq(), es)
+        test.eq(4, es)
+    end
+)
+repl.session.next(
+    db.id("01a2373d-3687-71bd-a5be-97dedafa17e3")
+    db.doc([
+        text.para([
+            "The `;` intent: ",
+            text.code("repl.session.next(session)"),
+            " requests the parked evaluation's next solution. Its expansion is empty — the no-op suppression commits an empty stamped transaction (the resize precedent), and that is the point: the log records that another solution was requested, and the boundary transactions that answer it stamp ",
+            text.link(repl.session.eval()),
+            " (",
+            text.link("adr/0062-repl-session.md", ["ADR-0062"]),
+            " decision 4). After a reload the parked stream is volatile and this is a no-op — re-submission walks the solutions again; effects do not replay."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([repl.session()])
+
+    db.command.batch(batch, session)::
+        batch = []
+    end
+
+    test()::
+        uuid.now(s)
+        db.transact(_, [
+            [s, repl.session.input(), ""]
+            [s, repl.session.caret(), 0]
+            [s, repl.session.anchor(), 0]
+            [s, repl.session.env(), {}]
+            [s, repl.session.seq(), 0]
+        ])
+        db.datom(repl.session.next(), db.command.batch(), clause)
+        apply([batch, s], clause)
+        test.eq([], batch)
+        db.command.execute(_, repl.session.next(s))
+        test.ok(db.datom(s, repl.session.input(), ""))
+        test.ok(db.datom(s, repl.session.seq(), 0))
+    end
+)
+repl.session.eval(
+    db.id("01a2373d-3687-71bd-a5be-97df374877e3")
+    db.doc([
+        text.para([
+            "The boundary evaluation's stamp: ",
+            text.code("repl.session.eval(session, entry)"),
+            " stamps each result transaction the driver commits answering a ",
+            text.link(repl.session.submit()),
+            " or ",
+            text.link(repl.session.next()),
+            " intent — solution, status, log, and error entries, with the env update riding the same transaction. The expansion is deliberately empty: requiredness forces the shape (",
+            text.code("db.command.batch"),
+            " is ",
+            text.code("db.schema.attr_required"),
+            " on ",
+            text.link(db.command()),
+            ", ",
+            text.link("adr/0020-schema-attr-required.md", ["ADR-0020"]),
+            "), and the empty batch is honest — the command's work is performed at the boundary (",
+            text.link("adr/0049-command-approval-flow.md", ["ADR-0049"]),
+            " decision 5), not expanded in-language. Never executed by a view: executing it would commit a no-op transaction."
+        ])
+        text.para([
+            "The stamp links every result transaction to its input entry — one input, one evaluation, however many `;` it took — so undo and audit read the whole session as intent."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([repl.session(), repl.entry()])
+
+    db.command.batch(batch, session, entry)::
+        batch = []
+    end
+
+    test()::
+        uuid.now(s)
+        uuid.now(e)
+        db.datom(repl.session.eval(), db.command.batch(), clause)
+        apply([batch, s, e], clause)
+        test.eq([], batch)
+    end
+)
+view.repl.cell(
+    db.id("01a2373d-3687-71bd-a5be-97e00e240b98")
+    db.doc([
+        text.para([
+            "The REPL field's monospace cell width, in logical pixels — the geometry arithmetic the input line's caret and caret math run at, as extra data on the morph (the ",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            " extra-data model; the demo editor's cell attr at vocabulary weight). The reference gesture's stopgap over the bundled face's fixed cell; the wrap-aware general helpers wait for the measurement primitives, 8.7 (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(float())
+    db.constraint(db.constraint.one())
+)
+view.repl.splice(
+    db.id("01a2373d-3687-71bd-a5be-97e1f095aa13")
+    db.doc([
+        text.para([
+            "The buffer edit primitive: ",
+            text.code("view.repl.splice(out, s, i, j, insertion)"),
+            " is s with the half-open grapheme range [i, j) replaced by ",
+            text.code("insertion"),
+            " — an insertion when i = j, a deletion when ",
+            text.code("insertion"),
+            " is empty, a replacement otherwise. Out-of-range bounds clip (the ranges enumerate only what ",
+            text.code("list.at"),
+            " answers), so the predicate is total."
+        ])
+    ])
+    [out, s, i, j, insertion]::
+        string.graphemes(gs, s)
+        string.length(n, s)
+        before = [g for range.to(k, 0, i), list.at(g, gs, k)]
+        after = [g for range.to(k, j, n), list.at(g, gs, k)]
+        string.join(head, before, "")
+        string.join(tail, after, "")
+        string.concat(left, head, insertion)
+        string.concat(out, left, tail)
+    end
+
+    test()::
+        view.repl.splice(out, "hello", 1, 3, "L")
+        test.eq("hLlo", out)
+        view.repl.splice(ins, "hello", 2, 2, ", world")
+        test.eq("he, worldllo", ins)
+        view.repl.splice(app, "hello", 5, 5, "!")
+        test.eq("hello!", app)
+        view.repl.splice(del, "hello", 1, 4, "")
+        test.eq("ho", del)
+        view.repl.splice(nl, "foo(", 4, 4, "\n")
+        test.eq("foo(\n", nl)
+    end
+)
+view.repl.index.at(
+    db.id("01a2373d-3687-71bd-a5be-97e2fcdeac4e")
+    db.doc([
+        text.para([
+            "The monospace caret math: ",
+            text.code("view.repl.index.at(out, x, cell, s)"),
+            " binds out to the grapheme index whose cell x lands nearest — the count of cell boundaries b in 0..",
+            text.code("string.length(s)"),
+            " with b·cell at-or-left of x plus half a cell (round-to-nearest), so it clamps to [0, length] by construction."
+        ])
+    ])
+    [out, x, cell, s]::
+        string.length(n, s)
+        limit = x + cell / 2
+        list.count(out, [b]::
+            range.to(b, 1, n + 1)
+            b * cell <= limit
+        end)
+    end
+
+    test()::
+        view.repl.index.at(i, 0.0, 8.0, "hello")
+        test.eq(i, 0)
+        view.repl.index.at(mid, 12.0, 8.0, "hello")
+        test.eq(mid, 2)
+        view.repl.index.at(left, 9.0, 8.0, "hello")
+        test.eq(left, 1)
+        view.repl.index.at(past, 999.0, 8.0, "hello")
+        test.eq(past, 5)
+    end
+)
+view.repl.mods.plain(
+    db.id("01a2373d-3687-71bd-a5be-97e389f6eba0")
+    db.doc([
+        text.para([
+            "The REPL field's chord test: succeeds iff the mods set carries no command modifier (",
+            text.link(ui.event.mod.control()),
+            " or ",
+            text.link(ui.event.mod.meta()),
+            "). Shift stays an insert — the key text is already shifted (the W3C key-name convention). Handler policy, not protocol (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+    ])
+    [mods]::
+        try map.member(ui.event.mod.control(), mods)
+        then fail()
+        else ok()
+        end
+        try map.member(ui.event.mod.meta(), mods)
+        then fail()
+        else ok()
+        end
+    end
+
+    test()::
+        test.ok(view.repl.mods.plain({}))
+        test.ok(view.repl.mods.plain({ui.event.mod.shift()}))
+        test.fail(view.repl.mods.plain({ui.event.mod.meta()}))
+        test.fail(view.repl.mods.plain({ui.event.mod.control()}))
+    end
+)
+view.repl.insertable(
+    db.id("01a2373d-3687-71bd-a5be-97e400ce9192")
+    db.doc([
+        text.para([
+            "The insert guard: the key text is one grapheme and the mods set carries no chord modifier — the key dispatch's readable spelling of its insert case."
+        ])
+    ])
+    [text, mods]::
+        string.length(1, text)
+        view.repl.mods.plain(mods)
+    end
+
+    test()::
+        test.ok(view.repl.insertable("x", {}))
+        test.ok(view.repl.insertable("O", {ui.event.mod.shift()}))
+        test.ok(view.repl.insertable("\n", {}))
+        test.fail(view.repl.insertable("ab", {}))
+        test.fail(view.repl.insertable("c", {ui.event.mod.control()}))
+        test.fail(view.repl.insertable("enter", {}))
+    end
+)
+view.repl.write(
+    db.id("01a2373d-3687-71bd-a5be-97e53f43547d")
+    db.doc([
+        text.para([
+            "The field's write: executes ",
+            text.link(repl.session.edit()),
+            " — every keystroke's state update goes through the typed command, never a hand-spelled db.transact (",
+            text.link("adr/0062-repl-session.md", ["ADR-0062"]),
+            " decision 2). The helpers below all land here."
+        ])
+    ])
+    [session, buffer, caret, anchor]::
+        db.command.execute(_, repl.session.edit(session, buffer, caret, anchor))
+    end
+
+    test()::
+        uuid.now(s)
+        view.repl.write(s, "hi", 2, 2)
+        test.ok(db.datom(s, repl.session.input(), "hi"))
+        db.datom(s, repl.session.caret(), c)
+        test.eq(c, 2)
+    end
+)
+view.repl.insert(
+    db.id("01a2373d-3687-71bd-a5be-97e6c1d9bbec")
+    db.doc([
+        text.para([
+            "One keystroke's insertion: replaces the selection when one exists (anchor ≠ caret), else inserts at the caret; the caret lands after the inserted text and the anchor collapses onto it."
+        ])
+    ])
+    [session, text]::
+        db.datom(session, repl.session.anchor(), a)
+        db.datom(session, repl.session.caret(), c)
+        db.datom(session, repl.session.input(), s)
+        ord.min(lo, a, c)
+        ord.max(hi, a, c)
+        string.length(w, text)
+        caret = lo + w
+        view.repl.splice(spliced, s, lo, hi, text)
+        view.repl.write(session, spliced, caret, caret)
+    end
+
+    test()::
+        uuid.now(s)
+        view.repl.write(s, "hello", 2, 2)
+        view.repl.insert(s, "X")
+        test.ok(db.datom(s, repl.session.input(), "heXllo"))
+        db.datom(s, repl.session.caret(), c)
+        test.eq(c, 3)
+        view.repl.write(s, "hello", 1, 3)
+        view.repl.insert(s, "!")
+        test.ok(db.datom(s, repl.session.input(), "h!lo"))
+        db.datom(s, repl.session.anchor(), a)
+        test.eq(a, 2)
+    end
+)
+view.repl.backspace(
+    db.id("01a2373d-3687-71bd-a5be-97e790c62972")
+    db.doc([
+        text.para([
+            "The backspace key: deletes the selection when one exists, else the grapheme before the caret (a no-op at the buffer start); caret and anchor collapse to the join."
+        ])
+    ])
+    [session]::
+        db.datom(session, repl.session.anchor(), a)
+        db.datom(session, repl.session.caret(), c)
+        db.datom(session, repl.session.input(), s)
+        ord.min(lo, a, c)
+        ord.max(hi, a, c)
+        try hi > lo
+        then view.repl.splice(spliced, s, lo, hi, "")
+             caret = lo
+        else try lo > 0
+             then view.repl.splice(spliced, s, lo - 1, lo, "")
+                  caret = lo - 1
+             else spliced = s
+                  caret = lo
+             end
+        end
+        view.repl.write(session, spliced, caret, caret)
+    end
+
+    test()::
+        uuid.now(s)
+        view.repl.write(s, "hello", 5, 5)
+        view.repl.backspace(s)
+        test.ok(db.datom(s, repl.session.input(), "hell"))
+        view.repl.write(s, "hello", 0, 0)
+        view.repl.backspace(s)
+        test.ok(db.datom(s, repl.session.input(), "hello"))
+        view.repl.write(s, "hello", 1, 4)
+        view.repl.backspace(s)
+        test.ok(db.datom(s, repl.session.input(), "ho"))
+    end
+)
+view.repl.delete(
+    db.id("01a2373d-3687-71bd-a5be-97e8d828338b")
+    db.doc([
+        text.para([
+            "The forward-delete key: deletes the selection when one exists, else the grapheme at the caret (a no-op at the buffer end); caret and anchor stay at the join."
+        ])
+    ])
+    [session]::
+        db.datom(session, repl.session.anchor(), a)
+        db.datom(session, repl.session.caret(), c)
+        db.datom(session, repl.session.input(), s)
+        ord.min(lo, a, c)
+        ord.max(hi, a, c)
+        string.length(n, s)
+        try hi > lo
+        then view.repl.splice(spliced, s, lo, hi, "")
+        else try c < n
+             then view.repl.splice(spliced, s, c, c + 1, "")
+             else spliced = s
+             end
+        end
+        view.repl.write(session, spliced, lo, lo)
+    end
+
+    test()::
+        uuid.now(s)
+        view.repl.write(s, "hello", 0, 0)
+        view.repl.delete(s)
+        test.ok(db.datom(s, repl.session.input(), "ello"))
+        view.repl.write(s, "hello", 5, 5)
+        view.repl.delete(s)
+        test.ok(db.datom(s, repl.session.input(), "hello"))
+        view.repl.write(s, "hello", 1, 4)
+        view.repl.delete(s)
+        test.ok(db.datom(s, repl.session.input(), "ho"))
+    end
+)
+view.repl.move(
+    db.id("01a2373d-3687-71bd-a5be-97e9f17f5e38")
+    db.doc([
+        text.para([
+            "One caret move by delta — the plain arrow keys' reading, clamped to the buffer bounds; the anchor collapses onto the caret, so plain arrows clear the selection."
+        ])
+    ])
+    [session, delta]::
+        db.datom(session, repl.session.caret(), c)
+        db.datom(session, repl.session.input(), s)
+        string.length(n, s)
+        moved = c + delta
+        try moved < 0
+        then caret = 0
+        else try moved > n
+             then caret = n
+             else caret = moved
+             end
+        end
+        view.repl.write(session, s, caret, caret)
+    end
+
+    test()::
+        uuid.now(s)
+        view.repl.write(s, "hello", 2, 4)
+        view.repl.move(s, -1)
+        db.datom(s, repl.session.caret(), c)
+        db.datom(s, repl.session.anchor(), a)
+        test.eq(c, 1)
+        test.eq(a, 1)
+        view.repl.write(s, "hello", 2, 2)
+        view.repl.move(s, -9)
+        db.datom(s, repl.session.caret(), c0)
+        test.eq(c0, 0)
+        view.repl.move(s, 99)
+        db.datom(s, repl.session.caret(), cn)
+        test.eq(cn, 5)
+    end
+)
+view.repl.enter(
+    db.id("01a2373d-3687-71bd-a5be-97ea7a77699a")
+    db.doc([
+        text.para([
+            "The enter key's reading (",
+            text.link("adr/0062-repl-session.md", ["ADR-0062"]),
+            " decision 5): an empty buffer requests the parked evaluation's next solution — enter again is `;` — a buffer that fails the continuation check submits (the intent lands as an ",
+            text.code("repl.entry.input"),
+            " entry, the id minted at the gesture), and an incomplete buffer inserts the newline and keeps editing. Terminal muscle memory: the field is one key for everything."
+        ])
+        text.para([
+            "The continuation check drains before it branches: ",
+            text.code("list.count"),
+            " joins the scanner's forked alternatives to quiescence and the try's condition is the count unification — a user-clause condition would leave the scan's parked alternatives stepping at the write send's detour, where a second solution flows through the then-branch on its spawn snapshot and commits stale state (the single-solution discipline's collection half: the search must be exhausted before the first effect)."
+        ])
+    ])
+    [session]::
+        try db.datom(session, repl.session.input(), s)
+        then ok()
+        else s = ""
+        end
+        try s = ""
+        then db.command.execute(_, repl.session.next(session))
+        else list.count(ks, [_]:: view.repl.needs_continuation(s) end)
+             try ks > 0
+             then view.repl.insert(session, "\n")
+             else uuid.now(entry)
+                  db.command.execute(_, repl.session.submit(session, entry))
+             end
+        end
+    end
+
+    test()::
+        uuid.now(s)
+        view.repl.write(s, "1 + 2", 5, 5)
+        view.repl.enter(s)
+        test.ok(db.datom(s, repl.session.input(), ""))
+        db.datom(s, repl.session.seq(), n)
+        test.eq(1, n)
+        view.repl.enter(s)
+        test.ok(db.datom(s, repl.session.seq(), 1))
+        view.repl.write(s, "foo(", 4, 4)
+        view.repl.enter(s)
+        test.ok(db.datom(s, repl.session.input(), "foo(\n"))
+    end
+)
+view.repl.key(
+    db.id("01a2373d-3687-71bd-a5be-97eb66afba04")
+    db.doc([
+        text.para([
+            "The editing keys: the REPL field's whole keyboard policy. The named editing keys map to their edits (",
+            text.code("enter"),
+            ", backspace, delete, the two arrow directions); a key whose text is one grapheme without a chord modifier inserts; anything else — escape, the vertical arrows, F-keys, chords — changes nothing."
+        ])
+        text.para([
+            "One clause, on purpose: the dispatch is a try chain, and the key text is unified against each shape in order — a multi-clause effectful search would enumerate every matching clause (",
+            text.link("adr/0048-code-in-db-landing.md", ["ADR-0048, stage 2"]),
+            "'s ordered search is a generator, not a commit), and every solution's writes are effects that commit. Effectful dispatch is single-solution by construction."
+        ])
+    ])
+    [session, text, mods]::
+        try text = "enter"
+        then view.repl.enter(session)
+        else try text = "backspace"
+             then view.repl.backspace(session)
+             else try text = "delete"
+                  then view.repl.delete(session)
+                  else try text = "arrow_left"
+                       then view.repl.move(session, -1)
+                       else try text = "arrow_right"
+                            then view.repl.move(session, 1)
+                            else try view.repl.insertable(text, mods)
+                                 then view.repl.insert(session, text)
+                                 else ok()
+                                 end
+                            end
+                       end
+                  end
+             end
+        end
+    end
+
+    test()::
+        uuid.now(s)
+        view.repl.write(s, "he", 2, 2)
+        view.repl.key(s, "l", {})
+        view.repl.key(s, "l", {})
+        view.repl.key(s, "o", {})
+        test.ok(db.datom(s, repl.session.input(), "hello"))
+        view.repl.key(s, "backspace", _)
+        test.ok(db.datom(s, repl.session.input(), "hell"))
+        view.repl.key(s, "arrow_left", _)
+        view.repl.key(s, "delete", _)
+        test.ok(db.datom(s, repl.session.input(), "hel"))
+        view.repl.key(s, "c", {ui.event.mod.control()})
+        view.repl.key(s, "escape", {})
+        test.ok(db.datom(s, repl.session.input(), "hel"))
+    end
+)
+view.repl.down(
+    db.id("01a2373d-3687-71bd-a5be-97ec4a1a4f9e")
+    db.doc([
+        text.para([
+            "The pointer press: places the caret at the point (the monospace index math) and collapses the anchor onto it, and sends ",
+            text.code("ui.focus(morph)"),
+            " — click-to-focus is this handler's own policy (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            " decision 4), the display driver translating the send into SetFocus on the morph's frame (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            " decision 6)."
+        ])
+    ])
+    [morph, session, ui.position(px, _), cell]::
+        ui.focus(morph)
+        db.datom(session, repl.session.input(), s)
+        view.repl.index.at(i, px, cell, s)
+        view.repl.write(session, s, i, i)
+    end
+
+    test()::
+        uuid.now(s)
+        uuid.now(m)
+        view.repl.write(s, "hello world", 0, 0)
+        view.repl.down(m, s, ui.position(10.0, 0.0), 8.0)
+        db.datom(s, repl.session.caret(), c)
+        db.datom(s, repl.session.anchor(), a)
+        test.eq(c, 1)
+        test.eq(a, 1)
+    end
+)
+view.repl.drag(
+    db.id("01a2373d-3687-71bd-a5be-97edd6914760")
+    db.doc([
+        text.para([
+            "A pointer move mid-drag: extends the selection by moving the caret, the anchor staying where the press put it. Delivered under the grab, capture-gated, moves collapsed to the latest pending (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+    ])
+    [morph, session, ui.position(px, _), cell]::
+        db.datom(session, repl.session.input(), s)
+        db.datom(session, repl.session.anchor(), a)
+        view.repl.index.at(i, px, cell, s)
+        view.repl.write(session, s, i, a)
+    end
+
+    test()::
+        uuid.now(s)
+        uuid.now(m)
+        view.repl.write(s, "hello world", 0, 0)
+        view.repl.down(m, s, ui.position(4.0, 0.0), 8.0)
+        view.repl.drag(m, s, ui.position(36.0, 0.0), 8.0)
+        db.datom(s, repl.session.caret(), c)
+        db.datom(s, repl.session.anchor(), a)
+        test.eq(c, 5)
+        test.eq(a, 1)
+    end
+)
+view.repl.deliver(
+    db.id("01a2373d-3687-71bd-a5be-97ee0f40aff3")
+    db.doc([
+        text.para([
+            "The receiver-side dispatch: one clause, a try chain unifying the event against each shape the field handles — press, drag, key — with the catch-all no-op (the release inside the grab, the click it commits, the focus pairs) as the final else, because delivery is exactly what the view's context asked for and the grab's stream includes events the field ignores; the press already placed the caret, so a post-drag release commit must not collapse the selection. Single-solution like the key dispatch: the writes are effects."
+        ])
+    ])
+    [morph, session, ev, cell]::
+        try ev = ui.event.pointer.down(pt)
+        then view.repl.down(morph, session, pt, cell)
+        else try ev = ui.event.pointer.move(pt)
+             then view.repl.drag(morph, session, pt, cell)
+             else try ev = ui.event.key(text, mods)
+                  then view.repl.key(session, text, mods)
+                  else ok()
+                  end
+             end
+        end
+    end
+
+    test()::
+        uuid.now(s)
+        uuid.now(m)
+        view.repl.write(s, "", 0, 0)
+        provide(
+            evt1:: view.repl.deliver(m, s, evt1, 8.0) end,
+            [use(ui.event.key("h", {}))]
+        )
+        provide(
+            evt2:: view.repl.deliver(m, s, evt2, 8.0) end,
+            [use(ui.event.key("I", {ui.event.mod.shift()}))]
+        )
+        provide(
+            evt3:: view.repl.deliver(m, s, evt3, 8.0) end,
+            [use(ui.event.focus.gained())]
+        )
+        test.ok(db.datom(s, repl.session.input(), "hI"))
+    end
+)
+view.repl.needs_continuation(
+    db.id("01a2373d-3687-71bd-a5be-97eff99b6629")
+    db.doc([
+        text.para([
+            "The enter key's completeness check: ",
+            text.code("view.repl.needs_continuation(buffer)"),
+            " succeeds iff the buffer heuristically cannot yet parse — unbalanced brackets, an unterminated string, a ",
+            text.code("::"),
+            " clause literal or a ",
+            text.code("try"),
+            " with no ",
+            text.code("end"),
+            " after it, or a buffer ending in ",
+            text.code("::"),
+            ". String and comment contents are skipped so quotes and brackets inside them don't count; each ",
+            text.code("::"),
+            " and each ",
+            text.code("try"),
+            " consumes exactly one ",
+            text.code("end"),
+            "; a stropped ident (backtick-quoted) is a name, not the token. The CLI REPL's continuation heuristic (",
+            text.link("adr/0022-prototype-interpreter-scope.md", ["ADR-0022"]),
+            "(f)'s interactive surface) ported to view code so the handler decides enter-means-newline versus enter-means-submit in-language (",
+            text.link("adr/0062-repl-session.md", ["ADR-0062"]),
+            " decision 5); when the parse builtin lands it upgrades to a real parse with an incomplete-vs-invalid classification."
+        ])
+    ])
+    [buffer]::
+        string.graphemes(gs, buffer)
+        string.length(n, buffer)
+        view.repl.scan.step(gs, 0, n, 0, 0, 0, 0, 0, 0)
+    end
+
+    test()::
+        test.fail(view.repl.needs_continuation("1 + 2"))
+        test.ok(view.repl.needs_continuation("foo("))
+        test.ok(view.repl.needs_continuation("foo(1,"))
+        test.fail(view.repl.needs_continuation("foo(1)"))
+        test.ok(view.repl.needs_continuation("s = \"hi"))
+        test.fail(view.repl.needs_continuation("s = \"hi\""))
+        test.ok(view.repl.needs_continuation("p:: foo(x)"))
+        test.fail(view.repl.needs_continuation("p:: foo(x) end"))
+        test.ok(view.repl.needs_continuation("try foo(x)"))
+        test.fail(view.repl.needs_continuation("try foo(x) end"))
+        test.ok(view.repl.needs_continuation("// note\nfoo("))
+        test.ok(view.repl.needs_continuation("p::"))
+        test.fail(view.repl.needs_continuation("`end` = 1"))
+    end
+)
+view.repl.scan.step(
+    db.id("01a2373d-3687-71bd-a5be-97f083c3b7ef")
+    db.doc([
+        text.para([
+            "The continuation scan's walker: one clause per grapheme position over the buffer's graphemes, threading the bracket depth, string state, the ",
+            text.code("::"),
+            "/",
+            text.code("try"),
+            "/",
+            text.code("end"),
+            " counts, and the ends-with-",
+            text.code("::"),
+            " flag; at the end of input the predicate succeeds iff the buffer continues. See ",
+            text.link(view.repl.needs_continuation()),
+            "."
+        ])
+    ])
+    [gs, i, n, depth, in_string, colons, tries, ends, flag]::
+        try i >= n
+        then ct = colons + tries
+             try depth > 0
+             then ok()
+             else try in_string = 1
+                  then ok()
+                  else try ct > ends
+                       then ok()
+                       else try flag = 1
+                            then ok()
+                            else fail()
+                            end
+                       end
+                  end
+             end
+        else list.at(g, gs, i)
+             view.repl.scan.byte(b, g)
+             try in_string = 1
+             then try b = 92
+                  then i1 = i + 1
+                       try i1 < n
+                       then i2 = i + 2
+                            view.repl.scan.step(gs, i2, n, depth, 1, colons, tries, ends, flag)
+                       else view.repl.scan.step(gs, i1, n, depth, 1, colons, tries, ends, flag)
+                       end
+                  else try b = 34
+                       then i1 = i + 1
+                            view.repl.scan.step(gs, i1, n, depth, 0, colons, tries, ends, 0)
+                       else i1 = i + 1
+                            view.repl.scan.step(gs, i1, n, depth, 1, colons, tries, ends, flag)
+                       end
+                  end
+             else try b = 34
+                  then i1 = i + 1
+                       view.repl.scan.step(gs, i1, n, depth, 1, colons, tries, ends, 0)
+                  else try b = 47
+                       then i1 = i + 1
+                            try i1 < n
+                            then list.at(g2, gs, i1)
+                                 view.repl.scan.byte(b2, g2)
+                                 try b2 = 47
+                                 then i2 = i + 2
+                                      view.repl.scan.line.end(ne, gs, i2, n)
+                                      view.repl.scan.step(gs, ne, n, depth, 0, colons, tries, ends, flag)
+                                 else view.repl.scan.plain(gs, i, n, depth, colons, tries, ends, flag, b)
+                                 end
+                            else view.repl.scan.plain(gs, i, n, depth, colons, tries, ends, flag, b)
+                            end
+                       else view.repl.scan.plain(gs, i, n, depth, colons, tries, ends, flag, b)
+                       end
+                  end
+             end
+        end
+    end
+)
+view.repl.scan.plain(
+    db.id("01a2373d-3687-71bd-a5be-97f1fabc3911")
+    db.doc([
+        text.para([
+            "The walker's outside-a-string dispatch: bracket openers raise the depth, closers lower it, a doubled colon counts one clause literal and raises the flag, a word-start byte scans the ident run (a backtick before it stops the token — stropped names are names, not the hard tokens) and classifies it, whitespace and commas keep the flag, everything else clears it. See ",
+            text.link(view.repl.scan.step()),
+            "."
+        ])
+    ])
+    [gs, i, n, depth, colons, tries, ends, flag, b]::
+        try b = 40
+        then d2 = depth + 1
+             i1 = i + 1
+             view.repl.scan.step(gs, i1, n, d2, 0, colons, tries, ends, 0)
+        else try b = 91
+             then d2 = depth + 1
+                  i1 = i + 1
+                  view.repl.scan.step(gs, i1, n, d2, 0, colons, tries, ends, 0)
+             else try b = 123
+                  then d2 = depth + 1
+                       i1 = i + 1
+                       view.repl.scan.step(gs, i1, n, d2, 0, colons, tries, ends, 0)
+                  else try b = 41
+                       then d2 = depth - 1
+                            i1 = i + 1
+                            view.repl.scan.step(gs, i1, n, d2, 0, colons, tries, ends, 0)
+                       else try b = 93
+                            then d2 = depth - 1
+                                 i1 = i + 1
+                                 view.repl.scan.step(gs, i1, n, d2, 0, colons, tries, ends, 0)
+                            else try b = 125
+                                 then d2 = depth - 1
+                                      i1 = i + 1
+                                      view.repl.scan.step(gs, i1, n, d2, 0, colons, tries, ends, 0)
+                                 else try b = 58
+                                      then i1 = i + 1
+                                           try i1 < n
+                                           then list.at(g2, gs, i1)
+                                                view.repl.scan.byte(b2, g2)
+                                                try b2 = 58
+                                                then i2 = i + 2
+                                                     c2 = colons + 1
+                                                     view.repl.scan.step(gs, i2, n, depth, 0, c2, tries, ends, 1)
+                                                else view.repl.scan.step(gs, i1, n, depth, 0, colons, tries, ends, 0)
+                                                end
+                                           else view.repl.scan.step(gs, i1, n, depth, 0, colons, tries, ends, 0)
+                                           end
+                                      else try view.repl.scan.word.start(b)
+                                           then view.repl.scan.word.end(we, gs, i, n)
+                                                wg = [cg for range.to(k, i, we), list.at(cg, gs, k)]
+                                                string.join(word, wg, "")
+                                                try i > 0
+                                                then ip = i - 1
+                                                     list.at(gp, gs, ip)
+                                                     view.repl.scan.byte(bp, gp)
+                                                     try bp = 96
+                                                     then view.repl.scan.step(gs, we, n, depth, 0, colons, tries, ends, 0)
+                                                     else view.repl.scan.token(gs, we, n, depth, colons, tries, ends, word)
+                                                     end
+                                                else view.repl.scan.token(gs, we, n, depth, colons, tries, ends, word)
+                                                end
+                                           else try view.repl.scan.space(b)
+                                                then i1 = i + 1
+                                                     view.repl.scan.step(gs, i1, n, depth, 0, colons, tries, ends, flag)
+                                                else i1 = i + 1
+                                                     view.repl.scan.step(gs, i1, n, depth, 0, colons, tries, ends, 0)
+                                                end
+                                           end
+                                      end
+                                 end
+                            end
+                       end
+                  end
+             end
+        end
+    end
+)
+view.repl.scan.token(
+    db.id("01a2373d-3687-71bd-a5be-97f2443668ec")
+    db.doc([
+        text.para([
+            "The walker's ident classification: the hard tokens ",
+            text.code("end"),
+            " and ",
+            text.code("try"),
+            " each count one — every ",
+            text.code("::"),
+            " and every ",
+            text.code("try"),
+            " consumes exactly one ",
+            text.code("end"),
+            " of its own, so the buffer is incomplete while the pairs are unbalanced; any other word counts nothing. See ",
+            text.link(view.repl.scan.plain()),
+            "."
+        ])
+    ])
+    [gs, i, n, depth, colons, tries, ends, word]::
+        try word = "end"
+        then e2 = ends + 1
+             view.repl.scan.step(gs, i, n, depth, 0, colons, tries, e2, 0)
+        else try word = "try"
+             then t2 = tries + 1
+                  view.repl.scan.step(gs, i, n, depth, 0, colons, t2, ends, 0)
+             else view.repl.scan.step(gs, i, n, depth, 0, colons, tries, ends, 0)
+             end
+        end
+    end
+)
+view.repl.scan.word.start(
+    db.id("01a2373d-3687-71bd-a5be-97f3c0c181ec")
+    db.doc([
+        text.para([
+            "Succeeds iff the byte starts an ident run: a letter or the underscore. The scanner's byte classes ride the UTF-8 encoding's first byte — ASCII is the whole special set; every other grapheme is an ordinary character."
+        ])
+    ])
+    [b]::
+        b = 95
+    end
+    [b]::
+        b >= 65
+        b <= 90
+    end
+    [b]::
+        b >= 97
+        b <= 122
+    end
+
+    test()::
+        view.repl.scan.word.start(95)
+        view.repl.scan.word.start(97)
+        view.repl.scan.word.start(90)
+        test.fail(view.repl.scan.word.start(48))
+        test.fail(view.repl.scan.word.start(96))
+    end
+)
+view.repl.scan.word.char(
+    db.id("01a2373d-3687-71bd-a5be-97f41bcbdef8")
+    db.doc([
+        text.para([
+            "Succeeds iff the byte continues an ident run: a letter, digit, underscore, or the dot (namespace names are one ident string)."
+        ])
+    ])
+    [b]::
+        view.repl.scan.word.start(b)
+    end
+    [b]::
+        b >= 48
+        b <= 57
+    end
+    [b]::
+        b = 46
+    end
+
+    test()::
+        view.repl.scan.word.char(46)
+        view.repl.scan.word.char(48)
+        test.fail(view.repl.scan.word.char(41))
+        test.fail(view.repl.scan.word.char(34))
+    end
+)
+view.repl.scan.space(
+    db.id("01a2373d-3687-71bd-a5be-97f55e3b46c3")
+    db.doc([
+        text.para([
+            "Succeeds iff the byte is inter-token filler the flag ignores: whitespace or the comma (separators are interchangeable, so a trailing comma neither completes nor continues a buffer)."
+        ])
+    ])
+    [b]::
+        b = 9
+    end
+    [b]::
+        b = 10
+    end
+    [b]::
+        b = 13
+    end
+    [b]::
+        b = 32
+    end
+    [b]::
+        b = 44
+    end
+
+    test()::
+        test.ok(view.repl.scan.space(32))
+        test.ok(view.repl.scan.space(44))
+        test.fail(view.repl.scan.space(40))
+    end
+)
+view.repl.scan.word.end(
+    db.id("01a2373d-3687-71bd-a5be-97f6616d27d1")
+    db.doc([
+        text.para([
+            "The ident run's end: the first index at or after i whose grapheme is not an ident-continuation byte, n at the buffer's end."
+        ])
+    ])
+    [out_end, gs, i, n]::
+        try i >= n
+        then out_end = i
+        else list.at(g, gs, i)
+             view.repl.scan.byte(b, g)
+             try view.repl.scan.word.char(b)
+             then i1 = i + 1
+                  view.repl.scan.word.end(out_end, gs, i1, n)
+             else out_end = i
+             end
+        end
+    end
+
+    test()::
+        string.graphemes(gs, "foo.bar)")
+        string.length(fn, "foo.bar)")
+        view.repl.scan.word.end(we, gs, 0, fn)
+        test.eq(we, 7)
+        string.graphemes(gs2, "end)")
+        string.length(fn2, "end)")
+        view.repl.scan.word.end(we2, gs2, 0, fn2)
+        test.eq(we2, 3)
+    end
+)
+view.repl.scan.line.end(
+    db.id("01a2373d-3687-71bd-a5be-97f7abc8b198")
+    db.doc([
+        text.para([
+            "The comment skip: the index of the next newline at or after i (the comment's contents — quotes and brackets included — never count), n when the comment runs to the buffer's end."
+        ])
+    ])
+    [out_end, gs, i, n]::
+        try i >= n
+        then out_end = i
+        else list.at(g, gs, i)
+             try g = "\n"
+             then out_end = i
+             else i1 = i + 1
+                  view.repl.scan.line.end(out_end, gs, i1, n)
+             end
+        end
+    end
+
+    test()::
+        string.graphemes(gs, "// ( [ x\n(")
+        string.length(fn, "// ( [ x\n(")
+        view.repl.scan.line.end(le, gs, 0, fn)
+        test.eq(le, 8)
+    end
+)
+view.repl.scan.byte(
+    db.id("01a2373d-3687-71bd-a5be-97f8f5105e72")
+    db.doc([
+        text.para([
+            "A grapheme's first byte as an int — the scanner's character-class test (",
+            text.link(string.utf8.encode()),
+            " then ",
+            text.link(bytes.at()),
+            "; ASCII is the whole special set, every other grapheme an ordinary character)."
+        ])
+    ])
+    [out, g]::
+        string.utf8.encode(bs, g)
+        bytes.at(out, bs, 0)
+    end
+
+    test()::
+        view.repl.scan.byte(b, "a")
+        test.eq(b, 97)
+        view.repl.scan.byte(paren, "(")
+        test.eq(paren, 40)
+    end
+)
+view.repl.entry.lines(
+    db.id("01a2373d-3687-71bd-a5be-97f9e3675ff2")
+    db.doc([
+        text.para([
+            "One entry's display lines: an input entry renders as the source prefixed \"> \"; an error entry renders through the seeded message clauses (",
+            text.link(db.error.message()),
+            "'s stored rendering, ",
+            text.code("string.render"),
+            " the fallback); an output entry that is a bindings map renders one \"name = value\" line per binding in key order, any other value as its canonical source form. The list-of-lines shape is uniform so the transcript folds entries of any kind."
+        ])
+    ])
+    [out, entry]::
+        db.datom(entry, repl.entry.kind(), k)
+        db.datom(entry, repl.entry.value(), v)
+        try k = repl.entry.input()
+        then string.concat(line, "> ", v)
+             out = [line]
+        else try k = repl.entry.error()
+             then view.repl.error.line(line, v)
+                  out = [line]
+             else try map(v)
+                  then out = [
+                      line2
+                      for map.item(bk, bv, v)
+                      , string.render(bvs, bv)
+                      , string.concat(p1, bk, " = ")
+                      , string.concat(line2, p1, bvs)
+                  ]
+                  else string.render(line3, v)
+                       out = [line3]
+                  end
+             end
+        end
+    end
+
+    test()::
+        uuid.now(session)
+        uuid.now(ein)
+        db.transact(_, [
+            [ein, repl.entry.session(), session]
+            [ein, repl.entry.seq(), 1]
+            [ein, repl.entry.kind(), repl.entry.input()]
+            [ein, repl.entry.value(), "1 + 2"]
+        ])
+        view.repl.entry.lines(lin, ein)
+        test.eq(["> 1 + 2"], lin)
+        uuid.now(emap)
+        db.transact(_, [
+            [emap, repl.entry.session(), session]
+            [emap, repl.entry.seq(), 2]
+            [emap, repl.entry.kind(), repl.entry.output()]
+            [emap, repl.entry.value(), {"x" => 3}]
+        ])
+        view.repl.entry.lines(lmap, emap)
+        test.eq(["x = 3"], lmap)
+        uuid.now(eok)
+        db.transact(_, [
+            [eok, repl.entry.session(), session]
+            [eok, repl.entry.seq(), 3]
+            [eok, repl.entry.kind(), repl.entry.output()]
+            [eok, repl.entry.value(), ok()]
+        ])
+        view.repl.entry.lines(lo, eok)
+        test.eq(["ok()"], lo)
+        uuid.now(eerr)
+        db.transact(_, [
+            [eerr, repl.entry.session(), session]
+            [eerr, repl.entry.seq(), 4]
+            [eerr, repl.entry.kind(), repl.entry.error()]
+            [eerr, repl.entry.value(), db.error.unhandled("boom")]
+        ])
+        view.repl.entry.lines(lerr, eerr)
+        list.length(nerr, lerr)
+        test.eq(1, nerr)
+    end
+)
+view.repl.error.line(
+    db.id("01a2373d-3687-71bd-a5be-97fa36d0d6e8")
+    db.doc([
+        text.para([
+            "An error entry's single display line: the value's head entity's ",
+            text.link(db.error.message()),
+            " clause when it implements one (the seeded message table — the rendering the CLI's error boundary prints), ",
+            text.code("string.render"),
+            " of the raw value otherwise (a non-box payload, a head without a message clause)."
+        ])
+    ])
+    [out, err]::
+        try box(err, head, _)
+        then try db.datom(head, db.error.message(), mclause)
+             then apply([out, err], mclause)
+             else string.render(out, err)
+             end
+        else string.render(out, err)
+        end
+    end
+
+    test()::
+        view.repl.error.line(l1, db.error.unhandled("boom"))
+        string.length(n, l1)
+        test.ok(n > 0)
+        view.repl.error.line(l2, "plain")
+        test.eq("\"plain\"", l2)
+    end
+)
+view.repl.lines(
+    db.id("01a2373d-3687-71bd-a5be-97fbb9c8bba3")
+    db.doc([
+        text.para([
+            "The transcript fold: the display lines of the seq-sorted [seq, entry] pairs from index i to n, in order — each entry's ",
+            text.link(view.repl.entry.lines()),
+            " appended to the rest's."
+        ])
+    ])
+    [out, pairs, i, n]::
+        try i >= n
+        then out = []
+        else list.at(pair, pairs, i)
+             pair = [_, entry]
+             view.repl.entry.lines(lines, entry)
+             i1 = i + 1
+             view.repl.lines(rest, pairs, i1, n)
+             list.append(out, lines, rest)
+        end
+    end
+
+    test()::
+        uuid.now(session)
+        uuid.now(ea)
+        uuid.now(eb)
+        db.transact(_, [
+            [ea, repl.entry.session(), session]
+            [ea, repl.entry.seq(), 1]
+            [ea, repl.entry.kind(), repl.entry.input()]
+            [ea, repl.entry.value(), "x"]
+            [eb, repl.entry.session(), session]
+            [eb, repl.entry.seq(), 2]
+            [eb, repl.entry.kind(), repl.entry.output()]
+            [eb, repl.entry.value(), ok()]
+        ])
+        pairs = [[1, ea], [2, eb]]
+        view.repl.lines(all, pairs, 0, 2)
+        test.eq(["> x", "ok()"], all)
+    end
+)
+view.repl(
+    db.id("01a2373d-3687-71bd-a5be-97fc9df230b4")
+    db.doc([
+        text.para([
+            "The standard REPL view: a view of a ",
+            text.link(repl.session()),
+            " value — the morph's ",
+            text.code("morph.value"),
+            " is the session whose transcript it shows and whose input line it edits (",
+            text.link("adr/0062-repl-session.md", ["ADR-0062"]),
+            "). The render draws the full-bleed card (",
+            text.link(ui.style.card()),
+            "), the transcript as one ",
+            text.code("ui.text"),
+            " band per display line at the 16-logical-pixel body band — newest at the bottom, the visible window the last page, band overflow clipped (cells clip, never wrap, the ",
+            text.link(view.source()),
+            " stance) — and the input line at the bottom edge: the \"> \" prompt (always drawn — the CLI's signature, and the empty session's one visible mark: the card is background fill, no stroke, so an unprompted empty field would be invisible on the board), then the buffer text, the compositor caret riding ",
+            text.code("ui.section.caret"),
+            " at the caret index's cell (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            "), the capture set {pointer.down, pointer.move, key} — the press so the field wins the pointer stream, the moves for the drag-extends-selection, the keys for the whole editing stream."
+        ])
+        text.para([
+            "The handle is the dispatch: press, drag, and key events flow through ",
+            text.link(view.repl.deliver()),
+            "'s single-solution try chain — keystrokes commit ",
+            text.link(repl.session.edit()),
+            ", enter commits ",
+            text.link(repl.session.submit()),
+            " or ",
+            text.link(repl.session.next()),
+            " per ",
+            text.link(view.repl.needs_continuation()),
+            "'s reading. Nothing here evaluates: the driver answers the stamped commands at the boundary (ADR-0062 decision 4), and the pure render re-runs per quiescent batch, so appended entries appear with no view-side knowledge of the driver. The cell width is the morph's ",
+            text.link(view.repl.cell()),
+            " extra data."
+        ])
+    ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, morph.value(), session)
+        db.datom(morph, morph.size(), size(w, h))
+        db.datom(morph, view.repl.cell(), cell)
+        view.repl(tree, morph, session, w, h, cell)
+    end
+
+    view.handle(morph, event)::
+        db.datom(morph, morph.value(), session)
+        db.datom(morph, view.repl.cell(), cell)
+        view.repl.deliver(morph, session, event, cell)
+    end
+
+    [out, morph, session, w, h, cell]::
+        db.datom(session, repl.session.input(), buffer)
+        db.datom(session, repl.session.caret(), caret)
+        entry_pairs = [[sq, en] for db.datom(en, repl.entry.session(), session), db.datom(en, repl.entry.seq(), sq)]
+        list.sort(sorted, entry_pairs)
+        list.length(n, sorted)
+        view.repl.lines(lines, sorted, 0, n)
+        list.length(nl, lines)
+        fw = w - 8.0
+        area = h - 28.0
+        used = nl * 16.0
+        overflow = used - area
+        try overflow > 0.0
+        then offset = overflow
+        else offset = 0.0
+        end
+        bands = [
+            ui.text(
+                {
+                    ui.text.position() => ui.position(0.0, y)
+                    ui.text.style() => ui.doc.style.body()
+                },
+                line
+            )
+            for range.to(j, 0, nl), list.at(line, lines, j), y = j * 16.0 - offset
+        ]
+        field_y = h - 20.0
+        cx = 2.0 + caret * cell
+        string.concat(prompted, "> ", buffer)
+        out = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(0.0, 0.0)
+                    ui.rect.size() => ui.size(w, h)
+                    ui.rect.style() => ui.style.card()
+                })
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(4.0, 4.0)
+                        ui.section.size() => ui.size(fw, area)
+                    },
+                    bands
+                )
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(4.0, field_y)
+                        ui.section.size() => ui.size(fw, 16.0)
+                        ui.section.capture() => ui.capture(
+                            {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+                        )
+                        ui.section.caret() => ui.caret(ui.position(cx, 0.0), 16.0)
+                    },
+                    [
+                        ui.text({
+                            ui.text.position() => ui.position(2.0, 0.0)
+                            ui.text.style() => ui.doc.style.body()
+                        }, prompted)
+                    ]
+                )
+            ]
+        )
+    end
+
+    test()::
+        uuid.now(session)
+        uuid.now(morph)
+        db.transact(_, [
+            [session, repl.session.input(), ""]
+            [session, repl.session.caret(), 0]
+            [session, repl.session.anchor(), 0]
+            [session, repl.session.env(), {}]
+            [session, repl.session.seq(), 2]
+        ])
+        uuid.now(e1)
+        uuid.now(e2)
+        db.transact(_, [
+            [e1, repl.entry.session(), session]
+            [e1, repl.entry.seq(), 1]
+            [e1, repl.entry.kind(), repl.entry.input()]
+            [e1, repl.entry.value(), "1 + 2"]
+        ])
+        db.transact(_, [
+            [e2, repl.entry.session(), session]
+            [e2, repl.entry.seq(), 2]
+            [e2, repl.entry.kind(), repl.entry.output()]
+            [e2, repl.entry.value(), {"x" => 3}]
+        ])
+        db.transact(_, [
+            [morph, morph.view(), view.repl()]
+            [morph, morph.position(), point(10.0, 10.0)]
+            [morph, morph.size(), size(280.0, 200.0)]
+            [morph, morph.value(), session]
+            [morph, view.repl.cell(), 8.0]
+        ])
+        db.datom(view.repl(), view.render(), rclause)
+        apply([tree, morph], rclause)
+        ui.section(_, children) = tree
+        children = [_, transcript, field]
+        ui.section(_, bands) = transcript
+        list.length(nb, bands)
+        test.eq(2, nb)
+        bands = [first_band, second_band]
+        ui.text(_, line1) = first_band
+        test.eq("> 1 + 2", line1)
+        ui.text(_, line2) = second_band
+        test.eq("x = 3", line2)
+        ui.section(fprops, _) = field
+        map.get(ok(ui.capture(kinds)), fprops, ui.section.capture())
+        test.eq({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}, kinds)
+        map.get(ok(ui.caret(cpos, _)), fprops, ui.section.caret())
+        test.eq(ui.position(2.0, 0.0), cpos)
+        ui.section(fprops, fchildren) = field
+        fchildren = [field_band]
+        ui.text(_, field_text) = field_band
+        test.eq("> ", field_text)
+        db.datom(view.repl(), view.handle(), hclause)
+        provide(evt1:: apply([morph, evt1], hclause) end, [use(ui.event.key("1", {}))])
+        provide(evt2:: apply([morph, evt2], hclause) end, [use(ui.event.key("enter", {}))])
+        test.ok(db.datom(session, repl.session.input(), ""))
+        db.datom(session, repl.session.seq(), sq)
+        test.eq(3, sq)
+        fresh = [en for db.datom(en, repl.entry.session(), session), db.datom(en, repl.entry.seq(), 3)]
+        fresh = [e3]
+        test.ok(db.datom(e3, repl.entry.kind(), repl.entry.input()))
+        provide(evt3:: apply([morph, evt3], hclause) end, [use(ui.event.key("enter", {}))])
+        test.ok(db.datom(session, repl.session.seq(), 3))
+        provide(evt4:: apply([morph, evt4], hclause) end, [use(ui.event.key("f", {}))])
+        provide(evt5:: apply([morph, evt5], hclause) end, [use(ui.event.key("o", {}))])
+        provide(evt6:: apply([morph, evt6], hclause) end, [use(ui.event.key("o", {}))])
+        provide(evt7:: apply([morph, evt7], hclause) end, [use(ui.event.key("(", {}))])
+        provide(evt8:: apply([morph, evt8], hclause) end, [use(ui.event.key("enter", {}))])
+        test.ok(db.datom(session, repl.session.input(), "foo(\n"))
+    end
+)
+

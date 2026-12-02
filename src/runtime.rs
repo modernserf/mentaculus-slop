@@ -60,7 +60,7 @@
 //! tightening the enumeration to membership lands with it.
 
 use crate::interp::ir::Predicate;
-use crate::interp::machine::Machine;
+use crate::interp::machine::{Machine, ParkedQuery, Solutions};
 use crate::interp::{builtins, printer};
 use crate::reconcile::Reconciler;
 use crate::render::{self, Message};
@@ -93,6 +93,10 @@ pub struct DemoSeed {
     pub shape_b: uuid::Uuid,
     pub graphics_home_link: uuid::Uuid,
     pub inspector: uuid::Uuid,
+    /// The web REPL (ADR-0062): the session entity and the home board's
+    /// morph presenting it through `view.repl`.
+    pub repl_session: uuid::Uuid,
+    pub repl: uuid::Uuid,
 }
 
 /// The glossary source, bundled into the binary. The browser shell's
@@ -255,10 +259,33 @@ pub struct Driver {
     owners: std::collections::HashMap<u64, uuid::Uuid>,
     /// Morph entity → its frame's protocol id (the focus-send translation).
     frame_of: std::collections::HashMap<uuid::Uuid, u64>,
+    /// The parked REPL stream (ADR-0062 decision 5): the detached execution
+    /// state of the evaluation a submit started, waiting for enter-again.
+    /// `None` — no evaluation in flight, or it exhausted/threw.
+    repl_parked: Option<ParkedQuery>,
+    /// The running evaluation's identity: the session and the input entry
+    /// the eval stamps name. Parked steps keep appending to the same entry.
+    repl_running: Option<(uuid::Uuid, uuid::Uuid)>,
+    /// The high-water mark of command-stamped transactions already
+    /// serviced: everything at or before it predates this driver, so a
+    /// reload's replayed submit stamps are history, never re-answered
+    /// (in-process v7 ids are monotonic — the same ordering `Db::checkout`'s
+    /// replay already leans on).
+    repl_high_water: uuid::Uuid,
 }
 
 impl Driver {
     pub fn new(machine: Machine) -> Self {
+        // Everything stamped before this driver exists predates it: a
+        // reload's replayed submit commands are log history, not intent
+        // (ADR-0062 decision 4 — the boundary answers commands, never
+        // replays them).
+        let repl_high_water = machine
+            .checkout
+            .datoms(None, Some(crate::idents::DB_TX_COMMAND), None)
+            .map(|d| d.tx)
+            .max()
+            .unwrap_or_else(uuid::Uuid::nil);
         Driver {
             machine,
             reconciler: Reconciler::new(),
@@ -267,6 +294,9 @@ impl Driver {
             root_owners: Vec::new(),
             owners: std::collections::HashMap::new(),
             frame_of: std::collections::HashMap::new(),
+            repl_parked: None,
+            repl_running: None,
+            repl_high_water,
         }
     }
 
@@ -592,8 +622,384 @@ impl Driver {
                 ));
             }
         }
+        // The REPL boundary rides every delivery (ADR-0062 decision 4): a
+        // submit/next stamp this delivery committed is answered here, before
+        // the caller's next render — the entries appear in the same batch.
+        self.service_repl()?;
         Ok(outcome)
     }
+
+    // ------------------------------------------------------------------
+    // the REPL boundary (ADR-0062 decision 4): the driver answers the
+    // stamped commands
+
+    /// Answer the newly committed REPL command stamps: a
+    /// `repl.session.submit` starts the evaluation (one solution, then
+    /// park); a `repl.session.next` resumes the parked stream for one more.
+    /// Every other stamp passes untouched. The boundary-internal write path
+    /// (ADR-0049 decision 5) appends the result entries, stamped with
+    /// `repl.session.eval`.
+    pub fn service_repl(&mut self) -> Result<(), String> {
+        let mut stamped: Vec<(uuid::Uuid, Value)> = self
+            .machine
+            .checkout
+            .datoms(None, Some(crate::idents::DB_TX_COMMAND), None)
+            .filter(|d| d.tx > self.repl_high_water)
+            .map(|d| (d.tx, d.value.clone()))
+            .collect();
+        stamped.sort_by_key(|(tx, _)| *tx);
+        for (tx, command) in stamped {
+            self.repl_high_water = tx;
+            self.answer_repl(&command)?;
+        }
+        Ok(())
+    }
+
+    /// Decode one stamped command: the REPL heads are answered, everything
+    /// else passes.
+    fn answer_repl(&mut self, command: &Value) -> Result<(), String> {
+        let (submit, next) = {
+            let m = &self.machine;
+            (id(m, "repl.session.submit")?, id(m, "repl.session.next")?)
+        };
+        let ValueData::Box { id: head, items } = &*command.0 else {
+            return Ok(());
+        };
+        if *head == submit && items.len() == 2 {
+            return self.answer_submit(ref_of(&items[0]), ref_of(&items[1]));
+        }
+        if *head == next && items.len() == 1 {
+            return self.answer_next(ref_of(&items[0]));
+        }
+        Ok(())
+    }
+
+    /// The submit answer: parse, lower, seed the env, ask — and take the
+    /// first solution step (the remaining stream parks for enter-again).
+    fn answer_submit(&mut self, session: uuid::Uuid, entry: uuid::Uuid) -> Result<(), String> {
+        // A fresh evaluation supersedes any parked stream: its tasks are
+        // dropped, never resumed — no effects performed (the cancellation
+        // model) — and its input entry is the running evaluation's stamp
+        // target.
+        self.repl_parked = None;
+        self.repl_running = Some((session, entry));
+        // The source rides the input entry the submit appended — the buffer
+        // attr is already cleared by the submit's own batch, so the entry's
+        // value is the only honest reading of the intent.
+        let src = {
+            let m = &self.machine;
+            let value_attr = id(m, "repl.entry.value")?;
+            let v = one_attr(m, entry, value_attr, "repl.entry.value")?;
+            v.resolve_string()
+                .map(|s| s.to_string())
+                .map_err(|_| "the REPL input entry's value is not a string".to_string())?
+        };
+        let items = match crate::parser::parse_top(&src) {
+            Ok(items) => items,
+            Err(errors) => {
+                let first = &errors[0];
+                let (line, col) = crate::interp::repl::line_col(&src, first.span.start);
+                let msg = format!("{} (line {line}, col {col})", first.message);
+                return self.append_repl_error(session, entry, Value::string(msg));
+            }
+        };
+        let lowered = {
+            let m = &mut self.machine;
+            crate::interp::lower::lower(&items, &mut m.idents)
+        };
+        let (predicate, named) = match lowered {
+            Ok(pair) => pair,
+            Err(e) => return self.append_repl_error(session, entry, Value::string(e.to_string())),
+        };
+        // The env seeding (ADR-0062 decision 3): the session's bindings
+        // unify into the goal's same-named variables before evaluation —
+        // resubmitting a line re-poses it against the bindings it produced.
+        let seeds = {
+            let m = &self.machine;
+            let env_attr = id(m, "repl.session.env")?;
+            let mut seeds = Vec::new();
+            if let Some(v) = m.checkout.attr_values(session, env_attr).into_iter().next() {
+                if let ValueData::Map(entries) = &*v.0 {
+                    for (k, bound) in entries.iter() {
+                        if let (ValueData::String(name), Some(bv)) = (&*k.0, bound) {
+                            if let Some((_, vid)) = named.iter().find(|(n, _)| n == name) {
+                                seeds.push((vid.clone(), bv.clone()));
+                            }
+                        }
+                    }
+                }
+            }
+            seeds
+        };
+        let sols = self.machine.ask_seeded(predicate, named, seeds);
+        let (outcome, emitted, parked) = repl_step_outcome(sols);
+        self.append_repl_step(session, entry, &emitted, outcome)?;
+        self.repl_parked = parked;
+        Ok(())
+    }
+
+    /// The `;` answer: resume the parked stream for one more solution.
+    /// Nothing parked — a reload, or no evaluation in flight — is a no-op
+    /// (the volatile-stream stance, ADR-0062 decision 5: effects do not
+    /// replay, so re-submission is the way to walk the solutions again).
+    fn answer_next(&mut self, session: uuid::Uuid) -> Result<(), String> {
+        let Some((run_session, entry)) = self.repl_running else {
+            return Ok(());
+        };
+        if run_session != session {
+            return Ok(());
+        }
+        let Some(parked) = self.repl_parked.take() else {
+            return Ok(());
+        };
+        let sols = self.machine.resume_query(parked);
+        let (outcome, emitted, parked) = repl_step_outcome(sols);
+        self.append_repl_step(run_session, entry, &emitted, outcome)?;
+        self.repl_parked = parked;
+        Ok(())
+    }
+
+    /// Append one evaluation step: the drained `log` lines ahead of the
+    /// outcome entry, the counter advanced, the env update riding the same
+    /// transaction — one step, one transaction, stamped with the boundary
+    /// evaluation's command (ADR-0062 decision 4).
+    fn append_repl_step(
+        &mut self,
+        session: uuid::Uuid,
+        entry: uuid::Uuid,
+        emitted: &[String],
+        outcome: ReplOutcome,
+    ) -> Result<(), String> {
+        let mut entries: Vec<(uuid::Uuid, Value, Value)> = Vec::new();
+        let output = {
+            let m = &self.machine;
+            id(m, "repl.entry.output")?
+        };
+        for line in emitted {
+            entries.push((
+                crate::ids::now_v7(),
+                Value::box_(output, Vec::new()),
+                Value::string(line.clone()),
+            ));
+        }
+        let mut env_update: Option<Value> = None;
+        match outcome {
+            ReplOutcome::Solution(bindings) => {
+                // Ground bindings only — the store's ground-before-assert
+                // discipline; a variable bound to a variable stays out of
+                // the entry and the env alike (the placeholder reading,
+                // ADR-0062 decision 3). None grounded: the step reads as
+                // ok(), the CLI's bindings-empty line.
+                let grounded: Vec<(String, Value)> =
+                    bindings.into_iter().filter(|(_, v)| v.ground()).collect();
+                if grounded.is_empty() {
+                    let ok = {
+                        let m = &self.machine;
+                        id(m, "ok")?
+                    };
+                    entries.push((
+                        crate::ids::now_v7(),
+                        Value::box_(output, Vec::new()),
+                        Value::box_(ok, Vec::new()),
+                    ));
+                } else {
+                    let mut map = im::OrdMap::new();
+                    for (name, v) in &grounded {
+                        map.insert(Value::string(name.clone()), Some(v.clone()));
+                    }
+                    entries.push((
+                        crate::ids::now_v7(),
+                        Value::box_(output, Vec::new()),
+                        Value::map(map.clone()),
+                    ));
+                    // The accepted solution updates the env (SWI semantics:
+                    // taking a solution is accepting its bindings).
+                    let m = &self.machine;
+                    let env_attr = id(m, "repl.session.env")?;
+                    let mut new_env = m
+                        .checkout
+                        .attr_values(session, env_attr)
+                        .into_iter()
+                        .next()
+                        .and_then(|v| match &*v.0 {
+                            ValueData::Map(xs) => Some(xs.clone()),
+                            _ => None,
+                        })
+                        .unwrap_or_default();
+                    let old_env = new_env.clone();
+                    for (name, v) in &grounded {
+                        new_env.insert(Value::string(name.clone()), Some(v.clone()));
+                    }
+                    if new_env != old_env {
+                        env_update = Some(Value::map(new_env));
+                    }
+                }
+            }
+            ReplOutcome::Exhausted => {
+                let fail = {
+                    let m = &self.machine;
+                    id(m, "fail")?
+                };
+                entries.push((
+                    crate::ids::now_v7(),
+                    Value::box_(output, Vec::new()),
+                    Value::box_(fail, Vec::new()),
+                ));
+            }
+            ReplOutcome::Threw(v) => {
+                let error = {
+                    let m = &self.machine;
+                    id(m, "repl.entry.error")?
+                };
+                entries.push((crate::ids::now_v7(), Value::box_(error, Vec::new()), v));
+            }
+        }
+        self.commit_repl_step(session, entry, entries, env_update)
+    }
+
+    /// A parse or lowering failure: one error-kind entry carrying the
+    /// message text — the failure never entered the machine, so there is
+    /// no thrown value to wrap. The parse builtin will pin the structured
+    /// error value (ADR-0062 decision 6); until then the CLI's message is
+    /// the honest payload, and the intent still stands in the transcript.
+    fn append_repl_error(
+        &mut self,
+        session: uuid::Uuid,
+        entry: uuid::Uuid,
+        message: Value,
+    ) -> Result<(), String> {
+        let error = {
+            let m = &self.machine;
+            id(m, "repl.entry.error")?
+        };
+        self.commit_repl_step(
+            session,
+            entry,
+            vec![(
+                crate::ids::now_v7(),
+                Value::box_(error, Vec::new()),
+                message,
+            )],
+            None,
+        )
+    }
+
+    /// The step transaction: entry datoms for the given (id, kind, value)
+    /// list, the counter advanced past them, the env updated — stamped
+    /// `repl.session.eval(session, entry)`.
+    fn commit_repl_step(
+        &mut self,
+        session: uuid::Uuid,
+        entry: uuid::Uuid,
+        entries: Vec<(uuid::Uuid, Value, Value)>,
+        env_update: Option<Value>,
+    ) -> Result<(), String> {
+        let m = &mut self.machine;
+        let (session_attr, seq_attr, kind_attr, value_attr, seq_counter, eval) = (
+            id(m, "repl.entry.session")?,
+            id(m, "repl.entry.seq")?,
+            id(m, "repl.entry.kind")?,
+            id(m, "repl.entry.value")?,
+            id(m, "repl.session.seq")?,
+            id(m, "repl.session.eval")?,
+        );
+        let seq0 = m
+            .checkout
+            .attr_values(session, seq_counter)
+            .into_iter()
+            .next()
+            .and_then(|v| v.resolve_int().ok())
+            .unwrap_or(0);
+        let session_ref = Value::box_(session, Vec::new());
+        let mut triples: Vec<(crate::db::Op, uuid::Uuid, uuid::Uuid, Value)> = Vec::new();
+        for (i, (id, kind, value)) in entries.iter().enumerate() {
+            let seq = seq0 + 1 + i as i64;
+            triples.push((
+                crate::db::Op::Assert,
+                *id,
+                session_attr,
+                session_ref.clone(),
+            ));
+            triples.push((crate::db::Op::Assert, *id, seq_attr, Value::int(seq)));
+            triples.push((crate::db::Op::Assert, *id, kind_attr, kind.clone()));
+            triples.push((crate::db::Op::Assert, *id, value_attr, value.clone()));
+        }
+        let last = seq0 + entries.len() as i64;
+        if last != seq0 {
+            if let Some(old) = m
+                .checkout
+                .attr_values(session, seq_counter)
+                .into_iter()
+                .next()
+            {
+                triples.push((crate::db::Op::Retract, session, seq_counter, old.clone()));
+            }
+            triples.push((
+                crate::db::Op::Assert,
+                session,
+                seq_counter,
+                Value::int(last),
+            ));
+        }
+        if let Some(new_env) = env_update {
+            let env_attr = id(m, "repl.session.env")?;
+            if let Some(old) = m.checkout.attr_values(session, env_attr).into_iter().next() {
+                triples.push((crate::db::Op::Retract, session, env_attr, old.clone()));
+            }
+            triples.push((crate::db::Op::Assert, session, env_attr, new_env));
+        }
+        let stamp = Value::box_(
+            eval,
+            vec![
+                Value::box_(session, Vec::new()),
+                Value::box_(entry, Vec::new()),
+            ],
+        );
+        m.transact(triples, stamp)
+            .map_err(|e| format!("the REPL boundary's evaluation step failed to commit: {e:?}"))?;
+        Ok(())
+    }
+}
+
+/// One step of a parked evaluation (ADR-0062 decision 4/5): take the next
+/// solution — or the throw/exhaustion the stream ends with — and drain the
+/// `log` output ahead of it (the CLI's per-solution discipline, its order
+/// carried over). A solution parks the remainder for enter-again; the
+/// other outcomes end the stream.
+fn repl_step_outcome(mut sols: Solutions<'_>) -> (ReplOutcome, Vec<String>, Option<ParkedQuery>) {
+    match sols.next() {
+        None => {
+            let emitted = sols.take_emitted();
+            (ReplOutcome::Exhausted, emitted, None)
+        }
+        Some(Err(v)) => {
+            let emitted = sols.take_emitted();
+            // The root boundary wrap (ADR-0022(h) + ADR-0044 decision 4):
+            // the thrown value becomes db.error.unhandled(payload); an
+            // unmatched use arrives as the reserved bubble marker, which
+            // unwraps so the SENT PREDICATE is the payload.
+            let payload = crate::interp::machine::unmatched_use_payload(&v);
+            let wrapped = Value::box_(crate::idents::id("db.error.unhandled"), vec![payload]);
+            (ReplOutcome::Threw(wrapped), emitted, None)
+        }
+        Some(Ok(sol)) => {
+            let emitted = sols.take_emitted();
+            let parked = sols.park();
+            (ReplOutcome::Solution(sol.bindings), emitted, Some(parked))
+        }
+    }
+}
+
+/// The outcome of one evaluation step, ready to store as transcript
+/// entries.
+enum ReplOutcome {
+    /// A solution: the bindings (ground-filtered at storage, ADR-0062
+    /// decision 3's ground-before-assert).
+    Solution(Vec<(String, Value)>),
+    /// The stream exhausted: the fail() status line.
+    Exhausted,
+    /// A throw reached the boundary: the wrapped db.error.unhandled value.
+    Threw(Value),
 }
 
 // ---------------------------------------------------------------------------
@@ -1029,6 +1435,8 @@ pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
         shape_b: id(m, "demo.morph.graphics.shape.b")?,
         graphics_home_link: id(m, "demo.morph.graphics.home")?,
         inspector: id(m, "demo.morph.chrome")?,
+        repl_session: id(m, "demo.repl.session")?,
+        repl: id(m, "demo.morph.repl")?,
     })
 }
 
@@ -1344,12 +1752,12 @@ mod tests {
         }
         assert!(!first.is_empty(), "the first emission is the full log");
 
-        // The frames: the home board's three morphs (welcome doc, the two
-        // links) plus the inspector — the screen's own chrome.
+        // The frames: the home board's four morphs (welcome doc, the two
+        // links, the REPL) plus the inspector — the screen's own chrome.
         assert_eq!(
             d.board_morphs.len(),
-            3,
-            "the welcome doc, the text link, the graphics link"
+            4,
+            "the welcome doc, the text link, the graphics link, the REPL"
         );
         assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome");
         assert!(d.frame_of.contains_key(&seed.home_doc));
@@ -1807,7 +2215,7 @@ mod tests {
 
         // And the presented plane now enumerates the home board's morphs
         // (uuid order: the welcome doc, the text link, the graphics link).
-        let mut home_morphs = vec![seed.home_doc, seed.link_text, seed.link_graphics];
+        let mut home_morphs = vec![seed.home_doc, seed.link_text, seed.link_graphics, seed.repl];
         home_morphs.sort_unstable();
         assert_eq!(d.board_morphs, home_morphs);
     }
@@ -1916,12 +2324,12 @@ mod tests {
             )
             .expect("the broken morph commits");
         let msgs = d.render().expect("the plane still renders");
-        assert_eq!(d.board_morphs.len(), 4, "four morphs presented");
+        assert_eq!(d.board_morphs.len(), 5, "five morphs presented");
         let frames: Vec<_> = d.frame_of.values().copied().collect();
         assert_eq!(
             frames.len(),
-            4,
-            "the three healthy board frames plus the chrome rendered"
+            5,
+            "the four healthy board frames plus the chrome rendered"
         );
         for f in frames {
             assert!(d.owners.contains_key(&f));
@@ -2056,7 +2464,7 @@ mod tests {
 
         // Board frames keep plain plane children — no interleaved shadows.
         let plane_kids = comp.section(plane).expect("plane").children.clone();
-        assert_eq!(plane_kids.len(), 4, "four board frames");
+        assert_eq!(plane_kids.len(), 5, "five board frames");
         for kid in &plane_kids {
             assert!(
                 d.owners.contains_key(kid),
@@ -2137,8 +2545,8 @@ mod tests {
         let frames: Vec<_> = d.frame_of.values().copied().collect();
         assert_eq!(
             frames.len(),
-            4,
-            "the three board frames plus the inspector — nothing for the broken chrome"
+            5,
+            "the four board frames plus the inspector — nothing for the broken chrome"
         );
         assert!(
             !d.frame_of.contains_key(&broken),
@@ -2470,6 +2878,326 @@ mod tests {
             .expect("the row selected the morph behind it");
         assert_eq!(ref_of(&sel), seed.shape_a);
         assert_eq!(picked_of(&mut d), "picked: alpha");
+    }
+
+    // ------------------------------------------------------------------
+    // the web REPL (ADR-0062): the driver's stamp-observed boundary
+
+    fn type_keys(d: &mut Driver, frame: u64, keys: &[&str]) {
+        for k in keys {
+            d.deliver(&Event {
+                section: frame,
+                kind: EventKind::Key {
+                    text: k.to_string(),
+                    mods: Vec::new(),
+                },
+            })
+            .expect("delivery runs")
+            .delivered_or_panic();
+        }
+    }
+
+    /// The session's transcript: (entity, seq, kind, value) per entry, in
+    /// seq order — the view's read pipeline, driver-side.
+    fn repl_entries(m: &Machine, session: uuid::Uuid) -> Vec<(uuid::Uuid, i64, uuid::Uuid, Value)> {
+        let (sess, seq, kind, value) = (
+            id(m, "repl.entry.session").expect("ident"),
+            id(m, "repl.entry.seq").expect("ident"),
+            id(m, "repl.entry.kind").expect("ident"),
+            id(m, "repl.entry.value").expect("ident"),
+        );
+        let r = Value::box_(session, Vec::new());
+        let mut out: Vec<(uuid::Uuid, i64, uuid::Uuid, Value)> = m
+            .checkout
+            .entities_by_value(sess, &r)
+            .into_iter()
+            .map(|e| {
+                let sq = m
+                    .checkout
+                    .attr_values(e, seq)
+                    .into_iter()
+                    .next()
+                    .and_then(|v| v.resolve_int().ok())
+                    .unwrap_or(-1);
+                let k = m
+                    .checkout
+                    .attr_values(e, kind)
+                    .into_iter()
+                    .next()
+                    .map(|v| ref_of(&v))
+                    .unwrap_or_else(uuid::Uuid::nil);
+                let v = m
+                    .checkout
+                    .attr_values(e, value)
+                    .into_iter()
+                    .next()
+                    .expect("the entry carries a value");
+                (e, sq, k, v)
+            })
+            .collect();
+        out.sort_by_key(|(_, sq, _, _)| *sq);
+        out
+    }
+
+    fn one_string(m: &Machine, e: uuid::Uuid, attr: &str) -> String {
+        m.checkout
+            .attr_values(e, id(m, attr).expect("ident"))
+            .into_iter()
+            .next()
+            .and_then(|v| v.resolve_string().ok().map(|s| s.to_string()))
+            .expect("the attr carries a string")
+    }
+
+    fn env_of(m: &Machine, session: uuid::Uuid) -> im::OrdMap<Value, Option<Value>> {
+        m.checkout
+            .attr_values(session, id(m, "repl.session.env").expect("ident"))
+            .into_iter()
+            .next()
+            .map(|v| match &*v.0 {
+                ValueData::Map(xs) => xs.clone(),
+                _ => panic!("the env is a map"),
+            })
+            .expect("the session carries an env")
+    }
+
+    fn counter_of(m: &Machine, session: uuid::Uuid) -> i64 {
+        m.checkout
+            .attr_values(session, id(m, "repl.session.seq").expect("ident"))
+            .into_iter()
+            .next()
+            .and_then(|v| v.resolve_int().ok())
+            .expect("the session carries a counter")
+    }
+
+    #[test]
+    fn repl_types_enters_and_walks_solutions() {
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("render");
+        let frame = d.frame_of[&seed.repl];
+        let session = seed.repl_session;
+
+        // "5 + 3" + enter: the input entry, the ok() status; the buffer
+        // cleared, the counter advanced, the env untouched (no bindings).
+        type_keys(&mut d, frame, &["5", " ", "+", " ", "3", "enter"]);
+        assert_eq!(one_string(&d.machine, session, "repl.session.input"), "");
+        let entries = repl_entries(&d.machine, session);
+        assert_eq!(entries.len(), 2, "input + ok(): {entries:?}");
+        let (input_id, in_seq, in_kind, in_value) = &entries[0];
+        assert_eq!(*in_seq, 1);
+        assert_eq!(*in_kind, id(&d.machine, "repl.entry.input").unwrap());
+        assert_eq!(in_value.resolve_string().unwrap(), "5 + 3");
+        let (_, ok_seq, ok_kind, ok_value) = &entries[1];
+        assert_eq!(*ok_seq, 2);
+        assert_eq!(*ok_kind, id(&d.machine, "repl.entry.output").unwrap());
+        assert_eq!(ref_of(ok_value), id(&d.machine, "ok").unwrap(), "ok()");
+        assert_eq!(counter_of(&d.machine, session), 2);
+        assert!(env_of(&d.machine, session).is_empty());
+
+        // The stamps: the input entry's transaction named the submit; the
+        // result transaction named the boundary evaluation.
+        let stamps: Vec<Value> = d
+            .machine
+            .checkout
+            .datoms(None, Some(crate::idents::DB_TX_COMMAND), None)
+            .map(|d| d.value)
+            .collect();
+        assert!(stamps.iter().any(|s| match &*s.0 {
+            ValueData::Box { id: head, items } => {
+                *head == id(&d.machine, "repl.session.submit").unwrap()
+                    && items.len() == 2
+                    && ref_of(&items[1]) == *input_id
+            }
+            _ => false,
+        }));
+        assert!(stamps.iter().any(|s| match &*s.0 {
+            ValueData::Box { id: head, items } => {
+                *head == id(&d.machine, "repl.session.eval").unwrap()
+                    && items.len() == 2
+                    && ref_of(&items[0]) == session
+                    && ref_of(&items[1]) == *input_id
+            }
+            _ => false,
+        }));
+
+        // Enter-again: the parked stream exhausts — the fail() line.
+        type_keys(&mut d, frame, &["enter"]);
+        let entries = repl_entries(&d.machine, session);
+        assert_eq!(entries.len(), 3);
+        let (_, f_seq, f_kind, f_value) = &entries[2];
+        assert_eq!(*f_seq, 3);
+        assert_eq!(*f_kind, id(&d.machine, "repl.entry.output").unwrap());
+        assert_eq!(ref_of(f_value), id(&d.machine, "fail").unwrap(), "fail()");
+        assert_eq!(counter_of(&d.machine, session), 3);
+    }
+
+    #[test]
+    fn repl_seeds_the_env_from_accepted_solutions() {
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("render");
+        let frame = d.frame_of[&seed.repl];
+        let session = seed.repl_session;
+
+        // A binding solution: its bindings are the entry and the env.
+        type_keys(&mut d, frame, &["X", " ", "=", " ", "4", "1", "enter"]);
+        let entries = repl_entries(&d.machine, session);
+        assert_eq!(entries.len(), 2);
+        let ValueData::Map(bs) = &*entries[1].3.0 else {
+            panic!("the solution entry is a bindings map")
+        };
+        let x = Value::string("X".to_string());
+        assert_eq!(bs.get(&x), Some(&Some(Value::int(41))));
+        let env = env_of(&d.machine, session);
+        assert_eq!(env.get(&x), Some(&Some(Value::int(41))));
+
+        // A goal over the seeded name: the env unifies into it, the seeded
+        // binding is reported with the solution (the var is a top-level
+        // variable of this goal too), and the env is unchanged — the merge
+        // produces no moves.
+        type_keys(&mut d, frame, &["X", " ", "+", " ", "1", "enter"]);
+        let entries = repl_entries(&d.machine, session);
+        assert_eq!(entries.len(), 4);
+        let ValueData::Map(bs2) = &*entries[3].3.0 else {
+            panic!("the seeded step's entry is a bindings map")
+        };
+        assert_eq!(bs2.get(&x), Some(&Some(Value::int(41))));
+        assert_eq!(
+            env_of(&d.machine, session).get(&x),
+            Some(&Some(Value::int(41)))
+        );
+    }
+
+    #[test]
+    fn repl_walks_a_multi_solution_goal_across_enters() {
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("render");
+        let frame = d.frame_of[&seed.repl];
+        let session = seed.repl_session;
+
+        type_keys(
+            &mut d,
+            frame,
+            &[
+                "r", "a", "n", "g", "e", ".", "t", "o", "(", "x", ",", " ", "1", ",", " ", "3",
+                ")", "enter",
+            ],
+        );
+        // One solution per enter (the half-open range yields x = 1, 2);
+        // the parked stream answers the next gestures, then exhausts.
+        for expected in [1, 2] {
+            let entries = repl_entries(&d.machine, session);
+            let last = entries.last().expect("the step's entry");
+            let ValueData::Map(bs) = &*last.3.0 else {
+                panic!("the solution entry is a bindings map")
+            };
+            assert_eq!(
+                bs.get(&Value::string("x".to_string())),
+                Some(&Some(Value::int(expected))),
+                "enter {expected}"
+            );
+            type_keys(&mut d, frame, &["enter"]);
+        }
+        let entries = repl_entries(&d.machine, session);
+        assert_eq!(entries.len(), 4, "input + sol + sol + fail");
+        assert_eq!(ref_of(&entries[3].3), id(&d.machine, "fail").unwrap());
+        // The last accepted solution's binding is the env.
+        let env = env_of(&d.machine, session);
+        assert_eq!(
+            env.get(&Value::string("x".to_string())),
+            Some(&Some(Value::int(2)))
+        );
+    }
+
+    #[test]
+    fn repl_records_throws_and_parse_errors_as_entries() {
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("render");
+        let frame = d.frame_of[&seed.repl];
+        let session = seed.repl_session;
+
+        // A throw: the wrapped db.error.unhandled payload is the entry.
+        type_keys(
+            &mut d,
+            frame,
+            &[
+                "t", "h", "r", "o", "w", "(", "\"", "b", "o", "o", "m", "\"", ")", "enter",
+            ],
+        );
+        let entries = repl_entries(&d.machine, session);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[1].2, id(&d.machine, "repl.entry.error").unwrap());
+        assert_eq!(
+            ref_of(&entries[1].3),
+            id(&d.machine, "db.error.unhandled").unwrap()
+        );
+        // The stream ended; enter is a no-op.
+        type_keys(&mut d, frame, &["enter"]);
+        assert_eq!(repl_entries(&d.machine, session).len(), 2);
+
+        // A complete-but-invalid buffer: the parse error is transcript data
+        // (the message string), the intent stands recorded.
+        type_keys(&mut d, frame, &["x", " ", "=", " ", "enter"]);
+        let entries = repl_entries(&d.machine, session);
+        assert_eq!(entries.len(), 4);
+        assert_eq!(entries[3].2, id(&d.machine, "repl.entry.error").unwrap());
+        assert!(entries[3].3.resolve_string().is_ok(), "the message text");
+    }
+
+    #[test]
+    fn repl_parked_stream_is_volatile_across_a_reload() {
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("render");
+        let frame = d.frame_of[&seed.repl];
+        let session = seed.repl_session;
+
+        // A multi-solution goal, walked one step: the stream parks.
+        type_keys(
+            &mut d,
+            frame,
+            &[
+                "r", "a", "n", "g", "e", ".", "t", "o", "(", "x", ",", " ", "1", ",", " ", "9",
+                ")", "enter",
+            ],
+        );
+        assert_eq!(repl_entries(&d.machine, session).len(), 2);
+
+        // The reload: a fresh driver over the same machine. The replayed
+        // submit stamps are history, never re-answered (the high-water
+        // mark), and the `;` with nothing parked is a no-op — the volatile
+        // stream, ADR-0062 decision 5.
+        let machine = std::mem::replace(&mut d.machine, Machine::new());
+        let mut fresh = Driver::new(machine);
+        fresh.render().expect("the fresh driver renders");
+        fresh.service_repl().expect("service runs");
+        assert_eq!(repl_entries(&fresh.machine, session).len(), 2);
+        fresh
+            .deliver(&Event {
+                section: frame,
+                kind: EventKind::Key {
+                    text: "enter".to_string(),
+                    mods: Vec::new(),
+                },
+            })
+            .expect("delivery runs");
+        assert_eq!(
+            repl_entries(&fresh.machine, session).len(),
+            2,
+            "nothing parked: the enter is a no-op"
+        );
+
+        // The fresh driver still answers its own submissions — type and
+        // enter a fresh goal.
+        type_keys(&mut fresh, frame, &["1", " ", "+", " ", "1", "enter"]);
+        let entries = repl_entries(&fresh.machine, session);
+        assert_eq!(
+            entries.len(),
+            4,
+            "the fresh evaluation appends its own input + step"
+        );
     }
 }
 

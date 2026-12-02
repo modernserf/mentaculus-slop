@@ -349,7 +349,7 @@ fn load_file(machine: &mut Machine, path: &str) -> Result<String, String> {
 }
 
 /// Byte offset → 1-based (line, column), over the accumulated buffer.
-fn line_col(src: &str, offset: usize) -> (usize, usize) {
+pub(crate) fn line_col(src: &str, offset: usize) -> (usize, usize) {
     let off = offset.min(src.len());
     let before = &src[..off];
     let line = before.matches('\n').count() + 1;

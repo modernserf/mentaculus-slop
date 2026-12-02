@@ -1002,6 +1002,43 @@ impl Machine {
     /// (`Predicate::Define` registers into it) — both are the seeds of `db.idents`
     /// and DB-resident code (ADR-0022(e) as amended).
     pub fn ask(&mut self, predicate: Predicate, named: Vec<(String, VarId)>) -> Solutions<'_> {
+        let sink = self.begin_query(predicate, named, Vec::new());
+        Solutions {
+            machine: self,
+            done: false,
+            sink,
+        }
+    }
+
+    /// [`Self::ask`] with seed bindings — the web REPL's environment
+    /// seeding (ADR-0062 decision 3): each `(var, value)` unifies into the
+    /// fresh query's substitution before the root task is captured, so the
+    /// submitted goal evaluates against the session's binding environment
+    /// (an env binding conflicts with the goal exactly as any earlier
+    /// unification would — SWI's persistent-bindings semantics).
+    pub fn ask_seeded(
+        &mut self,
+        predicate: Predicate,
+        named: Vec<(String, VarId)>,
+        seeds: Vec<(VarId, Value)>,
+    ) -> Solutions<'_> {
+        let sink = self.begin_query(predicate, named, seeds);
+        Solutions {
+            machine: self,
+            done: false,
+            sink,
+        }
+    }
+
+    /// The shared body of [`Self::ask`] / [`Self::ask_seeded`]: reset the
+    /// per-entry state, unify the seeds, capture the root task. Returns the
+    /// root sink.
+    fn begin_query(
+        &mut self,
+        predicate: Predicate,
+        named: Vec<(String, VarId)>,
+        seeds: Vec<(VarId, Value)>,
+    ) -> u64 {
         self.subst = Subst::default();
         self.predicates = VecDeque::from([predicate]);
         self.choicepoints.clear();
@@ -1042,15 +1079,20 @@ impl Machine {
         self.view = self.checkout.clone();
         self.task_sink = sink;
         self.cancel = false;
+        // The seeds (ADR-0062 decision 3): unified before the root task is
+        // captured, so every branch of the query starts from them.
+        for (id, value) in seeds {
+            crate::interp::unify::unify_term_value(
+                &mut self.subst,
+                &crate::interp::ir::Term::Var { name: None, id },
+                &value,
+            );
+        }
         // The root task enters the scheduler's table: the drive loop runs
         // table tasks, and the root query is task 0's evaluation.
         let root = self.capture_task();
         self.tasks.push(root);
-        Solutions {
-            machine: self,
-            done: false,
-            sink,
-        }
+        sink
     }
 
     /// Arm (or clear) the scheduled-cancellation deadline (ADR-0045 decision
@@ -3185,6 +3227,117 @@ impl<'m> Solutions<'m> {
     /// The session reverse-ident table, for rendering values.
     pub fn idents(&self) -> &Idents {
         &self.machine.idents
+    }
+
+    /// Park the stream (ADR-0062 decision 5): move its per-query execution
+    /// state off the machine's live fields, leaving the machine free for
+    /// other asks — an event delivery's handler invocation, a fresh REPL
+    /// evaluation. Resume with [`Machine::resume_query`]. Draining `log`
+    /// output is the caller's job before parking (the CLI's per-solution
+    /// discipline); a parked stream's tasks never run while parked, so they
+    /// perform no effects, and on resume they keep their spawn snapshots
+    /// per ADR-0045 decision 6 — writes committed while the stream waited
+    /// stay invisible to it, exactly as any parked reader's are.
+    pub fn park(self) -> ParkedQuery {
+        let m = self.machine;
+        ParkedQuery {
+            subst: std::mem::take(&mut m.subst),
+            predicates: std::mem::take(&mut m.predicates),
+            choicepoints: std::mem::take(&mut m.choicepoints),
+            receivers: std::mem::take(&mut m.receivers),
+            servicing: std::mem::take(&mut m.servicing),
+            emitted: std::mem::take(&mut m.emitted),
+            named: std::mem::take(&mut m.named),
+            resuming: std::mem::take(&mut m.resuming),
+            witness_seen: std::mem::take(&mut m.witness_seen),
+            guard_decided: std::mem::take(&mut m.guard_decided),
+            next_witness: std::mem::take(&mut m.next_witness),
+            tasks: std::mem::take(&mut m.tasks),
+            detours: std::mem::take(&mut m.detours),
+            drives: std::mem::take(&mut m.drives),
+            next_task: std::mem::take(&mut m.next_task),
+            parents: std::mem::take(&mut m.parents),
+            task_id: std::mem::take(&mut m.task_id),
+            task_branch: std::mem::take(&mut m.task_branch),
+            task_virgin: std::mem::take(&mut m.task_virgin),
+            view: std::mem::take(&mut m.view),
+            task_sink: std::mem::take(&mut m.task_sink),
+            cancel: std::mem::take(&mut m.cancel),
+            sink: self.sink,
+        }
+    }
+}
+
+/// A parked solution stream (ADR-0062 decision 5): the detached execution
+/// state of a live enumeration. The web REPL's parked `;` stream is the
+/// intended producer — [`ask`](Machine::ask) clears the live fields
+/// (top-level entries are independent), so a stream left in place would be
+/// silently destroyed by the next delivery; parking moves the state out
+/// instead, and [`resume_query`](Machine::resume_query) restores it
+/// wholesale. Between park and resume nothing drives the parked tasks.
+pub struct ParkedQuery {
+    subst: Subst,
+    predicates: VecDeque<Predicate>,
+    choicepoints: Vec<ChoicePoint>,
+    receivers: im::Vector<Receiver>,
+    servicing: Vec<u64>,
+    emitted: VecDeque<String>,
+    named: Vec<(String, VarId)>,
+    resuming: bool,
+    witness_seen: std::collections::HashSet<u32>,
+    guard_decided: std::collections::HashSet<u32>,
+    next_witness: u32,
+    tasks: Vec<ParkedTask>,
+    detours: Vec<Detour>,
+    drives: Vec<Drive>,
+    next_task: u64,
+    parents: std::collections::HashMap<u64, Option<u64>>,
+    task_id: u64,
+    task_branch: Vec<u32>,
+    task_virgin: bool,
+    view: Checkout,
+    task_sink: u64,
+    cancel: bool,
+    /// The stream's root sink (fixed at ask time — see [`Solutions`]).
+    sink: u64,
+}
+
+impl Machine {
+    /// Resume a parked stream (ADR-0062 decision 5): restore the detached
+    /// execution state wholesale and rebuild the [`Solutions`] handle. The
+    /// machine's live fields may hold anything (a handler ask's leftovers
+    /// — every restored field overwrites); the resumed stream's tasks keep
+    /// their parked spawn snapshots. No other ask may run while the caller
+    /// drives the resumed stream — park again to yield (the web REPL's
+    /// one-step-per-enter rhythm).
+    pub fn resume_query(&mut self, parked: ParkedQuery) -> Solutions<'_> {
+        self.subst = parked.subst;
+        self.predicates = parked.predicates;
+        self.choicepoints = parked.choicepoints;
+        self.receivers = parked.receivers;
+        self.servicing = parked.servicing;
+        self.emitted = parked.emitted;
+        self.named = parked.named;
+        self.resuming = parked.resuming;
+        self.witness_seen = parked.witness_seen;
+        self.guard_decided = parked.guard_decided;
+        self.next_witness = parked.next_witness;
+        self.tasks = parked.tasks;
+        self.detours = parked.detours;
+        self.drives = parked.drives;
+        self.next_task = parked.next_task;
+        self.parents = parked.parents;
+        self.task_id = parked.task_id;
+        self.task_branch = parked.task_branch;
+        self.task_virgin = parked.task_virgin;
+        self.view = parked.view;
+        self.task_sink = parked.task_sink;
+        self.cancel = parked.cancel;
+        Solutions {
+            machine: self,
+            done: false,
+            sink: parked.sink,
+        }
     }
 }
 

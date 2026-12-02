@@ -98,13 +98,18 @@ async function main() {
     check('boot + catch-up + paint', data1.length > 2000, `${data1.length} bytes of PNG`);
 
     // ---- the interactive loop: click into the editor, type --------------
-    // The editor morph: position (24, 24), size 248×16 logical. Click mid-
-    // field, then type; the buffer text must change on screen.
+    // The editor morph lives on the text board since the demo went
+    // three-board (ADR-0055): click the home board's "text" button first,
+    // then the editor field at (24, 400), 232×16 logical — below the
+    // showcase doc. Type; the buffer text must change on screen.
     const box = await page1.locator('#screen').boundingBox();
     const devW = await page1.evaluate(() => document.getElementById('screen').width);
     const pxPerLogical = box.width / (devW / 3); // CSS px per logical px
+    await page1.mouse.click(box.x + 72 * pxPerLogical, box.y + 436 * pxPerLogical);
+    await waitForDeltasGE(page1, await deltas(page1) + 1); // the navigation round-trip
+    await sleep(400); // the presented board's repaint
     const before = await deltas(page1);
-    await page1.mouse.click(box.x + 100 * pxPerLogical, box.y + 30 * pxPerLogical);
+    await page1.mouse.click(box.x + 100 * pxPerLogical, box.y + 406 * pxPerLogical);
     await waitForDeltasGE(page1, before + 1); // the click's focus round-trip
     await page1.keyboard.press('End'); // unmapped key — drops, harmless
     await page1.keyboard.type('hello');
@@ -135,7 +140,7 @@ async function main() {
     // Type on window 2; window 1 converges.
     const box2 = await page2.locator('#screen').boundingBox();
     const before2 = await deltas(page2);
-    await page2.mouse.click(box2.x + 100 * pxPerLogical, box2.y + 30 * pxPerLogical);
+    await page2.mouse.click(box2.x + 100 * pxPerLogical, box2.y + 406 * pxPerLogical);
     await waitForDeltasGE(page2, before2 + 1);
     await page2.keyboard.type('!');
     await waitForDeltasGE(page2, before2 + 2);
@@ -166,11 +171,14 @@ async function main() {
     check('wheel pan commits as database state; window 2 converges', data2s === dataScrolled);
 
     // Drag-pan: press on empty board (the plane wins the press), drag with
-    // provisional feedback, release — one semantic commit.
+    // provisional feedback, release — one semantic commit. The drag goes
+    // against the wheel's direction: the text board's extent barely exceeds
+    // the viewport, so the wheel row has already pushed the origin to its
+    // clamp — dragging further that way is a no-op commit by construction.
     const beforeDrag = await canvasData(page1);
     await page1.mouse.move(box.x + 300 * pxPerLogical, box.y + 30 * pxPerLogical);
     await page1.mouse.down();
-    await page1.mouse.move(box.x + 330 * pxPerLogical, box.y + 60 * pxPerLogical, { steps: 5 });
+    await page1.mouse.move(box.x + 270 * pxPerLogical, box.y + 6 * pxPerLogical, { steps: 5 });
     await page1.mouse.up();
     await sleep(900);
     const dataDragged = await canvasData(page1);
@@ -195,6 +203,39 @@ async function main() {
     check('reset boots a fresh timeline (the original canvas, fresh log)', true);
     await waitForCanvasMatch(page2, data1);
     check('reset converges across windows', true);
+
+    // ---- the web REPL (ADR-0062): click, type, enter, walk --------------
+    // The home board's REPL morph: (280, 200), 288×224 logical — the input
+    // line at its bottom edge, the "> " prompt always drawn. Click the
+    // field, type a goal, enter: the transcript bands commit through the
+    // driver's stamp-observed boundary (entries are database state, so
+    // window 2 must converge by replay). Enter-again walks the parked
+    // stream — one solution per gesture, then fail().
+    const fieldX = box.x + 320 * pxPerLogical;
+    const fieldY = box.y + 410 * pxPerLogical;
+    await page1.mouse.click(fieldX, fieldY);
+    await waitForDeltasGE(page1, await deltas(page1) + 1); // focus round-trip
+    const beforeRepl = await deltas(page1);
+    await page1.keyboard.type('1 + 1');
+    await waitForDeltasGE(page1, beforeRepl + 5); // five keystrokes, five commands
+    const dataTypedRepl = await waitForCanvasChange(page1, data1);
+    const shotRepl = path.join(OUT, 'window1-repl-typed.png');
+    await page1.screenshot({ path: shotRepl });
+    await page1.keyboard.press('Enter'); // submit: the boundary evaluates
+    const dataEntered = await waitForCanvasChange(page1, dataTypedRepl);
+    const shotReplEntered = path.join(OUT, 'window1-repl-entered.png');
+    await page1.screenshot({ path: shotReplEntered });
+    check('repl: click → type → enter → the transcript commits', true,
+      `${dataEntered.length} bytes; shots window1-repl-*.png`);
+    const data2r = await waitForCanvasMatch(page2, dataEntered);
+    check('repl entries commit as database state; window 2 converges', data2r === dataEntered);
+    await page1.keyboard.press('Enter'); // enter-again: `;` — the parked stream exhausts
+    const dataFailed = await waitForCanvasChange(page1, dataEntered);
+    const shotReplFailed = path.join(OUT, 'window1-repl-failed.png');
+    await page1.screenshot({ path: shotReplFailed });
+    check('repl: enter-again walks the parked stream to fail()', true);
+    await waitForCanvasMatch(page2, dataFailed);
+    check('repl fail() converges across windows', true);
 
     await browser.close();
 

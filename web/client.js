@@ -314,7 +314,7 @@ canvas.addEventListener('pointerup', (e) => {
     pan.dragging = false;
     const origin = sceneOrigin();
     const target = clampTarget(origin.x + (x - pan.startX), origin.y + (y - pan.startY));
-    comp.scrollCommit(x, y, target[0], target[1]);
+    comp.scrollCommit(x, y, target[0], target[1], plane);
     pan.commitPending = true;
   }
   if (drag.active) {
