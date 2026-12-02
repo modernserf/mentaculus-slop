@@ -36,7 +36,7 @@ use std::collections::HashMap;
 /// at machine startup. The reserved vocabulary (core idents ∪ builtin heads,
 /// ADR-0023(c)) always resolves to its UUIDv5 derivation: a `db.ident`
 /// record claiming a reserved name renders but never drives resolution.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Idents {
     ids: HashMap<String, uuid::Uuid>,
     names: HashMap<uuid::Uuid, String>,

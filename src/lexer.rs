@@ -50,6 +50,14 @@ pub struct Tok {
 pub struct LexError {
     pub span: Span,
     pub message: String,
+    /// ADR-0063 decision 4: the failure is exhaustion — the input ran out
+    /// where more could have continued it (an unterminated string or
+    /// stropped ident at end of input), so a longer input could still parse.
+    /// Everything else is invalid: no continuation can fix the prefix. The
+    /// parser carries the same flag through `parse_top`'s error conversion;
+    /// `string.parse` surfaces it as the incomplete-vs-invalid classification
+    /// the REPL's enter decision consumes.
+    pub incomplete: bool,
 }
 
 fn is_ident_start(c: u8) -> bool {
@@ -140,16 +148,27 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
             while i < s.len() && s[i] != b'`' && s[i] != b'\n' {
                 i += 1;
             }
-            if i >= s.len() || s[i] != b'`' {
+            if i >= s.len() {
                 return Err(LexError {
                     span: Span { start, end: i },
                     message: "unterminated stropped identifier (no closing backtick)".into(),
+                    incomplete: true,
+                });
+            }
+            if s[i] != b'`' {
+                return Err(LexError {
+                    span: Span { start, end: i },
+                    message:
+                        "unterminated stropped identifier (newline before the closing backtick)"
+                            .into(),
+                    incomplete: false,
                 });
             }
             if i == name_start {
                 return Err(LexError {
                     span: Span { start, end: i + 1 },
                     message: "empty stropped identifier".into(),
+                    incomplete: false,
                 });
             }
             toks.push(Tok {
@@ -239,6 +258,7 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
                         end: pos + 1,
                     },
                     message: message.into(),
+                    incomplete: false,
                 });
             }
             let text = &src[start..i];
@@ -279,6 +299,7 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
                             return Err(LexError {
                                 span: Span { start, end: i + 1 },
                                 message: "misplaced `_` in bytes literal".into(),
+                                incomplete: false,
                             });
                         }
                         prev_hex = false;
@@ -295,12 +316,14 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
                     return Err(LexError {
                         span: Span { start, end: i },
                         message: "malformed bytes literal".into(),
+                        incomplete: false,
                     });
                 }
             } else if i < s.len() && is_ident_char(s[i]) {
                 return Err(LexError {
                     span: Span { start, end: i + 1 },
                     message: "expected hex digit after `$`".into(),
+                    incomplete: false,
                 });
             }
             toks.push(Tok {
@@ -326,6 +349,7 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
                         end: s.len(),
                     },
                     message: "unterminated string literal".into(),
+                    incomplete: true,
                 });
             }
             i += 1;
@@ -371,6 +395,7 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
                             end: i + ch.len_utf8(),
                         },
                         message: format!("unexpected character {ch:?}"),
+                        incomplete: false,
                     });
                 }
                 i += ch.len_utf8();

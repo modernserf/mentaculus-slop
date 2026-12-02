@@ -8,6 +8,16 @@ use crate::lexer::{Span, Tok, TokType, lex};
 pub struct ParseError {
     pub span: Span,
     pub message: String,
+    /// ADR-0063 decision 4: the failure is exhaustion — the input ran out
+    /// where more could have continued it (an unclosed bracket, an
+    /// unterminated string, a `::`/`try` awaiting its `end`), so a longer
+    /// input could still parse. Everything else is invalid: no continuation
+    /// can fix the prefix. This is the incomplete-vs-invalid classification
+    /// `string.parse` surfaces — the REPL's enter decision consumes it
+    /// (incomplete → keep editing; invalid → submit so the transcript
+    /// records the error), and it fully subsumes the retired CLI continuation
+    /// heuristic, whose four cases are all exhaustion failures.
+    pub incomplete: bool,
 }
 
 struct Parser {
@@ -24,6 +34,7 @@ pub fn parse_top(src: &str) -> Result<Vec<Spanned<Ast>>, Vec<ParseError>> {
         vec![ParseError {
             span: e.span,
             message: e.message,
+            incomplete: e.incomplete,
         }]
     })?;
     let mut p = Parser {
@@ -87,6 +98,18 @@ impl Parser {
         self.errors.push(ParseError {
             span,
             message: message.into(),
+            incomplete: false,
+        });
+    }
+
+    /// The exhaustion form: the input ended where more could have continued
+    /// it — the incomplete classification (ADR-0063 decision 4).
+    fn error_eof(&mut self, message: impl Into<String>) {
+        let end = self.last_span_end();
+        self.errors.push(ParseError {
+            span: Span { start: end, end },
+            message: message.into(),
+            incomplete: true,
         });
     }
 
@@ -100,11 +123,7 @@ impl Parser {
                 None
             }
             None => {
-                let end = self.toks.last().map(|t| t.span.end).unwrap_or(0);
-                self.error(
-                    Span { start: end, end },
-                    format!("expected {what}, found end of input"),
-                );
+                self.error_eof(format!("expected {what}, found end of input"));
                 None
             }
         }
@@ -409,11 +428,7 @@ impl Parser {
 
     fn parse_primary(&mut self) -> Option<Spanned<Ast>> {
         let Some(tok) = self.bump() else {
-            let end = self.last_span_end();
-            self.error(
-                Span { start: end, end },
-                "expected an expression, found end of input",
-            );
+            self.error_eof("expected an expression, found end of input");
             return None;
         };
         match tok.ty {
@@ -580,19 +595,34 @@ impl Parser {
                         })
                     }
                     _ => {
-                        let span = self.peek().map(|t| t.span).unwrap_or(try_tok.span);
-                        self.error(span, "expected 'else' or 'end' in try/then block");
+                        match self.peek() {
+                            // Exhaustion: the block ended the input — more
+                            // input could still bring `else` or `end`
+                            // (ADR-0063 decision 4's classification).
+                            None => self.error_eof(
+                                "expected 'else' or 'end' in try/then block, found end of input",
+                            ),
+                            Some(t) => {
+                                self.error(t.span, "expected 'else' or 'end' in try/then block")
+                            }
+                        }
                         None
                     }
                 }
             }
             _ => {
                 // Bare `try ... end`, or a mid-keyword mismatch (`try ... else`).
-                let span = self.peek().map(|t| t.span).unwrap_or(try_tok.span);
-                self.error(
-                    span,
-                    "try block needs `and`, `then`, or `else` (a lone block is not a construct)",
-                );
+                match self.peek() {
+                    // Exhaustion: `try` and nothing after it is the
+                    // incomplete form (ADR-0063 decision 4).
+                    None => self.error_eof(
+                        "try block needs `and`, `then`, or `else` (a lone block is not a construct), found end of input",
+                    ),
+                    Some(t) => self.error(
+                        t.span,
+                        "try block needs `and`, `then`, or `else` (a lone block is not a construct)",
+                    ),
+                }
                 None
             }
         }
@@ -733,8 +763,7 @@ impl Parser {
                     break;
                 }
                 None => {
-                    let end = self.last_span_end();
-                    self.error(Span { start: end, end }, "expected ']', found end of input");
+                    self.error_eof("expected ']', found end of input");
                     break;
                 }
                 _ => match self.parse_expr() {
@@ -828,8 +857,7 @@ impl Parser {
                     break;
                 }
                 None => {
-                    let end = self.last_span_end();
-                    self.error(Span { start: end, end }, "expected '}', found end of input");
+                    self.error_eof("expected '}', found end of input");
                     break;
                 }
                 _ => match self.parse_expr().and_then(|e| self.pair_or_bare(e)) {
@@ -1549,5 +1577,67 @@ mod operator_item_tests {
         // `a =\nb = c` is the documented parse error (pinned in mod tests)
         let out = fmt("a =\nb");
         assert_eq!(out, "BinaryOp");
+    }
+}
+
+#[cfg(test)]
+mod classification_tests {
+    use super::*;
+
+    fn err(src: &str) -> Vec<ParseError> {
+        match parse_top(src) {
+            Ok(ast) => panic!("expected parse errors, got {ast:?}"),
+            Err(e) => e,
+        }
+    }
+
+    /// ADR-0063 decision 4: the incomplete-vs-invalid classification. The
+    /// matrix is the retired continuation heuristic's four cases (unbalanced
+    /// brackets, unterminated strings, `::`/`try` awaiting `end`) plus the
+    /// invalid forms no continuation can fix — `string.parse` surfaces the
+    /// flag, and the REPL's enter decision consumes it (incomplete → keep
+    /// editing; invalid → submit so the transcript records the error).
+    #[test]
+    fn incomplete_vs_invalid_classification() {
+        let incomplete = |src: &str| {
+            let e = &err(src)[0];
+            assert!(e.incomplete, "{src:?} should classify incomplete: {e:?}");
+        };
+        let invalid = |src: &str| {
+            let e = &err(src)[0];
+            assert!(!e.incomplete, "{src:?} should classify invalid: {e:?}");
+        };
+        // Unbalanced brackets — exhaustion inside each opener.
+        incomplete("foo(");
+        incomplete("foo(1,");
+        incomplete("[1, 2");
+        incomplete("{a => 1");
+        // Unterminated string — the lexer's exhaustion case.
+        incomplete("s = \"hi");
+        incomplete("`end");
+        // `::` and `try` awaiting their `end`.
+        incomplete("p:: foo(x)");
+        incomplete("p::");
+        incomplete("try foo(x)");
+        incomplete("try foo(x) then");
+        // A lone-block try is a construct-shape error — mid-token, invalid
+        // (the retired heuristic called it complete; the real parse knows
+        // better — one of the classification's gains).
+        invalid("try foo(x) end");
+        // Everything after `incomplete` here is invalid: no continuation can
+        // fix the prefix.
+        invalid("foo(1))");
+        invalid("foo)");
+        // A terminated string with a broken escape is invalid; the same
+        // escape cut off by EOF is exhaustion — the quote never closed.
+        invalid("s = \"hi\\u{}\"");
+        incomplete("s = \"hi\\u{41");
+        invalid("p:: foo(x) end end");
+        invalid(")");
+        // And the forms that parse at all carry no error to classify.
+        assert!(parse_top("foo(1)").is_ok());
+        assert!(parse_top("s = \"hi\"").is_ok());
+        assert!(parse_top("p:: foo(x) end").is_ok());
+        assert!(parse_top("try foo(x) and ok() end").is_ok());
     }
 }

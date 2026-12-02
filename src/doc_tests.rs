@@ -1454,7 +1454,7 @@ fn glossary_entry_count() {
     // (entry.lines, error.line, lines), and view.repl itself
     assert_eq!(
         entries.len(),
-        370,
+        368,
         "glossary entry count changed; update this test deliberately"
     );
 }

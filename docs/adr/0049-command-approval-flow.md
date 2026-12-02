@@ -52,6 +52,8 @@ The base handler performs **exactly one transaction per received command**, and 
 - **In-language sends** — the command vocabulary (the migrated `db.transact`/`db.retract`, the future typed vocabulary: merge is a command per ADR-0043's surface requirements; branch/undo operations per T5.1) rides the channel and is policy-interposable.
 - **Boundary-internal writes** — the environment acting as operator: boot seeding, REPL defines, `:load`, the glossary test runner — transact directly through the engine write path with a boundary-minted command value, **not channel-mediated** (not policy-interposable in v1). The intent is expressed by the act itself: the operator typed the definition or the load.
 
+> **Amendment (2026-12-02, ADR-0063):** REPL defines are narrowed out of this list — prospectively, effective when ADR-0063's define migration lands: the typed `repl.session.define` command moves them onto the channel (the pure batch computes ADR-0048 stage 3's same datoms; a `provide` interposes like on any write), making definitions policy-interposable. The list keeps boot seeding, `:load`, and the glossary test runner; the CLI's loop keeps the engine's `Predicate::Define` arm until it converges.
+
 Both paths stamp command entities — "every transaction records its triggering command" stays universal, so undo and tooling see one uniform record. The split is the v1 accountability stance, stated so it is not rediscovered: policy scopes do **not** see defines and loads in the prototype. Reopen trigger: multi-actor deployment (ADR-0001) may route boundary-internal writes through the flow when the "operator" stops being one person.
 
 ### 6. The committing solution names the committed transaction

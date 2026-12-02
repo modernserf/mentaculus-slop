@@ -336,6 +336,28 @@ pub(crate) fn resolved(subst: &Subst, v: &Value) -> bool {
     }
 }
 
+/// True when the value is storable in the transaction-log sense: a var leaf
+/// must carry a SCOPED id (the stored id space — ADR-0059 decision 5's high
+/// bit), the discriminator between a stored varref (ground, storable data —
+/// a parsed clause value's variables) and a live unmaterialized variable (a
+/// trail from the running substitution — unscoped, never storable). This is
+/// the write gates' check, not `resolved()`: the define migration (ADR-0063
+/// decision 5) gave varrefs-as-data their first producer, retiring the old
+/// premise that any surviving var leaf is unmaterialized. The store's own
+/// `ground()` stays as the final gate; this decides the predicate-layer
+/// rejection so an unbound trail still throws while parsed code commits.
+pub(crate) fn storable(v: &Value) -> bool {
+    match &*v.0 {
+        ValueData::Var { id: Some(id), .. } => id.as_u64() & 0x8000_0000_0000_0000 != 0,
+        ValueData::Var { id: None, .. } => false,
+        ValueData::Box { items, .. } => items.iter().all(storable),
+        ValueData::Map(m) => m
+            .iter()
+            .all(|(k, val)| storable(k) && val.as_ref().map(storable).unwrap_or(true)),
+        _ => true,
+    }
+}
+
 /// Unify two materialized values, mutating `subst` on success. On failure no
 /// partial bindings persist beyond what the caller snapshots — the machine
 /// wraps every call in an `im` snapshot, and `!=` takes its own throwaway

@@ -665,8 +665,8 @@ impl Driver {
         let ValueData::Box { id: head, items } = &*command.0 else {
             return Ok(());
         };
-        if *head == submit && items.len() == 2 {
-            return self.answer_submit(ref_of(&items[0]), ref_of(&items[1]));
+        if *head == submit && items.len() == 3 {
+            return self.answer_submit(ref_of(&items[0]), ref_of(&items[1]), ref_of(&items[2]));
         }
         if *head == next && items.len() == 1 {
             return self.answer_next(ref_of(&items[0]));
@@ -676,7 +676,19 @@ impl Driver {
 
     /// The submit answer: parse, lower, seed the env, ask — and take the
     /// first solution step (the remaining stream parks for enter-again).
-    fn answer_submit(&mut self, session: uuid::Uuid, entry: uuid::Uuid) -> Result<(), String> {
+    /// Parse and lowering failures do not append here: the submit batch's
+    /// classification (ADR-0063 decision 6's no-veto rule) already recorded
+    /// the structured error entry in the same transaction, and batch and
+    /// driver run the same parser over the same state — a failure reaching
+    /// this branch would mean the batch's record and this parse disagree,
+    /// which is an engine defect, not transcript data. The intent lands
+    /// (repl_running, the parked-stream supersession) either way.
+    fn answer_submit(
+        &mut self,
+        session: uuid::Uuid,
+        entry: uuid::Uuid,
+        _error_entry: uuid::Uuid,
+    ) -> Result<(), String> {
         // A fresh evaluation supersedes any parked stream: its tasks are
         // dropped, never resumed — no effects performed (the cancellation
         // model) — and its input entry is the running evaluation's stamp
@@ -696,12 +708,11 @@ impl Driver {
         };
         let items = match crate::parser::parse_top(&src) {
             Ok(items) => items,
-            Err(errors) => {
-                let first = &errors[0];
-                let (line, col) = crate::interp::repl::line_col(&src, first.span.start);
-                let msg = format!("{} (line {line}, col {col})", first.message);
-                return self.append_repl_error(session, entry, Value::string(msg));
-            }
+            // The batch recorded the structured error entry (ADR-0063
+            // decision 6's no-veto rule); this branch is unreachable unless
+            // the two parses of the same source disagree — an engine defect.
+            // Nothing to append, nothing to evaluate.
+            Err(_) => return Ok(()),
         };
         let lowered = {
             let m = &mut self.machine;
@@ -709,7 +720,7 @@ impl Driver {
         };
         let (predicate, named) = match lowered {
             Ok(pair) => pair,
-            Err(e) => return self.append_repl_error(session, entry, Value::string(e.to_string())),
+            Err(_) => return Ok(()),
         };
         // The env seeding (ADR-0062 decision 3): the session's bindings
         // unify into the goal's same-named variables before evaluation —
@@ -855,33 +866,6 @@ impl Driver {
             }
         }
         self.commit_repl_step(session, entry, entries, env_update)
-    }
-
-    /// A parse or lowering failure: one error-kind entry carrying the
-    /// message text — the failure never entered the machine, so there is
-    /// no thrown value to wrap. The parse builtin will pin the structured
-    /// error value (ADR-0062 decision 6); until then the CLI's message is
-    /// the honest payload, and the intent still stands in the transcript.
-    fn append_repl_error(
-        &mut self,
-        session: uuid::Uuid,
-        entry: uuid::Uuid,
-        message: Value,
-    ) -> Result<(), String> {
-        let error = {
-            let m = &self.machine;
-            id(m, "repl.entry.error")?
-        };
-        self.commit_repl_step(
-            session,
-            entry,
-            vec![(
-                crate::ids::now_v7(),
-                Value::box_(error, Vec::new()),
-                message,
-            )],
-            None,
-        )
     }
 
     /// The step transaction: entry datoms for the given (id, kind, value)
@@ -3005,7 +2989,7 @@ mod tests {
         assert!(stamps.iter().any(|s| match &*s.0 {
             ValueData::Box { id: head, items } => {
                 *head == id(&d.machine, "repl.session.submit").unwrap()
-                    && items.len() == 2
+                    && items.len() == 3
                     && ref_of(&items[1]) == *input_id
             }
             _ => false,
@@ -3137,13 +3121,20 @@ mod tests {
         type_keys(&mut d, frame, &["enter"]);
         assert_eq!(repl_entries(&d.machine, session).len(), 2);
 
-        // A complete-but-invalid buffer: the parse error is transcript data
-        // (the message string), the intent stands recorded.
-        type_keys(&mut d, frame, &["x", " ", "=", " ", "enter"]);
+        // A complete-but-invalid buffer: the parse error is transcript data —
+        // the structured db.error.parse.invalid value the submit batch's
+        // no-veto classification appended (ADR-0063 decision 6), the intent
+        // standing recorded beside it. (The buffer is invalid, not
+        // incomplete — an incomplete buffer now keeps editing, which is the
+        // real parse's upgrade over the retired heuristic.)
+        type_keys(&mut d, frame, &["x", " ", "=", " ", ")", "enter"]);
         let entries = repl_entries(&d.machine, session);
         assert_eq!(entries.len(), 4);
         assert_eq!(entries[3].2, id(&d.machine, "repl.entry.error").unwrap());
-        assert!(entries[3].3.resolve_string().is_ok(), "the message text");
+        assert_eq!(
+            ref_of(&entries[3].3),
+            id(&d.machine, "db.error.parse.invalid").unwrap()
+        );
     }
 
     #[test]

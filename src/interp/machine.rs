@@ -59,7 +59,8 @@ use crate::interp::builtins::{self, Cont, Flow};
 use crate::interp::ir::{Predicate, Term};
 use crate::interp::printer::Idents;
 use crate::interp::unify::{
-    Subst, deref_value, materialize, resolve_value, resolved, unify_term_value, unify_values,
+    Subst, deref_value, materialize, resolve_value, resolved, storable, unify_term_value,
+    unify_values,
 };
 use crate::value::{Value, ValueData, VarId};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -1782,10 +1783,16 @@ impl Machine {
             ));
         };
         // The stamp is stored verbatim: the command box must be fully
-        // materialized (ground per the store's discipline — the same rule
-        // the batch's value slots obey).
+        // materialized in the STORE's sense — `Value::ground()`, where an
+        // id-carrying varref is a ground stored value (ADR-0059 decision 5).
+        // `resolved()` here would reject every code-carrying command: a
+        // definition command's clause value is exactly the varref-carrying
+        // shape the engine's own define transaction stamps (ADR-0048), and
+        // the batch's value slots already face the store's `ground()` check
+        // in `transact`. (The define migration, ADR-0063 decision 5, made
+        // this deterministic — the first typed command that carries code.)
         let cmd = resolve_value(&self.subst, &cmd);
-        if !resolved(&self.subst, &cmd) {
+        if !storable(&cmd) {
             return Flow::Throw(builtins::type_mismatch("ground", "var"));
         }
         let batch = match builtins::decode_op_batch(&self.subst, &self.idents, batch_val) {
@@ -1943,6 +1950,12 @@ impl Machine {
             // trivial encode, the checked decode (ok/fail value reading).
             ("string.utf8.encode", 2) => builtins::string_utf8_encode(self, args, cont),
             ("string.utf8.decode", 2) => builtins::string_utf8_decode(self, args, cont),
+            // The read half of the round-trip contract (ADR-0063): source
+            // text → the stored form, the four-shape result union; and the
+            // derivation surface (ADR-0023(b)'s create-by-writing rule) the
+            // repl.session.define batch resolves entity ids with. Both pure.
+            ("string.parse", 2) => builtins::string_parse(self, args, cont),
+            ("uuid.derive", 2) => builtins::uuid_derive(self, args, cont),
             // The bytes operation family (stdlib.md "Bytes", ADR-0028):
             // byte-indexed accessors plus the hex/base64 interchange
             // encoding pairs. Failure convention inherited: strict input
@@ -7727,5 +7740,329 @@ span.b(
             results.is_empty(),
             "silent termination: no solutions, no throw"
         );
+    }
+
+    /// ---- string.parse (ADR-0063) and uuid.derive ----
+
+    /// Drive `string.parse` directly: build the call terms, invoke the
+    /// builtin, and return the ok/fail result value (or the throw).
+    fn string_parse_on(m: &mut Machine, src: &str) -> Result<Value, Value> {
+        let out = VarId::fresh();
+        let args = vec![
+            Term::Var {
+                name: Some("r".into()),
+                id: out.clone(),
+            },
+            Term::Str(src.to_string()),
+        ];
+        match builtins::string_parse(m, &args, None) {
+            Flow::Proceed => m
+                .subst
+                .get(&out)
+                .cloned()
+                .ok_or_else(|| Value::string("unbound result".into())),
+            Flow::Fail => Err(Value::string("predicate failed".into())),
+            Flow::Throw(v) => Err(v),
+            Flow::Cancelled => Err(Value::string("cancelled".into())),
+            Flow::Choice(_) => panic!("string.parse is deterministic"),
+        }
+    }
+
+    /// Unwrap `ok(form)` — a non-ok result fails the test.
+    fn ok_form(r: Result<Value, Value>) -> Value {
+        let v = r.expect("one solution");
+        let ValueData::Box { id: head, items } = &*v.0 else {
+            panic!("expected a box result, got {v:?}")
+        };
+        assert_eq!(*head, crate::idents::id("ok"), "ok(...) result: {v:?}");
+        items[0].clone()
+    }
+
+    /// Unwrap `fail(case)` — a non-fail result fails the test.
+    fn fail_case(r: Result<Value, Value>) -> Value {
+        let v = r.expect("one solution");
+        let ValueData::Box { id: head, items } = &*v.0 else {
+            panic!("expected a box result, got {v:?}")
+        };
+        assert_eq!(*head, crate::idents::id("fail"), "fail(...) result: {v:?}");
+        items[0].clone()
+    }
+
+    /// The scoped-varref assertion: a parsed form's variables are
+    /// `ValueData::Var` refs in the stored id space (the high bit set,
+    /// ADR-0059 decision 5) — the value is storable.
+    fn assert_scoped_var(v: &Value, name: &str) {
+        let ValueData::Var {
+            name: var_name,
+            id: Some(var_id),
+        } = &*v.0
+        else {
+            panic!("expected a stored varref, got {v:?}")
+        };
+        assert_eq!(var_name.as_str(), name);
+        assert!(
+            var_id.as_u64() & 0x8000_0000_0000_0000 != 0,
+            "the stored id space: {var_id:?}"
+        );
+    }
+
+    #[test]
+    fn string_parse_goal_form_is_a_named_var_clause() {
+        let mut m = Machine::new();
+        let form = ok_form(string_parse_on(&mut m, "x = 1 + 2"));
+        // ok(string.parse.goal(clause, names)) — the goal form.
+        let ValueData::Box { id: head, items } = &*form.0 else {
+            panic!("expected the goal form, got {form:?}")
+        };
+        assert_eq!(*head, crate::idents::id("string.parse.goal"));
+        assert_eq!(items.len(), 2, "goal form carries (clause, names)");
+        let clause = &items[0];
+        let names = &items[1];
+        // The names list is the named top-level variables, in order.
+        let ValueData::Box {
+            id: list_head,
+            items: ns,
+        } = &*names.0
+        else {
+            panic!("names is a list box")
+        };
+        assert_eq!(*list_head, crate::idents::LIST);
+        assert_eq!(ns.len(), 1);
+        assert_eq!(ns[0], Value::string("x".into()));
+        // The clause is the anonymous stored shape: clause(params, body,
+        // captures); its params are the named variables as scoped varrefs.
+        let ValueData::Box {
+            id: clause_head,
+            items: citems,
+        } = &*clause.0
+        else {
+            panic!("the form's clause is a box")
+        };
+        assert_eq!(*clause_head, crate::idents::CLAUSE);
+        assert_eq!(citems.len(), 3, "params, predicates, capture pairs");
+        let ValueData::Box {
+            id: params_head,
+            items: params,
+        } = &*citems[0].0
+        else {
+            panic!("params is a list box")
+        };
+        assert_eq!(*params_head, crate::idents::LIST);
+        assert_eq!(params.len(), 1);
+        assert_scoped_var(&params[0], "x");
+    }
+
+    #[test]
+    fn string_parse_goal_applies_with_seeding_and_bindings() {
+        // The execution interface (ADR-0063 decision 2): apply's argument
+        // list seeds the named variables; a solution's bindings read back in
+        // the same args; a conflicting seed fails the call (SWI semantics).
+        let steps = run("string.parse(r, \"x = 1 + 2\")
+             ok(string.parse.goal(c, _)) = r
+             apply([X], c)
+             X = 3");
+        assert_eq!(steps.len(), 1, "the seeded goal solves once");
+        // The conflicting seed fails: apply([7], c) has no solution.
+        let steps = run("string.parse(r, \"x = 1 + 2\")
+             ok(string.parse.goal(c, _)) = r
+             apply([7], c)");
+        assert_eq!(steps.len(), 0, "a conflicting seed fails the call");
+    }
+
+    #[test]
+    fn string_parse_definition_form_round_trips_through_dispatch() {
+        // The definition form is the loader's headless stored shape: an
+        // ident record + the clause on predicate() dispatches like any
+        // :load'ed define (ADR-0048's datoms, the repl.session.define
+        // batch's payload).
+        let mut m = Machine::new();
+        let form = ok_form(string_parse_on(
+            &mut m,
+            "double.me(n, out):: out = n * 2 end",
+        ));
+        let ValueData::Box { id: head, items } = &*form.0 else {
+            panic!("expected the definition form")
+        };
+        assert_eq!(*head, crate::idents::id("string.parse.definition"));
+        assert_eq!(items.len(), 2, "definition form carries (name, clause)");
+        let name = &items[0];
+        let clause = &items[1];
+        assert_eq!(name, &Value::string("double.me".into()));
+        // Store it the way the define command's batch will: the ident record
+        // and the clause on predicate(), one transaction — then call it.
+        let entity = crate::ids::now_v7();
+        let triples = vec![
+            (
+                crate::db::Op::Assert,
+                entity,
+                crate::idents::DB_IDENT,
+                Value::string("double.me".into()),
+            ),
+            (
+                crate::db::Op::Assert,
+                entity,
+                crate::idents::PREDICATE,
+                clause.clone(),
+            ),
+        ];
+        m.transact(
+            triples,
+            Value::string("string.parse definition-form dispatch round trip".into()),
+        )
+        .expect("the define commits");
+
+        // The sync registers the name; the stored clause dispatches.
+        let steps = run_on(&mut m, "double.me(3, out)");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(int_binding(&steps[0].as_ref().unwrap(), "out"), 6);
+    }
+
+    /// Lower + ask on a caller-built machine (the ident sync matters here).
+    fn run_on(m: &mut Machine, src: &str) -> Vec<Result<Vec<(String, Value)>, Value>> {
+        let items = parse_top(src).expect("parse failed");
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut m.idents).expect("lower failed");
+        m.ask(predicate, named)
+            .map(|s| s.map(|sol| sol.bindings))
+            .collect()
+    }
+
+    #[test]
+    fn string_parse_classifies_incomplete_and_invalid() {
+        let mut m = Machine::new();
+        // Exhaustion: more input could fix it.
+        let case = fail_case(string_parse_on(&mut m, "foo("));
+        let ValueData::Box { id: head, items } = &*case.0 else {
+            panic!("expected the parse error case")
+        };
+        assert_eq!(*head, crate::idents::id("db.error.parse.incomplete"));
+        assert_eq!(items.len(), 2, "the case carries (message, span)");
+        assert_eq!(
+            items[0],
+            Value::string("expected ')', found end of input".into())
+        );
+        let ValueData::Box {
+            id: span_head,
+            items: span_items,
+        } = &*items[1].0
+        else {
+            panic!("span is a list box")
+        };
+        assert_eq!(*span_head, crate::idents::LIST);
+        assert_eq!(span_items.len(), 2);
+        // Invalid: no continuation can fix it.
+        let case = fail_case(string_parse_on(&mut m, "foo(1))"));
+        let ValueData::Box { id: head, .. } = &*case.0 else {
+            panic!("expected the parse error case")
+        };
+        assert_eq!(*head, crate::idents::id("db.error.parse.invalid"));
+        // One form per buffer: a mixed buffer is invalid.
+        let case = fail_case(string_parse_on(&mut m, "p(x):: x = 1 end bar(2)"));
+        let ValueData::Box { id: _, items } = &*case.0 else {
+            panic!("expected the parse error case")
+        };
+        let rendered = format!("{:?}", items[0]);
+        assert!(
+            rendered.contains("one form"),
+            "the one-form message: {rendered}"
+        );
+    }
+
+    #[test]
+    fn string_parse_is_deterministic_and_pure() {
+        // Identical source against identical state parses to an identical
+        // result (the loader's reproducible-serialization property), and
+        // parsing records nothing — an unrecorded name stays unrecorded
+        // (ADR-0063's purity-includes-resolution pin; the derivation is
+        // deterministic, so the clause VALUES agree either way).
+        let mut a = Machine::new();
+        let mut b = Machine::new();
+        let va = ok_form(string_parse_on(&mut a, "q(X):: p(X) end"));
+        let vb = ok_form(string_parse_on(&mut b, "q(X):: p(X) end"));
+        assert_eq!(va, vb);
+        assert_eq!(a.idents.resolve("q"), None);
+        // An unknown name in a goal parses fine (the v5 derivation resolves
+        // it; dispatch would throw does-not-exist at run time).
+        let _ = ok_form(string_parse_on(&mut a, "never.defined(1)"));
+    }
+
+    #[test]
+    fn uuid_derive_binds_the_v5_derivation() {
+        // The 0-item box whose tag is the derivation — identical to the box
+        // literal's resolution (register's fallback) and to what the engine's
+        // define transaction records for an unrecorded name.
+        let steps = run("uuid.derive(x, \"derive.me\"), box(x, head, items), items = []");
+        assert_eq!(steps.len(), 1);
+        let bindings = steps[0].as_ref().unwrap();
+        let v = bindings
+            .iter()
+            .find(|(n, _)| n == "head")
+            .map(|(_, v)| v.clone())
+            .unwrap();
+        assert_eq!(v, Value::box_(crate::idents::id("derive.me"), Vec::new()));
+        // Non-string input throws.
+        let steps = run("uuid.derive(x, 7)");
+        assert!(steps[0].is_err());
+    }
+
+    #[test]
+    fn typed_commands_carry_code_the_storable_gate_admits_varrefs() {
+        // ADR-0063 decision 5's migration made varrefs-as-data have a
+        // producer: a typed command whose expansion carries a parsed clause
+        // value commits — the write gates discriminate by the scoped/live id
+        // space (ADR-0059 decision 5), not by any-var-leaf. The regression:
+        // the db.transact of a clause value (the define command's payload
+        // shape) must not throw ground/var, and an unmaterialized live
+        // variable still does.
+        let mut m = Machine::new();
+        let form = {
+            let out = VarId::fresh();
+            let args = vec![
+                Term::Var {
+                    name: Some("r".into()),
+                    id: out.clone(),
+                },
+                Term::Str("carry.me(n):: ok(n) end".into()),
+            ];
+            match builtins::string_parse(&mut m, &args, None) {
+                Flow::Proceed => m.subst.get(&out).cloned().expect("bound"),
+                other => panic!("parse flowed: {other:?}"),
+            }
+        };
+        let ValueData::Box { items, .. } = &*form.0 else {
+            panic!("expected the ok wrapper")
+        };
+        let clause = items[0].clone();
+        let entity = crate::ids::now_v7();
+        let triples = vec![
+            (
+                crate::db::Op::Assert,
+                entity,
+                crate::idents::DB_IDENT,
+                Value::string("carry.me".into()),
+            ),
+            (
+                crate::db::Op::Assert,
+                entity,
+                crate::idents::PREDICATE,
+                clause,
+            ),
+        ];
+        m.transact(
+            triples,
+            Value::string("varrefs-as-data commit through the generic write".into()),
+        )
+        .expect("the varref-carrying value commits");
+        // An unmaterialized live variable in a value slot throws at the
+        // predicate layer (assert never binds) — the store's own ground()
+        // would admit the trail, so the decode is the gate.
+        let live = VarId::fresh();
+        let bad_triple = Value::list(vec![
+            Value::box_(crate::ids::now_v7(), Vec::new()),
+            Value::box_(crate::idents::DB_IDENT, Vec::new()),
+            Value::var_trail("live".into(), live),
+        ]);
+        let decoded = builtins::decode_write_triples(&m.subst, &Value::list(vec![bad_triple]));
+        assert!(decoded.is_err(), "a live trail is not storable");
     }
 }

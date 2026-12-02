@@ -237,6 +237,29 @@ async function main() {
     await waitForCanvasMatch(page2, dataFailed);
     check('repl fail() converges across windows', true);
 
+    // ---- the define flow (ADR-0063 decision 5): type a definition, enter
+    // (string.parse classifies it, repl.session.define commits), then call
+    // it — the transcript records input + the defined call's output, and
+    // window 2 converges by replay (definitions are policy-interposable
+    // transactions like any command).
+    const beforeDefine = await deltas(page1);
+    await page1.keyboard.type('sq(n, out):: out = n * n end');
+    await waitForDeltasGE(page1, beforeDefine + 26); // the definition's keystrokes
+    await page1.keyboard.press('Enter'); // the define commit
+    const dataDefined = await waitForCanvasChange(page1, dataFailed);
+    check('repl: a definition buffer defines through the command flow', true);
+    const beforeCall = await deltas(page1);
+    await page1.keyboard.type('sq(7)');
+    await waitForDeltasGE(page1, beforeCall + 5);
+    await page1.keyboard.press('Enter'); // the call evaluates
+    const dataCalled = await waitForCanvasChange(page1, dataDefined);
+    const shotReplCalled = path.join(OUT, 'window1-repl-called.png');
+    await page1.screenshot({ path: shotReplCalled });
+    check('repl: the defined predicate dispatches and prints', true,
+      `${dataCalled.length} bytes; shot window1-repl-called.png`);
+    await waitForCanvasMatch(page2, dataCalled);
+    check('repl define + call converge across windows', true);
+
     await browser.close();
 
     console.log(fails.length ? `\n${fails.length} FAILED` : '\nall rows PASS');

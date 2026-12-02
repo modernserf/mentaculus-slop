@@ -75,7 +75,8 @@ use crate::interp::ir::{Predicate, Term};
 use crate::interp::machine::{Machine, rename_predicate, rename_term};
 use crate::interp::printer;
 use crate::interp::unify::{
-    Subst, deref_value, materialize, resolve_value, resolved, unify_term_value, unify_values,
+    Subst, deref_value, materialize, resolve_value, resolved, storable, unify_term_value,
+    unify_values,
 };
 use crate::value::{Value, ValueData, VarId};
 use std::collections::{HashMap, VecDeque};
@@ -284,6 +285,19 @@ pub const HEAD_NAMES: &[&str] = &[
     // view.source's cell renderer. Feeds the lowering collision check and
     // seeds the printer.
     "string.render",
+    // The read half of the round-trip contract (ADR-0063): source text →
+    // the stored form — ok(goal(clause, names)) / ok(definition(name,
+    // clause)) / the structured parse-error values. Pure; joins the
+    // lowering collision check and the printer seeding like its write-
+    // style sibling.
+    "string.parse",
+    // The language surface of ADR-0023(b)'s derivation: uuid.derive(out,
+    // name) binds out to the name's UUIDv5 derivation — the id every
+    // unrecorded name resolves to (create-by-writing formalized; the
+    // engine's define transaction records that same id). Pure; the
+    // repl.session.define batch derives head and namespace-prefix entity
+    // ids with it (ADR-0063 decision 5).
+    "uuid.derive",
     // The canonical bytes↔text pair (stdlib.md "Strings", decided):
     // the trivial encode and the checked decode (the ok/fail value
     // reading — map.get's precedent). Both feed the lowering collision
@@ -441,6 +455,17 @@ pub const VALUE_HEAD_NAMES: &[&str] = &[
     "db.error.unhandled",
     "db.error.wrapped",
     "db.error.parse",
+    // The parse-error cases (ADR-0063): `string.parse` constructs the
+    // structured fail values — never callable, reserved so constructed
+    // values render by name and resolve to the derivation the builtin
+    // bakes in.
+    "db.error.parse.incomplete",
+    "db.error.parse.invalid",
+    // string.parse's result-form heads (ADR-0063 decision 1): the ok(...)
+    // wrappers' payloads — value shapes the view code decomposes by
+    // unification, never callable.
+    "string.parse.goal",
+    "string.parse.definition",
     // Phase ⑤: the constraint-rejection case (an error *value*, never
     // callable — thrown by the write stand-ins over `TxError::ConstraintViolation`).
     "db.error.constraint",
@@ -2606,6 +2631,381 @@ pub fn string_render(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Fl
     } else {
         Flow::Fail
     }
+}
+
+/// The scoped-renaming walkers `string.parse` serializes through (ADR-0063
+/// decision 2): parse output carries `VarId::scoped` refs — the ADR-0059
+/// decision 5 disjoint id space, the stored form being storable — numbered
+/// deterministically in first-occurrence walk order, so identical source
+/// parses to identical values (the loader's per-clause-compile counter
+/// property applied to the interp lowering's output). The walkers mirror
+/// the machine's alpha-rename walks with a counter instead of fresh mints;
+/// every variant the rename walks is walked here, so new IR variants keep
+/// both in step.
+fn scope_term(map: &mut HashMap<VarId, VarId>, counter: &mut u64, t: &Term) -> Term {
+    match t {
+        Term::Int(i) => Term::Int(*i),
+        Term::Float(f) => Term::Float(*f),
+        Term::Str(s) => Term::Str(s.clone()),
+        Term::Bytes(b) => Term::Bytes(b.clone()),
+        Term::Var { name, id } => Term::Var {
+            name: name.clone(),
+            id: map
+                .entry(id.clone())
+                .or_insert_with(|| {
+                    let s = VarId::scoped(*counter);
+                    *counter += 1;
+                    s
+                })
+                .clone(),
+        },
+        Term::Box { head, items } => Term::Box {
+            head: *head,
+            items: items.iter().map(|i| scope_term(map, counter, i)).collect(),
+        },
+        Term::Map { entries } => Term::Map {
+            entries: entries
+                .iter()
+                .map(|(k, v)| {
+                    (
+                        scope_term(map, counter, k),
+                        v.as_ref().map(|v| scope_term(map, counter, v)),
+                    )
+                })
+                .collect(),
+        },
+        Term::Clause {
+            head,
+            params,
+            body,
+            capture_slots,
+            captures,
+        } => Term::Clause {
+            head: head.as_ref().map(|h| Box::new(scope_term(map, counter, h))),
+            params: params.iter().map(|p| scope_term(map, counter, p)).collect(),
+            capture_slots: capture_slots
+                .iter()
+                .map(|p| scope_term(map, counter, p))
+                .collect(),
+            captures: captures
+                .iter()
+                .map(|p| scope_term(map, counter, p))
+                .collect(),
+            body: body
+                .iter()
+                .map(|g| scope_predicate(map, counter, g))
+                .collect(),
+        },
+    }
+}
+
+fn scope_predicate(map: &mut HashMap<VarId, VarId>, counter: &mut u64, g: &Predicate) -> Predicate {
+    match g {
+        Predicate::Call { head, args } => Predicate::Call {
+            head: head.clone(),
+            args: args.iter().map(|a| scope_term(map, counter, a)).collect(),
+        },
+        Predicate::Conj(gs) => Predicate::Conj(
+            gs.iter()
+                .map(|g| scope_predicate(map, counter, g))
+                .collect(),
+        ),
+        Predicate::Define { name, clause } => Predicate::Define {
+            name: name.clone(),
+            clause: scope_term(map, counter, clause),
+        },
+        Predicate::IfElse {
+            try_predicates,
+            then_predicates,
+            else_predicates,
+        } => Predicate::IfElse {
+            try_predicates: try_predicates
+                .iter()
+                .map(|g| scope_predicate(map, counter, g))
+                .collect(),
+            then_predicates: then_predicates
+                .iter()
+                .map(|g| scope_predicate(map, counter, g))
+                .collect(),
+            else_predicates: else_predicates
+                .iter()
+                .map(|g| scope_predicate(map, counter, g))
+                .collect(),
+        },
+        Predicate::Witness { owner } => Predicate::Witness { owner: *owner },
+        Predicate::Yield => Predicate::Yield,
+        Predicate::Catch {
+            pattern,
+            handler_body,
+            body,
+        } => Predicate::Catch {
+            pattern: scope_term(map, counter, pattern),
+            handler_body: handler_body
+                .iter()
+                .map(|g| scope_predicate(map, counter, g))
+                .collect(),
+            body: body
+                .iter()
+                .map(|g| scope_predicate(map, counter, g))
+                .collect(),
+        },
+        Predicate::Provide {
+            pattern,
+            handler_body,
+            body,
+        } => Predicate::Provide {
+            pattern: scope_term(map, counter, pattern),
+            handler_body: handler_body
+                .iter()
+                .map(|g| scope_predicate(map, counter, g))
+                .collect(),
+            body: body
+                .iter()
+                .map(|g| scope_predicate(map, counter, g))
+                .collect(),
+        },
+        Predicate::HandlerExit { receiver } => Predicate::HandlerExit {
+            receiver: *receiver,
+        },
+        Predicate::ProvideExit { receiver } => Predicate::ProvideExit {
+            receiver: *receiver,
+        },
+    }
+}
+
+/// The structured parse-failure value (ADR-0063 decision 1): `fail(case)`
+/// where the case is a `db.error.parse.incomplete(message, span)` /
+/// `db.error.parse.invalid(message, span)` box — the ADR-0028 checked-decode
+/// reading, the span a `[start, end]` byte-offset list (ADR-0030's units).
+fn parse_fail(incomplete: bool, message: &str, start: usize, end: usize) -> Value {
+    let case = crate::idents::id(if incomplete {
+        "db.error.parse.incomplete"
+    } else {
+        "db.error.parse.invalid"
+    });
+    let error = Value::box_(
+        case,
+        vec![
+            Value::string(message.to_string()),
+            Value::list(vec![Value::int(start as i64), Value::int(end as i64)]),
+        ],
+    );
+    Value::box_(crate::idents::id("fail"), vec![error])
+}
+
+/// `string.parse/2` — `string.parse(result, source)` (ADR-0063): the read
+/// half of the round-trip contract, pairing with `string.render`'s writeq
+/// direction. Pure, deterministic, exactly one solution for string input:
+/// `ok(string.parse.goal(clause, names))` for a goal buffer, `ok(
+/// string.parse.definition(name, clause))` for exactly one definition item,
+/// `fail(...)` with the structured `db.error.parse.*` value otherwise —
+/// parse failure is an expected condition, never a throw. A non-string
+/// input throws `type_mismatch` (string.concat's discipline).
+///
+/// The forms are the stored form: a goal lowers to `clause(params, body)`
+/// whose params are exactly its named top-level variables as scoped varrefs
+/// in first-occurrence order, positionally aligned with `names` — so env
+/// seeding is apply's argument list and goals and definitions are one value
+/// type. Lowering runs against a SNAPSHOT of the ident table: resolution is
+/// the pure read of committed state (forward hit, else the v5 derivation),
+/// and parse records nothing — the CLI's registration habit stays a
+/// CLI-loop concern.
+pub fn string_parse(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let sv = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::String(src) = &*sv.0 else {
+        return Flow::Throw(type_mismatch("string", sv.type_name()));
+    };
+    let len = src.len();
+    let invalid = |message: String| parse_fail(false, &message, 0, len);
+    // 1. Parse — the first error's classification is the buffer's (recovery
+    //    is engine behavior; the fail value carries it structured).
+    let items = match crate::parser::parse_top(src) {
+        Ok(items) => items,
+        Err(errors) => {
+            let e = &errors[0];
+            return unify_out(
+                m,
+                &args[0],
+                parse_fail(e.incomplete, &e.message, e.span.start, e.span.end),
+            );
+        }
+    };
+    // 2. Classify (ADR-0063 decision 4): one form per buffer — a goal, or
+    //    exactly one definition item; a mixture is invalid.
+    let defs = items
+        .iter()
+        .filter(|i| matches!(i.node, crate::ast::Ast::BoxClause(..)))
+        .count();
+    if defs == 1 && items.len() != 1 {
+        return unify_out(
+            m,
+            &args[0],
+            invalid(
+                "a source buffer parses to one form: a goal, or exactly one definition item".into(),
+            ),
+        );
+    }
+    // 3. Lower against the ident snapshot; lowering errors are invalid-class
+    //    parse failures (builtin-head collisions, splat misuse, catch shape).
+    let mut idents = m.idents.clone();
+    let (predicate, named) = match crate::interp::lower::lower(&items, &mut idents) {
+        Ok(pair) => pair,
+        Err(e) => {
+            return unify_out(m, &args[0], invalid(e.to_string()));
+        }
+    };
+    let mut map: HashMap<VarId, VarId> = HashMap::new();
+    let mut counter = 0u64;
+    let result = if defs == 1 {
+        // The definition form: the HEADLESS stored shape — clause(params,
+        // predicates, capture pairs) — the loader's definition serialization,
+        // which define_transact stores and stored_clause_body reconstructs.
+        // The lowered term carries its head for display; the stored form's
+        // params list is the arity carrier. Scoped numbering runs params
+        // first, then the body (the loader's per-clause-compile order).
+        let Predicate::Conj(gs) = &predicate else {
+            debug_assert!(false, "lower returns a conjunction");
+            return unify_out(m, &args[0], invalid("internal: no lowered form".into()));
+        };
+        let mut def = gs.iter().filter_map(|g| match g {
+            Predicate::Define { name, clause } => Some((name, clause)),
+            _ => None,
+        });
+        let Some((name, clause)) = def.next() else {
+            debug_assert!(false, "classification guarantees one definition");
+            return unify_out(m, &args[0], invalid("internal: no definition".into()));
+        };
+        let Term::Clause {
+            params,
+            body,
+            capture_slots,
+            captures,
+            ..
+        } = clause
+        else {
+            debug_assert!(false, "Define carries a clause term");
+            return unify_out(
+                m,
+                &args[0],
+                invalid("internal: non-clause definition".into()),
+            );
+        };
+        let sp: Vec<Term> = params
+            .iter()
+            .map(|p| scope_term(&mut map, &mut counter, p))
+            .collect();
+        let sb: Vec<Predicate> = body
+            .iter()
+            .map(|g| scope_predicate(&mut map, &mut counter, g))
+            .collect();
+        let ssl: Vec<Term> = capture_slots
+            .iter()
+            .map(|p| scope_term(&mut map, &mut counter, p))
+            .collect();
+        let sc: Vec<Term> = captures
+            .iter()
+            .map(|p| scope_term(&mut map, &mut counter, p))
+            .collect();
+        let headless = Term::Clause {
+            head: None,
+            params: sp,
+            body: sb,
+            capture_slots: ssl,
+            captures: sc,
+        };
+        let Some(value) = materialize(&Subst::default(), &headless) else {
+            return unify_out(
+                m,
+                &args[0],
+                invalid(
+                    "the definition exceeds the stored form's grammar (a bindable map key)".into(),
+                ),
+            );
+        };
+        Value::box_(
+            crate::idents::id("string.parse.definition"),
+            vec![Value::string(name.clone()), value],
+        )
+    } else {
+        // The goal form: the named top-level variables ARE the clause's
+        // parameters — scoped ids assigned in named (first-occurrence) order
+        // first, then the body walk — positionally aligned with `names`.
+        // apply(args, clause) seeds the env by unifying args against the
+        // params; a solution's bindings read back in those same args
+        // (ADR-0062 decision 3's SWI semantics, zero new machinery).
+        let Predicate::Conj(preds) = &predicate else {
+            debug_assert!(false, "lower returns a conjunction");
+            return unify_out(m, &args[0], invalid("internal: no lowered form".into()));
+        };
+        let mut named_terms = Vec::with_capacity(named.len());
+        let mut names = Vec::with_capacity(named.len());
+        for (name, vid) in &named {
+            let scoped = map
+                .entry(vid.clone())
+                .or_insert_with(|| {
+                    let s = VarId::scoped(counter);
+                    counter += 1;
+                    s
+                })
+                .clone();
+            named_terms.push(Term::Var {
+                name: Some(name.clone()),
+                id: scoped,
+            });
+            names.push(Value::string(name.clone()));
+        }
+        let body: Vec<Predicate> = preds
+            .iter()
+            .map(|g| scope_predicate(&mut map, &mut counter, g))
+            .collect();
+        let clause_term = Term::Clause {
+            head: None,
+            params: named_terms,
+            body,
+            capture_slots: Vec::new(),
+            captures: Vec::new(),
+        };
+        let Some(clause_value) = materialize(&Subst::default(), &clause_term) else {
+            return unify_out(
+                m,
+                &args[0],
+                invalid("the goal exceeds the stored form's grammar (a bindable map key)".into()),
+            );
+        };
+        Value::box_(
+            crate::idents::id("string.parse.goal"),
+            vec![clause_value, Value::list(names)],
+        )
+    };
+    // The ok/fail wrapper (ADR-0028's checked-decode reading): the outcome is
+    // a value, so callers branch on it without losing the solution.
+    unify_out(m, &args[0], ok_value(result))
+}
+
+/// `uuid.derive/2` — `uuid.derive(out, name)` (ADR-0063 decision 5): the
+/// name's UUIDv5 derivation — the id every unrecorded name resolves to
+/// (ADR-0023(b)'s fallback; the engine's define transaction records that
+/// same id, create-by-writing formalized). Pure, deterministic, exactly one
+/// solution for string input; out unifies with the 0-item uuid box. The
+/// repl.session.define batch derives head and namespace-prefix entity ids
+/// with it, keeping the batch pure and coherent with the parsed clause's
+/// internal self-call resolutions. A non-string input throws type_mismatch.
+pub fn uuid_derive(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let nv = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::String(name) = &*nv.0 else {
+        return Flow::Throw(type_mismatch("string", nv.type_name()));
+    };
+    unify_out(
+        m,
+        &args[0],
+        Value::box_(crate::idents::id(name), Vec::new()),
+    )
 }
 
 /// `string.utf8.encode/2` — `string.utf8.encode(out, s)`: the UTF-8 bytes
@@ -5318,15 +5718,17 @@ pub(crate) fn decode_write_triples(
         };
         // Ground-before-assert at the predicate layer (database.md: "a transaction
         // never contains an unbound var; every variable must materialize
-        // before assert"): fully resolve the value slot and reject any
-        // remaining var leaf. `Value::ground()` alone cannot do this — an
-        // unbound predicate variable materializes to an id-carrying trail, which
-        // the value model counts as ground (a storable varref) — but in v1
-        // varrefs-as-data have no producer, so any surviving leaf is an
-        // unmaterialized variable and the write is rejected (assert never
-        // binds). The stored value is the fully resolved one.
+        // before assert"): fully resolve the value slot, then reject any
+        // remaining var leaf that is not a STORED varref. `Value::ground()`
+        // alone cannot do this — an unbound predicate variable materializes to
+        // an id-carrying trail, which the value model counts as ground — and
+        // `resolved()` rejects too much: the define migration (ADR-0063
+        // decision 5) gave varrefs-as-data their first producer, so the
+        // scoped/live id space (ADR-0059 decision 5) is the discriminator —
+        // a scoped leaf is parsed code (storable), an unscoped leaf an
+        // unmaterialized variable (assert never binds).
         let rv = resolve_value(subst, &triple_items[2]);
-        if !resolved(subst, &rv) {
+        if !storable(&rv) {
             return Err(type_mismatch("ground", "var"));
         }
         triples.push((e, a, rv));
@@ -5387,7 +5789,7 @@ pub(crate) fn decode_op_batch(
             return Err(bad(offending.type_name()));
         };
         let rv = resolve_value(subst, &quad_items[3]);
-        if !resolved(subst, &rv) {
+        if !storable(&rv) {
             return Err(type_mismatch("ground", "var"));
         }
         batch.push((op, e, a, rv));

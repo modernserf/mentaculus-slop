@@ -5472,6 +5472,93 @@ string.render(
     end
 )
 
+string.parse(
+    db.doc([
+        text.para([
+            "Source text to the stored form: ",
+            text.code("string.parse(result, source)"),
+            " is the read half of the round-trip contract, pairing with ",
+            text.code("string.render"),
+            "'s writeq direction (",
+            text.link("adr/0063-string-parse.md", ["ADR-0063"]),
+            "). Pure, deterministic, exactly one solution for string input; the outcome is a value — the ADR-0028 checked-decode reading — so callers branch on it without losing the solution: parse failure is an expected condition, never a throw. A non-string input throws db.error.type_mismatch."
+        ])
+        text.para([
+            "The result union has four shapes: ",
+            text.code("ok(string.parse.goal(clause, names))"),
+            " for a goal buffer, ",
+            text.code("ok(string.parse.definition(name, clause))"),
+            " for exactly one definition item, and ",
+            text.code("fail(db.error.parse.incomplete(message, span))"),
+            " / ",
+            text.code("fail(db.error.parse.invalid(message, span))"),
+            " otherwise — incomplete meaning exhaustion (more input could fix the prefix), invalid meaning no continuation can. One form per buffer: a mixed buffer is invalid. Lowering runs against a snapshot of the ident table — resolution is the pure read of committed state (a forward db.ident hit, else the UUIDv5 derivation), and parse records nothing."
+        ])
+        text.para([
+            "Both success forms are the stored form: a goal lowers to a clause whose parameters are exactly its named top-level variables (scoped varrefs, first-occurrence order, positionally aligned with names), a definition lowers to the loader's headless serialization — so env seeding is apply's argument list, goals and definitions are one value type, and parsed code is db.datom-readable, string.render-printable code."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        string.parse(r, "x = 1 + 2")
+        ok(string.parse.goal(c, ns)) = r
+        ns = ["x"]
+        apply([X], c)
+        test.eq(3, X)
+        string.parse(rd, "double.up(n, out):: out = n + n end")
+        ok(string.parse.definition(dn, dc)) = rd
+        test.eq("double.up", dn)
+        apply([21, D], dc)
+        test.eq(42, D)
+        string.parse(ri, "foo(")
+        fail(db.error.parse.incomplete(_, _)) = ri
+        string.parse(rinv, "foo(1))")
+        fail(db.error.parse.invalid(_, _)) = rinv
+        string.parse(rm, "p(x):: x = 1 end bar(2)")
+        fail(db.error.parse.invalid(_, _)) = rm
+    end
+)
+
+string.parse.goal(
+    db.doc([
+        text.para([
+            "The goal form of ",
+            text.code("string.parse"),
+            "'s result: ",
+            text.code("string.parse.goal(clause, names)"),
+            " — the buffer lowered to the stored form with the named top-level variables as the clause's parameters (",
+            text.link("adr/0063-string-parse.md", ["ADR-0063"]),
+            " decision 2). The clause is the anonymous serialization shape ",
+            text.code("clause(params, predicates, capture-pairs)"),
+            "; its variable slots carry the scoped varref shape (ADR-0059 decision 5's stored id space), so the value is storable. names is the list of the parameters' names in the same first-occurrence order — ",
+            text.code("_"),
+            " placeholders excluded, repeated names deduplicated."
+        ])
+        text.para([
+            "The execution interface: apply's argument list seeds the named variables against the params (a solution's bindings read back in the same args), which is ADR-0062 decision 3's SWI env semantics with no new machinery. The parked-stream boundary does not move — apply runs inside one invocation; `;` stays boundary-held."
+        ])
+    ])
+    db.shape([box(), list.of(string())])
+)
+
+string.parse.definition(
+    db.doc([
+        text.para([
+            "The definition form of ",
+            text.code("string.parse"),
+            "'s result: ",
+            text.code("string.parse.definition(name, clause)"),
+            " — a buffer of exactly one definition item, lowered to the loader's headless serialization (the params list is the arity carrier; ",
+            text.link("adr/0063-string-parse.md", ["ADR-0063"]),
+            " decision 3). The head carries its name string, not an id: a goal calling an unrecorded name has a defined reading (the ADR-0023 v5 fallback), but a definition site creates the record — identity belongs to the define path, which derives it with ",
+            text.code("uuid.derive"),
+            "."
+        ])
+    ])
+    db.shape([string(), box()])
+)
+
 string.length(
     db.doc([
         text.para([
@@ -6242,6 +6329,64 @@ db.error.unhandled(
         end
     end)
 
+db.error.parse.incomplete(
+    db.doc([
+        text.para([
+            "Parse-error case: source text failed to parse because it is exhausted — the input ran out where more could have continued it (an unclosed bracket, an unterminated string, a ",
+            text.code("::"),
+            " or ",
+            text.code("try"),
+            " awaiting its ",
+            text.code("end"),
+            "), so a longer input could still parse (",
+            text.link("adr/0063-string-parse.md", ["ADR-0063"]),
+            " decision 4). ",
+            text.code("db.shape([string(), [int(), int()]])"),
+            ": slot 0 the parser's message, slot 1 the span as a [start, end] byte-offset list (ADR-0030's units). The classification fully subsumes the retired continuation heuristic — the REPL's enter decision consumes it (incomplete → keep editing)."
+        ])
+        text.para([
+            "A ",
+            text.code("db.schema(db.error())"),
+            " case extending db.error via db.schema.extends; implements db.error.message. Produced by ",
+            text.code("string.parse"),
+            "; never reaches the transcript on its own — enter keeps editing instead of submitting it."
+        ])
+    ])
+    db.schema(db.error())
+    db.schema.extends(db.error())
+    db.shape([string(), [int(), int()]])
+
+    db.error.message(msg, db.error.parse.incomplete(m, _))::
+        string.concat(msg, "incomplete input: ", m)
+    end
+)
+
+db.error.parse.invalid(
+    db.doc([
+        text.para([
+            "Parse-error case: source text failed to parse and no continuation can fix the prefix — an unexpected token, a malformed literal, a mixed buffer (",
+            text.link("adr/0063-string-parse.md", ["ADR-0063"]),
+            " decision 4). ",
+            text.code("db.shape([string(), [int(), int()]])"),
+            ": slot 0 the parser's message, slot 1 the span as a [start, end] byte-offset list. The submit batch records the value as an error entry beside the input entry — the transcript records what was typed, malformed or not; the view renders it through this message clause."
+        ])
+        text.para([
+            "A ",
+            text.code("db.schema(db.error())"),
+            " case extending db.error via db.schema.extends; implements db.error.message. Produced by ",
+            text.code("string.parse"),
+            "."
+        ])
+    ])
+    db.schema(db.error())
+    db.schema.extends(db.error())
+    db.shape([string(), [int(), int()]])
+
+    db.error.message(msg, db.error.parse.invalid(m, _))::
+        string.concat(msg, "parse error: ", m)
+    end
+)
+
 db.error.wrapped(
     db.doc([
         text.para([
@@ -6843,6 +6988,37 @@ uuid.now(
 
     test()::
         test.ok([a, b]:: use(uuid.now(a)), use(uuid.now(b)), box(a), box(b), a != b end)
+    end
+)
+
+uuid.derive(
+    db.doc([
+        text.para([
+            "Derivation surface: ",
+            text.code("uuid.derive(out, name)"),
+            " binds out to the name's UUIDv5 derivation — the id every unrecorded name resolves to (ADR-0023(b)'s fallback; the engine's define transaction records that same id, create-by-writing formalized). Pure, deterministic, exactly one solution for string input; out unifies with the 0-item uuid box (ADR-0019's shape). A non-string input throws db.error.type_mismatch."
+        ])
+        text.para([
+            "The repl.session.define batch derives head and namespace-prefix entity ids with it (",
+            text.link("adr/0063-string-parse.md", ["ADR-0063"]),
+            " decision 5), keeping the batch pure and coherent with the parsed clause's internal self-call resolutions — a recursive define's body calls the same derivation the record names. See ",
+            text.link("stdlib.md § Uuids", ["Uuids in stdlib.md"]),
+            "."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        uuid.derive(x, "derive.me")
+        uuid.derive(y, "derive.me")
+        test.eq(x, y)
+        box(x, h, items)
+        items = []
+        catch(uuid.derive(bad, 7)::
+            ok()
+        end, [
+            db.error.type_mismatch(exp, got):: test.eq("string", exp) end
+        ])
     end
 )
 
@@ -7830,7 +8006,7 @@ repl.session.submit(
     db.doc([
         text.para([
             "The enter commit: ",
-            text.code("repl.session.submit(session, entry)"),
+            text.code("repl.session.submit(session, entry, error_entry)"),
             " appends the buffer as an ",
             text.code("repl.entry.input"),
             " entry (seq = counter + 1, computed purely in the batch), clears the buffer, resets the caret and anchor, and advances the counter. This command only records the intent — the evaluation itself is boundary-performed, the driver answering the stamped command (",
@@ -7838,17 +8014,32 @@ repl.session.submit(
             " decision 4)."
         ])
         text.para([
+            "The batch classifies the buffer with ",
+            text.code("string.parse"),
+            " (",
+            text.link("adr/0063-string-parse.md", ["ADR-0063"]),
+            " decision 6's no-veto rule): a parse-ok buffer appends the input entry alone; a parse failure appends the input entry plus an ",
+            text.code("repl.entry.error"),
+            " entry carrying the structured ",
+            text.code("db.error.parse.*"),
+            " value at seq counter + 2 (the counter advances past it) — the transcript records what was typed, malformed or not. The rule is structural: the batch branches on the classification and never gates the input entry's append on the parse succeeding — a zero-solution expansion is a silent veto, and vetoing would erase the intent from the log. The driver's own parse is demoted to defense: batch and driver run the same parser over the same state, so the batch's record is authoritative."
+        ])
+        text.para([
             "The ",
             text.code("entry"),
-            " item makes this the first command vocabulary that creates entities: ",
+            " and ",
+            text.code("error_entry"),
+            " items make this command vocabulary that creates entities: ",
             text.code("uuid.now"),
-            " is a send (the entropy base handler) and a batch clause is pure — it cannot send — so the executing view mints the entry id at gesture time and hands it in, the view-as-application-service division applied to identity. Entity creation by command is a pattern: mint at the gesture, pass in the items."
+            " is a send (the entropy base handler) and a batch clause is pure — it cannot send — so the executing view mints the ids at gesture time and hands them in, the view-as-application-service division applied to identity (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "). The error id is minted unconditionally and used only when the parse failed; an unused id writes nothing. Entity creation by command is a pattern: mint at the gesture, pass in the items."
         ])
     ])
     db.schema(db.command())
-    db.shape([repl.session(), repl.entry()])
+    db.shape([repl.session(), repl.entry(), repl.entry()])
 
-    db.command.batch(batch, session, entry)::
+    db.command.batch(batch, session, entry, error_entry)::
         try db.datom(session, repl.session.input(), src)
         then try src = ""
              then input_moves = []
@@ -7857,7 +8048,8 @@ repl.session.submit(
                  [db.op.assert(), session, repl.session.input(), ""]
              ]
              end
-        else input_moves = [[db.op.assert(), session, repl.session.input(), ""]]
+        else src = ""
+             input_moves = [[db.op.assert(), session, repl.session.input(), ""]]
         end
         try db.datom(session, repl.session.caret(), old_caret)
         then try old_caret = 0
@@ -7879,25 +8071,44 @@ repl.session.submit(
              end
         else anchor_moves = [[db.op.assert(), session, repl.session.anchor(), 0]]
         end
-        try db.datom(session, repl.session.seq(), n)
-        then next = n + 1
-             seq_moves = [
-                 [db.op.retract(), session, repl.session.seq(), n]
-                 [db.op.assert(), session, repl.session.seq(), next]
-             ]
-        else next = 1
-             seq_moves = [[db.op.assert(), session, repl.session.seq(), next]]
+        try db.datom(session, repl.session.seq(), base)
+        then ok()
+        else base = 0
         end
-        entry_moves = [
+        string.parse(pr, src)
+        try fail(_) = pr
+        then ec = 1
+        else ec = 0
+        end
+        next = base + 1
+        last = base + 1 + ec
+        try db.datom(session, repl.session.seq(), base)
+        then seq_moves = [
+            [db.op.retract(), session, repl.session.seq(), base]
+            [db.op.assert(), session, repl.session.seq(), last]
+        ]
+        else seq_moves = [[db.op.assert(), session, repl.session.seq(), last]]
+        end
+        input_entry_moves = [
             [db.op.assert(), entry, repl.entry.session(), session]
             [db.op.assert(), entry, repl.entry.seq(), next]
             [db.op.assert(), entry, repl.entry.kind(), repl.entry.input()]
             [db.op.assert(), entry, repl.entry.value(), src]
         ]
-        list.append(a, input_moves, caret_moves)
-        list.append(b, a, anchor_moves)
-        list.append(c, b, seq_moves)
-        list.append(batch, entry_moves, c)
+        try fail(ev) = pr
+        then error_moves = [
+            [db.op.assert(), error_entry, repl.entry.session(), session]
+            [db.op.assert(), error_entry, repl.entry.seq(), last]
+            [db.op.assert(), error_entry, repl.entry.kind(), repl.entry.error()]
+            [db.op.assert(), error_entry, repl.entry.value(), ev]
+        ]
+        else error_moves = []
+        end
+        list.append(a, input_entry_moves, input_moves)
+        list.append(b, a, caret_moves)
+        list.append(c, b, anchor_moves)
+        list.append(d, c, seq_moves)
+        list.append(batch, d, error_moves)
     end
 
     test()::
@@ -7910,8 +8121,9 @@ repl.session.submit(
             [s, repl.session.seq(), 2]
         ])
         uuid.now(e)
+        uuid.now(er)
         db.datom(repl.session.submit(), db.command.batch(), clause)
-        apply([batch, s, e], clause)
+        apply([batch, s, e, er], clause)
         next = 2 + 1
         test.eq([
             [db.op.assert(), e, repl.entry.session(), s]
@@ -7927,20 +8139,25 @@ repl.session.submit(
             [db.op.retract(), s, repl.session.seq(), 2]
             [db.op.assert(), s, repl.session.seq(), next]
         ], batch)
-        db.command.execute(_, repl.session.submit(s, e))
+        db.command.execute(_, repl.session.submit(s, e, er))
         test.ok(db.datom(e, repl.entry.value(), "1 + 2"))
         test.ok(db.datom(e, repl.entry.kind(), repl.entry.input()))
         db.datom(s, repl.session.seq(), sn)
         test.eq(3, sn)
         test.ok(db.datom(s, repl.session.caret(), 0))
+        // a parse-invalid buffer: the input entry plus the structured error
+        // entry, the counter advancing past both (the no-veto rule)
         uuid.now(e2)
+        uuid.now(er2)
         db.retract(_, [[s, repl.session.input(), ""], [s, repl.session.caret(), 0]])
-        db.transact(_, [[s, repl.session.input(), "x"], [s, repl.session.caret(), 1]])
-        db.command.execute(_, repl.session.submit(s, e2))
+        db.transact(_, [[s, repl.session.input(), "x = )"], [s, repl.session.caret(), 5]])
+        db.command.execute(_, repl.session.submit(s, e2, er2))
+        test.ok(db.datom(e2, repl.entry.value(), "x = )"))
+        test.ok(db.datom(er2, repl.entry.kind(), repl.entry.error()))
+        db.datom(er2, repl.entry.value(), ev)
+        db.error.parse.invalid(_, _) = ev
         db.datom(s, repl.session.seq(), sn2)
-        test.eq(4, sn2)
-        db.datom(e2, repl.entry.seq(), es)
-        test.eq(4, es)
+        test.eq(5, sn2)
     end
 )
 repl.session.next(
@@ -8019,6 +8236,128 @@ repl.session.eval(
         db.datom(repl.session.eval(), db.command.batch(), clause)
         apply([batch, s, e], clause)
         test.eq([], batch)
+    end
+)
+
+repl.session.define.prefix.moves(
+    db.id("01a2380a-54fe-7743-9f79-67dfe8190e8b")
+    db.doc([
+        text.para([
+            "The define batch's namespace-prefix walk: ",
+            text.code("repl.session.define.prefix.moves(out, parts, i, n)"),
+            " collects the assert moves for every unrecorded proper prefix of a dotted name — parts is the dot-split name, i the current prefix length, n the part count. Prefix \"a.b.c\" yields stems \"a\" and \"a.b\" (the full name is the head's own move, not a prefix); a stem already recorded writes nothing (the no-op suppression). Each stem's entity is its UUIDv5 derivation (",
+            text.code("uuid.derive"),
+            " — ADR-0023(b)'s create-by-writing rule, the same id the engine's define transaction records), satisfying ADR-0047's existence constraint batch-locally in the same transaction. Pure — db.datom reads and uuid.derive only."
+        ])
+    ])
+    [out, parts, i, n]::
+        try i >= n
+        then out = []
+        else taken = [part for range.to(k, 0, i), list.at(part, parts, k)]
+             string.join(stem, taken, ".")
+             try db.datom(stem_entity, db.ident(), stem)
+             then moves = []
+             else uuid.derive(stem_entity, stem)
+                  moves = [[db.op.assert(), stem_entity, db.ident(), stem]]
+             end
+             i1 = i + 1
+             repl.session.define.prefix.moves(rest, parts, i1, n)
+             list.append(out, moves, rest)
+        end
+    end
+
+    test()::
+        uuid.derive(e1, "deep")
+        repl.session.define.prefix.moves(moves, ["deep", "define"], 1, 2)
+        test.eq([[db.op.assert(), e1, db.ident(), "deep"]], moves)
+        repl.session.define.prefix.moves(none, ["deep", "define"], 2, 2)
+        test.eq([], none)
+    end
+)
+
+repl.session.define(
+    db.id("01a2380a-54fe-7743-9f79-67e07188c384")
+    db.doc([
+        text.para([
+            "The define commit: ",
+            text.code("repl.session.define(session, name, definition)"),
+            " stores a parsed definition — the enter handler's reading of a definition-form buffer (",
+            text.code("string.parse"),
+            "'s definition form; ",
+            text.link("adr/0063-string-parse.md", ["ADR-0063"]),
+            " decision 5). The pure batch computes ADR-0048 stage 3's exact datoms: the db.ident record for the head (the recorded entity when the name is taken — define replaces the arity family on the same entity; its UUIDv5 derivation via ",
+            text.code("uuid.derive"),
+            " when unrecorded — coherent with the parsed clause's internal self-call resolutions, so a recursive define's body calls the id the record names), ident records for missing namespace prefixes (",
+            text.link(repl.session.define.prefix.moves()),
+            ", ADR-0047's existence constraint satisfied batch-locally), the ",
+            text.code("predicate()"),
+            " clause assert, and the retracts of the arity family it replaces. An identical re-definition writes nothing (the batch suppression)."
+        ])
+        text.para([
+            "This moves REPL defines onto the command flow — amending ADR-0049 decision 5: definitions are policy-interposable (a provide on the commit head vetoes or redirects them like any write), and the transaction stamps the command box. The engine's Predicate::Define arm remains the CLI's path. The transaction is the executing view's db.command.execute call — one command, one transaction; the ident sync registers the name, and the defined predicate dispatches immediately."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([repl.session(), string(), box()])
+
+    db.command.batch(batch, session, name, definition)::
+        try db.datom(head, db.ident(), name)
+        then head_move = []
+        else uuid.derive(head, name)
+             head_move = [[db.op.assert(), head, db.ident(), name]]
+        end
+        string.split(parts, name, ".")
+        list.length(np, parts)
+        repl.session.define.prefix.moves(pmoves, parts, 1, np)
+        clause(params_list, _, _) = definition
+        list.length(arity, params_list)
+        family = [
+            [db.op.retract(), head, predicate(), existing]
+            for db.datom(head, predicate(), existing)
+                clause(fparams, _, _) = existing
+                list.length(fa, fparams)
+                fa = arity
+                existing != definition
+        ]
+        list.count(sc, [_]:: db.datom(head, predicate(), definition) end)
+        try sc = 0
+        then clause_move = [[db.op.assert(), head, predicate(), definition]]
+        else clause_move = []
+        end
+        list.append(a, head_move, pmoves)
+        list.append(b, a, family)
+        list.append(batch, b, clause_move)
+    end
+
+    test()::
+        uuid.now(s)
+        string.parse(rd, "define.test.thing(n, out):: out = n + 1 end")
+        ok(string.parse.definition(tn, td)) = rd
+        test.eq("define.test.thing", tn)
+        db.datom(repl.session.define(), db.command.batch(), batch_clause)
+        apply([batch, s, tn, td], batch_clause)
+        list.length(bl, batch)
+        test.eq(4, bl)
+        db.command.execute(_, repl.session.define(s, tn, td))
+        test.ok(db.datom(_, db.ident(), "define.test.thing"))
+        test.ok(db.datom(_, db.ident(), "define.test"))
+        // the stored clause dispatches: reconstruct through the ident
+        // record and call it via apply
+        db.datom(head2, db.ident(), tn)
+        db.datom(head2, predicate(), stored)
+        apply([1, out], stored)
+        test.eq(2, out)
+        list.count(before, [_]:: db.datom(head2, predicate(), td) end)
+        db.command.execute(_, repl.session.define(s, tn, td))
+        list.count(after, [_]:: db.datom(head2, predicate(), td) end)
+        test.eq(before, after)
+        string.parse(r2, "define.test.thing(n, out):: out = n + 10 end")
+        ok(string.parse.definition(_, td2)) = r2
+        db.command.execute(_, repl.session.define(s, tn, td2))
+        test.fail(db.datom(head2, predicate(), td))
+        db.datom(head2, predicate(), stored2)
+        apply([1, out2], stored2)
+        test.eq(11, out2)
     end
 )
 view.repl.cell(
@@ -8335,14 +8674,22 @@ view.repl.enter(
         text.para([
             "The enter key's reading (",
             text.link("adr/0062-repl-session.md", ["ADR-0062"]),
-            " decision 5): an empty buffer requests the parked evaluation's next solution — enter again is `;` — a buffer that fails the continuation check submits (the intent lands as an ",
-            text.code("repl.entry.input"),
-            " entry, the id minted at the gesture), and an incomplete buffer inserts the newline and keeps editing. Terminal muscle memory: the field is one key for everything."
+            " decision 5, upgraded per ",
+            text.link("adr/0063-string-parse.md", ["ADR-0063"]),
+            " decision 6): the buffer parses with ",
+            text.code("string.parse"),
+            " — a goal submits (the id minted at the gesture), a definition executes ",
+            text.code("repl.session.define"),
+            " (defines ride the command flow), an incomplete classification inserts the newline and keeps editing, and an invalid classification submits anyway so the transcript records the error (the submit batch appends the structured ",
+            text.code("db.error.parse.*"),
+            " entry beside the input entry). An empty buffer requests the parked evaluation's next solution — enter again is `;`. Terminal muscle memory: the field is one key for everything."
         ])
         text.para([
-            "The continuation check drains before it branches: ",
+            "Single-solution by construction, with no drain: the decision's condition is ",
+            text.code("string.parse"),
+            " — a deterministic builtin yielding exactly one solution — unified against a shape, so no parked alternatives step at the write send's detour. (The retired continuation scanner needed the ",
             text.code("list.count"),
-            " joins the scanner's forked alternatives to quiescence and the try's condition is the count unification — a user-clause condition would leave the scan's parked alternatives stepping at the write send's detour, where a second solution flows through the then-branch on its spawn snapshot and commits stale state (the single-solution discipline's collection half: the search must be exhausted before the first effect)."
+            " drain because a user-clause condition left forked alternatives; the real parse needs none.)"
         ])
     ])
     [session]::
@@ -8352,11 +8699,20 @@ view.repl.enter(
         end
         try s = ""
         then db.command.execute(_, repl.session.next(session))
-        else list.count(ks, [_]:: view.repl.needs_continuation(s) end)
-             try ks > 0
-             then view.repl.insert(session, "\n")
-             else uuid.now(entry)
-                  db.command.execute(_, repl.session.submit(session, entry))
+        else string.parse(r, s)
+             try ok(string.parse.goal(_, _)) = r
+             then uuid.now(entry)
+                  uuid.now(error_entry)
+                  db.command.execute(_, repl.session.submit(session, entry, error_entry))
+             else try ok(string.parse.definition(name, definition)) = r
+                  then db.command.execute(_, repl.session.define(session, name, definition))
+                  else try fail(db.error.parse.incomplete(_, _)) = r
+                       then view.repl.insert(session, "\n")
+                       else uuid.now(entry)
+                            uuid.now(error_entry)
+                            db.command.execute(_, repl.session.submit(session, entry, error_entry))
+                       end
+                  end
              end
         end
     end
@@ -8370,9 +8726,25 @@ view.repl.enter(
         test.eq(1, n)
         view.repl.enter(s)
         test.ok(db.datom(s, repl.session.seq(), 1))
+        // an incomplete buffer keeps editing
         view.repl.write(s, "foo(", 4, 4)
         view.repl.enter(s)
         test.ok(db.datom(s, repl.session.input(), "foo(\n"))
+        // an invalid buffer submits: the transcript records input + error
+        view.repl.write(s, "foo(1))", 7, 7)
+        view.repl.enter(s)
+        db.datom(s, repl.session.seq(), n2)
+        test.eq(3, n2)
+        test.ok(db.datom(_, repl.entry.kind(), repl.entry.input()))
+        test.ok(db.datom(_, repl.entry.kind(), repl.entry.error()))
+        // a definition buffer executes the define command: the ident record
+        // lands, the stored clause reconstructs and calls
+        view.repl.write(s, "enter.test.def(n, out):: out = n end", 34, 34)
+        view.repl.enter(s)
+        db.datom(def_head, db.ident(), "enter.test.def")
+        db.datom(def_head, predicate(), def_stored)
+        apply([7, D], def_stored)
+        test.eq(7, D)
     end
 )
 view.repl.key(
@@ -8524,397 +8896,6 @@ view.repl.deliver(
             [use(ui.event.focus.gained())]
         )
         test.ok(db.datom(s, repl.session.input(), "hI"))
-    end
-)
-view.repl.needs_continuation(
-    db.id("01a2373d-3687-71bd-a5be-97eff99b6629")
-    db.doc([
-        text.para([
-            "The enter key's completeness check: ",
-            text.code("view.repl.needs_continuation(buffer)"),
-            " succeeds iff the buffer heuristically cannot yet parse — unbalanced brackets, an unterminated string, a ",
-            text.code("::"),
-            " clause literal or a ",
-            text.code("try"),
-            " with no ",
-            text.code("end"),
-            " after it, or a buffer ending in ",
-            text.code("::"),
-            ". String and comment contents are skipped so quotes and brackets inside them don't count; each ",
-            text.code("::"),
-            " and each ",
-            text.code("try"),
-            " consumes exactly one ",
-            text.code("end"),
-            "; a stropped ident (backtick-quoted) is a name, not the token. The CLI REPL's continuation heuristic (",
-            text.link("adr/0022-prototype-interpreter-scope.md", ["ADR-0022"]),
-            "(f)'s interactive surface) ported to view code so the handler decides enter-means-newline versus enter-means-submit in-language (",
-            text.link("adr/0062-repl-session.md", ["ADR-0062"]),
-            " decision 5); when the parse builtin lands it upgrades to a real parse with an incomplete-vs-invalid classification."
-        ])
-    ])
-    [buffer]::
-        string.graphemes(gs, buffer)
-        string.length(n, buffer)
-        view.repl.scan.step(gs, 0, n, 0, 0, 0, 0, 0, 0)
-    end
-
-    test()::
-        test.fail(view.repl.needs_continuation("1 + 2"))
-        test.ok(view.repl.needs_continuation("foo("))
-        test.ok(view.repl.needs_continuation("foo(1,"))
-        test.fail(view.repl.needs_continuation("foo(1)"))
-        test.ok(view.repl.needs_continuation("s = \"hi"))
-        test.fail(view.repl.needs_continuation("s = \"hi\""))
-        test.ok(view.repl.needs_continuation("p:: foo(x)"))
-        test.fail(view.repl.needs_continuation("p:: foo(x) end"))
-        test.ok(view.repl.needs_continuation("try foo(x)"))
-        test.fail(view.repl.needs_continuation("try foo(x) end"))
-        test.ok(view.repl.needs_continuation("// note\nfoo("))
-        test.ok(view.repl.needs_continuation("p::"))
-        test.fail(view.repl.needs_continuation("`end` = 1"))
-    end
-)
-view.repl.scan.step(
-    db.id("01a2373d-3687-71bd-a5be-97f083c3b7ef")
-    db.doc([
-        text.para([
-            "The continuation scan's walker: one clause per grapheme position over the buffer's graphemes, threading the bracket depth, string state, the ",
-            text.code("::"),
-            "/",
-            text.code("try"),
-            "/",
-            text.code("end"),
-            " counts, and the ends-with-",
-            text.code("::"),
-            " flag; at the end of input the predicate succeeds iff the buffer continues. See ",
-            text.link(view.repl.needs_continuation()),
-            "."
-        ])
-    ])
-    [gs, i, n, depth, in_string, colons, tries, ends, flag]::
-        try i >= n
-        then ct = colons + tries
-             try depth > 0
-             then ok()
-             else try in_string = 1
-                  then ok()
-                  else try ct > ends
-                       then ok()
-                       else try flag = 1
-                            then ok()
-                            else fail()
-                            end
-                       end
-                  end
-             end
-        else list.at(g, gs, i)
-             view.repl.scan.byte(b, g)
-             try in_string = 1
-             then try b = 92
-                  then i1 = i + 1
-                       try i1 < n
-                       then i2 = i + 2
-                            view.repl.scan.step(gs, i2, n, depth, 1, colons, tries, ends, flag)
-                       else view.repl.scan.step(gs, i1, n, depth, 1, colons, tries, ends, flag)
-                       end
-                  else try b = 34
-                       then i1 = i + 1
-                            view.repl.scan.step(gs, i1, n, depth, 0, colons, tries, ends, 0)
-                       else i1 = i + 1
-                            view.repl.scan.step(gs, i1, n, depth, 1, colons, tries, ends, flag)
-                       end
-                  end
-             else try b = 34
-                  then i1 = i + 1
-                       view.repl.scan.step(gs, i1, n, depth, 1, colons, tries, ends, 0)
-                  else try b = 47
-                       then i1 = i + 1
-                            try i1 < n
-                            then list.at(g2, gs, i1)
-                                 view.repl.scan.byte(b2, g2)
-                                 try b2 = 47
-                                 then i2 = i + 2
-                                      view.repl.scan.line.end(ne, gs, i2, n)
-                                      view.repl.scan.step(gs, ne, n, depth, 0, colons, tries, ends, flag)
-                                 else view.repl.scan.plain(gs, i, n, depth, colons, tries, ends, flag, b)
-                                 end
-                            else view.repl.scan.plain(gs, i, n, depth, colons, tries, ends, flag, b)
-                            end
-                       else view.repl.scan.plain(gs, i, n, depth, colons, tries, ends, flag, b)
-                       end
-                  end
-             end
-        end
-    end
-)
-view.repl.scan.plain(
-    db.id("01a2373d-3687-71bd-a5be-97f1fabc3911")
-    db.doc([
-        text.para([
-            "The walker's outside-a-string dispatch: bracket openers raise the depth, closers lower it, a doubled colon counts one clause literal and raises the flag, a word-start byte scans the ident run (a backtick before it stops the token — stropped names are names, not the hard tokens) and classifies it, whitespace and commas keep the flag, everything else clears it. See ",
-            text.link(view.repl.scan.step()),
-            "."
-        ])
-    ])
-    [gs, i, n, depth, colons, tries, ends, flag, b]::
-        try b = 40
-        then d2 = depth + 1
-             i1 = i + 1
-             view.repl.scan.step(gs, i1, n, d2, 0, colons, tries, ends, 0)
-        else try b = 91
-             then d2 = depth + 1
-                  i1 = i + 1
-                  view.repl.scan.step(gs, i1, n, d2, 0, colons, tries, ends, 0)
-             else try b = 123
-                  then d2 = depth + 1
-                       i1 = i + 1
-                       view.repl.scan.step(gs, i1, n, d2, 0, colons, tries, ends, 0)
-                  else try b = 41
-                       then d2 = depth - 1
-                            i1 = i + 1
-                            view.repl.scan.step(gs, i1, n, d2, 0, colons, tries, ends, 0)
-                       else try b = 93
-                            then d2 = depth - 1
-                                 i1 = i + 1
-                                 view.repl.scan.step(gs, i1, n, d2, 0, colons, tries, ends, 0)
-                            else try b = 125
-                                 then d2 = depth - 1
-                                      i1 = i + 1
-                                      view.repl.scan.step(gs, i1, n, d2, 0, colons, tries, ends, 0)
-                                 else try b = 58
-                                      then i1 = i + 1
-                                           try i1 < n
-                                           then list.at(g2, gs, i1)
-                                                view.repl.scan.byte(b2, g2)
-                                                try b2 = 58
-                                                then i2 = i + 2
-                                                     c2 = colons + 1
-                                                     view.repl.scan.step(gs, i2, n, depth, 0, c2, tries, ends, 1)
-                                                else view.repl.scan.step(gs, i1, n, depth, 0, colons, tries, ends, 0)
-                                                end
-                                           else view.repl.scan.step(gs, i1, n, depth, 0, colons, tries, ends, 0)
-                                           end
-                                      else try view.repl.scan.word.start(b)
-                                           then view.repl.scan.word.end(we, gs, i, n)
-                                                wg = [cg for range.to(k, i, we), list.at(cg, gs, k)]
-                                                string.join(word, wg, "")
-                                                try i > 0
-                                                then ip = i - 1
-                                                     list.at(gp, gs, ip)
-                                                     view.repl.scan.byte(bp, gp)
-                                                     try bp = 96
-                                                     then view.repl.scan.step(gs, we, n, depth, 0, colons, tries, ends, 0)
-                                                     else view.repl.scan.token(gs, we, n, depth, colons, tries, ends, word)
-                                                     end
-                                                else view.repl.scan.token(gs, we, n, depth, colons, tries, ends, word)
-                                                end
-                                           else try view.repl.scan.space(b)
-                                                then i1 = i + 1
-                                                     view.repl.scan.step(gs, i1, n, depth, 0, colons, tries, ends, flag)
-                                                else i1 = i + 1
-                                                     view.repl.scan.step(gs, i1, n, depth, 0, colons, tries, ends, 0)
-                                                end
-                                           end
-                                      end
-                                 end
-                            end
-                       end
-                  end
-             end
-        end
-    end
-)
-view.repl.scan.token(
-    db.id("01a2373d-3687-71bd-a5be-97f2443668ec")
-    db.doc([
-        text.para([
-            "The walker's ident classification: the hard tokens ",
-            text.code("end"),
-            " and ",
-            text.code("try"),
-            " each count one — every ",
-            text.code("::"),
-            " and every ",
-            text.code("try"),
-            " consumes exactly one ",
-            text.code("end"),
-            " of its own, so the buffer is incomplete while the pairs are unbalanced; any other word counts nothing. See ",
-            text.link(view.repl.scan.plain()),
-            "."
-        ])
-    ])
-    [gs, i, n, depth, colons, tries, ends, word]::
-        try word = "end"
-        then e2 = ends + 1
-             view.repl.scan.step(gs, i, n, depth, 0, colons, tries, e2, 0)
-        else try word = "try"
-             then t2 = tries + 1
-                  view.repl.scan.step(gs, i, n, depth, 0, colons, t2, ends, 0)
-             else view.repl.scan.step(gs, i, n, depth, 0, colons, tries, ends, 0)
-             end
-        end
-    end
-)
-view.repl.scan.word.start(
-    db.id("01a2373d-3687-71bd-a5be-97f3c0c181ec")
-    db.doc([
-        text.para([
-            "Succeeds iff the byte starts an ident run: a letter or the underscore. The scanner's byte classes ride the UTF-8 encoding's first byte — ASCII is the whole special set; every other grapheme is an ordinary character."
-        ])
-    ])
-    [b]::
-        b = 95
-    end
-    [b]::
-        b >= 65
-        b <= 90
-    end
-    [b]::
-        b >= 97
-        b <= 122
-    end
-
-    test()::
-        view.repl.scan.word.start(95)
-        view.repl.scan.word.start(97)
-        view.repl.scan.word.start(90)
-        test.fail(view.repl.scan.word.start(48))
-        test.fail(view.repl.scan.word.start(96))
-    end
-)
-view.repl.scan.word.char(
-    db.id("01a2373d-3687-71bd-a5be-97f41bcbdef8")
-    db.doc([
-        text.para([
-            "Succeeds iff the byte continues an ident run: a letter, digit, underscore, or the dot (namespace names are one ident string)."
-        ])
-    ])
-    [b]::
-        view.repl.scan.word.start(b)
-    end
-    [b]::
-        b >= 48
-        b <= 57
-    end
-    [b]::
-        b = 46
-    end
-
-    test()::
-        view.repl.scan.word.char(46)
-        view.repl.scan.word.char(48)
-        test.fail(view.repl.scan.word.char(41))
-        test.fail(view.repl.scan.word.char(34))
-    end
-)
-view.repl.scan.space(
-    db.id("01a2373d-3687-71bd-a5be-97f55e3b46c3")
-    db.doc([
-        text.para([
-            "Succeeds iff the byte is inter-token filler the flag ignores: whitespace or the comma (separators are interchangeable, so a trailing comma neither completes nor continues a buffer)."
-        ])
-    ])
-    [b]::
-        b = 9
-    end
-    [b]::
-        b = 10
-    end
-    [b]::
-        b = 13
-    end
-    [b]::
-        b = 32
-    end
-    [b]::
-        b = 44
-    end
-
-    test()::
-        test.ok(view.repl.scan.space(32))
-        test.ok(view.repl.scan.space(44))
-        test.fail(view.repl.scan.space(40))
-    end
-)
-view.repl.scan.word.end(
-    db.id("01a2373d-3687-71bd-a5be-97f6616d27d1")
-    db.doc([
-        text.para([
-            "The ident run's end: the first index at or after i whose grapheme is not an ident-continuation byte, n at the buffer's end."
-        ])
-    ])
-    [out_end, gs, i, n]::
-        try i >= n
-        then out_end = i
-        else list.at(g, gs, i)
-             view.repl.scan.byte(b, g)
-             try view.repl.scan.word.char(b)
-             then i1 = i + 1
-                  view.repl.scan.word.end(out_end, gs, i1, n)
-             else out_end = i
-             end
-        end
-    end
-
-    test()::
-        string.graphemes(gs, "foo.bar)")
-        string.length(fn, "foo.bar)")
-        view.repl.scan.word.end(we, gs, 0, fn)
-        test.eq(we, 7)
-        string.graphemes(gs2, "end)")
-        string.length(fn2, "end)")
-        view.repl.scan.word.end(we2, gs2, 0, fn2)
-        test.eq(we2, 3)
-    end
-)
-view.repl.scan.line.end(
-    db.id("01a2373d-3687-71bd-a5be-97f7abc8b198")
-    db.doc([
-        text.para([
-            "The comment skip: the index of the next newline at or after i (the comment's contents — quotes and brackets included — never count), n when the comment runs to the buffer's end."
-        ])
-    ])
-    [out_end, gs, i, n]::
-        try i >= n
-        then out_end = i
-        else list.at(g, gs, i)
-             try g = "\n"
-             then out_end = i
-             else i1 = i + 1
-                  view.repl.scan.line.end(out_end, gs, i1, n)
-             end
-        end
-    end
-
-    test()::
-        string.graphemes(gs, "// ( [ x\n(")
-        string.length(fn, "// ( [ x\n(")
-        view.repl.scan.line.end(le, gs, 0, fn)
-        test.eq(le, 8)
-    end
-)
-view.repl.scan.byte(
-    db.id("01a2373d-3687-71bd-a5be-97f8f5105e72")
-    db.doc([
-        text.para([
-            "A grapheme's first byte as an int — the scanner's character-class test (",
-            text.link(string.utf8.encode()),
-            " then ",
-            text.link(bytes.at()),
-            "; ASCII is the whole special set, every other grapheme an ordinary character)."
-        ])
-    ])
-    [out, g]::
-        string.utf8.encode(bs, g)
-        bytes.at(out, bs, 0)
-    end
-
-    test()::
-        view.repl.scan.byte(b, "a")
-        test.eq(b, 97)
-        view.repl.scan.byte(paren, "(")
-        test.eq(paren, 40)
     end
 )
 view.repl.entry.lines(
@@ -9089,13 +9070,15 @@ view.repl(
             text.link(view.repl.deliver()),
             "'s single-solution try chain — keystrokes commit ",
             text.link(repl.session.edit()),
-            ", enter commits ",
+            ", enter decides by ",
+            text.code("string.parse"),
+            " (a goal commits ",
             text.link(repl.session.submit()),
-            " or ",
+            ", a definition commits ",
+            text.link(repl.session.define()),
+            ", incomplete keeps editing, invalid submits so the transcript records — ADR-0063 decision 6), an empty buffer commits ",
             text.link(repl.session.next()),
-            " per ",
-            text.link(view.repl.needs_continuation()),
-            "'s reading. Nothing here evaluates: the driver answers the stamped commands at the boundary (ADR-0062 decision 4), and the pure render re-runs per quiescent batch, so appended entries appear with no view-side knowledge of the driver. The cell width is the morph's ",
+            ". Nothing here evaluates: the driver answers the stamped commands at the boundary (ADR-0062 decision 4), and the pure render re-runs per quiescent batch, so appended entries appear with no view-side knowledge of the driver. The cell width is the morph's ",
             text.link(view.repl.cell()),
             " extra data."
         ])

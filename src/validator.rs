@@ -104,6 +104,7 @@ pub fn parse_entries(text: &str) -> Result<Vec<Entry>, Vec<ParseError>> {
             _ => errs.push(ParseError {
                 span: e.span,
                 message: "expected a top-level entry box".into(),
+                incomplete: false,
             }),
         }
     }
