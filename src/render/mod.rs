@@ -693,12 +693,28 @@ impl Compositor {
     /// section whose own bounds contain the point under its ancestors'
     /// clip and whose capture set includes the kind (directly or via
     /// `ui.event.any`). None — the event vanishes — is a normal outcome.
-    fn hit_test(&mut self, world: Point, kind: &str) -> Option<FlatSection> {
+    /// Crate-visible for the ADR-0067 differential corpus: this is the
+    /// implementation the published clauses must agree with.
+    pub(crate) fn hit_test(&mut self, world: Point, kind: &str) -> Option<FlatSection> {
         self.flatten().into_iter().rev().find(|f| {
             f.ancestor_clip.contains(world.x, world.y)
                 && f.bounds.contains(world.x, world.y)
                 && self.sections.get(&f.id).is_some_and(|s| s.captures(kind))
         })
+    }
+
+    #[cfg(test)]
+    /// The live sections in paint order — the flatten's ids. The ADR-0067
+    /// differential corpus maps both sides' winners onto this sequence.
+    pub fn paint_order(&mut self) -> Vec<Id> {
+        self.flatten().into_iter().map(|f| f.id).collect()
+    }
+
+    #[cfg(test)]
+    /// The current grab, for the wave-2 differential: the clauses thread
+    /// the grab as an option path, the machine holds the id.
+    pub fn grab(&self) -> Option<Id> {
+        self.grab
     }
 
     #[cfg(test)]
@@ -2092,5 +2108,865 @@ mod tests {
         comp.apply(&Message::DeleteSection(2));
         comp.pointer_up(Point::new(15.0, 15.0));
         assert!(comp.take_events().is_empty());
+    }
+}
+
+/// The ADR-0067 differential corpus: the published `ui.route.hit` clauses
+/// and the compositor's `hit_test` must agree on every (tree, point, kind)
+/// case — the winner the clauses solve must be the section the scan picks,
+/// and dropped must mean dropped on both sides. Fixtures: synthetic stress
+/// trees (the rule facets: topmost-first, transparent middles, the wildcard
+/// overlay, the ancestor clip, zero sizes, half-open edges, deep nesting,
+/// overlapping siblings) and real view-produced trees (`render_isolated`
+/// over the demo's morphs — buttons, docs, the editor, the REPL, chrome).
+/// Points probe every section's rect corners (both polarities of the
+/// half-open edge), centers, and interiors; kinds sweep the whole
+/// `ui.event` family. The clause side solves through the loaded glossary
+/// (`apply_first`); the compositor side applies `emit_tree`'s messages, so
+/// both sides walk the same tree. Neither side is authoritative: a
+/// divergence is a defect in whichever restatement drifted.
+#[cfg(test)]
+mod route_publication {
+    use super::scene::{Event, EventKind, Message};
+    use super::{Compositor, Id, Point};
+    use crate::glossary::load_disk_machine;
+    use crate::interp::machine::Machine;
+    use crate::runtime::{Applied, apply_first, demo_entities, id, one_attr, render_isolated};
+    use crate::value::Value;
+
+    fn head(m: &Machine, name: &str) -> uuid::Uuid {
+        id(m, name).expect("glossary ident")
+    }
+
+    fn key(m: &Machine, name: &str) -> Value {
+        Value::box_(head(m, name), Vec::new())
+    }
+
+    fn pair(m: &Machine, name: &str, x: f64, y: f64) -> Value {
+        Value::box_(head(m, name), vec![Value::float(x), Value::float(y)])
+    }
+
+    /// One `ui.section` value: position, size, optional capture kinds,
+    /// children.
+    fn section(
+        m: &Machine,
+        pos: (f64, f64),
+        size: (f64, f64),
+        captures: &[&str],
+        children: Vec<Value>,
+    ) -> Value {
+        let mut props = im::OrdMap::new();
+        props.insert(
+            key(m, "ui.section.position"),
+            Some(pair(m, "ui.position", pos.0, pos.1)),
+        );
+        props.insert(
+            key(m, "ui.section.size"),
+            Some(pair(m, "ui.size", size.0, size.1)),
+        );
+        if !captures.is_empty() {
+            let mut members = im::OrdMap::new();
+            for name in captures {
+                members.insert(key(m, name), None);
+            }
+            props.insert(
+                key(m, "ui.section.capture"),
+                Some(Value::box_(
+                    head(m, "ui.capture"),
+                    vec![Value::map(members)],
+                )),
+            );
+        }
+        Value::box_(
+            head(m, "ui.section"),
+            vec![Value::map(props), Value::list(children)],
+        )
+    }
+
+    fn point(m: &Machine, x: f64, y: f64) -> Value {
+        pair(m, "ui.position", x, y)
+    }
+
+    fn kind(m: &Machine, name: &str) -> Value {
+        key(m, name)
+    }
+
+    /// The clause side: solve `ui.route.hit(path, tree, point, kind)`.
+    /// `None` is the dropped event; a throw is a defect.
+    fn solve(
+        m: &mut Machine,
+        clause: &Value,
+        tree: &Value,
+        at: &Value,
+        kind: &Value,
+    ) -> Option<Value> {
+        match apply_first(
+            m,
+            clause,
+            vec![tree.clone(), at.clone(), kind.clone()],
+            "path",
+        )
+        .unwrap_or_else(|e| panic!("ui.route.hit failed to run: {e}"))
+        {
+            Applied::Tree(path) => Some(path),
+            Applied::Exhausted => None,
+            Applied::Threw(thrown) => panic!(
+                "ui.route.hit threw: {}",
+                crate::interp::printer::render_display(&thrown, &m.idents)
+            ),
+        }
+    }
+
+    /// The clause tree's paint-order walk: pre-order DFS, each section's
+    /// path (as a value list) and absolute rect.
+    fn walk_tree(
+        m: &Machine,
+        tree: &Value,
+        origin: (f64, f64),
+        path: &Value,
+        out: &mut Vec<(Value, (f64, f64, f64, f64))>,
+    ) {
+        let (head_id, sec_items) = tree.resolve_box().expect("section box");
+        if head_id != head(m, "ui.section") {
+            // a primitive (ui.rect/ui.text/…): not a section, invisible to
+            // routing — but it still occupies its child index
+            return;
+        }
+        let props = sec_items[0].resolve_map().expect("section props");
+        let get = |name: &str| -> (f64, f64) {
+            let v = props
+                .get(&key(m, name))
+                .and_then(|o| o.as_ref())
+                .expect(name);
+            let (_, items) = v.resolve_box().expect("pair");
+            (
+                items[0].resolve_float().expect("x"),
+                items[1].resolve_float().expect("y"),
+            )
+        };
+        let (x, y) = get("ui.section.position");
+        let (w, h) = get("ui.section.size");
+        let ox = origin.0 + x;
+        let oy = origin.1 + y;
+        out.push((path.clone(), (ox, oy, ox + w, oy + h)));
+        let children = sec_items.get(1);
+        let child_items = match children {
+            Some(c) => c.resolve_box().expect("children list").1,
+            None => return,
+        };
+        for (i, child) in child_items.iter().enumerate() {
+            let child_path = Value::list(
+                path.resolve_box()
+                    .expect("path list")
+                    .1
+                    .iter()
+                    .cloned()
+                    .chain(std::iter::once(Value::int(i as i64)))
+                    .collect::<Vec<_>>(),
+            );
+            walk_tree(m, child, (ox, oy), &child_path, out);
+        }
+    }
+
+    /// Probe points for one rect: the four corners (the low corner inside,
+    /// the high corner outside — the half-open contract's both edges), the
+    /// center, and two interior points.
+    fn rect_points(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<(f64, f64)> {
+        let xm = (x0 + x1) / 2.0;
+        let ym = (y0 + y1) / 2.0;
+        vec![
+            (x0, y0),
+            (x1, y0),
+            (x0, y1),
+            (x1, y1),
+            (xm, ym),
+            (x0 + 0.5, y0 + 0.5),
+            (x1 - 0.5, y1 - 0.5),
+        ]
+    }
+
+    /// The kinds the corpus sweeps: the whole routed family, including the
+    /// pinned/deferred ones (capture-gated the same way).
+    const KINDS: &[&str] = &[
+        "ui.event.pointer.down",
+        "ui.event.pointer.up",
+        "ui.event.pointer.move",
+        "ui.event.click",
+        "ui.event.key",
+        "ui.event.text",
+        "ui.event.moved",
+        "ui.event.resized",
+        "ui.event.scrolled",
+        "ui.event.selected",
+        "ui.event.focus.gained",
+        "ui.event.focus.lost",
+    ];
+
+    /// One tree's full sweep: every probe point × every kind, both sides.
+    fn sweep(m: &mut Machine, clause: &Value, tree: &Value, label: &str) {
+        let messages = crate::emit::emit_tree(m, tree).expect("emit_tree");
+        let mut comp = Compositor::new();
+        for msg in &messages {
+            comp.apply(msg);
+        }
+        let warnings = comp.take_warnings();
+        assert!(
+            warnings.is_empty(),
+            "{label}: compositor warnings {warnings:?}"
+        );
+
+        let mut sections = Vec::new();
+        walk_tree(m, tree, (0.0, 0.0), &Value::list(Vec::new()), &mut sections);
+
+        let mut points: Vec<(f64, f64)> = Vec::new();
+        for (_, rect) in &sections {
+            for p in rect_points(rect.0, rect.1, rect.2, rect.3) {
+                if !points.contains(&p) {
+                    points.push(p);
+                }
+            }
+        }
+
+        let order = comp.paint_order();
+        for (px, py) in points {
+            for kname in KINDS {
+                let kv = kind(m, kname);
+                let clause_winner = solve(m, clause, tree, &point(m, px, py), &kv);
+                let scan = comp.hit_test(Point::new(px, py), kname);
+                match (clause_winner, scan) {
+                    (None, None) => {}
+                    (Some(path), Some(flat)) => {
+                        let clause_index = sections
+                            .iter()
+                            .position(|(p, _)| *p == path)
+                            .unwrap_or_else(|| panic!("{label}: the clause path names no section"));
+                        let scan_index = order
+                            .iter()
+                            .position(|&i| i == flat.id)
+                            .expect("the scan's winner is a live section");
+                        assert_eq!(
+                            clause_index, scan_index,
+                            "{label}: ({px}, {py}) {kname} — clauses chose paint index {clause_index}, the scan chose {scan_index}"
+                        );
+                    }
+                    (Some(path), None) => panic!(
+                        "{label}: ({px}, {py}) {kname} — the clauses chose {path:?}, the scan dropped"
+                    ),
+                    (None, Some(flat)) => panic!(
+                        "{label}: ({px}, {py}) {kname} — the scan chose section {}, the clauses dropped",
+                        flat.id
+                    ),
+                }
+            }
+        }
+    }
+
+    fn route_clause(m: &Machine) -> Value {
+        one_attr(
+            m,
+            head(m, "ui.route.hit"),
+            head(m, "predicate"),
+            "ui.route.hit clause",
+        )
+        .expect("ui.route.hit carries a clause")
+    }
+
+    /// The stress trees: one per rule facet, over synthetic geometry.
+    #[test]
+    fn synthetic_trees_conform() {
+        let mut m = load_disk_machine();
+        let clause = route_clause(&m);
+
+        // the rule facets in one tree: a capturing root over a transparent
+        // middle, a capturing button, a poking child (the ancestor clip),
+        // a wildcard overlay, a zero-size section
+        let rules = section(
+            &m,
+            (0.0, 0.0),
+            (120.0, 80.0),
+            &["ui.event.pointer.down"],
+            vec![
+                section(
+                    &m,
+                    (4.0, 4.0),
+                    (40.0, 60.0),
+                    &[],
+                    vec![
+                        section(
+                            &m,
+                            (2.0, 2.0),
+                            (20.0, 8.0),
+                            &["ui.event.pointer.down", "ui.event.click"],
+                            vec![],
+                        ),
+                        section(&m, (30.0, 50.0), (20.0, 8.0), &["ui.event.click"], vec![]),
+                    ],
+                ),
+                section(&m, (60.0, 0.0), (40.0, 40.0), &["ui.event.any"], vec![]),
+                section(&m, (30.0, 20.0), (0.0, 0.0), &["ui.event.click"], vec![]),
+            ],
+        );
+        sweep(&mut m, &clause, &rules, "rules");
+
+        // deep nesting: the candidate is six levels down, every ancestor
+        // containing the point
+        let mut nested = section(&m, (3.0, 3.0), (4.0, 4.0), &["ui.event.click"], vec![]);
+        for _ in 0..5 {
+            nested = section(
+                &m,
+                (1.0, 1.0),
+                (60.0, 60.0),
+                &[],
+                vec![std::mem::replace(&mut nested, Value::list(Vec::new()))],
+            );
+        }
+        nested = section(
+            &m,
+            (0.0, 0.0),
+            (64.0, 64.0),
+            &["ui.event.pointer.down"],
+            vec![std::mem::replace(&mut nested, Value::list(Vec::new()))],
+        );
+        sweep(&mut m, &clause, &nested, "nested");
+
+        // overlapping siblings: the later one paints on top and wins
+        let overlapping = section(
+            &m,
+            (0.0, 0.0),
+            (100.0, 100.0),
+            &[],
+            vec![
+                section(&m, (10.0, 10.0), (50.0, 50.0), &["ui.event.click"], vec![]),
+                section(&m, (30.0, 30.0), (50.0, 50.0), &["ui.event.click"], vec![]),
+            ],
+        );
+        sweep(&mut m, &clause, &overlapping, "overlapping");
+
+        // the assembly shape: a capturing plane, a frame on it, a view
+        // section inside the frame, chrome beside it, the root capturing
+        // nothing
+        let assembled = section(
+            &m,
+            (0.0, 0.0),
+            (200.0, 150.0),
+            &[],
+            vec![
+                section(
+                    &m,
+                    (0.0, 0.0),
+                    (200.0, 150.0),
+                    &["ui.event.pointer.down", "ui.event.scrolled"],
+                    vec![section(
+                        &m,
+                        (20.0, 20.0),
+                        (60.0, 40.0),
+                        &["ui.event.pointer.down", "ui.event.click"],
+                        vec![section(
+                            &m,
+                            (8.0, 8.0),
+                            (20.0, 8.0),
+                            &["ui.event.pointer.down", "ui.event.click"],
+                            vec![],
+                        )],
+                    )],
+                ),
+                section(
+                    &m,
+                    (120.0, 10.0),
+                    (70.0, 30.0),
+                    &["ui.event.pointer.down", "ui.event.click"],
+                    vec![],
+                ),
+            ],
+        );
+        sweep(&mut m, &clause, &assembled, "assembled");
+    }
+
+    /// Real view-produced trees: the demo's morphs rendered in isolation,
+    /// the same sweep.
+    #[test]
+    fn demo_view_trees_conform() {
+        let mut m = load_disk_machine();
+        let seed = demo_entities(&m).expect("demo entities");
+        let clause = route_clause(&m);
+        for (name, morph) in [
+            ("link.text", seed.link_text),
+            ("link.buttons", seed.link_buttons),
+            ("editor", seed.editor),
+            ("card", seed.card),
+            ("shape.a", seed.shape_a),
+            ("inspector", seed.inspector),
+            ("repl", seed.repl),
+        ] {
+            let tree =
+                render_isolated(&mut m, morph).unwrap_or_else(|e| panic!("{name} renders: {e}"));
+            sweep(&mut m, &clause, &tree, name);
+        }
+    }
+
+    // ---- wave 2: the pointer-stream rules -------------------------------
+
+    /// The delivery shape both sides compare: the kind's ident plus the
+    /// payload (a point, or key text + sorted mods).
+    #[derive(Debug, Clone, PartialEq)]
+    enum Shape {
+        Point(String, f64, f64),
+        Key(String, Vec<String>),
+    }
+
+    fn shape_of_event(m: &Machine, ev: &Value) -> Shape {
+        let (head, items) = ev.resolve_box().expect("event box");
+        let name = m
+            .idents
+            .name(&head)
+            .expect("event head resolves")
+            .to_string();
+        match name.as_str() {
+            "ui.event.pointer.down"
+            | "ui.event.pointer.up"
+            | "ui.event.pointer.move"
+            | "ui.event.click"
+            | "ui.event.moved"
+            | "ui.event.scrolled" => {
+                let (_, p) = items[0].resolve_box().expect("point");
+                Shape::Point(
+                    name,
+                    p[0].resolve_float().expect("x"),
+                    p[1].resolve_float().expect("y"),
+                )
+            }
+            "ui.event.key" => {
+                let text = items[0].resolve_string().expect("text").to_string();
+                let mods = items[1].resolve_map().expect("mods set");
+                let mut names: Vec<String> = mods
+                    .keys()
+                    .map(|k| {
+                        m.idents
+                            .name(&k.resolve_box().expect("mod box").0)
+                            .expect("mod resolves")
+                            .to_string()
+                    })
+                    .collect();
+                names.sort();
+                Shape::Key(text, names)
+            }
+            other => panic!("unexpected event head {other}"),
+        }
+    }
+
+    fn shape_of_kind(k: &EventKind) -> Shape {
+        match k {
+            EventKind::PointerDown(p) => Shape::Point("ui.event.pointer.down".into(), p.x, p.y),
+            EventKind::PointerMove(p) => Shape::Point("ui.event.pointer.move".into(), p.x, p.y),
+            EventKind::PointerUp(p) => Shape::Point("ui.event.pointer.up".into(), p.x, p.y),
+            EventKind::Click(p) => Shape::Point("ui.event.click".into(), p.x, p.y),
+            EventKind::Moved(p) => Shape::Point("ui.event.moved".into(), p.x, p.y),
+            EventKind::Scrolled(p) => Shape::Point("ui.event.scrolled".into(), p.x, p.y),
+            EventKind::Key { text, mods } => {
+                let mut names = mods.clone();
+                names.sort();
+                Shape::Key(text.clone(), names)
+            }
+            EventKind::FocusGained => Shape::Point("ui.event.focus.gained".into(), 0.0, 0.0),
+            EventKind::FocusLost => Shape::Point("ui.event.focus.lost".into(), 0.0, 0.0),
+        }
+    }
+
+    /// One clause delivery: (paint-order index, shape).
+    fn delivery_shape(
+        m: &Machine,
+        sections: &[(Value, (f64, f64, f64, f64))],
+        delivery: &Value,
+    ) -> (usize, Shape) {
+        let (_, items) = delivery.resolve_box().expect("delivery pair");
+        let (path, ev) = (&items[0], &items[1]);
+        let index = sections
+            .iter()
+            .position(|(p, _)| *p == *path)
+            .unwrap_or_else(|| panic!("delivery path names no section"));
+        (index, shape_of_event(m, ev))
+    }
+
+    /// The clause deliveries list, normalized.
+    fn deliveries_of(
+        m: &mut Machine,
+        sections: &[(Value, (f64, f64, f64, f64))],
+        v: Value,
+    ) -> Vec<(usize, Shape)> {
+        let (_, items) = v.resolve_box().expect("deliveries list");
+        items
+            .iter()
+            .map(|d| delivery_shape(m, sections, d))
+            .collect()
+    }
+
+    /// Solve a one-output route arm (`apply([deliveries, …args], clause)`).
+    fn arm(
+        m: &mut Machine,
+        entry: &str,
+        args: Vec<Value>,
+        sections: &[(Value, (f64, f64, f64, f64))],
+    ) -> Vec<(usize, Shape)> {
+        let entity = id(m, entry).expect("route entry");
+        let clause = one_attr(m, entity, id(m, "predicate").expect("predicate"), "clause")
+            .expect("clause attr");
+        match apply_first(m, &clause, args, "deliveries").unwrap_or_else(|e| panic!("{entry}: {e}"))
+        {
+            Applied::Tree(v) => deliveries_of(m, sections, v),
+            Applied::Exhausted => {
+                panic!("{entry} exhausted — dropped deliveries are a value, never absence")
+            }
+            Applied::Threw(t) => panic!("{entry} threw: {}", crate::runtime::throw_string(m, &t)),
+        }
+    }
+
+    /// Solve the press arm — two outputs (deliveries, grab).
+    fn arm_press(
+        m: &mut Machine,
+        tree: &Value,
+        at: &Value,
+        sections: &[(Value, (f64, f64, f64, f64))],
+    ) -> (Vec<(usize, Shape)>, Option<Value>) {
+        let entity = id(m, "ui.route.press").expect("route entry");
+        let clause = one_attr(m, entity, id(m, "predicate").expect("predicate"), "clause")
+            .expect("clause attr");
+        let dname = "deliveries";
+        let gname = "grab";
+        let id1 = crate::value::VarId::fresh();
+        let id2 = crate::value::VarId::fresh();
+        let mut full = vec![
+            Value::var_trail(dname.to_string(), id1.clone()),
+            Value::var_trail(gname.to_string(), id2.clone()),
+            tree.clone(),
+            at.clone(),
+        ];
+        let goal = crate::interp::ir::Predicate::Call {
+            head: "apply".to_string(),
+            args: vec![
+                crate::runtime::term(m, &Value::list(full.drain(..).collect::<Vec<_>>()))
+                    .expect("deliveries/grab list"),
+                crate::runtime::term(m, &clause).expect("clause"),
+            ],
+        };
+        let mut sols = m.ask(
+            goal,
+            vec![(dname.to_string(), id1), (gname.to_string(), id2)],
+        );
+        let sol = sols.next().expect("press always has a solution");
+        let sol = match sol {
+            Ok(s) => s,
+            Err(t) => panic!("press threw: {}", crate::runtime::throw_string(m, &t)),
+        };
+        let find = |name: &str| -> Value {
+            sol.bindings
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.clone())
+                .expect("binding")
+        };
+        let deliveries = deliveries_of(m, sections, find("deliveries"));
+        // the grab option: ok(path) keeps the path; fail() is None
+        let grab_v = find("grab");
+        let (ghead, gitems) = grab_v.resolve_box().expect("grab option");
+        let grab = if ghead == id(m, "ok").expect("ok") {
+            Some(gitems[0].clone())
+        } else {
+            None
+        };
+        (deliveries, grab)
+    }
+
+    fn grab_arg(m: &Machine, g: &Option<Value>) -> Value {
+        match g {
+            Some(path) => Value::box_(id(m, "ok").expect("ok"), vec![path.clone()]),
+            None => Value::box_(id(m, "fail").expect("fail"), Vec::new()),
+        }
+    }
+
+    /// Compare one gesture's deliveries and the grab state.
+    fn compare(
+        label: &str,
+        step: &str,
+        comp_events: Vec<Event>,
+        clause_events: Vec<(usize, Shape)>,
+        got_grab: Option<Id>,
+        want_grab: &Option<Value>,
+        order: &[Id],
+        sections: &[(Value, (f64, f64, f64, f64))],
+    ) {
+        let mut got: Vec<(usize, Shape)> = comp_events
+            .into_iter()
+            .map(|e| {
+                let index = order
+                    .iter()
+                    .position(|&i| i == e.section)
+                    .expect("event section live");
+                (index, shape_of_kind(&e.kind))
+            })
+            .collect();
+        got.sort_by_key(|(i, _)| *i);
+        let mut want = clause_events;
+        want.sort_by_key(|(i, _)| *i);
+        assert_eq!(got, want, "{label}: {step} deliveries diverge");
+        let want_index = want_grab.as_ref().map(|path| {
+            sections
+                .iter()
+                .position(|(p, _)| *p == *path)
+                .expect("grab path names a section")
+        });
+        let got_index = got_grab.map(|g| {
+            order
+                .iter()
+                .position(|&i| i == g)
+                .expect("grab section live")
+        });
+        assert_eq!(got_index, want_index, "{label}: {step} grab diverges");
+    }
+
+    fn path_at(sections: &[(Value, (f64, f64, f64, f64))], i: usize) -> Value {
+        sections[i].0.clone()
+    }
+
+    /// The wave-2 sweep: scripted gesture sequences over one tree, every
+    /// arm compared — deliveries and the threaded grab. Each section gets
+    /// the full treatment: press, move, drag-release, spot click, scrolls,
+    /// a focused key. The fallback path rides the assembled contract's
+    /// plane (index 0) for the assembled fixture; real trees get none.
+    fn gesture_sweep(m: &mut Machine, tree: &Value, fallback: Option<Value>, label: &str) {
+        let messages = crate::emit::emit_tree(m, tree).expect("emit_tree");
+        let mut comp = Compositor::new();
+        for msg in &messages {
+            comp.apply(msg);
+        }
+        let warnings = comp.take_warnings();
+        assert!(
+            warnings.is_empty(),
+            "{label}: compositor warnings {warnings:?}"
+        );
+
+        let mut sections = Vec::new();
+        walk_tree(m, tree, (0.0, 0.0), &Value::list(Vec::new()), &mut sections);
+        let order = comp.paint_order();
+        let fallback_arg = match &fallback {
+            Some(p) => Value::box_(id(m, "ok").expect("ok"), vec![p.clone()]),
+            None => Value::box_(id(m, "fail").expect("fail"), Vec::new()),
+        };
+
+        for (si, (_, rect)) in sections.iter().enumerate() {
+            let cx = (rect.0 + rect.2) / 2.0;
+            let cy = (rect.1 + rect.3) / 2.0;
+
+            // press + move + drag-release
+            comp.pointer_down(Point::new(cx, cy));
+            let (d, g) = arm_press(m, tree, &point(m, cx, cy), &sections);
+            compare(
+                label,
+                "press",
+                comp.take_events(),
+                d,
+                comp.grab(),
+                &g,
+                &order,
+                &sections,
+            );
+            comp.pointer_move(Point::new(cx + 2.0, cy + 1.0));
+            let d = arm(
+                m,
+                "ui.route.move",
+                vec![tree.clone(), point(m, cx + 2.0, cy + 1.0), grab_arg(m, &g)],
+                &sections,
+            );
+            compare(
+                label,
+                "move",
+                comp.take_events(),
+                d,
+                comp.grab(),
+                &g,
+                &order,
+                &sections,
+            );
+            comp.pointer_up(Point::new(cx + 5.0, cy + 3.0));
+            let d = arm(
+                m,
+                "ui.route.release",
+                vec![
+                    tree.clone(),
+                    point(m, cx + 5.0, cy + 3.0),
+                    grab_arg(m, &g),
+                    point(m, cx, cy),
+                ],
+                &sections,
+            );
+            compare(
+                label,
+                "drag release",
+                comp.take_events(),
+                d,
+                comp.grab(),
+                &None,
+                &order,
+                &sections,
+            );
+
+            // press-and-release on the spot: the click case
+            comp.pointer_down(Point::new(cx, cy));
+            let (d, g2) = arm_press(m, tree, &point(m, cx, cy), &sections);
+            compare(
+                label,
+                "re-press",
+                comp.take_events(),
+                d,
+                comp.grab(),
+                &g2,
+                &order,
+                &sections,
+            );
+            comp.pointer_up(Point::new(cx, cy));
+            let d = arm(
+                m,
+                "ui.route.release",
+                vec![
+                    tree.clone(),
+                    point(m, cx, cy),
+                    grab_arg(m, &g2),
+                    point(m, cx, cy),
+                ],
+                &sections,
+            );
+            compare(
+                label,
+                "click release",
+                comp.take_events(),
+                d,
+                comp.grab(),
+                &None,
+                &order,
+                &sections,
+            );
+
+            // scrolls: free arm with and without the fallback
+            comp.scroll_commit(Point::new(cx, cy), Point::new(1.0, 1.0), None);
+            let d = arm(
+                m,
+                "ui.route.scroll",
+                vec![
+                    tree.clone(),
+                    point(m, cx, cy),
+                    point(m, 1.0, 1.0),
+                    grab_arg(m, &None),
+                    fallback_arg.clone(),
+                ],
+                &sections,
+            );
+            compare(
+                label,
+                "scroll",
+                comp.take_events(),
+                d,
+                comp.grab(),
+                &None,
+                &order,
+                &sections,
+            );
+
+            // key with this section focused
+            comp.apply(&Message::SetFocus(Some(order[si])));
+            comp.take_events(); // the focus.lost/gained pairs: machinery
+            comp.key("x", &[]);
+            let d = arm(
+                m,
+                "ui.route.key",
+                vec![
+                    tree.clone(),
+                    grab_arg(m, &Some(path_at(&sections, si))),
+                    Value::string("x".into()),
+                    Value::map(im::OrdMap::new()),
+                ],
+                &sections,
+            );
+            compare(
+                label,
+                "key",
+                comp.take_events(),
+                d,
+                comp.grab(),
+                &None,
+                &order,
+                &sections,
+            );
+        }
+    }
+
+    /// The wave-2 fixture: the assembly shape with the capture unions the
+    /// driver's frames carry (ADR-0054 decision 6).
+    #[test]
+    fn wave2_assembled_conforms() {
+        let mut m = load_disk_machine();
+        let board = section(
+            &m,
+            (0.0, 0.0),
+            (200.0, 150.0),
+            &[],
+            vec![
+                section(
+                    &m,
+                    (0.0, 0.0),
+                    (180.0, 140.0),
+                    &["ui.event.pointer.down", "ui.event.scrolled"],
+                    vec![section(
+                        &m,
+                        (20.0, 20.0),
+                        (60.0, 40.0),
+                        &[
+                            "ui.event.pointer.down",
+                            "ui.event.click",
+                            "ui.event.pointer.move",
+                            "ui.event.moved",
+                        ],
+                        vec![section(
+                            &m,
+                            (8.0, 8.0),
+                            (20.0, 8.0),
+                            &[
+                                "ui.event.pointer.down",
+                                "ui.event.click",
+                                "ui.event.pointer.move",
+                                "ui.event.moved",
+                                "ui.event.key",
+                            ],
+                            vec![],
+                        )],
+                    )],
+                ),
+                section(
+                    &m,
+                    (120.0, 10.0),
+                    (70.0, 30.0),
+                    &["ui.event.pointer.down", "ui.event.click"],
+                    vec![],
+                ),
+            ],
+        );
+        let plane = Value::list(vec![Value::int(0)]);
+        gesture_sweep(&mut m, &board, Some(plane), "wave2-assembled");
+    }
+
+    /// Real view trees under gestures: the inspector is the star — its grip
+    /// captures `moved`, so a drag-release commits the moved shape with the
+    /// machinery-built frame arithmetic behind it.
+    #[test]
+    fn wave2_demo_trees_conform() {
+        let mut m = load_disk_machine();
+        let seed = demo_entities(&m).expect("demo entities");
+        for (name, morph) in [
+            ("inspector", seed.inspector),
+            ("card", seed.card),
+            ("shape.a", seed.shape_a),
+        ] {
+            let tree =
+                render_isolated(&mut m, morph).unwrap_or_else(|e| panic!("{name} renders: {e}"));
+            gesture_sweep(&mut m, &tree, None, name);
+        }
     }
 }

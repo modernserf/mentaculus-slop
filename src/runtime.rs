@@ -1062,7 +1062,7 @@ impl Ids {
     }
 }
 
-fn id(m: &Machine, name: &str) -> Result<uuid::Uuid, String> {
+pub(crate) fn id(m: &Machine, name: &str) -> Result<uuid::Uuid, String> {
     crate::emit::ident_of(m, name)
 }
 
@@ -1130,7 +1130,7 @@ fn event_box(m: &Machine, name: &str, p: &render::Point) -> Result<Value, String
     ))
 }
 
-fn term(m: &Machine, v: &Value) -> Result<crate::interp::ir::Term, String> {
+pub(crate) fn term(m: &Machine, v: &Value) -> Result<crate::interp::ir::Term, String> {
     builtins::value_to_term(v).map_err(|e| printer::render_display(&e, &m.idents))
 }
 
@@ -1141,7 +1141,12 @@ pub(crate) fn throw_string(m: &mut Machine, v: &Value) -> String {
     }
 }
 
-fn one_attr(m: &Machine, e: uuid::Uuid, attr: uuid::Uuid, what: &str) -> Result<Value, String> {
+pub(crate) fn one_attr(
+    m: &Machine,
+    e: uuid::Uuid,
+    attr: uuid::Uuid,
+    what: &str,
+) -> Result<Value, String> {
     m.checkout
         .attr_values(e, attr)
         .into_iter()
@@ -1152,7 +1157,7 @@ fn one_attr(m: &Machine, e: uuid::Uuid, attr: uuid::Uuid, what: &str) -> Result<
 // ---------------------------------------------------------------------------
 // the view invocation (ADR-0054 decision 2)
 
-enum Applied {
+pub(crate) enum Applied {
     Tree(Value),
     Exhausted,
     Threw(Value),
@@ -1161,7 +1166,7 @@ enum Applied {
 /// The `standard_error_message` seam generalized: read the attr clause, run
 /// `apply([out, args…], clause)`, first solution. Views are pure, so the
 /// first solution is deterministic (ADR-0045).
-fn apply_first(
+pub(crate) fn apply_first(
     m: &mut Machine,
     clause: &Value,
     args: Vec<Value>,

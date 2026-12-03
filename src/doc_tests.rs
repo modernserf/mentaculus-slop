@@ -1456,9 +1456,13 @@ fn glossary_entry_count() {
     // test.screen (the screen/board fixture) and test.deliver (the
     // provide/use delivery idiom, packaged) — the handler-contract tier's
     // vocabulary
+    // 12 more for the published routing family's wave 2 (ADR-0067): the
+    // pointer-stream rules (press/move/release/release.moved/scroll/key),
+    // their helpers (at/origin/origin.at/local/frame), and test.board (the
+    // fixture)
     assert_eq!(
         entries.len(),
-        370,
+        387,
         "glossary entry count changed; update this test deliberately"
     );
 }

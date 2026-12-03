@@ -5,7 +5,7 @@ Distilled from `docs/language.md` (authoritative), `docs/database.md`, `docs/std
 ## Lexical rules
 
 - Identifiers: a letter or `_` first, then letters, digits, `_`, or `.` — snake_case, dots name namespaces (`list.collect`, `string.concat`). `a-b` lexes as subtraction, never a name.
-- Six hard keywords, closed set: `end`, `for`, `try`, `then`, `else`, `and`. Mid-keywords and `end` are hard separators — operator lookahead never crosses them.
+- Six hard keywords, closed set: `end`, `for`, `try`, `then`, `else`, `and`. Mid-keywords and `end` are hard separators — operator lookahead never crosses them. `and` is try's mid-keyword only — `try B1 and B2 end` is the try/and conjunction block, never an infix connective; a try body's conjunction is a predicate sequence (`try p1 p2 then … end`) or one structural unification (`try [dx, dy] = [0.0, 0.0] then … end`).
 - Stropping: a backtick-quoted name (`` `foo-bar` ``, `` `=` ``, `` `end` ``) is legal anywhere an ident is — the canonical form for names the bare charset cannot write.
 - `_` is the anonymous placeholder, fresh per occurrence.
 - Comments: `//` line comments only.
@@ -23,7 +23,8 @@ Distilled from `docs/language.md` (authoritative), `docs/database.md`, `docs/std
 
 - All values are immutable; observable state change goes only through the database.
 - **Box literal**: `head(arg, ...)` — the parentheses make it a box; a bare ident is a variable. `foo()` is the 0-item box. Box heads resolve to database entities by `db.ident`. A box is both data structure and call form.
-- **List**: `[a, b]` is sugar for `list(a, b)` — lists are boxes, no separate structure.
+- **Calls are statements; boxes are expressions**: `name(args)` in predicate position dispatches a call; anywhere an _expression_ is expected — an argument, the right-hand side of `=` — the same text is a **box literal**. `x = foo(y)` unifies `x` with the box, it does not call; write `foo(x, y)` with the output slot first.
+- **List**: `[a, b]` is sugar for the n-ary box `list(a, b)` — lists are boxes, no separate structure. **No cons syntax**: `list(h, t)` is the two-item list `[h, t]`, not a cons cell; build lists with `list.append(out, front, [item])`.
 - **Map/set**: braces. `{k => v}` is a pair; a bare item is a key-only set member; mixed forms allowed — `{width() => 10, class("foo")}`. `=>` is legal only inside braces (`a => b` outside is a parse error; no `{a => b => c}`).
 - Keys are **ground at insertion**: a bindable (unbound) variable in key position fails the insertion dynamically (it parses fine); `_` is allowed in key position, fresh per occurrence. Values may contain variables.
 - Box keys compare by entity id — structurally identical box literals denote the same key: `{foo(1), foo(1)}` is a one-item set.
