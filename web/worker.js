@@ -168,6 +168,7 @@ async function resetSession() {
         root: rootId,
         plane: session.plane(),
         json: catchupJson,
+        rects: session.rects(),
       });
     }
   } catch (e) {
@@ -227,11 +228,16 @@ function ready() {
 function sendCatchup(port) {
   const json = session ? session.messages() : catchupJson;
   const plane = session ? session.plane() : 0n;
-  port.postMessage({ type: 'catchup', root: rootId, plane, json });
+  const rects = session ? session.rects() : '[]';
+  port.postMessage({ type: 'catchup', root: rootId, plane, json, rects });
 }
 
 function broadcast(json) {
-  for (const port of ports) port.postMessage({ type: 'deltas', json });
+  // The rects table is the fresh presentation's (the session's shadow
+  // applied this batch before it shipped), so the client's locator hook
+  // always describes the paint the deltas produce.
+  const rects = session ? session.rects() : '[]';
+  for (const port of ports) port.postMessage({ type: 'deltas', json, rects });
 }
 
 onconnect = (e) => {

@@ -1,7 +1,7 @@
 // Node smoke test for the WASM core (web/mentaculus_core.wasm): boot a
 // session over a fresh in-memory substrate, render, deliver one routed
-// event, and verify the delta batch. The wasm build's first gate — no
-// browser needed (the browser shell's end-to-end probe is test-shell.cjs).
+// event, read the rects table, and verify the delta batch. The wasm build's
+// first gate — no browser needed (the browser probes live in web/e2e/).
 //
 // Run: node web/smoke-node.cjs
 'use strict';
@@ -61,6 +61,14 @@ const MAGIC = Buffer.from([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]);
   );
   const deltas = JSON.parse(batch).msgs;
   console.log('delivered a pointer.down at the root (drops — no captures); deltas =', deltas.length);
+
+  // The locator hook (testing.md): the fresh demo's morph frames with
+  // canvas-relative rects, refreshed with every batch.
+  const rects = JSON.parse(session.rects());
+  if (!rects.length || !rects.every((r) => r.ident && Number.isFinite(r.x) && Number.isFinite(r.y) && r.w > 0 && r.h > 0)) {
+    throw new Error('rects table missing or malformed: ' + JSON.stringify(rects));
+  }
+  console.log('rects:', rects.length, 'morph frames —', rects.map((r) => r.ident).join(', '));
 
   // The session must be restartable from the substrate's bytes.
   const session2 = bound.session(log, false);

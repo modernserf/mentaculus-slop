@@ -140,6 +140,10 @@
           return this.takeStagedStr(n);
         },
         resize: (w, h) => this.takeStagedStr(x.ment_resize(sptr, w, h)),
+        // The morph frames' rects, canvas-relative JSON — the test driver's
+        // locator hook (testing.md). Re-read after every applied batch; the
+        // worker ships it alongside the deltas it belongs to.
+        rects: () => this.takeStagedStr(x.ment_rects(sptr)),
       };
     }
 

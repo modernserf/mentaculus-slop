@@ -56,20 +56,35 @@ pub const GOLDEN_SCALE: u32 = 2;
 /// prettier than the golden, never compared.
 pub const EYEBALL_SCALE: u32 = 4;
 
-/// One manifest solution: the golden's morph (rendered in isolation) and
-/// the repository-relative path its rendered bytes are blessed at.
+/// Which kind of manifest carrier a golden renders. A **morph** carrier
+/// renders its view invocation in isolation (the frameless frame content);
+/// a **board** carrier renders the whole presented board through the driver
+/// assembly path (ADR-0065) — the golden canvas is the board plane's derived
+/// extent, not the viewport. The discriminator is the `board.theme` attr:
+/// boards carry it, morphs cannot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Carrier {
+    Morph,
+    Board,
+}
+
+/// One manifest solution: the golden's carrier (rendered per [`Carrier`])
+/// and the repository-relative path its rendered bytes are blessed at.
 pub struct Golden {
     pub scene: uuid::Uuid,
     pub path: String,
+    pub carrier: Carrier,
 }
 
 /// Scans the `test.screenshot` datoms for the manifest: an entity carrying
-/// the attr is one golden — the value is the repository-relative path, the
-/// carrier a demo morph rendered in isolation. Sorted by path so the
-/// report order and the eyeball render's pick are stable regardless of
-/// entity-id order.
+/// the attr is one golden — the value is the repository-relative path; the
+/// carrier is a demo morph rendered in isolation or a gallery board
+/// rendered through the driver assembly path ([`Carrier`]). Sorted by path
+/// so the report order and the eyeball render's pick are stable regardless
+/// of entity-id order.
 pub fn manifest(m: &mut Machine) -> Result<Vec<Golden>, String> {
     let attr = ident_of(m, "test.screenshot")?;
+    let board_theme = ident_of(m, "board.theme")?;
     let mut goldens = Vec::new();
     for scene in m.checkout.entities_with(attr) {
         let vals = m.checkout.attr_values(scene, attr);
@@ -86,7 +101,16 @@ pub fn manifest(m: &mut Machine) -> Result<Vec<Golden>, String> {
             .resolve_string()
             .map_err(|_| "manifest path value is not a string")?
             .to_string();
-        goldens.push(Golden { scene, path });
+        let carrier = if m.checkout.attr_values(scene, board_theme).is_empty() {
+            Carrier::Morph
+        } else {
+            Carrier::Board
+        };
+        goldens.push(Golden {
+            scene,
+            path,
+            carrier,
+        });
     }
     if goldens.is_empty() {
         return Err("no test.screenshot datoms — the manifest is empty".into());
@@ -355,8 +379,25 @@ fn root_section(msgs: &[Message]) -> Result<u64, String> {
     }
 }
 
+/// Renders one manifest golden. Morph carriers go through [`emit_scene`]
+/// (canvas section: the isolated root); board carriers through
+/// [`crate::runtime::render_board`] (canvas section: the board plane, whose
+/// size is the board's derived extent). Returns the message log, the
+/// protocol id of the section whose size is the canvas, and the render's
+/// diagnostics (empty for the morph path).
+fn golden_scene(g: &Golden, m: &mut Machine) -> Result<(Vec<Message>, u64, Vec<String>), String> {
+    match g.carrier {
+        Carrier::Morph => {
+            let msgs = emit_scene(m, g.scene)?;
+            let root = root_section(&msgs)?;
+            Ok((msgs, root, Vec::new()))
+        }
+        Carrier::Board => crate::runtime::render_board(g.scene),
+    }
+}
+
 /// Checks (or, with `bless`, rewrites) every manifest golden: render the
-/// carrier morph in isolation → emit → paint at [`GOLDEN_SCALE`] →
+/// carrier ([`golden_scene`]) → emit → paint at [`GOLDEN_SCALE`] →
 /// byte-compare. Never called with
 /// `bless` from a test — blessing is a human decision made through the
 /// `render-demo --bless` subcommand.
@@ -365,15 +406,18 @@ pub fn check_goldens(bless: bool) -> Result<Vec<String>, String> {
     let goldens = manifest(&mut m)?;
     let mut report = Vec::new();
     for g in &goldens {
-        let msgs = emit_scene(&mut m, g.scene)?;
+        let (msgs, canvas_section, diagnostics) = golden_scene(g, &mut m)?;
+        for line in diagnostics {
+            report.push(format!("{}: view runtime: {}", g.path, line.trim_end()));
+        }
         let mut comp = Compositor::new();
         comp.apply_log(&msgs);
         for w in comp.take_warnings() {
             report.push(format!("{}: paint warning: {w}", g.path));
         }
         let canvas = comp
-            .section(root_section(&msgs)?)
-            .ok_or_else(|| format!("{}: the emitted log lost the root section", g.path))?
+            .section(canvas_section)
+            .ok_or_else(|| format!("{}: the render lost its canvas section", g.path))?
             .size;
         let fb = comp.paint(canvas, GOLDEN_SCALE);
         let bytes = fb.to_bmp(Rgba::new(0, 0, 0, 1.0));
@@ -425,24 +469,26 @@ pub fn check_goldens(bless: bool) -> Result<Vec<String>, String> {
     Ok(report)
 }
 
-/// Renders the manifest's first golden (its morph, in isolation) at the
-/// eyeball scale and writes it to `path` (relative to the working
-/// directory) — never read by any test.
+/// Renders the manifest's first golden at the eyeball scale and writes it
+/// to `path` (relative to the working directory) — never read by any test.
 pub fn render_eyeball(path: &str) -> Result<(), String> {
     let mut m = crate::glossary::load_disk_machine();
     let golden = manifest(&mut m)?
         .into_iter()
         .next()
         .ok_or("the manifest is empty")?;
-    let msgs = emit_scene(&mut m, golden.scene)?;
+    let (msgs, canvas_section, diagnostics) = golden_scene(&golden, &mut m)?;
     let mut comp = Compositor::new();
     comp.apply_log(&msgs);
     for w in comp.take_warnings() {
         eprintln!("warning: {w}");
     }
+    for line in diagnostics {
+        eprint!("{line}");
+    }
     let canvas = comp
-        .section(root_section(&msgs)?)
-        .ok_or("the emitted log lost the root section")?
+        .section(canvas_section)
+        .ok_or("the render lost its canvas section")?
         .size;
     let fb = comp.paint(canvas, EYEBALL_SCALE);
     std::fs::write(path, fb.to_bmp(Rgba::new(0, 0, 0, 1.0)))
@@ -473,25 +519,59 @@ mod tests {
             vec![
                 "docs/screenshots/demo.bmp",
                 "docs/screenshots/doc.bmp",
+                "docs/screenshots/gallery/button.bmp",
                 "docs/screenshots/query.bmp",
                 "docs/screenshots/repl.bmp",
                 "docs/screenshots/source.bmp"
             ]
         );
-        // each carrier is the named golden morph
-        for (golden, name) in goldens.iter().zip([
-            "demo.morph.graphics.gallery",
-            "demo.morph.text.showcase",
-            "demo.morph.graphics.query",
-            "demo.morph.repl",
-            "demo.morph.graphics.source",
-        ]) {
+        // each carrier is the named entity, with the right kind: five morph
+        // goldens and the ADR-0065 gallery board
+        let names = [
+            ("demo.morph.graphics.gallery", Carrier::Morph),
+            ("demo.morph.text.showcase", Carrier::Morph),
+            ("demo.board.gallery.button", Carrier::Board),
+            ("demo.morph.graphics.query", Carrier::Morph),
+            ("demo.morph.repl", Carrier::Morph),
+            ("demo.morph.graphics.source", Carrier::Morph),
+        ];
+        assert_eq!(goldens.len(), names.len());
+        for (golden, (name, kind)) in goldens.iter().zip(names) {
+            assert_eq!(golden.carrier, kind);
             assert_eq!(
                 m.checkout
                     .entities_by_value(crate::idents::DB_IDENT, &Value::string(name.into())),
                 vec![golden.scene]
             );
         }
+    }
+
+    #[test]
+    fn board_golden_presents_and_paints_clean() {
+        // the ADR-0065 board-carrier path end to end: the gallery board
+        // presented on a fresh session, one driver render, the plane the
+        // canvas — no warnings, no containment diagnostics, a nonempty
+        // extent (the byte comparison rides check_goldens' drift test)
+        let mut m = demo_machine();
+        let golden = manifest(&mut m)
+            .expect("manifest solves")
+            .into_iter()
+            .find(|g| g.carrier == Carrier::Board)
+            .expect("the manifest carries the gallery board");
+        let (msgs, plane, diagnostics) = golden_scene(&golden, &mut m).expect("board renders");
+        assert!(
+            diagnostics.is_empty(),
+            "board render diagnostics: {diagnostics:?}"
+        );
+        let mut comp = Compositor::new();
+        comp.apply_log(&msgs);
+        let warnings = comp.take_warnings();
+        assert!(warnings.is_empty(), "board render warnings: {warnings:?}");
+        let canvas = comp.section(plane).expect("the plane survives").size;
+        assert!(
+            canvas.w > 0.0 && canvas.h > 0.0,
+            "derived extent {canvas:?}"
+        );
     }
 
     #[test]

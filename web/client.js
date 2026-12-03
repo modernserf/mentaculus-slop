@@ -221,6 +221,9 @@ worker.port.onmessage = async (ev) => {
       comp.applyLog(m.json);
       for (const w of JSON.parse(comp.warnings())) console.warn('[compositor]', w);
       paint();
+      // The locator hook (testing.md): the morph frames' rects,
+      // canvas-relative — the test driver clicks by ident, not geometry.
+      window.__mentaculusRects = JSON.parse(m.rects || '[]');
       sessionUp = true;
       reportViewport();
     } catch (err) {
@@ -233,6 +236,7 @@ worker.port.onmessage = async (ev) => {
       applyBatch(m.json);
       deltaCount++;
       window.__mentaculusDeltas = deltaCount;
+      if (m.rects) window.__mentaculusRects = JSON.parse(m.rects);
     } catch (err) {
       console.error(err);
     }

@@ -1,0 +1,12 @@
+{
+  "name": "mentaculus-slop",
+  "private": true,
+  "description": "Node-side tooling: the browser e2e probes (web/e2e/) require playwright.",
+  "scripts": {
+    "pw:install": "playwright install chromium",
+    "test:e2e": "node web/e2e/run.cjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.2"
+  }
+}

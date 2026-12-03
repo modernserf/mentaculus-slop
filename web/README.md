@@ -20,16 +20,16 @@ converged (decision 1). Reload: the IndexedDB/OPFS log replays (decision 2).
 
 ## Layout
 
-| File                 | Role                                                                                                                                                                                                                       |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mentaculus-wasm.js` | The shared loader: one module, two instantiations (worker session, window compositor)                                                                                                                                      |
-| `worker.js`          | The SharedWorker host: substrate bindings, machine session, ports, catch-up, broadcast                                                                                                                                     |
-| `client.js`          | The window: canvas paint, pointer/keyboard capture → wire events                                                                                                                                                           |
-| `index.html`         | The page                                                                                                                                                                                                                   |
-| `serve.py`           | Static server with the right MIME + no-cache headers                                                                                                                                                                       |
-| `build.sh`           | Builds `mentaculus_core.wasm` from the Rust lib                                                                                                                                                                            |
-| `smoke-node.cjs`     | The wasm build's first gate: boot/deliver/replay in node, no browser                                                                                                                                                       |
-| `test-shell.cjs`     | The end-to-end probe (Playwright): all seventeen rows, including the editor input loop, multi-window, scroll gestures, reload, the web REPL loop, and the REPL's define flow (ADR-0063: type a definition, enter, call it) |
+| File                 | Role                                                                                                                                                                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mentaculus-wasm.js` | The shared loader: one module, two instantiations (worker session, window compositor)                                                                                                                                                                  |
+| `worker.js`          | The SharedWorker host: substrate bindings, machine session, ports, catch-up, broadcast                                                                                                                                                                 |
+| `client.js`          | The window: canvas paint, pointer/keyboard capture → wire events                                                                                                                                                                                       |
+| `index.html`         | The page                                                                                                                                                                                                                                               |
+| `serve.py`           | Static server with the right MIME + no-cache headers                                                                                                                                                                                                   |
+| `build.sh`           | Builds `mentaculus_core.wasm` from the Rust lib                                                                                                                                                                                                        |
+| `smoke-node.cjs`     | The wasm build's first gate: boot/deliver/replay in node, no browser                                                                                                                                                                                   |
+| `e2e/`               | The end-to-end probes (Playwright): isolated runs — one server, one browser context (a fresh substrate) each — covering the editor input loop, multi-window, scroll gestures, reload/reset, and the web REPL loop including its define flow (ADR-0063) |
 
 ## Architecture notes
 
@@ -74,15 +74,25 @@ converged (decision 1). Reload: the IndexedDB/OPFS log replays (decision 2).
 ## Tests
 
 ```sh
-node web/smoke-node.cjs     # fast, no browser
-NODE_PATH=<playwright node_modules> node web/test-shell.cjs   # all thirteen rows
+node web/smoke-node.cjs     # fast, no browser: boot, deliver, rects, reload replay
+npm install                 # playwright is the root package.json's one devDependency
+npm run pw:install          # npx playwright install chromium (once)
+npm run test:e2e            # every probe
 ```
 
-`test-shell.cjs` rows: boot + catch-up + paint · input loop (click → type →
-deltas → repaint) · window 2 catches up by log replay · window 2 input and
-window 1 converge · wheel pan commits as database state, window 2 converging ·
-drag-pan committing on release, window 2 converging · reload replays the
-stored log — pan included. The SharedWorker's
-console messages do not surface in every headless harness — delivery
-outcomes ride the batch logs into the page console instead (the
+(A global install works too: `NODE_PATH=<playwright node_modules> node
+web/e2e/run.cjs`.)
+
+The probes are isolated: each script spawns its own server and Chromium with
+one browser context (a fresh substrate per probe), and locates morphs by
+ident through the rects hook (`window.__mentaculusRects`, shipped with every
+batch) — a single probe's rows:
+
+- `boot-input.cjs`: boot + catch-up + paint · input loop: click → type → deltas → repaint
+- `windows.cjs`: window 2 catches up by log replay · window 2 input; window 1 converges · wheel pan commits as database state; window 2 converges · drag-pan commits as database state; window 2 converges
+- `persistence.cjs`: wheel pans the board · reload replays the stored log — pan included · reset boots a fresh timeline (the original canvas, fresh log)
+- `repl.cjs`: repl: click → type → enter → the transcript commits · repl entries commit as database state; window 2 converges · repl: enter-again walks the parked stream to fail() · repl fail() converges across windows · repl: a definition buffer defines through the command flow · repl: the defined predicate dispatches and prints · repl define + call converge across windows
+
+The SharedWorker's console messages do not surface in every headless harness
+— delivery outcomes ride the batch logs into the page console instead (the
 `view runtime:` lines).

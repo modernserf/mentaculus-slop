@@ -84,6 +84,7 @@ pub struct DemoSeed {
     pub home_doc: uuid::Uuid,
     pub link_text: uuid::Uuid,
     pub link_graphics: uuid::Uuid,
+    pub link_buttons: uuid::Uuid,
     pub text_doc: uuid::Uuid,
     pub editor: uuid::Uuid,
     pub card: uuid::Uuid,
@@ -318,6 +319,13 @@ impl Driver {
             .into_iter()
             .find(|(path, _)| path.as_slice() == [0])
             .map(|(_, id)| id)
+    }
+
+    /// The morph envelope: morph entity → its frame section's protocol id
+    /// (the assembly-built table). The web rects hook ([`crate::web`]'s
+    /// `ment_rects`) joins it with the compositor's section geometry.
+    pub(crate) fn frame_of(&self) -> &std::collections::HashMap<uuid::Uuid, u64> {
+        &self.frame_of
     }
 
     /// The full message log so far — first emission plus deltas. A new
@@ -1410,6 +1418,7 @@ pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
         home_doc: id(m, "demo.morph.home.welcome")?,
         link_text: id(m, "demo.morph.home.link.text")?,
         link_graphics: id(m, "demo.morph.home.link.graphics")?,
+        link_buttons: id(m, "demo.morph.home.link.buttons")?,
         text_doc: id(m, "demo.morph.text.showcase")?,
         editor: id(m, "demo.editor")?,
         card: id(m, "demo.morph.text.card")?,
@@ -1569,54 +1578,8 @@ pub fn board_demo(path: &str, board: Option<&str>) -> Result<(), String> {
         let ids = Ids::resolve(&driver.machine)?;
         let screen = id(&driver.machine, "screen.root")?;
         let target = id(&driver.machine, name)?;
-        let mut batch = Vec::new();
-        // The no-op suppression (the resize precedent): a same-EAV
-        // retract/assert pair nets to absence at commit, so unchanged values
-        // write nothing — navigating to the presented board with the origin
-        // it already has commits an empty batch.
-        let mut old = driver
-            .machine
-            .checkout
-            .attr_values(screen, ids.screen_board)
-            .into_iter()
-            .next();
-        if let Some(v) = old.take() {
-            if ref_of(&v) != target {
-                batch.push((crate::db::Op::Retract, screen, ids.screen_board, v));
-                batch.push((
-                    crate::db::Op::Assert,
-                    screen,
-                    ids.screen_board,
-                    Value::box_(target, Vec::new()),
-                ));
-            }
-        } else {
-            batch.push((
-                crate::db::Op::Assert,
-                screen,
-                ids.screen_board,
-                Value::box_(target, Vec::new()),
-            ));
-        }
-        old = driver
-            .machine
-            .checkout
-            .attr_values(screen, ids.screen_origin)
-            .into_iter()
-            .next();
-        let origin = geometry(ids.point, 0.0, 0.0);
-        match old {
-            Some(v) if v != origin => {
-                batch.push((crate::db::Op::Retract, screen, ids.screen_origin, v));
-                batch.push((crate::db::Op::Assert, screen, ids.screen_origin, origin));
-            }
-            Some(_) => {}
-            None => batch.push((crate::db::Op::Assert, screen, ids.screen_origin, origin)),
-        };
-        driver
-            .machine
-            .transact(batch, Value::string("board-demo navigate".into()))
-            .map_err(|e| format!("navigate to {name}: {:?}", builtins::write_tx_error(e)))?;
+        present_board(&mut driver, &ids, screen, target, "board-demo navigate")
+            .map_err(|e| format!("navigate to {name}: {e}"))?;
     }
     let msgs = driver.render()?;
     for line in driver.machine.drain_emitted() {
@@ -1648,6 +1611,88 @@ pub fn board_demo(path: &str, board: Option<&str>) -> Result<(), String> {
         msgs.len()
     );
     Ok(())
+}
+
+/// Presents a board on the screen: the navigation discipline as data —
+/// retract/assert `screen.board` onto the target and reset `screen.origin`
+/// to (0, 0). The no-op suppression (the resize precedent): a same-EAV
+/// retract/assert pair nets to absence at commit, so presenting the already
+/// presented board with the origin it already has commits an empty batch.
+/// Shared by `board-demo` and the screenshot manifest's board carriers
+/// ([`crate::emit`], ADR-0065).
+pub(crate) fn present_board(
+    driver: &mut Driver,
+    ids: &Ids,
+    screen: uuid::Uuid,
+    target: uuid::Uuid,
+    stamp: &str,
+) -> Result<(), String> {
+    let mut batch = Vec::new();
+    let mut old = driver
+        .machine
+        .checkout
+        .attr_values(screen, ids.screen_board)
+        .into_iter()
+        .next();
+    if let Some(v) = old.take() {
+        if ref_of(&v) != target {
+            batch.push((crate::db::Op::Retract, screen, ids.screen_board, v));
+            batch.push((
+                crate::db::Op::Assert,
+                screen,
+                ids.screen_board,
+                Value::box_(target, Vec::new()),
+            ));
+        }
+    } else {
+        batch.push((
+            crate::db::Op::Assert,
+            screen,
+            ids.screen_board,
+            Value::box_(target, Vec::new()),
+        ));
+    }
+    old = driver
+        .machine
+        .checkout
+        .attr_values(screen, ids.screen_origin)
+        .into_iter()
+        .next();
+    let origin = geometry(ids.point, 0.0, 0.0);
+    match old {
+        Some(v) if v != origin => {
+            batch.push((crate::db::Op::Retract, screen, ids.screen_origin, v));
+            batch.push((crate::db::Op::Assert, screen, ids.screen_origin, origin));
+        }
+        Some(_) => {}
+        None => batch.push((crate::db::Op::Assert, screen, ids.screen_origin, origin)),
+    };
+    driver
+        .machine
+        .transact(batch, Value::string(stamp.into()))
+        .map_err(|e| format!("{:?}", builtins::write_tx_error(e)))?;
+    Ok(())
+}
+
+/// The screenshot manifest's board-carrier path (ADR-0065): the carrier
+/// board presented on a fresh disk-machine session, one full driver render.
+/// Returns the message log, the board plane's protocol id — the golden
+/// paints at the plane's size (the board's derived extent), not the
+/// viewport's, so the whole board page is visible regardless of
+/// `screen.size` — and the containment diagnostics the render surfaced (a
+/// failed view invocation paints the error box by design; the words ride
+/// the report).
+pub(crate) fn render_board(board: uuid::Uuid) -> Result<(Vec<Message>, u64, Vec<String>), String> {
+    let mut driver = Driver::new(crate::glossary::load_disk_machine());
+    let ids = Ids::resolve(&driver.machine)?;
+    let screen = id(&driver.machine, "screen.root")?;
+    present_board(&mut driver, &ids, screen, board, "screenshot board carrier")?;
+    let msgs = driver.render()?;
+    let plane = driver
+        .board_plane_id()
+        .ok_or("the driver emitted no board plane")?;
+    let diagnostics = driver.machine.drain_emitted();
+    Ok((msgs, plane, diagnostics))
 }
 
 #[cfg(test)]
@@ -1736,17 +1781,18 @@ mod tests {
         }
         assert!(!first.is_empty(), "the first emission is the full log");
 
-        // The frames: the home board's four morphs (welcome doc, the two
+        // The frames: the home board's five morphs (welcome doc, the three
         // links, the REPL) plus the inspector — the screen's own chrome.
         assert_eq!(
             d.board_morphs.len(),
-            4,
-            "the welcome doc, the text link, the graphics link, the REPL"
+            5,
+            "the welcome doc, the three links, the REPL"
         );
         assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome");
         assert!(d.frame_of.contains_key(&seed.home_doc));
         assert!(d.frame_of.contains_key(&seed.link_text));
         assert!(d.frame_of.contains_key(&seed.link_graphics));
+        assert!(d.frame_of.contains_key(&seed.link_buttons));
         assert!(d.frame_of.contains_key(&seed.inspector));
         assert!(d.root_id().is_some());
         assert!(d.board_plane_id().is_some());
@@ -2198,8 +2244,14 @@ mod tests {
         assert_eq!(origin_of(&d), (0.0, 0.0), "the return reset the pan");
 
         // And the presented plane now enumerates the home board's morphs
-        // (uuid order: the welcome doc, the text link, the graphics link).
-        let mut home_morphs = vec![seed.home_doc, seed.link_text, seed.link_graphics, seed.repl];
+        // (uuid order: the welcome doc, the three links, the REPL).
+        let mut home_morphs = vec![
+            seed.home_doc,
+            seed.link_text,
+            seed.link_graphics,
+            seed.link_buttons,
+            seed.repl,
+        ];
         home_morphs.sort_unstable();
         assert_eq!(d.board_morphs, home_morphs);
     }
@@ -2308,12 +2360,12 @@ mod tests {
             )
             .expect("the broken morph commits");
         let msgs = d.render().expect("the plane still renders");
-        assert_eq!(d.board_morphs.len(), 5, "five morphs presented");
+        assert_eq!(d.board_morphs.len(), 6, "six morphs presented");
         let frames: Vec<_> = d.frame_of.values().copied().collect();
         assert_eq!(
             frames.len(),
-            5,
-            "the four healthy board frames plus the chrome rendered"
+            6,
+            "the five healthy board frames plus the chrome rendered"
         );
         for f in frames {
             assert!(d.owners.contains_key(&f));
@@ -2448,7 +2500,7 @@ mod tests {
 
         // Board frames keep plain plane children — no interleaved shadows.
         let plane_kids = comp.section(plane).expect("plane").children.clone();
-        assert_eq!(plane_kids.len(), 5, "five board frames");
+        assert_eq!(plane_kids.len(), 6, "six board frames");
         for kid in &plane_kids {
             assert!(
                 d.owners.contains_key(kid),
@@ -2529,8 +2581,8 @@ mod tests {
         let frames: Vec<_> = d.frame_of.values().copied().collect();
         assert_eq!(
             frames.len(),
-            5,
-            "the four board frames plus the inspector — nothing for the broken chrome"
+            6,
+            "the five board frames plus the inspector — nothing for the broken chrome"
         );
         assert!(
             !d.frame_of.contains_key(&broken),

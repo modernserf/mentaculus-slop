@@ -1,0 +1,52 @@
+// Persistence over the substrate (ADR-0051 decision 2): a pan committed as
+// database state survives a reload by log replay, and the page's reset
+// button boots a fresh timeline — the original canvas back, typed state
+// and pan gone. One window; convergence across windows is windows.cjs's.
+'use strict';
+
+const {
+  start,
+  stop,
+  check,
+  sleep,
+  waitForReady,
+  waitForCanvasMatch,
+  canvasData,
+  moveToLogical,
+} = require('./helpers.cjs');
+
+(async () => {
+  const state = await start();
+  const { page } = state;
+  page.on('pageerror', (e) => console.log('  [pageerror]', e.message));
+  try {
+    await page.goto(state.url);
+    await waitForReady(page);
+    const data1 = await canvasData(page);
+
+    // A pan beyond the fold — database state after the settle's commit.
+    await moveToLogical(page, 300, 150);
+    await page.mouse.wheel(0, 60);
+    await sleep(900);
+    const dataScrolled = await canvasData(page);
+    check(state, 'wheel pans the board', dataScrolled !== data1);
+
+    // The reload: a fresh page, the same substrate — the stored log
+    // replays, pan included.
+    await page.reload();
+    await waitForReady(page);
+    const dataReloaded = await waitForCanvasMatch(page, dataScrolled);
+    check(state, 'reload replays the stored log — pan included', dataReloaded === dataScrolled);
+
+    // Reset: the worker clears the substrate and re-boots; every window
+    // catches up on the fresh timeline — the original boot's canvas back.
+    await page.click('#reset');
+    await waitForCanvasMatch(page, data1);
+    check(state, 'reset boots a fresh timeline (the original canvas, fresh log)', true);
+  } finally {
+    await stop(state);
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

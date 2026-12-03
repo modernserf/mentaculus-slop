@@ -208,6 +208,11 @@ impl LogSink for HostSink {
 /// One hosted machine: the display driver over the substrate-bound log.
 pub struct Session {
     driver: Driver,
+    /// The session's shadow of the display state: every produced message
+    /// batch applies here exactly as it ships to the windows, so
+    /// [`ment_rects`] reads the same section tree the clients paint —
+    /// geometry by conformance, never a second geometry source.
+    shadow: Compositor,
 }
 
 /// Boot a session over the stored log bytes (empty = fresh machine: the
@@ -285,7 +290,9 @@ pub extern "C" fn ment_session_new(log_ptr: *const u8, log_len: u32, dev: u32) -
     if let Err(e) = driver.render() {
         return fail(format!("first render failed: {e}"));
     }
-    Box::into_raw(Box::new(Session { driver }))
+    let mut shadow = Compositor::new();
+    shadow.apply_log(driver.log());
+    Box::into_raw(Box::new(Session { driver, shadow }))
 }
 
 fn batch_json(driver: &mut Driver, msgs: Vec<crate::render::scene::Message>) -> u32 {
@@ -348,7 +355,10 @@ fn resize_screen(driver: &mut Driver, w: f64, h: f64) -> Result<(), String> {
 pub unsafe extern "C" fn ment_render(s: *mut Session) -> u32 {
     let session = unsafe { &mut *s };
     match session.driver.render() {
-        Ok(msgs) => batch_json(&mut session.driver, msgs),
+        Ok(msgs) => {
+            sync_shadow(session, &msgs);
+            batch_json(&mut session.driver, msgs)
+        }
         Err(e) => {
             // A render-batch failure is machine-level (view failures are
             // contained per morph); surface it through the log channel and
@@ -431,7 +441,10 @@ pub unsafe extern "C" fn ment_deliver_batch(
         }
     }
     match session.driver.render() {
-        Ok(msgs) => batch_json_with(&mut session.driver, msgs, outcomes),
+        Ok(msgs) => {
+            sync_shadow(session, &msgs);
+            batch_json_with(&mut session.driver, msgs, outcomes)
+        }
         Err(e) => {
             outcomes.push(format!("view runtime: render failed: {e}\n"));
             batch_json_with(&mut session.driver, Vec::new(), outcomes)
@@ -448,6 +461,83 @@ pub unsafe extern "C" fn ment_deliver_batch(
 pub unsafe extern "C" fn ment_messages(s: *mut Session) -> u32 {
     let session = unsafe { &mut *s };
     stage_str(messages_json(session.driver.log()))
+}
+
+/// Applies a produced batch to the session's shadow compositor — the same
+/// messages the worker broadcasts, so the shadow never diverges from what
+/// the windows paint.
+fn sync_shadow(session: &mut Session, msgs: &[crate::render::scene::Message]) {
+    session.shadow.apply_log(msgs);
+}
+
+/// The morph frames' rects, canvas-relative, as JSON — the test driver's
+/// locator hook (testing.md): one `{ident, x, y, w, h}` entry per morph
+/// frame the driver assembled. Coordinates accumulate root-relative from
+/// the shadow compositor's section tree (the same applied log the windows
+/// paint), so a click at rect + offset lands where the paint is. The
+/// worker ships the table with every batch; the client mirrors it onto
+/// `window.__mentaculusRects`.
+///
+/// # Safety
+/// `s` must be a session pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_rects(s: *mut Session) -> u32 {
+    let session = unsafe { &mut *s };
+    let mut out = String::from("[");
+    if let Some(root) = session.driver.root_id() {
+        // parent map: child id → parent id, one walk over the live tree
+        let mut parents: std::collections::HashMap<u64, u64> = std::collections::HashMap::new();
+        let mut walk = vec![root];
+        while let Some(id) = walk.pop() {
+            if let Some(sec) = session.shadow.section(id) {
+                for child in &sec.children {
+                    parents.insert(*child, id);
+                    walk.push(*child);
+                }
+            }
+        }
+        let mut frames: Vec<(uuid::Uuid, u64)> = session
+            .driver
+            .frame_of()
+            .iter()
+            .map(|(e, f)| (*e, *f))
+            .collect();
+        frames.sort_by_key(|(_, f)| *f); // stable report order
+        let mut first = true;
+        for (entity, frame) in frames {
+            let Some(sec) = session.shadow.section(frame) else {
+                continue;
+            };
+            let (mut x, mut y) = (sec.position.x, sec.position.y);
+            let mut cur = frame;
+            while let Some(&parent) = parents.get(&cur) {
+                if let Some(ps) = session.shadow.section(parent) {
+                    x += ps.position.x;
+                    y += ps.position.y;
+                }
+                cur = parent;
+            }
+            let name = session
+                .driver
+                .machine
+                .idents
+                .name(&entity)
+                .unwrap_or("")
+                .to_string();
+            if !first {
+                out.push(',');
+            }
+            first = false;
+            out.push_str(&format!(
+                "{{\"ident\":{},\"x\":{x},\"y\":{y},\"w\":{},\"h\":{}}}",
+                serde_json::to_string(&name).unwrap_or_else(|_| "\"?\"".to_string()),
+                sec.size.w,
+                sec.size.h
+            ));
+        }
+    }
+    out.push(']');
+    stage_str(out)
 }
 
 /// The viewport changed: re-point `screen.size` (a command through the
@@ -480,6 +570,7 @@ pub unsafe extern "C" fn ment_resize(s: *mut Session, w: f64, h: f64) -> u32 {
             Vec::new()
         }
     };
+    sync_shadow(session, &msgs);
     batch_json(&mut session.driver, msgs)
 }
 

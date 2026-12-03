@@ -2053,3 +2053,69 @@ fn dbg_dump_insert_attrs() {
         }
     }
 }
+
+/// The browser tier's row list cannot drift (testing.md invariant 12): each
+/// `web/e2e` probe's `check` names must appear, in order, in web/README.md's
+/// probe list, and every probe script must be listed.
+#[test]
+fn e2e_readme_rows_match_probes() {
+    // The probes on disk: the .cjs files that are neither the shared
+    // harness nor the runner.
+    let mut probes: Vec<String> = std::fs::read_dir(repo_path("web/e2e"))
+        .expect("web/e2e readable")
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.ends_with(".cjs") && n != "helpers.cjs" && n != "run.cjs")
+        .collect();
+    probes.sort();
+    assert!(!probes.is_empty(), "web/e2e carries no probes");
+
+    // README's probe lines: `- `script.cjs`: row · row · row`.
+    let readme = read_doc("web/README.md");
+    let mut listed: Vec<(String, Vec<String>)> = Vec::new();
+    for line in readme.lines() {
+        let Some(rest) = line.strip_prefix("- `") else {
+            continue;
+        };
+        let Some((script, rows)) = rest.split_once("`: ") else {
+            continue;
+        };
+        if !script.ends_with(".cjs") {
+            continue;
+        }
+        listed.push((
+            script.to_string(),
+            rows.split(" · ").map(str::to_string).collect(),
+        ));
+    }
+    assert!(!listed.is_empty(), "web/README.md lists no probes");
+    let mut listed_names: Vec<String> = listed.iter().map(|(s, _)| s.clone()).collect();
+    listed_names.sort();
+    assert_eq!(probes, listed_names, "web/e2e's probes vs README's list");
+
+    for (script, rows) in &listed {
+        let src = read_doc(&format!("web/e2e/{script}"));
+        // Every `check(` call: `state`, then the quoted row name (the call
+        // may wrap lines, so skip whitespace between the tokens).
+        let mut names: Vec<String> = Vec::new();
+        for segment in src.split("check(").skip(1) {
+            let mut rest = segment.trim_start();
+            let Some(after_state) = rest.strip_prefix("state") else {
+                panic!("{script}: a check( call that does not pass state first");
+            };
+            rest = after_state.trim_start();
+            let rest = rest
+                .strip_prefix(',')
+                .unwrap_or_else(|| panic!("{script}: a check( call without a name slot"));
+            let rest = rest.trim_start();
+            let Some(quoted) = rest.strip_prefix('\'') else {
+                panic!("{script}: a check( call whose name is not a quoted literal");
+            };
+            let name = quoted.split('\'').next().unwrap_or_default();
+            assert!(!name.is_empty(), "{script}: an empty check name");
+            names.push(name.to_string());
+        }
+        assert!(!names.is_empty(), "{script} carries no check rows");
+        assert_eq!(&names, rows, "{script}'s check names vs README's rows");
+    }
+}

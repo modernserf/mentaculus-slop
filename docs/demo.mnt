@@ -1886,3 +1886,113 @@ demo.morph.repl(
     view.repl.cell(8.0)
     test.screenshot("docs/screenshots/repl.bmp")
 )
+
+demo.board.gallery.button(
+    db.id("01a2378e-0000-7000-8000-0000000000a1")
+    db.doc([
+        text.para([
+            "The button gallery (",
+            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
+            "): the components catalog's first board — one morph per parameter variant of ",
+            text.link(view.button()),
+            ", the board itself the screenshot manifest's first board carrier (the golden renders the whole presented board, its canvas the board's derived extent). Reached from home's buttons link; the gallery's own first button presents the way back."
+        ])
+    ])
+    board.theme(demo.theme.classic())
+    demo.board.label("buttons")
+    test.screenshot("docs/screenshots/gallery/button.bmp")
+)
+
+demo.morph.gallery.button.caption(
+    db.id("01a2378e-0000-7000-8000-0000000000b1")
+    db.doc([
+        text.para([
+            "The gallery board's caption: a structured-text document morph (",
+            text.link("adr/0035-structured-text.md", ["ADR-0035"]),
+            ") introducing the variants below — the catalog page's own labels."
+        ])
+    ])
+    morph.view(demo.doc())
+    morph.position(point(24.0, 24.0))
+    morph.size(size(232.0, 208.0))
+    morph.parent(demo.board.gallery.button())
+    morph.value([
+        text.heading(["view.button"])
+        text.para([
+            "The standard button: chrome, a label, and a command (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "). Each button below depicts one parameter variant as stored data — the label extra data present or absent, the frame size — and each presents a board when clicked, the first the way back home."
+        ])
+    ])
+)
+
+demo.morph.gallery.button.home(
+    db.id("01a2378e-0000-7000-8000-0000000000c1")
+    db.doc([
+        text.para([
+            "The explicit-label variant: ",
+            text.code("view.button.label"),
+            " carries the caption, so the button need not borrow the command head's ident. Its command presents ",
+            text.code("demo.board()"),
+            " — the gallery's way back."
+        ])
+    ])
+    morph.view(view.button())
+    morph.position(point(24.0, 232.0))
+    morph.size(size(96.0, 40.0))
+    morph.parent(demo.board.gallery.button())
+    morph.value(screen.navigate(demo.board(), {}))
+    view.button.label("home")
+)
+
+demo.morph.gallery.button.fallback(
+    db.id("01a2378e-0000-7000-8000-0000000000c2")
+    db.doc([
+        text.para([
+            "The fallback-label variant: no ",
+            text.code("view.button.label"),
+            " attr, so the button labels itself from the command head's ident — ",
+            text.code("screen.navigate"),
+            ". A wider frame gives the borrowed label room."
+        ])
+    ])
+    morph.view(view.button())
+    morph.position(point(136.0, 232.0))
+    morph.size(size(160.0, 40.0))
+    morph.parent(demo.board.gallery.button())
+    morph.value(screen.navigate(demo.board.gallery.button(), {}))
+)
+
+demo.morph.gallery.button.wide(
+    db.id("01a2378e-0000-7000-8000-0000000000c3")
+    db.doc([
+        text.para([
+            "The size variant: the frame is the parameter — ",
+            text.code("morph.size"),
+            " gives a longer caption room at the same view, chrome, and command. Its command re-presents this board (the no-op presentation, the resize precedent)."
+        ])
+    ])
+    morph.view(view.button())
+    morph.position(point(312.0, 232.0))
+    morph.size(size(208.0, 40.0))
+    morph.parent(demo.board.gallery.button())
+    morph.value(screen.navigate(demo.board.gallery.button(), {}))
+    view.button.label("a wider button")
+)
+
+demo.morph.home.link.buttons(
+    db.id("01a2378e-0000-7000-8000-0000000000d1")
+    db.doc([
+        text.para([
+            "The ",
+            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
+            " gallery board's way in: the components catalog lives one click from home, and the gallery's own first button presents the way back."
+        ])
+    ])
+    morph.view(view.button())
+    morph.position(point(248.0, 416.0))
+    morph.size(size(96.0, 40.0))
+    morph.parent(demo.board())
+    morph.value(screen.navigate(demo.board.gallery.button(), {}))
+    view.button.label("buttons")
+)
