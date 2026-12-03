@@ -323,7 +323,6 @@ demo.editor.clear(
         db.transact(_, [[e, morph.value(), "x"]])
         demo.editor.clear(e, morph.value())
         test.fail(db.datom(e, morph.value(), "x"))
-        demo.editor.clear(e, morph.value())
     end
 )
 demo.editor.write(

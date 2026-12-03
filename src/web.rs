@@ -177,7 +177,7 @@ pub unsafe extern "C" fn ment_plane(s: *mut Session) -> Id {
 /// (durability-before-visibility, ADR-0050 decision 3: the machine's commit
 /// path awaits this before the indexes see the batch — synchronous where
 /// the substrate allows, transactional-issued where it does not).
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct HostSink {
     next_seq: u32,
 }
@@ -195,6 +195,10 @@ impl LogSink for HostSink {
                 detail: format!("substrate append failed ({rc})"),
             })
         }
+    }
+
+    fn clone_box(&self) -> Box<dyn crate::storage::LogSink> {
+        Box::new(self.clone())
     }
 }
 

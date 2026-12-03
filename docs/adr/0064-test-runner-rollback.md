@@ -11,16 +11,16 @@ The consequences, all live today:
 
 - Tests restore shared state manually — the demo tests' trailing `demo.editor.clear(e, morph.value())` lines — a discipline enforced by review, not machinery.
 - A test that throws mid-way leaks its writes into every later test: failures cascade, and the failure messages point at the wrong test.
-- Entropy draws are cumulative across the suite: a test's `uuid.now` values depend on what ran before it, so tests are order-dependent and not individually repeatable.
+- `random` draws are cumulative across the suite: a test's draws depend on what ran before it, so a `random`-using test is order-dependent and not individually repeatable. (`uuid.now` and transaction ids stamp clock UUIDv7s via `ids::now_v7` — unique regardless of position, so they carry no order dependence.)
 - The runner's own effects paragraph asked for "its own fixture story" for write-side assertions — but the story already grew organically: demo entries ([ADR-0058](0058-demo-data-as-source.md)) mint per-test state entities via `uuid.now` and assert through `db.datom`, writes running through the base command handler ([ADR-0049](0049-command-approval-flow.md)). The paragraph is stale; the machinery it wanted is one snapshot away.
 
 ## Decision
 
 The runner snapshots the machine before each test clause and restores it after:
 
-1. **What is snapshotted**: `db`, `checkout`, `view` (persistent collections — the clones are cheap), the ident table, the entropy source (`rng`, the splitmix64 state behind `uuid.now`/`random`/tx stamping), and scheduler residue (tasks, drives, detours, guard state). The test's outcome is captured _before_ the restore, so failure details render against the failing state.
+1. **What is snapshotted**: `db`, `checkout`, `view` (persistent collections — the clones are cheap), the ident table, the draw source (`rng`, the splitmix64 state behind `random`/`random.in_range`), and scheduler residue (tasks, drives, detours, guard state). The test's outcome is captured _before_ the restore, so failure details render against the failing state. `uuid.now` and tx ids need no snapshot — they stamp clock UUIDv7s, unique regardless of position.
 2. **The fixture rule becomes "mint fresh, touch nothing shared."** A test needing mutable state transacts a fresh entity minted by `uuid.now`. Manual restoration is deleted from `docs/demo.mnt`, not imitated — cleanup code is redundant under rollback and its presence suggests the wrong discipline.
-3. **Entropy is per-test.** Every test sees the same seed regardless of what ran before it: tests are order-independent and individually repeatable. A test that must pin _specific_ random values provides a handler over the head — [ADR-0018](0018-random-source.md)'s seeded-handler pattern, in-language — rather than the runner establishing handlers. The runner never provides anything; the base environment is the test environment.
+3. **The draw source is per-test.** Every test sees the same seed regardless of what ran before it: tests are order-independent, and a `random`-using test is individually repeatable. A test that must pin _specific_ random values provides a handler over the head — [ADR-0018](0018-random-source.md)'s seeded-handler pattern, in-language — rather than the runner establishing handlers. The runner never provides anything; the base environment is the test environment.
 4. **The effects posture is restated**: writes already run at this layer (the base approver commits on the session basis — the loaded file _is_ the fixture), `uuid.now`/`random` draw from the checkpointed source, and the stale runner paragraph is rewritten to say so.
 
 ## Consequences

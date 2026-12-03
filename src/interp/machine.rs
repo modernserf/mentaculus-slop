@@ -92,7 +92,7 @@ pub enum Step {
 /// One solution: the named top-level variables, deref'd, in display
 /// (first-occurrence) order. Still-unbound vars carry an id-less
 /// `Value::var`, which renders `name = _`.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Solution {
     pub bindings: Vec<(String, Value)>,
 }
@@ -200,6 +200,7 @@ pub(crate) struct Receiver {
 /// first `step` backtracks straight into the generator — exactly the state a
 /// DFS choicepoint snapshot would have restored, held in a table cell instead
 /// of a stack frame.
+#[derive(Clone)]
 pub(crate) struct ParkedTask {
     id: u64,
     /// The branch path: the alternative index taken at every fork site along
@@ -244,6 +245,7 @@ pub(crate) struct ParkedTask {
 /// a producer's unmatched throw (delivered to the drive's Rust frame, which
 /// re-raises it gracefully — the DFS `Step::Thrown` path) and a cancellation
 /// observed at a yield point (partial results, silent).
+#[derive(Clone)]
 struct Drive {
     sink: u64,
     /// The root query drive captures whole named solutions; collect drives
@@ -257,6 +259,7 @@ struct Drive {
 }
 
 /// One solution's capture, delivered to the drive's owner.
+#[derive(Clone)]
 enum Sunk {
     /// The named top-level bindings (root drive).
     Root(Solution),
@@ -270,11 +273,13 @@ enum Sunk {
 /// boundary, plus the ready tasks that will step (in construction order)
 /// before it resumes. The sender rides LAST in `pending` — running it last
 /// IS the resumption.
+#[derive(Clone)]
 struct Detour {
     sink: u64,
     pending: VecDeque<u64>,
 }
 
+#[derive(Clone)]
 pub struct Machine {
     pub(crate) subst: Subst,
     pub(crate) idents: Idents,
@@ -454,6 +459,7 @@ pub struct Machine {
 /// programs observe only that draws are unpredictable, which is all
 /// "entropy-backed" promises; a deterministic `provide`d handler is the
 /// reproducibility mechanism (ADR-0018 decision 4), not a seed knob.
+#[derive(Clone)]
 struct Rng {
     state: u64,
 }
@@ -3407,6 +3413,30 @@ impl Iterator for Solutions<'_> {
     }
 }
 
+/// The ADR-0064 per-test snapshot: a full-value clone of the machine.
+///
+/// Coverage is by construction — `snapshot` clones every field because it
+/// clones the machine — so a field added to `Machine` cannot silently
+/// escape the snapshot the way it could a hand-listed struct. The contract
+/// this relies on: `Machine` stays plain data (no interior mutability, no
+/// hand-rolled partial `Clone`). If either changes, rollback isolation
+/// breaks silently; `rollback_restores_every_field_group` below is the
+/// guard that notices.
+#[cfg(test)]
+impl Machine {
+    pub(crate) fn snapshot(&self) -> Machine {
+        self.clone()
+    }
+
+    /// Restore a [`snapshot`](Self::snapshot): every observable field returns
+    /// to its snapshotted value — db, both checkouts, the ident table, the
+    /// entropy source, scheduler residue, receivers, display sends, the log
+    /// buffer (ADR-0064). Assignment, named for the contract at call sites.
+    pub(crate) fn restore(&mut self, snap: Machine) {
+        *self = snap;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3520,6 +3550,119 @@ mod tests {
     }
 
     /// ---- general machinery ----
+
+    /// ADR-0064's field-coverage guard: `snapshot` is a full-value clone,
+    /// so field coverage is by construction — this test pins the BEHAVIOR.
+    /// Drive real mutations through every group a run can touch (the write
+    /// path, entropy, the log buffer, display sends, the scheduler's
+    /// allocators, receivers, the direct fields), restore, and assert each
+    /// is back at its snapshotted value; then assert the restored machine
+    /// solves identically to a fresh one. The contract only holds while
+    /// `Machine` stays plain data — see `snapshot`'s doc.
+    #[test]
+    fn rollback_restores_every_field_group() {
+        fn solve_on(m: &mut Machine, src: &str) -> Vec<Vec<(String, Value)>> {
+            let items = parse_top(src).expect("parse failed");
+            let (predicate, named) =
+                crate::interp::lower::lower(&items, &mut m.idents).expect("lower failed");
+            m.ask(predicate, named)
+                .map(|s| s.expect("no throw").bindings)
+                .collect()
+        }
+
+        let src = concat!(
+            "uuid.now(u)\n",
+            "random(r)\n",
+            "db.transact(_, [[u, db.doc(), \"written\"]])\n",
+            "log(\"logged\")\n",
+            "ui.focus(u)\n",
+            "list.collect(xs, [x]:: range.to(x, 1, 3) end)\n",
+            "provide(log(out):: ok() end, [use(log(1))])\n",
+        );
+        let mut m = Machine::new();
+        let items = parse_top(src).expect("parse failed");
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut m.idents).expect("lower failed");
+
+        let pre_datoms = m.db.datoms().count();
+        let pre_checkout = m.checkout.datoms(None, None, None).count();
+        let pre_view = m.view.datoms(None, None, None).count();
+        let pre_rng = m.rng.state;
+        let pre_task = m.next_task;
+        let pre_sink = m.next_sink;
+        let pre_receiver = m.next_receiver;
+
+        let snap = m.snapshot();
+
+        // Run: the write commits, entropy advances, the log buffers, the
+        // display send records, the collect forks tasks and allocates its
+        // drive, the provide registers. Every group must actually diverge —
+        // the sanity half: a group that cannot diverge proves nothing
+        // about restore.
+        let steps: Vec<_> = m
+            .ask(predicate, named)
+            .map(|s| s.expect("no throw"))
+            .collect();
+        assert!(!steps.is_empty());
+        assert!(
+            m.db.datoms().count() > pre_datoms,
+            "the write did not commit"
+        );
+        let post_checkout = m.checkout.datoms(None, None, None).count();
+        assert!(
+            post_checkout > pre_checkout,
+            "the write did not advance the checkout"
+        );
+        // The checkout is the log's default checkout: it tracks the log
+        // exactly — the write's op datom plus the command stamp (ADR-0049).
+        assert_eq!(
+            post_checkout,
+            m.db.datoms().count(),
+            "checkout tracks the log"
+        );
+        assert_ne!(
+            m.rng.state, pre_rng,
+            "random did not advance the draw source"
+        );
+        assert!(!m.emitted.is_empty(), "log did not buffer");
+        assert!(!m.display_sends.is_empty(), "ui.focus did not record");
+        assert!(m.next_task > pre_task, "the collect did not fork tasks");
+        assert!(
+            m.next_sink > pre_sink,
+            "the collect did not allocate a drive"
+        );
+        assert!(
+            m.next_receiver > pre_receiver,
+            "the provide did not register"
+        );
+
+        // The direct fields too (same-module access): cancellation, the
+        // deadline, the ident table.
+        m.cancel = true;
+        m.arm_deadline(Some(std::time::Instant::now()));
+        m.idents
+            .register_entity(uuid::Uuid::nil(), "rollback_guard");
+
+        m.restore(snap);
+
+        assert_eq!(m.db.datoms().count(), pre_datoms);
+        assert_eq!(m.checkout.datoms(None, None, None).count(), pre_checkout);
+        assert_eq!(m.view.datoms(None, None, None).count(), pre_view);
+        assert_eq!(m.rng.state, pre_rng);
+        assert_eq!(m.next_task, pre_task);
+        assert_eq!(m.next_sink, pre_sink);
+        assert_eq!(m.next_receiver, pre_receiver);
+        assert!(m.emitted.is_empty());
+        assert!(m.display_sends.is_empty());
+        assert!(!m.cancel);
+        assert!(m.armed_deadline.is_none());
+        assert!(m.idents.name(&uuid::Uuid::nil()).is_none());
+
+        // The headline: the restored machine solves identically to a fresh
+        // one — same goal, same solutions, same order.
+        let goal = "list.collect(xs, [x]:: range.to(x, 1, 3) end)";
+        assert_eq!(solve_on(&mut m, goal), solve_on(&mut Machine::new(), goal));
+    }
 
     /// Lower + run a source snippet, collecting (bindings | throw) per step.
     fn run(src: &str) -> Vec<Result<Vec<(String, Value)>, Value>> {

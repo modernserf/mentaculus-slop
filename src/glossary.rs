@@ -1642,15 +1642,17 @@ fn resolve_clause_head(
 //
 // Effects: writes already run — `db.transact`/`db.retract` dispatch through
 // the base command handler on the session basis (ADR-0049; the loaded file
-// IS the fixture), and `uuid.now`/`random` draw from the machine's entropy
-// source. Entropy draws persist across tests today, so tests are
-// order-dependent; ADR-0064's per-test rollback (pending) snapshots
-// db/checkouts/idents/rng/scheduler residue around each clause, after which
-// the fixture rule is "mint fresh, touch nothing shared" and manual state
-// restoration disappears. A test pinning specific random values provides a
-// handler over the head instead (ADR-0018's seeded-handler pattern); the
-// runner never establishes handlers — the base environment is the test
-// environment.
+// IS the fixture). `random` draws from the machine's splitmix64 source;
+// `uuid.now`/tx ids stamp clock UUIDv7s (`ids::now_v7`) — fresh regardless
+// of position, so only db state and `random` draws carry order dependence.
+// ADR-0064's per-test rollback snapshots db/checkouts/idents/rng/scheduler
+// residue around each clause (a full-value `Machine` clone), so the
+// fixture rule is "mint fresh, touch nothing shared" and there is no
+// manual state restoration. `random` is re-seeded per test: tests are
+// order-independent and a `random`-using test is repeatable. A test
+// pinning specific random values provides a handler over the head instead
+// (ADR-0018's seeded-handler pattern); the runner never establishes
+// handlers — the base environment is the test environment.
 /// Load each source in order into a fresh machine and sync the session
 /// ident table (the `:load` walk, ADR-0023(a)). Panics on a load failure
 /// (callers feed it known-good text; load errors are the loader's own
@@ -1762,6 +1764,14 @@ pub(crate) mod test_runner {
                     .map(|s| s.to_string())
                     .unwrap_or_else(|| format!("<entity {}>", d.entity));
                 let clause = printer::render_display(&d.value, &m.idents);
+                // ADR-0064: every test runs against a snapshot of the
+                // pristine post-load machine, and its writes — db, entropy
+                // draws, ident registrations, scheduler residue — are
+                // restored before the next test. Independence is machinery,
+                // not discipline; the outcome is captured before the
+                // restore so failure details render against the failing
+                // state.
+                let snap = m.snapshot();
                 // The verdict: a reason string on failure, None on pass.
                 let verdict = match crate::interp::builtins::stored_clause_body(&m, &d.value) {
                     Err(v) => Some(format!(
@@ -1789,6 +1799,7 @@ pub(crate) mod test_runner {
                         }
                     },
                 };
+                m.restore(snap);
                 TestOutcome {
                     entity,
                     clause,
@@ -2845,6 +2856,27 @@ splat.param(
             outcomes.iter().any(|o| o.entity.starts_with("demo.")),
             "the demo data file's test attrs must run alongside the glossary's: {outcomes:?}"
         );
+    }
+
+    #[test]
+    fn rollback_restores_state_between_tests() {
+        // ADR-0064's behavior pin: the first test's writes are invisible to
+        // the second. Under the pre-rollback shared machine this observer
+        // failed — the writer's datom was still there — so the suite's
+        // order independence is pinned here, not just arranged.
+        let real = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let text = real
+            + "\nrollback_writer(db.id(\"a1400000-0000-4000-8000-0000000000b1\") db.doc(\"w\") test():: uuid.now(e) db.transact(_, [[e, morph.value(), \"x\"]]) test.ok(db.datom(e, morph.value(), \"x\")) end)\n"
+            + "rollback_observer(db.id(\"a1400000-0000-4000-8000-0000000000b2\") db.doc(\"o\") test():: test.fail(db.datom(rollback_writer(), morph.value(), \"x\")) end)\n";
+        let outcomes = test_runner::run_test_attrs(&[&text]);
+        for o in &outcomes {
+            assert!(
+                o.passed,
+                "{}: {}",
+                o.entity,
+                o.detail.as_deref().unwrap_or("")
+            );
+        }
     }
 
     #[test]

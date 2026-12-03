@@ -320,11 +320,20 @@ pub fn parse_log(bytes: &[u8]) -> Result<LogParse, ParseError> {
 /// JS-substrate implementation over it.
 pub trait LogSink: std::fmt::Debug {
     fn append(&mut self, frame: &Frame) -> Result<(), StorageError>;
+    /// The `Db: Clone` seam (ADR-0064's snapshot): the boxed sink cloned as
+    /// a fresh handle to the same substrate. The snapshot mechanism's only
+    /// client clones in-memory machines (sink `None`); a durable machine's
+    /// snapshot would carry a new handle that the runner restores over
+    /// before any commit could reach it — never driven concurrently.
+    fn clone_box(&self) -> Box<dyn LogSink>;
 }
 
 impl LogSink for FrameLog {
     fn append(&mut self, frame: &Frame) -> Result<(), StorageError> {
         FrameLog::append(self, frame)
+    }
+    fn clone_box(&self) -> Box<dyn LogSink> {
+        Box::new(self.clone())
     }
 }
 
@@ -333,6 +342,9 @@ impl LogSink for FrameLog {
 impl LogSink for Box<dyn LogSink> {
     fn append(&mut self, frame: &Frame) -> Result<(), StorageError> {
         (**self).append(frame)
+    }
+    fn clone_box(&self) -> Box<dyn LogSink> {
+        (**self).clone_box()
     }
 }
 
@@ -345,6 +357,24 @@ pub struct FrameLog {
     path: PathBuf,
     /// The next frame's sequence number — frames read at open count.
     next_seq: u32,
+}
+
+impl Clone for FrameLog {
+    /// A fresh handle to the same log file (`try_clone` duplicates the
+    /// descriptor): the `Db: Clone` seam (ADR-0064's snapshot). The
+    /// snapshot mechanism's only client clones in-memory machines, whose
+    /// sink is `None`; a cloned durable handle is never driven — the runner
+    /// restores over it before any commit could reach it.
+    fn clone(&self) -> Self {
+        FrameLog {
+            file: self
+                .file
+                .try_clone()
+                .expect("FrameLog clone: the log handle is alive"),
+            path: self.path.clone(),
+            next_seq: self.next_seq,
+        }
+    }
 }
 
 impl FrameLog {

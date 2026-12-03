@@ -876,6 +876,19 @@ impl Default for Db {
     }
 }
 
+impl Clone for Db {
+    /// The full-value clone behind the ADR-0064 snapshot: the log clones
+    /// wholesale; the sink clones through [`LogSink::clone_box`] (a fresh
+    /// handle to the same substrate — the snapshot mechanism's only client
+    /// clones in-memory machines, whose sink is `None`).
+    fn clone(&self) -> Self {
+        Db {
+            log: self.log.clone(),
+            sink: self.sink.as_ref().map(|s| s.clone_box()),
+        }
+    }
+}
+
 impl Db {
     /// A fresh database seeded with the core idents: one `db.ident` datom
     /// per `crate::idents::ALL` entry (entity = the ident's id, value = the
