@@ -28,6 +28,11 @@ serde_json = "1"
 # Cargo.lock test in src/interp/builtins.rs. (=1.13.0/1.13.1 are yanked;
 # 1.13.3 is the newest live 1.13.x.)
 unicode-segmentation = "=1.13.3"
+# The screenshot encoder (`Framebuffer::to_png`, src/render/raster.rs): the
+# goldens' and demo subcommands' tracked output format. Pure Rust through
+# and through (flate2's miniz_oxide backend), so the wasm build compiles it
+# fine — and links none of it, the browser shell never encodes images.
+png = "0.18"
 
 # The WASM core's randomness source: uuid v7 generation on
 # wasm32-unknown-unknown draws from crypto.getRandomValues via the js

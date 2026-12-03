@@ -1826,13 +1826,13 @@ fn stored_pair(ids: &Ids, stored: &Value) -> Option<(f64, f64)> {
     Some((slots[0], slots[1]))
 }
 
-/// The eyeball board: seed, render once, paint to a BMP — the harness's
+/// The eyeball board: seed, render once, paint to a PNG — the harness's
 /// `board-demo` subcommand. The vertical slice's answer to "what does the
 /// machine see": one board, its morphs, one message log.
 pub fn board_demo(path: &str, board: Option<&str>) -> Result<(), String> {
     let mut driver = Driver::new(crate::glossary::load_disk_machine());
     // A named board is presented by the navigation command path (clear then
-    // re-assert, the demo.editor.clear discipline), so the BMP shows that
+    // re-assert, the demo.editor.clear discipline), so the PNG shows that
     // board with the chrome's readout agreeing.
     if let Some(name) = board {
         let ids = Ids::resolve(&driver.machine)?;
@@ -1861,7 +1861,7 @@ pub fn board_demo(path: &str, board: Option<&str>) -> Result<(), String> {
     let fb = comp.paint(canvas, scale);
     std::fs::write(
         path,
-        fb.to_bmp(crate::render::scene::Rgba::new(0, 0, 0, 1.0)),
+        fb.to_png(crate::render::scene::Rgba::new(0, 0, 0, 1.0)),
     )
     .map_err(|e| format!("writing {path}: {e}"))?;
     println!(

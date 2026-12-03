@@ -420,7 +420,7 @@ pub fn check_goldens(bless: bool) -> Result<Vec<String>, String> {
             .ok_or_else(|| format!("{}: the render lost its canvas section", g.path))?
             .size;
         let fb = comp.paint(canvas, GOLDEN_SCALE);
-        let bytes = fb.to_bmp(Rgba::new(0, 0, 0, 1.0));
+        let bytes = fb.to_png(Rgba::new(0, 0, 0, 1.0));
         let path = repo_path(&g.path);
         if bless {
             if let Some(dir) = path.parent() {
@@ -452,7 +452,7 @@ pub fn check_goldens(bless: bool) -> Result<Vec<String>, String> {
                         .file_name()
                         .unwrap_or_default()
                         .to_string_lossy()
-                        .replace(".bmp", ".actual.bmp"),
+                        .replace(".png", ".actual.png"),
                 );
                 std::fs::write(&actual, &bytes)
                     .map_err(|e| format!("writing {}: {e}", actual.display()))?;
@@ -491,7 +491,7 @@ pub fn render_eyeball(path: &str) -> Result<(), String> {
         .ok_or("the render lost its canvas section")?
         .size;
     let fb = comp.paint(canvas, EYEBALL_SCALE);
-    std::fs::write(path, fb.to_bmp(Rgba::new(0, 0, 0, 1.0)))
+    std::fs::write(path, fb.to_png(Rgba::new(0, 0, 0, 1.0)))
         .map_err(|e| format!("writing {path}: {e}"))?;
     println!(
         "wrote {path} ({}×{} device px, {} messages, scale {EYEBALL_SCALE}; goldens are scale {GOLDEN_SCALE})",
@@ -517,13 +517,13 @@ mod tests {
         assert_eq!(
             goldens.iter().map(|g| g.path.as_str()).collect::<Vec<_>>(),
             vec![
-                "docs/screenshots/demo.bmp",
-                "docs/screenshots/gallery/button.bmp",
-                "docs/screenshots/gallery/doc.bmp",
-                "docs/screenshots/gallery/query.bmp",
-                "docs/screenshots/gallery/repl.bmp",
-                "docs/screenshots/gallery/source.bmp",
-                "docs/screenshots/gallery/views.bmp"
+                "docs/screenshots/demo.png",
+                "docs/screenshots/gallery/button.png",
+                "docs/screenshots/gallery/doc.png",
+                "docs/screenshots/gallery/query.png",
+                "docs/screenshots/gallery/repl.png",
+                "docs/screenshots/gallery/source.png",
+                "docs/screenshots/gallery/views.png"
             ]
         );
         // each carrier is the named entity, with the right kind: the card
@@ -582,7 +582,7 @@ mod tests {
     fn emitted_golden_paints_clean() {
         let mut m = demo_machine();
         let golden = manifest(&mut m).expect("manifest solves").remove(0);
-        assert_eq!(golden.path, "docs/screenshots/demo.bmp");
+        assert_eq!(golden.path, "docs/screenshots/demo.png");
         let msgs = emit_scene(&mut m, golden.scene).expect("golden emits");
         // theme first, then the root section as the first translation (id 1)
         assert!(matches!(msgs.first(), Some(Message::SetTheme(_))));

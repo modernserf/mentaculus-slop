@@ -24,7 +24,7 @@
 //!    rendered and byte-compared at the suite's scales: **1:1**, the
 //!    human-review form (device pixels are logical pixels), and **2:1**,
 //!    the manifest goldens' shipping scale ([`crate::emit::GOLDEN_SCALE`]).
-//!    Files live under `docs/screenshots/metrics-*.bmp` beside the
+//!    Files live under `docs/screenshots/metrics-*.png` beside the
 //!    manifest goldens, with the same churn discipline: goldens are few,
 //!    updates are explicit (`render-demo --bless`), failures write the
 //!    actual bytes to `target/screenshots/`, and the renderer is
@@ -97,7 +97,7 @@ pub struct Fixture {
 /// The tracked golden path for `fixture` at `scale` (repository-relative,
 /// like the manifest goldens').
 fn golden_path(name: &str, scale: u32) -> String {
-    format!("docs/screenshots/{name}-{scale}x.bmp")
+    format!("docs/screenshots/{name}-{scale}x.png")
 }
 
 /// Assembles a fixture log: theme first (the harness resolves slots at draw
@@ -460,7 +460,7 @@ pub fn check_all(bless: bool) -> Result<Vec<String>, String> {
             let path = golden_path(fixture.name, scale);
             let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(&path);
             let fb = paint(&fixture, scale);
-            let bytes = fb.to_bmp(Rgba::new(255, 255, 255, 1.0));
+            let bytes = fb.to_png(Rgba::new(255, 255, 255, 1.0));
             if bless {
                 if let Some(dir) = repo.parent() {
                     std::fs::create_dir_all(dir)
@@ -481,7 +481,7 @@ pub fn check_all(bless: bool) -> Result<Vec<String>, String> {
                     )
                 })?;
                 if expected != bytes {
-                    let name = format!("{}-{scale}x.actual.bmp", fixture.name);
+                    let name = format!("{}-{scale}x.actual.png", fixture.name);
                     let actual =
                         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/screenshots");
                     std::fs::create_dir_all(&actual).ok();
@@ -807,7 +807,7 @@ mod tests {
     }
 
     /// The byte goldens: each fixture at each suite scale equals its
-    /// tracked BMP, exactly. A failure means the renderer or a fixture
+    /// tracked PNG, exactly. A failure means the renderer or a fixture
     /// moved — review the actual bytes (written to `target/screenshots/`),
     /// then re-bless deliberately.
     #[test]

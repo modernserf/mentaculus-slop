@@ -73,43 +73,34 @@ impl Framebuffer {
         self.data[o..o + 4].copy_from_slice(&px);
     }
 
-    /// Encodes the framebuffer as a 24-bit uncompressed BMP (bottom-up rows,
-    /// alpha flattened over `background`) — the demo subcommand's output
-    /// format, so the harness's output is eyeballable without extra tools.
-    pub fn to_bmp(&self, background: Rgba) -> Vec<u8> {
-        let (w, h) = (self.width as usize, self.height as usize);
-        let row = w * 3;
-        let padding = (4 - row % 4) % 4;
-        let stride = row + padding;
-        let pixel_bytes = stride * h;
-        let file_size = 54 + pixel_bytes;
-        let mut out = Vec::with_capacity(file_size);
-        out.extend_from_slice(b"BM");
-        out.extend_from_slice(&(file_size as u32).to_le_bytes());
-        out.extend_from_slice(&0u32.to_le_bytes()); // reserved
-        out.extend_from_slice(&54u32.to_le_bytes()); // pixel data offset
-        out.extend_from_slice(&40u32.to_le_bytes()); // BITMAPINFOHEADER size
-        out.extend_from_slice(&(w as i32).to_le_bytes());
-        out.extend_from_slice(&(h as i32).to_le_bytes());
-        out.extend_from_slice(&1u16.to_le_bytes()); // planes
-        out.extend_from_slice(&24u16.to_le_bytes()); // bits per pixel
-        out.extend_from_slice(&0u32.to_le_bytes()); // no compression
-        out.extend_from_slice(&(pixel_bytes as u32).to_le_bytes());
-        out.extend_from_slice(&2835i32.to_le_bytes()); // 72 dpi
-        out.extend_from_slice(&2835i32.to_le_bytes());
-        out.extend_from_slice(&0u32.to_le_bytes()); // palette colors
-        out.extend_from_slice(&0u32.to_le_bytes()); // important colors
-        for j in (0..h).rev() {
-            for i in 0..w {
-                let [r, g, b, a] = self.pixel(i as u32, j as u32).unwrap();
+    /// Encodes the framebuffer as an RGB PNG (8-bit rows, deflate-packed by
+    /// the `png` crate, alpha flattened over `background`) — the screenshot
+    /// format everywhere (the tracked goldens, the demo subcommands'
+    /// output): the same flattened pixels the BMP carried at a fraction of
+    /// the bytes, eyeballable without extra tools. Deterministic bytes for
+    /// a given framebuffer — the goldens' bit-diff discipline stays exact.
+    pub fn to_png(&self, background: Rgba) -> Vec<u8> {
+        let mut rgb = Vec::with_capacity(self.width as usize * self.height as usize * 3);
+        for j in 0..self.height {
+            for i in 0..self.width {
+                let [r, g, b, a] = self.pixel(i, j).unwrap();
                 let a = a as f64 / 255.0;
-                out.push((b as f64 * a + background.b as f64 * (1.0 - a)).round() as u8);
-                out.push((g as f64 * a + background.g as f64 * (1.0 - a)).round() as u8);
-                out.push((r as f64 * a + background.r as f64 * (1.0 - a)).round() as u8);
+                rgb.push((r as f64 * a + background.r as f64 * (1.0 - a)).round() as u8);
+                rgb.push((g as f64 * a + background.g as f64 * (1.0 - a)).round() as u8);
+                rgb.push((b as f64 * a + background.b as f64 * (1.0 - a)).round() as u8);
             }
-            for _ in 0..padding {
-                out.push(0);
-            }
+        }
+        let mut out = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut out, self.width, self.height);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder
+                .write_header()
+                .expect("PNG header encode cannot fail over an in-memory sink");
+            writer
+                .write_image_data(&rgb)
+                .expect("PNG data encode cannot fail over an in-memory sink");
         }
         out
     }

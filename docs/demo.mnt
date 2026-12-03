@@ -2810,7 +2810,7 @@ demo.board_morphs.query(
 
 demo.morph.graphics.gallery(
     db.id("01a22e1e-620a-71c2-9aed-13552f72e405")
-    test.screenshot("docs/screenshots/demo.bmp")
+    test.screenshot("docs/screenshots/demo.png")
     morph.view(demo.gallery())
     morph.position(point(24.0, 24.0))
     morph.size(size(200.0, 160.0))
@@ -2946,7 +2946,7 @@ demo.board.gallery.button(
     ])
     board.theme(demo.theme.classic())
     demo.board.label("buttons")
-    test.screenshot("docs/screenshots/gallery/button.bmp")
+    test.screenshot("docs/screenshots/gallery/button.png")
 )
 
 demo.morph.gallery.button.caption(
@@ -3056,7 +3056,7 @@ demo.board.gallery.doc(
     ])
     board.theme(demo.theme.classic())
     demo.board.label("docs")
-    test.screenshot("docs/screenshots/gallery/doc.bmp")
+    test.screenshot("docs/screenshots/gallery/doc.png")
 )
 
 demo.morph.gallery.doc.caption(
@@ -3154,7 +3154,7 @@ demo.board.gallery.query(
     ])
     board.theme(demo.theme.classic())
     demo.board.label("queries")
-    test.screenshot("docs/screenshots/gallery/query.bmp")
+    test.screenshot("docs/screenshots/gallery/query.png")
 )
 
 demo.morph.gallery.query.caption(
@@ -3266,7 +3266,7 @@ demo.board.gallery.source(
     ])
     board.theme(demo.theme.classic())
     demo.board.label("sources")
-    test.screenshot("docs/screenshots/gallery/source.bmp")
+    test.screenshot("docs/screenshots/gallery/source.png")
 )
 
 demo.morph.gallery.source.caption(
@@ -3329,7 +3329,7 @@ demo.board.gallery.repl(
     ])
     board.theme(demo.theme.classic())
     demo.board.label("repl")
-    test.screenshot("docs/screenshots/gallery/repl.bmp")
+    test.screenshot("docs/screenshots/gallery/repl.png")
 )
 
 demo.morph.gallery.repl.caption(
@@ -3550,7 +3550,7 @@ demo.board.gallery.views(
     ])
     board.theme(demo.theme.classic())
     demo.board.label("views")
-    test.screenshot("docs/screenshots/gallery/views.bmp")
+    test.screenshot("docs/screenshots/gallery/views.png")
 )
 
 demo.morph.gallery.views.caption(

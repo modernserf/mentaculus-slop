@@ -1223,7 +1223,7 @@ mod tests {
             Vec::<String>::new(),
             "delta application must paint clean"
         );
-        fb.to_bmp(Rgba::new(0, 0, 0, 1.0))
+        fb.to_png(Rgba::new(0, 0, 0, 1.0))
     }
 
     /// The equivalence criterion: the incremental path (first emission +

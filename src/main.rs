@@ -99,14 +99,14 @@ fn main() {
                 }
             }
             None => {
-                if let Err(e) = emit::render_eyeball("demo.bmp") {
+                if let Err(e) = emit::render_eyeball("demo.png") {
                     eprintln!("mentaculus: {e}");
                     std::process::exit(1);
                 }
             }
         },
         Some("board-demo") => {
-            let path = args.get(1).map(String::as_str).unwrap_or("board.bmp");
+            let path = args.get(1).map(String::as_str).unwrap_or("board.png");
             let board = args.get(2).map(String::as_str);
             if let Err(e) = runtime::board_demo(path, board) {
                 eprintln!("mentaculus: {e}");
@@ -128,7 +128,7 @@ fn main() {
         }
         Some(other) => {
             eprintln!(
-                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [--log PATH [--dev]] [render-glossary [input [output]] | render-demo [--bless | out.bmp] | board-demo [out.bmp [board-ident]] | mint [file]]; no args starts the REPL)"
+                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [--log PATH [--dev]] [render-glossary [input [output]] | render-demo [--bless | out.png] | board-demo [out.png [board-ident]] | mint [file]]; no args starts the REPL)"
             );
             std::process::exit(2);
         }
