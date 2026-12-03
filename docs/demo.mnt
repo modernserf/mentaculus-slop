@@ -139,14 +139,14 @@ demo.style.body(
     db.id("01a1f02b-1fe5-7088-a294-e2f243eab497")
     db.doc([
         text.para([
-            "The demo scene's text style: the app's face — Headline, the handmade proportional bitmap face compiled from the checked-in Bits'n'Picas source at build time (",
+            "The demo scene's text style: the body face — Body, the handmade proportional bitmap face compiled from the checked-in Bits'n'Picas source at build time (",
             text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
-            ") — at 16px, its native 1× line height, foreground color."
+            "; the app's prose face, ADR-0069) — at 14px, its native 1× line height, foreground color."
         ])
     ])
     db.schema(ui.text.style())
-    ui.style.font_face("headline")
-    ui.style.font_size(16.0)
+    ui.style.font_face("body")
+    ui.style.font_size(14.0)
     ui.style.text_color(color.foreground())
 )
 
@@ -1447,7 +1447,7 @@ demo.inspector.button(
             " — a ",
             text.code("w"),
             "×24 card carrying the label at ",
-            text.code("demo.style.body"),
+            text.code("ui.style.button.label"),
             " (Headline 16px; the widths follow the labels — back 36, fwd 32, home 40 fill the chrome's 112-pixel inner band with 2-pixel gaps), enabled or not. Enabled: the section captures ",
             text.code("{ui.event.click()}"),
             " and renders ",
@@ -1489,7 +1489,7 @@ demo.inspector.button(
                 })
                 ui.text({
                     ui.text.position() => ui.position(4.0, 4.0)
-                    ui.text.style() => demo.style.body()
+                    ui.text.style() => ui.style.button.label()
                 }, label)
             ]
         )

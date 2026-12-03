@@ -1326,7 +1326,7 @@ view.button(
             " is the command a click executes. The render draws the labeled card (",
             text.link(ui.style.button()),
             " chrome, the label at ",
-            text.link(ui.doc.style.body()),
+            text.link(ui.style.button.label()),
             ") capturing {pointer.down, click} — the press so the card wins the pointer stream from the board plane's pan capture, the release-inside click commit addressing the grabber (",
             text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
             "; ",
@@ -1371,7 +1371,7 @@ view.button(
                 })
                 ui.text({
                     ui.text.position() => ui.position(10.0, 12.0)
-                    ui.text.style() => ui.doc.style.body()
+                    ui.text.style() => ui.style.button.label()
                 }, s)
             ]
         )
@@ -1549,7 +1549,7 @@ view.query(
             text.link(view.query.limit()),
             " (",
             text.code("collect.take"),
-            " over a list producer), and renders one row section per survivor at the 16-logical-pixel body band (",
+            " over a list producer), and renders one row section per survivor at the 14-logical-pixel body band (",
             text.code("ui.doc.style.body"),
             "'s line height), labeled by ",
             text.link(view.query.label()),
@@ -1924,7 +1924,7 @@ view.query.row_at(
         text.para([
             "The in-view hit test: ",
             text.code("view.query.row_at(row, rows, y)"),
-            " binds row to the row whose half-open 16-logical-pixel band contains y — the walk the handler computes because delivery is section-local and the section envelope stays compositor-side (",
+            " binds row to the row whose half-open 14-logical-pixel band contains y — the walk the handler computes because delivery is section-local and the section envelope stays compositor-side (",,
             text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
             "). Beyond the last band: fail (zero solutions, the ordinary signal)."
         ])
@@ -1934,9 +1934,9 @@ view.query.row_at(
     [row, rows, y]::
         list.first(r, rows)
         list.rest(rest, rows)
-        try y < 16.0
+        try y < 14.0
         then row = r
-        else view.query.row_at(row, rest, y - 16.0)
+        else view.query.row_at(row, rest, y - 14.0)
         end
     end
 
@@ -1947,7 +1947,7 @@ view.query.row_at(
         test.eq("b", r2)
         view.query.row_at(r3, ["a", "b", "c"], 40.0)
         test.eq("c", r3)
-        test.fail(view.query.row_at(_, ["a"], 16.0))
+        test.fail(view.query.row_at(_, ["a"], 42.0))
         test.fail(view.query.row_at(_, [], 0.0))
     end
 )
@@ -1958,7 +1958,7 @@ view.query.row_sections(
         text.para([
             "The row layout walk: ",
             text.code("view.query.row_sections(secs, rows, w, y, morph, picked)"),
-            " lays the rows out as one section per row, stacked at the 16-logical-pixel band (",
+            " lays the rows out as one section per row, stacked at the 14-logical-pixel band (",
             text.code("ui.doc.style.body"),
             "'s line height), each labeled by ",
             text.code("view.query.label_of"),
@@ -1982,7 +1982,7 @@ view.query.row_sections(
         then
             list.rest(rest, rows)
             view.query.label_of(s, morph, r)
-            view.query.row_sections(more, rest, w, y + 16.0, morph, picked)
+            view.query.row_sections(more, rest, w, y + 14.0, morph, picked)
             text = ui.text(
                 {
                     ui.text.position() => ui.position(4.0, 2.0)
@@ -1998,7 +1998,7 @@ view.query.row_sections(
                         ui.rect(
                             {
                                 ui.rect.position() => ui.position(0.0, 0.0)
-                                ui.rect.size() => ui.size(w, 16.0)
+                                ui.rect.size() => ui.size(w, 14.0)
                                 ui.rect.style() => ui.style.selected()
                             }
                         )
@@ -2013,7 +2013,7 @@ view.query.row_sections(
                     ui.section(
                         {
                             ui.section.position() => ui.position(0.0, y)
-                            ui.section.size() => ui.size(w, 16.0)
+                            ui.section.size() => ui.size(w, 14.0)
                         },
                         kids
                     )
@@ -2039,7 +2039,7 @@ view.query.row_sections(
         t1 = ui.text(_, "")
         second = ui.section(p2, kids2)
         map.get(ok(pos2), p2, ui.section.position())
-        test.eq(ui.position(0.0, 16.0), pos2)
+        test.eq(ui.position(0.0, 14.0), pos2)
         view.query.row_sections(none, [], 100.0, 0.0, m, fail())
         test.eq([], none)
         // the selected row draws the highlight rect under its label
@@ -2072,7 +2072,7 @@ view.source(
             text.code("<box:id>"),
             " placeholder for an entity with no ",
             text.code("db.ident"),
-            " in the rendering context. Rows stack at the 16-logical-pixel body band (",
+            " in the rendering context. Rows stack at the 14-logical-pixel body band (",
             text.code("ui.doc.style.body"),
             "'s line height) under a full-bleed ",
             text.code("ui.style.card"),
@@ -2162,7 +2162,7 @@ view.source(
         map.get(ok(bp_style), bp, ui.rect.style())
         test.eq(ui.style.card(), bp_style)
         // the subject's three db.doc values stream in value order, one
-        // 16-pixel band each; the value text sits at the gutter
+        // 14-pixel band each; the value text sits at the gutter
         row0 = ui.section(p0, k0)
         map.get(ok(p0_at), p0, ui.section.position())
         test.eq(ui.position(0.0, 0.0), p0_at)
@@ -2173,7 +2173,7 @@ view.source(
         test.eq(ui.position(96.0, 2.0), vp0_at)
         row1 = ui.section(p1, k1)
         map.get(ok(p1_at), p1, ui.section.position())
-        test.eq(ui.position(0.0, 16.0), p1_at)
+        test.eq(ui.position(0.0, 14.0), p1_at)
         k1 = [_, v1]
         v1 = ui.text(_, "\"beta\"")
         row2 = ui.section(_, k2)
@@ -2232,7 +2232,7 @@ view.source.row_sections(
         text.para([
             "The row layout walk: ",
             text.code("view.source.row_sections(secs, rows, w, y)"),
-            " lays the (attr, value) pair rows out as one section per row, stacked at the 16-logical-pixel band (",
+            " lays the (attr, value) pair rows out as one section per row, stacked at the 14-logical-pixel band (",
             text.code("ui.doc.style.body"),
             "'s line height), the attr text at ",
             text.code("ui.position(4.0, 2.0)"),
@@ -2254,7 +2254,7 @@ view.source.row_sections(
             [a, v] = r
             string.render(a_text, a)
             string.render(v_text, v)
-            view.source.row_sections(more, rest, w, y + 16.0)
+            view.source.row_sections(more, rest, w, y + 14.0)
             a_run = ui.text(
                 {
                     ui.text.position() => ui.position(4.0, 2.0)
@@ -2275,7 +2275,7 @@ view.source.row_sections(
                     ui.section(
                         {
                             ui.section.position() => ui.position(0.0, y)
-                            ui.section.size() => ui.size(w, 16.0)
+                            ui.section.size() => ui.size(w, 14.0)
                         },
                         [a_run, v_run]
                     )
@@ -2303,7 +2303,7 @@ view.source.row_sections(
         t2 = ui.text(_, "\"alpha\"")
         second = ui.section(p2, kids2)
         map.get(ok(pos2), p2, ui.section.position())
-        test.eq(ui.position(0.0, 16.0), pos2)
+        test.eq(ui.position(0.0, 14.0), pos2)
         kids2 = [t3, t4]
         t3 = ui.text(_, "db.schema()")
         t4 = ui.text(_, "predicate()")
@@ -4603,6 +4603,22 @@ ui.style.button(
     ui.style.fill_color(color.background())
     ui.style.corner_radius([4.0, 4.0])
 )
+
+ui.style.button.label(
+    db.id("01a23cda-a70e-77e8-86b8-1998902d78b1")
+    db.doc([
+        text.para([
+            "The standard button's label style: the headline face at 1× (16px, its native line height), foreground — labels read as display chrome, not prose (ADR-0069); the body roles stay on the body face. Restyling the button's label means editing this entity, not the view (",
+            text.link(ui.style.button()),
+            "'s precedent)."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face("headline")
+    ui.style.font_size(16.0)
+    ui.style.text_color(color.foreground())
+)
+
 ui.style.stroke_color(
     db.id("01a1f02b-1fe5-7088-a294-e2a44a603326")
     db.doc([
@@ -4673,7 +4689,7 @@ ui.style.font_face(
     db.id("01a1f02b-1fe5-7088-a294-e2aa60e093d2")
     db.doc([
         text.para([
-            "Typeface name for ui.text.style: names a compiled bundled face — headline (the app's face, generated at build time from the checked-in Bits'n'Picas source) or harness (the metric-trivial 8×8 reference cell the contract fixtures ride). Not system fonts, not font-data entities: faces are harness resources, and unknown names resolve to headline so layout stays deterministic (",
+            "Typeface name for ui.text.style: names a compiled bundled face — headline (the display face headings and buttons set) or body (the prose face body text sets, ADR-0069), each generated at build time from its checked-in Bits'n'Picas source, or harness (the metric-trivial 8×8 reference cell the contract fixtures ride). Not system fonts, not font-data entities: faces are harness resources, and unknown names resolve to headline so layout stays deterministic (",
             text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
             ")."
         ])
@@ -8994,14 +9010,14 @@ ui.doc.style.body(
     db.id("01a1f02b-1fe5-7088-a294-e2f89f25bf28")
     db.doc([
         text.para([
-            "The doc view's body role style: the app's face at 1× (16px, its native line height), foreground. The role-to-style table is glossary data on purpose — markup is semantic, never visual (see ",
+            "The doc view's body role style: the body face at 1× (14px, its native line height), foreground. The role-to-style table is glossary data on purpose — markup is semantic, never visual (see ",
             text.code("text.em"),
             "): restyling the doc view means editing these entities, not the view."
         ])
     ])
     db.schema(ui.text.style())
-    ui.style.font_face("headline")
-    ui.style.font_size(16.0)
+    ui.style.font_face("body")
+    ui.style.font_size(14.0)
     ui.style.text_color(color.foreground())
 )
 
@@ -9009,7 +9025,7 @@ ui.doc.style.heading(
     db.id("01a1f02b-1fe5-7088-a294-e2f93bc05277")
     db.doc([
         text.para([
-            "The doc view's heading role style: the app's face at 2× (32px, the integer zoom), foreground. One heading level per ",
+            "The doc view's heading role style: the headline face at 2× (32px, the integer zoom), foreground. One heading level per ",
             text.code("text.heading"),
             "'s own ruling."
         ])
@@ -9024,12 +9040,12 @@ ui.doc.style.code(
     db.id("01a1f02b-1fe5-7088-a294-e2fabef1aad6")
     db.doc([
         text.para([
-            "The doc view's code role style: the app's face at 1× (16px), tone — the retro-terminal color. Verbatim strings wrap physically like any text (the wrap rule breaks on spaces of the flattened line); verbatim-ness is presentation, not wrapping semantics."
+            "The doc view's code role style: the body face at 1× (14px), tone — the retro-terminal color. Verbatim strings wrap physically like any text (the wrap rule breaks on spaces of the flattened line); verbatim-ness is presentation, not wrapping semantics."
         ])
     ])
     db.schema(ui.text.style())
-    ui.style.font_face("headline")
-    ui.style.font_size(16.0)
+    ui.style.font_face("body")
+    ui.style.font_size(14.0)
     ui.style.text_color(color.tone())
 )
 
@@ -9037,14 +9053,14 @@ ui.doc.style.link(
     db.id("01a1f02b-1fe5-7088-a294-e2fbbcd34e15")
     db.doc([
         text.para([
-            "The doc view's link role style: the app's face at 1× (16px), tone, plus the provisional underline (",
+            "The doc view's link role style: the body face at 1× (14px), tone, plus the provisional underline (",
             text.code("ui.doc.style.underline"),
             ") — the link affordance the face cannot express any other way."
         ])
     ])
     db.schema(ui.text.style())
-    ui.style.font_face("headline")
-    ui.style.font_size(16.0)
+    ui.style.font_face("body")
+    ui.style.font_size(14.0)
     ui.style.text_color(color.tone())
 )
 
@@ -9094,7 +9110,7 @@ ui.doc.view(
             text.code("db.ident"),
             "; unresolved names render inert. Layout derives from the published metrics (",
             text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
-            "): body roles at 1× (16px line height), headings at 2× (32px), block gaps and heading extras one body line, item indent two body lines with a drawn 3/8-line bullet dash — pinned by the doc gallery's board golden (docs/screenshots/gallery/doc.bmp, ADR-0065). Engine-side because run-aware wrapping is hot layout (the Tier-K stance): the measurement/wrap primitives it uses internally are the future in-language surface."
+            "): body roles at the body face's 1× (14px line height), headings at the headline face's 2× (32px), block gaps and heading extras one body line, item indent two body lines with a drawn 3/8-line bullet dash — pinned by the doc gallery's board golden (docs/screenshots/gallery/doc.bmp, ADR-0065). Engine-side because run-aware wrapping is hot layout (the Tier-K stance): the measurement/wrap primitives it uses internally are the future in-language surface."
         ])
     ])
     db.schema(predicate.builtin())
@@ -10460,7 +10476,7 @@ view.repl(
             text.link(ui.style.card()),
             "), the transcript as one ",
             text.code("ui.text"),
-            " band per display line at the 16-logical-pixel body band — newest at the bottom, the visible window the last page, band overflow clipped (cells clip, never wrap, the ",
+            " band per display line at the 14-logical-pixel body band — newest at the bottom, the visible window the last page, band overflow clipped (cells clip, never wrap, the ",
             text.link(view.source()),
             " stance) — and the input line at the bottom edge: the \"> \" prompt (always drawn — the CLI's signature, and the empty session's one visible mark: the card is background fill, no stroke, so an unprompted empty field would be invisible on the board), then the buffer text, the compositor caret riding ",
             text.code("ui.section.caret"),
@@ -10511,7 +10527,7 @@ view.repl(
         list.length(nl, lines)
         fw = w - 8.0
         area = h - 28.0
-        used = nl * 16.0
+        used = nl * 14.0
         overflow = used - area
         try overflow > 0.0
         then offset = overflow
@@ -10525,7 +10541,7 @@ view.repl(
                 },
                 line
             )
-            for range.to(j, 0, nl), list.at(line, lines, j), y = j * 16.0 - offset
+            for range.to(j, 0, nl), list.at(line, lines, j), y = j * 14.0 - offset
         ]
         field_y = h - 20.0
         cx = 2.0 + caret * cell
@@ -10551,11 +10567,11 @@ view.repl(
                 ui.section(
                     {
                         ui.section.position() => ui.position(4.0, field_y)
-                        ui.section.size() => ui.size(fw, 16.0)
+                        ui.section.size() => ui.size(fw, 14.0)
                         ui.section.capture() => ui.capture(
                             {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
                         )
-                        ui.section.caret() => ui.caret(ui.position(cx, 0.0), 16.0)
+                        ui.section.caret() => ui.caret(ui.position(cx, 0.0), 14.0)
                     },
                     [
                         ui.text({

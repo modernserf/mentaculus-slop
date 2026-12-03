@@ -1464,9 +1464,13 @@ fn glossary_entry_count() {
     // expansion the navigation commands' batch clauses delegate to) and
     // screen.back/screen.forward (the history heads — same move, the head
     // records the intent the derived stack replays)
+    // 1 more for ADR-0069, the body/headline face pairing:
+    // ui.style.button.label (the standard button's label style — the face
+    // set grew a prose face, so the button's label needed its own headline
+    // style instead of riding ui.doc.style.body)
     assert_eq!(
         entries.len(),
-        390,
+        391,
         "glossary entry count changed; update this test deliberately"
     );
 }

@@ -5897,13 +5897,14 @@ pub fn db_command_commit3(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) 
 // pinned by the doc gallery's board golden
 // (docs/screenshots/gallery/doc.bmp, ADR-0065).
 
-/// The doc view's layout constants (ADR-0056): the sizes the
-/// `ui.doc.style.*` entities carry — body 1×, headings 2× of the app face's
-/// native line height; keep the two in sync, the entities are the
-/// restyling surface and these are the measuring surface. Every other
-/// spacing derives from the published metrics: gaps and indents in body
-/// line multiples, the link underline on the baseline row.
-const DOC_BODY_SIZE: f64 = 16.0;
+/// The doc view's layout constants (ADR-0056, ADR-0069): the sizes the
+/// `ui.doc.style.*` entities carry — body at the body face's native 1×
+/// (14px line height), headings at 2× of the headline face's native (32px);
+/// keep the two in sync, the entities are the restyling surface and these
+/// are the measuring surface. Every other spacing derives from the
+/// published metrics: gaps and indents in body line multiples, the link
+/// underline on the baseline row.
+const DOC_BODY_SIZE: f64 = 14.0;
 const DOC_HEADING_SIZE: f64 = 32.0;
 
 /// The view's layout resources: the published metrics for the two roles
@@ -5919,7 +5920,7 @@ struct DocLayout {
 }
 
 fn doc_layout() -> DocLayout {
-    let body = crate::render::font::bundled_metrics("headline", DOC_BODY_SIZE);
+    let body = crate::render::font::bundled_metrics("body", DOC_BODY_SIZE);
     let heading = crate::render::font::bundled_metrics("headline", DOC_HEADING_SIZE);
     let line = body.line_height;
     DocLayout {

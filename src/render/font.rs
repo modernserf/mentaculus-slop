@@ -13,11 +13,13 @@
 //!
 //! A **face** is a proportional bitmap font ([`Face`]): glyphs keyed by
 //! `char`, each with its own advance, left bearing, and baseline offset,
-//! plus face-level ascent/descent/gap. Two faces are compiled in: the app's
-//! **headline** face (generated at build time from the checked-in
-//! Bits'n'Picas `.kbitx`, ADR-0056) and the metric-trivial 8×8 **harness**
-//! cell the contract fixtures ride. `font_size` selects an integer zoom of
-//! the face's native line height ([`cell_scale`]); the published metrics are
+//! plus face-level ascent/descent/gap. Three faces are compiled in: the
+//! app's two proportional faces — **headline**, the display face headings
+//! and buttons set (generated at build time from the checked-in
+//! Bits'n'Picas `.kbitx`, ADR-0056), and **body**, the prose face body text
+//! sets (ADR-0069) — plus the metric-trivial 8×8 **harness** cell the
+//! contract fixtures ride. `font_size` selects an integer zoom of the
+//! face's native line height ([`cell_scale`]); the published metrics are
 //! derived from the face and that zoom, so a golden test that pins
 //! [`metrics_for`] and [`advance`] pins every downstream measurement.
 
@@ -57,10 +59,11 @@ impl std::fmt::Debug for Glyph {
 }
 
 /// One compiled bitmap face of the harness's small fixed font set
-/// (ADR-0056). The app face is `headline`; `harness` is the metric-trivial
-/// 8×8 reference face the contract fixtures ride. Faces are generated —
-/// harness from the public-domain 8×8 table, headline at build time from
-/// the checked-in `.kbitx` — never hand-edited.
+/// (ADR-0056). The app faces are `headline` (display — headings, buttons)
+/// and `body` (prose); `harness` is the metric-trivial 8×8 reference face
+/// the contract fixtures ride. Faces are generated — harness from the
+/// public-domain 8×8 table, body and headline at build time from the
+/// checked-in `.kbitx` sources — never hand-edited.
 pub struct Face {
     pub name: &'static str,
     /// Rows of the line box above the baseline (font pixels).
@@ -124,6 +127,10 @@ impl std::fmt::Debug for Face {
     }
 }
 
+mod body_face {
+    use super::{Face, Glyph};
+    include!(concat!(env!("OUT_DIR"), "/body_face.rs"));
+}
 #[path = "font_harness.rs"]
 mod font_harness;
 mod headline_face {
@@ -136,6 +143,7 @@ mod headline_face {
 /// face name mean the app face.
 pub fn face(name: &str) -> &'static Face {
     match name {
+        "body" => &body_face::BODY,
         "harness" => &font_harness::HARNESS,
         _ => &headline_face::HEADLINE,
     }
