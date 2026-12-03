@@ -35,4 +35,16 @@ unicode-segmentation = "=1.13.3"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 uuid = { version = "1.23.3", default-features = false, features = ["std", "v5", "v7", "serde"] }
 
+# Tests run hot interp/raster loops (load_disk_machine per test, golden
+# paints at scale 2) that are pathological in the default opt-level=0
+# debug profile (~170s wall). Optimizing the test profile brings the suite
+# to ~18s with unchanged semantics: debug-assertions and overflow-checks
+# stay ON (they are dev defaults), so this only buys speed, never
+# different behavior — unlike `cargo test --release`, which silently
+# disables both.
+[profile.test]
+opt-level = 3
+debug-assertions = true
+overflow-checks = true
+
 [dev-dependencies]
