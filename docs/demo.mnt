@@ -1129,12 +1129,9 @@ demo.shape(
     end
 
     test()::
-        uuid.now(screen)
-        uuid.now(board)
+        test.screen(screen, board, 280.0, 140.0)
         uuid.now(shape)
         db.transact(_, [
-            [screen, screen.size(), size(280.0, 140.0)]
-            [screen, screen.board(), board]
             [shape, morph.view(), demo.shape()]
             [shape, morph.position(), point(10.0, 10.0)]
             [shape, morph.size(), size(96.0, 40.0)]
@@ -1146,8 +1143,7 @@ demo.shape(
         ui.section(props, _) = tree
         map.get(ok(ui.capture(kinds)), props, ui.section.capture())
         test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
-        db.datom(demo.shape(), view.handle(), hclause)
-        provide(evt:: apply([shape, evt], hclause) end, [use(ui.event.click(ui.position(10.0, 10.0)))])
+        test.deliver(shape, ui.event.click(ui.position(10.0, 10.0)))
         db.datom(screen, screen.selected(), picked)
         test.eq(shape, picked)
     end
@@ -1292,13 +1288,16 @@ demo.inspector(
     end
 
     test()::
-        uuid.now(screen)
+        test.screen(screen, board, 136.0, 160.0)
         uuid.now(home)
         uuid.now(elsewhere)
         uuid.now(shape)
         uuid.now(insp)
+        // the fixture presents a panned screen on a named board: the card-one
+        // defaults ride out under ADR-0009's explicit retraction — the same
+        // discipline the home navigation itself exercises.
+        db.retract(_, [[screen, screen.board(), board], [screen, screen.origin(), point(0.0, 0.0)]])
         db.transact(_, [
-            [screen, screen.size(), size(136.0, 160.0)]
             [screen, screen.board(), elsewhere]
             [screen, screen.origin(), point(12.0, 34.0)]
             [elsewhere, demo.board.label(), "away"]
@@ -1330,39 +1329,22 @@ demo.inspector(
         ui.section(_, kids2) = tree2
         kids2 = [_, _, _, _, pline2, _, _]
         ui.text(_, "picked: alpha") = pline2
-        db.datom(demo.inspector(), view.handle(), hclause)
-
         // The move gesture, handler-side: the commit lands once per gesture
         // (the browser painted the gesture provisionally), an unchanged
         // value writes nothing, and a band press-release navigates nowhere.
-        provide(
-            evt1:: apply([insp, evt1], hclause) end,
-            [use(ui.event.moved(ui.position(360.0, 20.0)))]
-        )
+        test.deliver(insp, ui.event.moved(ui.position(360.0, 20.0)))
         db.datom(insp, morph.position(), here)
         test.eq(here, point(360.0, 20.0))
-        provide(
-            evt2:: apply([insp, evt2], hclause) end,
-            [use(ui.event.moved(ui.position(360.0, 20.0)))]
-        )
+        test.deliver(insp, ui.event.moved(ui.position(360.0, 20.0)))
         db.datom(insp, morph.position(), unmoved)
         test.eq(unmoved, point(360.0, 20.0))
-        provide(
-            evt3:: apply([insp, evt3], hclause) end,
-            [use(ui.event.moved(ui.position(380.0, 40.0)))]
-        )
+        test.deliver(insp, ui.event.moved(ui.position(380.0, 40.0)))
         db.datom(insp, morph.position(), there)
         test.eq(there, point(380.0, 40.0))
-        provide(
-            evt4:: apply([insp, evt4], hclause) end,
-            [use(ui.event.click(ui.position(10.0, 4.0)))]
-        )
+        test.deliver(insp, ui.event.click(ui.position(10.0, 4.0)))
         db.datom(screen, screen.board(), still)
         test.eq(still, elsewhere)
-        provide(
-            evt5:: apply([insp, evt5], hclause) end,
-            [use(ui.event.click(ui.position(40.0, 30.0)))]
-        )
+        test.deliver(insp, ui.event.click(ui.position(40.0, 30.0)))
         db.datom(screen, screen.board(), presented)
         test.eq(home, presented)
         db.datom(screen, screen.origin(), at)

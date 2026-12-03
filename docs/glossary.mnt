@@ -3806,7 +3806,7 @@ test.screen(
         text.para([
             "The interaction-test fixture: ", text.code("test.screen(screen, board, width, height)"), " mints a screen and its presented board and transacts the screen's required attrs — ", text.code("screen.size"), ", ", text.code("screen.board"), ", ", text.code("screen.origin"), " at the origin. The mints target the head slots directly (",
             text.link("adr/0066-effect-binding-derefs.md", ["ADR-0066"]),
-            ": an effect's binding lands on the unification root, and the store's reads deref through the trail link the clause's own slot carries). The test mints its own morphs against the returned board; the ", text.link(view.button()), " and ", text.link(view.query()), " tests are the consumers, and the runner's per-test rollback (", text.link("adr/0064-test-runner-rollback.md", ["ADR-0064"]), ") makes the minted fixture free to share."
+            ": an effect's binding lands on the unification root, and the store's reads deref through the trail link the clause's own slot carries). The test mints its own morphs against the returned board; the ", text.link(view.button()), " and ", text.link(view.query()), " tests are the consumers, and the runner's per-test rollback (", text.link("adr/0064-test-runner-rollback.md", ["ADR-0064"]), ") makes the minted fixture free to share. A fixture wanting a different presented board or a panned origin retracts the defaults first — cardinality-one writes ride ", text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]), "'s explicit retraction (the ", text.code("demo.inspector"), " test shows the override)."
         ])
     ])
     db.schema(predicate())
@@ -9534,22 +9534,21 @@ view.repl(
         fchildren = [field_band]
         ui.text(_, field_text) = field_band
         test.eq("> ", field_text)
-        db.datom(view.repl(), view.handle(), hclause)
-        provide(evt1:: apply([morph, evt1], hclause) end, [use(ui.event.key("1", {}))])
-        provide(evt2:: apply([morph, evt2], hclause) end, [use(ui.event.key("enter", {}))])
+        test.deliver(morph, ui.event.key("1", {}))
+        test.deliver(morph, ui.event.key("enter", {}))
         test.ok(db.datom(session, repl.session.input(), ""))
         db.datom(session, repl.session.seq(), sq)
         test.eq(3, sq)
         fresh = [en for db.datom(en, repl.entry.session(), session), db.datom(en, repl.entry.seq(), 3)]
         fresh = [e3]
         test.ok(db.datom(e3, repl.entry.kind(), repl.entry.input()))
-        provide(evt3:: apply([morph, evt3], hclause) end, [use(ui.event.key("enter", {}))])
+        test.deliver(morph, ui.event.key("enter", {}))
         test.ok(db.datom(session, repl.session.seq(), 3))
-        provide(evt4:: apply([morph, evt4], hclause) end, [use(ui.event.key("f", {}))])
-        provide(evt5:: apply([morph, evt5], hclause) end, [use(ui.event.key("o", {}))])
-        provide(evt6:: apply([morph, evt6], hclause) end, [use(ui.event.key("o", {}))])
-        provide(evt7:: apply([morph, evt7], hclause) end, [use(ui.event.key("(", {}))])
-        provide(evt8:: apply([morph, evt8], hclause) end, [use(ui.event.key("enter", {}))])
+        test.deliver(morph, ui.event.key("f", {}))
+        test.deliver(morph, ui.event.key("o", {}))
+        test.deliver(morph, ui.event.key("o", {}))
+        test.deliver(morph, ui.event.key("(", {}))
+        test.deliver(morph, ui.event.key("enter", {}))
         test.ok(db.datom(session, repl.session.input(), "foo(\n"))
     end
 )
