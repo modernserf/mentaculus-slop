@@ -27,6 +27,7 @@ The Mentaculus language is the medium in which all code in the environment is wr
 - A clause is represented as a "clause" box containing two "list" boxes (the serialization value adds a third list of capture pairs — ADR-0033).
 - Evaluation: unify the parameters with the arguments, then evaluate the clause's predicates.
 - **Anonymous clause literals capture lexically** ([ADR-0033](adr/0033-inline-clause-capture.md)): a free name that resolves in the enclosing scope at lowering is captured — the body reads the enclosing binding, and a direct call's write to it lands in the enclosing scope (collection bodies are enumeration-local: the collect family restores the subst per solution, so writes inside a comprehension do not survive it). Capture is lexical at lowering time — a name that first occurs inside the clause is clause-local (the Prolog rule); mention the variable first. Named definitions are global and capture nothing; the capture walk inside a definition stops at the definition's boundary. Clause values (materialized data) are environment-free — `apply` calls them, bindings through the params only.
+- **Effects bind body vars, never head-aliased slots** (a sharp edge found by the `test.screen` fixture): a send inside a stored-clause body — `uuid.now(s)` where `s` is a head parameter — does not make the binding visible to the body's own subsequent goals, so a later goal reading `s` sees it unbound. Bind a fresh body variable with the effect and alias it to the head slot afterwards (`uuid.now(fresh_s) … s = fresh_s`) — the aliasing unification writes through to the caller as any direct-call write does.
 
 ### Patterns
 
@@ -174,6 +175,8 @@ log("C")
 ```
 
 `throw` sends a predicate up the dynamic scope to a matching `catch`; predicates after the throw in the sending context are **unreachable**. The handler runs with the thrown predicate's bindings, and control **resumes after the catch block** — the log order above is A, B, C. (The throw is shown inside the catch's body scope; a throw thrown where no matching catch encloses it is an unhandled throw — see below.)
+
+**Catch pattern slots are the enclosing scope's own variables** (no fresh rename — the soundness assumption is that they are unbound again at each catch's entry). A repeated free name across two catch literals in one clause therefore co-refers: once the first handler binds it, the second catch's head unifies against the already-bound slots and can no longer match a throw carrying different values — the throw escapes as unhandled. Number the slots per catch when one clause catches several cases (`catch(db.error.type_mismatch(exp1, got1):: … end, […]), catch(db.error.type_mismatch(exp2, got2):: … end, […])` — the `db.error` entry's test is the exemplar); body variables are not affected, since the unwind restores each catch's entry state.
 
 **Key difference — resume point.** With `provide`, control resumes from the handler back to the **use site**; with `catch`, control resumes from the handler to **after the catch block**. The log orderings in the examples above demonstrate this.
 

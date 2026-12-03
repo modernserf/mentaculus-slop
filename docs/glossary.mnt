@@ -43,6 +43,13 @@ int(
     test()::
         test.ok(int(1))
         test.fail(int("hello"))
+        test.fail(int([1]))
+        x = 1
+        test.ok(int(x))
+        test.fail(int(unresolved))
+        test.fail([y]:: int(y), y = 1 end)
+        catch(db.error.does_not_exist(miss1, arity1):: test.eq(miss1, "int"), test.eq(arity1, 2) end,
+            [int(1, 2)])
     end
 )
 float(
@@ -183,6 +190,8 @@ map(
 
     test()::
         test.ok(map({1, 2, 3}))
+        test.ok(map({1 => 10}))
+        test.ok(map({}))
         test.fail(map([1, 2, 3]))
     end
 )
@@ -219,7 +228,9 @@ box(
 
     test()::
         test.ok(box([1,2,3]))
+        test.ok(box([]))
         test.ok(box(range.to(0, 10)))
+        test.ok(box(range.to(1)))
         test.fail(box(1))
         test.fail(box({1, 2, 3}))
 
@@ -229,9 +240,27 @@ box(
         box(range.to(0, 10), tag, items)
         test.eq([range.to(), [0, 10]], [tag, items])
 
+        box(range.to(px, 10), range.to(), [0, 10])
+        test.eq(px, 0)
+
+        box([1, 2], list_tag, list_items)
+        test.eq([list(), [1, 2]], [list_tag, list_items])
+        test.ok(box(rebuilt, list(), [1, 2]))
+        test.eq(rebuilt, [1, 2])
+
+        test.ok(box(range.to(0, 10), range.to(), [0, 10]))
+        test.fail(box(range.to(0, 10), range.to(), [0, 1]))
+
         test.fail(box(_, range.to(0, 10), [0, 10]))
         test.fail(box(_, range.to(), range.to(0, 10)))
+        test.fail(box(_, 1, [0]))
+        test.fail(box(_, {1}, [0]))
         test.fail(box("hello", _, _))
+        test.fail(box(_, no_id, [0]))
+        test.fail(box(_, range.to(), no_items))
+        test.fail([x2, tag2, items2]:: box(x2, tag2, items2), x2 = range.to(0, 10) end)
+        catch(db.error.does_not_exist(miss1, arity1):: test.eq(miss1, "box"), test.eq(arity1, 2) end,
+            [box(v, [1])])
     end
 )
 
@@ -1363,14 +1392,10 @@ view.button(
     end
 
     test()::
-        uuid.now(screen)
-        uuid.now(board)
+        test.screen(screen, board, 280.0, 140.0)
         uuid.now(target)
         uuid.now(morph)
         db.transact(_, [
-            [screen, screen.size(), size(280.0, 140.0)]
-            [screen, screen.board(), board]
-            [screen, screen.origin(), point(0.0, 0.0)]
             [morph, morph.view(), view.button()]
             [morph, morph.position(), point(10.0, 10.0)]
             [morph, morph.size(), size(96.0, 40.0)]
@@ -1386,8 +1411,7 @@ view.button(
         children = [_, label]
         ui.text(_, s) = label
         test.eq("go", s)
-        db.datom(view.button(), view.handle(), hclause)
-        provide(evt:: apply([morph, evt], hclause) end, [use(ui.event.click(ui.position(10.0, 10.0)))])
+        test.deliver(morph, ui.event.click(ui.position(10.0, 10.0)))
         test.ok(db.datom(screen, screen.board(), target))
         test.ok(db.datom(screen, screen.origin(), point(0.0, 0.0)))
     end
@@ -1638,8 +1662,7 @@ view.query(
     end
 
     test()::
-        uuid.now(screen)
-        uuid.now(board)
+        test.screen(screen, board, 280.0, 140.0)
         uuid.now(morph)
         uuid.now(m2)
         uuid.now(a)
@@ -1648,9 +1671,6 @@ view.query(
         uuid.now(chrome)
         uuid.now(morph_so)
         db.transact(_, [
-            [screen, screen.size(), size(280.0, 140.0)]
-            [screen, screen.board(), board]
-            [screen, screen.origin(), point(0.0, 0.0)]
             [morph, morph.view(), view.query()]
             [morph, morph.position(), point(10.0, 10.0)]
             [morph, morph.size(), size(96.0, 48.0)]
@@ -1720,12 +1740,11 @@ view.query(
         // the limited rows are [a, b], y 0.0 is the first band; with one, the
         // clicked row's band executes it — example.select writes the row as
         // the screen's doc.
-        db.datom(view.query(), view.handle(), hclause)
-        provide(evt:: apply([morph, evt], hclause) end, [use(ui.event.click(ui.position(10.0, 0.0)))])
+        test.deliver(morph, ui.event.click(ui.position(10.0, 0.0)))
         test.ok(db.datom(screen, screen.selected(), a))
         test.fail(db.datom(screen, db.doc(), a))
         db.transact(_, [[morph, view.query.select(), example.select()]])
-        provide(evt2:: apply([morph, evt2], hclause) end, [use(ui.event.click(ui.position(10.0, 0.0)))])
+        test.deliver(morph, ui.event.click(ui.position(10.0, 0.0)))
         test.ok(db.datom(screen, db.doc(), a))
     end
 )
@@ -3677,7 +3696,7 @@ test.ok(
     db.id("01a1f02b-1fe5-7088-a294-e2af7cb65093")
     db.doc([
         text.para([
-            "Test-only assertion that the wrapped predicate succeeds (has at least one solution), producing a unit-test-suitable error on failure — a ", text.code("report(message, span(0, 0, 0))"), " value. Implemented as a DB-resident clause (", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025's Tier-M migration"]), "): list.count over the wrapped predicate, a try/then/else block over the count (", text.link("adr/0030-notation-remainder.md", ["ADR-0030(6)"]), " block syntax). See ",
+            "Test-only assertion that the wrapped predicate succeeds (has at least one solution), producing a unit-test-suitable error on failure — a ", text.code("report(message, span(0, 0, 0))"), " value. Implemented as a DB-resident clause (", text.link("adr/0025-db-resident-clauses.md", ["ADR-0025's Tier-M migration"]), "): list.count over the wrapped predicate, a try/then/else block over the count (", text.link("adr/0030-notation-remainder.md", ["ADR-0030(6)"]), " block syntax). The failure report renders the wrapped predicate — a predicate failing unproducibly (a non-ground map payload) fails the report construction itself, so the assertion fails silently; pin such cases with a try/then/else over the goal instead. See ",
             text.link(test()),
             "."
         ])
@@ -3780,6 +3799,71 @@ test.eq(
         test.eq(1, 1)
     end
 )
+
+test.screen(
+    db.id("01a239df-929b-7a2f-b788-16495ed21ba7")
+    db.doc([
+        text.para([
+            "The interaction-test fixture: ", text.code("test.screen(screen, board, width, height)"), " mints a screen and its presented board and transacts the screen's required attrs — ", text.code("screen.size"), ", ", text.code("screen.board"), ", ", text.code("screen.origin"), " at the origin. The mints bind fresh body vars aliased to the head slots at the end — an effect cannot bind a head-aliased slot directly (", text.link("language.md § Dynamic Scope & Nonlocal Flow", ["Dynamic Scope in language.md"]), "). The test mints its own morphs against the returned board; the ", text.link(view.button()), " and ", text.link(view.query()), " tests are the consumers, and the runner's per-test rollback (", text.link("adr/0064-test-runner-rollback.md", ["ADR-0064"]), ") makes the minted fixture free to share."
+        ])
+    ])
+    db.schema(predicate())
+
+    [screen, board, width, height]::
+        uuid.now(fresh_screen)
+        uuid.now(fresh_board)
+        db.transact(_, [
+            [fresh_screen, screen.size(), size(width, height)]
+            [fresh_screen, screen.board(), fresh_board]
+            [fresh_screen, screen.origin(), point(0.0, 0.0)]
+        ])
+        screen = fresh_screen
+        board = fresh_board
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        test.ok(db.datom(s, screen.size(), size(280.0, 140.0)))
+        test.ok(db.datom(s, screen.board(), b))
+        test.ok(db.datom(s, screen.origin(), point(0.0, 0.0)))
+    end
+)
+
+test.deliver(
+    db.id("01a239df-929c-77f9-9716-086a4d11cf74")
+    db.doc([
+        text.para([
+            "Headless event delivery: ", text.code("test.deliver(morph, event)"), " reads the morph's view's ", text.code("view.handle"), " clause and applies it with the event — the provide/use delivery idiom the interaction tests share, packaged. Delivery is direct to the stored clause: routing (capture sets, hit-testing, the grab) is compositor machinery and stays driver-tested; this is the handler-contract tier. See ", text.link(test.screen()), " and ", text.link("testing.md § Core Concepts", ["testing.md"]), "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [morph, event]::
+        db.datom(morph, morph.view(), v)
+        db.datom(v, view.handle(), hclause)
+        provide(evt:: apply([morph, evt], hclause) end, [use(event)])
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(target)
+        uuid.now(morph)
+        db.transact(_, [
+            [morph, morph.view(), view.button()]
+            [morph, morph.position(), point(10.0, 10.0)]
+            [morph, morph.size(), size(96.0, 40.0)]
+            [morph, morph.parent(), b]
+            [morph, morph.value(), screen.navigate(target, {})]
+            [morph, view.button.label(), "go"]
+        ])
+        test.deliver(morph, ui.event.click(ui.position(10.0, 10.0)))
+        test.ok(db.datom(s, screen.board(), target))
+    end
+)
+
+
+
+
 
 boolean(
     db.id("01a1f02b-1fe5-7088-a294-e2b3a9639c2f")
@@ -4307,6 +4391,10 @@ list.length(
         test.eq(n, 3)
         list.length(2, [1, 2])
         test.fail(list.length(3, [1, 2]))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "string") end,
+            [list.length(probe1, "s")])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "list"), test.eq(got2, "var") end,
+            [list.length(probe2, unbound)])
     end
 )
 
@@ -4322,6 +4410,8 @@ list.first(
         list.first(x, [10, 20])
         test.eq(x, 10)
         test.fail(list.first(x, []))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "map") end,
+            [list.first(probe1, {1})])
     end
 )
 
@@ -4339,6 +4429,8 @@ list.rest(
         list.rest(r_empty, [1])
         test.eq(r_empty, [])
         test.fail(list.rest(any_r, []))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "int") end,
+            [list.rest(probe1, 1)])
     end
 )
 
@@ -4373,6 +4465,10 @@ list.at(
         test.fail(list.at(any_x, [10], 1))
         n = -1
         test.fail(list.at(neg_x, [10], n))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "number"), test.eq(got1, "string") end,
+            [list.at(probe1, [10], "0")])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "number"), test.eq(got2, "var") end,
+            [list.at(probe2, [10], unbound)])
     end
 )
 
@@ -4451,6 +4547,7 @@ list.sort(
         test.eq(s, [1, 2, 3])
         list.sort(mixed, ["b", 1, "a", 2])
         test.eq(mixed, [1, 2, "a", "b"])
+        test.ok(list.sort([1, 2], [2, 1]))
     end
 )
 
@@ -4467,6 +4564,8 @@ list.concat(
         test.eq(flat, [1, 2, 3])
         list.concat(none, [])
         test.eq(none, [])
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "int") end,
+            [list.concat(probe1, [[1], 2])])
     end
 )
 
@@ -4496,6 +4595,10 @@ list.map(
         f = [y, x]:: y = x + k end
         list.map(shifted, [1, 2], f)
         test.eq(shifted, [11, 12])
+        test.fail(list.map(wrong, [1], [x]:: x = 1 end))
+        catch(err1:: test.eq(err1, 7) end, [list.map(out1, [7], [y, x]:: throw(x) end)])
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "string") end,
+            [list.map(probe1, "s", [y, x]:: y = x end)])
     end
 )
 
@@ -4512,6 +4615,9 @@ list.filter(
         test.eq(big, [3, 4])
         list.filter(none, [1, 2], [x]:: x > 9 end)
         test.eq(none, [])
+        list.filter(once, [1, 2], [x]:: range.to(y, 0, x) end)
+        test.eq(once, [1, 2])
+        test.fail(list.filter(pairs, [1], [x, y]:: x = y end))
     end
 )
 
@@ -4566,6 +4672,10 @@ map.length(
         test.eq(n, 2)
         map.length(zero, {})
         test.eq(zero, 0)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "map"), test.eq(got1, "box") end,
+            [map.length(probe1, [1])])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "map"), test.eq(got2, "string") end,
+            [map.length(probe2, "s")])
     end
 )
 
@@ -4607,6 +4717,10 @@ map.get(
         test.eq(set_member, fail())
         map.get(absent, {1 => 10}, 9)
         test.eq(absent, fail())
+        test.fail(map.get(ok(11), {1 => 10}, 1))
+        test.ok(map.get(fail(), {1 => 10}, 2))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "ground"), test.eq(got1, "var") end,
+            [map.get(probe1, {1 => 10}, unbound_key)])
         map.get(ok(10), {1 => 10}, 1)
     end
 )
@@ -4647,6 +4761,8 @@ map.remove(
         test.eq(without_set, {1 => 10})
         map.remove(absent_key, {1 => 10}, 9)
         test.eq(absent_key, {1 => 10})
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "ground"), test.eq(got1, "var") end,
+            [map.remove(probe1, {1 => 10}, unbound_key)])
     end
 )
 
@@ -4672,6 +4788,10 @@ map.item(
         test.fail(map.item(2, any_v, {1 => 10, 2}))
         map.item(key, 20, {1 => 10, 2 => 20})
         test.eq(key, 2)
+        test.eq([2], [x for map.item([1, x], v, {[1, 2] => 10, [3, 4] => 20})])
+        test.eq([10], [v for map.item([1, x], v, {[1, 2] => 10, [3, 4] => 20})])
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "map"), test.eq(got1, "box") end,
+            [map.item(probe1, probe_v, [1])])
     end
 )
 
@@ -4741,6 +4861,17 @@ ord.ordering(
     ])
     db.schema(db.schema())
     db.schema.extends(db.type())
+
+    test()::
+        test.ok(db.datom(ord.lt(), db.schema(), ord.ordering()))
+        test.ok(db.datom(ord.lt(), db.schema.extends(), ord.ordering()))
+        test.ok(db.datom(ord.eq(), db.schema(), ord.ordering()))
+        test.ok(db.datom(ord.eq(), db.schema.extends(), ord.ordering()))
+        test.ok(db.datom(ord.gt(), db.schema(), ord.ordering()))
+        test.ok(db.datom(ord.gt(), db.schema.extends(), ord.ordering()))
+        test.ok(db.datom(ord.ordering(), db.schema(), db.schema()))
+        test.ok(db.datom(ord.ordering(), db.schema.extends(), db.type()))
+    end
 )
 
 ord.lt(
@@ -4763,6 +4894,7 @@ ord.lt(
         test.ok(ord.lt(1, 2))
         test.fail(ord.lt(2, 1))
         test.ok(ord.lt(1, "a"))
+        test.fail(ord.lt(1, unbound))
         ord.cmp(o, 1, 2)
         test.eq(o, ord.lt())
     end
@@ -4836,8 +4968,14 @@ ord.cmp(
         test.eq(o4, ord.lt())
         ord.cmp(o5, nan, nan)
         test.eq(o5, ord.eq())
+        ord.cmp(o6, nan, 1)
+        test.eq(o6, ord.gt())
         test.ok(ord.cmp(ord.gt(), 2, 1))
         test.fail(ord.cmp(ord.lt(), 2, 1))
+        test.fail(ord.cmp(any_o, unbound, 1))
+        drawn = 0
+        ord.cmp(o7, drawn, 1)
+        test.eq(o7, ord.lt())
     end
 )
 
@@ -4868,6 +5006,7 @@ ord.min(
         test.eq(m2, 1)
         ord.min(m3, 7, 7)
         test.eq(m3, 7)
+        test.fail(ord.min(any_m, unbound, 1))
         test.ok(ord.min(1, 1, 2))
     end
 )
@@ -4899,6 +5038,7 @@ ord.max(
         test.eq(m2, "a")
         ord.max(m3, 7, 7)
         test.eq(m3, 7)
+        test.fail(ord.max(any_m, unbound, 1))
         test.ok(ord.max(2, 1, 2))
     end
 )
@@ -5099,7 +5239,7 @@ use(
 catch(
     db.doc([
         text.para([
-            "Defines a dynamically scoped handler for the scope of its body: ", text.code("catch(clause, [body...])"), ". Values thrown with throw from within the body are matched against the clause, the handler runs, and control resumes after the catch block."
+            "Defines a dynamically scoped handler for the scope of its body: ", text.code("catch(clause, [body...])"), ". Values thrown with throw from within the body are matched against the clause, the handler runs, and control resumes after the catch block. The pattern's slots are the enclosing scope's own variables — number them per catch (", text.code("exp1"), ", ", text.code("exp2"), "…) when one clause catches several cases, or the first handler's bindings break the later head matches (", text.link("language.md § Dynamic Scope & Nonlocal Flow", ["Dynamic Scope in language.md"]), ")."
         ])
     ])
     db.schema(predicate.builtin())
@@ -5126,6 +5266,13 @@ throw(
 
     test()::
         catch(_:: test.ok(ok()) end, [throw("boom")])
+        catch(err1:: test.eq(err1, 42) end, [throw(42)])
+        catch(err2:: test.eq(err2, point(1.0, 2.0)) end, [throw(point(1.0, 2.0))])
+        catch(db.error(err3):: test.eq(err3, db.error.type_mismatch("int", "string")) end,
+            [throw(db.error.type_mismatch("int", "string"))])
+        p = "boom"
+        catch(err4:: test.eq(err4, p) end, [throw(p)])
+        try throw({_, 1}) then fail() else ok() end
     end
 )
 
@@ -5408,6 +5555,17 @@ string.concat(
         string.concat(greeting, "hello, ", "world")
         test.eq(greeting, "hello, world")
         test.fail(string.concat("nope", "hello, ", "world"))
+        test.ok(string.concat("foobar", "foo", "bar"))
+        s1 = "x"
+        s2 = s1
+        string.concat(chained, s2, "y")
+        test.eq(chained, "xy")
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end,
+            [string.concat(probe1, 1, "b")])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "box") end,
+            [string.concat(probe2, [1], "b")])
+        catch(db.error.type_mismatch(exp3, got3):: test.eq(exp3, "string"), test.eq(got3, "var") end,
+            [string.concat(probe3, unbound, "b")])
     end
 )
 
@@ -5583,7 +5741,22 @@ string.length(
         test.eq(flag, 1)
         string.length(family, "👨‍👩‍👧‍👦")
         test.eq(family, 1)
+        string.length(combining, "e\u{301}")
+        test.eq(combining, 1)
+        string.length(crlf, "\u{d}\u{a}")
+        test.eq(crlf, 1)
+        test.ok(string.length(5, "hello"))
         test.fail(string.length(2, "hello"))
+        s1 = "x"
+        s2 = s1
+        string.length(via, s2)
+        test.eq(via, 1)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end,
+            [string.length(probe1, 1)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "box") end,
+            [string.length(probe2, [1])])
+        catch(db.error.type_mismatch(exp3, got3):: test.eq(exp3, "string"), test.eq(got3, "var") end,
+            [string.length(probe3, unbound)])
     end
 )
 
@@ -5612,9 +5785,15 @@ string.graphemes(
         test.eq(cjk, ["日", "本"])
         string.graphemes(family, "👨‍👩‍👧‍👦")
         test.eq(family, ["👨‍👩‍👧‍👦"])
+        string.graphemes(combining, "e\u{301}x")
+        test.eq(combining, ["e\u{301}", "x"])
+        string.graphemes(crlf, "a\u{d}\u{a}b")
+        test.eq(crlf, ["a", "\u{d}\u{a}", "b"])
         string.graphemes(gs2, "日本"), list.at(g1, gs2, 0), list.at(g2, gs2, 1)
         string.concat(back, g1, g2)
         test.eq(back, "日本")
+        catch(db.error.type_mismatch(expected, received):: test.eq(expected, "string"), test.eq(received, "int") end,
+            [string.graphemes(gs, 1)])
     end
 )
 
@@ -5647,6 +5826,8 @@ string.split(
         test.eq(whole, ["abc"])
         string.split(multi, "a::b", "::")
         test.eq(multi, ["a", "b"])
+        string.split(overlap, "aaa", "aa")
+        test.eq(overlap, ["", "a"])
         string.split(graphs, "日本", "")
         test.eq(graphs, ["日", "本"])
         string.split(flag, "🇺🇸", "")
@@ -5654,8 +5835,15 @@ string.split(
         string.split(none, "", "")
         test.eq(none, [])
         test.fail(string.split(2, "a,b", ","))
+        test.ok(string.split(["a", "b"], "a,b", ","))
         string.split(check, "a,b", ",")
         test.eq(check, ["a", "b"])
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end,
+            [string.split(probe1, 1, ",")])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "box") end,
+            [string.split(probe2, "a", [1])])
+        catch(db.error.type_mismatch(exp3, got3):: test.eq(exp3, "string"), test.eq(got3, "var") end,
+            [string.split(probe3, unbound, ",")])
     end
 )
 
@@ -5692,7 +5880,15 @@ string.join(
         string.split(parts, "a,b,c", ",")
         string.join(back, parts, ",")
         test.eq(back, "a,b,c")
+        test.ok(string.join("a,b", ["a", "b"], ","))
+        test.fail(string.join("nope", ["a", "b"], ","))
         test.fail(string.join(2, ["a"], ","))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "var") end,
+            [string.join(probe1, unbound, ",")])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "int") end,
+            [string.join(probe2, ["a"], 2)])
+        catch(db.error.type_mismatch(exp3, got3):: test.eq(exp3, "string"), test.eq(got3, "int") end,
+            [string.join(probe3, ["a", 2], ",")])
     end
 )
 
@@ -5726,7 +5922,19 @@ string.trim(
         test.eq(empty, "")
         string.trim(clean, "hi")
         test.eq(clean, "hi")
+        string.trim(nbsp, "\u{a0}x\u{a0}")
+        test.eq(nbsp, "x")
+        string.trim(ideographic, "\u{3000}x\u{3000}")
+        test.eq(ideographic, "x")
+        string.trim(controls, "\t\nx\u{d}\n")
+        test.eq(controls, "x")
+        string.trim(nonmember, "\u{2011}x")
+        test.eq(nonmember, "\u{2011}x")
+        string.trim(marked, " \u{301}x")
+        test.eq(marked, " \u{301}x")
         test.fail(string.trim(2, " hi "))
+        catch(db.error.type_mismatch(expected, received):: test.eq(expected, "string"), test.eq(received, "int") end,
+            [string.trim(mismatch, 1)])
     end
 )
 
@@ -5797,8 +6005,20 @@ string.pad_start(
         test.eq(cycle, "xyxya")
         string.pad_start(flag, "🇺🇸", 3, "ab")
         test.eq(flag, "ab🇺🇸")
+        string.pad_start(negative, "abc", -3, "xy")
+        test.eq(negative, "abc")
+        string.pad_start(nogap, "abc", 3, "")
+        test.eq(nogap, "abc")
         test.fail(string.pad_start(gap, "a", 3, ""))
         test.fail(string.pad_start(2, "a", 3, "xy"))
+        test.ok(string.pad_start("xyabc", "abc", 5, "xy"))
+        test.fail(string.pad_start("nope", "abc", 5, "xy"))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "number"), test.eq(got1, "string") end,
+            [string.pad_start(probe1, "abc", "x", "y")])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "int") end,
+            [string.pad_start(probe2, 1, 3, "y")])
+        catch(db.error.type_mismatch(exp3, got3):: test.eq(exp3, "string"), test.eq(got3, "int") end,
+            [string.pad_start(probe3, "abc", 5, 1)])
     end
 )
 
@@ -5825,8 +6045,15 @@ string.pad_end(
         test.eq(cycle, "axyxy")
         string.pad_end(flag, "🇺🇸", 3, "ab")
         test.eq(flag, "🇺🇸ab")
+        string.pad_end(negative, "abc", -3, "xy")
+        test.eq(negative, "abc")
+        string.pad_end(nogap, "abc", 3, "")
+        test.eq(nogap, "abc")
         test.fail(string.pad_end(gap, "a", 3, ""))
         test.fail(string.pad_end(2, "a", 3, "xy"))
+        test.ok(string.pad_end("abcxy", "abc", 5, "xy"))
+        catch(db.error.type_mismatch(expected, received):: test.eq(expected, "number"), test.eq(received, "string") end,
+            [string.pad_end(mismatch, "abc", "x", "y")])
     end
 )
 
@@ -5847,6 +6074,13 @@ string.utf8.encode(
         test.eq(empty, $)
         string.utf8.encode(text, "héllo → 世界")
         test.eq(text, $68c3a96c6c6f20e2869220e4b896e7958c)
+        s1 = "x"
+        string.utf8.encode(via, s1)
+        test.eq(via, $78)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end,
+            [string.utf8.encode(probe1, 1)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "var") end,
+            [string.utf8.encode(probe2, unbound)])
     end
 )
 
@@ -5870,6 +6104,12 @@ string.utf8.decode(
         test.eq(round, ok(""))
         string.utf8.decode(bad, $ff)
         test.eq(bad, fail())
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bytes"), test.eq(got1, "string") end,
+            [string.utf8.decode(probe1, "hi")])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "bytes"), test.eq(got2, "int") end,
+            [string.utf8.decode(probe2, 1)])
+        catch(db.error.type_mismatch(exp3, got3):: test.eq(exp3, "bytes"), test.eq(got3, "var") end,
+            [string.utf8.decode(probe3, unbound)])
     end
 )
 
@@ -5892,6 +6132,10 @@ bytes.length(
         test.eq(n, 2)
         bytes.length(zero, $)
         test.eq(zero, 0)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bytes"), test.eq(got1, "string") end,
+            [bytes.length(probe1, "x")])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "bytes"), test.eq(got2, "var") end,
+            [bytes.length(probe2, unbound)])
     end
 )
 
@@ -5920,7 +6164,13 @@ bytes.concat(
         test.eq(out, $6869)
         bytes.concat(out, $, $6869)
         test.eq(out, $6869)
+        test.ok(bytes.concat($6869, $68, $69))
         test.fail(bytes.concat($00, $68, $69))
+        b1 = $68
+        bytes.concat(chained, b1, $69)
+        test.eq(chained, $6869)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bytes"), test.eq(got1, "int") end,
+            [bytes.concat(probe1, 1, $)])
     end
 )
 
@@ -5946,6 +6196,8 @@ bytes.at(
         test.fail(bytes.at(x, $6869, 2))
         test.fail(bytes.at(x, $6869, -1))
         test.fail(bytes.at(x, $, 0))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "number"), test.eq(got1, "string") end,
+            [bytes.at(probe1, $6869, "x")])
     end
 )
 
@@ -5979,6 +6231,10 @@ bytes.slice(
         test.fail(bytes.slice(x, $6869, 1, 3))
         test.fail(bytes.slice(x, $6869, 2, 1))
         test.fail(bytes.slice(x, $6869, -1, 2))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "number"), test.eq(got1, "string") end,
+            [bytes.slice(probe1, $6869, "a", 2)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "bytes"), test.eq(got2, "int") end,
+            [bytes.slice(probe2, 1, 0, 0)])
     end
 )
 
@@ -5997,8 +6253,16 @@ bytes.hex.encode(
         test.eq(text, "6869")
         bytes.hex.encode(padded, $00ff)
         test.eq(padded, "00ff")
+        bytes.hex.encode(word, $a9f4f00f)
+        test.eq(word, "a9f4f00f")
         bytes.hex.encode(none, $)
         test.eq(none, "")
+        bytes.hex.encode(enc, $6869)
+        string.display(disp, $6869)
+        string.concat(expected, "$", enc)
+        test.eq(disp, expected)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bytes"), test.eq(got1, "string") end,
+            [bytes.hex.encode(probe1, "68")])
     end
 )
 
@@ -6030,6 +6294,18 @@ bytes.hex.decode(
         test.eq(odd, fail())
         bytes.hex.decode(nondigit, "6g")
         test.eq(nondigit, fail())
+        bytes.hex.decode(seps, "_6869_")
+        test.eq(seps, fail())
+        bytes.hex.encode(e1, $68c3a96c6c6f)
+        bytes.hex.decode(rt1, e1)
+        test.eq(rt1, ok($68c3a96c6c6f))
+        bytes.hex.encode(e2, $)
+        bytes.hex.decode(rt2, e2)
+        test.eq(rt2, ok($))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "bytes") end,
+            [bytes.hex.decode(probe1, $68)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "var") end,
+            [bytes.hex.decode(probe2, unbound)])
     end
 )
 
@@ -6052,6 +6328,8 @@ bytes.base64.encode(
         test.eq(two, "Zm8=")
         bytes.base64.encode(none, $)
         test.eq(none, "")
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bytes"), test.eq(got1, "int") end,
+            [bytes.base64.encode(probe1, 1)])
     end
 )
 
@@ -6086,6 +6364,13 @@ bytes.base64.decode(
         test.eq(bits, fail())
         bytes.base64.decode(canonical, "Zh==")
         test.eq(canonical, fail())
+        bytes.base64.encode(e1, $68c3a96c6c6f20e28692)
+        bytes.base64.decode(rt1, e1)
+        test.eq(rt1, ok($68c3a96c6c6f20e28692))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end,
+            [bytes.base64.decode(probe1, 1)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "var") end,
+            [bytes.base64.decode(probe2, unbound)])
     end
 )
 
@@ -6535,8 +6820,14 @@ span.of(
         test.eq(bytes_view, span(2, 1, 3))
         span.of(tab, "a\tb", 2)
         test.eq(tab, span(2, 1, 3))
+        span.of(crlf, "\u{d}\u{a}", 1)
+        test.eq(crlf, span(1, 1, 2))
         test.ok(span.of(sp2, "ab", 0))
         test.fail(span.of(sp3, "ab", 3))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end,
+            [span.of(probe1, 1, 0)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "number"), test.eq(got2, "string") end,
+            [span.of(probe2, "ab", "x")])
     end
 )
 
@@ -6625,6 +6916,20 @@ parse.run(
         parse.run(whole, p, "ab")
         test.eq(whole, ok(["ab", ""]))
         test.ok(parse.run(any, p, "abc"))
+        parse.run(written, parser([rest, res]:: res = ok(["u", rest]) end), "in")
+        test.eq(written, ok(["u", "in"]))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end,
+            [parse.run(probe1, p, 1)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "parser"), test.eq(got2, "int") end,
+            [parse.run(probe2, 5, "a")])
+        catch(db.error.type_mismatch(exp3, got3):: test.eq(exp3, "parser"), test.eq(got3, "box") end,
+            [parse.run(probe3, ok(1), "a")])
+        catch(db.error.type_mismatch(exp4, got4):: test.eq(exp4, "parser"), test.eq(got4, "box") end,
+            [parse.run(probe4, [1], "a")])
+        catch(db.error.type_mismatch(exp5, got5):: test.eq(exp5, "parser"), test.eq(got5, "box") end,
+            [parse.run(probe5, parser(x):: ok(1) end, "a")])
+        catch(db.error.type_mismatch(exp6, got6):: test.eq(exp6, "parser"), test.eq(got6, "box") end,
+            [parse.run(probe6, [rest, res]:: res = ok(["u", rest]) end, "in")])
     end
 )
 
@@ -6665,6 +6970,10 @@ parser.fail(
         parser.fail(p, "digit")
         parse.run(out, p, "a")
         test.eq(out, fail(db.error.parse(span(0, 1, 1), "digit")))
+        parse.run(eof, p, "")
+        test.eq(eof, fail(db.error.parse(span(0, 1, 1), "digit")))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end,
+            [parser.fail(probe1, 1)])
     end
 )
 
@@ -6699,6 +7008,8 @@ parser.literal(
         parser.literal(hello, "héllo")
         parse.run(uni, hello, "héllo!")
         test.eq(uni, ok(["héllo", "!"]))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end,
+            [parser.literal(probe1, 1)])
     end
 )
 
@@ -6755,6 +7066,8 @@ parser.seq(
         test.eq(out, ok([["a", "b"], "c"]))
         parse.run(bfail, ps, "ax")
         test.eq(bfail, fail(db.error.parse(span(1, 1, 2), "b")))
+        parse.run(afail, ps, "x")
+        test.eq(afail, fail(db.error.parse(span(0, 1, 1), "a")))
     end
 )
 
@@ -6819,6 +7132,8 @@ parser.many(
         parser.literal(lc, "c")
         parser.alt(al, lb, lc)
         parser.seq(sq, la, al)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "parser"), test.eq(got1, "int") end,
+            [parser.many(probe1, 5)])
         parser.many(mpairs, sq)
         parse.run(pairs, mpairs, "abac!")
         test.eq(pairs, ok([[["a", "b"], ["a", "c"]], "!"]))

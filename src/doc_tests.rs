@@ -1452,9 +1452,13 @@ fn glossary_entry_count() {
     // continuation scanner (needs_continuation, step, plain, token, the
     // word/line/byte/space classifiers), the display-line helpers
     // (entry.lines, error.line, lines), and view.repl itself
+    // 2 more for the interaction-test helpers (ADR-0064's follow-ups):
+    // test.screen (the screen/board fixture) and test.deliver (the
+    // provide/use delivery idiom, packaged) — the handler-contract tier's
+    // vocabulary
     assert_eq!(
         entries.len(),
-        368,
+        370,
         "glossary entry count changed; update this test deliberately"
     );
 }
