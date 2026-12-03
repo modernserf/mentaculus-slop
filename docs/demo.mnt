@@ -1,9 +1,9 @@
-// The demo data file: the demo namespace's entities — the renderer demo
+// The demo data file: the demo namespace's entities -- the renderer demo
 // scene's design tokens and golden scenes, the demo boards' views and
 // extra-data attrs, and the demo's boards and morphs. Vocabulary stays in
 // glossary.mnt; this file is application data: entries document themselves
 // only where they have something to say (db.doc is optional here), and the
-// loader seeds it once — a stored session's demo data is never clobbered by
+// loader seeds it once -- a stored session's demo data is never clobbered by
 // a source change (a hard reset re-seeds). The native harness reads this
 // file from disk; the wasm shell bundles it (runtime::DEMO_SOURCE), and the
 // drift tests keep the bundle honest by construction.
@@ -14,7 +14,7 @@ demo.theme.classic(
         text.para([
             "The demo scene's ",
             text.code("color.theme"),
-            ": a classic light palette — background white, tint yellow, tone indigo, foreground black (",
+            ": a classic light palette -- background white, tint yellow, tone indigo, foreground black (",
             text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
             "'s example). Not stdlib vocabulary: ",
             text.code("demo.*"),
@@ -34,7 +34,7 @@ demo.pattern.gray50(
         text.para([
             "The demo scene's 50% gray: an 8×8 checkerboard ",
             text.code("pattern"),
-            " — the classic Mac dither, one logical pixel per cell. Byte packing is row-major, rows byte-aligned, MSB-first (see the glossary's ",
+            " -- the classic Mac dither, one logical pixel per cell. Byte packing is row-major, rows byte-aligned, MSB-first (see the glossary's ",
             text.code("pattern"),
             " entry), so the rows alternate ",
             text.code("$55"),
@@ -52,7 +52,7 @@ demo.style.card(
     db.id("01a1f02b-1fe5-7088-a294-e2f009b001d2")
     db.doc([
         text.para([
-            "The demo scene's card style: background fill, 2px tone stroke, 6px rounded corners — the demo window's chrome. Not stdlib vocabulary: ",
+            "The demo scene's card style: background fill, 2px tone stroke, 6px rounded corners -- the demo window's chrome. Not stdlib vocabulary: ",
             text.code("demo.*"),
             " entities are the renderer demo scene's data."
         ])
@@ -68,7 +68,7 @@ demo.style.panel(
     db.id("01a20b17-7f8c-779b-b487-35d5362a0003")
     db.doc([
         text.para([
-            "The demo chrome's panel style: background fill with a 2px tone stroke, square corners — the inspector paints its whole frame with it, full-bleed, so the driver's chrome shadow reads cleanly behind the chrome (",
+            "The demo chrome's panel style: background fill with a 2px tone stroke, square corners -- the inspector paints its whole frame with it, full-bleed, so the driver's chrome shadow reads cleanly behind the chrome (",
             text.link("adr/0057-screen-chrome-drop-shadow.md", ["ADR-0057"]),
             "). Not stdlib vocabulary: ",
             text.code("demo.*"),
@@ -85,7 +85,7 @@ demo.style.grip(
     db.id("01a23397-1f7b-70b0-88dd-957067c44b8f")
     db.doc([
         text.para([
-            "The inspector's grip-bar style: tone fill modulated by the 50% gray pattern, 1px tone stroke — the placeholder grab surface across the chrome's top, an unlabeled palette title bar for drag testing only (the real inspector story is still open). Not stdlib vocabulary: ",
+            "The inspector's grip-bar style: tone fill modulated by the 50% gray pattern, 1px tone stroke -- the placeholder grab surface across the chrome's top, an unlabeled palette title bar for drag testing only (the real inspector story is still open). Not stdlib vocabulary: ",
             text.code("demo.*"),
             " entities are the renderer demo scene's data."
         ])
@@ -101,9 +101,9 @@ demo.style.disabled(
     db.id("01a1f02b-1fe5-7088-a294-e2f009b003e1")
     db.doc([
         text.para([
-            "The disabled control's chrome: background fill modulated by the 50% gray pattern, 1px tone stroke — what a control renders instead of the card when its action is unavailable, the captureless-disabled convention (a disabled control's sections carry no ",
+            "The disabled control's chrome: background fill modulated by the 50% gray pattern, 1px tone stroke -- what a control renders instead of the card when its action is unavailable, the captureless-disabled convention (a disabled control's sections carry no ",
             text.code("ui.section.capture()"),
-            " prop, so routing never addresses them — ",
+            " prop, so routing never addresses them -- ",
             text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
             "'s strict capture-or-nothing; ",
             text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
@@ -123,7 +123,7 @@ demo.style.swatch(
     db.id("01a1f02b-1fe5-7088-a294-e2f1f3a565aa")
     db.doc([
         text.para([
-            "The demo scene's pattern swatch style: tint fill modulated by the 50% gray pattern, 1px foreground stroke — exercising ",
+            "The demo scene's pattern swatch style: tint fill modulated by the 50% gray pattern, 1px foreground stroke -- exercising ",
             text.code("ui.style.fill_pattern"),
             " in the golden screenshot."
         ])
@@ -139,9 +139,9 @@ demo.style.body(
     db.id("01a1f02b-1fe5-7088-a294-e2f243eab497")
     db.doc([
         text.para([
-            "The demo scene's text style: the body face — Body, the handmade proportional bitmap face compiled from the checked-in Bits'n'Picas source at build time (",
+            "The demo scene's text style: the body face -- Body, the handmade proportional bitmap face compiled from the checked-in Bits'n'Picas source at build time (",
             text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
-            "; the app's prose face, ADR-0069) — at 14px, its native 1× line height, foreground color."
+            "; the app's prose face, ADR-0069) -- at 14px, its native 1× line height, foreground color."
         ])
     ])
     db.schema(ui.text.style())
@@ -154,7 +154,7 @@ demo.style.field(
     db.id("01a2f5e0-7f8c-779b-b487-35d5362a11d0")
     db.doc([
         text.para([
-            "The reference field's buffer style: the metric-trivial harness cell at 8px, foreground — the field's caret, selection, and cell geometry are monospace-cell arithmetic over this face's uniform advance, so the buffer rides the same cell (",
+            "The reference field's buffer style: the metric-trivial harness cell at 8px, foreground -- the field's caret, selection, and cell geometry are monospace-cell arithmetic over this face's uniform advance, so the buffer rides the same cell (",
             text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
             "). Proportional editing waits for the in-language measurement primitives (8.7). Not stdlib vocabulary: ",
             text.code("demo.*"),
@@ -183,7 +183,7 @@ demo.style.example(
     db.id("01a1f02b-1fe5-7088-a294-e2f4c22b9d68")
     db.doc([
         text.para([
-            "The demo scene's worked-example style: a 3px foreground stroke — drawn as the glossary's ",
+            "The demo scene's worked-example style: a 3px foreground stroke -- drawn as the glossary's ",
             text.code("ui.line"),
             " worked example, (0,0) to (10,0), whose outset geometry the rasterizer pins."
         ])
@@ -197,7 +197,7 @@ demo.gradient(
     db.id("01a1f02b-1fe5-7088-a294-e2f52037f545")
     db.doc([
         text.para([
-            "The demo scene's image: an 8×6 indigo gradient in the provisional raw RGBA8 encoding (question #26 still open — see ",
+            "The demo scene's image: an 8×6 indigo gradient in the provisional raw RGBA8 encoding (question #26 still open -- see ",
             text.code("image.data"),
             ")."
         ])
@@ -211,7 +211,7 @@ demo.style.select(
     db.id("01a1f955-a7e1-7183-9972-6e9b400d56f8")
     db.doc([
         text.para([
-            "The editor demo's selection style: tint fill, no stroke — the highlight the reference field draws under its buffer text. Not stdlib vocabulary: ",
+            "The editor demo's selection style: tint fill, no stroke -- the highlight the reference field draws under its buffer text. Not stdlib vocabulary: ",
             text.code("demo.*"),
             " entities are the renderer demo scene's data."
         ])
@@ -225,7 +225,7 @@ demo.editor.cell(
         text.para([
             "The reference field's cell width: the monospace cell the field's geometry arithmetic runs at, in logical pixels (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            "; the wrap-aware general helpers wait for the measurement primitives, 8.7). Extra data on the editor morph — the view's own vocabulary riding the morph entity (",
+            "; the wrap-aware general helpers wait for the measurement primitives, 8.7). Extra data on the editor morph -- the view's own vocabulary riding the morph entity (",
             text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
             ")."
         ])
@@ -244,7 +244,7 @@ demo.editor.caret(
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
             "); the buffer it indexes lives as ",
             text.code("morph.value"),
-            " — the ADR-0054 fold-in."
+            " -- the ADR-0054 fold-in."
         ])
     ])
     db.schema(db.attr())
@@ -259,7 +259,7 @@ demo.editor.anchor(
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
             "); the buffer it indexes lives as ",
             text.code("morph.value"),
-            " — the ADR-0054 fold-in."
+            " -- the ADR-0054 fold-in."
         ])
     ])
     db.schema(db.attr())
@@ -271,7 +271,7 @@ demo.card(
     db.id("01a1fb3b-569b-719d-a96c-5c17f37c7cc7")
     db.doc([
         text.para([
-            "The demo board's card: a minimal value-driven view — the morph's ",
+            "The demo board's card: a minimal value-driven view -- the morph's ",
             text.code("morph.value"),
             " as a text label on a card rect, sized from ",
             text.code("morph.size"),
@@ -327,7 +327,7 @@ demo.editor.clear(
     db.id("01a1f955-a7e1-7183-9972-6e9f3b7d9302")
     db.doc([
         text.para([
-            "Retracts a state attr's current value if it has one; always succeeds — the fresh-entity case has nothing to retract. The write helper's first half: a cardinality-one update rides ",
+            "Retracts a state attr's current value if it has one; always succeeds -- the fresh-entity case has nothing to retract. The write helper's first half: a cardinality-one update rides ",
             text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
             "'s explicit retraction."
         ])
@@ -351,7 +351,7 @@ demo.editor.write(
     db.id("01a1f955-a7e1-7183-9972-6ea0b27985c0")
     db.doc([
         text.para([
-            "The reference editor's write: retracts whatever buffer/caret/anchor the state entity carries and asserts the given values — the one handler run's state update, as many commands as the retraction discipline needs (",
+            "The reference editor's write: retracts whatever buffer/caret/anchor the state entity carries and asserts the given values -- the one handler run's state update, as many commands as the retraction discipline needs (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
             " decision 3: transaction granularity is handler policy)."
         ])
@@ -388,7 +388,7 @@ demo.editor.splice(
             text.code("demo.editor.splice(out, s, i, j, insertion)"),
             " is s with the half-open grapheme range [i, j) replaced by ",
             text.code("insertion"),
-            " — an insertion when i = j, a deletion when ",
+            " -- an insertion when i = j, a deletion when ",
             text.code("insertion"),
             " is empty, a replacement otherwise. Out-of-range bounds clip (the ranges enumerate only what ",
             text.code("list.at"),
@@ -425,7 +425,7 @@ demo.editor.index.at(
         text.para([
             "The monospace caret math: ",
             text.code("demo.editor.index.at(out, x, cell, s)"),
-            " binds out to the grapheme index whose cell x lands nearest — the count of cell boundaries b in 0..",
+            " binds out to the grapheme index whose cell x lands nearest -- the count of cell boundaries b in 0..",
             text.code("string.length(s)"),
             " with b·cell at-or-left of x plus half a cell (round-to-nearest), so it clamps to [0, length] by construction. The reference gesture's stopgap over the bundled face's fixed cell; the wrap-aware general helpers wait for the measurement primitives (8.7) (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
@@ -460,7 +460,7 @@ demo.editor.mods.plain(
             text.link(ui.event.mod.control()),
             " or ",
             text.link(ui.event.mod.meta()),
-            "). Shift stays an insert — the key text is already shifted (the W3C key-name convention); alt composes its own key text on the platforms that do. Handler policy, not protocol (",
+            "). Shift stays an insert -- the key text is already shifted (the W3C key-name convention); alt composes its own key text on the platforms that do. Handler policy, not protocol (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
             ")."
         ])
@@ -489,7 +489,7 @@ demo.editor.insertable(
         text.para([
             "The insert guard: the key text is one grapheme and the mods set carries no chord modifier (",
             text.link(demo.editor.mods.plain()),
-            ") — the key dispatch's readable spelling of its insert case."
+            ") -- the key dispatch's readable spelling of its insert case."
         ])
     ])
     [text, mods]::
@@ -632,7 +632,7 @@ demo.editor.move(
     db.id("01a1f955-a7e1-7183-9972-6ea7bdcf7364")
     db.doc([
         text.para([
-            "One caret move by delta — the plain arrow keys' reading, clamped to the buffer bounds; the anchor collapses onto the caret, so plain arrows clear the selection."
+            "One caret move by delta -- the plain arrow keys' reading, clamped to the buffer bounds; the anchor collapses onto the caret, so plain arrows clear the selection."
         ])
     ])
     [state, delta]::
@@ -670,10 +670,10 @@ demo.editor.key(
     db.id("01a1f955-a7e1-7183-9972-6ea8ecc1f2ae")
     db.doc([
         text.para([
-            "The editing keys: the reference field's whole keyboard policy. The named editing keys map to their edits (backspace, delete, the two arrow directions); a key whose text is one grapheme without a chord modifier inserts; anything else — escape, the vertical arrows, F-keys, chords — changes nothing."
+            "The editing keys: the reference field's whole keyboard policy. The named editing keys map to their edits (backspace, delete, the two arrow directions); a key whose text is one grapheme without a chord modifier inserts; anything else -- escape, the vertical arrows, F-keys, chords -- changes nothing."
         ])
         text.para([
-            "One clause, on purpose: the dispatch is a try chain, and the key text is unified against each shape in order — a multi-clause effectful search would enumerate every matching clause (",
+            "One clause, on purpose: the dispatch is a try chain, and the key text is unified against each shape in order -- a multi-clause effectful search would enumerate every matching clause (",
             text.link("adr/0048-code-in-db-landing.md", ["ADR-0048, stage 2"]),
             "'s ordered search is a generator, not a commit), and every solution's writes are effects that commit. Effectful dispatch is single-solution by construction."
         ])
@@ -721,7 +721,7 @@ demo.editor.down(
     db.id("01a1f955-a7e1-7183-9972-6ea910b7af15")
     db.doc([
         text.para([
-            "The pointer press: places the caret at the point (the monospace index math) and collapses the anchor onto it — the press starts a fresh selection, whatever the old one was — and sends ",
+            "The pointer press: places the caret at the point (the monospace index math) and collapses the anchor onto it -- the press starts a fresh selection, whatever the old one was -- and sends ",
             text.code("ui.focus(state)"),
             ": click-to-focus is this handler's own policy (",
             text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
@@ -780,13 +780,13 @@ demo.editor.deliver(
     db.id("01a1f955-a7e1-7183-9972-6eacbb2e57b6")
     db.doc([
         text.para([
-            "The receiver-side dispatch: one clause, a try chain unifying the event against each shape the field handles — press, drag, key — with the catch-all no-op (the release inside the grab, the click it commits, the focus pairs) as the final else, because delivery is exactly what the view's context asked for and the grab's stream includes events the field ignores; the press already placed the caret, so a post-drag release commit must not collapse the selection. Single-solution like the key dispatch: the writes are effects (",
+            "The receiver-side dispatch: one clause, a try chain unifying the event against each shape the field handles -- press, drag, key -- with the catch-all no-op (the release inside the grab, the click it commits, the focus pairs) as the final else, because delivery is exactly what the view's context asked for and the grab's stream includes events the field ignores; the press already placed the caret, so a post-drag release commit must not collapse the selection. Single-solution like the key dispatch: the writes are effects (",
             text.link("adr/0048-code-in-db-landing.md", ["ADR-0048, stage 2"]),
             "'s enumeration would multiply them). The runtime translates the routed envelope into ",
             text.code("use"),
             " sends (",
             text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            " decision 5); until the interactive-morphs wiring lands, the prototype delivers against explicitly established provides — which is what the test attr scripts."
+            " decision 5); until the interactive-morphs wiring lands, the prototype delivers against explicitly established provides -- which is what the test attr scripts."
         ])
     ])
     [state, ev, cell]::
@@ -846,9 +846,9 @@ demo.editor.view(
     db.id("01a1f955-a7e1-7183-9972-6eadbef971a8")
     db.doc([
         text.para([
-            "The reference field's element tree: one editing section — the capture set naming what it handles, the ",
+            "The reference field's element tree: one editing section -- the capture set naming what it handles, the ",
             text.code("ui.section.caret"),
-            " prop placing the compositor's caret bar at the caret index's cell — with the selection rect (anchor ≠ caret) drawn under the buffer text. All geometry is monospace-cell arithmetic over the published metrics at the given ",
+            " prop placing the compositor's caret bar at the caret index's cell -- with the selection rect (anchor ≠ caret) drawn under the buffer text. All geometry is monospace-cell arithmetic over the published metrics at the given ",
             text.code("cell"),
             " width; the prop rides unconditionally, the focus gate deciding visibility (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
@@ -861,7 +861,7 @@ demo.editor.view(
             text.code("demo.editor.view(tree, morph, cell)"),
             " spelling with the cell read from the morph's extra data, and its handle clause dispatches to ",
             text.code("demo.editor.deliver"),
-            " the same way — the ADR-0053 state entity folded into a morph, the buffer as ",
+            " the same way -- the ADR-0053 state entity folded into a morph, the buffer as ",
             text.code("morph.value"),
             " (",
             text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
@@ -936,7 +936,7 @@ demo.board.label(
     db.id("01a20a17-7f8c-7667-8b7c-b57f9d9dc809")
     db.doc([
         text.para([
-            "The board's display name: the string the inspector's render shows for the presented board. Extra data on the board entity — the button label's precedent (",
+            "The board's display name: the string the inspector's render shows for the presented board. Extra data on the board entity -- the button label's precedent (",
             text.code("view.button.label"),
             "), the board-title convention for labels synthesized from the board itself still waiting for the vocabulary decision. Absent label: the inspector renders ",
             text.code("\"?\""),
@@ -953,7 +953,7 @@ demo.inspector.home(
     db.id("01a20a17-7f8c-7667-8b7c-b5826805bcbc")
     db.doc([
         text.para([
-            "The inspector's navigation target: the board ref its home button presents. Extra data on the inspector morph — the button label's precedent; the view never names ",
+            "The inspector's navigation target: the board ref its home button presents. Extra data on the inspector morph -- the button label's precedent; the view never names ",
             text.code("demo.board"),
             " in code, because a runtime ident record is not a glossary definition and the clause must load and run in any checkout that seeds the morph."
         ])
@@ -969,11 +969,11 @@ demo.inspector.place(
         text.para([
             "The move gesture's commit writer: ",
             text.code("demo.inspector.place(morph, pt)"),
-            " — pt is the drag frame's new position the ",
+            " -- pt is the drag frame's new position the ",
             text.code("ui.event.moved"),
             " commit carries (the frame's parent's coordinates, so for the chrome it reads straight in as ",
             text.code("morph.position"),
-            "). One commit per gesture — the whole drag's semantic payload, the browser having painted the gesture provisionally (ADR-0061). Unchanged values write nothing: the same-EAV retract/assert pair nets to absence, and a press-release on the band (a title-bar click, the zero-delta commit the compositor already suppresses) must stay inert. Constraint-one discipline: the previous position retracts explicitly before the new one asserts (the editor's ",
+            "). One commit per gesture -- the whole drag's semantic payload, the browser having painted the gesture provisionally (ADR-0061). Unchanged values write nothing: the same-EAV retract/assert pair nets to absence, and a press-release on the band (a title-bar click, the zero-delta commit the compositor already suppresses) must stay inert. Constraint-one discipline: the previous position retracts explicitly before the new one asserts (the editor's ",
             text.code("demo.editor.clear"),
             " precedent)."
         ])
@@ -993,9 +993,9 @@ demo.inspector.click(
     db.id("01a23397-1f7b-77a0-85d9-2e0ad5338285")
     db.doc([
         text.para([
-            "The click dispatch: the machine only ever delivers clicks addressed to the chrome's frame (the frame's subtree union carries the press; the buttons capture only the click), so the point is frame-local and the dispatch region-tests it — the 18-pixel band is a title-bar click (the band captures no ",
+            "The click dispatch: the machine only ever delivers clicks addressed to the chrome's frame (the frame's subtree union carries the press; the buttons capture only the click), so the point is frame-local and the dispatch region-tests it -- the 18-pixel band is a title-bar click (the band captures no ",
             text.code("ui.event.click"),
-            ", so the real machine never delivers one there; the guard keeps the synthetic deliveries honest), the body is nothing, and the bottom band dispatches by x: back at 12–48, forward at 48–82, home at 82–124. A disabled button's region no-ops — its ",
+            ", so the real machine never delivers one there; the guard keeps the synthetic deliveries honest), the body is nothing, and the bottom band dispatches by x: back at 12-48, forward at 48-82, home at 82-124. A disabled button's region no-ops -- its ",
             text.code("demo.nav"),
             " read fails, the branch produces nothing (ADR-0068); the stale-button race (the render showed enabled, history moved on) resolves the same way."
         ])
@@ -1036,11 +1036,11 @@ demo.doc(
         text.para([
             "The document morph's view: a morph whose ",
             text.code("morph.value"),
-            " is a structured-text document — the ",
+            " is a structured-text document -- the ",
             text.code("text.*"),
             " block/inline vocabulary (",
             text.link("adr/0035-structured-text.md", ["ADR-0035"]),
-            ") — laid out by the standard doc view on a card (foreground text is unreadable on the board's background). The view's tree is frame-local and clipped to ",
+            ") -- laid out by the standard doc view on a card (foreground text is unreadable on the board's background). The view's tree is frame-local and clipped to ",
             text.code("morph.size"),
             ", so a seeded morph carries a generous height and the slack rides the derived extent harmlessly (",
             text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
@@ -1108,7 +1108,7 @@ demo.shape(
     db.id("01a20a17-7f8c-7667-8b7c-b5849a5e66be")
     db.doc([
         text.para([
-            "The selectable shape: a labeled card that selects itself on click — the label the morph's ",
+            "The selectable shape: a labeled card that selects itself on click -- the label the morph's ",
             text.code("morph.value"),
             " string, the ",
             text.code("demo.card"),
@@ -1116,13 +1116,13 @@ demo.shape(
             text.code("pointer.down"),
             " and ",
             text.code("click"),
-            " — the press so the card wins the pointer stream from the board plane's pan capture (a click-only section loses its press to the plane, which grabs and pans, and the release-inside click commit addresses the grabber; ",
+            " -- the press so the card wins the pointer stream from the board plane's pan capture (a click-only section loses its press to the plane, which grabs and pans, and the release-inside click commit addresses the grabber; ",
             text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
             " and ",
             text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
-            "). The handler finds the screen through the shared walk — ",
+            "). The handler finds the screen through the shared walk -- ",
             text.code("screen.of"),
-            " — and writes the screen's ",
+            " -- and writes the screen's ",
             text.code("screen.selected"),
             " through the standard selection command ",
             text.code("screen.select"),
@@ -1200,7 +1200,7 @@ demo.nav.moves(
             text.code("demo.nav.moves(moves, s)"),
             " binds moves to every navigation command screen ",
             text.code("s"),
-            " has committed, in commit order — ",
+            " has committed, in commit order -- ",
             text.code("[\"nav\", board]"),
             " / ",
             text.code("[\"back\", board]"),
@@ -1210,9 +1210,9 @@ demo.nav.moves(
             text.code("(tx, db.tx.command)"),
             " (the transaction entities are present-day facts, so the walk is an ordinary ",
             text.code("db.datom"),
-            " scan — no historical-state surface; ",
+            " scan -- no historical-state surface; ",
             text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
-            "). Order is the tx ids' — UUIDv7, so commit order in practice (ADR-0007) — made explicit by a sort; a contractual log-order surface is row #66's. Non-navigation stamps (triple lists, pan, defines, boot's absence) fail the head match and drop out. Demo-level: the stdlib promotion waits for the history view, the walk's second consumer."
+            "). Order is the tx ids' -- UUIDv7, so commit order in practice (ADR-0007) -- made explicit by a sort; a contractual log-order surface is row #66's. Non-navigation stamps (triple lists, pan, defines, boot's absence) fail the head match and drop out. Demo-level: the stdlib promotion waits for the history view, the walk's second consumer."
         ])
     ])
     db.schema(predicate())
@@ -1230,13 +1230,13 @@ demo.nav.move(
         text.para([
             "One stamp's distillation: ",
             text.code("demo.nav.move(mv, pair, s)"),
-            " — pair is a ",
+            " -- pair is a ",
             text.code("[tx, cmd]"),
             " pair from ",
             text.link(demo.nav.moves()),
             "'s scan; mv binds the move iff cmd is one of the three navigation heads completed for screen ",
             text.code("s"),
-            " (the subject slot bound, so another screen's history never mixes in). Anything else — a generic write's triple list, a definition's clause — fails: absence, the ordinary signal."
+            " (the subject slot bound, so another screen's history never mixes in). Anything else -- a generic write's triple list, a definition's clause -- fails: absence, the ordinary signal."
         ])
     ])
     db.schema(predicate())
@@ -1262,15 +1262,15 @@ demo.nav.replay(
         text.para([
             "The stack machine: ",
             text.code("demo.nav.replay(out, state, moves)"),
-            " folds the moves over state — a ",
+            " folds the moves over state -- a ",
             text.code("[H, p]"),
-            " pair, H the history list and p the position — and binds out to the final state. A ",
+            " pair, H the history list and p the position -- and binds out to the final state. A ",
             text.code("nav"),
             " truncates the future after p (the fresh-navigation-kills-forward rule), appends its board, and lands on it; a ",
             text.code("back"),
             " steps behind; a ",
             text.code("fwd"),
-            " steps ahead — the step clamped at the ends, so a stamp contradicting the model degrades to a stay rather than a misread. Pure: the whole model is a reading of the log, never stored state (",
+            " steps ahead -- the step clamped at the ends, so a stamp contradicting the model degrades to a stay rather than a misread. Pure: the whole model is a reading of the log, never stored state (",
             text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
             ")."
         ])
@@ -1320,13 +1320,13 @@ demo.nav.model(
             text.code("s"),
             "'s ",
             text.code("[H, p]"),
-            " — the history list replayed from ",
+            " -- the history list replayed from ",
             text.link(demo.nav.moves()),
             " over the boot base ",
             text.code("[demo.board()]"),
             " at position 0 (boot transactions carry no stamps, so the seed is the base; a log that writes ",
             text.code("screen.board"),
-            " outside the three commands desyncs the model until the next one — accepted, ADR-0068 decision 7). The render reads it for enabled/disabled, the handlers for the board items — one derivation, two consumers."
+            " outside the three commands desyncs the model until the next one -- accepted, ADR-0068 decision 7). The render reads it for enabled/disabled, the handlers for the board items -- one derivation, two consumers."
         ])
     ])
     db.schema(predicate())
@@ -1345,9 +1345,9 @@ demo.nav.back(
             text.code("demo.nav.back(board, s)"),
             " binds board to the board a ",
             text.code("screen.back"),
-            " from here would present — position p − 1 in ",
+            " from here would present -- position p − 1 in ",
             text.link(demo.nav.model()),
-            "'s stack. Fails at the stack's floor — nothing behind means the back button renders disabled (captureless) and its click region no-ops (",
+            "'s stack. Fails at the stack's floor -- nothing behind means the back button renders disabled (captureless) and its click region no-ops (",
             text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
             "). Pure: callable from the render and the handler alike."
         ])
@@ -1368,7 +1368,7 @@ demo.nav.back(
         test.fail(demo.nav.back(any_bt, s))
         test.fail(demo.nav.forward(any_ft, s))
         db.command.execute(_, screen.navigate(s, a, {}))
-        // The base is the demo seed board — the model replays the stamps
+        // The base is the demo seed board -- the model replays the stamps
         // from boot, and a fixture screen's own pre-history is outside
         // them (ADR-0068 decision 3's accepted base).
         demo.nav.back(bt, s)
@@ -1401,11 +1401,11 @@ demo.nav.forward(
             text.code("demo.nav.forward(board, s)"),
             " binds board to the board a ",
             text.code("screen.forward"),
-            " from here would present — position p + 1 in ",
+            " from here would present -- position p + 1 in ",
             text.link(demo.nav.model()),
             "'s stack, which only exists while backs are pending: a fresh navigation truncates the future, a forward spends it (",
             text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
-            "). Fails at the stack's top — the forward button's disabled state."
+            "). Fails at the stack's top -- the forward button's disabled state."
         ])
     ])
     db.schema(predicate())
@@ -1444,21 +1444,21 @@ demo.inspector.button(
         text.para([
             "One chrome button: ",
             text.code("demo.inspector.button(sec, label, x, y, w, on)"),
-            " — a ",
+            " -- a ",
             text.code("w"),
             "×24 card carrying the label at ",
             text.code("ui.style.button.label"),
-            " (Headline 16px; the widths follow the labels — back 36, fwd 32, home 40 fill the chrome's 112-pixel inner band with 2-pixel gaps), enabled or not. Enabled: the section captures ",
+            " (Headline 16px; the widths follow the labels -- back 36, fwd 32, home 40 fill the chrome's 112-pixel inner band with 2-pixel gaps), enabled or not. Enabled: the section captures ",
             text.code("{ui.event.click()}"),
             " and renders ",
             text.code("demo.style.card()"),
             ". Disabled: no ",
             text.code("ui.section.capture()"),
-            " prop at all — event-transparent under ADR-0052's capture-or-nothing, so routing can never address it — and ",
+            " prop at all -- event-transparent under ADR-0052's capture-or-nothing, so routing can never address it -- and ",
             text.code("demo.style.disabled()"),
             " for the visual cue (",
             text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
-            "'s captureless-disabled convention). The chrome's buttons capture only the click — the frame's subtree union carries the press — so every click the machine delivers is frame-local and the dispatch region-tests it."
+            "'s captureless-disabled convention). The chrome's buttons capture only the click -- the frame's subtree union carries the press -- so every click the machine delivers is frame-local and the dispatch region-tests it."
         ])
     ])
     db.schema(predicate())
@@ -1500,7 +1500,7 @@ demo.inspector(
     db.id("01a20a17-7f8c-7667-8b7c-b58511e1d67b")
     db.doc([
         text.para([
-            "The inspector: the demo's viewport-fixed chrome — a screen-parented morph whose render reads the checkout and whose back/forward/home buttons navigate: the history heads riding the ",
+            "The inspector: the demo's viewport-fixed chrome -- a screen-parented morph whose render reads the checkout and whose back/forward/home buttons navigate: the history heads riding the ",
             text.code("demo.nav.*"),
             " derivation (",
             text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
@@ -1516,7 +1516,7 @@ demo.inspector(
             text.code("\"nothing\""),
             "), each with a fallback for absent data. The screen is found through the chrome's own ",
             text.code("morph.parent"),
-            " — the handle single-solution by construction (",
+            " -- the handle single-solution by construction (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
             "), a free-entity screen scan's concurrent solutions racing their own retracts under the constraint checks being exactly the shape to avoid. Navigation is the typed command: ",
             text.code("screen.of"),
@@ -1524,11 +1524,11 @@ demo.inspector(
             text.code("db.command.execute"),
             " commits one ",
             text.code("screen.navigate"),
-            " — one command, one transaction, the no-op suppression in the command's own batch (",
+            " -- one command, one transaction, the no-op suppression in the command's own batch (",
             text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
             "; ",
             text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
-            "). Chrome re-renders with every batch, so pan and board switches repaint it in place — and the back/forward buttons' disabled state re-derives with it, the render reading ",
+            "). Chrome re-renders with every batch, so pan and board switches repaint it in place -- and the back/forward buttons' disabled state re-derives with it, the render reading ",
             text.code("demo.nav.back"),
             "/",
             text.code("demo.nav.forward"),
@@ -1541,15 +1541,15 @@ demo.inspector(
             text.code("demo.style.grip"),
             ") that opts into the pure-local move gesture by capturing ",
             text.code("ui.event.moved"),
-            " — the browser ghosts the morph while the pointer moves (paint-time-only feedback, no machine events mid-gesture) and the release commits one ",
+            " -- the browser ghosts the morph while the pointer moves (paint-time-only feedback, no machine events mid-gesture) and the release commits one ",
             text.code("ui.event.moved"),
             " carrying the drag frame's new position, which ",
             text.code("demo.inspector.place"),
             " writes as ",
             text.code("morph.position"),
-            " (ADR-0061; the pan gesture's shape, ADR-0055). A press-release on the band moves nothing and navigates nowhere — a title-bar click. The three buttons capture only the click, the frame's subtree union carrying the press, so the dispatch region-tests frame-local points: back at 12–48, forward at 48–82, home at 82–124 across the 24-pixel band at the bottom; a disabled button's region no-ops (its ",
+            " (ADR-0061; the pan gesture's shape, ADR-0055). A press-release on the band moves nothing and navigates nowhere -- a title-bar click. The three buttons capture only the click, the frame's subtree union carrying the press, so the dispatch region-tests frame-local points: back at 12-48, forward at 48-82, home at 82-124 across the 24-pixel band at the bottom; a disabled button's region no-ops (its ",
             text.code("demo.nav"),
-            " read fails — nothing behind or ahead)."
+            " read fails -- nothing behind or ahead)."
         ])
     ])
     db.schema(view())
@@ -1650,7 +1650,7 @@ demo.inspector(
         uuid.now(shape)
         uuid.now(insp)
         // the fixture presents a panned screen on a named board: the card-one
-        // defaults ride out under ADR-0009's explicit retraction — the same
+        // defaults ride out under ADR-0009's explicit retraction -- the same
         // discipline the home navigation itself exercises.
         db.retract(_, [[screen, screen.board(), board], [screen, screen.origin(), point(0.0, 0.0)]])
         db.transact(_, [
@@ -1674,7 +1674,7 @@ demo.inspector(
         ui.section(gprops, _) = grip
         map.get(ok(ui.capture(gkinds)), gprops, ui.section.capture())
         test.eq({ui.event.pointer.down(), ui.event.moved()}, gkinds)
-        // No history: back and forward render disabled — no capture prop at
+        // No history: back and forward render disabled -- no capture prop at
         // all (the captureless-disabled convention), the dither chrome.
         ui.section(backprops, backkids) = back
         test.fail(map.get(ok(anycap), backprops, ui.section.capture()))
@@ -1718,7 +1718,7 @@ demo.inspector(
         test.deliver(insp, ui.event.click(ui.position(40.0, 30.0)))
         db.datom(screen, screen.board(), unbuttoned)
         test.eq(unbuttoned, elsewhere)
-        // Disabled back/forward: the regions no-op — the demo.nav read
+        // Disabled back/forward: the regions no-op -- the demo.nav read
         // fails, the handler yields nothing, the delivery fails (zero
         // solutions is the no-op; the board is untouched).
         test.fail(test.deliver(insp, ui.event.click(ui.position(17.0, 134.0))))
@@ -1727,9 +1727,9 @@ demo.inspector(
         test.fail(test.deliver(insp, ui.event.click(ui.position(55.0, 134.0))))
         db.datom(screen, screen.board(), nofwd)
         test.eq(nofwd, elsewhere)
-        // One typed navigation, then back undoes it — to the boot base,
+        // One typed navigation, then back undoes it -- to the boot base,
         // the model's seed (the fixture's own generic re-points ride
-        // outside the stamps, ADR-0068's accepted desync) — forward redoes
+        // outside the stamps, ADR-0068's accepted desync) -- forward redoes
         // it, home navigates afresh and resets the pan.
         uuid.now(away2)
         db.command.execute(_, screen.navigate(screen, away2, {}))
@@ -1751,7 +1751,7 @@ demo.gallery(
     db.id("01a20a17-7f8c-7667-8b7c-b586d864c1dd")
     db.doc([
         text.para([
-            "The graphics board's static showcase: one morph whose render composes the display protocol's primitives inside its frame — the shared ",
+            "The graphics board's static showcase: one morph whose render composes the display protocol's primitives inside its frame -- the shared ",
             text.code("demo.style.*"),
             " and ",
             text.code("demo.pattern.gray50"),
@@ -1841,10 +1841,10 @@ demo.gallery(
 )
 
 // The demo boards and their content: the screen singleton, the three
-// boards, and the morphs — entry data now, seeded once with the rest of
+// boards, and the morphs -- entry data now, seeded once with the rest of
 // this file (stable pinned ids; the Rust seed transaction is gone). The
 // entries stand in painter's order per parent, which the ascending minted
-// ids preserve — the driver sorts each parent's morphs by entity id.
+// ids preserve -- the driver sorts each parent's morphs by entity id.
 
 screen.root(
     db.id("01a22e1e-620a-71c2-9aed-134a76e0143a")
@@ -1887,13 +1887,13 @@ demo.morph.home.welcome(
     morph.value([
         text.heading(["Mentaculus"])
         text.para([
-            "This is a board — a large two-dimensional space the viewport pans over. Everything on it is a morph: a value plus a view, positioned in the database."
+            "This is a board -- a large two-dimensional space the viewport pans over. Everything on it is a morph: a value plus a view, positioned in the database."
         ])
         text.para([
-            "The panel at the right is viewport-fixed chrome — a screen morph. It stays put while the board pans, and it survives board switches."
+            "The panel at the right is viewport-fixed chrome -- a screen morph. It stays put while the board pans, and it survives board switches."
         ])
         text.para([
-            "The row of buttons below navigates: the two boards, and the components' galleries — a gallery board depicts one view's parameter variants as stored data (",
+            "The row of buttons below navigates: the two boards, and the components' galleries -- a gallery board depicts one view's parameter variants as stored data (",
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
             ")."
         ])
@@ -1906,7 +1906,7 @@ demo.morph.home.link.text(
         text.para([
             "A board button: the morph's value is a subject-open ",
             text.code("screen.navigate"),
-            " command — the target board and params, the screen left for the executing view to supply (",
+            " command -- the target board and params, the screen left for the executing view to supply (",
             text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
             "). ",
             text.link(view.button()),
@@ -1949,7 +1949,7 @@ demo.morph.text.showcase(
     morph.value([
         text.heading(["Structured text"])
         text.para([
-            "Documents are values: a list of blocks whose inline content is plain strings or semantic markup — ",
+            "Documents are values: a list of blocks whose inline content is plain strings or semantic markup -- ",
             text.em(["stress"]),
             ", ",
             text.strong(["weight above em"]),
@@ -1963,7 +1963,7 @@ demo.morph.text.showcase(
             ["the code run is verbatim"]
         ])
         text.para([
-            "Links are values too — this one cites the structured-text decision: ",
+            "Links are values too -- this one cites the structured-text decision: ",
             text.link("adr/0035-structured-text.md", ["ADR-0035"]),
             "."
         ])
@@ -2000,7 +2000,7 @@ demo.query.label_value(
         text.para([
             "The graphics query morph's row label: the row's ",
             text.code("morph.value()"),
-            " string — the view.query.label clause as a named predicate, the apply-dispatch reading (a 0-item ref on the morph calls this clause; ",
+            " string -- the view.query.label clause as a named predicate, the apply-dispatch reading (a 0-item ref on the morph calls this clause; ",
             text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
             "). Clause literals are not loader-writable attr values, so demo filter/label vocabulary rides named predicates."
         ])
@@ -2018,7 +2018,7 @@ demo.query.labeled(
         text.para([
             "The graphics query morph's filter: keep the rows whose ",
             text.code("morph.value()"),
-            " is a string — the listing shows the board's labeled morphs, the query morph itself (a query-box value) filtering out. The named-predicate form of a ",
+            " is a string -- the listing shows the board's labeled morphs, the query morph itself (a query-box value) filtering out. The named-predicate form of a ",
             text.code("view.query.filter"),
             " clause."
         ])
@@ -2031,7 +2031,7 @@ demo.query.labeled(
     end
 )
 
-// The view toggle: the special-case morph-view editor — a command that
+// The view toggle: the special-case morph-view editor -- a command that
 // flips a morph's morph.view between two named views. The general
 // change-any-morph's-view vocabulary waits for the inspector story
 // (browser.md's open question).
@@ -2043,11 +2043,11 @@ demo.view.toggle(
             text.code("demo.view.toggle(m, a, b)"),
             " re-points morph m's ",
             text.code("morph.view"),
-            " — a to b, anything else to a — one command, one transaction (",
+            " -- a to b, anything else to a -- one command, one transaction (",
             text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
             "). The special case of the general morph-view editor to come: the graphics board's toggle button (a standard ",
             text.code("view.button"),
-            " morph) carries the command complete — no subject slot, the target is named — flipping the query morph between its listing (",
+            " morph) carries the command complete -- no subject slot, the target is named -- flipping the query morph between its listing (",
             text.code("view.query()"),
             ") and its source table (",
             text.code("view.source()"),
@@ -2055,7 +2055,7 @@ demo.view.toggle(
             text.code("db.command.batch"),
             "'s purity contract): the current view decides the flip, the retract/assert pair carries the cardinality-one update (",
             text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
-            "), and a morph with no view vetoes the toggle (failure — the silent decline)."
+            "), and a morph with no view vetoes the toggle (failure -- the silent decline)."
         ])
     ])
     db.schema(db.command())
@@ -2098,7 +2098,7 @@ demo.board_morphs.query(
     db.id("01a23330-5a60-72c6-bdea-c6fc84093f34")
     db.doc([
         text.para([
-            "The demo's stored query: the morphs of a board — ",
+            "The demo's stored query: the morphs of a board -- ",
             text.code("demo.board_morphs.query(board)"),
             " (",
             text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
@@ -2157,7 +2157,7 @@ demo.morph.graphics.query(
 )
 
 // The view.source specimen: a small data entity the standard source view
-// tabulates — one row per datom, attr and value in canonical source form.
+// tabulates -- one row per datom, attr and value in canonical source form.
 demo.source.specimen(
     db.id("01a2335b-b101-72f1-b647-74d21da3b226")
     db.doc("specimen")
@@ -2175,7 +2175,7 @@ demo.morph.graphics.source(
 )
 
 // The toggle: a standard button carrying the view-toggle command complete
-// (no subject slot — the target is named). Clicking flips the query morph
+// (no subject slot -- the target is named). Clicking flips the query morph
 // between its listing and its source table; the command stamps the
 // transaction, so the flip is undoable and auditable like any command.
 demo.morph.graphics.toggle(
@@ -2204,15 +2204,15 @@ demo.morph.chrome(
     demo.inspector.home(demo.board())
 )
 
-// The web REPL (ADR-0062): the session — the state entity the boundary
-// answers commands against — and the home board's morph presenting it
+// The web REPL (ADR-0062): the session -- the state entity the boundary
+// answers commands against -- and the home board's morph presenting it
 // through the standard view. Seeded once like every demo entry; the
 // transcript grows from here as transactions.
 demo.repl.session(
     db.id("01a2378d-a5ae-74f8-8f3a-03614d55d4f7")
     db.doc([
         text.para([
-            "The demo's REPL session: the interactive surface's state entity — the input line, the binding environment, the transcript counter (",
+            "The demo's REPL session: the interactive surface's state entity -- the input line, the binding environment, the transcript counter (",
             text.link("adr/0062-repl-session.md", ["ADR-0062"]),
             "). Not stdlib vocabulary: demo.* entities are the demo scene's data."
         ])
@@ -2231,7 +2231,7 @@ demo.morph.repl(
         text.para([
             "The home board's REPL morph: its value is the demo session, its view the standard REPL view (",
             text.link("adr/0062-repl-session.md", ["ADR-0062"]),
-            "). Nothing here evaluates — keystrokes commit typed commands, enter commits the submit or next intent, and the driver answers the stamps at the boundary."
+            "). Nothing here evaluates -- keystrokes commit typed commands, enter commits the submit or next intent, and the driver answers the stamps at the boundary."
         ])
     ])
     morph.view(view.repl())
@@ -2248,7 +2248,7 @@ demo.board.gallery.button(
         text.para([
             "The button gallery (",
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): the components catalog's first board — one morph per parameter variant of ",
+            "): the components catalog's first board -- one morph per parameter variant of ",
             text.link(view.button()),
             ", the board itself the screenshot manifest's first board carrier (the golden renders the whole presented board, its canvas the board's derived extent). Reached from home's buttons link; the gallery's own first button presents the way back."
         ])
@@ -2264,7 +2264,7 @@ demo.morph.gallery.button.caption(
         text.para([
             "The gallery board's caption: a structured-text document morph (",
             text.link("adr/0035-structured-text.md", ["ADR-0035"]),
-            ") introducing the variants below — the catalog page's own labels."
+            ") introducing the variants below -- the catalog page's own labels."
         ])
     ])
     morph.view(demo.doc())
@@ -2276,7 +2276,7 @@ demo.morph.gallery.button.caption(
         text.para([
             "The standard button: chrome, a label, and a command (",
             text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
-            "). Each button below depicts one parameter variant as stored data — the label extra data present or absent, the frame size — and each presents a board when clicked, the first the way back home."
+            "). Each button below depicts one parameter variant as stored data -- the label extra data present or absent, the frame size -- and each presents a board when clicked, the first the way back home."
         ])
     ])
 )
@@ -2289,7 +2289,7 @@ demo.morph.gallery.button.labeled(
             text.code("view.button.label"),
             " carries the caption, so the button need not borrow the command head's ident. Its command presents ",
             text.code("demo.board.text()"),
-            " — any board would do; the label is the exhibit (the way back lives on the inspector's chrome, the derived history, ADR-0068)."
+            " -- any board would do; the label is the exhibit (the way back lives on the inspector's chrome, the derived history, ADR-0068)."
         ])
     ])
     morph.view(view.button())
@@ -2306,7 +2306,7 @@ demo.morph.gallery.button.fallback(
         text.para([
             "The fallback-label variant: no ",
             text.code("view.button.label"),
-            " attr, so the button labels itself from the command head's ident — ",
+            " attr, so the button labels itself from the command head's ident -- ",
             text.code("screen.navigate"),
             ". A wider frame gives the borrowed label room."
         ])
@@ -2322,7 +2322,7 @@ demo.morph.gallery.button.wide(
     db.id("01a2378e-0000-7000-8000-0000000000c3")
     db.doc([
         text.para([
-            "The size variant: the frame is the parameter — ",
+            "The size variant: the frame is the parameter -- ",
             text.code("morph.size"),
             " gives a longer caption room at the same view, chrome, and command. Its command re-presents this board (the no-op presentation, the resize precedent)."
         ])
@@ -2360,7 +2360,7 @@ demo.board.gallery.doc(
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
             "): the ",
             text.link("adr/0035-structured-text.md", ["ADR-0035"]),
-            " document view's catalog page — the markup roles, and the wrap rule at work. Reached from the text board's docs button; its own first button presents the way back."
+            " document view's catalog page -- the markup roles, and the wrap rule at work. Reached from the text board's docs button; its own first button presents the way back."
         ])
     ])
     board.theme(demo.theme.classic())
@@ -2372,7 +2372,7 @@ demo.morph.gallery.doc.caption(
     db.id("01a2378f-0000-7000-8000-0000000000b1")
     db.doc([
         text.para([
-            "The gallery board's caption: a document morph introducing the variants — the catalog page's own labels, each variant a doc value as stored data."
+            "The gallery board's caption: a document morph introducing the variants -- the catalog page's own labels, each variant a doc value as stored data."
         ])
     ])
     morph.view(demo.doc())
@@ -2393,13 +2393,13 @@ demo.morph.gallery.doc.roles(
     db.id("01a2378f-0000-7000-8000-0000000000b2")
     db.doc([
         text.para([
-            "The roles variant: every inline run — ",
+            "The roles variant: every inline run -- ",
             text.code("text.em"),
             ", ",
             text.code("text.strong"),
             ", ",
             text.code("text.code"),
-            " — plus an item list and a drawn link, one block each per the role-to-style table (",
+            " -- plus an item list and a drawn link, one block each per the role-to-style table (",
             text.code("ui.doc.style.*"),
             ")."
         ])
@@ -2417,7 +2417,7 @@ demo.morph.gallery.doc.roles(
             text.strong(["weight above em"]),
             ", and ",
             text.code("verbatim code"),
-            " — no markup hides in strings."
+            " -- no markup hides in strings."
         ])
         text.items([
             ["the em run stresses"]
@@ -2436,7 +2436,7 @@ demo.morph.gallery.doc.wrap(
     db.id("01a2378f-0000-7000-8000-0000000000b3")
     db.doc([
         text.para([
-            "The wrap variant: one long paragraph at the greedy wrap rule — break on spaces, exact-fit joins, overflow words never split (",
+            "The wrap variant: one long paragraph at the greedy wrap rule -- break on spaces, exact-fit joins, overflow words never split (",
             text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
             " 's published rule)."
         ])
@@ -2447,7 +2447,7 @@ demo.morph.gallery.doc.wrap(
     morph.parent(demo.board.gallery.doc())
     morph.value([
         text.para([
-            "One long paragraph, wrapped: documents lay their blocks out at the morph's measured width, greedy over the concatenated text, re-merging same-role fragments per line — the same published functions the view code computes layout from, so a golden tests exactly the claim the view relies on."
+            "One long paragraph, wrapped: documents lay their blocks out at the morph's measured width, greedy over the concatenated text, re-merging same-role fragments per line -- the same published functions the view code computes layout from, so a golden tests exactly the claim the view relies on."
         ])
     ])
 )
@@ -2458,7 +2458,7 @@ demo.board.gallery.query(
         text.para([
             "The query gallery (",
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): the standard listing control's catalog page — the default row rendering, the filter, the limit. Reached from the graphics board's queries button; the listing's rows are this very board's morphs."
+            "): the standard listing control's catalog page -- the default row rendering, the filter, the limit. Reached from the graphics board's queries button; the listing's rows are this very board's morphs."
         ])
     ])
     board.theme(demo.theme.classic())
@@ -2470,7 +2470,7 @@ demo.morph.gallery.query.caption(
     db.id("01a2378f-0000-7000-8000-0000000000b5")
     db.doc([
         text.para([
-            "The gallery board's caption: the query view's params are the morph's — the query value names what to ask, the morph decides how this presentation narrows and displays it."
+            "The gallery board's caption: the query view's params are the morph's -- the query value names what to ask, the morph decides how this presentation narrows and displays it."
         ])
     ])
     morph.view(demo.doc())
@@ -2511,7 +2511,7 @@ demo.morph.gallery.query.default(
     db.id("01a2378f-0000-7000-8000-0000000000b8")
     db.doc([
         text.para([
-            "The default variant: no params — each row renders its bare-string ",
+            "The default variant: no params -- each row renders its bare-string ",
             text.code("db.doc"),
             " (a bare row reads as its doc), else the empty string, so the two specimen cards label themselves and every doc-less morph renders an empty band."
         ])
@@ -2533,7 +2533,7 @@ demo.morph.gallery.query.filtered(
             text.code("morph.value"),
             " string, and ",
             text.code("demo.query.labeled"),
-            " keeps the string-valued rows — the listing shows the two specimen cards, the query morphs themselves filtering out."
+            " keeps the string-valued rows -- the listing shows the two specimen cards, the query morphs themselves filtering out."
         ])
     ])
     morph.view(view.query())
@@ -2551,7 +2551,7 @@ demo.morph.gallery.query.limited(
         text.para([
             "The limit variant: the same filter, truncated to ",
             text.code("view.query.limit(1)"),
-            " — the limit truncates silently."
+            " -- the limit truncates silently."
         ])
     ])
     morph.view(view.query())
@@ -2570,7 +2570,7 @@ demo.board.gallery.source(
         text.para([
             "The source gallery (",
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): the per-datom table view's catalog page — the entity form, and the completed-box form that names the vocabulary which produced it. Reached from the graphics board's sources button."
+            "): the per-datom table view's catalog page -- the entity form, and the completed-box form that names the vocabulary which produced it. Reached from the graphics board's sources button."
         ])
     ])
     board.theme(demo.theme.classic())
@@ -2592,7 +2592,7 @@ demo.morph.gallery.source.caption(
     morph.value([
         text.heading(["view.source"])
         text.para([
-            "The standard table view. A 0-item box is the entity; a completed box names the vocabulary that produced it — the two forms side by side below."
+            "The standard table view. A 0-item box is the entity; a completed box names the vocabulary that produced it -- the two forms side by side below."
         ])
     ])
 )
@@ -2603,7 +2603,7 @@ demo.morph.gallery.source.entity(
         text.para([
             "The entity variant: ",
             text.code("demo.source.specimen()"),
-            " — the value's head entity, its datoms tabulated."
+            " -- the value's head entity, its datoms tabulated."
         ])
     ])
     morph.view(view.source())
@@ -2617,7 +2617,7 @@ demo.morph.gallery.source.qbox(
     db.id("01a2378f-0000-7000-8000-0000000000c5")
     db.doc([
         text.para([
-            "The completed-box variant: the stored query as a box over its board — the table shows the query's own definition."
+            "The completed-box variant: the stored query as a box over its board -- the table shows the query's own definition."
         ])
     ])
     morph.view(view.source())
@@ -2633,7 +2633,7 @@ demo.board.gallery.repl(
         text.para([
             "The repl gallery (",
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): the interactive surface's catalog page — the fresh session at two input-cell widths, and a session mid-conversation. Reached from home's repl button."
+            "): the interactive surface's catalog page -- the fresh session at two input-cell widths, and a session mid-conversation. Reached from home's repl button."
         ])
     ])
     board.theme(demo.theme.classic())
@@ -2645,7 +2645,7 @@ demo.morph.gallery.repl.caption(
     db.id("01a2378f-0000-7000-8000-0000000000c7")
     db.doc([
         text.para([
-            "The gallery board's caption: the REPL view over the demo session — nothing here evaluates; the transcript is database state."
+            "The gallery board's caption: the REPL view over the demo session -- nothing here evaluates; the transcript is database state."
         ])
     ])
     morph.view(demo.doc())
@@ -2659,7 +2659,7 @@ demo.morph.gallery.repl.caption(
             text.link("adr/0062-repl-session.md", ["ADR-0062"]),
             "). The top pair presents the fresh session at two stored ",
             text.code("view.repl.cell"),
-            " widths; below, a session mid-conversation — the transcript a few entries deep."
+            " widths; below, a session mid-conversation -- the transcript a few entries deep."
         ])
     ])
 )
@@ -2758,7 +2758,7 @@ demo.morph.graphics.gallery.sources(
 )
 
 // The repl gallery's in-progress session: a second session entity whose
-// transcript is seeded seed-once like every demo entry — the define-and-call
+// transcript is seeded seed-once like every demo entry -- the define-and-call
 // story the web REPL's own flow tells (ADR-0062/0063), five entries the
 // boundary could have committed: the input echoes, the evaluation's output,
 // the definition, the call, its answer.
@@ -2766,7 +2766,7 @@ demo.repl.session.live(
     db.id("01a23790-0000-7000-8000-0000000000a1")
     db.doc([
         text.para([
-            "A session mid-conversation: the input line empty (the last submit consumed it), the sequence at six — the transcript's next entry. The gallery's third listing presents it; typing into that listing edits this session, the morph's ",
+            "A session mid-conversation: the input line empty (the last submit consumed it), the sequence at six -- the transcript's next entry. The gallery's third listing presents it; typing into that listing edits this session, the morph's ",
             text.code("morph.value"),
             " like any REPL morph."
         ])
@@ -2823,7 +2823,7 @@ demo.morph.gallery.repl.live(
     db.id("01a23790-0000-7000-8000-0000000000c1")
     db.doc([
         text.para([
-            "The in-progress variant: the seeded session's transcript — the input echoes, the evaluation's answer, the definition, the call, its answer — at the home morph's cell width. The bands read ",
+            "The in-progress variant: the seeded session's transcript -- the input echoes, the evaluation's answer, the definition, the call, its answer -- at the home morph's cell width. The bands read ",
             text.code("> 1 + 1"),
             ", ",
             text.code("2"),
@@ -2848,13 +2848,13 @@ demo.board.gallery.views(
         text.para([
             "The demo views gallery (",
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): the demo's own view family on one page — the primitives card (",
+            "): the demo's own view family on one page -- the primitives card (",
             text.code("demo.gallery"),
             ") at three sizes, the labeled card (",
             text.code("demo.card"),
             "), and the shape (",
             text.code("demo.shape"),
-            "). One page for the family rather than one per component: the views are small, and they share the graphics board this page is reached from. The primitives card keeps its isolated morph golden (the suite's reserved view-contract pin — the pattern-fill and chrome pixel probes)."
+            "). One page for the family rather than one per component: the views are small, and they share the graphics board this page is reached from. The primitives card keeps its isolated morph golden (the suite's reserved view-contract pin -- the pattern-fill and chrome pixel probes)."
         ])
     ])
     board.theme(demo.theme.classic())
@@ -2866,7 +2866,7 @@ demo.morph.gallery.views.caption(
     db.id("01a23791-0000-7000-8000-0000000000b1")
     db.doc([
         text.para([
-            "The gallery board's caption: each variant below is stored data — a size, a label, a name."
+            "The gallery board's caption: each variant below is stored data -- a size, a label, a name."
         ])
     ])
     morph.view(demo.doc())
@@ -2878,7 +2878,7 @@ demo.morph.gallery.views.caption(
         text.para([
             "The demo's own view family: ",
             text.code("demo.gallery"),
-            " — the primitives card — at three sizes, the labeled card (",
+            " -- the primitives card -- at three sizes, the labeled card (",
             text.code("demo.card"),
             "), and the shape (",
             text.code("demo.shape"),
@@ -2891,7 +2891,7 @@ demo.morph.gallery.views.card.narrow(
     db.id("01a23791-0000-7000-8000-0000000000b2")
     db.doc([
         text.para([
-            "The narrow variant: 120 wide — the card and its rule line hug the width; the swatch keeps its size."
+            "The narrow variant: 120 wide -- the card and its rule line hug the width; the swatch keeps its size."
         ])
     ])
     morph.view(demo.gallery())
@@ -2905,7 +2905,7 @@ demo.morph.gallery.views.card.standard(
     db.id("01a23791-0000-7000-8000-0000000000b3")
     db.doc([
         text.para([
-            "The standard variant: the graphics board's own primitives card at its live size (200×160) — card chrome, the rule line, the dithered swatch."
+            "The standard variant: the graphics board's own primitives card at its live size (200×160) -- card chrome, the rule line, the dithered swatch."
         ])
     ])
     morph.view(demo.gallery())
@@ -2919,7 +2919,7 @@ demo.morph.gallery.views.card.wide(
     db.id("01a23791-0000-7000-8000-0000000000b4")
     db.doc([
         text.para([
-            "The wide, short variant: 320×96 — the rule line stretches across; the swatch sits tight above the card's bottom edge."
+            "The wide, short variant: 320×96 -- the rule line stretches across; the swatch sits tight above the card's bottom edge."
         ])
     ])
     morph.view(demo.gallery())
@@ -2935,7 +2935,7 @@ demo.morph.gallery.views.label.standard(
         text.para([
             "The labeled card: ",
             text.code("morph.value"),
-            " is the label — the text board's own card's reading."
+            " is the label -- the text board's own card's reading."
         ])
     ])
     morph.view(demo.card())
@@ -2949,7 +2949,7 @@ demo.morph.gallery.views.label.clipped(
     db.id("01a23791-0000-7000-8000-0000000000b6")
     db.doc([
         text.para([
-            "The clipping variant: a label longer than the card — ",
+            "The clipping variant: a label longer than the card -- ",
             text.code("ui.text"),
             " clips, never wraps."
         ])
@@ -2965,7 +2965,7 @@ demo.morph.gallery.views.shape.alpha(
     db.id("01a23791-0000-7000-8000-0000000000b7")
     db.doc([
         text.para([
-            "The shape: a dithered swatch and its name — the graphics board's own alpha. A click runs ",
+            "The shape: a dithered swatch and its name -- the graphics board's own alpha. A click runs ",
             text.code("screen.select"),
             " (the selection vocabulary's demo; the highlight itself is presentation state)."
         ])
@@ -2981,7 +2981,7 @@ demo.morph.gallery.views.shape.beta(
     db.id("01a23791-0000-7000-8000-0000000000b8")
     db.doc([
         text.para([
-            "The beta shape: the same view, another name — the variant story is the stored value."
+            "The beta shape: the same view, another name -- the variant story is the stored value."
         ])
     ])
     morph.view(demo.shape())
