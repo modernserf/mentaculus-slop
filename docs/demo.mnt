@@ -97,6 +97,28 @@ demo.style.grip(
     ui.style.fill_pattern(demo.pattern.gray50())
 )
 
+demo.style.disabled(
+    db.id("01a1f02b-1fe5-7088-a294-e2f009b003e1")
+    db.doc([
+        text.para([
+            "The disabled control's chrome: background fill modulated by the 50% gray pattern, 1px tone stroke — what a control renders instead of the card when its action is unavailable, the captureless-disabled convention (a disabled control's sections carry no ",
+            text.code("ui.section.capture()"),
+            " prop, so routing never addresses them — ",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "'s strict capture-or-nothing; ",
+            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
+            "'s back/forward chrome the first consumer). Not stdlib vocabulary: ",
+            text.code("demo.*"),
+            " entities are the renderer demo scene's data."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.tone())
+    ui.style.stroke_width(1.0)
+    ui.style.fill_color(color.background())
+    ui.style.fill_pattern(demo.pattern.gray50())
+)
+
 demo.style.swatch(
     db.id("01a1f02b-1fe5-7088-a294-e2f1f3a565aa")
     db.doc([
@@ -971,18 +993,39 @@ demo.inspector.click(
     db.id("01a23397-1f7b-77a0-85d9-2e0ad5338285")
     db.doc([
         text.para([
-            "The click dispatch: a point in the bar's band does nothing (a band press-release is a title-bar click — the band captures no ",
+            "The click dispatch: the machine only ever delivers clicks addressed to the chrome's frame (the frame's subtree union carries the press; the buttons capture only the click), so the point is frame-local and the dispatch region-tests it — the 18-pixel band is a title-bar click (the band captures no ",
             text.code("ui.event.click"),
-            ", so the real machine never delivers one; the guard keeps the synthetic deliveries honest), anywhere else is the home navigation the chrome has always made."
+            ", so the real machine never delivers one there; the guard keeps the synthetic deliveries honest), the body is nothing, and the bottom band dispatches by x: back at 12–48, forward at 48–82, home at 82–124. A disabled button's region no-ops — its ",
+            text.code("demo.nav"),
+            " read fails, the branch produces nothing (ADR-0068); the stale-button race (the render showed enabled, history moved on) resolves the same way."
         ])
     ])
-    [morph, ui.position(_, cy)]::
+    [morph, ui.position(cx, cy)]::
+        db.datom(morph, morph.size(), size(_, h))
+        top = h - 36.0
         try cy < 18.0
         then ok()
-        else
-            db.datom(morph, demo.inspector.home(), home)
-            screen.of(s, morph)
-            db.command.execute(_, screen.navigate(s, home, {}))
+        else try cy < top
+             then ok()
+             else
+                 screen.of(s, morph)
+                 try cx < 48.0
+                 then
+                     demo.nav.back(bt, s)
+                     db.command.execute(_, screen.back(s, bt, {}))
+                 else try cx < 82.0
+                      then
+                          demo.nav.forward(ft, s)
+                          db.command.execute(_, screen.forward(s, ft, {}))
+                      else try cx < 124.0
+                           then
+                               db.datom(morph, demo.inspector.home(), home)
+                               db.command.execute(_, screen.navigate(s, home, {}))
+                           else ok()
+                           end
+                      end
+                 end
+             end
         end
     end
 )
@@ -1149,11 +1192,321 @@ demo.shape(
     end
 )
 
+demo.nav.moves(
+    db.id("01a23397-1f7b-77a0-85d9-2e0ad5339a01")
+    db.doc([
+        text.para([
+            "The navigation log's reading: ",
+            text.code("demo.nav.moves(moves, s)"),
+            " binds moves to every navigation command screen ",
+            text.code("s"),
+            " has committed, in commit order — ",
+            text.code("[\"nav\", board]"),
+            " / ",
+            text.code("[\"back\", board]"),
+            " / ",
+            text.code("[\"fwd\", board]"),
+            " pairs distilled from the stamps at ",
+            text.code("(tx, db.tx.command)"),
+            " (the transaction entities are present-day facts, so the walk is an ordinary ",
+            text.code("db.datom"),
+            " scan — no historical-state surface; ",
+            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
+            "). Order is the tx ids' — UUIDv7, so commit order in practice (ADR-0007) — made explicit by a sort; a contractual log-order surface is row #66's. Non-navigation stamps (triple lists, pan, defines, boot's absence) fail the head match and drop out. Demo-level: the stdlib promotion waits for the history view, the walk's second consumer."
+        ])
+    ])
+    db.schema(predicate())
+
+    [moves, s]::
+        pairs = [[tx, cmd] for db.datom(tx, db.tx.command(), cmd)]
+        list.sort(sorted, pairs)
+        moves = [mv for list.member(pair, sorted), demo.nav.move(mv, pair, s)]
+    end
+)
+
+demo.nav.move(
+    db.id("01a23397-1f7b-77a0-85d9-2e0ad5339a02")
+    db.doc([
+        text.para([
+            "One stamp's distillation: ",
+            text.code("demo.nav.move(mv, pair, s)"),
+            " — pair is a ",
+            text.code("[tx, cmd]"),
+            " pair from ",
+            text.link(demo.nav.moves()),
+            "'s scan; mv binds the move iff cmd is one of the three navigation heads completed for screen ",
+            text.code("s"),
+            " (the subject slot bound, so another screen's history never mixes in). Anything else — a generic write's triple list, a definition's clause — fails: absence, the ordinary signal."
+        ])
+    ])
+    db.schema(predicate())
+
+    [mv, pair, s]::
+        [_, cmd] = pair
+        try cmd = screen.navigate(s, b, _)
+        then mv = ["nav", b]
+        else try cmd = screen.back(s, b, _)
+             then mv = ["back", b]
+             else try cmd = screen.forward(s, b, _)
+                  then mv = ["fwd", b]
+                  else fail()
+                  end
+             end
+        end
+    end
+)
+
+demo.nav.replay(
+    db.id("01a23397-1f7b-77a0-85d9-2e0ad5339a03")
+    db.doc([
+        text.para([
+            "The stack machine: ",
+            text.code("demo.nav.replay(out, state, moves)"),
+            " folds the moves over state — a ",
+            text.code("[H, p]"),
+            " pair, H the history list and p the position — and binds out to the final state. A ",
+            text.code("nav"),
+            " truncates the future after p (the fresh-navigation-kills-forward rule), appends its board, and lands on it; a ",
+            text.code("back"),
+            " steps behind; a ",
+            text.code("fwd"),
+            " steps ahead — the step clamped at the ends, so a stamp contradicting the model degrades to a stay rather than a misread. Pure: the whole model is a reading of the log, never stored state (",
+            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
+            ")."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, state, moves]::
+        try list.first(mv, moves)
+        then
+            list.rest(rest, moves)
+            [H, p] = state
+            try mv = ["nav", target]
+            then
+                np1 = p + 1
+                front = [b for range.to(i, 0, np1), list.at(b, H, i)]
+                list.append(H2, front, [target])
+                p2 = np1
+            else try mv = ["back", _]
+                 then
+                     H2 = H
+                     try p > 0
+                     then p2 = p - 1
+                     else p2 = 0
+                     end
+                 else
+                     H2 = H
+                     list.length(n, H)
+                     try p + 1 < n
+                     then p2 = p + 1
+                     else p2 = p
+                     end
+                 end
+            end
+            demo.nav.replay(out, [H2, p2], rest)
+        else out = state
+        end
+    end
+)
+
+demo.nav.model(
+    db.id("01a23397-1f7b-77a0-85d9-2e0ad5339a04")
+    db.doc([
+        text.para([
+            "The derived browser stack: ",
+            text.code("demo.nav.model(out, s)"),
+            " binds out to screen ",
+            text.code("s"),
+            "'s ",
+            text.code("[H, p]"),
+            " — the history list replayed from ",
+            text.link(demo.nav.moves()),
+            " over the boot base ",
+            text.code("[demo.board()]"),
+            " at position 0 (boot transactions carry no stamps, so the seed is the base; a log that writes ",
+            text.code("screen.board"),
+            " outside the three commands desyncs the model until the next one — accepted, ADR-0068 decision 7). The render reads it for enabled/disabled, the handlers for the board items — one derivation, two consumers."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, s]::
+        demo.nav.moves(moves, s)
+        demo.nav.replay(out, [[demo.board()], 0], moves)
+    end
+)
+
+demo.nav.back(
+    db.id("01a23397-1f7b-77a0-85d9-2e0ad5339a05")
+    db.doc([
+        text.para([
+            "The entry behind: ",
+            text.code("demo.nav.back(board, s)"),
+            " binds board to the board a ",
+            text.code("screen.back"),
+            " from here would present — position p − 1 in ",
+            text.link(demo.nav.model()),
+            "'s stack. Fails at the stack's floor — nothing behind means the back button renders disabled (captureless) and its click region no-ops (",
+            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
+            "). Pure: callable from the render and the handler alike."
+        ])
+    ])
+    db.schema(predicate())
+
+    [board, s]::
+        demo.nav.model([H, p], s)
+        p > 0
+        i = p - 1
+        list.at(board, H, i)
+    end
+
+    test()::
+        test.screen(s, home, 200.0, 100.0)
+        uuid.now(a)
+        uuid.now(b)
+        test.fail(demo.nav.back(any_bt, s))
+        test.fail(demo.nav.forward(any_ft, s))
+        db.command.execute(_, screen.navigate(s, a, {}))
+        // The base is the demo seed board — the model replays the stamps
+        // from boot, and a fixture screen's own pre-history is outside
+        // them (ADR-0068 decision 3's accepted base).
+        demo.nav.back(bt, s)
+        test.eq(demo.board(), bt)
+        test.fail(demo.nav.forward(any_ft2, s))
+        db.command.execute(_, screen.navigate(s, b, {}))
+        demo.nav.back(bt2, s)
+        test.eq(a, bt2)
+        db.command.execute(_, screen.back(s, a, {}))
+        test.ok(db.datom(s, screen.board(), a))
+        demo.nav.forward(ft, s)
+        test.eq(b, ft)
+        demo.nav.back(bt3, s)
+        test.eq(demo.board(), bt3)
+        db.command.execute(_, screen.forward(s, b, {}))
+        test.ok(db.datom(s, screen.board(), b))
+        test.fail(demo.nav.forward(any_ft3, s))
+        db.command.execute(_, screen.navigate(s, a, {}))
+        demo.nav.back(bt4, s)
+        test.eq(b, bt4)
+        test.fail(demo.nav.forward(any_ft4, s))
+    end
+)
+
+demo.nav.forward(
+    db.id("01a23397-1f7b-77a0-85d9-2e0ad5339a06")
+    db.doc([
+        text.para([
+            "The entry ahead: ",
+            text.code("demo.nav.forward(board, s)"),
+            " binds board to the board a ",
+            text.code("screen.forward"),
+            " from here would present — position p + 1 in ",
+            text.link(demo.nav.model()),
+            "'s stack, which only exists while backs are pending: a fresh navigation truncates the future, a forward spends it (",
+            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
+            "). Fails at the stack's top — the forward button's disabled state."
+        ])
+    ])
+    db.schema(predicate())
+
+    [board, s]::
+        demo.nav.model([H, p], s)
+        list.length(n, H)
+        np1 = p + 1
+        np1 < n
+        list.at(board, H, np1)
+    end
+
+    test()::
+        test.screen(s, home, 200.0, 100.0)
+        uuid.now(a)
+        uuid.now(b)
+        db.command.execute(_, screen.navigate(s, a, {}))
+        db.command.execute(_, screen.navigate(s, b, {}))
+        db.command.execute(_, screen.back(s, a, {}))
+        db.command.execute(_, screen.back(s, home, {}))
+        test.ok(db.datom(s, screen.board(), home))
+        demo.nav.forward(ft, s)
+        test.eq(a, ft)
+        db.command.execute(_, screen.forward(s, a, {}))
+        test.ok(db.datom(s, screen.board(), a))
+        demo.nav.forward(ft2, s)
+        test.eq(b, ft2)
+        demo.nav.back(bt, s)
+        test.eq(demo.board(), bt)
+    end
+)
+
+demo.inspector.button(
+    db.id("01a23397-1f7b-77a0-85d9-2e0ad5339a07")
+    db.doc([
+        text.para([
+            "One chrome button: ",
+            text.code("demo.inspector.button(sec, label, x, y, w, on)"),
+            " — a ",
+            text.code("w"),
+            "×24 card carrying the label at ",
+            text.code("demo.style.body"),
+            " (Headline 16px; the widths follow the labels — back 36, fwd 32, home 40 fill the chrome's 112-pixel inner band with 2-pixel gaps), enabled or not. Enabled: the section captures ",
+            text.code("{ui.event.click()}"),
+            " and renders ",
+            text.code("demo.style.card()"),
+            ". Disabled: no ",
+            text.code("ui.section.capture()"),
+            " prop at all — event-transparent under ADR-0052's capture-or-nothing, so routing can never address it — and ",
+            text.code("demo.style.disabled()"),
+            " for the visual cue (",
+            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
+            "'s captureless-disabled convention). The chrome's buttons capture only the click — the frame's subtree union carries the press — so every click the machine delivers is frame-local and the dispatch region-tests it."
+        ])
+    ])
+    db.schema(predicate())
+
+    [sec, label, x, y, w, on]::
+        try on = ok()
+        then
+            props = {
+                ui.section.position() => ui.position(x, y)
+                ui.section.size() => ui.size(w, 24.0)
+                ui.section.capture() => ui.capture({ui.event.click()})
+            }
+            st = demo.style.card()
+        else
+            props = {
+                ui.section.position() => ui.position(x, y)
+                ui.section.size() => ui.size(w, 24.0)
+            }
+            st = demo.style.disabled()
+        end
+        sec = ui.section(
+            props,
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(3.0, 4.0)
+                    ui.rect.size() => ui.size(w - 6.0, 16.0)
+                    ui.rect.style() => st
+                })
+                ui.text({
+                    ui.text.position() => ui.position(4.0, 4.0)
+                    ui.text.style() => demo.style.body()
+                }, label)
+            ]
+        )
+    end
+)
+
 demo.inspector(
     db.id("01a20a17-7f8c-7667-8b7c-b58511e1d67b")
     db.doc([
         text.para([
-            "The inspector: the demo's viewport-fixed chrome — a screen-parented morph whose render reads the checkout and whose home button navigates. The board line shows the presented board's ",
+            "The inspector: the demo's viewport-fixed chrome — a screen-parented morph whose render reads the checkout and whose back/forward/home buttons navigate: the history heads riding the ",
+            text.code("demo.nav.*"),
+            " derivation (",
+            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
+            "), home the ",
+            text.code("demo.inspector.home"),
+            " target as always. The board line shows the presented board's ",
             text.code("demo.board.label"),
             ", the pick line shows the selected morph's ",
             text.code("morph.value"),
@@ -1175,7 +1528,11 @@ demo.inspector(
             text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
             "; ",
             text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
-            "). Chrome re-renders with every batch, so pan and board switches repaint it in place (",
+            "). Chrome re-renders with every batch, so pan and board switches repaint it in place — and the back/forward buttons' disabled state re-derives with it, the render reading ",
+            text.code("demo.nav.back"),
+            "/",
+            text.code("demo.nav.forward"),
+            " (pure clauses over the stamped log) for the captureless-disabled convention (",
             text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
             ")."
         ])
@@ -1190,7 +1547,9 @@ demo.inspector(
             text.code("demo.inspector.place"),
             " writes as ",
             text.code("morph.position"),
-            " (ADR-0061; the pan gesture's shape, ADR-0055). A press-release on the band moves nothing and navigates nowhere — a title-bar click. Clicks below the band navigate home as before; the button section captures only the click, the frame's subtree union carrying the press."
+            " (ADR-0061; the pan gesture's shape, ADR-0055). A press-release on the band moves nothing and navigates nowhere — a title-bar click. The three buttons capture only the click, the frame's subtree union carrying the press, so the dispatch region-tests frame-local points: back at 12–48, forward at 48–82, home at 82–124 across the 24-pixel band at the bottom; a disabled button's region no-ops (its ",
+            text.code("demo.nav"),
+            " read fails — nothing behind or ahead)."
         ])
     ])
     db.schema(view())
@@ -1213,6 +1572,18 @@ demo.inspector(
         end
         string.concat(boardline, "board: ", name)
         string.concat(pickline, "picked: ", lbl)
+        try demo.nav.back(_, s)
+        then back_on = ok()
+        else back_on = fail()
+        end
+        try demo.nav.forward(_, s)
+        then fwd_on = ok()
+        else fwd_on = fail()
+        end
+        y = h - 36.0
+        demo.inspector.button(back_sec, "back", 12.0, y, 36.0, back_on)
+        demo.inspector.button(fwd_sec, "fwd", 50.0, y, 32.0, fwd_on)
+        demo.inspector.button(home_sec, "home", 84.0, y, 40.0, ok())
         tree = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -1255,24 +1626,9 @@ demo.inspector(
                         })
                     ]
                 )
-                ui.section(
-                    {
-                        ui.section.position() => ui.position(12.0, h - 36.0)
-                        ui.section.size() => ui.size(w - 24.0, 24.0)
-                        ui.section.capture() => ui.capture({ui.event.click()})
-                    },
-                    [
-                        ui.rect({
-                            ui.rect.position() => ui.position(4.0, 4.0)
-                            ui.rect.size() => ui.size(w - 40.0, 16.0)
-                            ui.rect.style() => demo.style.card()
-                        })
-                        ui.text({
-                            ui.text.position() => ui.position(28.0, 4.0)
-                            ui.text.style() => demo.style.body()
-                        }, "home")
-                    ]
-                )
+                back_sec
+                fwd_sec
+                home_sec
             ]
         )
     end
@@ -1311,13 +1667,27 @@ demo.inspector(
         db.datom(demo.inspector(), view.render(), rclause)
         apply([tree, insp], rclause)
         ui.section(_, kids) = tree
-        kids = [bg, title, rule, bline, pline, grip, btn]
+        kids = [bg, title, rule, bline, pline, grip, back, fwd, btn]
         ui.text(_, "inspector") = title
         ui.text(_, "board: away") = bline
         ui.text(_, "picked: nothing") = pline
         ui.section(gprops, _) = grip
         map.get(ok(ui.capture(gkinds)), gprops, ui.section.capture())
         test.eq({ui.event.pointer.down(), ui.event.moved()}, gkinds)
+        // No history: back and forward render disabled — no capture prop at
+        // all (the captureless-disabled convention), the dither chrome.
+        ui.section(backprops, backkids) = back
+        test.fail(map.get(ok(anycap), backprops, ui.section.capture()))
+        backkids = [brect, _]
+        ui.rect(brprops) = brect
+        map.get(ok(bstyle), brprops, ui.rect.style())
+        test.eq(demo.style.disabled(), bstyle)
+        ui.section(fwdprops, fwdkids) = fwd
+        test.fail(map.get(ok(anycap2), fwdprops, ui.section.capture()))
+        fwdkids = [frect, _]
+        ui.rect(frprops) = frect
+        map.get(ok(fstyle), frprops, ui.rect.style())
+        test.eq(demo.style.disabled(), fstyle)
         ui.section(bprops, _) = btn
         map.get(ok(ui.capture(bkinds)), bprops, ui.section.capture())
         test.eq({ui.event.click()}, bkinds)
@@ -1327,7 +1697,7 @@ demo.inspector(
         ])
         apply([tree2, insp], rclause)
         ui.section(_, kids2) = tree2
-        kids2 = [_, _, _, _, pline2, _, _]
+        kids2 = [_, _, _, _, pline2, _, _, _, _]
         ui.text(_, "picked: alpha") = pline2
         // The move gesture, handler-side: the commit lands once per gesture
         // (the browser painted the gesture provisionally), an unchanged
@@ -1344,7 +1714,32 @@ demo.inspector(
         test.deliver(insp, ui.event.click(ui.position(10.0, 4.0)))
         db.datom(screen, screen.board(), still)
         test.eq(still, elsewhere)
+        // A body click is nothing; the button band is dispatch.
         test.deliver(insp, ui.event.click(ui.position(40.0, 30.0)))
+        db.datom(screen, screen.board(), unbuttoned)
+        test.eq(unbuttoned, elsewhere)
+        // Disabled back/forward: the regions no-op — the demo.nav read
+        // fails, the handler yields nothing, the delivery fails (zero
+        // solutions is the no-op; the board is untouched).
+        test.fail(test.deliver(insp, ui.event.click(ui.position(17.0, 134.0))))
+        db.datom(screen, screen.board(), noback)
+        test.eq(noback, elsewhere)
+        test.fail(test.deliver(insp, ui.event.click(ui.position(55.0, 134.0))))
+        db.datom(screen, screen.board(), nofwd)
+        test.eq(nofwd, elsewhere)
+        // One typed navigation, then back undoes it — to the boot base,
+        // the model's seed (the fixture's own generic re-points ride
+        // outside the stamps, ADR-0068's accepted desync) — forward redoes
+        // it, home navigates afresh and resets the pan.
+        uuid.now(away2)
+        db.command.execute(_, screen.navigate(screen, away2, {}))
+        test.deliver(insp, ui.event.click(ui.position(17.0, 134.0)))
+        db.datom(screen, screen.board(), went_back)
+        test.eq(went_back, demo.board())
+        test.deliver(insp, ui.event.click(ui.position(55.0, 134.0)))
+        db.datom(screen, screen.board(), went_fwd)
+        test.eq(went_fwd, away2)
+        test.deliver(insp, ui.event.click(ui.position(104.0, 134.0)))
         db.datom(screen, screen.board(), presented)
         test.eq(home, presented)
         db.datom(screen, screen.origin(), at)
@@ -1599,16 +1994,6 @@ demo.morph.text.card(
     morph.value("a morph")
 )
 
-demo.morph.text.home(
-    db.id("01a22e1e-620a-71c2-9aed-13549ba88311")
-    morph.view(view.button())
-    morph.position(point(272.0, 416.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.text())
-    morph.value(screen.navigate(demo.board(), {}))
-    view.button.label("home")
-)
-
 demo.query.label_value(
     db.id("01a23331-ba3a-705c-95ee-4c669a7772ad")
     db.doc([
@@ -1771,16 +2156,6 @@ demo.morph.graphics.query(
     view.query.filter(demo.query.labeled())
 )
 
-demo.morph.graphics.home(
-    db.id("01a22e1e-620a-71c2-9aed-13587f84a57b")
-    morph.view(view.button())
-    morph.position(point(24.0, 200.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.graphics())
-    morph.value(screen.navigate(demo.board(), {}))
-    view.button.label("home")
-)
-
 // The view.source specimen: a small data entity the standard source view
 // tabulates — one row per datom, attr and value in canonical source form.
 demo.source.specimen(
@@ -1906,23 +2281,23 @@ demo.morph.gallery.button.caption(
     ])
 )
 
-demo.morph.gallery.button.home(
+demo.morph.gallery.button.labeled(
     db.id("01a2378e-0000-7000-8000-0000000000c1")
     db.doc([
         text.para([
             "The explicit-label variant: ",
             text.code("view.button.label"),
             " carries the caption, so the button need not borrow the command head's ident. Its command presents ",
-            text.code("demo.board()"),
-            " — the gallery's way back."
+            text.code("demo.board.text()"),
+            " — any board would do; the label is the exhibit (the way back lives on the inspector's chrome, the derived history, ADR-0068)."
         ])
     ])
     morph.view(view.button())
     morph.position(point(24.0, 232.0))
     morph.size(size(96.0, 40.0))
     morph.parent(demo.board.gallery.button())
-    morph.value(screen.navigate(demo.board(), {}))
-    view.button.label("home")
+    morph.value(screen.navigate(demo.board.text(), {}))
+    view.button.label("text")
 )
 
 demo.morph.gallery.button.fallback(
@@ -2077,21 +2452,6 @@ demo.morph.gallery.doc.wrap(
     ])
 )
 
-demo.morph.gallery.doc.back(
-    db.id("01a2378f-0000-7000-8000-0000000000b4")
-    db.doc([
-        text.para([
-            "The gallery's way back to the text board."
-        ])
-    ])
-    morph.view(view.button())
-    morph.position(point(272.0, 464.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.gallery.doc())
-    morph.value(screen.navigate(demo.board.text(), {}))
-    view.button.label("text")
-)
-
 demo.board.gallery.query(
     db.id("01a2378f-0000-7000-8000-0000000000a2")
     db.doc([
@@ -2204,21 +2564,6 @@ demo.morph.gallery.query.limited(
     view.query.limit(1)
 )
 
-demo.morph.gallery.query.back(
-    db.id("01a2378f-0000-7000-8000-0000000000c2")
-    db.doc([
-        text.para([
-            "The gallery's way back to the graphics board."
-        ])
-    ])
-    morph.view(view.button())
-    morph.position(point(280.0, 360.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.gallery.query())
-    morph.value(screen.navigate(demo.board.graphics(), {}))
-    view.button.label("graphics")
-)
-
 demo.board.gallery.source(
     db.id("01a2378f-0000-7000-8000-0000000000a3")
     db.doc([
@@ -2280,21 +2625,6 @@ demo.morph.gallery.source.qbox(
     morph.size(size(240.0, 96.0))
     morph.parent(demo.board.gallery.source())
     morph.value(demo.board_morphs.query(demo.board.gallery.source()))
-)
-
-demo.morph.gallery.source.back(
-    db.id("01a2378f-0000-7000-8000-0000000000c6")
-    db.doc([
-        text.para([
-            "The gallery's way back to the graphics board."
-        ])
-    ])
-    morph.view(view.button())
-    morph.position(point(24.0, 312.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.gallery.source())
-    morph.value(screen.navigate(demo.board.graphics(), {}))
-    view.button.label("graphics")
 )
 
 demo.board.gallery.repl(
@@ -2362,21 +2692,6 @@ demo.morph.gallery.repl.cell12(
     morph.parent(demo.board.gallery.repl())
     morph.value(demo.repl.session())
     view.repl.cell(12.0)
-)
-
-demo.morph.gallery.repl.back(
-    db.id("01a2378f-0000-7000-8000-0000000000d1")
-    db.doc([
-        text.para([
-            "The gallery's way back home."
-        ])
-    ])
-    morph.view(view.button())
-    morph.position(point(328.0, 424.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.gallery.repl())
-    morph.value(screen.navigate(demo.board(), {}))
-    view.button.label("home")
 )
 
 // The galleries' ways in: one button per host board, the components'
@@ -2674,21 +2989,6 @@ demo.morph.gallery.views.shape.beta(
     morph.size(size(96.0, 40.0))
     morph.parent(demo.board.gallery.views())
     morph.value("beta")
-)
-
-demo.morph.gallery.views.back(
-    db.id("01a23791-0000-7000-8000-0000000000c1")
-    db.doc([
-        text.para([
-            "The gallery's way back to the graphics board."
-        ])
-    ])
-    morph.view(view.button())
-    morph.position(point(24.0, 584.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.gallery.views())
-    morph.value(screen.navigate(demo.board.graphics(), {}))
-    view.button.label("graphics")
 )
 
 demo.morph.graphics.gallery.views(

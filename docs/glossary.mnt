@@ -2442,40 +2442,37 @@ screen.select(
     end
 )
 
-screen.navigate(
-    db.id("01a23309-f93a-76ee-898c-3c730d3aa97b")
+screen.move(
+    db.id("01a23309-f93a-76ee-898c-3c730d3ac001")
     db.doc([
         text.para([
-            "The presentation command: ",
-            text.code("screen.navigate(screen, board, params)"),
-            " re-points the screen's presented board (",
+            "The screen move's shared expansion: ",
+            text.code("screen.move(batch, screen, board, params)"),
+            " — the op-tagged batch all three navigation commands commit (",
+            text.link(screen.navigate()),
+            ", ",
+            text.link(screen.back()),
+            ", ",
+            text.link(screen.forward()),
+            "; three heads, one move — the head records the intent, the move does not). Re-points the presented board (",
             text.link(screen.board()),
-            ") and resets the pan (",
+            ") and lands the pan (",
             text.link(screen.origin()),
-            ") — board-link navigation as one command, one transaction (",
-            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
-            " decision 7's navigation-as-content, now typed: ",
-            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
-            ")."
-        ])
-        text.para([
-            "The batch carries the retracts its cardinality-one writes require (",
+            "). The batch carries the retracts its cardinality-one writes require (",
             text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
-            "): whatever board and origin are present retract in the same transaction that asserts the new ones — the three-transaction navigation the demo views used to spell by hand, retired. Unchanged values write nothing (the resize precedent's no-op suppression: a same-EAV retract/assert pair would net to absence, so a navigation to the presented board with the origin it already has commits an empty batch). params recognizes one key, ",
+            "): whatever board and origin are present retract in the same transaction that asserts the new ones — the three-transaction navigation the demo views used to spell by hand, retired. Unchanged values write nothing (the resize precedent's no-op suppression: a same-EAV retract/assert pair would net to absence, so a move to the presented board with the origin it already has commits an empty batch). params recognizes one key, ",
             text.code("screen.origin()"),
             " — a ",
             text.code("point()"),
-            " the navigation lands on instead of the (0, 0) reset; unrecognized keys are ignored, so older cores read newer commands (the branching-log world's forward compatibility). The subject is the box's first item (ADR-0006's subject-first) — exactly the slot a context-supplying view leaves open: ",
-            text.code("screen.navigate(board, {})"),
-            " with the screen prepended by ",
-            text.link(view.button()),
-            "'s handler at gesture time."
+            " the move lands on instead of the (0, 0) reset; unrecognized keys are ignored, so older cores read newer commands (the branching-log world's forward compatibility)."
+        ])
+        text.para([
+            "Pure — the clause reads the checkout and performs nothing — so the expansion is deterministic and the command inspectable before it commits. Failure is a veto (the command produces no transaction), a throw a loud decline (the command-flow signals)."
         ])
     ])
-    db.schema(db.command())
-    db.shape([screen(), board(), map()])
+    db.schema(predicate())
 
-    db.command.batch(batch, screen, board, params)::
+    [batch, screen, board, params]::
         try map.get(ok(forced), params, screen.origin())
         then origin = forced
         else origin = point(0.0, 0.0)
@@ -2512,8 +2509,7 @@ screen.navigate(
             [screen, screen.board(), board]
             [screen, screen.origin(), point(12.0, 34.0)]
         ])
-        db.datom(screen.navigate(), db.command.batch(), clause)
-        apply([batch, screen, target, {}], clause)
+        screen.move(batch, screen, target, {})
         test.eq(
             [
                 [db.op.retract(), screen, screen.board(), board]
@@ -2523,11 +2519,175 @@ screen.navigate(
             ],
             batch
         )
+        db.command.execute(_, screen.navigate(screen, target, {}))
+        screen.move(same, screen, target, {screen.origin() => point(5.0, 6.0)})
+        test.eq(
+            [
+                [db.op.retract(), screen, screen.origin(), point(0.0, 0.0)]
+                [db.op.assert(), screen, screen.origin(), point(5.0, 6.0)]
+            ],
+            same
+        )
         db.command.execute(_, screen.navigate(screen, target, {screen.origin() => point(5.0, 6.0)}))
+        screen.move(none, screen, target, {screen.origin() => point(5.0, 6.0)})
+        test.eq([], none)
+    end
+)
+
+screen.navigate(
+    db.id("01a23309-f93a-76ee-898c-3c730d3aa97b")
+    db.doc([
+        text.para([
+            "The presentation command: ",
+            text.code("screen.navigate(screen, board, params)"),
+            " re-points the screen's presented board (",
+            text.link(screen.board()),
+            ") and resets the pan (",
+            text.link(screen.origin()),
+            ") — board-link navigation as one command, one transaction (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            " decision 7's navigation-as-content, now typed: ",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            ")."
+        ])
+        text.para([
+            "The move's mechanics — the ADR-0009 retracts, the no-op suppression, the params key — are ",
+            text.link(screen.move()),
+            "'s, shared whole with the history heads ",
+            text.link(screen.back()),
+            " and ",
+            text.link(screen.forward()),
+            " (",
+            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
+            "): three commands, one move. The subject is the box's first item (ADR-0006's subject-first) — exactly the slot a context-supplying view leaves open: ",
+            text.code("screen.navigate(board, {})"),
+            " with the screen prepended by ",
+            text.link(view.button()),
+            "'s handler at gesture time."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([screen(), board(), map()])
+
+    db.command.batch(batch, screen, board, params)::
+        screen.move(batch, screen, board, params)
+    end
+
+    test()::
+        uuid.now(screen)
+        uuid.now(board)
+        uuid.now(target)
+        db.transact(_, [
+            [screen, screen.size(), size(100.0, 100.0)]
+            [screen, screen.board(), board]
+            [screen, screen.origin(), point(12.0, 34.0)]
+        ])
+        db.command.execute(_, screen.navigate(screen, target, {}))
         test.ok(db.datom(screen, screen.board(), target))
-        test.ok(db.datom(screen, screen.origin(), point(5.0, 6.0)))
+        test.ok(db.datom(screen, screen.origin(), point(0.0, 0.0)))
+        db.command.execute(_, screen.navigate(screen, target, {}))
+        test.ok(db.datom(screen, screen.origin(), point(0.0, 0.0)))
+        db.datom(tx, db.tx.command(), screen.navigate(screen, target, {}))
+    end
+)
+
+screen.back(
+    db.id("01a23309-f93a-76ee-898c-3c730d3ac002")
+    db.doc([
+        text.para([
+            "The history's undo move: ",
+            text.code("screen.back(screen, board, params)"),
+            " presents the board the screen came from — the same batch as ",
+            text.link(screen.navigate()),
+            " (",
+            text.link(screen.move()),
+            "'s expansion, the no-op suppression and params key included), a different head: the log records that this move went back, which is what makes the browser stack derivable from the stamps alone (",
+            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
+            ")."
+        ])
+        text.para([
+            "The board item is history context, not authoring data: the executing view derives it — the entry behind the current position in the replayed stack — and supplies it at gesture time (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "'s context binding; the demo's ",
+            text.code("demo.nav.*"),
+            " clauses the derivation). The command trusts its items and verifies nothing: a stale derivation is corrected by the next render. Origin semantics match navigate — the params ",
+            text.code("screen.origin()"),
+            " key or the (0, 0) reset; restoring the pre-move pan waits for the tx-datom-read surface (",
+            text.code("docs/DESIGN.md"),
+            " row #66)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([screen(), board(), map()])
+
+    db.command.batch(batch, screen, board, params)::
+        screen.move(batch, screen, board, params)
+    end
+
+    test()::
+        test.screen(screen, board, 100.0, 100.0)
+        uuid.now(target)
+        db.datom(screen.back(), db.command.batch(), clause)
+        apply([batch, screen, target, {}], clause)
+        test.eq(
+            [
+                [db.op.retract(), screen, screen.board(), board]
+                [db.op.assert(), screen, screen.board(), target]
+            ],
+            batch
+        )
         db.command.execute(_, screen.navigate(screen, target, {screen.origin() => point(5.0, 6.0)}))
-        test.ok(db.datom(screen, screen.origin(), point(5.0, 6.0)))
+        db.command.execute(_, screen.back(screen, board, {}))
+        test.ok(db.datom(screen, screen.board(), board))
+        test.ok(db.datom(screen, screen.origin(), point(0.0, 0.0)))
+        db.datom(tx, db.tx.command(), screen.back(screen, board, {}))
+    end
+)
+
+screen.forward(
+    db.id("01a23309-f93a-76ee-898c-3c730d3ac003")
+    db.doc([
+        text.para([
+            "The history's redo move: ",
+            text.code("screen.forward(screen, board, params)"),
+            " presents the board a back undid — the same batch as ",
+            text.link(screen.navigate()),
+            " (",
+            text.link(screen.move()),
+            "'s expansion), a different head, so the log distinguishes going forward from navigating afresh: a fresh navigation truncates the derived stack's future, a forward spends it (",
+            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
+            ")."
+        ])
+        text.para([
+            "History context as ",
+            text.link(screen.back()),
+            "'s: the board item is the entry ahead of the current position in the replayed stack, supplied by the executing view at gesture time. Origin semantics match navigate (the params key or the (0, 0) reset)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([screen(), board(), map()])
+
+    db.command.batch(batch, screen, board, params)::
+        screen.move(batch, screen, board, params)
+    end
+
+    test()::
+        test.screen(screen, board, 100.0, 100.0)
+        uuid.now(target)
+        db.datom(screen.forward(), db.command.batch(), clause)
+        apply([batch, screen, target, {}], clause)
+        test.eq(
+            [
+                [db.op.retract(), screen, screen.board(), board]
+                [db.op.assert(), screen, screen.board(), target]
+            ],
+            batch
+        )
+        db.command.execute(_, screen.navigate(screen, target, {screen.origin() => point(5.0, 6.0)}))
+        db.command.execute(_, screen.forward(screen, board, {}))
+        test.ok(db.datom(screen, screen.board(), board))
+        test.ok(db.datom(screen, screen.origin(), point(0.0, 0.0)))
+        db.datom(tx, db.tx.command(), screen.forward(screen, board, {}))
     end
 )
 

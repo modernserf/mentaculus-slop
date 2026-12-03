@@ -1460,9 +1460,13 @@ fn glossary_entry_count() {
     // pointer-stream rules (press/move/release/release.moved/scroll/key),
     // their helpers (at/origin/origin.at/local/frame), and test.board (the
     // fixture)
+    // 3 more for ADR-0068, the screen history: screen.move (the shared
+    // expansion the navigation commands' batch clauses delegate to) and
+    // screen.back/screen.forward (the history heads — same move, the head
+    // records the intent the derived stack replays)
     assert_eq!(
         entries.len(),
-        387,
+        390,
         "glossary entry count changed; update this test deliberately"
     );
 }

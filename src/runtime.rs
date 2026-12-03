@@ -73,9 +73,10 @@ use crate::value::{Value, ValueData, VarId};
 /// navigation-as-content): `board` the home board presented on boot — a
 /// welcome document and the two board links — plus the text board (a
 /// structured-text showcase, the editor, the card, its home link) and the
-/// graphics board (the gallery, two selectable shapes, its home link);
-/// `inspector`, the screen-parented chrome morph whose home button and
-/// board/pick readout survive pan and board switches.
+/// graphics board (the gallery, two selectable shapes); `inspector`, the
+/// screen-parented chrome morph whose back/forward/home buttons navigate —
+/// the history heads riding the demo.nav derivation — and whose board/pick
+/// readout survives pan and board switches.
 pub struct DemoSeed {
     pub screen: uuid::Uuid,
     pub board: uuid::Uuid,
@@ -89,11 +90,9 @@ pub struct DemoSeed {
     pub text_doc: uuid::Uuid,
     pub editor: uuid::Uuid,
     pub card: uuid::Uuid,
-    pub text_home_link: uuid::Uuid,
     pub gallery: uuid::Uuid,
     pub shape_a: uuid::Uuid,
     pub shape_b: uuid::Uuid,
-    pub graphics_home_link: uuid::Uuid,
     pub inspector: uuid::Uuid,
     /// The web REPL (ADR-0062): the session entity and the home board's
     /// morph presenting it through `view.repl`.
@@ -1430,11 +1429,9 @@ pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
         text_doc: id(m, "demo.morph.text.showcase")?,
         editor: id(m, "demo.editor")?,
         card: id(m, "demo.morph.text.card")?,
-        text_home_link: id(m, "demo.morph.text.home")?,
         gallery: id(m, "demo.morph.graphics.gallery")?,
         shape_a: id(m, "demo.morph.graphics.shape.a")?,
         shape_b: id(m, "demo.morph.graphics.shape.b")?,
-        graphics_home_link: id(m, "demo.morph.graphics.home")?,
         inspector: id(m, "demo.morph.chrome")?,
         repl_session: id(m, "demo.repl.session")?,
         repl: id(m, "demo.morph.repl")?,
@@ -1770,6 +1767,35 @@ mod tests {
         d.render().expect("render")
     }
 
+    /// A synthetic click on the chrome at frame-local (x, y) — the dispatch
+    /// region-tests frame-local points (the buttons capture only the click;
+    /// the frame's subtree union carries the press).
+    fn click_chrome(d: &mut Driver, seed: &DemoSeed, x: f64, y: f64) -> Vec<Message> {
+        let frame = d.frame_of[&seed.inspector];
+        let delivered = d
+            .deliver(&Event {
+                section: frame,
+                kind: EventKind::Click(render::Point::new(x, y)),
+            })
+            .expect("delivery runs");
+        delivered.delivered_or_panic();
+        d.render().expect("render")
+    }
+
+    /// The chrome's button bands in frame-local coordinates: back 12–48,
+    /// forward 50–86, home 88–124 across the 24px band at the bottom.
+    fn click_chrome_back(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
+        click_chrome(d, seed, 17.0, 134.0)
+    }
+
+    fn click_chrome_forward(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
+        click_chrome(d, seed, 55.0, 134.0)
+    }
+
+    fn click_chrome_home(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
+        click_chrome(d, seed, 104.0, 134.0)
+    }
+
     fn navigate_to_text(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
         let frame = d.frame_of[&seed.link_text];
         click_frame(d, frame)
@@ -1788,7 +1814,7 @@ mod tests {
             &mut d.machine,
             "db.datom(s, screen.size(), _), db.datom(morph, morph.parent(), s),\
              db.datom(demo.inspector(), view.render(), clause), apply([tree, morph], clause),\
-             ui.section(_, kids) = tree, kids = [_, _, _, _, pline, _, _], ui.text(_, picked) = pline",
+             ui.section(_, kids) = tree, kids = [_, _, _, _, pline, _, _, _, _], ui.text(_, picked) = pline",
         );
         assert_eq!(sols.len(), 1, "the readout ask has one solution");
         match &sols[0] {
@@ -2203,13 +2229,13 @@ mod tests {
             .transact(
                 vec![(
                     crate::db::Op::Retract,
-                    seed.text_home_link,
+                    seed.card,
                     id(&d.machine, "morph.parent").expect("ident"),
                     Value::box_(seed.text_board, Vec::new()),
                 )],
-                Value::string("test: delete the home link".into()),
+                Value::string("test: delete the card".into()),
             )
-            .expect("the home link unparents");
+            .expect("the card unparents");
         d.render().expect("render");
         assert_eq!(
             origin_of(&d),
@@ -2255,19 +2281,12 @@ mod tests {
         assert_eq!(origin_of(&d), (0.0, 0.0), "navigation resets the pan");
 
         // Pan the text board so the reset is observable on the way back,
-        // then the board's own home link returns home.
+        // then the inspector's back button returns home — the way back is
+        // chrome now, the derived history (ADR-0068), not a board link.
         pan_screen(&mut d.machine, 30.0, 40.0).expect("pan commits");
         d.render().expect("render");
         assert_eq!(origin_of(&d), (0.0, 40.0), "the x clamp is the floor");
-        let home_frame = d.frame_of[&seed.text_home_link];
-        let delivered = d
-            .deliver(&Event {
-                section: home_frame,
-                kind: EventKind::Click(render::Point::new(10.0, 10.0)),
-            })
-            .expect("delivery runs");
-        assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
-        d.render().expect("render");
+        click_chrome_back(&mut d, &seed);
         let board = d
             .machine
             .checkout
@@ -2275,7 +2294,7 @@ mod tests {
             .into_iter()
             .next()
             .expect("the screen presents a board");
-        assert_eq!(ref_of(&board), seed.board, "the home link returned home");
+        assert_eq!(ref_of(&board), seed.board, "back returned home");
         assert_eq!(origin_of(&d), (0.0, 0.0), "the return reset the pan");
 
         // And the presented plane now enumerates the home board's morphs
@@ -2427,11 +2446,9 @@ mod tests {
         navigate_to_text(&mut d, &seed);
         pan_screen(&mut d.machine, 20.0, 30.0).expect("pan commits");
         d.render().expect("render");
-        let back = d.frame_of[&seed.text_home_link];
-        click_frame(&mut d, back);
+        click_chrome_back(&mut d, &seed);
         navigate_to_graphics(&mut d, &seed);
-        let home_frame = d.frame_of[&seed.graphics_home_link];
-        click_frame(&mut d, home_frame);
+        click_chrome_home(&mut d, &seed);
 
         assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome");
         assert_eq!(
@@ -2730,11 +2747,12 @@ mod tests {
         comp.apply_log(d.log());
 
         // The button: the inspector frame at (336, 8); the press lands at
-        // screen point (353, 142) — inside the button section at (12, 124)
-        // sized 112×24, which captures only the click, so the frame's
-        // subtree union wins the press and the release-inside click routes
-        // to the chrome below the grip band.
-        let hit = comp.pointer_down(render::Point::new(353.0, 142.0));
+        // screen point (440, 142) — frame-local (104, 134), the home band
+        // (88–124 across the 24px bottom band). The press rides the frame's
+        // subtree union (the buttons capture only the click), the
+        // release-inside click routes to the chrome, and the dispatch
+        // region-tests the frame-local point.
+        let hit = comp.pointer_down(render::Point::new(440.0, 142.0));
         let section = hit.expect("the button captures the press");
         assert_eq!(
             d.owners[&section], seed.inspector,
@@ -2767,6 +2785,124 @@ mod tests {
             "picked: nothing",
             "no selection was made"
         );
+    }
+
+    #[test]
+    fn inspector_back_forward_navigate() {
+        // The derived history through the real compositor: back and forward
+        // route like the home button (the frame union carries the press;
+        // the dispatch region-tests the frame-local point), a disabled
+        // button's click no-ops, and a fresh navigation kills the forward
+        // stack (ADR-0068).
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        let screen = id(&d.machine, "screen.root").expect("screen");
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let presented = |d: &Driver| -> uuid::Uuid {
+            let b = d
+                .machine
+                .checkout
+                .attr_values(screen, ids.screen_board)
+                .into_iter()
+                .next()
+                .expect("presenting");
+            ref_of(&b)
+        };
+
+        // Back at boot: nothing behind — the click no-ops (Delivered(0):
+        // the dispatch's demo.nav read fails, the branch produces nothing).
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        comp.pointer_down(render::Point::new(353.0, 142.0));
+        comp.pointer_up(render::Point::new(353.0, 142.0));
+        let click = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("the click commits (the frame union carries it)");
+        let delivered = d.deliver(&click).expect("delivery runs");
+        assert!(matches!(delivered, Delivery::Delivered(0)), "{delivered:?}");
+        d.render().expect("render");
+        assert_eq!(presented(&d), seed.board, "nothing behind: home");
+
+        // home → text, then back resets the pan on the way home.
+        navigate_to_text(&mut d, &seed);
+        assert_eq!(presented(&d), seed.text_board);
+        pan_screen(&mut d.machine, 20.0, 30.0).expect("pan commits");
+        d.render().expect("render");
+        comp.apply_log(d.log());
+        comp.pointer_down(render::Point::new(353.0, 142.0));
+        comp.pointer_up(render::Point::new(353.0, 142.0));
+        let click = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("back commits");
+        d.deliver(&click)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        assert_eq!(presented(&d), seed.board, "back went home");
+        assert_eq!(origin_of(&d), (0.0, 0.0), "the move reset the pan");
+
+        // Forward spends the pending future: text again, then nothing.
+        comp.apply_log(d.log());
+        comp.pointer_down(render::Point::new(391.0, 142.0));
+        comp.pointer_up(render::Point::new(391.0, 142.0));
+        let click = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("forward commits");
+        d.deliver(&click)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        assert_eq!(presented(&d), seed.text_board, "forward redid it");
+        comp.apply_log(d.log());
+        comp.pointer_down(render::Point::new(391.0, 142.0));
+        comp.pointer_up(render::Point::new(391.0, 142.0));
+        let click = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("the second forward still commits (the frame union)");
+        let delivered = d.deliver(&click).expect("delivery runs");
+        assert!(matches!(delivered, Delivery::Delivered(0)), "{delivered:?}");
+        d.render().expect("render");
+        assert_eq!(presented(&d), seed.text_board, "the future is spent");
+
+        // A fresh navigation from home truncates: graphics kills text's
+        // future — forward finds nothing (and the graphics link is only
+        // presented on home, the page-and-viewport rule).
+        comp.apply_log(d.log());
+        comp.pointer_down(render::Point::new(353.0, 142.0));
+        comp.pointer_up(render::Point::new(353.0, 142.0));
+        let click = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("back commits");
+        d.deliver(&click)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        assert_eq!(presented(&d), seed.board, "back to the boot base");
+        navigate_to_graphics(&mut d, &seed);
+        assert_eq!(presented(&d), seed.graphics_board);
+        comp.apply_log(d.log());
+        comp.pointer_down(render::Point::new(391.0, 142.0));
+        comp.pointer_up(render::Point::new(391.0, 142.0));
+        let click = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("the second forward still commits (the frame union)");
+        let delivered = d.deliver(&click).expect("delivery runs");
+        assert!(matches!(delivered, Delivery::Delivered(0)), "{delivered:?}");
+        d.render().expect("render");
+        assert_eq!(presented(&d), seed.graphics_board, "the future is spent");
     }
 
     #[test]
