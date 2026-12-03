@@ -1640,13 +1640,17 @@ fn resolve_clause_head(
 // (the test builtins' assertion failure) fails with its message slot; any
 // other throw fails with its rendered error; zero solutions fail plainly.
 //
-// Effects: every current glossary test is pure (range enumeration, string
-// concatenation, control flow), so the machine's base environment suffices.
-// When effectful assertions land (`random`/`uuid.now` — glossary: "tests
-// provide deterministic handlers via provide"), the runner must establish
-// that deterministic environment first; database predicates would couple tests
-// to the loaded glossary's own datoms (the session basis IS the loaded
-// file), so write-side assertions want their own fixture story first.
+// Effects: writes already run — `db.transact`/`db.retract` dispatch through
+// the base command handler on the session basis (ADR-0049; the loaded file
+// IS the fixture), and `uuid.now`/`random` draw from the machine's entropy
+// source. Entropy draws persist across tests today, so tests are
+// order-dependent; ADR-0064's per-test rollback (pending) snapshots
+// db/checkouts/idents/rng/scheduler residue around each clause, after which
+// the fixture rule is "mint fresh, touch nothing shared" and manual state
+// restoration disappears. A test pinning specific random values provides a
+// handler over the head instead (ADR-0018's seeded-handler pattern); the
+// runner never establishes handlers — the base environment is the test
+// environment.
 /// Load each source in order into a fresh machine and sync the session
 /// ident table (the `:load` walk, ADR-0023(a)). Panics on a load failure
 /// (callers feed it known-good text; load errors are the loader's own

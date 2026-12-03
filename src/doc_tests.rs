@@ -1640,14 +1640,8 @@ fn glossary_prose_redistributed() {
 /// table; table rows owned by database.md must appear in database.md).
 #[test]
 fn design_open_questions_sync() {
-    let db_doc = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/database.md"))
-        .expect("can read docs/database.md");
     let design = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/DESIGN.md"))
         .expect("can read docs/DESIGN.md");
-    let db_open = db_doc
-        .split("## Open Questions")
-        .nth(1)
-        .expect("database.md Open Questions section found");
     let design_open = design
         .split("## Open Questions")
         .nth(1)
@@ -1668,42 +1662,55 @@ fn design_open_questions_sync() {
             .join(" ")
     };
 
-    // (a) every database.md open question appears in the DESIGN.md table
-    for line in db_open.lines().filter(|l| l.starts_with("- **")) {
-        let title = line
-            .trim_start_matches("- **")
-            .split("**")
-            .next()
-            .expect("bold title found");
-        let k = key(title);
-        assert!(
-            design_open.to_lowercase().contains(&k),
-            "DESIGN.md open-questions table is missing database.md question {title:?}"
-        );
-    }
+    // Each owning doc's Open Questions section must agree with the
+    // consolidated table in both directions: (a) every doc open question
+    // appears in the DESIGN.md table; (b) every non-resolved DESIGN.md row
+    // owned by the doc appears in the doc's Open Questions.
+    let owned = [
+        ("docs/database.md", "database.md"),
+        ("docs/testing.md", "testing.md"),
+    ];
+    for (doc_path, owner) in owned {
+        let doc = read_doc(doc_path);
+        let doc_open = doc
+            .split("## Open Questions")
+            .nth(1)
+            .unwrap_or_else(|| panic!("{doc_path} Open Questions section found"));
 
-    // (b) every non-resolved DESIGN.md row owned by database.md appears in
-    // database.md's Open Questions
-    for line in design_open
-        .lines()
-        .filter(|l| l.starts_with("|") && !is_table_separator(l))
-    {
-        let cells: Vec<&str> = line.split('|').collect();
-        if cells.len() < 4 {
-            continue;
+        for line in doc_open.lines().filter(|l| l.starts_with("- **")) {
+            let title = line
+                .trim_start_matches("- **")
+                .split("**")
+                .next()
+                .expect("bold title found");
+            let k = key(title);
+            assert!(
+                design_open.to_lowercase().contains(&k),
+                "DESIGN.md open-questions table is missing {owner} question {title:?}"
+            );
         }
-        let question = cells[2].trim();
-        if question.starts_with("**Resolved**") {
-            continue;
+
+        for line in design_open
+            .lines()
+            .filter(|l| l.starts_with("|") && !is_table_separator(l))
+        {
+            let cells: Vec<&str> = line.split('|').collect();
+            if cells.len() < 4 {
+                continue;
+            }
+            let question = cells[2].trim();
+            if question.starts_with("**Resolved**") {
+                continue;
+            }
+            if cells[3].trim() != owner {
+                continue;
+            }
+            let k = key(question);
+            assert!(
+                doc_open.to_lowercase().contains(&k),
+                "{owner} Open Questions is missing DESIGN.md table row {question:?}"
+            );
         }
-        if cells[3].trim() != "database.md" {
-            continue;
-        }
-        let k = key(question);
-        assert!(
-            db_open.to_lowercase().contains(&k),
-            "database.md Open Questions is missing DESIGN.md table row {question:?}"
-        );
     }
 }
 
