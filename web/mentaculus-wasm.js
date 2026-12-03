@@ -191,6 +191,7 @@
           return hit === 1;
         },
         gestureFrame: (id) => x.ment_compositor_gesture_frame(c, id),
+        moveDragFrame: (id) => x.ment_compositor_move_drag_frame(c, id),
         key: (text, modsMask) => {
           const [p, l] = this.writeStr(text);
           x.ment_compositor_key(c, p, l, modsMask);

@@ -1468,9 +1468,18 @@ fn glossary_entry_count() {
     // ui.style.button.label (the standard button's label style — the face
     // set grew a prose face, so the button's label needed its own headline
     // style instead of riding ui.doc.style.body)
+    // 6 more for ADR-0070, the interaction modes:
+    // screen.mode (the screen's interaction mode attr) +
+    // screen.mode.browse / screen.mode.select (the two mode boxes) +
+    // screen.mode.set (the mode-setting typed command) +
+    // morph.place (the move commit's standard writer, promoted from the
+    // demo chrome's demo.inspector.place) +
+    // ui.style.selection (the machinery selection ring's stroke style)
+    // 1 more for the ADR-0070 amendment: view.palette (the palette marker —
+    // the select-mode machinery exempts morphs presenting it)
     assert_eq!(
         entries.len(),
-        391,
+        398,
         "glossary entry count changed; update this test deliberately"
     );
 }

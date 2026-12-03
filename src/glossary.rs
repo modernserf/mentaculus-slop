@@ -2132,8 +2132,8 @@ dbl(
                         Value::string("; as a predicate, ".to_string()),
                         Value::box_(code, vec![Value::string("int(x)".to_string())]),
                         Value::string(concat!(
-                            " is the runtime check — succeeds iff x derefs to an int value. Never ",
-                            "throws: another type fails the predicate, as does an unresolved argument — ",
+                            " is the runtime check -- succeeds iff x derefs to an int value. Never ",
+                            "throws: another type fails the predicate, as does an unresolved argument -- ",
                             "an unbound variable has no type to check yet, so the check is ",
                             "order-sensitive. See "
                         ).to_string()),

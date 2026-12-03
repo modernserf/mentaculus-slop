@@ -138,6 +138,9 @@ pub fn load_bundled_glossary(m: &mut Machine, force: bool) -> Result<bool, Strin
         && id(m, "ui.style.shadow").is_ok()
         && id(m, "screen.navigate").is_ok()
         && id(m, "view.button").is_ok()
+        && id(m, "screen.mode").is_ok()
+        && id(m, "morph.place").is_ok()
+        && id(m, "view.palette").is_ok()
     {
         return Ok(false);
     }
@@ -364,6 +367,24 @@ impl Driver {
             }
         }
         let board_id = board.as_ref().map(|b| ref_of(b));
+        // The interaction mode (ADR-0070): select is database state the
+        // assembly reads — plane-child frames opt into the editing captures
+        // and the selected morph gets its ring. Absent is browse.
+        let select_mode = m
+            .checkout
+            .attr_values(screen, ids.screen_mode)
+            .into_iter()
+            .next()
+            .is_some_and(|v| ref_of(&v) == ids.mode_select);
+        let selected = if select_mode {
+            m.checkout
+                .attr_values(screen, ids.screen_selected)
+                .into_iter()
+                .next()
+                .map(|v| ref_of(&v))
+        } else {
+            None
+        };
         let mut board_morphs: Vec<uuid::Uuid> = Vec::new();
         let mut screen_morphs: Vec<uuid::Uuid> = Vec::new();
         let mut containment: Vec<String> = Vec::new();
@@ -418,7 +439,14 @@ impl Driver {
             );
             let mut plane_children = Vec::new();
             for morph in &board_morphs {
-                match invoke_view(m, &ids, *morph) {
+                let exempt = palette_exempt(m, &ids, *morph)?;
+                match invoke_view(
+                    m,
+                    &ids,
+                    *morph,
+                    select_mode && !exempt,
+                    select_mode && !exempt && selected == Some(*morph),
+                ) {
                     Ok(tree) => plane_children.push(tree),
                     Err(why) => {
                         // Per-morph containment (ADR-0054 decision 7): the frame
@@ -439,7 +467,14 @@ impl Driver {
             root_owners.push(None);
         }
         for morph in &screen_morphs {
-            match invoke_view(m, &ids, *morph) {
+            let exempt = palette_exempt(m, &ids, *morph)?;
+            match invoke_view(
+                m,
+                &ids,
+                *morph,
+                select_mode && !exempt,
+                select_mode && !exempt && selected == Some(*morph),
+            ) {
                 Ok(tree) => {
                     // The chrome shadow (ADR-0057): a machinery sibling
                     // section immediately before the frame — offset 3
@@ -544,6 +579,43 @@ impl Driver {
         let Some(morph) = self.owners.get(&ev.section).copied() else {
             return Ok(Delivery::Dropped); // a section the driver did not emit
         };
+        // The select mode's delivery half (ADR-0070 decision 2, as amended):
+        // routed events on every morph but the palette are machinery's — the
+        // press selects (the standard `screen.select` executing
+        // machinery-side, the `pan_screen` precedent: the gesture is
+        // machinery's, so its commit's handler is too), the move commit
+        // places (the promoted `morph.place`), and everything view-bound —
+        // click commits, pointer streams, keys routed to a section focused
+        // while browse held the grab — drops. The palette (the morph
+        // presenting a `view.palette` view) is exempt: its presses stay
+        // view-bound so its rows dispatch and it never selects itself.
+        if select_mode(m)? && !palette_exempt(m, &ids, morph)? {
+            return match &ev.kind {
+                EventKind::PointerDown(_) => {
+                    let cmd = Value::box_(
+                        ids.screen_select,
+                        vec![
+                            Value::box_(ids.screen_root, Vec::new()),
+                            Value::box_(morph, Vec::new()),
+                        ],
+                    );
+                    machinery_execute(m, cmd)?;
+                    Ok(Delivery::Delivered(1))
+                }
+                EventKind::Moved(p) => {
+                    let cmd = Value::box_(
+                        ids.morph_place,
+                        vec![
+                            Value::box_(morph, Vec::new()),
+                            geometry(ids.ui_position, p.x, p.y),
+                        ],
+                    );
+                    machinery_execute(m, cmd)?;
+                    Ok(Delivery::Delivered(1))
+                }
+                _ => Ok(Delivery::Dropped),
+            };
+        }
         let Some(view) = m
             .checkout
             .attr_values(morph, ids.morph_view)
@@ -1010,9 +1082,15 @@ pub(crate) struct Ids {
     sec_theme: uuid::Uuid,
     sec_capture: uuid::Uuid,
     ui_capture: uuid::Uuid,
+    screen_root: uuid::Uuid,
     screen_size: uuid::Uuid,
     screen_origin: uuid::Uuid,
     screen_board: uuid::Uuid,
+    screen_selected: uuid::Uuid,
+    screen_mode: uuid::Uuid,
+    mode_select: uuid::Uuid,
+    screen_select: uuid::Uuid,
+    morph_place: uuid::Uuid,
     event_pointer_down: uuid::Uuid,
     event_scrolled: uuid::Uuid,
     board_theme: uuid::Uuid,
@@ -1021,11 +1099,13 @@ pub(crate) struct Ids {
     morph_view: uuid::Uuid,
     morph_parent: uuid::Uuid,
     view_handle: uuid::Uuid,
+    view_palette: uuid::Uuid,
     ui_rect: uuid::Uuid,
     rect_position: uuid::Uuid,
     rect_size: uuid::Uuid,
     rect_style: uuid::Uuid,
     shadow_style: uuid::Uuid,
+    selection_style: uuid::Uuid,
 }
 
 impl Ids {
@@ -1041,9 +1121,15 @@ impl Ids {
             sec_theme: id(m, "ui.section.theme")?,
             sec_capture: id(m, "ui.section.capture")?,
             ui_capture: id(m, "ui.capture")?,
+            screen_root: id(m, "screen.root")?,
             screen_size: id(m, "screen.size")?,
             screen_origin: id(m, "screen.origin")?,
             screen_board: id(m, "screen.board")?,
+            screen_selected: id(m, "screen.selected")?,
+            screen_mode: id(m, "screen.mode")?,
+            mode_select: id(m, "screen.mode.select")?,
+            screen_select: id(m, "screen.select")?,
+            morph_place: id(m, "morph.place")?,
             event_pointer_down: id(m, "ui.event.pointer.down")?,
             event_scrolled: id(m, "ui.event.scrolled")?,
             board_theme: id(m, "board.theme")?,
@@ -1052,11 +1138,13 @@ impl Ids {
             morph_view: id(m, "morph.view")?,
             morph_parent: id(m, "morph.parent")?,
             view_handle: id(m, "view.handle")?,
+            view_palette: id(m, "view.palette")?,
             ui_rect: id(m, "ui.rect")?,
             rect_position: id(m, "ui.rect.position")?,
             rect_size: id(m, "ui.rect.size")?,
             rect_style: id(m, "ui.rect.style")?,
             shadow_style: id(m, "ui.style.shadow")?,
+            selection_style: id(m, "ui.style.selection")?,
         })
     }
 }
@@ -1205,9 +1293,6 @@ fn is_element(m: &Machine, tree: &Value) -> bool {
         .any(|name| id(m, name).is_ok_and(|h| h == head))
 }
 
-/// Invoke one morph's view and wrap it in its frame (ADR-0054 decision 3):
-/// the frame is machinery's — position/size from the morph entity, capturing
-/// nothing — and the view's tree is frame-local content.
 /// The view invocation's tree: the morph's view entity's `view.render`
 /// clause solved once over the morph — the frame's child.
 fn view_tree(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, String> {
@@ -1228,10 +1313,32 @@ fn view_tree(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, Str
     Ok(tree)
 }
 
-fn invoke_view(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, String> {
+/// Invoke one morph's view and wrap it in its frame (ADR-0054 decision 3):
+/// the frame is machinery's — position/size from the morph entity — and the
+/// view's tree is frame-local content. `edit_frame` is select mode's
+/// assembly half (ADR-0070 decision 2): the frame's own capture set gains
+/// `pointer.down` and `moved` on top of the subtree union, so inert morphs
+/// become pressable and every board morph draggable (a morph whose view
+/// opted into `moved` itself — the grip — keeps its grabber-exact opt-in;
+/// the union skip for gesture commits stands). `selected` is the ring half:
+/// a second machinery child inside the frame, after the view tree (painter's
+/// order puts it over the content), full-bounds rect in `ui.style.selection`,
+/// capturing nothing — the ADR-0057 shadow's mechanic, placed inside the
+/// frame so the plane's child indexing never moves (a mid-gesture re-render
+/// cannot delete the grabbed section).
+fn invoke_view(
+    m: &mut Machine,
+    ids: &Ids,
+    morph: uuid::Uuid,
+    edit_frame: bool,
+    selected: bool,
+) -> Result<Value, String> {
     let position = one_attr(m, morph, ids.morph_position, "morph.position")?;
     let size = one_attr(m, morph, ids.morph_size, "morph.size")?;
     let tree = view_tree(m, ids, morph)?;
+    // The ring reads the geometry before the protocol conversion consumes
+    // the stored values.
+    let (rw, rh) = stored_pair(ids, &size).ok_or("morph.size is not a size")?;
     let mut props = PropBuilder::new();
     props.set(ids.sec_position, convert(ids, ids.ui_position, position)?);
     props.set(ids.sec_size, convert(ids, ids.ui_size, size)?);
@@ -1244,6 +1351,17 @@ fn invoke_view(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, S
     // which is what morph-granular handlers want.
     let mut captures = Vec::new();
     subtree_captures(m, ids, &tree, &mut captures)?;
+    if edit_frame {
+        // Select mode (ADR-0070 decision 2): the frame opts itself in — a
+        // frame-level capture, not a union entry (the union skip for the
+        // gesture commits is exactly what keeps view opt-ins grabber-exact
+        // in browse mode).
+        for name in ["ui.event.pointer.down", "ui.event.moved"] {
+            if !captures.iter().any(|n| n == name) {
+                captures.push(name.to_string());
+            }
+        }
+    }
     if !captures.is_empty() {
         let mut members = im::OrdMap::new();
         for name in &captures {
@@ -1255,9 +1373,26 @@ fn invoke_view(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, S
             Value::box_(ids.ui_capture, vec![Value::map(members)]),
         );
     }
+    let mut children = vec![tree];
+    if selected {
+        let mut rect = PropBuilder::new();
+        rect.set(ids.rect_position, geometry(ids.ui_position, 0.0, 0.0));
+        rect.set(ids.rect_size, geometry(ids.ui_size, rw, rh));
+        rect.set(ids.rect_style, Value::box_(ids.selection_style, Vec::new()));
+        let mut ring = PropBuilder::new();
+        ring.set(ids.sec_position, geometry(ids.ui_position, 0.0, 0.0));
+        ring.set(ids.sec_size, geometry(ids.ui_size, rw, rh));
+        children.push(Value::box_(
+            ids.ui_section,
+            vec![
+                ring.into_map(),
+                Value::list(vec![Value::box_(ids.ui_rect, vec![rect.into_map()])]),
+            ],
+        ));
+    }
     Ok(Value::box_(
         ids.ui_section,
-        vec![props.into_map(), Value::list(vec![tree])],
+        vec![props.into_map(), Value::list(children)],
     ))
 }
 
@@ -1470,6 +1605,126 @@ pub fn repair_screen(m: &mut Machine) -> Result<(), String> {
     })?;
     m.emit(format!(
         "view runtime: boot repair — the stored screen predates screen.origin; defaulted to (0, 0)\n"
+    ));
+    Ok(())
+}
+
+/// Whether the morph presents a palette view (ADR-0070 decision 8, as
+/// amended): the `view.palette` marker on the view entity declares the
+/// mode UI — the select-mode machinery exempts morphs presenting it, so
+/// the palette's own rows keep dispatching and it never selects itself,
+/// while every other morph (board and screen alike) is machinery-managed.
+fn palette_exempt(m: &Machine, ids: &Ids, morph: uuid::Uuid) -> Result<bool, String> {
+    let view = match m
+        .checkout
+        .attr_values(morph, ids.morph_view)
+        .into_iter()
+        .next()
+    {
+        Some(v) => ref_of(&v),
+        None => return Ok(false), // not a presenting morph: machinery's
+    };
+    Ok(m.checkout
+        .attr_values(view, ids.view_palette)
+        .into_iter()
+        .next()
+        .is_some())
+}
+
+/// Whether the screen is in select mode (ADR-0070): the `screen.mode` attr
+/// names the select box. Absent is browse — the ordinary-signal convention.
+fn select_mode(m: &Machine) -> Result<bool, String> {
+    let ids = Ids::resolve(m)?;
+    Ok(m.checkout
+        .attr_values(ids.screen_root, ids.screen_mode)
+        .into_iter()
+        .next()
+        .is_some_and(|v| ref_of(&v) == ids.mode_select))
+}
+
+/// The machinery's command execution (ADR-0070 decision 2): the driver
+/// commits a typed command by asking `db.command.execute` in-language —
+/// the same stored clause a view handler calls, so veto/failure/throw
+/// semantics and the `db.tx.command` stamp are the ordinary ones. Zero
+/// solutions is the veto (the silent decline); a throw propagates.
+fn machinery_execute(m: &mut Machine, cmd: Value) -> Result<usize, String> {
+    let tx_id = VarId::fresh();
+    let tx_var = Value::var_trail("tx".to_string(), tx_id.clone());
+    let goal = Predicate::Call {
+        head: "db.command.execute".to_string(),
+        args: vec![term(m, &tx_var)?, term(m, &cmd)?],
+    };
+    let mut sols = m.ask(goal, vec![("tx".to_string(), tx_id)]);
+    match sols.next() {
+        None => Ok(0), // veto: the command produced no transaction
+        Some(Err(thrown)) => Err(throw_string(m, &thrown)),
+        Some(Ok(_)) => {
+            // The executor asserts single-solution itself; more is already
+            // its throw. Count defensively the way deliver does.
+            let mut count = 1;
+            for s in sols.by_ref() {
+                if s.is_ok() {
+                    count += 1;
+                }
+            }
+            Ok(count)
+        }
+    }
+}
+
+/// Boot repair (the dev-phase posture, [`repair_screen`]'s precedent): a
+/// demo view stored before the palette marker existed gains it. The
+/// select-mode machinery reads `view.palette` to exempt the palette — and
+/// without the marker on a stored session the palette's rows go dead the
+/// moment select mode starts (the delivery masking eats the dispatch, and
+/// there would be no way back to browse). Bounded like every repair: the
+/// next boot finds the attr present and moves on. A missing demo (the
+/// ident does not resolve) is nothing to repair.
+pub fn repair_palette(m: &mut Machine) -> Result<(), String> {
+    use crate::db::Op;
+    let marker_attr = match crate::emit::ident_of(m, "view.palette") {
+        Ok(id) => id,
+        Err(_) => return Ok(()), // pre-0070 vocabulary: nothing to repair with
+    };
+    let morph_view_attr = crate::emit::ident_of(m, "morph.view")?;
+    let chrome = match crate::emit::ident_of(m, "demo.morph.chrome") {
+        Ok(id) => id,
+        Err(_) => return Ok(()), // no demo stored: nothing to repair
+    };
+    let view = match m
+        .checkout
+        .attr_values(chrome, morph_view_attr)
+        .into_iter()
+        .next()
+    {
+        Some(v) => ref_of(&v),
+        None => return Ok(()),
+    };
+    if m.checkout
+        .attr_values(view, marker_attr)
+        .into_iter()
+        .next()
+        .is_some()
+    {
+        return Ok(());
+    }
+    let batch = vec![(
+        Op::Assert,
+        view,
+        marker_attr,
+        Value::box_(marker_attr, Vec::new()),
+    )];
+    // the marker's value is its own 0-item box -- the attr's self-spelling
+    m.transact(
+        batch,
+        Value::string("boot repair: view.palette marker".to_string()),
+    )
+    .map_err(|e| {
+        let v = builtins::write_tx_error(e);
+        throw_string(m, &v)
+    })?;
+    m.emit(format!(
+        "view runtime: boot repair — the stored palette view predates the view.palette marker; defaulted\n"
     ));
     Ok(())
 }
@@ -1785,15 +2040,15 @@ mod tests {
     /// The chrome's button bands in frame-local coordinates: back 12–48,
     /// forward 50–86, home 88–124 across the 24px band at the bottom.
     fn click_chrome_back(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        click_chrome(d, seed, 17.0, 134.0)
+        click_chrome(d, seed, 17.0, 234.0)
     }
 
     fn click_chrome_forward(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        click_chrome(d, seed, 55.0, 134.0)
+        click_chrome(d, seed, 55.0, 234.0)
     }
 
     fn click_chrome_home(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        click_chrome(d, seed, 104.0, 134.0)
+        click_chrome(d, seed, 104.0, 208.0)
     }
 
     fn navigate_to_text(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
@@ -1809,26 +2064,18 @@ mod tests {
     /// The inspector's current pick line, read in-language: the screen by
     /// its size attr, the chrome by parent, the render clause applied, the
     /// pick text bound.
-    fn picked_of(d: &mut Driver) -> String {
-        let sols = run(
-            &mut d.machine,
-            "db.datom(s, screen.size(), _), db.datom(morph, morph.parent(), s),\
-             db.datom(demo.inspector(), view.render(), clause), apply([tree, morph], clause),\
-             ui.section(_, kids) = tree, kids = [_, _, _, _, pline, _, _, _, _], ui.text(_, picked) = pline",
-        );
-        assert_eq!(sols.len(), 1, "the readout ask has one solution");
-        match &sols[0] {
-            Ok(solution) => {
-                let mut picked = None;
-                for (name, v) in &solution.bindings {
-                    if name == "picked" {
-                        picked = Some(v.resolve_string().expect("string").to_string());
-                    }
-                }
-                picked.expect("picked bound")
-            }
-            Err(v) => panic!("the readout ask threw: {v:?}"),
-        }
+    /// The screen's selection, read as ordinary database state — the modal
+    /// palette's select half presents it, and the driver tests read it
+    /// directly (the old pick line retired with ADR-0070's palette).
+    fn selected_of(d: &mut Driver) -> Option<uuid::Uuid> {
+        let sel_attr = id(&d.machine, "screen.selected").expect("ident");
+        let screen = id(&d.machine, "screen.root").expect("screen");
+        d.machine
+            .checkout
+            .attr_values(screen, sel_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
     }
 
     #[test]
@@ -2536,7 +2783,7 @@ mod tests {
         );
         assert_eq!(
             shadow_sec.size,
-            render::Size::new(136.0, 160.0),
+            render::Size::new(136.0, 256.0),
             "morph.size"
         );
         assert!(shadow_sec.capture.is_empty(), "the shadow captures nothing");
@@ -2564,13 +2811,16 @@ mod tests {
         // Routing (the compositor's half): the exposed bottom margin is
         // click-through — the press falls through the shadow to the plane —
         // while the frame itself routes to the chrome.
-        let (fx, fy, fw, fh) = {
+        let (fx, fy, fw, _) = {
             let f = comp.section(frame).expect("frame");
             (f.position.x, f.position.y, f.size.w, f.size.h)
         };
-        let hit = comp.pointer_down(render::Point::new(fx + 4.0, fy + fh + 1.0));
+        // The palette grew taller for the mode-specific half (ADR-0070), so
+        // the exposed-margin probe rides the RIGHT shadow strip — the bottom
+        // strip now overlaps the REPL morph below.
+        let hit = comp.pointer_down(render::Point::new(fx + fw + 1.0, fy + 52.0));
         assert_eq!(hit, Some(plane), "the margin falls through to the plane");
-        comp.pointer_up(render::Point::new(fx + 4.0, fy + fh + 1.0));
+        comp.pointer_up(render::Point::new(fx + fw + 1.0, fy + 52.0));
         let hit = comp.pointer_down(render::Point::new(fx + fw - 8.0, fy + 52.0));
         assert_eq!(hit, Some(frame), "the frame routes to the chrome");
         comp.pointer_up(render::Point::new(fx + fw - 8.0, fy + 52.0));
@@ -2712,7 +2962,7 @@ mod tests {
             .next()
             .expect("the shape selected itself");
         assert_eq!(ref_of(&sel), seed.shape_a);
-        assert_eq!(picked_of(&mut d), "picked: alpha");
+        assert_eq!(selected_of(&mut d), Some(seed.shape_a), "picked: alpha");
 
         // Clicking the other shape re-selects.
         comp.pointer_down(render::Point::new(280.0, 100.0));
@@ -2726,7 +2976,7 @@ mod tests {
             .expect("delivery runs")
             .delivered_or_panic();
         d.render().expect("render");
-        assert_eq!(picked_of(&mut d), "picked: beta");
+        assert_eq!(selected_of(&mut d), Some(seed.shape_b), "picked: beta");
     }
 
     #[test]
@@ -2747,18 +2997,18 @@ mod tests {
         comp.apply_log(d.log());
 
         // The button: the inspector frame at (336, 8); the press lands at
-        // screen point (440, 142) — frame-local (104, 134), the home band
-        // (88–124 across the 24px bottom band). The press rides the frame's
-        // subtree union (the buttons capture only the click), the
+        // screen point (440, 216) — frame-local (104, 208), the home row
+        // (12–112 across the 24px row at y 196–220). The press rides the
+        // frame's subtree union (the buttons capture only the click), the
         // release-inside click routes to the chrome, and the dispatch
         // region-tests the frame-local point.
-        let hit = comp.pointer_down(render::Point::new(440.0, 142.0));
+        let hit = comp.pointer_down(render::Point::new(440.0, 216.0));
         let section = hit.expect("the button captures the press");
         assert_eq!(
             d.owners[&section], seed.inspector,
             "the press routed to the chrome"
         );
-        comp.pointer_up(render::Point::new(353.0, 142.0));
+        comp.pointer_up(render::Point::new(440.0, 216.0));
         let evs = comp.take_events();
         let click = evs
             .iter()
@@ -2780,11 +3030,7 @@ mod tests {
             .expect("presenting");
         assert_eq!(ref_of(&board), seed.board, "home again");
         assert_eq!(origin_of(&d), (0.0, 0.0), "the pan reset");
-        assert_eq!(
-            picked_of(&mut d),
-            "picked: nothing",
-            "no selection was made"
-        );
+        assert_eq!(selected_of(&mut d), None, "no selection was made");
     }
 
     #[test]
@@ -2814,8 +3060,8 @@ mod tests {
         // the dispatch's demo.nav read fails, the branch produces nothing).
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(353.0, 142.0));
-        comp.pointer_up(render::Point::new(353.0, 142.0));
+        comp.pointer_down(render::Point::new(353.0, 244.0));
+        comp.pointer_up(render::Point::new(353.0, 244.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -2832,8 +3078,8 @@ mod tests {
         pan_screen(&mut d.machine, 20.0, 30.0).expect("pan commits");
         d.render().expect("render");
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(353.0, 142.0));
-        comp.pointer_up(render::Point::new(353.0, 142.0));
+        comp.pointer_down(render::Point::new(353.0, 244.0));
+        comp.pointer_up(render::Point::new(353.0, 244.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -2848,8 +3094,8 @@ mod tests {
 
         // Forward spends the pending future: text again, then nothing.
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(391.0, 142.0));
-        comp.pointer_up(render::Point::new(391.0, 142.0));
+        comp.pointer_down(render::Point::new(391.0, 244.0));
+        comp.pointer_up(render::Point::new(391.0, 244.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -2861,8 +3107,8 @@ mod tests {
         d.render().expect("render");
         assert_eq!(presented(&d), seed.text_board, "forward redid it");
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(391.0, 142.0));
-        comp.pointer_up(render::Point::new(391.0, 142.0));
+        comp.pointer_down(render::Point::new(391.0, 244.0));
+        comp.pointer_up(render::Point::new(391.0, 244.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -2877,8 +3123,8 @@ mod tests {
         // future — forward finds nothing (and the graphics link is only
         // presented on home, the page-and-viewport rule).
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(353.0, 142.0));
-        comp.pointer_up(render::Point::new(353.0, 142.0));
+        comp.pointer_down(render::Point::new(353.0, 244.0));
+        comp.pointer_up(render::Point::new(353.0, 244.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -2892,8 +3138,8 @@ mod tests {
         navigate_to_graphics(&mut d, &seed);
         assert_eq!(presented(&d), seed.graphics_board);
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(391.0, 142.0));
-        comp.pointer_up(render::Point::new(391.0, 142.0));
+        comp.pointer_down(render::Point::new(391.0, 244.0));
+        comp.pointer_up(render::Point::new(391.0, 244.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -3034,6 +3280,430 @@ mod tests {
         assert!(comp.take_warnings().is_empty(), "no compositor warnings");
     }
 
+    #[test]
+    fn repair_palette_restores_the_marker_on_stored_sessions() {
+        // The dev-phase posture (repair_screen's precedent): a stored demo
+        // predating the view.palette marker gains it at boot — without it
+        // the select-mode machinery would manage the palette and its rows
+        // would go dead in select mode. Bounded: the repair is a no-op once
+        // the attr is present.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let view = {
+            let v = d
+                .machine
+                .checkout
+                .attr_values(seed.inspector, ids.morph_view)
+                .into_iter()
+                .next()
+                .expect("the chrome's view");
+            ref_of(&v)
+        };
+        let marker_attr = id(&d.machine, "view.palette").expect("ident");
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(view, marker_attr)
+                .into_iter()
+                .next()
+                .is_some(),
+            "fresh boot carries the marker"
+        );
+
+        // Simulate the stored pre-marker session.
+        use crate::db::Op;
+        let batch = vec![(
+            Op::Retract,
+            view,
+            marker_attr,
+            Value::box_(marker_attr, Vec::new()),
+        )];
+        d.machine
+            .transact(batch, Value::string("simulate a pre-marker log".into()))
+            .expect("the retract commits");
+        assert!(d.machine.checkout.attr_values(view, marker_attr).is_empty());
+
+        repair_palette(&mut d.machine).expect("the repair commits");
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(view, marker_attr)
+                .into_iter()
+                .next()
+                .is_some(),
+            "the repair restored the marker"
+        );
+        repair_palette(&mut d.machine).expect("the second repair is a no-op");
+    }
+
+    #[test]
+    fn select_mode_is_machinery_policy() {
+        // ADR-0070: the mode is screen database state; the assembly opts
+        // plane-child frames into the editing captures and rings the
+        // selection; the delivery masks view-bound events (the press
+        // selects, the moved commit places, clicks drop); chrome is exempt.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        navigate_to_graphics(&mut d, &seed);
+        d.render().expect("render");
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let screen = id(&d.machine, "screen.root").expect("screen");
+        let mode_attr = id(&d.machine, "screen.mode").expect("ident");
+        let shape_pos = |d: &Driver, morph: uuid::Uuid| -> (f64, f64) {
+            let v = d
+                .machine
+                .checkout
+                .attr_values(morph, ids.morph_position)
+                .into_iter()
+                .next()
+                .expect("position");
+            stored_pair(&ids, &v).expect("a point")
+        };
+
+        // Browse (mode absent): the shape frame carries no moved opt-in —
+        // ADR-0061's grabber-exact rule — and a body drag commits nothing.
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let frame_a = d.frame_of[&seed.shape_a];
+        assert!(
+            !comp.captures(frame_a, "ui.event.moved"),
+            "browse frames do not opt into the move gesture"
+        );
+        let hit = comp.pointer_down(render::Point::new(280.0, 44.0));
+        assert_eq!(d.owners[&hit.expect("the press routes")], seed.shape_a);
+        comp.pointer_move(render::Point::new(300.0, 60.0));
+        // the release lands OUTSIDE the shape: a click would self-select it
+        // (the view's own browse-mode behavior), muddying the assertion
+        comp.pointer_up(render::Point::new(360.0, 90.0));
+        let evs = comp.take_events();
+        assert!(
+            !evs.iter().any(|e| matches!(e.kind, EventKind::Moved(_))),
+            "browse drags nothing"
+        );
+        for ev in &evs {
+            d.deliver(ev).expect("delivery runs");
+        }
+        d.render().expect("render");
+        assert_eq!(shape_pos(&d, seed.shape_a), (240.0, 24.0), "unmoved");
+
+        // The palette's select row: the press routes to the chrome frame
+        // (the subtree union carries it), the release-inside click commits,
+        // and the dispatch executes screen.mode.set — the mode is a
+        // transaction like everything else.
+        comp.apply_log(d.log());
+        comp.pointer_down(render::Point::new(366.0, 62.0));
+        comp.pointer_up(render::Point::new(366.0, 62.0));
+        let click = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("the mode-row click commits");
+        d.deliver(&click)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        let mode = d
+            .machine
+            .checkout
+            .attr_values(screen, mode_attr)
+            .into_iter()
+            .next()
+            .expect("the mode set");
+        assert_eq!(
+            ref_of(&mode),
+            id(&d.machine, "screen.mode.select").expect("ident")
+        );
+
+        // The assembly's select-mode half: the plane-child frames opted in,
+        // and the selected morph (none yet) has no ring while an unselected
+        // sibling has none either.
+        comp.apply_log(d.log());
+        assert!(
+            comp.captures(frame_a, "ui.event.moved"),
+            "select mode opts the frame in"
+        );
+        let frame_b = d.frame_of[&seed.shape_b];
+        assert_eq!(
+            comp.section(frame_a).expect("frame a").children.len(),
+            1,
+            "no ring before selection"
+        );
+        assert_eq!(comp.section(frame_b).expect("frame b").children.len(), 1);
+
+        // The press selects — machinery executing screen.select at the
+        // press, the pan_screen precedent — and the drag places: one moved
+        // commit executing morph.place, the outline having tracked the
+        // pointer client-side.
+        let hit = comp.pointer_down(render::Point::new(280.0, 44.0));
+        assert_eq!(d.owners[&hit.expect("the press routes")], seed.shape_a);
+        d.deliver(&comp.take_events()[0])
+            .expect("delivery runs")
+            .delivered_or_panic();
+        let sel = d
+            .machine
+            .checkout
+            .attr_values(screen, id(&d.machine, "screen.selected").expect("ident"))
+            .into_iter()
+            .next()
+            .expect("the press selected");
+        assert_eq!(ref_of(&sel), seed.shape_a, "select mode press-selects");
+        d.render().expect("render");
+
+        // The ring: a second machinery child inside the selected frame —
+        // capturing nothing, so routing is untouched.
+        comp.apply_log(d.log());
+        let frame_kids = comp.section(frame_a).expect("frame a").children.clone();
+        assert_eq!(frame_kids.len(), 2, "the ring rides the selected frame");
+        let ring = comp.section(frame_kids[1]).expect("the ring section");
+        assert!(
+            ring.capture.is_empty(),
+            "the ring is annotation, not a route"
+        );
+        let (fx, fy, fw, fh) = {
+            let f = comp.section(frame_a).expect("frame a");
+            (f.position.x, f.position.y, f.size.w, f.size.h)
+        };
+        assert_eq!(
+            (ring.position.x, ring.position.y, ring.size.w, ring.size.h),
+            (0.0, 0.0, fw, fh),
+            "the ring hugs the frame (frame-local full-bounds)"
+        );
+        // And it paints: the 2px stroke at the frame's top-left corner reads
+        // foreground against the board's background (the style resolved, the
+        // rect drawn — a failed resource upload would leave the section
+        // empty and the pixel unpainted).
+        let canvas = comp.section(d.root_id().expect("root")).expect("root").size;
+        let fb = comp.paint(canvas, 1);
+        let ring_px = fb.pixel(fx as u32, fy as u32).expect("in canvas");
+        let bg_px = fb.pixel(fx as u32 - 10, fy as u32 - 6).expect("in canvas");
+        assert_ne!(
+            ring_px, bg_px,
+            "the ring's stroke paints over the board background"
+        );
+        assert_eq!(
+            comp.section(frame_b).expect("frame b").children.len(),
+            1,
+            "the unselected sibling has no ring"
+        );
+
+        // The drag: press held from the select, move, release — one moved
+        // commit, machinery executing morph.place with the drag frame's new
+        // position in board coordinates.
+        comp.pointer_move(render::Point::new(300.0, 60.0));
+        comp.pointer_up(render::Point::new(300.0, 60.0));
+        let moved = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Moved(_)))
+            .expect("the drag commits the move");
+        d.deliver(&moved)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        assert_eq!(
+            shape_pos(&d, seed.shape_a),
+            (260.0, 40.0),
+            "the drag placed the morph"
+        );
+
+        // View-bound delivery is masked: the release also queued a click
+        // (the grabber's union carries it) and the select-mode arm drops it
+        // — the shape's own view handler never runs in select mode.
+        comp.apply_log(d.log());
+        comp.pointer_down(render::Point::new(280.0, 44.0));
+        comp.pointer_up(render::Point::new(280.0, 44.0));
+        let click = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("the release-inside click commits");
+        let delivered = d.deliver(&click).expect("delivery runs");
+        assert!(matches!(delivered, Delivery::Dropped), "{delivered:?}");
+        d.render().expect("render");
+
+        // Pickup: the action row mounts the selected shape on the screen —
+        // and screen morphs stay machinery-managed (decision 8 as amended):
+        // selectable at the press, draggable by the move commit, ringed.
+        // The parent flips (origin 0 on this board: the position is
+        // identity, the suppression carrying it), the selection survives.
+        comp.apply_log(d.log());
+        comp.pointer_down(render::Point::new(396.0, 218.0));
+        comp.pointer_up(render::Point::new(396.0, 218.0));
+        let click = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("the pickup click commits");
+        d.deliver(&click)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        let parent = d
+            .machine
+            .checkout
+            .attr_values(seed.shape_a, ids.morph_parent)
+            .into_iter()
+            .next()
+            .expect("parent");
+        assert_eq!(ref_of(&parent), screen, "the shape mounted on the screen");
+        assert_eq!(
+            shape_pos(&d, seed.shape_a),
+            (260.0, 40.0),
+            "identity conversion at origin 0 (the suppression carried it)"
+        );
+        assert_eq!(
+            selected_of(&mut d),
+            Some(seed.shape_a),
+            "the pickup leaves the selection alone"
+        );
+
+        // The screen frame opted in like any other, the ring riding it.
+        comp.apply_log(d.log());
+        let frame_a = d.frame_of[&seed.shape_a];
+        assert!(
+            comp.captures(frame_a, "ui.event.moved"),
+            "the screen frame opts into the move gesture"
+        );
+        let hit = comp.pointer_down(render::Point::new(280.0, 60.0));
+        assert_eq!(
+            d.owners[&hit.expect("the press routes")],
+            seed.shape_a,
+            "the screen morph is pressable"
+        );
+        d.deliver(&comp.take_events()[0])
+            .expect("delivery runs")
+            .delivered_or_panic();
+        comp.pointer_move(render::Point::new(300.0, 80.0));
+        comp.pointer_up(render::Point::new(300.0, 80.0));
+        let moved = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Moved(_)))
+            .expect("the drag commits the move");
+        d.deliver(&moved)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        assert_eq!(
+            shape_pos(&d, seed.shape_a),
+            (280.0, 60.0),
+            "the screen morph dragged (screen coordinates)"
+        );
+
+        // The palette is exempt (its view carries view.palette): a press on
+        // it stays view-bound — never a machinery selection — and its
+        // dispatch still runs in select mode.
+        comp.apply_log(d.log());
+        comp.pointer_down(render::Point::new(404.0, 108.0));
+        comp.pointer_up(render::Point::new(404.0, 108.0));
+        let click = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("the palette click commits");
+        d.deliver(&click)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        assert_eq!(
+            selected_of(&mut d),
+            Some(seed.shape_a),
+            "the palette never selects itself"
+        );
+        d.render().expect("render");
+
+        // Chrome is exempt: the palette's own grip drags through its VIEW
+        // handler in select mode (the grabber-exact opt-in, ADR-0061), the
+        // mode rows still dispatch, and the press on the inert gallery
+        // morph selects it — the assembly's pointer.down opt-in making
+        // inert morphs pressable.
+        let insp_pos = |d: &Driver| -> (f64, f64) {
+            let v = d
+                .machine
+                .checkout
+                .attr_values(seed.inspector, ids.morph_position)
+                .into_iter()
+                .next()
+                .expect("position");
+            stored_pair(&ids, &v).expect("a point")
+        };
+        comp.apply_log(d.log());
+        comp.pointer_down(render::Point::new(400.0, 12.0));
+        comp.pointer_up(render::Point::new(420.0, 24.0));
+        let moved = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Moved(_)))
+            .expect("the grip's own opt-in commits");
+        d.deliver(&moved)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        assert_eq!(
+            insp_pos(&d),
+            (356.0, 20.0),
+            "the chrome grip drags in select mode (view handler, not machinery)"
+        );
+
+        comp.apply_log(d.log());
+        let gallery = id(&d.machine, "demo.morph.graphics.gallery").expect("ident");
+        let hit = comp.pointer_down(render::Point::new(100.0, 100.0));
+        assert_eq!(
+            d.owners[&hit.expect("the inert morph captures the press")],
+            gallery,
+            "the assembly made the inert morph pressable"
+        );
+        d.deliver(&comp.take_events()[0])
+            .expect("delivery runs")
+            .delivered_or_panic();
+        assert_eq!(
+            selected_of(&mut d),
+            Some(gallery),
+            "inert morphs select in select mode"
+        );
+        d.render().expect("render");
+
+        // Back to browse through the palette's own dispatch: the mode row's
+        // click still routes to the chrome (exempt), the assembly reverts
+        // (frames lose the opt-in, the ring drops).
+        comp.apply_log(d.log());
+        // the chrome moved with its grip drag (356, 20): the browse row's
+        // screen point moves with it — frame-local (30, 32)
+        comp.pointer_down(render::Point::new(386.0, 52.0));
+        comp.pointer_up(render::Point::new(386.0, 52.0));
+        let click = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("the browse-row click commits");
+        d.deliver(&click)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        let mode = d
+            .machine
+            .checkout
+            .attr_values(screen, mode_attr)
+            .into_iter()
+            .next()
+            .expect("the mode set");
+        assert_eq!(
+            ref_of(&mode),
+            id(&d.machine, "screen.mode.browse").expect("ident")
+        );
+        comp.apply_log(d.log());
+        assert!(
+            !comp.captures(frame_a, "ui.event.moved"),
+            "browse mode reverts the frame opt-in"
+        );
+        assert_eq!(
+            comp.section(frame_a).expect("frame a").children.len(),
+            1,
+            "the ring drops with the mode"
+        );
+    }
+
     impl Delivery {
         fn delivered_or_panic(&self) {
             assert!(matches!(self, Delivery::Delivered(_)), "{self:?}");
@@ -3085,7 +3755,7 @@ mod tests {
             .next()
             .expect("the row selected the morph behind it");
         assert_eq!(ref_of(&sel), seed.shape_a);
-        assert_eq!(picked_of(&mut d), "picked: alpha");
+        assert_eq!(selected_of(&mut d), Some(seed.shape_a), "picked: alpha");
     }
 
     // ------------------------------------------------------------------

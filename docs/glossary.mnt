@@ -1272,6 +1272,34 @@ view.render(
     db.constraint(db.constraint.one())
 )
 
+view.palette(
+    db.id("01a2400a-0000-7000-8000-0000000000e1")
+    db.doc([
+        text.para([
+            "The palette marker: a ",
+            text.code("view()"),
+            "-carried attr whose presence declares the view a mode palette -- the modal interaction's own surface (",
+            text.code("screen.mode"),
+            "'s rows and actions; ",
+            text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
+            ", decision 8 as amended). The select-mode machinery exempts morphs presenting a palette-carrying view: their presses stay view-bound, so the palette's rows keep dispatching (a masked click could never switch back to browse) and the palette never selects itself, while every other morph -- board and screen alike -- is machinery-managed (selectable at the press, draggable by the move commit, ringed). The value is the attr's own 0-item box; present is the signal."
+        ])
+        text.para([
+            "Data, not machinery hardcoding: the driver's policy reads the marker like any attr, so a future palette is a view that carries it, and non-demo sessions are unaffected."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+
+    test()::
+        uuid.now(v)
+        db.transact(_, [[v, view.palette(), view.palette()]])
+        test.ok(db.datom(v, view.palette(), view.palette()))
+        test.fail(db.datom(view.button(), view.palette(), _))
+    end
+)
+
 view.handle(
     db.id("01a1fb3b-569b-719d-a96c-5c0d9bdc8961")
     db.doc([
@@ -2442,6 +2470,111 @@ screen.select(
     end
 )
 
+screen.mode(
+    db.id("01a2400a-0000-7000-8000-0000000000a1")
+    db.doc([
+        text.para([
+            "The screen's interaction mode: which half of the modal palette's contract the presentation is in -- ",
+            text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
+            ". The value is one of the two mode boxes, ",
+            text.code("screen.mode.browse()"),
+            " or ",
+            text.code("screen.mode.select()"),
+            ", written by ",
+            text.code("screen.mode.set"),
+            ". Browse: clicks interact with views under the standing rules -- buttons fire, fields take the caret. Select: a press on a board morph selects it, a drag moves it, and the display machinery implements both -- views never read the mode."
+        ])
+        text.para([
+            "Absent is browse -- the ordinary-signal convention, so a session predating the attr boots unchanged. Database state, not display state: the mode survives reload, replays to every window through the ordinary message log, and rides the same undo story as every command."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+)
+
+screen.mode.browse(
+    db.id("01a2400a-0000-7000-8000-0000000000a2")
+    db.doc([
+        text.para([
+            "The browse mode: the default interaction mode (",
+            text.link(screen.mode()),
+            " -- absent reads as this box). Clicks interact with views; the machinery implements nothing modal. The palette's mode row executes ",
+            text.code("screen.mode.set"),
+            " with it. See ",
+            text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
+            "."
+        ])
+    ])
+    db.schema(value())
+)
+
+screen.mode.select(
+    db.id("01a2400a-0000-7000-8000-0000000000a3")
+    db.doc([
+        text.para([
+            "The select mode: the modal palette's editing mode (",
+            text.link(screen.mode()),
+            "). A press on a board morph selects it -- the machinery executing ",
+            text.code("screen.select"),
+            " at the press -- a drag moves it (the ",
+            text.code("ui.event.moved"),
+            " commit executing ",
+            text.link(morph.place()),
+            "), and view-bound delivery to plane children is masked: no view handler runs, so buttons do not fire and fields take no caret. Chrome is exempt -- the palette keeps its grip and dispatch, the plane keeps pan-on-empty. See ",
+            text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
+            "."
+        ])
+    ])
+    db.schema(value())
+)
+
+screen.mode.set(
+    db.id("01a2400a-0000-7000-8000-0000000000a4")
+    db.doc([
+        text.para([
+            "Set the screen's interaction mode: ",
+            text.code("screen.mode.set(screen, mode)"),
+            " writes the mode box to the screen's ",
+            text.link(screen.mode()),
+            " (",
+            text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
+            "). The standard command shape: the retract carried, unchanged values writing nothing (the ",
+            text.code("screen.select"),
+            " no-op suppression), one command, one transaction. The palette's mode rows execute it; nothing else needs to."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([screen(), value()])
+
+    db.command.batch(batch, scr, mode)::
+        try db.datom(scr, screen.mode(), mode)
+        then batch = []
+        else
+            try db.datom(scr, screen.mode(), old)
+            then batch = [
+                [db.op.retract(), scr, screen.mode(), old]
+                [db.op.assert(), scr, screen.mode(), mode]
+            ]
+            else batch = [[db.op.assert(), scr, screen.mode(), mode]]
+            end
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        db.command.execute(_, screen.mode.set(s, screen.mode.select()))
+        test.ok(db.datom(s, screen.mode(), screen.mode.select()))
+        db.command.execute(_, screen.mode.set(s, screen.mode.select()))
+        test.ok(db.datom(s, screen.mode(), screen.mode.select()))
+        db.datom(screen.mode.set(), db.command.batch(), clause)
+        apply([batch, s, screen.mode.select()], clause)
+        test.eq([], batch)
+        db.command.execute(_, screen.mode.set(s, screen.mode.browse()))
+        test.ok(db.datom(s, screen.mode(), screen.mode.browse()))
+    end
+)
+
 screen.move(
     db.id("01a23309-f93a-76ee-898c-3c730d3ac001")
     db.doc([
@@ -2851,6 +2984,59 @@ morph.parent(
     db.schema(db.attr())
     db.attr.type(union(board(), screen(), morph()))
     db.constraint(db.constraint.one())
+)
+
+morph.place(
+    db.id("01a2400a-0000-7000-8000-0000000000b1")
+    db.doc([
+        text.para([
+            "Place a morph: ",
+            text.code("morph.place(morph, pt)"),
+            " writes pt as the morph's ",
+            text.link(morph.position()),
+            " -- the move commit's standard writer, promoted from the demo chrome's ",
+            text.code("demo.inspector.place"),
+            " when the modal palette's select mode made the machinery a second committer (",
+            text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
+            "; ",
+            text.link("adr/0061-pure-local-move-gesture.md", ["ADR-0061"]),
+            " -- pt is the drag frame's new position the ",
+            text.code("ui.event.moved"),
+            " commit carries, in the frame's parent's coordinates: chrome reads it straight in as ",
+            text.code("morph.position"),
+            ", board morphs likewise -- parent-relative in both). One commit per gesture, the browser having painted the drag provisionally; the chrome grip's handler executes the same command in-language."
+        ])
+        text.para([
+            "Unchanged values write nothing: the same-EAV retract/assert pair nets to absence, so a press-release (a zero-delta commit the compositor suppresses anyway) stays inert. Constraint-one discipline: the previous position retracts explicitly before the new one asserts. One command, one transaction."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([morph(), ui.position()])
+
+    db.command.batch(batch, morph, ui.position(nx, ny))::
+        try db.datom(morph, morph.position(), point(nx, ny))
+        then batch = []
+        else
+            db.datom(morph, morph.position(), previous)
+            batch = [
+                [db.op.retract(), morph, morph.position(), previous]
+                [db.op.assert(), morph, morph.position(), point(nx, ny)]
+            ]
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [[m, morph.position(), point(10.0, 10.0)]])
+        db.command.execute(_, morph.place(m, ui.position(30.0, 20.0)))
+        test.ok(db.datom(m, morph.position(), point(30.0, 20.0)))
+        db.datom(morph.place(), db.command.batch(), clause)
+        apply([batch, m, ui.position(30.0, 20.0)], clause)
+        test.eq([], batch)
+        db.command.execute(_, morph.place(m, ui.position(31.0, 20.0)))
+        test.ok(db.datom(m, morph.position(), point(31.0, 20.0)))
+        test.fail(db.datom(m, morph.position(), point(30.0, 20.0)))
+    end
 )
 
 ui.primitive(
@@ -4584,6 +4770,24 @@ ui.style.shadow(
     ui.style.fill_color(color.foreground())
     ui.style.fill_pattern(ui.pattern.dither50())
 )
+ui.style.selection(
+    db.id("01a2400a-0000-7000-8000-0000000000c1")
+    db.doc([
+        text.para([
+            "The selection-ring style: a 2px stroke in the theme's ",
+            text.code("color.foreground()"),
+            " slot, no fill, square corners -- the display driver's ring around the selected morph's frame in select mode (",
+            text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
+            "): the chrome shadow's mechanic (a machinery sibling computed from database state, ",
+            text.link("adr/0057-screen-chrome-drop-shadow.md", ["ADR-0057"]),
+            ") painting over the frame's content edge. The theme resolves at draw time, so a theme switch recolors every ring."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(2.0)
+)
+
 ui.style.button(
     db.id("01a23309-f93a-76ee-898c-3c75b00929da")
     db.doc([

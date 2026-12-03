@@ -355,13 +355,25 @@ impl Compositor {
             kind: EventKind::PointerUp(local),
         });
         let delta = Point::new(world.x - self.grab_press.x, world.y - self.grab_press.y);
-        if delta != Point::default()
-            && self
-                .sections
-                .get(&grab)
-                .is_some_and(|s| s.captures("ui.event.moved"))
-        {
-            if let Some(frame) = self.drag_frame(&flats, grab) {
+        // The move gesture's opt-in (ADR-0061 decision 1, amended by
+        // ADR-0070 decision 4): the grabber capturing `ui.event.moved` —
+        // the grip's grabber-exact reading — or its drag frame capturing
+        // it (select mode opts plane-child frames in; a press on a view
+        // section inside a board morph grabs the inner section, and the
+        // modal drag is the morph's). Browse mode is unchanged: frames
+        // never carry `moved` there (the union skip stands).
+        let frame = self.drag_frame(&flats, grab);
+        let moved_opt_in = self
+            .sections
+            .get(&grab)
+            .is_some_and(|s| s.captures("ui.event.moved"))
+            || frame.is_some_and(|f| {
+                self.sections
+                    .get(&f)
+                    .is_some_and(|s| s.captures("ui.event.moved"))
+            });
+        if delta != Point::default() && moved_opt_in {
+            if let Some(frame) = frame {
                 if let Some(frame_section) = self.sections.get(&frame) {
                     let moved = Point::new(
                         frame_section.position.x + delta.x,
@@ -463,6 +475,28 @@ impl Compositor {
     pub fn gesture_frame(&mut self, id: Id) -> Option<Id> {
         let flats = self.flatten();
         self.drag_frame(&flats, id)
+    }
+
+    /// The press's move-gesture opt-in, generalized (ADR-0070 decision 4's
+    /// amendment of ADR-0061 decision 1): the drag frame when the grabbed
+    /// section itself captures `ui.event.moved` (the grip — grabber-exact)
+    /// or when its drag frame captures it (select mode opts plane-child
+    /// frames in, and a press on a view section inside the morph grabs the
+    /// inner section). None — no drag begins — otherwise.
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn move_drag_frame(&mut self, id: Id) -> Option<Id> {
+        if self
+            .sections
+            .get(&id)
+            .is_some_and(|s| s.captures("ui.event.moved"))
+        {
+            return self.gesture_frame(id);
+        }
+        let frame = self.gesture_frame(id)?;
+        self.sections
+            .get(&frame)
+            .is_some_and(|s| s.captures("ui.event.moved"))
+            .then_some(frame)
     }
 
     /// Whether a section captures an event kind (or the wildcard

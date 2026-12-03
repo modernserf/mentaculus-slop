@@ -286,6 +286,11 @@ pub extern "C" fn ment_session_new(log_ptr: *const u8, log_len: u32, dev: u32) -
         // A stored screen predating a newly required attr gains the seed's
         // default (the probe/re-land above put the vocabulary in place).
         return fail(e);
+    } else if let Err(e) = crate::runtime::repair_palette(&mut driver.machine) {
+        // A stored palette view predating the view.palette marker gains it
+        // (the select-mode machinery's exemption reads the marker; without
+        // it the palette would go dead in select mode).
+        return fail(e);
     }
     if let Err(e) = driver.render() {
         return fail(format!("first render failed: {e}"));
@@ -818,6 +823,18 @@ pub unsafe extern "C" fn ment_compositor_captures(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ment_compositor_gesture_frame(c: *mut WebCompositor, id: Id) -> Id {
     with_comp(c, |wc| wc.comp.gesture_frame(id)).unwrap_or(0)
+}
+
+/// The press's move-gesture opt-in, generalized (ADR-0070 decision 4): the
+/// drag frame when the grabbed section itself captures `ui.event.moved`
+/// (the grip — grabber-exact, ADR-0061) or when its drag frame captures it
+/// (select mode opts plane-child frames in). 0 when no drag begins.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_move_drag_frame(c: *mut WebCompositor, id: Id) -> Id {
+    with_comp(c, |wc| wc.comp.move_drag_frame(id)).unwrap_or(0)
 }
 
 /// A pure-local scroll commit (ADR-0055 decision 6): the browser pans

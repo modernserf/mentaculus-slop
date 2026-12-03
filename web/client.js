@@ -276,8 +276,12 @@ canvas.addEventListener('pointerdown', (e) => {
     pan.dragging = true;
     pan.startX = x;
     pan.startY = y;
-  } else if (hit && comp.captures(hit, 'ui.event.moved')) {
-    const frame = comp.gestureFrame(hit);
+  } else if (hit) {
+    // The move gesture's opt-in, generalized (ADR-0070 decision 4): the
+    // grabber capturing ui.event.moved (the grip — grabber-exact, ADR-0061)
+    // or its drag frame capturing it (select mode opts plane-child frames
+    // in, so a press over a view section drags the morph).
+    const frame = comp.moveDragFrame(hit);
     if (frame) {
       drag.active = true;
       drag.frame = frame;
