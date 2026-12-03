@@ -5708,11 +5708,18 @@ pub(crate) fn decode_write_triples(
         if *t_id != crate::idents::LIST || triple_items.len() != 3 {
             return Err(bad(item.type_name()));
         }
-        let (Some(e), Some(a)) = (triple_items[0].ref_id(), triple_items[1].ref_id()) else {
-            let offending = if triple_items[0].ref_id().is_none() {
-                &triple_items[0]
+        // Slots deref before the shape checks: a variable bound only through
+        // a trail chain (an effect's output landing on the unification root
+        // — ADR-0066) materializes to an intermediate link, and a raw read
+        // would misreport the slot as an unbound var. A slot that derefs to
+        // a ref is taken; one that bottoms out unbound still rejects.
+        let e_val = deref_value(subst, &triple_items[0]);
+        let a_val = deref_value(subst, &triple_items[1]);
+        let (Some(e), Some(a)) = (e_val.ref_id(), a_val.ref_id()) else {
+            let offending = if e_val.ref_id().is_none() {
+                &e_val
             } else {
-                &triple_items[1]
+                &a_val
             };
             return Err(bad(offending.type_name()));
         };
@@ -5780,11 +5787,16 @@ pub(crate) fn decode_op_batch(
             },
             _ => return Err(bad(quad_items[0].type_name())),
         };
-        let (Some(e), Some(a)) = (quad_items[1].ref_id(), quad_items[2].ref_id()) else {
-            let offending = if quad_items[1].ref_id().is_none() {
-                &quad_items[1]
+        // Same deref discipline as decode_write_triples (ADR-0066): a var
+        // bound through a trail chain materializes to an intermediate link,
+        // so the entity and attr slots deref like the op slot does.
+        let e_val = deref_value(subst, &quad_items[1]);
+        let a_val = deref_value(subst, &quad_items[2]);
+        let (Some(e), Some(a)) = (e_val.ref_id(), a_val.ref_id()) else {
+            let offending = if e_val.ref_id().is_none() {
+                &e_val
             } else {
-                &quad_items[2]
+                &a_val
             };
             return Err(bad(offending.type_name()));
         };

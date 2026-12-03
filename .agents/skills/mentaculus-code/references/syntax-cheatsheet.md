@@ -44,7 +44,7 @@ Distilled from `docs/language.md` (authoritative), `docs/database.md`, `docs/std
 
 ## Clauses and patterns
 
-- Anonymous literal: `[p1, p2]:: body end` — body is a predicate sequence (newline/comma separated). Named: `some.name(args):: body end`. Effects (`uuid.now`, `random`) bind **body** vars only — an effect targeting a head parameter leaves it unbound for the body's later goals; bind a fresh var and alias (`uuid.now(fresh_s), ..., s = fresh_s`).
+- Anonymous literal: `[p1, p2]:: body end` — body is a predicate sequence (newline/comma separated). Named: `some.name(args):: body end`. Effects (`uuid.now`, `random`) bind through unification (ADR-0066): the drawn value lands on the binding root, so a head slot can be an effect's target directly (`uuid.now(s)` for a head param `s`) — the caller sees the value and store-side reads deref the clause slot's trail link. A slot that bottoms out unbound still fails the send or throws at the store's decode (assert never binds).
 - Repeated free names co-refer: `same.pair(x, x)` is an equality constraint. `_` is fresh per occurrence.
 - Anonymous literals **capture lexically** (a free name that resolves in the enclosing scope at lowering is captured); a name first occurring inside the clause is clause-local. Named definitions are global and capture nothing. Clause values are environment-free.
 - Patterns are ordinary expressions — no separate pattern grammar. Structure matching is term nesting (box/list/map literals, arity must match); name matching is entity-id identity, never strings; literals are exact (`1` never matches `1.0`; strings byte-exact); box-pattern heads are idents — no head wildcards; map patterns match exact key sets with ground keys.

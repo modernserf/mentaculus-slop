@@ -3804,21 +3804,21 @@ test.screen(
     db.id("01a239df-929b-7a2f-b788-16495ed21ba7")
     db.doc([
         text.para([
-            "The interaction-test fixture: ", text.code("test.screen(screen, board, width, height)"), " mints a screen and its presented board and transacts the screen's required attrs — ", text.code("screen.size"), ", ", text.code("screen.board"), ", ", text.code("screen.origin"), " at the origin. The mints bind fresh body vars aliased to the head slots at the end — an effect cannot bind a head-aliased slot directly (", text.link("language.md § Dynamic Scope & Nonlocal Flow", ["Dynamic Scope in language.md"]), "). The test mints its own morphs against the returned board; the ", text.link(view.button()), " and ", text.link(view.query()), " tests are the consumers, and the runner's per-test rollback (", text.link("adr/0064-test-runner-rollback.md", ["ADR-0064"]), ") makes the minted fixture free to share."
+            "The interaction-test fixture: ", text.code("test.screen(screen, board, width, height)"), " mints a screen and its presented board and transacts the screen's required attrs — ", text.code("screen.size"), ", ", text.code("screen.board"), ", ", text.code("screen.origin"), " at the origin. The mints target the head slots directly (",
+            text.link("adr/0066-effect-binding-derefs.md", ["ADR-0066"]),
+            ": an effect's binding lands on the unification root, and the store's reads deref through the trail link the clause's own slot carries). The test mints its own morphs against the returned board; the ", text.link(view.button()), " and ", text.link(view.query()), " tests are the consumers, and the runner's per-test rollback (", text.link("adr/0064-test-runner-rollback.md", ["ADR-0064"]), ") makes the minted fixture free to share."
         ])
     ])
     db.schema(predicate())
 
     [screen, board, width, height]::
-        uuid.now(fresh_screen)
-        uuid.now(fresh_board)
+        uuid.now(screen)
+        uuid.now(board)
         db.transact(_, [
-            [fresh_screen, screen.size(), size(width, height)]
-            [fresh_screen, screen.board(), fresh_board]
-            [fresh_screen, screen.origin(), point(0.0, 0.0)]
+            [screen, screen.size(), size(width, height)]
+            [screen, screen.board(), board]
+            [screen, screen.origin(), point(0.0, 0.0)]
         ])
-        screen = fresh_screen
-        board = fresh_board
     end
 
     test()::

@@ -1603,7 +1603,13 @@ impl Machine {
             // log — display-style render to the output sink, the ADR-0022(g)
             // stand-in's behavior delivered through the receiver chain.
             if self.idents.name(id) == Some("log") && items.len() == 1 {
-                let line = crate::interp::printer::render_display(&items[0], &self.idents);
+                // deref before rendering (ADR-0066): the payload's var may be
+                // bound only through a trail chain, and the display-style
+                // render owes the value, not the variable's name
+                let line = crate::interp::printer::render_display(
+                    &deref_value(&self.subst, &items[0]),
+                    &self.idents,
+                );
                 self.emit(format!("{line}\n"));
                 self.predicates.push_front(Predicate::Yield);
                 return Flow::Proceed;
@@ -5779,26 +5785,19 @@ span.b(
     /// table, because clause-constructed values carry the glossary's minted
     /// v7 ids rather than uuid5 derivations.
     fn run_loaded(src: &str) -> (Vec<Result<Vec<(String, Value)>, Value>>, Machine) {
-        let items = parse_top(src).expect("parse failed");
-        let mut machine = Machine::new();
+        run_loaded_with(src, "")
+    }
+
+    /// [`run_loaded`], with an appendix of DB-notation entries loaded after
+    /// the glossary — the stored-clause fixtures the effect-binding tests
+    /// dispatch against.
+    fn run_loaded_with(
+        src: &str,
+        appendix: &str,
+    ) -> (Vec<Result<Vec<(String, Value)>, Value>>, Machine) {
         let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
-        crate::glossary::load_glossary_into(
-            &mut machine.db,
-            &mut machine.checkout,
-            &glossary,
-            None,
-            crate::db::TxStamp::Fresh,
-        )
-        .expect("glossary load failed");
-        let ident_datoms: Vec<Datom> = machine
-            .checkout
-            .datoms(None, Some(crate::idents::DB_IDENT), None)
-            .collect();
-        for d in ident_datoms {
-            if let Ok(name) = d.value.resolve_string() {
-                machine.idents.register_entity(d.entity, name);
-            }
-        }
+        let mut machine = crate::glossary::load_machine_with(&[&glossary, appendix]);
+        let items = parse_top(src).expect("parse failed");
         let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower failed");
         let steps = machine
@@ -8207,5 +8206,117 @@ span.b(
         ]);
         let decoded = builtins::decode_write_triples(&m.subst, &Value::list(vec![bad_triple]));
         assert!(decoded.is_err(), "a live trail is not storable");
+    }
+
+    #[test]
+    fn effect_binding_reaches_the_store_through_a_trail_chain() {
+        // ADR-0066's regression (the sharp edge the test.screen fixture
+        // found): an effect targeting a stored clause's head slot binds the
+        // unification root — the caller's variable — leaving the clause's
+        // own slot a trail link to it. Consumers that deref resolve the
+        // chain; the store's transact decode used to read the slot raw and
+        // misreport it as an unbound var (db.error.type_mismatch "var").
+        let appendix = "fx.mint(db.id(\"a1400066-0000-4000-8000-0000000000a1\") db.doc(\"m\") \
+[screen]::\n uuid.now(screen)\n db.transact(_, [[screen, screen.size(), size(1.0, 1.0)]])\nend)\n";
+        let (steps, _m) = run_loaded_with(
+            "fx.mint(s), test.ok(db.datom(s, screen.size(), size(1.0, 1.0)))",
+            appendix,
+        );
+        assert_eq!(steps.len(), 1, "the mint commits; the datom read sees it");
+        steps[0].as_ref().expect("no throw");
+    }
+
+    #[test]
+    fn log_renders_the_chain_bound_value() {
+        // The log mechanic's display-style render derefs before printing
+        // (ADR-0066): a payload bound only through a trail chain renders as
+        // its value, not the variable's name.
+        let appendix = "fx.echo(db.id(\"a1400066-0000-4000-8000-0000000000a2\") db.doc(\"e\") \
+[out]:: uuid.now(out) log(out) end)\n";
+        let (steps, mut m) = run_loaded_with("fx.echo(X)", appendix);
+        assert_eq!(steps.len(), 1);
+        steps[0].as_ref().expect("no throw");
+        let lines = m.drain_emitted();
+        assert_eq!(lines.len(), 1, "the body's log(out) emitted once");
+        assert!(
+            lines[0].starts_with("<box:"),
+            "the render shows the drawn uuid, not the variable name: {:?}",
+            lines[0]
+        );
+    }
+
+    #[test]
+    fn decode_gates_deref_chain_bound_slots() {
+        // The store's decode gates (both decoders) deref before the shape
+        // checks (ADR-0066): a var whose subst entry points at another var
+        // that is bound decodes as that value; a chain bottoming out unbound
+        // still rejects — assert never binds. The op leg loads the glossary:
+        // the op box name-matches through the ident table.
+        let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let mut m = crate::glossary::load_machine_with(&[&glossary]);
+        let v1 = VarId::fresh();
+        let v2 = VarId::fresh();
+        let entity = crate::ids::now_v7();
+        assert!(unify_values(
+            &mut m.subst,
+            &Value::var_trail("a".into(), v1.clone()),
+            &Value::var_trail("b".into(), v2.clone())
+        ));
+        assert!(unify_values(
+            &mut m.subst,
+            &Value::var_trail("b".into(), v2),
+            &Value::box_(entity, Vec::new())
+        ));
+        let db_ident = Value::box_(crate::idents::DB_IDENT, Vec::new());
+        let triple = Value::list(vec![
+            Value::var_trail("a".into(), v1),
+            db_ident.clone(),
+            Value::int(1),
+        ]);
+        let decoded = builtins::decode_write_triples(&m.subst, &Value::list(vec![triple]))
+            .expect("the chain-bound entity slot decodes");
+        assert_eq!(decoded.len(), 1);
+        assert_eq!(decoded[0].0, entity);
+
+        // the op batch's entity/attr slots hold the same discipline
+        let op_assert = m
+            .checkout
+            .entities_by_value(
+                crate::idents::DB_IDENT,
+                &Value::string("db.op.assert".into()),
+            )
+            .first()
+            .copied()
+            .expect("db.op.assert seeded");
+        let v3 = VarId::fresh();
+        let v4 = VarId::fresh();
+        assert!(unify_values(
+            &mut m.subst,
+            &Value::var_trail("c".into(), v3.clone()),
+            &Value::var_trail("d".into(), v4.clone())
+        ));
+        assert!(unify_values(
+            &mut m.subst,
+            &Value::var_trail("d".into(), v4),
+            &Value::box_(entity, Vec::new())
+        ));
+        let quad = Value::list(vec![
+            Value::box_(op_assert, Vec::new()),
+            Value::var_trail("c".into(), v3),
+            db_ident,
+            Value::int(2),
+        ]);
+        let batch = builtins::decode_op_batch(&m.subst, &m.idents, &Value::list(vec![quad]))
+            .expect("the chain-bound entity slot decodes");
+        assert_eq!(batch[0].1, entity);
+
+        // a chain that bottoms out unbound still rejects — the gate holds
+        let unbound = VarId::fresh();
+        let bad = Value::list(vec![Value::list(vec![
+            Value::var_trail("x".into(), unbound),
+            Value::box_(crate::idents::DB_IDENT, Vec::new()),
+            Value::int(1),
+        ])]);
+        assert!(builtins::decode_write_triples(&m.subst, &bad).is_err());
     }
 }
