@@ -85,6 +85,7 @@ pub struct DemoSeed {
     pub link_text: uuid::Uuid,
     pub link_graphics: uuid::Uuid,
     pub link_buttons: uuid::Uuid,
+    pub link_repl: uuid::Uuid,
     pub text_doc: uuid::Uuid,
     pub editor: uuid::Uuid,
     pub card: uuid::Uuid,
@@ -324,6 +325,7 @@ impl Driver {
     /// The morph envelope: morph entity → its frame section's protocol id
     /// (the assembly-built table). The web rects hook ([`crate::web`]'s
     /// `ment_rects`) joins it with the compositor's section geometry.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(crate) fn frame_of(&self) -> &std::collections::HashMap<uuid::Uuid, u64> {
         &self.frame_of
     }
@@ -998,7 +1000,7 @@ enum ReplOutcome {
 // the idents (resolved per call through the db.ident records; the hot set
 // cached once per batch)
 
-struct Ids {
+pub(crate) struct Ids {
     ui_section: uuid::Uuid,
     ui_position: uuid::Uuid,
     ui_size: uuid::Uuid,
@@ -1419,6 +1421,7 @@ pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
         link_text: id(m, "demo.morph.home.link.text")?,
         link_graphics: id(m, "demo.morph.home.link.graphics")?,
         link_buttons: id(m, "demo.morph.home.link.buttons")?,
+        link_repl: id(m, "demo.morph.home.link.repl")?,
         text_doc: id(m, "demo.morph.text.showcase")?,
         editor: id(m, "demo.editor")?,
         card: id(m, "demo.morph.text.card")?,
@@ -1687,6 +1690,32 @@ pub(crate) fn render_board(board: uuid::Uuid) -> Result<(Vec<Message>, u64, Vec<
     let ids = Ids::resolve(&driver.machine)?;
     let screen = id(&driver.machine, "screen.root")?;
     present_board(&mut driver, &ids, screen, board, "screenshot board carrier")?;
+    // The viewport fits the board: the golden is the whole board page, and
+    // paint clips the plane's content to the root section's bounds (the
+    // viewport metaphor) — at the demo's 480×280 screen the page would crop.
+    // The extent transacts as the screen's size (the resize precedent's
+    // no-op suppression); chrome keeps its stored screen coordinates.
+    let (ew, eh) = presented_extent(&driver.machine, &ids, board);
+    let size_attr = id(&driver.machine, "screen.size")?;
+    let size_head = id(&driver.machine, "size")?;
+    let old = driver
+        .machine
+        .checkout
+        .attr_values(screen, size_attr)
+        .into_iter()
+        .next();
+    let new = geometry(size_head, ew, eh);
+    if old.as_ref() != Some(&new) {
+        let mut batch = Vec::new();
+        if let Some(v) = old {
+            batch.push((crate::db::Op::Retract, screen, size_attr, v));
+        }
+        batch.push((crate::db::Op::Assert, screen, size_attr, new));
+        driver
+            .machine
+            .transact(batch, Value::string("screenshot viewport fit".into()))
+            .map_err(|e| format!("{:?}", builtins::write_tx_error(e)))?;
+    }
     let msgs = driver.render()?;
     let plane = driver
         .board_plane_id()
@@ -1781,18 +1810,19 @@ mod tests {
         }
         assert!(!first.is_empty(), "the first emission is the full log");
 
-        // The frames: the home board's five morphs (welcome doc, the three
+        // The frames: the home board's six morphs (welcome doc, the four
         // links, the REPL) plus the inspector — the screen's own chrome.
         assert_eq!(
             d.board_morphs.len(),
-            5,
-            "the welcome doc, the three links, the REPL"
+            6,
+            "the welcome doc, the four links, the REPL"
         );
         assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome");
         assert!(d.frame_of.contains_key(&seed.home_doc));
         assert!(d.frame_of.contains_key(&seed.link_text));
         assert!(d.frame_of.contains_key(&seed.link_graphics));
         assert!(d.frame_of.contains_key(&seed.link_buttons));
+        assert!(d.frame_of.contains_key(&seed.link_repl));
         assert!(d.frame_of.contains_key(&seed.inspector));
         assert!(d.root_id().is_some());
         assert!(d.board_plane_id().is_some());
@@ -2141,16 +2171,16 @@ mod tests {
     #[test]
     fn pans_clamped_to_the_derived_extent() {
         // The text board's extent: the doc → (256, 344), the editor →
-        // (256, 376), the card → (368, 400), the home link → (368, 456);
-        // viewport 480×280. Page semantics: origin clamps to
-        // [0, extent − size] per axis (ADR-0055).
+        // (256, 376), the card → (368, 400), the home link → (368, 456),
+        // the gallery link → (264, 464); viewport 480×280. Page semantics:
+        // origin clamps to [0, extent − size] per axis (ADR-0055).
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
         navigate_to_text(&mut d, &seed);
 
         pan_screen(&mut d.machine, 1000.0, 1000.0).expect("pan commits");
-        assert_eq!(origin_of(&d), (0.0, 176.0), "clamped to the extent");
+        assert_eq!(origin_of(&d), (0.0, 184.0), "clamped to the extent");
         pan_screen(&mut d.machine, -50.0, -1.0).expect("pan commits");
         assert_eq!(origin_of(&d), (0.0, 0.0), "clamped to the floor");
 
@@ -2162,7 +2192,7 @@ mod tests {
 
         // Deleting content while scrolled does not auto-clamp (the page
         // metaphor): a stranded origin renders as-is.
-        pan_screen(&mut d.machine, 0.0, 176.0).expect("pan commits");
+        pan_screen(&mut d.machine, 0.0, 184.0).expect("pan commits");
         d.render().expect("render");
         d.machine
             .transact(
@@ -2178,7 +2208,7 @@ mod tests {
         d.render().expect("render");
         assert_eq!(
             origin_of(&d),
-            (0.0, 176.0),
+            (0.0, 184.0),
             "the stranded origin survives the content shrink"
         );
     }
@@ -2244,12 +2274,13 @@ mod tests {
         assert_eq!(origin_of(&d), (0.0, 0.0), "the return reset the pan");
 
         // And the presented plane now enumerates the home board's morphs
-        // (uuid order: the welcome doc, the three links, the REPL).
+        // (uuid order: the welcome doc, the four links, the REPL).
         let mut home_morphs = vec![
             seed.home_doc,
             seed.link_text,
             seed.link_graphics,
             seed.link_buttons,
+            seed.link_repl,
             seed.repl,
         ];
         home_morphs.sort_unstable();
@@ -2360,12 +2391,12 @@ mod tests {
             )
             .expect("the broken morph commits");
         let msgs = d.render().expect("the plane still renders");
-        assert_eq!(d.board_morphs.len(), 6, "six morphs presented");
+        assert_eq!(d.board_morphs.len(), 7, "seven morphs presented");
         let frames: Vec<_> = d.frame_of.values().copied().collect();
         assert_eq!(
             frames.len(),
-            6,
-            "the five healthy board frames plus the chrome rendered"
+            7,
+            "the six healthy board frames plus the chrome rendered"
         );
         for f in frames {
             assert!(d.owners.contains_key(&f));
@@ -2500,7 +2531,7 @@ mod tests {
 
         // Board frames keep plain plane children — no interleaved shadows.
         let plane_kids = comp.section(plane).expect("plane").children.clone();
-        assert_eq!(plane_kids.len(), 6, "six board frames");
+        assert_eq!(plane_kids.len(), 7, "seven board frames");
         for kid in &plane_kids {
             assert!(
                 d.owners.contains_key(kid),
@@ -2581,8 +2612,8 @@ mod tests {
         let frames: Vec<_> = d.frame_of.values().copied().collect();
         assert_eq!(
             frames.len(),
-            6,
-            "the five board frames plus the inspector — nothing for the broken chrome"
+            7,
+            "the six board frames plus the inspector — nothing for the broken chrome"
         );
         assert!(
             !d.frame_of.contains_key(&broken),

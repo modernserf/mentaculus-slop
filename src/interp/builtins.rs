@@ -5894,7 +5894,8 @@ pub fn db_command_commit3(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) 
 // entity targets synthesize their labels from `db.ident` (ADR-0035);
 // unresolved names render as the empty label — inert per the vocabulary's
 // own ruling. Layout is derived from the published metrics (ADR-0056) and
-// pinned by the doc golden (docs/screenshots/doc.bmp).
+// pinned by the doc gallery's board golden
+// (docs/screenshots/gallery/doc.bmp, ADR-0065).
 
 /// The doc view's layout constants (ADR-0056): the sizes the
 /// `ui.doc.style.*` entities carry — body 1×, headings 2× of the app face's

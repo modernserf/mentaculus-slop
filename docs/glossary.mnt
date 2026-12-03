@@ -8008,7 +8008,7 @@ ui.doc.view(
             text.code("db.ident"),
             "; unresolved names render inert. Layout derives from the published metrics (",
             text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
-            "): body roles at 1× (16px line height), headings at 2× (32px), block gaps and heading extras one body line, item indent two body lines with a drawn 3/8-line bullet dash — pinned by the doc golden (docs/screenshots/doc.bmp). Engine-side because run-aware wrapping is hot layout (the Tier-K stance): the measurement/wrap primitives it uses internally are the future in-language surface."
+            "): body roles at 1× (16px line height), headings at 2× (32px), block gaps and heading extras one body line, item indent two body lines with a drawn 3/8-line bullet dash — pinned by the doc gallery's board golden (docs/screenshots/gallery/doc.bmp, ADR-0065). Engine-side because run-aware wrapping is hot layout (the Tier-K stance): the measurement/wrap primitives it uses internally are the future in-language surface."
         ])
     ])
     db.schema(predicate.builtin())

@@ -518,22 +518,26 @@ mod tests {
             goldens.iter().map(|g| g.path.as_str()).collect::<Vec<_>>(),
             vec![
                 "docs/screenshots/demo.bmp",
-                "docs/screenshots/doc.bmp",
                 "docs/screenshots/gallery/button.bmp",
-                "docs/screenshots/query.bmp",
-                "docs/screenshots/repl.bmp",
-                "docs/screenshots/source.bmp"
+                "docs/screenshots/gallery/doc.bmp",
+                "docs/screenshots/gallery/query.bmp",
+                "docs/screenshots/gallery/repl.bmp",
+                "docs/screenshots/gallery/source.bmp",
+                "docs/screenshots/gallery/views.bmp"
             ]
         );
-        // each carrier is the named entity, with the right kind: five morph
-        // goldens and the ADR-0065 gallery board
+        // each carrier is the named entity, with the right kind: the card
+        // view's morph golden — the suite's reserved isolated view-contract
+        // pin (the pattern-fill and chrome pixel probes) — and the six
+        // gallery boards (ADR-0065)
         let names = [
             ("demo.morph.graphics.gallery", Carrier::Morph),
-            ("demo.morph.text.showcase", Carrier::Morph),
             ("demo.board.gallery.button", Carrier::Board),
-            ("demo.morph.graphics.query", Carrier::Morph),
-            ("demo.morph.repl", Carrier::Morph),
-            ("demo.morph.graphics.source", Carrier::Morph),
+            ("demo.board.gallery.doc", Carrier::Board),
+            ("demo.board.gallery.query", Carrier::Board),
+            ("demo.board.gallery.repl", Carrier::Board),
+            ("demo.board.gallery.source", Carrier::Board),
+            ("demo.board.gallery.views", Carrier::Board),
         ];
         assert_eq!(goldens.len(), names.len());
         for (golden, (name, kind)) in goldens.iter().zip(names) {
