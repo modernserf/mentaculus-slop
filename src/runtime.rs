@@ -3933,9 +3933,11 @@ mod tests {
         // selectable at the press, draggable by the move commit, ringed.
         // The parent flips (origin 0 on this board: the position is
         // identity, the suppression carrying it), the selection survives.
+        // The press is frame-local (28, 236): the pick button at x 12–44
+        // on the shared actions row y 224–248.
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(396.0, 218.0));
-        comp.pointer_up(render::Point::new(396.0, 218.0));
+        comp.pointer_down(render::Point::new(364.0, 244.0));
+        comp.pointer_up(render::Point::new(364.0, 244.0));
         let click = comp
             .take_events()
             .into_iter()

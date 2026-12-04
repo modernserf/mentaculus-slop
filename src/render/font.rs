@@ -411,3 +411,23 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod tmp_label_measure {
+    use super::*;
+    #[test]
+    fn measure_button_labels() {
+        let style = crate::render::scene::TextStyle {
+            font_face: "headline".into(),
+            font_size: 16.0,
+            font_style: vec![],
+            text_color: crate::render::scene::Color::Foreground,
+        };
+        let m = metrics_for(&style);
+        for t in [
+            "home", "back", "fwd", "pick up", "put down", "pick", "put", "copy", "close",
+        ] {
+            println!("{:>9}: {:.1}px", t, measure(t, &m));
+        }
+    }
+}
