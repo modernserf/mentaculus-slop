@@ -450,9 +450,22 @@ impl Driver {
                 None => (0.0, 0.0),
             };
             let (ew, eh) = presented_extent(m, &ids, board_id);
+            // The resize rings (ADR-0074) wrap the outermost morphs: in
+            // select mode the plane grows by the stroke so their low/right
+            // bands paint inside the plane's clip. pan_screen pads the pan
+            // clamp to match (the client's pre-clamp reads this plane's
+            // size, so the two arithmetics must agree).
+            let ring_pad = if select_mode {
+                render::RESIZE_RING_STROKE
+            } else {
+                0.0
+            };
             let mut plane = PropBuilder::new();
             plane.set(ids.sec_position, geometry(ids.ui_position, -ox, -oy));
-            plane.set(ids.sec_size, geometry(ids.ui_size, ew, eh));
+            plane.set(
+                ids.sec_size,
+                geometry(ids.ui_size, ew + ring_pad, eh + ring_pad),
+            );
             // The plane's capture set (ADR-0055 decision 6): presses begin
             // pan drags (the compositor's grab), scroll commits pan — both
             // machinery-handled; the driver drops what it does not pan on.
@@ -1882,7 +1895,16 @@ pub fn pan_screen(m: &mut Machine, x: f64, y: f64) -> Result<(), String> {
     let (max_x, max_y) = match &board {
         Some(b) => {
             let (ew, eh) = presented_extent(m, &ids, ref_of(b));
-            ((ew - vw).max(0.0), (eh - vh).max(0.0))
+            // The resize rings (ADR-0074) pad the plane in select mode (the
+            // outermost rings paint inside it): the pan clamp pads to match,
+            // so the last ring band is reachable at max pan and the client's
+            // pre-clamp — which reads the plane's size — agrees.
+            let pad = if select_mode(m)? {
+                render::RESIZE_RING_STROKE
+            } else {
+                0.0
+            };
+            ((ew + pad - vw).max(0.0), (eh + pad - vh).max(0.0))
         }
         None => (0.0, 0.0),
     };
@@ -3570,6 +3592,16 @@ mod tests {
             .expect("the frame is a plane child");
         let ring = kids[idx + 1];
         let r = comp.section(ring).expect("ring");
+        // The plane grew by the stroke (ADR-0074): the outermost ring's
+        // low/right bands paint inside the plane's clip instead of cutting
+        // off at the morph bounding box.
+        let plane_size = comp.section(plane).expect("plane").size;
+        assert!(
+            plane_size.w >= r.position.x + r.size.w && plane_size.h >= r.position.y + r.size.h,
+            "the plane covers the ring: {plane_size:?} vs ring at {:?} {:?}",
+            r.position,
+            r.size
+        );
         // shape_a sits at (240, 24) sized 96×40, so the ring is (236, 20)
         // sized 104×48; the press is a fractional point in the bottom band
         // (the right band runs under the inspector chrome here).
@@ -3627,6 +3659,108 @@ mod tests {
             "the frame rect is the ring inset (whole-valued floats)"
         );
         d.render().expect("render");
+    }
+
+    #[test]
+    fn select_mode_pads_the_plane_and_the_pan_clamp() {
+        // ADR-0074: the plane grows by the ring stroke in select mode (the
+        // outermost rings paint inside the plane's clip), and the pan clamp
+        // grows to match — the last ring band is reachable at max pan, and
+        // the client's pre-clamp (which reads the plane's size from the
+        // scene) agrees with the machine's commit arithmetic.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        navigate_to_graphics(&mut d, &seed);
+        d.render().expect("render");
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let board = d
+            .machine
+            .checkout
+            .attr_values(screen, ids.screen_board)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("a presented board");
+        // A far morph gives the board an extent past the viewport, so the
+        // clamp has somewhere to go.
+        let far = uuid::Uuid::now_v7();
+        d.machine
+            .transact(
+                vec![
+                    (
+                        crate::db::Op::Assert,
+                        far,
+                        ids.morph_parent,
+                        Value::box_(board, Vec::new()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        far,
+                        ids.morph_position,
+                        geometry(ids.point, 1000.0, 1000.0),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        far,
+                        ids.morph_size,
+                        geometry(ids.size, 10.0, 10.0),
+                    ),
+                ],
+                Value::string("test: far morph".into()),
+            )
+            .expect("the far morph seeded");
+        d.render().expect("render");
+        let (ew, eh) = presented_extent(&d.machine, &ids, board);
+        assert_eq!((ew, eh), (1010.0, 1010.0), "the extent is the far morph");
+        let (vw, vh) = {
+            let size = one_attr(&d.machine, screen, ids.screen_size, "ui.screen.size")
+                .expect("screen size");
+            stored_pair(&ids, &size).expect("a size")
+        };
+        let origin = |d: &Driver| -> (f64, f64) {
+            let v = d
+                .machine
+                .checkout
+                .attr_values(screen, ids.screen_origin)
+                .into_iter()
+                .next()
+                .expect("origin");
+            stored_pair(&ids, &v).expect("a point")
+        };
+
+        // Browse: the clamp is the raw extent (page semantics).
+        pan_screen(&mut d.machine, 10_000.0, 10_000.0).expect("browse pan");
+        assert_eq!(
+            origin(&d),
+            ((ew - vw).max(0.0), (eh - vh).max(0.0)),
+            "browse clamps to the morph bounding box"
+        );
+
+        // Select: the ring stroke pads both the plane and the clamp.
+        let select = id(&d.machine, "ui.screen.mode.select").expect("ident");
+        d.machine
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    screen,
+                    ids.screen_mode,
+                    Value::box_(select, Vec::new()),
+                )],
+                Value::string("test: select mode".into()),
+            )
+            .expect("the mode set");
+        d.render().expect("render");
+        pan_screen(&mut d.machine, 10_000.0, 10_000.0).expect("select pan");
+        assert_eq!(
+            origin(&d),
+            (
+                (ew + render::RESIZE_RING_STROKE - vw).max(0.0),
+                (eh + render::RESIZE_RING_STROKE - vh).max(0.0)
+            ),
+            "select mode pads the clamp by the stroke"
+        );
     }
 
     #[test]
