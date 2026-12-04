@@ -2396,9 +2396,11 @@ view.test(
             text.link(ui.style.pass()),
             " swatch (drawn, not typeset -- the bundled face has no check glyph, the ",
             text.link(ui.doc.style.marker()),
-            " precedent) beside the test clause in canonical source form through ",
+            " precedent) beside the test's description when the attr carries one -- ",
+            text.link("adr/0072-test-description.md", ["ADR-0072"]),
+            "'s description shape, the clause's one ground string parameter -- else the test clause in canonical source form through ",
             text.link(string.render()),
-            ", cells clipping like every standard view's. A failing row takes a second band and renders the failure detail under the clause -- the failing test is the interesting row, and it gets the room."
+            ", cells clipping like every standard view's. A failing row takes a second band and renders the failure detail under the row text -- the failing test is the interesting row, and it gets the room."
         ])
         text.para([
             "The view captures nothing -- no capture set, no ",
@@ -2509,6 +2511,28 @@ view.test(
         map.get(ok(fp_style), fp, ui.rect.style())
         test.eq(ui.style.fail(), fp_style)
         detail = ui.text(_, "test clause had no solutions")
+        // a described test (ADR-0072): the description renders in place of
+        // the clause -- the parsed definition carries one string parameter
+        // and the row's text is that string
+        string.parse(rddesc, "t(\"the described subject\"):: ok() end")
+        ok(string.parse.definition(_, dclause)) = rddesc
+        uuid.now(m5)
+        uuid.now(dsubject)
+        db.transact(_, [
+            [dsubject, test(), dclause]
+            [m5, morph.view(), view.test()]
+            [m5, morph.position(), point(10.0, 360.0)]
+            [m5, morph.size(), size(240.0, 64.0)]
+            [m5, morph.parent(), board]
+            [m5, morph.value(), dsubject]
+        ])
+        apply([tree5, m5], rclause)
+        ui.section(_, kids5) = tree5
+        kids5 = [bg5, row5]
+        bg5 = ui.rect(_)
+        row5 = ui.section(_, k5)
+        k5 = [_, dlabel]
+        dlabel = ui.text(_, "the described subject")
         // an entity with no test attrs renders the empty card
         uuid.now(m3)
         uuid.now(empty)
@@ -2556,13 +2580,17 @@ view.test.row_sections(
             text.link(ui.style.pass()),
             " swatch at ",
             text.code("ui.position(4.0, 3.0)"),
-            " (8×8) and the clause text (",
+            " (8×8) and the row text at the 20-logical-pixel gutter -- the test's description when the clause carries one (",
+            text.link("adr/0072-test-description.md", ["ADR-0072"]),
+            "'s one-ground-string-parameter shape, ",
+            text.code("string(desc)"),
+            " guarding the peel), else the clause in ",
             text.link(string.render()),
-            " canonical form) at the 20-logical-pixel gutter; a failing row (the outcome unifying ",
+            " canonical form; a failing row (the outcome unifying ",
             text.code("fail(detail)"),
             ") two bands -- the ",
             text.link(ui.style.fail()),
-            " swatch, the clause, and the detail text under it at ",
+            " swatch, the row text, and the detail text under it at ",
             text.code("ui.position(20.0, 16.0)"),
             " in ",
             text.link(string.display()),
@@ -2577,8 +2605,14 @@ view.test.row_sections(
         try list.first(r, rows)
         then
             list.rest(rest, rows)
-            [clause, outcome] = r
-            string.render(clause_text, clause)
+            [test_clause, outcome] = r
+            try test_clause = clause([desc], _, _)
+                string(desc)
+            then
+                clause_text = desc
+            else
+                string.render(clause_text, test_clause)
+            end
             try outcome = fail(detail)
             then
                 string.display(detail_text, detail)
@@ -2656,12 +2690,17 @@ view.test.row_sections(
     test()::
         view.test.row_sections(
             secs,
-            [[ok(), ok()], [fail("boom"), fail("boom")]],
+            [
+                [ok(), ok()]
+                [fail("boom"), fail("boom")]
+                [clause(["the described case"], [], []), ok()]
+                [clause(["the described fail"], [], []), fail("bang")]
+            ],
             200.0,
             0.0
         )
-        list.length(2, secs)
-        secs = [pass0, failed1]
+        list.length(4, secs)
+        secs = [pass0, failed1, described2, describedfail3]
         pass0 = ui.section(pp, pk)
         map.get(ok(pp_at), pp, ui.section.position())
         test.eq(ui.position(0.0, 0.0), pp_at)
@@ -2683,6 +2722,27 @@ view.test.row_sections(
         test.eq(ui.style.fail(), fsp_style)
         ftx = ui.text(_, "fail(\"boom\")")
         fdx = ui.text(_, "boom")
+        described2 = ui.section(dp, dk)
+        map.get(ok(dp_at), dp, ui.section.position())
+        test.eq(ui.position(0.0, 42.0), dp_at)
+        map.get(ok(dp_sz), dp, ui.section.size())
+        test.eq(ui.size(200.0, 14.0), dp_sz)
+        dk = [dsw, dtx]
+        dsw = ui.rect(dsp)
+        map.get(ok(dsp_style), dsp, ui.rect.style())
+        test.eq(ui.style.pass(), dsp_style)
+        dtx = ui.text(_, "the described case")
+        describedfail3 = ui.section(gp, gk)
+        map.get(ok(gp_at), gp, ui.section.position())
+        test.eq(ui.position(0.0, 56.0), gp_at)
+        map.get(ok(gp_sz), gp, ui.section.size())
+        test.eq(ui.size(200.0, 28.0), gp_sz)
+        gk = [gsw, gtx, gdx]
+        gsw = ui.rect(gsp)
+        map.get(ok(gsp_style), gsp, ui.rect.style())
+        test.eq(ui.style.fail(), gsp_style)
+        gtx = ui.text(_, "the described fail")
+        gdx = ui.text(_, "bang")
         view.test.row_sections(none, [], 200.0, 0.0)
         test.eq([], none)
     end
@@ -5287,7 +5347,15 @@ test(
     db.id("01a1f02b-1fe5-7088-a294-e2aeb4b16511")
     db.doc([
         text.para([
-            "Defines a unit test associated with the entity."
+            "Defines a unit test associated with the entity. The attr's clause value is the test: the zero-parameter ",
+            text.code("test()"),
+            " form runs as written, and the described form -- ",
+            text.code("test(\"a description\")::"),
+            " -- carries exactly one string-literal parameter (the paren items being the clause's params) whose string is the test's description, rendered in place of the clause by ",
+            text.link(view.test()),
+            " and the gate's report lines (",
+            text.link("adr/0072-test-description.md", ["ADR-0072"]),
+            "). The description is rendering metadata, never part of a failure detail; any other parameter shape is not runnable as written."
         ])
     ])
     db.schema(db.attr())
@@ -5524,9 +5592,9 @@ test.run(
             text.code("test.run(result, predicate)"),
             " enumerates the wrapped predicate (the ",
             text.link(test.ok()),
-            " convention -- call form, inline clause literal, or a variable carrying either; a stored clause value must be the zero-parameter shape the ",
+            " convention -- call form, inline clause literal, or a variable carrying either; a stored clause value follows the ",
             text.code("test()"),
-            " attr form compiles to -- there are no call arguments to unify, so a parameterized stored clause is not runnable as written) and binds ",
+            " attr contract -- the zero-parameter shape runs as written, the one-ground-string-parameter shape is a described test whose body runs the same way, and any other parameterized clause is not runnable as written: there are no call arguments to unify) and binds ",
             text.code("result"),
             " to ",
             text.code("ok()"),
@@ -5534,7 +5602,9 @@ test.run(
             text.code("fail(detail)"),
             " otherwise -- the detail the cargo gate's verdicts verbatim: a thrown ",
             text.code("report"),
-            " renders its message slot, any other throw renders display-style, zero solutions the plain no-solutions line, a parameterized or non-runnable clause its own line. The run is side-effect-free by machinery -- db, both checkouts, the ident table, the entropy source, and scheduler residue restore around it -- so the call is a pure read and view render clauses may run tests: ",
+            " renders its message slot, any other throw renders display-style, zero solutions the plain no-solutions line, a parameterized or non-runnable clause its own line. A described test's description is rendering metadata and never part of the detail (",
+            text.link("adr/0072-test-description.md", ["ADR-0072"]),
+            "). The run is side-effect-free by machinery -- db, both checkouts, the ident table, the entropy source, and scheduler residue restore around it -- so the call is a pure read and view render clauses may run tests: ",
             text.link(view.test()),
             " is the UI, and ",
             text.link("adr/0071-ui-test-runner.md", ["ADR-0071"]),
@@ -5571,7 +5641,25 @@ test.run(
         // a parameterized stored clause is not runnable as written
         db.datom(view.source(), view.render(), c7)
         test.run(r7, c7)
-        test.eq(r7, fail("test clause has 2 parameters (expected none)"))
+        test.eq(
+            r7,
+            fail("test clause has 2 parameters (expected none, or one description string)")
+        )
+        // the description shape (ADR-0072): the string parameter is the
+        // description and the body runs
+        string.parse(rd9, "t(\"the described case\"):: ok() end")
+        ok(string.parse.definition(_, c9)) = rd9
+        test.run(r9, c9)
+        test.eq(r9, ok())
+        // a variable parameter is not the description shape: no call
+        // arguments to unify, so not runnable as written
+        string.parse(rd10, "t(x):: ok() end")
+        ok(string.parse.definition(_, c10)) = rd10
+        test.run(r10, c10)
+        test.eq(
+            r10,
+            fail("test clause has 1 parameters (expected none, or one description string)")
+        )
         // the rollback: a test's writes leave no residue (the fixture
         // mints a screen and transacts its attrs; screen.root's own
         // screen.size datom is the count the run must not change)

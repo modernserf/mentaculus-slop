@@ -6481,6 +6481,36 @@ pub fn ui_doc_view(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
     }
 }
 
+/// The test description (ADR-0072): a stored test clause whose parameters
+/// are exactly one ground string carries that string as the test's
+/// description — `test("a description"):: … end` compiles to
+/// `clause(["a description"], …)` (the paren items being the clause's
+/// params), and the runner and view render the description in place of the
+/// clause. The description is rendering metadata, not verdict text: it
+/// never prefixes a `fail(detail)`. Any other parameter shape — a variable,
+/// a non-string, two or more items — is not a description, and the
+/// parameterized clause stays not runnable as written.
+pub(crate) fn stored_test_description(v: &Value) -> Option<String> {
+    let (id, items) = v.resolve_box().ok()?;
+    if id != crate::idents::CLAUSE || items.len() != 3 {
+        return None;
+    }
+    let ValueData::Box {
+        id: head_id,
+        items: params,
+    } = &*items[0].0
+    else {
+        return None;
+    };
+    if *head_id != crate::idents::LIST || params.len() != 1 {
+        return None;
+    }
+    match &*params[0].0 {
+        ValueData::String(s) => Some(s.clone()),
+        _ => None,
+    }
+}
+
 /// The test runner's failure detail for a thrown value (ADR-0071): a
 /// `report` renders its message slot (the test clauses' shape), matched
 /// **by name** through the ident table — clause-constructed reports carry
@@ -6506,10 +6536,15 @@ pub(crate) fn test_throw_detail(m: &mut Machine, v: &Value) -> String {
 /// under ADR-0064's per-run rollback — the in-language surface of the
 /// glossary test harness's verdict loop. The wrapped predicate follows the
 /// `test.ok` convention (call form, inline clause literal, or a variable
-/// carrying either); a stored clause value must be the zero-parameter
-/// shape the `test()` attr form compiles to — there are no call arguments
-/// to unify, so a parameterized stored clause is not runnable as written
-/// (the harness's strictness, mirrored).
+/// carrying either); a stored clause value follows the `test()` attr
+/// contract (ADR-0072): the zero-parameter shape runs as written, the
+/// one-ground-string-parameter shape is a described test whose body runs
+/// the same way, and any other parameterized clause is not runnable as
+/// written (the harness's strictness, mirrored).
+///
+/// The description is rendering metadata (ADR-0072): it renders in place
+/// of the clause in the runner's report and the view's row, and never
+/// touches the verdict — `fail(detail)` carries the raw reason.
 ///
 /// The body enumerates to quiescence against a full-machine snapshot
 /// restored afterward — db, both checkouts, the ident table, the entropy
@@ -6542,15 +6577,23 @@ pub fn test_run(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
         }
         Some(match stored_clause_body(m, &d) {
             Err(thrown) => return not_runnable(m, &args[0], &thrown),
-            Ok((params, _body, ..)) if !params.is_empty() => {
-                return unify_out(
-                    m,
-                    &args[0],
-                    fail_detail(format!(
-                        "test clause has {} parameters (expected none)",
-                        params.len()
-                    )),
-                );
+            Ok((params, body, ..)) if !params.is_empty() => {
+                // ADR-0072: one ground string parameter is the description
+                // — the runner runs the body like the zero-parameter form.
+                // Any other parameterized shape has no call arguments to
+                // unify, so it is not runnable as written (a not-runnable
+                // test is a failed test).
+                if stored_test_description(&d).is_none() {
+                    return unify_out(
+                        m,
+                        &args[0],
+                        fail_detail(format!(
+                            "test clause has {} parameters (expected none, or one description string)",
+                            params.len()
+                        )),
+                    );
+                }
+                body
             }
             Ok((_, body, ..)) => body,
         })

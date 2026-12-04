@@ -85,7 +85,7 @@ Schema attrs:
 - `db.shape([t1, t2, ...])` — the positional type shape for box-valued entities; one `db.shape` per arity (carrying it is what makes the entity's instances box values).
 - Primitives declare `db.schema(value())`; builtin predicates declare `db.schema(predicate.builtin())`; DB-resident (defining) predicates declare `db.schema(predicate())`.
 
-A clause item inside an entity becomes the entity's `predicate()` attr — executable via DB dispatch (static builtins first, then session definitions, then DB-resident clauses). A `test()` attr is the entry's unit test, run by the glossary test runner:
+A clause item inside an entity becomes the entity's `predicate()` attr — executable via DB dispatch (static builtins first, then session definitions, then DB-resident clauses). A `test()` attr is the entry's unit test, run by the glossary test runner; a test attr may carry a **description** (ADR-0072) — `test("a description"):: … end`, the paren items being the clause's params, and the one-ground-string-parameter shape rendering the string in place of the clause in the view and gate reports:
 
 ```
 example.double(

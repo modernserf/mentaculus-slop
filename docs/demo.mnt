@@ -3704,26 +3704,30 @@ demo.test.specimen(
     db.id("01a23f14-56ac-7537-adc3-d4af1f7f3964")
     db.doc([
         text.para([
-            "The test gallery's specimen: a small entity with three ",
+            "The test gallery's specimen: a small entity with three described ",
             text.code("test()"),
-            " attrs -- two passing and one deliberately failing, the gallery's failing-row depiction (the tint swatch, the second band, the detail line). The cargo gate runs its tests but pins the depicted verdicts instead of the pass assertion (",
+            " attrs -- two passing and one deliberately failing, the gallery's failing-row depiction (the tint swatch, the second band, the detail line). Each attr carries a description -- ",
+            text.code("test(\"...\")::"),
+            " (",
+            text.link("adr/0072-test-description.md", ["ADR-0072"]),
+            ") -- and the rows render the descriptions in place of the clauses. The cargo gate runs its tests but pins the depicted verdicts and descriptions instead of the pass assertion (",
             text.link("adr/0071-ui-test-runner.md", ["ADR-0071"]),
             ", amended) -- an edit that changes the depicted outcome re-fails the gate. Deliberately small: every render of a ",
             text.link(view.test()),
             " morph re-runs the subject's tests, one machine rollback per test -- three is invisible; a whole-glossary subject would not be."
         ])
     ])
-    test()::
+    test("two by three is six")::
         prod = 2 * 3
         test.eq(prod, 6)
     end
 
-    test()::
+    test("concatenation joins words")::
         string.concat(s, "ment", "aculus")
         test.eq(s, "mentaculus")
     end
 
-    test()::
+    test("the deliberate fail")::
         list.length(n, [1, 2, 3])
         test.eq(n, 4)
     end
@@ -3778,7 +3782,9 @@ demo.morph.gallery.test.specimen(
             text.link(view.test()),
             " over ",
             text.code("demo.test.specimen()"),
-            " -- three passing rows, one per test attr, in datom order."
+            " -- two passing rows and one deliberately failing row, one per test attr in datom order, each row showing its test's description (",
+            text.link("adr/0072-test-description.md", ["ADR-0072"]),
+            ")."
         ])
     ])
     morph.view(view.test())

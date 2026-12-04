@@ -1711,11 +1711,15 @@ pub(crate) mod test_runner {
     use crate::interp::printer;
 
     /// One glossary test's outcome. `entity` is the tested entry's
-    /// `db.ident` name; `clause` the test clause rendered as data.
+    /// `db.ident` name; `clause` the test clause rendered as data; `desc`
+    /// the test's description when the attr carries one (ADR-0072: the
+    /// clause's one ground string parameter), None for the unnamed
+    /// `test()` form.
     #[derive(Debug)]
     pub(crate) struct TestOutcome {
         pub entity: String,
         pub clause: String,
+        pub desc: Option<String>,
         pub passed: bool,
         pub detail: Option<String>,
     }
@@ -1747,6 +1751,10 @@ pub(crate) mod test_runner {
                     .map(|s| s.to_string())
                     .unwrap_or_else(|| format!("<entity {}>", d.entity));
                 let clause = printer::render_display(&d.value, &m.idents);
+                // ADR-0072: one ground string parameter is the test's
+                // description — peeled here for the report lines, and the
+                // body below runs like the zero-parameter form's.
+                let desc = crate::interp::builtins::stored_test_description(&d.value);
                 // ADR-0064: every test runs against a snapshot of the
                 // pristine post-load machine, and its writes — db, entropy
                 // draws, ident registrations, scheduler residue — are
@@ -1761,13 +1769,16 @@ pub(crate) mod test_runner {
                         "test clause is not runnable: {}",
                         test_throw_detail(&mut m, &v)
                     )),
-                    Ok((params, _body, ..)) if !params.is_empty() => {
+                    Ok((params, _body, ..)) if !params.is_empty() && desc.is_none() => {
                         // the loader's `test()` form compiles to
                         // `clause([], …)`; a parameterized test clause has
                         // no call arguments to unify, so it is not runnable
-                        // as written
+                        // as written — the one exception being the
+                        // description shape (ADR-0072: one ground string
+                        // parameter), which `desc` already peeled and whose
+                        // body runs like the zero-parameter form's
                         Some(format!(
-                            "test clause has {} parameters (expected none)",
+                            "test clause has {} parameters (expected none, or one description string)",
                             params.len()
                         ))
                     }
@@ -1786,6 +1797,7 @@ pub(crate) mod test_runner {
                 TestOutcome {
                     entity,
                     clause,
+                    desc,
                     passed: verdict.is_none(),
                     detail: verdict,
                 }
@@ -2853,6 +2865,22 @@ splat.param(
             2,
             "the specimen depicts two passing rows: {specimen:?}"
         );
+        // ADR-0072: the specimen's tests are described — the gallery's
+        // rows carry these strings, so the pin covers them verbatim beside
+        // the verdicts. The order is EAVT datom order, which sorts
+        // same-(entity, attr) values by value: the descriptions order
+        // alphabetically, not in source order — the same order the view's
+        // rows render in.
+        let descs: Vec<_> = specimen.iter().map(|o| o.desc.as_deref()).collect();
+        assert_eq!(
+            descs,
+            vec![
+                Some("concatenation joins words"),
+                Some("the deliberate fail"),
+                Some("two by three is six")
+            ],
+            "the specimen's descriptions are the strings the golden renders: {specimen:?}"
+        );
         let failed: Vec<_> = specimen.iter().filter(|o| !o.passed).collect();
         assert_eq!(
             failed.len(),
@@ -2869,7 +2897,7 @@ splat.param(
                 o.passed,
                 "{}: {} → {}",
                 o.entity,
-                o.clause,
+                o.desc.as_deref().unwrap_or(o.clause.as_str()),
                 o.detail.as_deref().unwrap_or("")
             );
         }
