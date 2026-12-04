@@ -2941,7 +2941,7 @@ demo.board.gallery.button(
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
             "): the components catalog's first board -- one morph per parameter variant of ",
             text.link(view.button()),
-            ", the board itself the screenshot manifest's first board carrier (the golden renders the whole presented board, its canvas the board's derived extent). Reached from home's buttons link; the gallery's own first button presents the way back."
+            ", the board itself the screenshot manifest's first board carrier (the golden renders the board page alone, its canvas the board's derived extent, the viewport chrome out of the frame). Reached from home's buttons link; the gallery's own first button presents the way back."
         ])
     ])
     board.theme(demo.theme.classic())

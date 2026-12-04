@@ -17,12 +17,16 @@
 //!
 //! The manifest is the `test.screenshot` datoms: an entity carrying the
 //! attr is one golden screenshot — the value is the repository-relative
-//! path its rendered bytes are blessed at, the carrier a demo morph whose
-//! view renders in isolation (the view invocation's tree in a root section
-//! at the morph's size, themed from the parent board — the frameless frame
-//! content). The runner scans the datoms, renders each carrier, emits the
-//! tree, paints at the pinned golden scale, and byte-compares against the
-//! tracked file under `docs/screenshots/`.
+//! path its rendered bytes are blessed at. Three carriers: a demo morph
+//! whose view renders in isolation (the view invocation's tree in a root
+//! section at the morph's size, themed from the parent board — the
+//! frameless frame content), a gallery board presented and rendered
+//! through the driver assembly path with the chrome suppressed (the board
+//! page alone — ADR-0065), or the screen singleton rendered whole (chrome
+//! and presented board both, at the stored viewport). The runner scans the
+//! datoms, renders each carrier, emits the tree, paints at the pinned
+//! golden scale, and byte-compares against the tracked file under
+//! `docs/screenshots/`.
 //!
 //! Ids cross the seam by translation, not identity: the element tree is
 //! anonymous (values have no identity), so the emitter assigns sequential
@@ -58,14 +62,18 @@ pub const EYEBALL_SCALE: u32 = 4;
 
 /// Which kind of manifest carrier a golden renders. A **morph** carrier
 /// renders its view invocation in isolation (the frameless frame content);
-/// a **board** carrier renders the whole presented board through the driver
-/// assembly path (ADR-0065) — the golden canvas is the board plane's derived
-/// extent, not the viewport. The discriminator is the `board.theme` attr:
-/// boards carry it, morphs cannot.
+/// a **board** carrier renders the presented board through the driver
+/// assembly path with the chrome suppressed — the golden canvas is the
+/// board plane's derived extent, the board page alone (ADR-0065); a
+/// **screen** carrier renders the whole presented screen — chrome and
+/// board both — at the stored viewport. The discriminator is stored
+/// schema: screens carry `screen.size`, boards `board.theme`, morphs
+/// neither.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Carrier {
     Morph,
     Board,
+    Screen,
 }
 
 /// One manifest solution: the golden's carrier (rendered per [`Carrier`])
@@ -78,13 +86,15 @@ pub struct Golden {
 
 /// Scans the `test.screenshot` datoms for the manifest: an entity carrying
 /// the attr is one golden — the value is the repository-relative path; the
-/// carrier is a demo morph rendered in isolation or a gallery board
-/// rendered through the driver assembly path ([`Carrier`]). Sorted by path
-/// so the report order and the eyeball render's pick are stable regardless
-/// of entity-id order.
+/// carrier is a demo morph rendered in isolation, a gallery board rendered
+/// through the driver assembly path ([`Carrier::Board`]), or the screen
+/// singleton rendered whole ([`Carrier::Screen`]). Sorted by path so the
+/// report order and the eyeball render's pick are stable regardless of
+/// entity-id order.
 pub fn manifest(m: &mut Machine) -> Result<Vec<Golden>, String> {
     let attr = ident_of(m, "test.screenshot")?;
     let board_theme = ident_of(m, "board.theme")?;
+    let screen_size = ident_of(m, "screen.size")?;
     let mut goldens = Vec::new();
     for scene in m.checkout.entities_with(attr) {
         let vals = m.checkout.attr_values(scene, attr);
@@ -101,10 +111,12 @@ pub fn manifest(m: &mut Machine) -> Result<Vec<Golden>, String> {
             .resolve_string()
             .map_err(|_| "manifest path value is not a string")?
             .to_string();
-        let carrier = if m.checkout.attr_values(scene, board_theme).is_empty() {
-            Carrier::Morph
-        } else {
+        let carrier = if !m.checkout.attr_values(scene, screen_size).is_empty() {
+            Carrier::Screen
+        } else if !m.checkout.attr_values(scene, board_theme).is_empty() {
             Carrier::Board
+        } else {
+            Carrier::Morph
         };
         goldens.push(Golden {
             scene,
@@ -382,9 +394,11 @@ fn root_section(msgs: &[Message]) -> Result<u64, String> {
 /// Renders one manifest golden. Morph carriers go through [`emit_scene`]
 /// (canvas section: the isolated root); board carriers through
 /// [`crate::runtime::render_board`] (canvas section: the board plane, whose
-/// size is the board's derived extent). Returns the message log, the
-/// protocol id of the section whose size is the canvas, and the render's
-/// diagnostics (empty for the morph path).
+/// size is the board's derived extent); screen carriers through
+/// [`crate::runtime::render_screen`] (canvas section: the screen root, at
+/// the stored viewport). Returns the message log, the protocol id of the
+/// section whose size is the canvas, and the render's diagnostics (empty
+/// for the morph path).
 fn golden_scene(g: &Golden, m: &mut Machine) -> Result<(Vec<Message>, u64, Vec<String>), String> {
     match g.carrier {
         Carrier::Morph => {
@@ -393,6 +407,7 @@ fn golden_scene(g: &Golden, m: &mut Machine) -> Result<(Vec<Message>, u64, Vec<S
             Ok((msgs, root, Vec::new()))
         }
         Carrier::Board => crate::runtime::render_board(g.scene),
+        Carrier::Screen => crate::runtime::render_screen(g.scene),
     }
 }
 
@@ -578,6 +593,63 @@ mod tests {
             canvas.w > 0.0 && canvas.h > 0.0,
             "derived extent {canvas:?}"
         );
+        // chrome suppression (ADR-0065): the root's only child is the board
+        // plane — no shadow/frame pairs over the page, the inspector out of
+        // the frame
+        let root = root_section(&msgs).expect("the log has a root");
+        assert_eq!(
+            comp.section(root).expect("root section").children.len(),
+            1,
+            "the plane alone over the page"
+        );
+    }
+
+    #[test]
+    fn screen_carriers_render_the_whole_screen() {
+        // test.screenshot on the screen singleton (ADR-0065): the
+        // discriminator is screen.size — a screen attr no morph or board
+        // carries — and the render is the full driver screen, chrome and
+        // presented board both, the canvas the stored viewport
+        let mut m = demo_machine();
+        let screen = ident_of(&m, "screen.root").expect("screen.root ident");
+        let attr = ident_of(&m, "test.screenshot").expect("test.screenshot ident");
+        m.transact(
+            vec![(
+                crate::db::Op::Assert,
+                screen,
+                attr,
+                Value::string("docs/screenshots/screen.png".into()),
+            )],
+            Value::string("screen carrier test".into()),
+        )
+        .expect("the carrier commits");
+        let golden = manifest(&mut m)
+            .expect("manifest solves")
+            .into_iter()
+            .find(|g| g.scene == screen)
+            .expect("the screen carrier is scanned");
+        assert_eq!(golden.carrier, Carrier::Screen);
+        let (msgs, root, diagnostics) = golden_scene(&golden, &mut m).expect("the screen renders");
+        assert!(
+            diagnostics.is_empty(),
+            "screen render diagnostics: {diagnostics:?}"
+        );
+        let mut comp = Compositor::new();
+        comp.apply_log(&msgs);
+        let canvas = comp.section(root).expect("the root survives").size;
+        assert_eq!(
+            (canvas.w, canvas.h),
+            (480.0, 280.0),
+            "the canvas is the stored screen.size, not the board extent"
+        );
+        // the whole screen: plane, the inspector's shadow, its frame
+        assert_eq!(
+            comp.section(root).expect("root section").children.len(),
+            3,
+            "plane, chrome shadow, chrome frame"
+        );
+        comp.paint(canvas, GOLDEN_SCALE);
+        assert!(comp.take_warnings().is_empty(), "no compositor warnings");
     }
 
     #[test]

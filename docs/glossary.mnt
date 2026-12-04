@@ -9698,9 +9698,9 @@ test.screenshot(
     db.id("01a1f02b-1fe5-7088-a294-e2f7241d69bd")
     db.doc([
         text.para([
-            "Screenshot manifest: an entity carrying this attr names one golden screenshot -- the value is the repository path its rendered bytes are blessed at. The carrier is a demo morph -- the runner renders its view invocation in isolation (the tree in a root section at the morph's size, themed from the parent board: the frameless frame content) -- or a gallery board (",
+            "Screenshot manifest: an entity carrying this attr names one golden screenshot -- the value is the repository path its rendered bytes are blessed at. The carrier is a demo morph -- the runner renders its view invocation in isolation (the tree in a root section at the morph's size, themed from the parent board: the frameless frame content) -- a gallery board (",
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "), which the runner presents and renders through the driver assembly path, the golden's canvas the board's derived extent. Not stdlib vocabulary: the manifest is data for the Rust screenshot runner, which scans the datoms, renders each carrier, emits the element tree as protocol messages (",
+            "), which the runner presents and renders through the driver assembly path with the viewport chrome suppressed (the board page alone, the golden's canvas the board's derived extent) -- or the demo's screen singleton, which the runner renders whole: chrome and presented board both, the golden's canvas the stored viewport. Not stdlib vocabulary: the manifest is data for the Rust screenshot runner, which scans the datoms, renders each carrier, emits the element tree as protocol messages (",
             text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
             "), paints at the pinned golden scale, and byte-compares against the stored file. Bless with ",
             text.code("render-demo --bless"),

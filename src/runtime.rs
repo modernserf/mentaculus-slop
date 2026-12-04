@@ -250,8 +250,13 @@ pub struct Driver {
     /// The presented board's morphs in frame order (the plane's children).
     board_morphs: Vec<uuid::Uuid>,
     /// The screen's own morphs in frame order (the root's remaining
-    /// children — viewport-fixed chrome, ADR-0055).
+    /// children — viewport-fixed chrome, ADR-0055). Empty when chrome is
+    /// suppressed ([`Driver::set_chrome`]) — nothing presents them.
     screen_morphs: Vec<uuid::Uuid>,
+    /// Whether the assembly presents the screen's own morphs (the
+    /// viewport-fixed chrome). On by default; the screenshot manifest's
+    /// board carriers turn it off (ADR-0065).
+    chrome: bool,
     /// Root child index → owning morph, built as the assembly interleaves
     /// the chrome shadows and frames (ADR-0057): `None` for the plane slot
     /// and the shadow sections (machinery's), `Some(morph)` for frames.
@@ -296,6 +301,7 @@ impl Driver {
             reconciler: Reconciler::new(),
             board_morphs: Vec::new(),
             screen_morphs: Vec::new(),
+            chrome: true,
             root_owners: Vec::new(),
             owners: std::collections::HashMap::new(),
             frame_of: std::collections::HashMap::new(),
@@ -331,6 +337,15 @@ impl Driver {
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(crate) fn frame_of(&self) -> &std::collections::HashMap<uuid::Uuid, u64> {
         &self.frame_of
+    }
+
+    /// Sets whether the assembly presents the screen's own morphs (the
+    /// viewport-fixed chrome and its shadow/frame pairs, ADR-0057). On by
+    /// default. The screenshot manifest's board carriers turn it off: a
+    /// board golden is the board page alone, the floating chrome a viewport
+    /// artifact that would drift over every gallery page (ADR-0065).
+    pub fn set_chrome(&mut self, on: bool) {
+        self.chrome = on;
     }
 
     /// The full message log so far — first emission plus deltas. A new
@@ -405,7 +420,14 @@ impl Driver {
         board_morphs.sort_unstable();
         screen_morphs.sort_unstable();
         self.board_morphs = board_morphs.clone();
-        self.screen_morphs = screen_morphs.clone();
+        // Chrome suppression (the screenshot suite's board carriers): the
+        // enumeration stands, but nothing presents it — no shadow/frame
+        // pairs over the page, no frames in the envelope table.
+        self.screen_morphs = if self.chrome {
+            screen_morphs.clone()
+        } else {
+            Vec::new()
+        };
 
         // The board plane section (ADR-0055): positioned at −screen.origin,
         // sized to the derived extent (the bounding box over the board's
@@ -467,32 +489,35 @@ impl Driver {
             ));
             root_owners.push(None);
         }
-        for morph in &screen_morphs {
-            let exempt = palette_exempt(m, &ids, *morph)?;
-            match invoke_view(
-                m,
-                &ids,
-                *morph,
-                select_mode && !exempt,
-                select_mode && !exempt && selected == Some(*morph),
-            ) {
-                Ok(tree) => {
-                    // The chrome shadow (ADR-0057): a machinery sibling
-                    // section immediately before the frame — offset 3
-                    // logical pixels down-right, sized morph.size, capturing
-                    // nothing — so painter's order stacks overlapping chrome
-                    // and routes clicks through the exposed margin. Shadow
-                    // and frame rise and fall together: a failed invocation
-                    // drops both (the shadow of nothing renders nothing).
-                    children.push(shadow_section(m, &ids, *morph)?);
-                    root_owners.push(None);
-                    children.push(tree);
-                    root_owners.push(Some(*morph));
-                }
-                Err(why) => {
-                    containment.push(format!(
-                        "view runtime: morph {morph} render failed ({why}); its frame is dropped"
-                    ));
+        if self.chrome {
+            for morph in &screen_morphs {
+                let exempt = palette_exempt(m, &ids, *morph)?;
+                match invoke_view(
+                    m,
+                    &ids,
+                    *morph,
+                    select_mode && !exempt,
+                    select_mode && !exempt && selected == Some(*morph),
+                ) {
+                    Ok(tree) => {
+                        // The chrome shadow (ADR-0057): a machinery sibling
+                        // section immediately before the frame — offset 3
+                        // logical pixels down-right, sized morph.size,
+                        // capturing nothing — so painter's order stacks
+                        // overlapping chrome and routes clicks through the
+                        // exposed margin. Shadow and frame rise and fall
+                        // together: a failed invocation drops both (the
+                        // shadow of nothing renders nothing).
+                        children.push(shadow_section(m, &ids, *morph)?);
+                        root_owners.push(None);
+                        children.push(tree);
+                        root_owners.push(Some(*morph));
+                    }
+                    Err(why) => {
+                        containment.push(format!(
+                            "view runtime: morph {morph} render failed ({why}); its frame is dropped"
+                        ));
+                    }
                 }
             }
         }
@@ -1937,15 +1962,17 @@ pub(crate) fn present_board(
 }
 
 /// The screenshot manifest's board-carrier path (ADR-0065): the carrier
-/// board presented on a fresh disk-machine session, one full driver render.
-/// Returns the message log, the board plane's protocol id — the golden
-/// paints at the plane's size (the board's derived extent), not the
-/// viewport's, so the whole board page is visible regardless of
-/// `screen.size` — and the containment diagnostics the render surfaced (a
-/// failed view invocation paints the error box by design; the words ride
-/// the report).
+/// board presented on a fresh disk-machine session, one full driver render
+/// with the chrome suppressed ([`Driver::set_chrome`]) — the board page
+/// alone, the floating viewport chrome out of the frame. Returns the
+/// message log, the board plane's protocol id — the golden paints at the
+/// plane's size (the board's derived extent), not the viewport's, so the
+/// whole board page is visible regardless of `screen.size` — and the
+/// containment diagnostics the render surfaced (a failed view invocation
+/// paints the error box by design; the words ride the report).
 pub(crate) fn render_board(board: uuid::Uuid) -> Result<(Vec<Message>, u64, Vec<String>), String> {
     let mut driver = Driver::new(crate::glossary::load_disk_machine());
+    driver.set_chrome(false);
     let ids = Ids::resolve(&driver.machine)?;
     let screen = id(&driver.machine, "screen.root")?;
     present_board(&mut driver, &ids, screen, board, "screenshot board carrier")?;
@@ -1981,6 +2008,32 @@ pub(crate) fn render_board(board: uuid::Uuid) -> Result<(Vec<Message>, u64, Vec<
         .ok_or("the driver emitted no board plane")?;
     let diagnostics = driver.machine.drain_emitted();
     Ok((msgs, plane, diagnostics))
+}
+
+/// The screenshot manifest's screen-carrier path (ADR-0065): the whole
+/// presented screen on a fresh disk-machine session, one full driver render
+/// with the chrome up — chrome and presented board both, the golden's
+/// canvas the root section at the stored `screen.size` viewport (no fit
+/// transaction, no presentation: a screen golden is the screen as stored).
+/// The carrier must be the screen the driver presents — the `screen.root`
+/// singleton; anything else is a manifest authoring bug.
+pub(crate) fn render_screen(
+    screen: uuid::Uuid,
+) -> Result<(Vec<Message>, u64, Vec<String>), String> {
+    let mut driver = Driver::new(crate::glossary::load_disk_machine());
+    let root_entity = id(&driver.machine, "screen.root")?;
+    if screen != root_entity {
+        return Err(
+            "screen carriers render the screen the driver presents — the screen.root singleton"
+                .into(),
+        );
+    }
+    let msgs = driver.render()?;
+    let root = driver
+        .root_id()
+        .ok_or("the driver emitted no root section")?;
+    let diagnostics = driver.machine.drain_emitted();
+    Ok((msgs, root, diagnostics))
 }
 
 #[cfg(test)]
@@ -2830,6 +2883,34 @@ mod tests {
         comp.pointer_up(render::Point::new(fx + fw - 8.0, fy + 52.0));
 
         // The scene paints clean.
+        let canvas = comp.section(root).expect("root").size;
+        comp.paint(canvas, 2);
+        assert!(comp.take_warnings().is_empty(), "no compositor warnings");
+    }
+
+    #[test]
+    fn chrome_suppression_presents_nothing() {
+        // The board-golden posture (ADR-0065): with chrome suppressed the
+        // enumeration stands but nothing presents the screen's own morphs —
+        // no shadow/frame pairs over the page, no frame for the inspector,
+        // the root's only child the board plane.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.set_chrome(false);
+        d.render().expect("render");
+        assert!(d.screen_morphs.is_empty(), "nothing presents the chrome");
+        assert!(
+            !d.frame_of.contains_key(&seed.inspector),
+            "the inspector has no frame"
+        );
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let root = d.root_id().expect("root");
+        assert_eq!(
+            comp.section(root).expect("root").children.len(),
+            1,
+            "the plane alone over the page"
+        );
         let canvas = comp.section(root).expect("root").size;
         comp.paint(canvas, 2);
         assert!(comp.take_warnings().is_empty(), "no compositor warnings");
