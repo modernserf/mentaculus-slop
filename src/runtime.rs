@@ -3852,6 +3852,105 @@ mod tests {
         assert_eq!(selected_of(&mut d), Some(seed.shape_a), "picked: alpha");
     }
 
+    /// Descendant section nodes under a section id — the content probe for
+    /// the values-gallery flip test (the one-line card carries none; the
+    /// per-datom table carries one row section per datom).
+    fn count_descendant_sections(comp: &Compositor, id: u64) -> usize {
+        let mut n = 0;
+        if let Some(s) = comp.section(id) {
+            for c in &s.children {
+                n += 1 + count_descendant_sections(comp, *c);
+            }
+        }
+        n
+    }
+
+    #[test]
+    fn values_gallery_select_flips_the_specimen() {
+        // The three-way select (the values gallery, ADR-0065's stored-state
+        // discipline): standard db.command.view buttons carrying complete
+        // demo.view.set commands — a click re-points the specimen's
+        // ui.morph.view, the flip stamped like any command, the re-render
+        // walking the same value through its presentations.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        navigate_to_graphics(&mut d, &seed);
+
+        let way_in = id(&d.machine, "demo.morph.graphics.gallery.values").expect("ident");
+        let specimen = id(&d.machine, "demo.morph.gallery.value.specimen").expect("ident");
+        let entity_btn = id(&d.machine, "demo.morph.gallery.value.select.entity").expect("ident");
+        let value_btn = id(&d.machine, "demo.morph.gallery.value.select.value").expect("ident");
+        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
+        let entity_view = id(&d.machine, "db.entity.view").expect("ident");
+        let value_view = id(&d.machine, "value.view").expect("ident");
+        let view_of = |d: &Driver| -> uuid::Uuid {
+            d.machine
+                .checkout
+                .attr_values(specimen, view_attr)
+                .into_iter()
+                .next()
+                .map(|v| ref_of(&v))
+                .expect("the specimen carries its view")
+        };
+
+        // Seeded at the universal view; the way in never touches it.
+        assert_eq!(view_of(&d), value_view);
+        let frame = d.frame_of[&way_in];
+        click_frame(&mut d, frame);
+        assert_eq!(
+            view_of(&d),
+            value_view,
+            "navigation re-renders, never re-views"
+        );
+
+        // The entity select: the flip is the command's stamp, and the table
+        // actually rendered — the query definition's datom rows (failure
+        // containment would render the empty card, zero row sections).
+        let frame = d.frame_of[&entity_btn];
+        click_frame(&mut d, frame);
+        assert_eq!(
+            view_of(&d),
+            entity_view,
+            "the entity select re-pointed the view"
+        );
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let rows = count_descendant_sections(&comp, d.frame_of[&specimen]);
+        assert!(
+            rows >= 3,
+            "the datom table rendered under the flipped view ({rows})"
+        );
+
+        // Back to the source line: the one-line card, no row sections.
+        let frame = d.frame_of[&value_btn];
+        click_frame(&mut d, frame);
+        assert_eq!(view_of(&d), value_view, "flipped back");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let rows = count_descendant_sections(&comp, d.frame_of[&specimen]);
+        assert!(
+            rows <= 1,
+            "the source line is a childless card again ({rows})"
+        );
+
+        // The repro the gallery caught: clicking the mode the specimen is
+        // already in must not net the view datom to absence (the commit
+        // path sorts assert-first — the no-op suppression is the batch
+        // clause's job, ADR-0059). The view survives, the frame with it.
+        let frame = d.frame_of[&value_btn];
+        click_frame(&mut d, frame);
+        assert_eq!(
+            view_of(&d),
+            value_view,
+            "the active mode's own click is a no-op"
+        );
+        assert!(
+            d.frame_of.contains_key(&specimen),
+            "the specimen's frame survives the no-op set"
+        );
+    }
+
     // ------------------------------------------------------------------
     // the web REPL (ADR-0062): the driver's stamp-observed boundary
 

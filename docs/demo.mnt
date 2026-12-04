@@ -2785,6 +2785,84 @@ demo.view.toggle(
     end
 )
 
+// The N-way view set: the toggle's generalization -- a command that
+// re-points a morph's ui.morph.view at one named view. The values
+// gallery's three-way select rides it: three standard buttons, one
+// complete command per presentation. The general change-any-morph's-view
+// vocabulary waits for the inspector story (browser.md's open question).
+demo.view.set(
+    db.id("01a2416c-8708-76d5-9224-1397e2b60f32")
+    db.doc([
+        text.para([
+            "The demo's view set: ",
+            text.code("demo.view.set(m, v)"),
+            " re-points morph m's ",
+            text.code("ui.morph.view"),
+            " at v -- ",
+            text.code("demo.view.toggle"),
+            "'s flip with one named target instead of a pair (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "). The values gallery's three-way select is three standard ",
+            text.code("db.command.view"),
+            " buttons, each carrying the command complete -- the specimen named, the presentation chosen -- walking one value through its source text (",
+            text.link(value.view()),
+            "), its datoms (",
+            text.link(db.entity.view()),
+            "), and its vocabulary's own presentation (",
+            text.link(db.query.view()),
+            "). The batch clause reads the checkout (",
+            text.code("db.command.batch"),
+            "'s purity contract): the retract/assert pair carries the cardinality-one update (",
+            text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
+            "), and a morph with no view vetoes the set (failure -- the silent decline); a set to the view the morph already carries expands to the empty batch -- the no-op suppression (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "'s rule, the resize precedent: the commit path sorts assert-first, so a same-EAV retract/assert pair nets to absence and a no-op must not be spelled -- ",
+            text.code("ui.screen.move"),
+            "'s shape)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), ui.view()])
+
+    db.command.batch(batch, m, v)::
+        db.datom(m, ui.morph.view(), current)
+        try current = v
+        then batch = []
+        else batch = [
+            [db.op.retract(), m, ui.morph.view(), current]
+            [db.op.assert(), m, ui.morph.view(), v]
+        ]
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        uuid.now(bare)
+        db.transact(_, [[m, ui.morph.view(), value.view()]])
+        db.datom(demo.view.set(), db.command.batch(), clause)
+        apply([batch, m, db.entity.view()], clause)
+        test.eq(
+            [
+                [db.op.retract(), m, ui.morph.view(), value.view()]
+                [db.op.assert(), m, ui.morph.view(), db.entity.view()]
+            ],
+            batch
+        )
+        db.command.execute(_, demo.view.set(m, db.query.view()))
+        test.ok(db.datom(m, ui.morph.view(), db.query.view()))
+        db.command.execute(_, demo.view.set(m, value.view()))
+        test.ok(db.datom(m, ui.morph.view(), value.view()))
+        test.fail(db.command.execute(_, demo.view.set(bare, value.view())))
+        // the no-op suppression: setting the view the morph already has
+        // expands to the empty batch -- the same-EAV retract/assert pair
+        // nets to absence, so the no-op must not be spelled (ADR-0059)
+        apply([noop, m, value.view()], clause)
+        test.eq([], noop)
+        db.command.execute(_, demo.view.set(m, value.view()))
+        test.ok(db.datom(m, ui.morph.view(), value.view()))
+    end
+)
+
 demo.board_morphs.query(
     db.id("01a23330-5a60-72c6-bdea-c6fc84093f34")
     db.doc([
@@ -3807,4 +3885,139 @@ demo.morph.home.link.tests(
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.test(), {}))
     db.command.view.label("tests")
+)
+
+// The values gallery: the universal value view's catalog page -- the value
+// kinds as static variants, and the live specimen (the board's own stored
+// query) walked through its three presentations by the select buttons:
+// source text (value.view), datom table (db.entity.view), listing
+// (db.query.view). Each morph's bare-string db.doc is its row label, so
+// the listing presentation reads as the page's index (ADR-0060's fallback;
+// ADR-0065's stored-state discipline: the flip is command-driven, one
+// morph per variant).
+demo.board.gallery.value(
+    db.id("01a2416c-8708-76d5-9224-13985cdaffbb")
+    db.doc([
+        text.para([
+            "The values gallery (",
+            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
+            "): the universal value view's catalog page -- the value kinds as static variants, and the live specimen walked through its three presentations by the select buttons: source text (",
+            text.link(value.view()),
+            "), datom table (",
+            text.link(db.entity.view()),
+            "), listing (",
+            text.link(db.query.view()),
+            "). Reached from the graphics board's values button."
+        ])
+    ])
+    ui.board.theme(demo.theme.classic())
+    demo.board.label("values")
+    test.screenshot("docs/screenshots/gallery/value.png")
+)
+
+demo.morph.gallery.value.caption(
+    db.id("01a2416c-8708-76d5-9224-13998cccfc69")
+    db.doc("caption")
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 136.0))
+    ui.morph.parent(demo.board.gallery.value())
+    ui.morph.value([
+        text.heading(["value.view"])
+        text.para([
+            "The universal value view: any value as one line of canonical source text -- the fallback every value carries. The kinds at the right; below, the live specimen and the select that walks it through its three presentations."
+        ])
+    ])
+)
+
+demo.morph.gallery.value.string(
+    db.id("01a2416c-8708-76d5-9224-139a484a491a")
+    db.doc("string")
+    ui.morph.view(value.view())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(240.0, 40.0))
+    ui.morph.parent(demo.board.gallery.value())
+    ui.morph.value("just a string")
+)
+
+demo.morph.gallery.value.list(
+    db.id("01a2416c-8708-76d5-9224-139bb7bd4b41")
+    db.doc("list")
+    ui.morph.view(value.view())
+    ui.morph.position(point(280.0, 80.0))
+    ui.morph.size(size(240.0, 40.0))
+    ui.morph.parent(demo.board.gallery.value())
+    ui.morph.value([1, 2, 3])
+)
+
+demo.morph.gallery.value.map(
+    db.id("01a2416c-8708-76d5-9224-139c05579179")
+    db.doc("map")
+    ui.morph.view(value.view())
+    ui.morph.position(point(280.0, 136.0))
+    ui.morph.size(size(240.0, 40.0))
+    ui.morph.parent(demo.board.gallery.value())
+    ui.morph.value({1 => 10, 2 => 20})
+)
+
+demo.morph.gallery.value.specimen(
+    db.id("01a2416c-8708-76d5-9224-139d633aa836")
+    db.doc("the specimen")
+    ui.morph.view(value.view())
+    ui.morph.position(point(24.0, 184.0))
+    ui.morph.size(size(240.0, 96.0))
+    ui.morph.parent(demo.board.gallery.value())
+    ui.morph.value(demo.board_morphs.query(demo.board.gallery.value()))
+)
+
+demo.morph.gallery.value.select.value(
+    db.id("01a2416c-8708-76d5-9224-139e38ef7c93")
+    db.doc("value button")
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(24.0, 296.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.gallery.value())
+    ui.morph.value(demo.view.set(demo.morph.gallery.value.specimen(), value.view()))
+    db.command.view.label("value")
+)
+
+demo.morph.gallery.value.select.entity(
+    db.id("01a2416c-8708-76d5-9224-139fd31d456c")
+    db.doc("entity button")
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(136.0, 296.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.gallery.value())
+    ui.morph.value(
+        demo.view.set(demo.morph.gallery.value.specimen(), db.entity.view())
+    )
+    db.command.view.label("entity")
+)
+
+demo.morph.gallery.value.select.query(
+    db.id("01a2416c-8708-76d5-9224-13a01988ef95")
+    db.doc("query button")
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(248.0, 296.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.gallery.value())
+    ui.morph.value(
+        demo.view.set(demo.morph.gallery.value.specimen(), db.query.view())
+    )
+    db.command.view.label("query")
+)
+
+demo.morph.graphics.gallery.values(
+    db.id("01a2416c-8708-76d5-9224-13a12454878a")
+    db.doc([
+        text.para([
+            "The values gallery's way in from the graphics board: the universal view's catalog -- the flip story's third stop, beside the toggle that started it."
+        ])
+    ])
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(360.0, 344.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.value(), {}))
+    db.command.view.label("values")
 )

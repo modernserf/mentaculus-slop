@@ -1483,9 +1483,12 @@ fn glossary_entry_count() {
     // attrs) and test.view.row_sections (its row walk, the fail rows'
     // second band), and the two marker styles ui.style.pass/ui.style.fail
     // (drawn swatches — the bundled face has no check/cross glyphs)
+    // 1 more for the standard value view: value.view (any value as one
+    // string.render line — the universal fallback the more specific views
+    // refine; the values gallery board's flip common denominator)
     assert_eq!(
         entries.len(),
-        403,
+        404,
         "glossary entry count changed; update this test deliberately"
     );
 }

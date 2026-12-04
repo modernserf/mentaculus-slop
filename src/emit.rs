@@ -539,6 +539,7 @@ mod tests {
                 "docs/screenshots/gallery/repl.png",
                 "docs/screenshots/gallery/source.png",
                 "docs/screenshots/gallery/test.png",
+                "docs/screenshots/gallery/value.png",
                 "docs/screenshots/gallery/views.png"
             ]
         );
@@ -554,6 +555,7 @@ mod tests {
             ("demo.board.gallery.repl", Carrier::Board),
             ("demo.board.gallery.source", Carrier::Board),
             ("demo.board.gallery.test", Carrier::Board),
+            ("demo.board.gallery.value", Carrier::Board),
             ("demo.board.gallery.views", Carrier::Board),
         ];
         assert_eq!(goldens.len(), names.len());

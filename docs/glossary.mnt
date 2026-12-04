@@ -11494,3 +11494,139 @@ value(
     db.schema(db.schema())
     db.schema.extends(db.type())
 )
+
+value.view(
+    db.id("01a2416c-141a-71ff-9984-750aa210f684")
+    db.doc([
+        text.para([
+            "The standard value view: a view of any value -- the universal sibling of ",
+            text.link(db.entity.view()),
+            " and the schema-specific views (",
+            text.link(db.query.view()),
+            ", ",
+            text.link(db.command.view()),
+            "). The morph's ",
+            text.code("ui.morph.value"),
+            " renders as one body-band line of ",
+            text.link(string.render()),
+            "'s canonical source form -- strings quoted, names over ids -- under the full-bleed ",
+            text.code("ui.style.card"),
+            " background (primitives precede child sections), the cell clipping like every standard view's: ",
+            text.code("ui.text"),
+            " is one line and the canonical form is single-line by the round-trip contract, so an overlong value reads truncated."
+        ])
+        text.para([
+            text.link(string.render()),
+            " renders any value -- unbound variables included -- so the view has no out-of-contract case: it is the fallback presentation every value carries, the flip vocabulary's common denominator. The same value reads as its source text here, as its datoms in ",
+            text.link(db.entity.view()),
+            ", as its vocabulary's own presentation in the schema-specific view -- the demo's values gallery board (",
+            text.code("demo.board.gallery.value"),
+            ", ",
+            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
+            ") walks one specimen through all three with its ",
+            text.code("demo.view.set"),
+            " buttons."
+        ])
+        text.para([
+            "The view captures nothing -- no capture set, no ",
+            text.code("ui.view.handle"),
+            " -- read-only and event-transparent (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "). No morph params: one line at the body band (",
+            text.code("ui.doc.style.body"),
+            " at ",
+            text.code("ui.position(4.0, 2.0)"),
+            "), the frame clips."
+        ])
+    ])
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.size(), size(w, h))
+        db.datom(morph, ui.morph.value(), val)
+        string.render(line, val)
+        list.append(
+            kids,
+            [
+                ui.rect(
+                    {
+                        ui.rect.position() => ui.position(0.0, 0.0)
+                        ui.rect.size() => ui.size(w, h)
+                        ui.rect.style() => ui.style.card()
+                    }
+                )
+            ],
+            [
+                ui.text(
+                    {
+                        ui.text.position() => ui.position(4.0, 2.0)
+                        ui.text.style() => ui.doc.style.body()
+                    },
+                    line
+                )
+            ]
+        )
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            kids
+        )
+    end
+
+    test()::
+        test.screen(screen, board, 280.0, 140.0)
+        uuid.now(morph)
+        db.transact(_, [
+            [morph, ui.morph.view(), value.view()]
+            [morph, ui.morph.position(), point(10.0, 10.0)]
+            [morph, ui.morph.size(), size(240.0, 40.0)]
+            [morph, ui.morph.parent(), board]
+            [morph, ui.morph.value(), "just a string"]
+        ])
+        db.datom(value.view(), ui.view.render(), rclause)
+        apply([tree, morph], rclause)
+        ui.section(props, kids) = tree
+        kids = [bg, line]
+        bg = ui.rect(bp)
+        map.get(ok(bp_style), bp, ui.rect.style())
+        test.eq(ui.style.card(), bp_style)
+        line = ui.text(lp, "\"just a string\"")
+        map.get(ok(lp_at), lp, ui.text.position())
+        test.eq(ui.position(4.0, 2.0), lp_at)
+        map.get(ok(lp_style), lp, ui.text.style())
+        test.eq(ui.doc.style.body(), lp_style)
+        // a map renders its canonical brace form, keys in sorted order --
+        // not the source order the literal wrote
+        uuid.now(m2)
+        db.transact(_, [
+            [m2, ui.morph.view(), value.view()]
+            [m2, ui.morph.position(), point(10.0, 60.0)]
+            [m2, ui.morph.size(), size(240.0, 40.0)]
+            [m2, ui.morph.parent(), board]
+            [m2, ui.morph.value(), {2 => 20, 1 => 10}]
+        ])
+        apply([tree2, m2], rclause)
+        ui.section(_, kids2) = tree2
+        kids2 = [_, l2]
+        l2 = ui.text(_, "{1 => 10, 2 => 20}")
+        // a completed box renders its call form -- the flip's shared
+        // subject: the same box a schema-specific view presents
+        uuid.now(m3)
+        db.transact(_, [
+            [m3, ui.morph.view(), value.view()]
+            [m3, ui.morph.position(), point(10.0, 110.0)]
+            [m3, ui.morph.size(), size(240.0, 40.0)]
+            [m3, ui.morph.parent(), board]
+            [m3, ui.morph.value(), string.concat("a", "b")]
+        ])
+        apply([tree3, m3], rclause)
+        ui.section(_, kids3) = tree3
+        kids3 = [_, l3]
+        l3 = ui.text(_, "string.concat(\"a\", \"b\")")
+        // the view captures nothing -- event-transparent, read-only
+        map.get(no_capture, props, ui.section.capture())
+        test.eq(no_capture, fail())
+    end
+)
