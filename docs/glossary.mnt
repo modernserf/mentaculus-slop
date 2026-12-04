@@ -1479,6 +1479,40 @@ ui.style.card(
     ui.style.fill_color(color.background())
 )
 
+ui.style.pass(
+    db.id("01a23f09-a8c7-747e-8b2b-1c312865ddbd")
+    db.doc([
+        text.para([
+            "The test view's passing-marker swatch: a ",
+            text.code("color.tone()"),
+            " fill, no stroke -- ",
+            text.link(view.test()),
+            " draws it beside every passing row (drawn, not typeset: the bundled face has no check glyph, the ",
+            text.link(ui.doc.style.marker()),
+            " precedent). The theme resolves at draw time, so a theme switch recolors every marker (",
+            text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
+            "). Restyling the markers means editing these entities, not the view."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.tone())
+)
+
+ui.style.fail(
+    db.id("01a23f09-a8c7-747e-8b2b-1c32a30c7a46")
+    db.doc([
+        text.para([
+            "The test view's failure-marker swatch: a ",
+            text.code("color.tint()"),
+            " fill, no stroke -- the failing row's flag, the second band it grows carrying the failure detail. See ",
+            text.link(ui.style.pass()),
+            "."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.tint())
+)
+
 view.complete(
     db.id("01a23309-f93a-76ee-898c-3c6945e2111e")
     db.doc([
@@ -2336,6 +2370,320 @@ view.source.row_sections(
         t3 = ui.text(_, "db.schema()")
         t4 = ui.text(_, "predicate()")
         view.source.row_sections(none, [], 200.0, 0.0)
+        test.eq([], none)
+    end
+)
+
+view.test(
+    db.id("01a23f09-a8c7-747e-8b2b-1c33b53448cc")
+    db.doc([
+        text.para([
+            "The standard test view: a view of an entity -- the runner sibling of ",
+            text.link(view.source()),
+            " whose rows are the subject's own ",
+            text.code("test()"),
+            " attrs. The morph's ",
+            text.code("morph.value"),
+            " names the entity whose tests the render runs -- a 0-item box is the entity itself; a box with items names its head entity (",
+            text.link(view.source()),
+            "'s rule); a value with no head entity is out of the view's contract and degrades to the empty card, as does an entity carrying no test attrs. One row per test attr, in ",
+            text.code("db.datom"),
+            "'s EAVT datom order (the cargo gate's order), each run through ",
+            text.link(test.run()),
+            " -- the rollback makes the render a pure read, the ADR-0054 render contract upheld by machinery (",
+            text.link("adr/0071-ui-test-runner.md", ["ADR-0071"]),
+            "). A passing row is one 14-logical-pixel body band: the ",
+            text.link(ui.style.pass()),
+            " swatch (drawn, not typeset -- the bundled face has no check glyph, the ",
+            text.link(ui.doc.style.marker()),
+            " precedent) beside the test clause in canonical source form through ",
+            text.link(string.render()),
+            ", cells clipping like every standard view's. A failing row takes a second band and renders the failure detail under the clause -- the failing test is the interesting row, and it gets the room."
+        ])
+        text.para([
+            "The view captures nothing -- no capture set, no ",
+            text.code("view.handle"),
+            " -- read-only and event-transparent: a test run is a report, not a gesture (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "). The row walk is ",
+            text.code("view.test.row_sections"),
+            ", this view's own -- the fail rows' variable height its delta from the source view's fixed bands. The cost model is per-render: every re-render re-runs the subject's tests, one machine rollback per test -- a small specimen is invisible, a whole-glossary subject would not be (the demo's specimen keeps it small)."
+        ])
+    ])
+    db.schema(view())
+
+    view.render(tree, morph)::
+        db.datom(morph, morph.size(), size(w, h))
+        db.datom(morph, morph.value(), val)
+        try box(val, e, _)
+        then
+            list.collect(results, [r]::
+                db.datom(e, test(), clause)
+                test.run(outcome, clause)
+                r = [clause, outcome]
+            end)
+            view.test.row_sections(sections, results, w, 0.0)
+        else sections = []
+        end
+        list.append(
+            kids,
+            [
+                ui.rect(
+                    {
+                        ui.rect.position() => ui.position(0.0, 0.0)
+                        ui.rect.size() => ui.size(w, h)
+                        ui.rect.style() => ui.style.card()
+                    }
+                )
+            ],
+            sections
+        )
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            kids
+        )
+    end
+
+    test()::
+        test.screen(screen, board, 280.0, 140.0)
+        uuid.now(morph)
+        db.transact(_, [
+            [morph, morph.view(), view.test()]
+            [morph, morph.position(), point(10.0, 10.0)]
+            [morph, morph.size(), size(240.0, 96.0)]
+            [morph, morph.parent(), board]
+            [morph, morph.value(), test.eq()]
+        ])
+        db.datom(view.test(), view.render(), rclause)
+        apply([tree, morph], rclause)
+        ui.section(props, kids) = tree
+        kids = [bg, row0]
+        bg = ui.rect(bp)
+        map.get(ok(bp_style), bp, ui.rect.style())
+        test.eq(ui.style.card(), bp_style)
+        // test.eq()'s own test attr is the subject's one test, and it
+        // passes: one 14-pixel band, pass swatch, the clause rendered
+        row0 = ui.section(p0, k0)
+        map.get(ok(p0_at), p0, ui.section.position())
+        test.eq(ui.position(0.0, 0.0), p0_at)
+        map.get(ok(p0_sz), p0, ui.section.size())
+        test.eq(ui.size(240.0, 14.0), p0_sz)
+        k0 = [swatch, label]
+        swatch = ui.rect(sp)
+        map.get(ok(sp_at), sp, ui.rect.position())
+        test.eq(ui.position(4.0, 3.0), sp_at)
+        map.get(ok(sp_sz), sp, ui.rect.size())
+        test.eq(ui.size(8.0, 8.0), sp_sz)
+        map.get(ok(sp_style), sp, ui.rect.style())
+        test.eq(ui.style.pass(), sp_style)
+        label = ui.text(lp, _)
+        map.get(ok(lp_at), lp, ui.text.position())
+        test.eq(ui.position(20.0, 2.0), lp_at)
+        // a failing test: the row grows the second band, the swatch
+        // flags, and the detail renders under the clause -- the parsed
+        // definition transacts as the fresh subject's test attr
+        string.parse(rdbad, "t():: 1 < 0 end")
+        ok(string.parse.definition(_, bad)) = rdbad
+        uuid.now(m2)
+        uuid.now(subject)
+        db.transact(_, [
+            [subject, test(), bad]
+            [m2, morph.view(), view.test()]
+            [m2, morph.position(), point(10.0, 120.0)]
+            [m2, morph.size(), size(240.0, 64.0)]
+            [m2, morph.parent(), board]
+            [m2, morph.value(), subject]
+        ])
+        apply([tree2, m2], rclause)
+        ui.section(_, kids2) = tree2
+        kids2 = [bg2, row1]
+        bg2 = ui.rect(_)
+        row1 = ui.section(p1, k1)
+        map.get(ok(p1_sz), p1, ui.section.size())
+        test.eq(ui.size(240.0, 28.0), p1_sz)
+        k1 = [fswatch, _, detail]
+        fswatch = ui.rect(fp)
+        map.get(ok(fp_style), fp, ui.rect.style())
+        test.eq(ui.style.fail(), fp_style)
+        detail = ui.text(_, "test clause had no solutions")
+        // an entity with no test attrs renders the empty card
+        uuid.now(m3)
+        uuid.now(empty)
+        db.transact(_, [
+            [m3, morph.view(), view.test()]
+            [m3, morph.position(), point(10.0, 200.0)]
+            [m3, morph.size(), size(240.0, 64.0)]
+            [m3, morph.parent(), board]
+            [m3, morph.value(), empty]
+        ])
+        apply([tree3, m3], rclause)
+        ui.section(_, kids3) = tree3
+        kids3 = [bg3]
+        bg3 = ui.rect(_)
+        // a value with no head entity is out of contract -- the empty card
+        uuid.now(m4)
+        db.transact(_, [
+            [m4, morph.view(), view.test()]
+            [m4, morph.position(), point(10.0, 280.0)]
+            [m4, morph.size(), size(240.0, 64.0)]
+            [m4, morph.parent(), board]
+            [m4, morph.value(), "just a string"]
+        ])
+        apply([tree4, m4], rclause)
+        ui.section(_, kids4) = tree4
+        kids4 = [bg4]
+        bg4 = ui.rect(_)
+        // the view captures nothing -- event-transparent, read-only
+        map.get(no_capture, props, ui.section.capture())
+        test.eq(no_capture, fail())
+    end
+)
+
+view.test.row_sections(
+    db.id("01a23f09-a8c7-747e-8b2b-1c34baae6815")
+    db.doc([
+        text.para([
+            "The test view's row layout walk: ",
+            text.code("view.test.row_sections(secs, rows, w, y)"),
+            " lays the (clause, outcome) pair rows out as one section per test, stacked from ",
+            text.code("y"),
+            " -- a passing row one 14-logical-pixel band (",
+            text.code("ui.doc.style.body"),
+            "'s line height), the ",
+            text.link(ui.style.pass()),
+            " swatch at ",
+            text.code("ui.position(4.0, 3.0)"),
+            " (8×8) and the clause text (",
+            text.link(string.render()),
+            " canonical form) at the 20-logical-pixel gutter; a failing row (the outcome unifying ",
+            text.code("fail(detail)"),
+            ") two bands -- the ",
+            text.link(ui.style.fail()),
+            " swatch, the clause, and the detail text under it at ",
+            text.code("ui.position(20.0, 16.0)"),
+            " in ",
+            text.link(string.display()),
+            " display form -- a failure message reads as prose, never as data -- so the walk's y advance is per-row (",
+            text.code("view.source.row_sections"),
+            "'s fixed bands are this walk's sibling)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [secs, rows, w, y]::
+        try list.first(r, rows)
+        then
+            list.rest(rest, rows)
+            [clause, outcome] = r
+            string.render(clause_text, clause)
+            try outcome = fail(detail)
+            then
+                string.display(detail_text, detail)
+                view.test.row_sections(more, rest, w, y + 28.0)
+                list.append(
+                    secs,
+                    [
+                        ui.section(
+                            {
+                                ui.section.position() => ui.position(0.0, y)
+                                ui.section.size() => ui.size(w, 28.0)
+                            },
+                            [
+                                ui.rect(
+                                    {
+                                        ui.rect.position() => ui.position(4.0, 3.0)
+                                        ui.rect.size() => ui.size(8.0, 8.0)
+                                        ui.rect.style() => ui.style.fail()
+                                    }
+                                )
+                                ui.text(
+                                    {
+                                        ui.text.position() => ui.position(20.0, 2.0)
+                                        ui.text.style() => ui.doc.style.body()
+                                    },
+                                    clause_text
+                                )
+                                ui.text(
+                                    {
+                                        ui.text.position() => ui.position(20.0, 16.0)
+                                        ui.text.style() => ui.doc.style.body()
+                                    },
+                                    detail_text
+                                )
+                            ]
+                        )
+                    ],
+                    more
+                )
+            else
+                view.test.row_sections(more, rest, w, y + 14.0)
+                list.append(
+                    secs,
+                    [
+                        ui.section(
+                            {
+                                ui.section.position() => ui.position(0.0, y)
+                                ui.section.size() => ui.size(w, 14.0)
+                            },
+                            [
+                                ui.rect(
+                                    {
+                                        ui.rect.position() => ui.position(4.0, 3.0)
+                                        ui.rect.size() => ui.size(8.0, 8.0)
+                                        ui.rect.style() => ui.style.pass()
+                                    }
+                                )
+                                ui.text(
+                                    {
+                                        ui.text.position() => ui.position(20.0, 2.0)
+                                        ui.text.style() => ui.doc.style.body()
+                                    },
+                                    clause_text
+                                )
+                            ]
+                        )
+                    ],
+                    more
+                )
+            end
+        else secs = []
+        end
+    end
+
+    test()::
+        view.test.row_sections(
+            secs,
+            [[ok(), ok()], [fail("boom"), fail("boom")]],
+            200.0,
+            0.0
+        )
+        list.length(2, secs)
+        secs = [pass0, failed1]
+        pass0 = ui.section(pp, pk)
+        map.get(ok(pp_at), pp, ui.section.position())
+        test.eq(ui.position(0.0, 0.0), pp_at)
+        map.get(ok(pp_sz), pp, ui.section.size())
+        test.eq(ui.size(200.0, 14.0), pp_sz)
+        pk = [psw, ptx]
+        psw = ui.rect(psp)
+        map.get(ok(psp_style), psp, ui.rect.style())
+        test.eq(ui.style.pass(), psp_style)
+        ptx = ui.text(_, "ok()")
+        failed1 = ui.section(fp, fk)
+        map.get(ok(fp_at), fp, ui.section.position())
+        test.eq(ui.position(0.0, 14.0), fp_at)
+        map.get(ok(fp_sz), fp, ui.section.size())
+        test.eq(ui.size(200.0, 28.0), fp_sz)
+        fk = [fsw, ftx, fdx]
+        fsw = ui.rect(fsp)
+        map.get(ok(fsp_style), fsp, ui.rect.style())
+        test.eq(ui.style.fail(), fsp_style)
+        ftx = ui.text(_, "fail(\"boom\")")
+        fdx = ui.text(_, "boom")
+        view.test.row_sections(none, [], 200.0, 0.0)
         test.eq([], none)
     end
 )
@@ -5167,7 +5515,73 @@ test.deliver(
     end
 )
 
+test.run(
+    db.doc([
+        text.para([
+            "Runs one test under the harness's per-run rollback (",
+            text.link("adr/0064-test-runner-rollback.md", ["ADR-0064"]),
+            "): ",
+            text.code("test.run(result, predicate)"),
+            " enumerates the wrapped predicate (the ",
+            text.link(test.ok()),
+            " convention -- call form, inline clause literal, or a variable carrying either; a stored clause value must be the zero-parameter shape the ",
+            text.code("test()"),
+            " attr form compiles to -- there are no call arguments to unify, so a parameterized stored clause is not runnable as written) and binds ",
+            text.code("result"),
+            " to ",
+            text.code("ok()"),
+            " on at least one solution without a throw, ",
+            text.code("fail(detail)"),
+            " otherwise -- the detail the cargo gate's verdicts verbatim: a thrown ",
+            text.code("report"),
+            " renders its message slot, any other throw renders display-style, zero solutions the plain no-solutions line, a parameterized or non-runnable clause its own line. The run is side-effect-free by machinery -- db, both checkouts, the ident table, the entropy source, and scheduler residue restore around it -- so the call is a pure read and view render clauses may run tests: ",
+            text.link(view.test()),
+            " is the UI, and ",
+            text.link("adr/0071-ui-test-runner.md", ["ADR-0071"]),
+            " is the decision. A test pinning specific draws provides a handler over the head (ADR-0018's seeded-handler pattern), as the harness already requires."
+        ])
+    ])
+    db.schema(predicate.builtin())
 
+    test()::
+        // a parsed zero-parameter definition: the pass verdict
+        string.parse(rd1, "t():: ok() end")
+        ok(string.parse.definition(_, c1)) = rd1
+        test.run(r1, c1)
+        test.eq(r1, ok())
+        // zero solutions: the plain no-solutions detail
+        string.parse(rd2, "t():: 1 < 0 end")
+        ok(string.parse.definition(_, c2)) = rd2
+        test.run(r2, c2)
+        test.eq(r2, fail("test clause had no solutions"))
+        // a thrown report: the message slot is the detail
+        string.parse(rd3, "t():: throw(report(\"boom\", span(0, 0, 0))) end")
+        ok(string.parse.definition(_, c3)) = rd3
+        test.run(r3, c3)
+        test.eq(r3, fail("boom"))
+        // the wrapped-predicate convention: call forms run too
+        test.run(r4, ok())
+        test.eq(r4, ok())
+        test.run(r5, >(1, 2))
+        test.eq(r5, fail("test clause had no solutions"))
+        // a stored test clause of this file's own vocabulary: fail()'s
+        db.datom(fail(), test(), c6)
+        test.run(r6, c6)
+        test.eq(r6, ok())
+        // a parameterized stored clause is not runnable as written
+        db.datom(view.source(), view.render(), c7)
+        test.run(r7, c7)
+        test.eq(r7, fail("test clause has 2 parameters (expected none)"))
+        // the rollback: a test's writes leave no residue (the fixture
+        // mints a screen and transacts its attrs; screen.root's own
+        // screen.size datom is the count the run must not change)
+        list.count(n0, db.datom(_, screen.size(), _))
+        db.datom(test.screen(), test(), c8)
+        test.run(_, c8)
+        list.count(n1, db.datom(_, screen.size(), _))
+        test.eq(n1, n0)
+    end
+)
 
 
 

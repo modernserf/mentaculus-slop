@@ -1720,24 +1720,7 @@ pub(crate) mod test_runner {
         pub detail: Option<String>,
     }
 
-    /// The failure detail for a thrown value: a `report` renders its message
-    /// slot (the test clauses' shape); a standard error its message-table
-    /// text; anything else display-style. The report is matched **by name**
-    /// through the ident table: clause-constructed reports carry the
-    /// glossary's minted v7 id, machine-materialized ones the uuid5
-    /// derivation — both resolve to the name (ADR-0025's Tier-M migration
-    /// moved report construction into the test clauses).
-    fn throw_detail(m: &mut Machine, v: &crate::value::Value) -> String {
-        if let Ok((head, items)) = v.resolve_box() {
-            if m.idents.name(&head) == Some("report") && items.len() == 2 {
-                if let Ok(msg) = items[0].resolve_string() {
-                    return msg.to_string();
-                }
-            }
-        }
-        m.standard_error_message(v)
-            .unwrap_or_else(|| printer::render_display(v, &m.idents))
-    }
+    use crate::interp::builtins::test_throw_detail;
 
     /// Load `text` and run every `test` attr clause, in EAVT datom order.
     /// Panics on a load failure (the harness's input is known-good; load
@@ -1776,7 +1759,7 @@ pub(crate) mod test_runner {
                 let verdict = match crate::interp::builtins::stored_clause_body(&m, &d.value) {
                     Err(v) => Some(format!(
                         "test clause is not runnable: {}",
-                        throw_detail(&mut m, &v)
+                        test_throw_detail(&mut m, &v)
                     )),
                     Ok((params, _body, ..)) if !params.is_empty() => {
                         // the loader's `test()` form compiles to
@@ -1789,7 +1772,7 @@ pub(crate) mod test_runner {
                         ))
                     }
                     Ok((_, body, ..)) => match m.for_each_solution(body, Vec::new()) {
-                        Err(v) => Some(throw_detail(&mut m, &v)),
+                        Err(v) => Some(test_throw_detail(&mut m, &v)),
                         Ok(entries) => {
                             if entries.is_empty() {
                                 Some("test clause had no solutions".to_string())
@@ -2834,12 +2817,54 @@ splat.param(
     fn glossary_test_attrs_pass() {
         // the executable-test-suite pin: every `test()` attr in the real
         // glossary — and in the demo data file, whose entries ride the same
-        // machinery — passes, and range.to's documented clause is among them
+        // machinery — passes, and range.to's documented clause is among
+        // them. The one exception is deliberate: the test gallery's
+        // specimen (ADR-0071, amended) carries a failing test attr — the
+        // gallery's failing-row depiction — and pins its verdict here
+        // instead of the pass assertion.
         let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
         let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).unwrap();
         let outcomes = test_runner::run_test_attrs(&[&text, &demo]);
         assert!(!outcomes.is_empty(), "the glossary carries no test attrs");
-        for o in &outcomes {
+        // The one deliberate exception (ADR-0071, amended): the test
+        // gallery's specimen carries a failing test attr on purpose — the
+        // gallery board's failing-row depiction IS the fixture. Its tests
+        // still run here (they are part of the suite), but the pass
+        // assertion exempts the entity and pins the depicted verdicts
+        // instead: two passing rows and one failing row whose detail is
+        // the exact message the golden renders. An edit that changes the
+        // depicted outcome re-fails this pin, so the golden cannot drift
+        // silently.
+        let specimen: Vec<_> = outcomes
+            .iter()
+            .filter(|o| o.entity == "demo.test.specimen")
+            .collect();
+        let others = outcomes
+            .iter()
+            .filter(|o| o.entity != "demo.test.specimen")
+            .collect::<Vec<_>>();
+        assert_eq!(
+            specimen.len(),
+            3,
+            "the gallery specimen's test attrs must all run: {specimen:?}"
+        );
+        assert_eq!(
+            specimen.iter().filter(|o| o.passed).count(),
+            2,
+            "the specimen depicts two passing rows: {specimen:?}"
+        );
+        let failed: Vec<_> = specimen.iter().filter(|o| !o.passed).collect();
+        assert_eq!(
+            failed.len(),
+            1,
+            "the specimen depicts exactly one failing row: {specimen:?}"
+        );
+        assert_eq!(
+            failed[0].detail.as_deref(),
+            Some("test.eq: expected 3, received 4"),
+            "the depicted failure detail is the message the golden renders"
+        );
+        for o in &others {
             assert!(
                 o.passed,
                 "{}: {} → {}",

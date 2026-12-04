@@ -440,6 +440,14 @@ pub const HEAD_NAMES: &[&str] = &[
     // styles it references are glossary data (ui.doc.style.*), so the head
     // is reserved exactly like ord.cmp's.
     "ui.doc.view",
+    // The test runner's in-language surface (ADR-0071): `test.run` runs one
+    // test under ADR-0064's per-run machine rollback — snapshot, enumerate
+    // the wrapped predicate, restore — and binds the ok()/fail(detail)
+    // result. Pure by machinery: the rollback leaves no residue, so view
+    // render clauses may run tests (the standard view.test is the UI). The
+    // cfg(test) harness in src/glossary.rs shares the verdict logic. Feeds
+    // the lowering collision check and seeds the printer.
+    "test.run",
 ];
 
 /// Extra head names constructed by the engine as values (not callables):
@@ -6471,6 +6479,125 @@ pub fn ui_doc_view(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
     } else {
         Flow::Fail
     }
+}
+
+/// The test runner's failure detail for a thrown value (ADR-0071): a
+/// `report` renders its message slot (the test clauses' shape), matched
+/// **by name** through the ident table — clause-constructed reports carry
+/// the glossary's minted v7 id, machine-materialized ones the uuid5
+/// derivation, both resolve to the name (ADR-0025's Tier-M migration moved
+/// report construction into the test clauses); a standard error renders
+/// its message-table text; anything else renders display-style. The
+/// harness (`src/glossary.rs`'s `run_test_attrs`) delegates here, so the
+/// cargo gate and the in-language runner cannot drift.
+pub(crate) fn test_throw_detail(m: &mut Machine, v: &Value) -> String {
+    if let Ok((head, items)) = v.resolve_box() {
+        if m.idents.name(&head) == Some("report") && items.len() == 2 {
+            if let Ok(msg) = items[0].resolve_string() {
+                return msg.to_string();
+            }
+        }
+    }
+    m.standard_error_message(v)
+        .unwrap_or_else(|| printer::render_display(v, &m.idents))
+}
+
+/// `test.run/2` — `test.run(result, predicate)` (ADR-0071): run one test
+/// under ADR-0064's per-run rollback — the in-language surface of the
+/// glossary test harness's verdict loop. The wrapped predicate follows the
+/// `test.ok` convention (call form, inline clause literal, or a variable
+/// carrying either); a stored clause value must be the zero-parameter
+/// shape the `test()` attr form compiles to — there are no call arguments
+/// to unify, so a parameterized stored clause is not runnable as written
+/// (the harness's strictness, mirrored).
+///
+/// The body enumerates to quiescence against a full-machine snapshot
+/// restored afterward — db, both checkouts, the ident table, the entropy
+/// source, scheduler residue — so the run leaves no residue and the call
+/// is a pure read **by machinery**: view render clauses may run tests
+/// (the standard `view.test` is the UI), and determinism holds regardless
+/// of what the test effects. `result` binds `ok()` on at least one
+/// solution without a throw, `fail(detail)` otherwise — the detail the
+/// harness's verdicts verbatim: a thrown `report` renders its message
+/// slot, any other throw renders display-style, zero solutions the plain
+/// no-solutions line, a parameterized or non-runnable clause its own line.
+/// Deterministic: one solution, and it re-runs whole under backtracking
+/// (the collect precedent — each re-enumeration is a fresh rollback of the
+/// same entry state).
+pub fn test_run(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    // The wrapped predicate: the clause-value route applies the harness's
+    // zero-parameter shape contract first (the fail(detail) outcome, not a
+    // throw — a not-runnable test is a failed test); everything else is
+    // wrapped_goal_body's three forms.
+    let clause_body: Option<Vec<Predicate>> = 'clause: {
+        let Some(v) = materialize(&m.subst, &args[1]) else {
+            break 'clause None;
+        };
+        let d = deref_value(&m.subst, &v);
+        let ValueData::Box { id, .. } = &*d.0 else {
+            break 'clause None;
+        };
+        if *id != crate::idents::CLAUSE {
+            break 'clause None;
+        }
+        Some(match stored_clause_body(m, &d) {
+            Err(thrown) => return not_runnable(m, &args[0], &thrown),
+            Ok((params, _body, ..)) if !params.is_empty() => {
+                return unify_out(
+                    m,
+                    &args[0],
+                    fail_detail(format!(
+                        "test clause has {} parameters (expected none)",
+                        params.len()
+                    )),
+                );
+            }
+            Ok((_, body, ..)) => body,
+        })
+    };
+    let body = match clause_body {
+        Some(body) => body,
+        None => match wrapped_goal_body(m, &args[1]) {
+            Ok(body) => body,
+            Err(thrown) => return not_runnable(m, &args[0], &thrown),
+        },
+    };
+    // ADR-0064: the run plays out against a snapshot of the caller's
+    // machine, and its writes — db, entropy draws, ident registrations,
+    // scheduler residue — restore before the result unifies. The verdict
+    // (and its rendered detail) is captured before the restore, so failure
+    // details render against the failing state (the harness's order).
+    let snap = m.snapshot();
+    let verdict = match m.for_each_solution(body, Vec::new()) {
+        Err(thrown) => Some(test_throw_detail(m, &thrown)),
+        Ok(entries) if entries.is_empty() => Some("test clause had no solutions".to_string()),
+        Ok(_) => None,
+    };
+    m.restore(snap);
+    let result = match verdict {
+        None => Value::box_(crate::idents::OK, Vec::new()),
+        Some(detail) => Value::box_(crate::idents::FAIL, vec![Value::string(detail)]),
+    };
+    unify_out(m, &args[0], result)
+}
+
+/// The not-runnable outcome: a wrapped predicate that cannot resolve to a
+/// body (a malformed shape, a stored clause that fails to lower) is a
+/// failed test carrying the rendered reason — the harness's "not runnable"
+/// verdict, not a throw.
+fn not_runnable(m: &mut Machine, out: &Term, thrown: &Value) -> Flow {
+    let detail = format!(
+        "test clause is not runnable: {}",
+        test_throw_detail(m, thrown)
+    );
+    unify_out(m, out, fail_detail(detail))
+}
+
+/// The result convention's failure box with a rendered detail string
+/// (stdlib.md "Booleans, options, and results" — `fail(error)` is the Err
+/// reading; the test runner's error is the verdict detail, ADR-0071).
+fn fail_detail(detail: String) -> Value {
+    Value::box_(crate::idents::FAIL, vec![Value::string(detail)])
 }
 
 #[cfg(test)]

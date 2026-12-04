@@ -87,6 +87,7 @@ pub struct DemoSeed {
     pub link_graphics: uuid::Uuid,
     pub link_buttons: uuid::Uuid,
     pub link_repl: uuid::Uuid,
+    pub link_tests: uuid::Uuid,
     pub text_doc: uuid::Uuid,
     pub editor: uuid::Uuid,
     pub card: uuid::Uuid,
@@ -1561,6 +1562,7 @@ pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
         link_graphics: id(m, "demo.morph.home.link.graphics")?,
         link_buttons: id(m, "demo.morph.home.link.buttons")?,
         link_repl: id(m, "demo.morph.home.link.repl")?,
+        link_tests: id(m, "demo.morph.home.link.tests")?,
         text_doc: id(m, "demo.morph.text.showcase")?,
         editor: id(m, "demo.editor")?,
         card: id(m, "demo.morph.text.card")?,
@@ -1992,7 +1994,7 @@ mod tests {
     }
 
     fn run(m: &mut Machine, src: &str) -> Vec<Result<Solution, Value>> {
-        let items = crate::parser::parse_top(src).expect("source parses");
+        let items = crate::parser::parse_top(&src).expect("source parses");
         let (p, named) = crate::interp::lower::lower(&items, &mut m.idents).expect("source lowers");
         m.ask(p, named).by_ref().collect()
     }
@@ -2088,12 +2090,12 @@ mod tests {
         }
         assert!(!first.is_empty(), "the first emission is the full log");
 
-        // The frames: the home board's six morphs (welcome doc, the four
+        // The frames: the home board's seven morphs (welcome doc, the five
         // links, the REPL) plus the inspector — the screen's own chrome.
         assert_eq!(
             d.board_morphs.len(),
-            6,
-            "the welcome doc, the four links, the REPL"
+            7,
+            "the welcome doc, the five links, the REPL"
         );
         assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome");
         assert!(d.frame_of.contains_key(&seed.home_doc));
@@ -2101,6 +2103,7 @@ mod tests {
         assert!(d.frame_of.contains_key(&seed.link_graphics));
         assert!(d.frame_of.contains_key(&seed.link_buttons));
         assert!(d.frame_of.contains_key(&seed.link_repl));
+        assert!(d.frame_of.contains_key(&seed.link_tests));
         assert!(d.frame_of.contains_key(&seed.inspector));
         assert!(d.root_id().is_some());
         assert!(d.board_plane_id().is_some());
@@ -2545,13 +2548,14 @@ mod tests {
         assert_eq!(origin_of(&d), (0.0, 0.0), "the return reset the pan");
 
         // And the presented plane now enumerates the home board's morphs
-        // (uuid order: the welcome doc, the four links, the REPL).
+        // (uuid order: the welcome doc, the five links, the REPL).
         let mut home_morphs = vec![
             seed.home_doc,
             seed.link_text,
             seed.link_graphics,
             seed.link_buttons,
             seed.link_repl,
+            seed.link_tests,
             seed.repl,
         ];
         home_morphs.sort_unstable();
@@ -2662,12 +2666,12 @@ mod tests {
             )
             .expect("the broken morph commits");
         let msgs = d.render().expect("the plane still renders");
-        assert_eq!(d.board_morphs.len(), 7, "seven morphs presented");
+        assert_eq!(d.board_morphs.len(), 8, "eight morphs presented");
         let frames: Vec<_> = d.frame_of.values().copied().collect();
         assert_eq!(
             frames.len(),
-            7,
-            "the six healthy board frames plus the chrome rendered"
+            8,
+            "the seven healthy board frames plus the chrome rendered"
         );
         for f in frames {
             assert!(d.owners.contains_key(&f));
@@ -2800,7 +2804,7 @@ mod tests {
 
         // Board frames keep plain plane children — no interleaved shadows.
         let plane_kids = comp.section(plane).expect("plane").children.clone();
-        assert_eq!(plane_kids.len(), 7, "seven board frames");
+        assert_eq!(plane_kids.len(), 8, "eight board frames");
         for kid in &plane_kids {
             assert!(
                 d.owners.contains_key(kid),
@@ -2884,8 +2888,8 @@ mod tests {
         let frames: Vec<_> = d.frame_of.values().copied().collect();
         assert_eq!(
             frames.len(),
-            7,
-            "the six board frames plus the inspector — nothing for the broken chrome"
+            8,
+            "the seven board frames plus the inspector — nothing for the broken chrome"
         );
         assert!(
             !d.frame_of.contains_key(&broken),

@@ -1477,9 +1477,15 @@ fn glossary_entry_count() {
     // ui.style.selection (the machinery selection ring's stroke style)
     // 1 more for the ADR-0070 amendment: view.palette (the palette marker —
     // the select-mode machinery exempts morphs presenting it)
+    // 5 more for ADR-0071, the UI test runner: test.run (the in-language
+    // runner builtin — one test, one snapshot/restore, the ok()/fail(detail)
+    // result), view.test (the standard view that runs an entity's test
+    // attrs) and view.test.row_sections (its row walk, the fail rows'
+    // second band), and the two marker styles ui.style.pass/ui.style.fail
+    // (drawn swatches — the bundled face has no check/cross glyphs)
     assert_eq!(
         entries.len(),
-        398,
+        403,
         "glossary entry count changed; update this test deliberately"
     );
 }

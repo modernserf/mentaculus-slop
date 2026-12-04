@@ -2034,6 +2034,10 @@ impl Machine {
             ("db.transact", 2) => builtins::db_write2(self, args, cont, Op::Assert),
             ("db.retract", 2) => builtins::db_write2(self, args, cont, Op::Retract),
             ("db.command.commit", 3) => builtins::db_command_commit3(self, args, cont),
+            // ADR-0071: the test runner's in-language surface — one test,
+            // one snapshot/restore, the ok()/fail(detail) result (the
+            // ADR-0064 harness's verdict loop, shared with the cargo gate).
+            ("test.run", 2) => builtins::test_run(self, args, cont),
             // The list and map operation vocabulary (stdlib.md
             // "Lists"/"Maps"). `list.member`/`map.item` are generators (the
             // Cont::ListItems/MapItems state, the range/db.datom resume
@@ -3427,7 +3431,13 @@ impl Iterator for Solutions<'_> {
 /// hand-rolled partial `Clone`). If either changes, rollback isolation
 /// breaks silently; `rollback_restores_every_field_group` below is the
 /// guard that notices.
-#[cfg(test)]
+///
+/// Runtime since ADR-0071: the cfg(test) gate came off when the test
+/// runner grew its in-language surface — `test.run` (ADR-0071) snapshots
+/// and restores around each run, which is what makes a test-running view
+/// render a pure read. The cfg(test) harness (`src/glossary.rs`'s
+/// `run_test_attrs`) and the builtin are the two callers of the same
+/// mechanism; the guard test keeps both honest.
 impl Machine {
     pub(crate) fn snapshot(&self) -> Machine {
         self.clone()
