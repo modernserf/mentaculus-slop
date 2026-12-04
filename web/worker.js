@@ -279,6 +279,11 @@ function handleInner(port, m) {
     broadcast(batch);
   } else if (m.type === 'resize') {
     broadcast(session.resize(m.w, m.h));
+  } else if (m.type === 'toggle') {
+    // The external layer toggle (ADR-0076): the shell's inspector chord.
+    // The typed command executes machinery-side and the deltas fan out to
+    // every window — the state is the transaction, never the browser.
+    broadcast(session.layerToggle(m.layer | 0));
   } else if (m.type === 'reset') {
     resetSession();
   } else {

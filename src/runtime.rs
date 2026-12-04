@@ -404,6 +404,21 @@ impl Driver {
         } else {
             None
         };
+        // The hidden layers (ADR-0076): `ui.screen.hidden` — one datom per
+        // hidden layer, absent = all visible (the ordinary-signal
+        // convention). The machinery implements the hiding (the ADR-0070
+        // stance): views never read it. Board hidden empties the plane (the
+        // section stays — the client's cached pan anchor and the theme ride);
+        // chrome hidden suppresses the shadow/frame pairs — the
+        // `set_chrome` walk the screenshot suite's board carriers drive.
+        let hidden: std::collections::HashSet<uuid::Uuid> = m
+            .checkout
+            .attr_values(screen, ids.screen_hidden)
+            .into_iter()
+            .map(|v| ref_of(&v))
+            .collect();
+        let board_hidden = hidden.contains(&ids.layer_board);
+        let chrome_hidden = hidden.contains(&ids.layer_chrome);
         let mut board_morphs: Vec<uuid::Uuid> = Vec::new();
         let mut screen_morphs: Vec<uuid::Uuid> = Vec::new();
         let mut containment: Vec<String> = Vec::new();
@@ -422,11 +437,20 @@ impl Driver {
         }
         board_morphs.sort_unstable();
         screen_morphs.sort_unstable();
-        self.board_morphs = board_morphs.clone();
+        // Layer suppression (ADR-0076): the enumeration stands, but a hidden
+        // layer presents nothing — the board's frames stay off the plane,
+        // the chrome's shadow/frame pairs stay off the root. The screenshot
+        // suite's chrome flag rides the same walk (`set_chrome`), so the
+        // stored attr and the carrier flag compose.
+        self.board_morphs = if board_hidden {
+            Vec::new()
+        } else {
+            board_morphs.clone()
+        };
         // Chrome suppression (the screenshot suite's board carriers): the
         // enumeration stands, but nothing presents it — no shadow/frame
         // pairs over the page, no frames in the envelope table.
-        self.screen_morphs = if self.chrome {
+        self.screen_morphs = if self.chrome && !chrome_hidden {
             screen_morphs.clone()
         } else {
             Vec::new()
@@ -484,37 +508,42 @@ impl Driver {
             // its frame and — in select mode — the resize ring immediately
             // after it; frame and ring both route to the morph, and the
             // frame flag keeps the frame_of detection exact (the ring is a
-            // sibling, not a frame).
-            for morph in &board_morphs {
-                let exempt = palette_exempt(m, &ids, *morph)?;
-                match invoke_view(m, &ids, *morph, select_mode && !exempt) {
-                    Ok(tree) => {
-                        plane_children.push(tree);
-                        board_child_owners.push(Some(*morph));
-                        board_child_frames.push(true);
-                        if select_mode && !exempt {
-                            let tone = selected == Some(*morph);
-                            match ring_section(m, &ids, *morph, tone) {
-                                Ok(ring) => {
-                                    plane_children.push(ring);
-                                    board_child_owners.push(Some(*morph));
-                                    board_child_frames.push(false);
+            // sibling, not a frame). A hidden board layer skips the walk
+            // entirely: no frames, no rings, no view invocations — the
+            // plane renders empty but present, its protocol id (the
+            // client's cached pan anchor) unmoved (ADR-0076).
+            if !board_hidden {
+                for morph in &board_morphs {
+                    let exempt = palette_exempt(m, &ids, *morph)?;
+                    match invoke_view(m, &ids, *morph, select_mode && !exempt) {
+                        Ok(tree) => {
+                            plane_children.push(tree);
+                            board_child_owners.push(Some(*morph));
+                            board_child_frames.push(true);
+                            if select_mode && !exempt {
+                                let tone = selected == Some(*morph);
+                                match ring_section(m, &ids, *morph, tone) {
+                                    Ok(ring) => {
+                                        plane_children.push(ring);
+                                        board_child_owners.push(Some(*morph));
+                                        board_child_frames.push(false);
+                                    }
+                                    Err(why) => containment.push(format!(
+                                        "view runtime: morph {morph} ring failed ({why}); the morph keeps its frame"
+                                    )),
                                 }
-                                Err(why) => containment.push(format!(
-                                    "view runtime: morph {morph} ring failed ({why}); the morph keeps its frame"
-                                )),
                             }
                         }
-                    }
-                    Err(why) => {
-                        // Per-morph containment (ADR-0054 decision 7): the frame
-                        // drops, the plane renders, the machine survives. The
-                        // diagnostics emit after the batch's invocations (an ask
-                        // resets the machine's emit buffer — the chrome's own
-                        // invocation would wipe a message emitted here).
-                        containment.push(format!(
-                            "view runtime: morph {morph} render failed ({why}); its frame is dropped"
-                        ));
+                        Err(why) => {
+                            // Per-morph containment (ADR-0054 decision 7): the frame
+                            // drops, the plane renders, the machine survives. The
+                            // diagnostics emit after the batch's invocations (an ask
+                            // resets the machine's emit buffer — the chrome's own
+                            // invocation would wipe a message emitted here).
+                            containment.push(format!(
+                                "view runtime: morph {morph} render failed ({why}); its frame is dropped"
+                            ));
+                        }
                     }
                 }
             }
@@ -525,7 +554,10 @@ impl Driver {
             root_owners.push(None);
             root_frames.push(false);
         }
-        if self.chrome {
+        // The chrome layer's suppression (ADR-0076) rides the same gate as
+        // the screenshot suite's flag: hidden chrome presents no shadow/
+        // frame pairs, and the envelope walk below sees none of them.
+        if self.chrome && !chrome_hidden {
             for morph in &screen_morphs {
                 let exempt = palette_exempt(m, &ids, *morph)?;
                 match invoke_view(m, &ids, *morph, select_mode && !exempt) {
@@ -1203,6 +1235,9 @@ pub(crate) struct Ids {
     screen_board: uuid::Uuid,
     screen_selected: uuid::Uuid,
     screen_mode: uuid::Uuid,
+    screen_hidden: uuid::Uuid,
+    layer_board: uuid::Uuid,
+    layer_chrome: uuid::Uuid,
     mode_select: uuid::Uuid,
     screen_select: uuid::Uuid,
     morph_place: uuid::Uuid,
@@ -1245,6 +1280,9 @@ impl Ids {
             screen_board: id(m, "ui.screen.board")?,
             screen_selected: id(m, "ui.screen.selected")?,
             screen_mode: id(m, "ui.screen.mode")?,
+            screen_hidden: id(m, "ui.screen.hidden")?,
+            layer_board: id(m, "ui.screen.layer.board")?,
+            layer_chrome: id(m, "ui.screen.layer.chrome")?,
             mode_select: id(m, "ui.screen.mode.select")?,
             screen_select: id(m, "ui.screen.select")?,
             morph_place: id(m, "ui.morph.place")?,
@@ -1789,6 +1827,33 @@ fn select_mode(m: &Machine) -> Result<bool, String> {
         .into_iter()
         .next()
         .is_some_and(|v| ref_of(&v) == ids.mode_select))
+}
+
+/// The external layer toggle (ADR-0076): the shell's safety hatch — the
+/// inspector is chrome, so the way back must not depend on the palette. The
+/// same typed command in-language executes ([`machinery_execute`], the
+/// `ui.screen.select` precedent): the transaction stamps the completed
+/// command box, one command one transaction, undoable like every toggle —
+/// the external path commits through the vocabulary, never around it.
+/// `layer` is the ABI encoding: 0 the board layer, 1 the chrome layer.
+pub fn toggle_layer(m: &mut Machine, layer: u32) -> Result<usize, String> {
+    let layer = match layer {
+        0 => "ui.screen.layer.board",
+        1 => "ui.screen.layer.chrome",
+        other => {
+            return Err(format!(
+                "unknown layer encoding {other} (0 board, 1 chrome)"
+            ));
+        }
+    };
+    let cmd = Value::box_(
+        id(m, "ui.screen.layer.toggle")?,
+        vec![
+            Value::box_(id(m, "ui.screen.root")?, Vec::new()),
+            Value::box_(id(m, layer)?, Vec::new()),
+        ],
+    );
+    machinery_execute(m, cmd)
 }
 
 /// The machinery's command execution (ADR-0070 decision 2): the driver
@@ -4349,6 +4414,139 @@ mod tests {
             comp.section(frame_a).expect("frame a").children.len(),
             1,
             "the ring drops with the mode"
+        );
+    }
+
+    #[test]
+    fn layer_visibility_hides_the_chrome() {
+        // ADR-0076: the hidden layers are screen database state; the
+        // assembly implements the hiding; the external toggle executes the
+        // same typed command in-language (the transaction stamps the box),
+        // so the inspector's way back never depends on the palette.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let hidden_attr = id(&d.machine, "ui.screen.hidden").expect("ident");
+        let chrome = id(&d.machine, "ui.screen.layer.chrome").expect("ident");
+        let plane_before = d.board_plane_id().expect("the plane");
+
+        // The external path (the shell's inspector chord): one toggle, one
+        // transaction, the completed command box the stamp.
+        crate::runtime::toggle_layer(&mut d.machine, 1).expect("the chrome toggles");
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(screen, hidden_attr)
+                .into_iter()
+                .any(|v| ref_of(&v) == chrome),
+            "the toggle asserts the datom"
+        );
+        let stamp = Value::box_(
+            id(&d.machine, "ui.screen.layer.toggle").expect("ident"),
+            vec![
+                Value::box_(screen, Vec::new()),
+                Value::box_(chrome, Vec::new()),
+            ],
+        );
+        assert!(
+            d.machine
+                .checkout
+                .datoms(None, Some(crate::idents::DB_TX_COMMAND), None)
+                .any(|dm| dm.value == stamp),
+            "the transaction stamps the command box"
+        );
+
+        d.render().expect("render");
+        assert!(d.screen_morphs.is_empty(), "nothing presents the chrome");
+        assert!(
+            !d.frame_of.contains_key(&seed.inspector),
+            "the envelope table loses the frame"
+        );
+        assert_eq!(d.board_morphs.len(), 7, "the board layer stands");
+        assert_eq!(
+            d.board_plane_id(),
+            Some(plane_before),
+            "the plane's protocol id never moves"
+        );
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let root = comp
+            .section(d.root_id().expect("root"))
+            .expect("root section");
+        assert_eq!(root.children.len(), 1, "the plane alone over the page");
+
+        // The way back: the same toggle through the same path. The datom
+        // retracts, the assembly re-presents, the plane id is still stable.
+        crate::runtime::toggle_layer(&mut d.machine, 1).expect("the chrome toggles back");
+        d.render().expect("render");
+        assert!(
+            !d.machine
+                .checkout
+                .attr_values(screen, hidden_attr)
+                .into_iter()
+                .any(|v| ref_of(&v) == chrome),
+            "the toggle retracts the datom"
+        );
+        assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome returns");
+        assert_eq!(
+            d.board_plane_id(),
+            Some(plane_before),
+            "still the same plane"
+        );
+    }
+
+    #[test]
+    fn layer_visibility_empties_the_plane() {
+        // ADR-0076, the board layer: hidden, the plane renders empty but
+        // present — no frames, no view invocations, the section's protocol
+        // id (the client's cached pan anchor) unmoved — and the chrome
+        // layer stands untouched. The in-language path this time: the hide
+        // command executes through db.command.execute like any vocabulary.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let hidden_attr = id(&d.machine, "ui.screen.hidden").expect("ident");
+        let board = id(&d.machine, "ui.screen.layer.board").expect("ident");
+        let plane_before = d.board_plane_id().expect("the plane");
+
+        let cmd = Value::box_(
+            id(&d.machine, "ui.screen.layer.hide").expect("ident"),
+            vec![
+                Value::box_(screen, Vec::new()),
+                Value::box_(board, Vec::new()),
+            ],
+        );
+        let count = machinery_execute(&mut d.machine, cmd).expect("the hide commits");
+        assert_eq!(count, 1, "one command, one transaction");
+        d.render().expect("render");
+        assert!(d.board_morphs.is_empty(), "nothing presents the board");
+        assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome stands");
+        assert_eq!(d.board_plane_id(), Some(plane_before), "the plane stays");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let plane = comp
+            .section(d.board_plane_id().expect("plane"))
+            .expect("plane section");
+        assert!(plane.children.is_empty(), "the plane renders childless");
+
+        // The layer returns through the toggle (the show's mirror reads the
+        // same walk): frames re-present, the plane id never moved.
+        crate::runtime::toggle_layer(&mut d.machine, 0).expect("the board toggles back");
+        d.render().expect("render");
+        assert!(
+            !d.machine
+                .checkout
+                .attr_values(screen, hidden_attr)
+                .into_iter()
+                .any(|v| ref_of(&v) == board)
+        );
+        assert_eq!(d.board_morphs.len(), 7, "the board returns");
+        assert_eq!(
+            d.board_plane_id(),
+            Some(plane_before),
+            "still the same plane"
         );
     }
 

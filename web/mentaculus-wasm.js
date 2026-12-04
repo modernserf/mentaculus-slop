@@ -140,6 +140,10 @@
           return this.takeStagedStr(n);
         },
         resize: (w, h) => this.takeStagedStr(x.ment_resize(sptr, w, h)),
+        // The external layer toggle (ADR-0076): the shell's inspector chord.
+        // layer 0 = board, 1 = chrome. Returns the delta batch JSON (the
+        // worker broadcasts it to every window).
+        layerToggle: (layer) => this.takeStagedStr(x.ment_layer_toggle(sptr, layer)),
         // The morph frames' rects, canvas-relative JSON — the test driver's
         // locator hook (testing.md). Re-read after every applied batch; the
         // worker ships it alongside the deltas it belongs to.

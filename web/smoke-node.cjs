@@ -70,6 +70,19 @@ const MAGIC = Buffer.from([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]);
   }
   console.log('rects:', rects.length, 'morph frames —', rects.map((r) => r.ident).join(', '));
 
+  // The external layer toggle (ADR-0076): the chrome toggle commits the
+  // stamped command machinery-side and the delta batch drops the chrome
+  // frames; the toggle back re-presents them.
+  const chromeIdent = 'demo.morph.chrome';
+  const chromeCount = (batch) =>
+    JSON.parse(session.rects()).filter((r) => r.ident === chromeIdent).length;
+  if (chromeCount() !== 1) throw new Error('chrome missing before the toggle');
+  JSON.parse(session.layerToggle(1)); // chrome hidden
+  if (chromeCount() !== 0) throw new Error('chrome still presented after layerToggle(1)');
+  JSON.parse(session.layerToggle(1)); // chrome shown again
+  if (chromeCount() !== 1) throw new Error('chrome missing after the toggle back');
+  console.log('layer toggle: chrome hid and returned through the stamped command');
+
   // The session must be restartable from the substrate's bytes.
   const session2 = bound.session(log, false);
   const msgs2 = JSON.parse(session2.messages());

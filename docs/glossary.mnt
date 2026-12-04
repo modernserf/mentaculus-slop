@@ -10853,6 +10853,221 @@ ui.screen.mode.set(
     end
 )
 
+ui.screen.hidden(
+    db.id("01a2430e-ad9f-74a9-a88c-879d002e5f69")
+    db.doc([
+        text.para([
+            "The screen's hidden layers: one datom per hidden layer, the datom's value the layer's case box (",
+            text.link(ui.screen.layer()),
+            "; ",
+            text.link("adr/0076-screen-layer-visibility.md", ["ADR-0076"]),
+            "). Absent = all visible -- the ordinary-signal convention (",
+            text.link(ui.screen.mode()),
+            "'s), so a session predating the attr boots unchanged. Multi-valued by design: the EAVT log is itself a set, so membership needs no set vocabulary -- hide is one assert, show one explicit retraction, and undo, replay, and merge ride the per-datom grain."
+        ])
+        text.para([
+            "Display machinery reads it -- the assembly skips the layer's presentation; views never do (the ",
+            text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
+            " stance). Written by the three layer commands, ",
+            text.code("ui.screen.layer.hide"),
+            " / ",
+            text.code("ui.screen.layer.show"),
+            " / ",
+            text.code("ui.screen.layer.toggle"),
+            "; nothing else needs to."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.screen.layer())
+)
+
+ui.screen.layer(
+    db.id("01a2430e-ad9f-74a9-a88c-879e44325b7c")
+    db.doc([
+        text.para([
+            "Enum-type schema over the screen's content layers (",
+            text.link("adr/0076-screen-layer-visibility.md", ["ADR-0076"]),
+            "): the assembly's root-child decomposition -- the presented board's morphs on the machinery plane (",
+            text.code("ui.screen.layer.board()"),
+            "), the screen-parented chrome with its shadow/frame pairs (",
+            text.code("ui.screen.layer.chrome()"),
+            "). A layer's 0-item case box is the ",
+            text.link(ui.screen.hidden()),
+            " member; visibility carries no payload, so no delivered value exists (the ",
+            text.link(ui.event()),
+            " arity overload without the payload half)."
+        ])
+        text.para([
+            "Extends ",
+            text.link(db.type()),
+            " via ",
+            text.link(db.schema.extends()),
+            ", so the enum is a type expression (",
+            text.code("ui.screen.hidden"),
+            "'s attr type) and a receiver head. A future layer joins as a case plus its assembly reading -- never as new state shape."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema.extends(db.type())
+
+    test()::
+        test.ok(ui.screen.layer.board() = ui.screen.layer.board())
+        test.fail(ui.screen.layer.chrome() = ui.screen.layer.board())
+    end
+)
+
+ui.screen.layer.board(
+    db.id("01a2430e-ad9f-74a9-a88c-879ffde34882")
+    db.doc([
+        text.para([
+            "The board layer: the presented board's morphs, rendered as the machinery plane's children (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            "). Hidden (",
+            text.link(ui.screen.hidden()),
+            "), the plane renders empty but present -- no frames, no rings, no view invocations; the section stays so its protocol id (the client's pan anchor) never moves, and the presented board's theme still rides the root (",
+            text.link("adr/0076-screen-layer-visibility.md", ["ADR-0076"]),
+            ")."
+        ])
+    ])
+    db.schema(ui.screen.layer())
+    db.schema.extends(ui.screen.layer())
+)
+
+ui.screen.layer.chrome(
+    db.id("01a2430e-ad9f-74a9-a88c-87a053a55343")
+    db.doc([
+        text.para([
+            "The chrome layer: the screen-parented morphs -- viewport-fixed chrome (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            ") -- with their ",
+            text.link("adr/0057-screen-chrome-drop-shadow.md", ["ADR-0057"]),
+            " shadow/frame pairs. Hidden, the pairs are suppressed (the screenshot suite's board-carrier walk) and nothing in the envelope table presents them, so delivery drops. The inspector is chrome -- hiding it is why the external toggle exists: the shell's layer chord machinery-executes ",
+            text.code("ui.screen.layer.toggle"),
+            " on this layer, the palette's way back that does not depend on the palette (",
+            text.link("adr/0076-screen-layer-visibility.md", ["ADR-0076"]),
+            ")."
+        ])
+    ])
+    db.schema(ui.screen.layer())
+    db.schema.extends(ui.screen.layer())
+)
+
+ui.screen.layer.hide(
+    db.id("01a2430e-ad9f-74a9-a88c-87a1ddb2e2a4")
+    db.doc([
+        text.para([
+            "Hide a screen layer: ",
+            text.code("ui.screen.layer.hide(screen, layer)"),
+            " asserts the layer's ",
+            text.link(ui.screen.hidden()),
+            " datom when absent, no-op when present -- one command, one transaction, the command box stamped (",
+            text.link("adr/0076-screen-layer-visibility.md", ["ADR-0076"]),
+            "). The assembly skips the layer's presentation on the next render; the machinery implements the hiding, views never read it."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), ui.screen.layer()])
+
+    db.command.batch(batch, scr, layer)::
+        try db.datom(scr, ui.screen.hidden(), layer)
+        then batch = []
+        else batch = [[db.op.assert(), scr, ui.screen.hidden(), layer]]
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        db.command.execute(_, ui.screen.layer.hide(s, ui.screen.layer.board()))
+        test.ok(db.datom(s, ui.screen.hidden(), ui.screen.layer.board()))
+        db.command.execute(_, ui.screen.layer.hide(s, ui.screen.layer.board()))
+        test.ok(db.datom(s, ui.screen.hidden(), ui.screen.layer.board()))
+        db.datom(ui.screen.layer.hide(), db.command.batch(), clause)
+        apply([batch, s, ui.screen.layer.board()], clause)
+        test.eq([], batch)
+        db.command.execute(_, ui.screen.layer.show(s, ui.screen.layer.board()))
+        test.fail(db.datom(s, ui.screen.hidden(), ui.screen.layer.board()))
+    end
+)
+
+ui.screen.layer.show(
+    db.id("01a2430e-ad9f-74a9-a88c-87a291c05d8a")
+    db.doc([
+        text.para([
+            "Show a screen layer: ",
+            text.code("ui.screen.layer.show(screen, layer)"),
+            " retracts the layer's ",
+            text.link(ui.screen.hidden()),
+            " datom when present, no-op when absent -- hide's mirror, one command, one transaction, the command box stamped (",
+            text.link("adr/0076-screen-layer-visibility.md", ["ADR-0076"]),
+            "). Absence is visibility, so a show on a never-hidden layer commits nothing."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), ui.screen.layer()])
+
+    db.command.batch(batch, scr, layer)::
+        try db.datom(scr, ui.screen.hidden(), layer)
+        then batch = [[db.op.retract(), scr, ui.screen.hidden(), layer]]
+        else batch = []
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        db.command.execute(_, ui.screen.layer.show(s, ui.screen.layer.chrome()))
+        test.fail(db.datom(s, ui.screen.hidden(), ui.screen.layer.chrome()))
+        db.datom(ui.screen.layer.show(), db.command.batch(), clause)
+        apply([batch, s, ui.screen.layer.chrome()], clause)
+        test.eq([], batch)
+        db.command.execute(_, ui.screen.layer.hide(s, ui.screen.layer.chrome()))
+        test.ok(db.datom(s, ui.screen.hidden(), ui.screen.layer.chrome()))
+        db.command.execute(_, ui.screen.layer.show(s, ui.screen.layer.chrome()))
+        test.fail(db.datom(s, ui.screen.hidden(), ui.screen.layer.chrome()))
+    end
+)
+
+ui.screen.layer.toggle(
+    db.id("01a2430e-ad9f-74a9-a88c-87a383140724")
+    db.doc([
+        text.para([
+            "Flip a screen layer's visibility: ",
+            text.code("ui.screen.layer.toggle(screen, layer)"),
+            " retracts the layer's ",
+            text.link(ui.screen.hidden()),
+            " datom when present, asserts it when absent -- one command, one transaction, the command box stamped (",
+            text.link("adr/0076-screen-layer-visibility.md", ["ADR-0076"]),
+            ")."
+        ])
+        text.para([
+            "The external trigger machinery-executes this head (the ",
+            text.code("ui.screen.select"),
+            " precedent): the browser shell's layer chord toggles ",
+            text.link(ui.screen.layer.chrome()),
+            " -- the inspector's way back that does not depend on the palette -- through the same vocabulary, so the transaction records the intent and undo rides the ordinary story."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), ui.screen.layer()])
+
+    db.command.batch(batch, scr, layer)::
+        try db.datom(scr, ui.screen.hidden(), layer)
+        then batch = [[db.op.retract(), scr, ui.screen.hidden(), layer]]
+        else batch = [[db.op.assert(), scr, ui.screen.hidden(), layer]]
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        db.command.execute(_, ui.screen.layer.toggle(s, ui.screen.layer.board()))
+        test.ok(db.datom(s, ui.screen.hidden(), ui.screen.layer.board()))
+        db.datom(ui.screen.layer.toggle(), db.command.batch(), clause)
+        apply([batch, s, ui.screen.layer.board()], clause)
+        test.eq([[db.op.retract(), s, ui.screen.hidden(), ui.screen.layer.board()]], batch)
+        db.command.execute(_, ui.screen.layer.toggle(s, ui.screen.layer.board()))
+        test.fail(db.datom(s, ui.screen.hidden(), ui.screen.layer.board()))
+    end
+)
+
 ui.screen.history(
     db.id("01a242f6-7c29-70a6-9a3d-6b8ade1a62d8")
     db.doc([

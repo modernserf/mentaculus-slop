@@ -489,6 +489,22 @@ const KEY_NAMES = {
 
 document.addEventListener('keydown', (e) => {
   if (!comp) return;
+  // The layer chords (ADR-0076): the shell's external toggle — the way
+  // back when chrome (the inspector) is hidden, which by definition cannot
+  // be an in-scene affordance. Browser-local input routing, the resize
+  // precedent: no browser state, the transaction is the state, every
+  // window converges on the broadcast. Intercepted before the key
+  // forwarding so a focused view never sees them.
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === 'i') {
+    e.preventDefault();
+    worker.port.postMessage({ type: 'toggle', layer: 1 }); // chrome
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === 'b') {
+    e.preventDefault();
+    worker.port.postMessage({ type: 'toggle', layer: 0 }); // board
+    return;
+  }
   // Browser chords stay browser-local (undo, reload, dev tools); shift alone
   // is not a chord — it rides as the text's case plus the mod set.
   if (e.ctrlKey || e.metaKey || e.altKey) return;

@@ -1522,9 +1522,14 @@ fn glossary_entry_count() {
     // every committed command), ui.screen.history.kind (the move params key
     // naming the navigation head), and ui.screen.advance (the incremental
     // step, demo.nav.replay's fold promoted)
+    // 7 more for ADR-0076, the screen layer visibility: ui.screen.hidden (the
+    // multi-valued attr -- one datom per hidden layer, absent = all visible),
+    // ui.screen.layer (the enum-type schema over the screen's content layers)
+    // and its two cases ui.screen.layer.board / ui.screen.layer.chrome, and
+    // the three typed commands ui.screen.layer.hide / show / toggle
     assert_eq!(
         entries.len(),
-        420,
+        427,
         "glossary entry count changed; update this test deliberately"
     );
 }

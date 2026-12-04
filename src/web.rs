@@ -579,9 +579,41 @@ pub unsafe extern "C" fn ment_resize(s: *mut Session, w: f64, h: f64) -> u32 {
     batch_json(&mut session.driver, msgs)
 }
 
-// ---------------------------------------------------------------------------
-// the compositor (window side) — the same Rust rasterizer, compiled into
-// every window (decision 1's conformance by construction)
+/// The external layer toggle (ADR-0076): the shell's inspector chord —
+/// `layer` 0 the board layer, 1 the chrome layer. The same typed command
+/// in-language executes (`crate::runtime::toggle_layer` — the transaction
+/// stamps the completed command box, undoable like every toggle), then one
+/// render batch. A failure (an unknown encoding, a vocabulary-less session)
+/// reports through the log channel and returns an empty batch.
+///
+/// # Safety
+/// `s` must be a session pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_layer_toggle(s: *mut Session, layer: u32) -> u32 {
+    let session = unsafe { &mut *s };
+    let outcome = crate::runtime::toggle_layer(&mut session.driver.machine, layer);
+    let msgs = match outcome {
+        Ok(_) => match session.driver.render() {
+            Ok(msgs) => msgs,
+            Err(e) => {
+                session
+                    .driver
+                    .machine
+                    .emit(format!("view runtime: render failed: {e}\n"));
+                Vec::new()
+            }
+        },
+        Err(e) => {
+            session
+                .driver
+                .machine
+                .emit(format!("view runtime: layer toggle failed: {e}\n"));
+            Vec::new()
+        }
+    };
+    sync_shadow(session, &msgs);
+    batch_json(&mut session.driver, msgs)
+}
 
 /// The window-side compositor plus its last paint (staged for [`ment_out_ptr`]).
 pub struct WebCompositor {

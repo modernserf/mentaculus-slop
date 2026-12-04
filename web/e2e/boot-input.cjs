@@ -45,6 +45,34 @@ const {
     await waitForDeltasGE(page, before + 6); // five keys + the click
     const dataTyped = await waitForCanvasChange(page, data1);
     check(state, 'input loop: click → type → deltas → repaint', true, `${dataTyped.length} bytes`);
+
+    // The layer chord (ADR-0076): Cmd/Ctrl+I toggles chrome — the
+    // inspector's way back that cannot depend on the palette (the palette
+    // is the thing hidden). The rects table is the authoritative
+    // presentation record; the canvas repaints twice.
+    const rectsOf = () =>
+      page.evaluate(() => window.__mentaculusRects.map((r) => r.ident));
+    const beforeChord = await deltas(page);
+    await page.keyboard.press('ControlOrMeta+i');
+    await waitForDeltasGE(page, beforeChord + 1);
+    const hidden = await rectsOf();
+    check(
+      state,
+      'layer chord: chrome hides',
+      !hidden.includes('demo.morph.chrome'),
+      hidden.join(','),
+    );
+    const dataHidden = await waitForCanvasChange(page, dataTyped);
+    await page.keyboard.press('ControlOrMeta+i');
+    await waitForDeltasGE(page, beforeChord + 2);
+    const shown = await rectsOf();
+    check(
+      state,
+      'layer chord: chrome returns',
+      shown.includes('demo.morph.chrome'),
+      shown.join(','),
+    );
+    await waitForCanvasChange(page, dataHidden);
   } finally {
     await stop(state);
   }
