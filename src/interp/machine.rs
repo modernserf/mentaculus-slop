@@ -59,8 +59,7 @@ use crate::interp::builtins::{self, Cont, Flow};
 use crate::interp::ir::{Predicate, Term};
 use crate::interp::printer::Idents;
 use crate::interp::unify::{
-    Subst, deref_value, materialize, resolve_value, resolved, storable, unify_term_value,
-    unify_values,
+    Subst, deref_value, materialize, resolve_value, storable, unify_term_value, unify_values,
 };
 use crate::value::{Value, ValueData, VarId};
 use std::collections::{HashMap, HashSet, VecDeque};

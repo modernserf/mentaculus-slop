@@ -902,8 +902,9 @@ impl Compositor {
 }
 
 /// One flattened section in paint order — the hit-test's unit.
+/// Crate-visible because [`Compositor::hit_test`] returns it.
 #[derive(Clone, Copy, Debug)]
-struct FlatSection {
+pub(crate) struct FlatSection {
     id: Id,
     parent: Option<Id>,
     origin: Point,
