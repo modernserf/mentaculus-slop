@@ -258,7 +258,7 @@ demo.editor.caret(
             "'s unit). A state attr of the reference gesture (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
             "); the buffer it indexes lives as ",
-            text.code("morph.value"),
+            text.code("ui.morph.value"),
             " -- the ADR-0054 fold-in."
         ])
     ])
@@ -273,7 +273,7 @@ demo.editor.anchor(
             "The reference editor's selection anchor: the grapheme index the selection was placed at. The selection is the span between anchor and caret (either order); equal indices are the collapsed case. A state attr of the reference gesture (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
             "); the buffer it indexes lives as ",
-            text.code("morph.value"),
+            text.code("ui.morph.value"),
             " -- the ADR-0054 fold-in."
         ])
     ])
@@ -287,9 +287,9 @@ demo.card(
     db.doc([
         text.para([
             "The demo board's card: a minimal value-driven view -- the morph's ",
-            text.code("morph.value"),
+            text.code("ui.morph.value"),
             " as a text label on a card rect, sized from ",
-            text.code("morph.size"),
+            text.code("ui.morph.size"),
             ". Not stdlib vocabulary: ",
             text.code("demo.*"),
             " entities are the demo scene's data; this one is a seeded morph proving the view model's value-driven half beside the editor and the board link (",
@@ -297,11 +297,11 @@ demo.card(
             ")."
         ])
     ])
-    db.schema(view())
+    db.schema(ui.view())
 
-    view.render(tree, morph)::
-        db.datom(morph, morph.value(), s)
-        db.datom(morph, morph.size(), size(w, h))
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.value(), s)
+        db.datom(morph, ui.morph.size(), size(w, h))
         tree = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -324,10 +324,10 @@ demo.card(
     test()::
         uuid.now(m)
         db.transact(_, [
-            [m, morph.value(), "hi"]
-            [m, morph.size(), size(96.0, 40.0)]
+            [m, ui.morph.value(), "hi"]
+            [m, ui.morph.size(), size(96.0, 40.0)]
         ])
-        db.datom(demo.card(), view.render(), clause)
+        db.datom(demo.card(), ui.view.render(), clause)
         apply([tree, m], clause)
         ui.section(_, children) = tree
         children = [card_rect, label]
@@ -356,10 +356,10 @@ demo.editor.clear(
 
     test()::
         uuid.now(e)
-        demo.editor.clear(e, morph.value())
-        db.transact(_, [[e, morph.value(), "x"]])
-        demo.editor.clear(e, morph.value())
-        test.fail(db.datom(e, morph.value(), "x"))
+        demo.editor.clear(e, ui.morph.value())
+        db.transact(_, [[e, ui.morph.value(), "x"]])
+        demo.editor.clear(e, ui.morph.value())
+        test.fail(db.datom(e, ui.morph.value(), "x"))
     end
 )
 demo.editor.write(
@@ -372,11 +372,11 @@ demo.editor.write(
         ])
     ])
     [state, buffer, caret, anchor]::
-        demo.editor.clear(state, morph.value())
+        demo.editor.clear(state, ui.morph.value())
         demo.editor.clear(state, demo.editor.caret())
         demo.editor.clear(state, demo.editor.anchor())
         db.transact(_, [
-            [state, morph.value(), buffer]
+            [state, ui.morph.value(), buffer]
             [state, demo.editor.caret(), caret]
             [state, demo.editor.anchor(), anchor]
         ])
@@ -385,12 +385,12 @@ demo.editor.write(
     test()::
         uuid.now(e)
         demo.editor.write(e, "hi", 1, 1)
-        test.ok(db.datom(e, morph.value(), "hi"))
+        test.ok(db.datom(e, ui.morph.value(), "hi"))
         db.datom(e, demo.editor.caret(), c)
         test.eq(c, 1)
         demo.editor.write(e, "ho", 2, 0)
-        test.fail(db.datom(e, morph.value(), "hi"))
-        test.ok(db.datom(e, morph.value(), "ho"))
+        test.fail(db.datom(e, ui.morph.value(), "hi"))
+        test.ok(db.datom(e, ui.morph.value(), "ho"))
         db.datom(e, demo.editor.anchor(), a)
         test.eq(a, 0)
     end
@@ -532,7 +532,7 @@ demo.editor.insert(
     [state, text]::
         db.datom(state, demo.editor.anchor(), a)
         db.datom(state, demo.editor.caret(), c)
-        db.datom(state, morph.value(), s)
+        db.datom(state, ui.morph.value(), s)
         ord.min(lo, a, c)
         ord.max(hi, a, c)
         string.length(w, text)
@@ -545,12 +545,12 @@ demo.editor.insert(
         uuid.now(e)
         demo.editor.write(e, "hello", 2, 2)
         demo.editor.insert(e, "X")
-        test.ok(db.datom(e, morph.value(), "heXllo"))
+        test.ok(db.datom(e, ui.morph.value(), "heXllo"))
         db.datom(e, demo.editor.caret(), c)
         test.eq(c, 3)
         demo.editor.write(e, "hello", 1, 3)
         demo.editor.insert(e, "!")
-        test.ok(db.datom(e, morph.value(), "h!lo"))
+        test.ok(db.datom(e, ui.morph.value(), "h!lo"))
         db.datom(e, demo.editor.caret(), c2)
         test.eq(c2, 2)
         db.datom(e, demo.editor.anchor(), a2)
@@ -567,7 +567,7 @@ demo.editor.backspace(
     [state]::
         db.datom(state, demo.editor.anchor(), a)
         db.datom(state, demo.editor.caret(), c)
-        db.datom(state, morph.value(), s)
+        db.datom(state, ui.morph.value(), s)
         ord.min(lo, a, c)
         ord.max(hi, a, c)
         try hi > lo
@@ -587,17 +587,17 @@ demo.editor.backspace(
         uuid.now(e)
         demo.editor.write(e, "hello", 5, 5)
         demo.editor.backspace(e)
-        test.ok(db.datom(e, morph.value(), "hell"))
+        test.ok(db.datom(e, ui.morph.value(), "hell"))
         db.datom(e, demo.editor.caret(), c)
         test.eq(c, 4)
         demo.editor.write(e, "hello", 0, 0)
         demo.editor.backspace(e)
-        test.ok(db.datom(e, morph.value(), "hello"))
+        test.ok(db.datom(e, ui.morph.value(), "hello"))
         db.datom(e, demo.editor.caret(), c0)
         test.eq(c0, 0)
         demo.editor.write(e, "hello", 1, 4)
         demo.editor.backspace(e)
-        test.ok(db.datom(e, morph.value(), "ho"))
+        test.ok(db.datom(e, ui.morph.value(), "ho"))
         db.datom(e, demo.editor.caret(), c2)
         test.eq(c2, 1)
     end
@@ -612,7 +612,7 @@ demo.editor.delete(
     [state]::
         db.datom(state, demo.editor.anchor(), a)
         db.datom(state, demo.editor.caret(), c)
-        db.datom(state, morph.value(), s)
+        db.datom(state, ui.morph.value(), s)
         ord.min(lo, a, c)
         ord.max(hi, a, c)
         string.length(n, s)
@@ -630,15 +630,15 @@ demo.editor.delete(
         uuid.now(e)
         demo.editor.write(e, "hello", 0, 0)
         demo.editor.delete(e)
-        test.ok(db.datom(e, morph.value(), "ello"))
+        test.ok(db.datom(e, ui.morph.value(), "ello"))
         db.datom(e, demo.editor.caret(), c)
         test.eq(c, 0)
         demo.editor.write(e, "hello", 5, 5)
         demo.editor.delete(e)
-        test.ok(db.datom(e, morph.value(), "hello"))
+        test.ok(db.datom(e, ui.morph.value(), "hello"))
         demo.editor.write(e, "hello", 1, 4)
         demo.editor.delete(e)
-        test.ok(db.datom(e, morph.value(), "ho"))
+        test.ok(db.datom(e, ui.morph.value(), "ho"))
         db.datom(e, demo.editor.caret(), c2)
         test.eq(c2, 1)
     end
@@ -652,7 +652,7 @@ demo.editor.move(
     ])
     [state, delta]::
         db.datom(state, demo.editor.caret(), c)
-        db.datom(state, morph.value(), s)
+        db.datom(state, ui.morph.value(), s)
         string.length(n, s)
         moved = c + delta
         try moved < 0
@@ -720,14 +720,14 @@ demo.editor.key(
         demo.editor.key(e, "backspace", _)
         demo.editor.key(e, "l", {})
         demo.editor.key(e, "o", {})
-        test.ok(db.datom(e, morph.value(), "hello"))
+        test.ok(db.datom(e, ui.morph.value(), "hello"))
         demo.editor.key(e, "arrow_left", _)
         demo.editor.key(e, "arrow_left", _)
         demo.editor.key(e, "delete", _)
-        test.ok(db.datom(e, morph.value(), "helo"))
+        test.ok(db.datom(e, ui.morph.value(), "helo"))
         demo.editor.key(e, "c", {ui.event.mod.control()})
         demo.editor.key(e, "escape", {})
-        test.ok(db.datom(e, morph.value(), "helo"))
+        test.ok(db.datom(e, ui.morph.value(), "helo"))
         db.datom(e, demo.editor.caret(), c)
         test.eq(c, 3)
     end
@@ -749,7 +749,7 @@ demo.editor.down(
     ])
     [state, ui.position(px, _), cell]::
         ui.focus(state)
-        db.datom(state, morph.value(), s)
+        db.datom(state, ui.morph.value(), s)
         demo.editor.index.at(i, px, cell, s)
         demo.editor.write(state, s, i, i)
     end
@@ -774,7 +774,7 @@ demo.editor.drag(
         ])
     ])
     [state, ui.position(px, _), cell]::
-        db.datom(state, morph.value(), s)
+        db.datom(state, ui.morph.value(), s)
         db.datom(state, demo.editor.anchor(), a)
         demo.editor.index.at(i, px, cell, s)
         demo.editor.write(state, s, i, a)
@@ -850,7 +850,7 @@ demo.editor.deliver(
             end,
             [use(ui.event.focus.gained())]
         )
-        test.ok(db.datom(e, morph.value(), "h!"))
+        test.ok(db.datom(e, ui.morph.value(), "h!"))
         db.datom(e, demo.editor.caret(), c)
         db.datom(e, demo.editor.anchor(), a)
         test.eq(c, 2)
@@ -871,31 +871,31 @@ demo.editor.view(
         ])
         text.para([
             "The field is a ",
-            text.code("view()"),
+            text.code("ui.view()"),
             " entity: its render clause wraps this ",
             text.code("demo.editor.view(tree, morph, cell)"),
             " spelling with the cell read from the morph's extra data, and its handle clause dispatches to ",
             text.code("demo.editor.deliver"),
             " the same way -- the ADR-0053 state entity folded into a morph, the buffer as ",
-            text.code("morph.value"),
+            text.code("ui.morph.value"),
             " (",
             text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
             ")."
         ])
     ])
-    db.schema(view())
+    db.schema(ui.view())
 
-    view.render(tree, morph)::
+    ui.view.render(tree, morph)::
         db.datom(morph, demo.editor.cell(), cell)
         demo.editor.view(tree, morph, cell)
     end
 
-    view.handle(morph, event)::
+    ui.view.handle(morph, event)::
         db.datom(morph, demo.editor.cell(), cell)
         demo.editor.deliver(morph, event, cell)
     end
     [out, state, cell]::
-        db.datom(state, morph.value(), s)
+        db.datom(state, ui.morph.value(), s)
         db.datom(state, demo.editor.caret(), c)
         db.datom(state, demo.editor.anchor(), a)
         ord.min(lo, a, c)
@@ -952,7 +952,7 @@ demo.board.label(
     db.doc([
         text.para([
             "The board's display name: the string the inspector's render shows for the presented board. Extra data on the board entity -- the button label's precedent (",
-            text.code("view.button.label"),
+            text.code("db.command.view.label"),
             "), the board-title convention for labels synthesized from the board itself still waiting for the vocabulary decision. Absent label: the inspector renders ",
             text.code("\"?\""),
             "."
@@ -985,7 +985,7 @@ demo.inspector.click(
             "The click dispatch: the machine only ever delivers clicks addressed to the chrome's frame (the frame's subtree union carries the press; the rows capture only the click), so the point is frame-local and the dispatch region-tests it -- the 18-pixel grip band is a title-bar click (the band captures no ",
             text.code("ui.event.click"),
             ", so the real machine never delivers one there; the guard keeps the synthetic deliveries honest), the two 20-pixel mode rows under it execute ",
-            text.code("screen.mode.set"),
+            text.code("ui.screen.mode.set"),
             " (", 
             text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
             "), and the content zone below the rule dispatches by mode: browse runs ",
@@ -998,15 +998,15 @@ demo.inspector.click(
     db.schema(predicate())
 
     [morph, ui.position(cx, cy)]::
-        db.datom(morph, morph.size(), size(_, h))
-        db.datom(morph, morph.parent(), s)
+        db.datom(morph, ui.morph.size(), size(_, h))
+        db.datom(morph, ui.morph.parent(), s)
         try cy < 22.0
         then ok()
         else try cy < 42.0
-             then db.command.execute(_, screen.mode.set(s, screen.mode.browse()))
+             then db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.browse()))
              else try cy < 64.0
-                  then db.command.execute(_, screen.mode.set(s, screen.mode.select()))
-                  else try db.datom(s, screen.mode(), screen.mode.select())
+                  then db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
+                  else try db.datom(s, ui.screen.mode(), ui.screen.mode.select())
                        then demo.inspector.select.click(s, cx, cy)
                        else demo.inspector.browse.click(morph, s, cx, cy)
                        end
@@ -1039,17 +1039,17 @@ demo.inspector.browse.click(
         else try cy < 220.0
              then
                  db.datom(morph, demo.inspector.home(), home)
-                 db.command.execute(_, screen.navigate(s, home, {}))
+                 db.command.execute(_, ui.screen.navigate(s, home, {}))
              else try cy < 248.0
                   then
                       try cx < 48.0
                       then
                           demo.nav.back(bt, s)
-                          db.command.execute(_, screen.back(s, bt, {}))
+                          db.command.execute(_, ui.screen.back(s, bt, {}))
                       else try cx < 82.0
                            then
                                demo.nav.forward(ft, s)
-                               db.command.execute(_, screen.forward(s, ft, {}))
+                               db.command.execute(_, ui.screen.forward(s, ft, {}))
                            else ok()
                            end
                       end
@@ -1082,7 +1082,7 @@ demo.inspector.select.click(
     [s, cx, cy]::
         try cy < 196.0
         then ok()
-        else try db.datom(s, screen.selected(), sel)
+        else try db.datom(s, ui.screen.selected(), sel)
              then try cy < 220.0
                   then db.command.execute(_, demo.morph.pickup(sel))
                   else try cy < 248.0
@@ -1115,12 +1115,12 @@ demo.inspector.mode_rows(
     db.schema(predicate())
 
     [rows, mode, w]::
-        try mode = screen.mode.select()
+        try mode = ui.screen.mode.select()
         then browse_mark = fail()
         else browse_mark = ok()
         end
         demo.inspector.mode_row(browse_sec, "browse", 8.0, 22.0, w - 16.0, browse_mark)
-        try mode = screen.mode.select()
+        try mode = ui.screen.mode.select()
         then select_mark = ok()
         else select_mark = fail()
         end
@@ -1232,20 +1232,20 @@ demo.inspector.select_half(
 
     [texts, secs, morph, s]::
         y = 196.0
-        try db.datom(s, screen.selected(), sel)
+        try db.datom(s, ui.screen.selected(), sel)
         then
             // the presentation degrades, it does not fail: a selection with
             // a missing attr (a morph damaged outside the palette's writes
             // -- exactly when the palette must keep working) renders "?"
             // lines and keeps the actions enabled, per-line try/else, the
             // old pick line's fallback convention
-            try db.datom(sel, morph.value(), v)
+            try db.datom(sel, ui.morph.value(), v)
             then
                 string.render(vstr, v)
                 string.concat(dataline, "data: ", vstr)
             else dataline = "data: ?"
             end
-            try db.datom(sel, morph.view(), vref)
+            try db.datom(sel, ui.morph.view(), vref)
             then
                 demo.inspector.attr_name(vname, vref)
                 string.concat(viewline, "view: ", vname)
@@ -1255,23 +1255,23 @@ demo.inspector.select_half(
             pnames = [nm for list.member(pa, extras), demo.inspector.attr_name(nm, pa)]
             string.join(joined, pnames, ", ")
             string.concat(paramline, "params: ", joined)
-            try db.datom(sel, morph.position(), point(px, py))
+            try db.datom(sel, ui.morph.position(), point(px, py))
             then
                 string.render(pxs, px)
                 string.render(pys, py)
                 string.join(geo1, ["x ", pxs, " y ", pys], "")
             else geo1 = "x ?"
             end
-            try db.datom(sel, morph.size(), size(pw, ph))
+            try db.datom(sel, ui.morph.size(), size(pw, ph))
             then
                 string.render(pws, pw)
                 string.render(phs, ph)
                 string.join(geo2, ["w ", pws, " h ", phs], "")
             else geo2 = "w ?"
             end
-            // the parent is a screen when it carries screen.board -- the
-            // fixture-friendly structural test, not a screen.root identity
-            try db.datom(sel, morph.parent(), pl), db.datom(pl, screen.board(), _)
+            // the parent is a screen when it carries ui.screen.board -- the
+            // fixture-friendly structural test, not a ui.screen.root identity
+            try db.datom(sel, ui.morph.parent(), pl), db.datom(pl, ui.screen.board(), _)
             then plabel = "put down"
             else plabel = "pick up"
             end
@@ -1333,11 +1333,11 @@ demo.inspector.extra(
 
     [attr]::
         standard = [
-            morph.value()
-            morph.view()
-            morph.position()
-            morph.size()
-            morph.parent()
+            ui.morph.value()
+            ui.morph.view()
+            ui.morph.position()
+            ui.morph.size()
+            ui.morph.parent()
             db.doc()
             db.ident()
         ]
@@ -1349,7 +1349,7 @@ demo.inspector.extra(
 
     test()::
         test.ok(demo.inspector.extra(demo.inspector.home()))
-        test.fail(demo.inspector.extra(morph.value()))
+        test.fail(demo.inspector.extra(ui.morph.value()))
         test.fail(demo.inspector.extra(db.ident()))
     end
 )
@@ -1382,9 +1382,9 @@ demo.morph.copy(
             "Copy a morph: ",
             text.code("demo.morph.copy(source, new)"),
             " re-asserts every datom of source on the fresh entity new -- all attrs except ",
-            text.code("morph.position"),
+            text.code("ui.morph.position"),
             ", which asserts offset 12 logical pixels down-right -- and selects the copy (the ",
-            text.code("screen.selected"),
+            text.code("ui.screen.selected"),
             " write riding the same transaction, retract-carried), so the next press drags the copy into place. The palette's select half executes it (",
             text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
             ")."
@@ -1393,14 +1393,14 @@ demo.morph.copy(
             "The fresh entity is minted at the call site: ",
             text.code("uuid.now"),
             " is an effect and the batch clause is pure by ADR-0059's contract, so the click dispatch generates and passes the payload -- the gesture-time-context precedent (the ",
-            text.code("screen.navigate"),
+            text.code("ui.screen.navigate"),
             " params). Demo-level: promotion waits for a second consumer, the ",
             text.code("demo.nav.*"),
             " convention. db.ident is not copied -- a name is identity, not content; db.id is not a datom."
         ])
     ])
     db.schema(db.command())
-    db.shape([morph(), morph()])
+    db.shape([ui.morph(), ui.morph()])
 
     db.command.batch(batch, src, new)::
         datoms = [
@@ -1408,14 +1408,14 @@ demo.morph.copy(
             for db.datom(src, A, V)
             , demo.morph.kept(A)
         ]
-        db.datom(src, morph.position(), point(x, y))
+        db.datom(src, ui.morph.position(), point(x, y))
         list.append(
             placed,
             datoms,
-            [[db.op.assert(), new, morph.position(), point(x + 12.0, y + 12.0)]]
+            [[db.op.assert(), new, ui.morph.position(), point(x + 12.0, y + 12.0)]]
         )
-        screen.of(s, src)
-        try db.datom(s, screen.selected(), old)
+        ui.screen.of(s, src)
+        try db.datom(s, ui.screen.selected(), old)
         then try old = new
              then batch = placed
              else
@@ -1423,12 +1423,12 @@ demo.morph.copy(
                      batch,
                      placed,
                      [
-                         [db.op.retract(), s, screen.selected(), old]
-                         [db.op.assert(), s, screen.selected(), new]
+                         [db.op.retract(), s, ui.screen.selected(), old]
+                         [db.op.assert(), s, ui.screen.selected(), new]
                      ]
                  )
              end
-        else list.append(batch, placed, [[db.op.assert(), s, screen.selected(), new]])
+        else list.append(batch, placed, [[db.op.assert(), s, ui.screen.selected(), new]])
         end
     end
 
@@ -1437,25 +1437,25 @@ demo.morph.copy(
         uuid.now(src)
         uuid.now(dst)
         db.transact(_, [
-            [src, morph.view(), demo.shape()]
-            [src, morph.position(), point(10.0, 10.0)]
-            [src, morph.size(), size(96.0, 40.0)]
-            [src, morph.parent(), b]
-            [src, morph.value(), "alpha"]
+            [src, ui.morph.view(), demo.shape()]
+            [src, ui.morph.position(), point(10.0, 10.0)]
+            [src, ui.morph.size(), size(96.0, 40.0)]
+            [src, ui.morph.parent(), b]
+            [src, ui.morph.value(), "alpha"]
             [src, demo.inspector.home(), demo.board()]
         ])
         db.command.execute(_, demo.morph.copy(src, dst))
-        test.ok(db.datom(dst, morph.value(), "alpha"))
-        test.ok(db.datom(dst, morph.size(), size(96.0, 40.0)))
+        test.ok(db.datom(dst, ui.morph.value(), "alpha"))
+        test.ok(db.datom(dst, ui.morph.size(), size(96.0, 40.0)))
         test.ok(db.datom(dst, demo.inspector.home(), demo.board()))
-        test.ok(db.datom(dst, morph.position(), point(22.0, 22.0)))
-        test.ok(db.datom(s, screen.selected(), dst))
+        test.ok(db.datom(dst, ui.morph.position(), point(22.0, 22.0)))
+        test.ok(db.datom(s, ui.screen.selected(), dst))
         test.fail(db.datom(dst, db.ident(), _))
         uuid.now(dst2)
         db.command.execute(_, demo.morph.copy(src, dst2))
-        test.ok(db.datom(s, screen.selected(), dst2))
-        test.ok(demo.morph.kept(morph.value()))
-        test.fail(demo.morph.kept(morph.position()))
+        test.ok(db.datom(s, ui.screen.selected(), dst2))
+        test.ok(demo.morph.kept(ui.morph.value()))
+        test.fail(demo.morph.kept(ui.morph.position()))
     end
 )
 
@@ -1466,7 +1466,7 @@ demo.morph.kept(
             "The copy's attr filter: ",
             text.code("demo.morph.kept(attr)"),
             " succeeds iff attr is copied verbatim -- everything but ",
-            text.code("morph.position"),
+            text.code("ui.morph.position"),
             ", which ",
             text.code("demo.morph.copy"),
             " writes offset. A filter like ",
@@ -1477,15 +1477,15 @@ demo.morph.kept(
     db.schema(predicate())
 
     [attr]::
-        try attr = morph.position()
+        try attr = ui.morph.position()
         then fail()
         else ok()
         end
     end
 
     test()::
-        test.ok(demo.morph.kept(morph.value()))
-        test.fail(demo.morph.kept(morph.position()))
+        test.ok(demo.morph.kept(ui.morph.value()))
+        test.fail(demo.morph.kept(ui.morph.position()))
     end
 )
 
@@ -1498,24 +1498,24 @@ demo.morph.close(
             " retracts every datom of the morph (",
             text.code("db.datom(morph, attr, value)"),
             " enumeration -- the five required attrs and the extra data; db.id is not a datom) and, when it names the closed morph, the screen's ",
-            text.code("screen.selected"),
+            text.code("ui.screen.selected"),
             " -- otherwise the palette would render a selection that no longer exists. The log keeps the history: a cold start replays the retracts, nothing dangles. The palette's select half executes it (",
             text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
             ")."
         ])
     ])
     db.schema(db.command())
-    db.shape([morph()])
+    db.shape([ui.morph()])
 
     db.command.batch(batch, morph)::
         kills = [[db.op.retract(), morph, A, V] for db.datom(morph, A, V)]
-        try screen.of(s, morph)
-        then try db.datom(s, screen.selected(), morph)
+        try ui.screen.of(s, morph)
+        then try db.datom(s, ui.screen.selected(), morph)
              then
                  list.append(
                      batch,
                      kills,
-                     [[db.op.retract(), s, screen.selected(), morph]]
+                     [[db.op.retract(), s, ui.screen.selected(), morph]]
                  )
              else batch = kills
              end
@@ -1528,32 +1528,32 @@ demo.morph.close(
         uuid.now(m)
         uuid.now(other)
         db.transact(_, [
-            [m, morph.view(), demo.shape()]
-            [m, morph.position(), point(10.0, 10.0)]
-            [m, morph.size(), size(96.0, 40.0)]
-            [m, morph.parent(), b]
-            [m, morph.value(), "alpha"]
-            [other, morph.value(), "kept"]
-            [s, screen.selected(), m]
+            [m, ui.morph.view(), demo.shape()]
+            [m, ui.morph.position(), point(10.0, 10.0)]
+            [m, ui.morph.size(), size(96.0, 40.0)]
+            [m, ui.morph.parent(), b]
+            [m, ui.morph.value(), "alpha"]
+            [other, ui.morph.value(), "kept"]
+            [s, ui.screen.selected(), m]
         ])
         db.command.execute(_, demo.morph.close(m))
-        test.fail(db.datom(m, morph.value(), _))
-        test.fail(db.datom(m, morph.position(), _))
-        test.fail(db.datom(s, screen.selected(), _))
-        test.ok(db.datom(other, morph.value(), "kept"))
+        test.fail(db.datom(m, ui.morph.value(), _))
+        test.fail(db.datom(m, ui.morph.position(), _))
+        test.fail(db.datom(s, ui.screen.selected(), _))
+        test.ok(db.datom(other, ui.morph.value(), "kept"))
         // closing an unselected morph leaves the selection alone
         uuid.now(m2)
         db.transact(_, [
-            [m2, morph.view(), demo.shape()]
-            [m2, morph.position(), point(10.0, 10.0)]
-            [m2, morph.size(), size(96.0, 40.0)]
-            [m2, morph.parent(), b]
-            [m2, morph.value(), "beta"]
-            [s, screen.selected(), other]
+            [m2, ui.morph.view(), demo.shape()]
+            [m2, ui.morph.position(), point(10.0, 10.0)]
+            [m2, ui.morph.size(), size(96.0, 40.0)]
+            [m2, ui.morph.parent(), b]
+            [m2, ui.morph.value(), "beta"]
+            [s, ui.screen.selected(), other]
         ])
         db.command.execute(_, demo.morph.close(m2))
-        test.fail(db.datom(m2, morph.value(), _))
-        test.ok(db.datom(s, screen.selected(), other))
+        test.fail(db.datom(m2, ui.morph.value(), _))
+        test.ok(db.datom(s, ui.screen.selected(), other))
     end
 )
 
@@ -1564,67 +1564,67 @@ demo.morph.pickup(
             "Pick up / put down a morph: ",
             text.code("demo.morph.pickup(morph)"),
             " flips the morph's ",
-            text.code("morph.parent"),
+            text.code("ui.morph.parent"),
             " between the presenting screen and the board it presents, converting the position across the flip so the morph does not jump -- board = screen + ",
-            text.code("screen.origin"),
+            text.code("ui.screen.origin"),
             " and back. Direction reads off the current parent: a screen-parented morph (the parent carries ",
-            text.code("screen.board"),
+            text.code("ui.screen.board"),
             ") lands on that board; a board-parented morph mounts on the presenting screen (",
-            text.code("screen.of"),
+            text.code("ui.screen.of"),
             "). An entity on no presented plane vetoes -- the command fails, the silent decline. Unchanged values write nothing -- a zero origin makes the converted position equal the stored one, and writing it anyway would net the same-EAV retract/assert pair to absence (the position would vanish; ADR-0009's discipline, the no-op suppression every writer carries) -- so the batch probes the computed position against the checkout before carrying it. The palette's select half executes it; the button's label reads the direction (",
             text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
             ")."
         ])
     ])
     db.schema(db.command())
-    db.shape([morph()])
+    db.shape([ui.morph()])
 
     db.command.batch(batch, morph)::
-        db.datom(morph, morph.parent(), parent)
-        db.datom(morph, morph.position(), point(x, y))
-        try db.datom(parent, screen.board(), b)
+        db.datom(morph, ui.morph.parent(), parent)
+        db.datom(morph, ui.morph.position(), point(x, y))
+        try db.datom(parent, ui.screen.board(), b)
         then
-            db.datom(parent, screen.origin(), point(ox, oy))
+            db.datom(parent, ui.screen.origin(), point(ox, oy))
             list.append(
                 rep,
                 [
-                    [db.op.retract(), morph, morph.parent(), parent]
-                    [db.op.assert(), morph, morph.parent(), b]
+                    [db.op.retract(), morph, ui.morph.parent(), parent]
+                    [db.op.assert(), morph, ui.morph.parent(), b]
                 ],
                 []
             )
-            try db.datom(morph, morph.position(), point(x + ox, y + oy))
+            try db.datom(morph, ui.morph.position(), point(x + ox, y + oy))
             then batch = rep
             else
                 list.append(
                     batch,
                     rep,
                     [
-                        [db.op.retract(), morph, morph.position(), point(x, y)]
-                        [db.op.assert(), morph, morph.position(), point(x + ox, y + oy)]
+                        [db.op.retract(), morph, ui.morph.position(), point(x, y)]
+                        [db.op.assert(), morph, ui.morph.position(), point(x + ox, y + oy)]
                     ]
                 )
             end
         else
-            screen.of(s, parent)
-            db.datom(s, screen.origin(), point(ox, oy))
+            ui.screen.of(s, parent)
+            db.datom(s, ui.screen.origin(), point(ox, oy))
             list.append(
                 rep,
                 [
-                    [db.op.retract(), morph, morph.parent(), parent]
-                    [db.op.assert(), morph, morph.parent(), s]
+                    [db.op.retract(), morph, ui.morph.parent(), parent]
+                    [db.op.assert(), morph, ui.morph.parent(), s]
                 ],
                 []
             )
-            try db.datom(morph, morph.position(), point(x - ox, y - oy))
+            try db.datom(morph, ui.morph.position(), point(x - ox, y - oy))
             then batch = rep
             else
                 list.append(
                     batch,
                     rep,
                     [
-                        [db.op.retract(), morph, morph.position(), point(x, y)]
-                        [db.op.assert(), morph, morph.position(), point(x - ox, y - oy)]
+                        [db.op.retract(), morph, ui.morph.position(), point(x, y)]
+                        [db.op.assert(), morph, ui.morph.position(), point(x - ox, y - oy)]
                     ]
                 )
             end
@@ -1637,40 +1637,40 @@ demo.morph.pickup(
         // the fixture's default origin rides out under ADR-0009's explicit
         // retraction (the inspector test's override), so the pickup
         // conversion has a non-zero origin to read.
-        db.retract(_, [[s, screen.origin(), point(0.0, 0.0)]])
+        db.retract(_, [[s, ui.screen.origin(), point(0.0, 0.0)]])
         db.transact(_, [
-            [m, morph.view(), demo.shape()]
-            [m, morph.position(), point(112.0, 134.0)]
-            [m, morph.size(), size(96.0, 40.0)]
-            [m, morph.parent(), b]
-            [m, morph.value(), "alpha"]
-            [s, screen.origin(), point(12.0, 34.0)]
+            [m, ui.morph.view(), demo.shape()]
+            [m, ui.morph.position(), point(112.0, 134.0)]
+            [m, ui.morph.size(), size(96.0, 40.0)]
+            [m, ui.morph.parent(), b]
+            [m, ui.morph.value(), "alpha"]
+            [s, ui.screen.origin(), point(12.0, 34.0)]
         ])
         db.command.execute(_, demo.morph.pickup(m))
-        test.ok(db.datom(m, morph.parent(), s))
-        test.ok(db.datom(m, morph.position(), point(100.0, 100.0)))
+        test.ok(db.datom(m, ui.morph.parent(), s))
+        test.ok(db.datom(m, ui.morph.position(), point(100.0, 100.0)))
         db.command.execute(_, demo.morph.pickup(m))
-        test.ok(db.datom(m, morph.parent(), b))
-        test.ok(db.datom(m, morph.position(), point(112.0, 134.0)))
+        test.ok(db.datom(m, ui.morph.parent(), b))
+        test.ok(db.datom(m, ui.morph.position(), point(112.0, 134.0)))
         // a zero origin makes the converted position equal the stored one --
         // the suppression must carry the parent flip WITHOUT the position
         // write (the same-EAV pair would net the position to absence)
-        db.retract(_, [[s, screen.origin(), point(12.0, 34.0)]])
-        db.transact(_, [[s, screen.origin(), point(0.0, 0.0)]])
+        db.retract(_, [[s, ui.screen.origin(), point(12.0, 34.0)]])
+        db.transact(_, [[s, ui.screen.origin(), point(0.0, 0.0)]])
         uuid.now(m2)
         db.transact(_, [
-            [m2, morph.view(), demo.shape()]
-            [m2, morph.position(), point(48.0, 40.0)]
-            [m2, morph.size(), size(96.0, 40.0)]
-            [m2, morph.parent(), b]
-            [m2, morph.value(), "beta"]
+            [m2, ui.morph.view(), demo.shape()]
+            [m2, ui.morph.position(), point(48.0, 40.0)]
+            [m2, ui.morph.size(), size(96.0, 40.0)]
+            [m2, ui.morph.parent(), b]
+            [m2, ui.morph.value(), "beta"]
         ])
         db.command.execute(_, demo.morph.pickup(m2))
-        test.ok(db.datom(m2, morph.parent(), s))
-        test.ok(db.datom(m2, morph.position(), point(48.0, 40.0)))
+        test.ok(db.datom(m2, ui.morph.parent(), s))
+        test.ok(db.datom(m2, ui.morph.position(), point(48.0, 40.0)))
         db.command.execute(_, demo.morph.pickup(m2))
-        test.ok(db.datom(m2, morph.parent(), b))
-        test.ok(db.datom(m2, morph.position(), point(48.0, 40.0)))
+        test.ok(db.datom(m2, ui.morph.parent(), b))
+        test.ok(db.datom(m2, ui.morph.position(), point(48.0, 40.0)))
     end
 )
 
@@ -1679,23 +1679,23 @@ demo.doc(
     db.doc([
         text.para([
             "The document morph's view: a morph whose ",
-            text.code("morph.value"),
+            text.code("ui.morph.value"),
             " is a structured-text document -- the ",
             text.code("text.*"),
             " block/inline vocabulary (",
             text.link("adr/0035-structured-text.md", ["ADR-0035"]),
             ") -- laid out by the standard doc view on a card (foreground text is unreadable on the board's background). The view's tree is frame-local and clipped to ",
-            text.code("morph.size"),
+            text.code("ui.morph.size"),
             ", so a seeded morph carries a generous height and the slack rides the derived extent harmlessly (",
             text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
             ")."
         ])
     ])
-    db.schema(view())
+    db.schema(ui.view())
 
-    view.render(tree, morph)::
-        db.datom(morph, morph.value(), doc)
-        db.datom(morph, morph.size(), size(w, h))
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.value(), doc)
+        db.datom(morph, ui.morph.size(), size(w, h))
         ui.doc.view(rendered, doc, w - 16.0)
         tree = ui.section(
             {
@@ -1722,10 +1722,10 @@ demo.doc(
     test()::
         uuid.now(m)
         db.transact(_, [
-            [m, morph.value(), [text.heading(["Hi"]), text.para(["a body line"])]]
-            [m, morph.size(), size(80.0, 60.0)]
+            [m, ui.morph.value(), [text.heading(["Hi"]), text.para(["a body line"])]]
+            [m, ui.morph.size(), size(80.0, 60.0)]
         ])
-        db.datom(demo.doc(), view.render(), clause)
+        db.datom(demo.doc(), ui.view.render(), clause)
         apply([tree, m], clause)
         ui.section(props, children) = tree
         map.get(ok(ui.size(w, _)), props, ui.section.size())
@@ -1753,7 +1753,7 @@ demo.shape(
     db.doc([
         text.para([
             "The selectable shape: a labeled card that selects itself on click -- the label the morph's ",
-            text.code("morph.value"),
+            text.code("ui.morph.value"),
             " string, the ",
             text.code("demo.card"),
             " value-driven precedent. The capture set names both ",
@@ -1765,11 +1765,11 @@ demo.shape(
             " and ",
             text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
             "). The handler finds the screen through the shared walk -- ",
-            text.code("screen.of"),
+            text.code("ui.screen.of"),
             " -- and writes the screen's ",
-            text.code("screen.selected"),
+            text.code("ui.screen.selected"),
             " through the standard selection command ",
-            text.code("screen.select"),
+            text.code("ui.screen.select"),
             " (",
             text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
             "'s follow-up, landed with ",
@@ -1779,11 +1779,11 @@ demo.shape(
             ")."
         ])
     ])
-    db.schema(view())
+    db.schema(ui.view())
 
-    view.render(tree, morph)::
-        db.datom(morph, morph.value(), s)
-        db.datom(morph, morph.size(), size(w, h))
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.value(), s)
+        db.datom(morph, ui.morph.size(), size(w, h))
         tree = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -1806,11 +1806,11 @@ demo.shape(
         )
     end
 
-    view.handle(morph, event)::
+    ui.view.handle(morph, event)::
         try event = ui.event.click(_)
         then
-            screen.of(s, morph)
-            db.command.execute(_, screen.select(s, morph))
+            ui.screen.of(s, morph)
+            db.command.execute(_, ui.screen.select(s, morph))
         else ok()
         end
     end
@@ -1819,19 +1819,19 @@ demo.shape(
         test.screen(screen, board, 280.0, 140.0)
         uuid.now(shape)
         db.transact(_, [
-            [shape, morph.view(), demo.shape()]
-            [shape, morph.position(), point(10.0, 10.0)]
-            [shape, morph.size(), size(96.0, 40.0)]
-            [shape, morph.parent(), board]
-            [shape, morph.value(), "alpha"]
+            [shape, ui.morph.view(), demo.shape()]
+            [shape, ui.morph.position(), point(10.0, 10.0)]
+            [shape, ui.morph.size(), size(96.0, 40.0)]
+            [shape, ui.morph.parent(), board]
+            [shape, ui.morph.value(), "alpha"]
         ])
-        db.datom(demo.shape(), view.render(), rclause)
+        db.datom(demo.shape(), ui.view.render(), rclause)
         apply([tree, shape], rclause)
         ui.section(props, _) = tree
         map.get(ok(ui.capture(kinds)), props, ui.section.capture())
         test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
         test.deliver(shape, ui.event.click(ui.position(10.0, 10.0)))
-        db.datom(screen, screen.selected(), picked)
+        db.datom(screen, ui.screen.selected(), picked)
         test.eq(shape, picked)
     end
 )
@@ -1887,11 +1887,11 @@ demo.nav.move(
 
     [mv, pair, s]::
         [_, cmd] = pair
-        try cmd = screen.navigate(s, b, _)
+        try cmd = ui.screen.navigate(s, b, _)
         then mv = ["nav", b]
-        else try cmd = screen.back(s, b, _)
+        else try cmd = ui.screen.back(s, b, _)
              then mv = ["back", b]
-             else try cmd = screen.forward(s, b, _)
+             else try cmd = ui.screen.forward(s, b, _)
                   then mv = ["fwd", b]
                   else fail()
                   end
@@ -1969,7 +1969,7 @@ demo.nav.model(
             " over the boot base ",
             text.code("[demo.board()]"),
             " at position 0 (boot transactions carry no stamps, so the seed is the base; a log that writes ",
-            text.code("screen.board"),
+            text.code("ui.screen.board"),
             " outside the three commands desyncs the model until the next one -- accepted, ADR-0068 decision 7). The render reads it for enabled/disabled, the handlers for the board items -- one derivation, two consumers."
         ])
     ])
@@ -1988,7 +1988,7 @@ demo.nav.back(
             "The entry behind: ",
             text.code("demo.nav.back(board, s)"),
             " binds board to the board a ",
-            text.code("screen.back"),
+            text.code("ui.screen.back"),
             " from here would present -- position p − 1 in ",
             text.link(demo.nav.model()),
             "'s stack. Fails at the stack's floor -- nothing behind means the back button renders disabled (captureless) and its click region no-ops (",
@@ -2011,26 +2011,26 @@ demo.nav.back(
         uuid.now(b)
         test.fail(demo.nav.back(any_bt, s))
         test.fail(demo.nav.forward(any_ft, s))
-        db.command.execute(_, screen.navigate(s, a, {}))
+        db.command.execute(_, ui.screen.navigate(s, a, {}))
         // The base is the demo seed board -- the model replays the stamps
         // from boot, and a fixture screen's own pre-history is outside
         // them (ADR-0068 decision 3's accepted base).
         demo.nav.back(bt, s)
         test.eq(demo.board(), bt)
         test.fail(demo.nav.forward(any_ft2, s))
-        db.command.execute(_, screen.navigate(s, b, {}))
+        db.command.execute(_, ui.screen.navigate(s, b, {}))
         demo.nav.back(bt2, s)
         test.eq(a, bt2)
-        db.command.execute(_, screen.back(s, a, {}))
-        test.ok(db.datom(s, screen.board(), a))
+        db.command.execute(_, ui.screen.back(s, a, {}))
+        test.ok(db.datom(s, ui.screen.board(), a))
         demo.nav.forward(ft, s)
         test.eq(b, ft)
         demo.nav.back(bt3, s)
         test.eq(demo.board(), bt3)
-        db.command.execute(_, screen.forward(s, b, {}))
-        test.ok(db.datom(s, screen.board(), b))
+        db.command.execute(_, ui.screen.forward(s, b, {}))
+        test.ok(db.datom(s, ui.screen.board(), b))
         test.fail(demo.nav.forward(any_ft3, s))
-        db.command.execute(_, screen.navigate(s, a, {}))
+        db.command.execute(_, ui.screen.navigate(s, a, {}))
         demo.nav.back(bt4, s)
         test.eq(b, bt4)
         test.fail(demo.nav.forward(any_ft4, s))
@@ -2044,7 +2044,7 @@ demo.nav.forward(
             "The entry ahead: ",
             text.code("demo.nav.forward(board, s)"),
             " binds board to the board a ",
-            text.code("screen.forward"),
+            text.code("ui.screen.forward"),
             " from here would present -- position p + 1 in ",
             text.link(demo.nav.model()),
             "'s stack, which only exists while backs are pending: a fresh navigation truncates the future, a forward spends it (",
@@ -2066,15 +2066,15 @@ demo.nav.forward(
         test.screen(s, home, 200.0, 100.0)
         uuid.now(a)
         uuid.now(b)
-        db.command.execute(_, screen.navigate(s, a, {}))
-        db.command.execute(_, screen.navigate(s, b, {}))
-        db.command.execute(_, screen.back(s, a, {}))
-        db.command.execute(_, screen.back(s, home, {}))
-        test.ok(db.datom(s, screen.board(), home))
+        db.command.execute(_, ui.screen.navigate(s, a, {}))
+        db.command.execute(_, ui.screen.navigate(s, b, {}))
+        db.command.execute(_, ui.screen.back(s, a, {}))
+        db.command.execute(_, ui.screen.back(s, home, {}))
+        test.ok(db.datom(s, ui.screen.board(), home))
         demo.nav.forward(ft, s)
         test.eq(a, ft)
-        db.command.execute(_, screen.forward(s, a, {}))
-        test.ok(db.datom(s, screen.board(), a))
+        db.command.execute(_, ui.screen.forward(s, a, {}))
+        test.ok(db.datom(s, ui.screen.board(), a))
         demo.nav.forward(ft2, s)
         test.eq(b, ft2)
         demo.nav.back(bt, s)
@@ -2147,9 +2147,9 @@ demo.inspector(
             "The inspector: the demo's viewport-fixed chrome, restyled as the modal palette (",
             text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
             ") -- a screen-parented morph whose top zone picks the interaction mode and whose bottom zone renders the mode's controls. The two mode rows execute ",
-            text.code("screen.mode.set"),
+            text.code("ui.screen.mode.set"),
             " (browse marked when ",
-            text.code("screen.mode"),
+            text.code("ui.screen.mode"),
             " is absent or browse, select when select); the rule divides the zones; the half below renders by mode. Browse: the presented board's ",
             text.code("demo.board.label"),
             " line and the navigation controls -- home the ",
@@ -2167,7 +2167,7 @@ demo.inspector(
             "/",
             text.code("demo.morph.close"),
             "; the old picked line retires (the selection is the select half's whole subject now). The screen is found through the chrome's own ",
-            text.code("morph.parent"),
+            text.code("ui.morph.parent"),
             " -- the handle single-solution by construction (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
             "). Navigation and mode changes are the typed commands: ",
@@ -2192,26 +2192,26 @@ demo.inspector(
             " -- the browser ghosts the morph while the pointer moves (paint-time-only feedback, no machine events mid-gesture) and the release commits one ",
             text.code("ui.event.moved"),
             " carrying the drag frame's new position, which the promoted ",
-            text.code("morph.place"),
+            text.code("ui.morph.place"),
             " writes as ",
-            text.code("morph.position"),
+            text.code("ui.morph.position"),
             " (ADR-0061; the pan gesture's shape, ADR-0055; ADR-0070 decision 5). A press-release on the band moves nothing and navigates nowhere -- a title-bar click. The rows and buttons capture only the click, the frame's subtree union carrying the press, so the dispatch region-tests frame-local points: browse row at y 22-42, select row at y 44-64, then by mode -- home at y 196-220, back at y 224-248 x 12-48, forward x 50-82 in browse; pickup at y 196-220, copy at y 224-248 x 12-64, close x 66-124 in select; a disabled button's region no-ops (its read fails -- nothing behind or ahead, or no selection)."
         ])
     ])
-    db.schema(view())
-    view.palette(view.palette())
+    db.schema(ui.view())
+    ui.view.palette(ui.view.palette())
 
-    view.render(tree, morph)::
-        db.datom(morph, morph.size(), size(w, h))
-        db.datom(morph, morph.parent(), s)
-        db.datom(s, screen.board(), b)
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.size(), size(w, h))
+        db.datom(morph, ui.morph.parent(), s)
+        db.datom(s, ui.screen.board(), b)
         try db.datom(b, demo.board.label(), name)
         then ok()
         else name = "?"
         end
-        try db.datom(s, screen.mode(), mode)
+        try db.datom(s, ui.screen.mode(), mode)
         then ok()
-        else mode = screen.mode.browse()
+        else mode = ui.screen.mode.browse()
         end
         string.concat(boardline, "board: ", name)
         try demo.nav.back(_, s)
@@ -2223,7 +2223,7 @@ demo.inspector(
         else fwd_on = fail()
         end
         demo.inspector.mode_rows(rows, mode, w)
-        try mode = screen.mode.select()
+        try mode = ui.screen.mode.select()
         then demo.inspector.select_half(texts, secs, morph, s)
         else demo.inspector.browse_half(texts, secs, morph, s, boardline, back_on, fwd_on)
         end
@@ -2264,9 +2264,9 @@ demo.inspector(
         )
     end
 
-    view.handle(morph, event)::
+    ui.view.handle(morph, event)::
         try event = ui.event.moved(pt)
-        then db.command.execute(_, morph.place(morph, pt))
+        then db.command.execute(_, ui.morph.place(morph, pt))
         else try event = ui.event.click(pt)
              then demo.inspector.click(morph, pt)
              else ok()
@@ -2280,24 +2280,24 @@ demo.inspector(
         uuid.now(elsewhere)
         uuid.now(shape)
         uuid.now(insp)
-        db.retract(_, [[screen, screen.board(), board], [screen, screen.origin(), point(0.0, 0.0)]])
+        db.retract(_, [[screen, ui.screen.board(), board], [screen, ui.screen.origin(), point(0.0, 0.0)]])
         db.transact(_, [
-            [screen, screen.board(), elsewhere]
-            [screen, screen.origin(), point(12.0, 34.0)]
+            [screen, ui.screen.board(), elsewhere]
+            [screen, ui.screen.origin(), point(12.0, 34.0)]
             [elsewhere, demo.board.label(), "away"]
             [home, demo.board.label(), "home"]
-            [insp, morph.view(), demo.inspector()]
-            [insp, morph.position(), point(336.0, 8.0)]
-            [insp, morph.size(), size(136.0, 256.0)]
-            [insp, morph.parent(), screen]
+            [insp, ui.morph.view(), demo.inspector()]
+            [insp, ui.morph.position(), point(336.0, 8.0)]
+            [insp, ui.morph.size(), size(136.0, 256.0)]
+            [insp, ui.morph.parent(), screen]
             [insp, demo.inspector.home(), home]
-            [shape, morph.view(), demo.shape()]
-            [shape, morph.position(), point(112.0, 134.0)]
-            [shape, morph.size(), size(96.0, 40.0)]
-            [shape, morph.parent(), elsewhere]
-            [shape, morph.value(), "alpha"]
+            [shape, ui.morph.view(), demo.shape()]
+            [shape, ui.morph.position(), point(112.0, 134.0)]
+            [shape, ui.morph.size(), size(96.0, 40.0)]
+            [shape, ui.morph.parent(), elsewhere]
+            [shape, ui.morph.value(), "alpha"]
         ])
-        db.datom(demo.inspector(), view.render(), rclause)
+        db.datom(demo.inspector(), ui.view.render(), rclause)
         test.ok(demo.inspector.extra(demo.inspector.home()))
         apply([tree, insp], rclause)
         ui.section(_, kids) = tree
@@ -2326,15 +2326,15 @@ demo.inspector(
         map.get(ok(fstyle), frprops, ui.rect.style())
         test.eq(demo.style.disabled(), fstyle)
         test.deliver(insp, ui.event.moved(ui.position(360.0, 20.0)))
-        db.datom(insp, morph.position(), here)
+        db.datom(insp, ui.morph.position(), here)
         test.eq(here, point(360.0, 20.0))
         test.deliver(insp, ui.event.moved(ui.position(360.0, 20.0)))
-        db.datom(insp, morph.position(), unmoved)
+        db.datom(insp, ui.morph.position(), unmoved)
         test.eq(unmoved, point(360.0, 20.0))
         test.deliver(insp, ui.event.click(ui.position(10.0, 4.0)))
-        test.fail(db.datom(screen, screen.mode(), _))
+        test.fail(db.datom(screen, ui.screen.mode(), _))
         test.deliver(insp, ui.event.click(ui.position(30.0, 54.0)))
-        test.ok(db.datom(screen, screen.mode(), screen.mode.select()))
+        test.ok(db.datom(screen, ui.screen.mode(), ui.screen.mode.select()))
         apply([tree2, insp], rclause)
         ui.section(_, kids2) = tree2
         kids2 = [_, _, nothing_line, _, browse_row2, select_row2, pick, copy, close]
@@ -2345,7 +2345,7 @@ demo.inspector(
         list.length(2, browse_kids2)
         ui.section(_, select_kids2) = select_row2
         list.length(3, select_kids2)
-        db.command.execute(_, screen.select(screen, shape))
+        db.command.execute(_, ui.screen.select(screen, shape))
         apply([tree3, insp], rclause)
         ui.section(_, kids3) = tree3
         kids3 = [_, _, dline, vline, pline, g1, g2, _, _, _, pick2, _, _]
@@ -2363,9 +2363,9 @@ demo.inspector(
         pick_kids = [_, ptext]
         ui.text(_, "pick up") = ptext
         test.deliver(insp, ui.event.click(ui.position(60.0, 210.0)))
-        db.datom(shape, morph.parent(), mounted_on)
+        db.datom(shape, ui.morph.parent(), mounted_on)
         test.eq(mounted_on, screen)
-        db.datom(shape, morph.position(), mounted_at)
+        db.datom(shape, ui.morph.position(), mounted_at)
         test.eq(mounted_at, point(100.0, 100.0))
         apply([tree4, insp], rclause)
         ui.section(_, kids4) = tree4
@@ -2374,22 +2374,22 @@ demo.inspector(
         pick_kids3 = [_, ptext3]
         ui.text(_, "put down") = ptext3
         test.deliver(insp, ui.event.click(ui.position(60.0, 210.0)))
-        db.datom(shape, morph.parent(), grounded_on)
+        db.datom(shape, ui.morph.parent(), grounded_on)
         test.eq(grounded_on, elsewhere)
-        db.datom(shape, morph.position(), grounded_at)
+        db.datom(shape, ui.morph.position(), grounded_at)
         test.eq(grounded_at, point(112.0, 134.0))
         test.deliver(insp, ui.event.click(ui.position(30.0, 234.0)))
-        db.datom(screen, screen.selected(), the_copy)
+        db.datom(screen, ui.screen.selected(), the_copy)
         test.fail(the_copy = shape)
-        db.datom(the_copy, morph.value(), "alpha")
-        db.datom(the_copy, morph.parent(), elsewhere)
-        db.datom(the_copy, morph.position(), copy_at)
+        db.datom(the_copy, ui.morph.value(), "alpha")
+        db.datom(the_copy, ui.morph.parent(), elsewhere)
+        db.datom(the_copy, ui.morph.position(), copy_at)
         test.eq(copy_at, point(124.0, 146.0))
         test.deliver(insp, ui.event.click(ui.position(100.0, 234.0)))
-        test.fail(db.datom(the_copy, morph.value(), _))
-        test.fail(db.datom(screen, screen.selected(), _))
+        test.fail(db.datom(the_copy, ui.morph.value(), _))
+        test.fail(db.datom(screen, ui.screen.selected(), _))
         test.deliver(insp, ui.event.click(ui.position(30.0, 32.0)))
-        test.ok(db.datom(screen, screen.mode(), screen.mode.browse()))
+        test.ok(db.datom(screen, ui.screen.mode(), ui.screen.mode.browse()))
         // A damaged selection degrades, it does not kill the palette: a
         // morph with a value but no position/size/view renders "?" lines
         // and keeps the actions enabled -- the fallback convention the old
@@ -2397,10 +2397,10 @@ demo.inspector(
         test.deliver(insp, ui.event.click(ui.position(30.0, 54.0)))
         uuid.now(ghost)
         db.transact(_, [
-            [ghost, morph.parent(), elsewhere]
-            [ghost, morph.value(), "ghost"]
+            [ghost, ui.morph.parent(), elsewhere]
+            [ghost, ui.morph.value(), "ghost"]
         ])
-        db.command.execute(_, screen.select(screen, ghost))
+        db.command.execute(_, ui.screen.select(screen, ghost))
         apply([tree5, insp], rclause)
         ui.section(_, kids5) = tree5
         kids5 = [_, _, dline5, vline5, pline5, g15, g25, _, _, _, _, _, _]
@@ -2413,27 +2413,27 @@ demo.inspector(
         ui.text(_, txt_w5) = g25
         test.eq("w ?", txt_w5)
         db.command.execute(_, demo.morph.close(ghost))
-        test.fail(db.datom(screen, screen.selected(), _))
+        test.fail(db.datom(screen, ui.screen.selected(), _))
         test.deliver(insp, ui.event.click(ui.position(30.0, 32.0)))
-        test.ok(db.datom(screen, screen.mode(), screen.mode.browse()))
+        test.ok(db.datom(screen, ui.screen.mode(), ui.screen.mode.browse()))
         test.fail(test.deliver(insp, ui.event.click(ui.position(17.0, 234.0))))
-        db.datom(screen, screen.board(), noback)
+        db.datom(screen, ui.screen.board(), noback)
         test.eq(noback, elsewhere)
         test.fail(test.deliver(insp, ui.event.click(ui.position(55.0, 234.0))))
-        db.datom(screen, screen.board(), nofwd)
+        db.datom(screen, ui.screen.board(), nofwd)
         test.eq(nofwd, elsewhere)
         uuid.now(away2)
-        db.command.execute(_, screen.navigate(screen, away2, {}))
+        db.command.execute(_, ui.screen.navigate(screen, away2, {}))
         test.deliver(insp, ui.event.click(ui.position(17.0, 234.0)))
-        db.datom(screen, screen.board(), went_back)
+        db.datom(screen, ui.screen.board(), went_back)
         test.eq(went_back, demo.board())
         test.deliver(insp, ui.event.click(ui.position(55.0, 234.0)))
-        db.datom(screen, screen.board(), went_fwd)
+        db.datom(screen, ui.screen.board(), went_fwd)
         test.eq(went_fwd, away2)
         test.deliver(insp, ui.event.click(ui.position(104.0, 210.0)))
-        db.datom(screen, screen.board(), presented)
+        db.datom(screen, ui.screen.board(), presented)
         test.eq(home, presented)
-        db.datom(screen, screen.origin(), at)
+        db.datom(screen, ui.screen.origin(), at)
         test.eq(point(0.0, 0.0), at)
     end
 )
@@ -2459,10 +2459,10 @@ demo.gallery(
             " morphs."
         ])
     ])
-    db.schema(view())
+    db.schema(ui.view())
 
-    view.render(tree, morph)::
-        db.datom(morph, morph.size(), size(w, h))
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.size(), size(w, h))
         tree = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -2520,8 +2520,8 @@ demo.gallery(
 
     test()::
         uuid.now(g)
-        db.transact(_, [[g, morph.size(), size(200.0, 160.0)]])
-        db.datom(demo.gallery(), view.render(), clause)
+        db.transact(_, [[g, ui.morph.size(), size(200.0, 160.0)]])
+        db.datom(demo.gallery(), ui.view.render(), clause)
         apply([tree, g], clause)
         ui.section(props, kids) = tree
         map.get(ok(ui.size(w, hh)), props, ui.section.size())
@@ -2537,28 +2537,28 @@ demo.gallery(
 // entries stand in painter's order per parent, which the ascending minted
 // ids preserve -- the driver sorts each parent's morphs by entity id.
 
-screen.root(
+ui.screen.root(
     db.id("01a22e1e-620a-71c2-9aed-134a76e0143a")
-    screen.size(size(480.0, 280.0))
-    screen.origin(point(0.0, 0.0))
-    screen.board(demo.board())
+    ui.screen.size(size(480.0, 280.0))
+    ui.screen.origin(point(0.0, 0.0))
+    ui.screen.board(demo.board())
 )
 
 demo.board(
     db.id("01a22e1e-620a-71c2-9aed-134bd913c5d2")
-    board.theme(demo.theme.classic())
+    ui.board.theme(demo.theme.classic())
     demo.board.label("home")
 )
 
 demo.board.text(
     db.id("01a22e1e-620a-71c2-9aed-134c419dbb07")
-    board.theme(demo.theme.classic())
+    ui.board.theme(demo.theme.classic())
     demo.board.label("text")
 )
 
 demo.board.graphics(
     db.id("01a22e1e-620a-71c2-9aed-134de5f44f62")
-    board.theme(demo.theme.classic())
+    ui.board.theme(demo.theme.classic())
     demo.board.label("graphics")
 )
 
@@ -2571,11 +2571,11 @@ demo.morph.home.welcome(
             "): 352px of content plus frame padding."
         ])
     ])
-    morph.view(demo.doc())
-    morph.position(point(24.0, 24.0))
-    morph.size(size(232.0, 368.0))
-    morph.parent(demo.board())
-    morph.value([
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 368.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value([
         text.heading(["Mentaculus"])
         text.para([
             "This is a board -- a large two-dimensional space the viewport pans over. Everything on it is a morph: a value plus a view, positioned in the database."
@@ -2596,32 +2596,32 @@ demo.morph.home.link.text(
     db.doc([
         text.para([
             "A board button: the morph's value is a subject-open ",
-            text.code("screen.navigate"),
+            text.code("ui.screen.navigate"),
             " command -- the target board and params, the screen left for the executing view to supply (",
             text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
             "). ",
-            text.link(view.button()),
+            text.link(db.command.view()),
             "'s handler prepends the screen presenting the morph at gesture time, so the stored command stays re-parentable and the transaction stamps the completed command. The label is extra data (",
-            text.code("view.button.label"),
+            text.code("db.command.view.label"),
             "); absent, the button would label itself from the command head's ident."
         ])
     ])
-    morph.view(view.button())
-    morph.position(point(24.0, 416.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board())
-    morph.value(screen.navigate(demo.board.text(), {}))
-    view.button.label("text")
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(24.0, 416.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.text(), {}))
+    db.command.view.label("text")
 )
 
 demo.morph.home.link.graphics(
     db.id("01a22e1e-620a-71c2-9aed-1350f9df953e")
-    morph.view(view.button())
-    morph.position(point(136.0, 416.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board())
-    morph.value(screen.navigate(demo.board.graphics(), {}))
-    view.button.label("graphics")
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(136.0, 416.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.graphics(), {}))
+    db.command.view.label("graphics")
 )
 
 demo.morph.text.showcase(
@@ -2633,11 +2633,11 @@ demo.morph.text.showcase(
             "): 336px of content plus frame padding."
         ])
     ])
-    morph.view(demo.doc())
-    morph.position(point(24.0, 24.0))
-    morph.size(size(232.0, 352.0))
-    morph.parent(demo.board.text())
-    morph.value([
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 352.0))
+    ui.morph.parent(demo.board.text())
+    ui.morph.value([
         text.heading(["Structured text"])
         text.para([
             "Documents are values: a list of blocks whose inline content is plain strings or semantic markup -- ",
@@ -2666,11 +2666,11 @@ demo.morph.text.showcase(
 
 demo.editor(
     db.id("01a22e1e-620a-71c2-9aed-135268a9c20b")
-    morph.view(demo.editor.view())
-    morph.position(point(24.0, 400.0))
-    morph.size(size(232.0, 16.0))
-    morph.parent(demo.board.text())
-    morph.value("morphs!")
+    ui.morph.view(demo.editor.view())
+    ui.morph.position(point(24.0, 400.0))
+    ui.morph.size(size(232.0, 16.0))
+    ui.morph.parent(demo.board.text())
+    ui.morph.value("morphs!")
     demo.editor.cell(8.0)
     demo.editor.caret(7)
     demo.editor.anchor(7)
@@ -2678,11 +2678,11 @@ demo.editor(
 
 demo.morph.text.card(
     db.id("01a22e1e-620a-71c2-9aed-135316ef4e29")
-    morph.view(demo.card())
-    morph.position(point(272.0, 360.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.text())
-    morph.value("a morph")
+    ui.morph.view(demo.card())
+    ui.morph.position(point(272.0, 360.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.text())
+    ui.morph.value("a morph")
 )
 
 demo.query.label_value(
@@ -2690,8 +2690,8 @@ demo.query.label_value(
     db.doc([
         text.para([
             "The graphics query morph's row label: the row's ",
-            text.code("morph.value()"),
-            " string -- the view.query.label clause as a named predicate, the apply-dispatch reading (a 0-item ref on the morph calls this clause; ",
+            text.code("ui.morph.value()"),
+            " string -- the db.query.view.label clause as a named predicate, the apply-dispatch reading (a 0-item ref on the morph calls this clause; ",
             text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
             "). Clause literals are not loader-writable attr values, so demo filter/label vocabulary rides named predicates."
         ])
@@ -2699,7 +2699,7 @@ demo.query.label_value(
     db.schema(predicate())
 
     [s, row]::
-        db.datom(row, morph.value(), s)
+        db.datom(row, ui.morph.value(), s)
     end
 )
 
@@ -2708,22 +2708,22 @@ demo.query.labeled(
     db.doc([
         text.para([
             "The graphics query morph's filter: keep the rows whose ",
-            text.code("morph.value()"),
+            text.code("ui.morph.value()"),
             " is a string -- the listing shows the board's labeled morphs, the query morph itself (a query-box value) filtering out. The named-predicate form of a ",
-            text.code("view.query.filter"),
+            text.code("db.query.view.filter"),
             " clause."
         ])
     ])
     db.schema(predicate())
 
     [row]::
-        db.datom(row, morph.value(), v)
+        db.datom(row, ui.morph.value(), v)
         string(v)
     end
 )
 
 // The view toggle: the special-case morph-view editor -- a command that
-// flips a morph's morph.view between two named views. The general
+// flips a morph's ui.morph.view between two named views. The general
 // change-any-morph's-view vocabulary waits for the inspector story
 // (browser.md's open question).
 demo.view.toggle(
@@ -2733,15 +2733,15 @@ demo.view.toggle(
             "The demo's view toggle: ",
             text.code("demo.view.toggle(m, a, b)"),
             " re-points morph m's ",
-            text.code("morph.view"),
+            text.code("ui.morph.view"),
             " -- a to b, anything else to a -- one command, one transaction (",
             text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
             "). The special case of the general morph-view editor to come: the graphics board's toggle button (a standard ",
-            text.code("view.button"),
+            text.code("db.command.view"),
             " morph) carries the command complete -- no subject slot, the target is named -- flipping the query morph between its listing (",
-            text.code("view.query()"),
+            text.code("db.query.view()"),
             ") and its source table (",
-            text.code("view.source()"),
+            text.code("db.entity.view()"),
             "). The batch clause reads the checkout (",
             text.code("db.command.batch"),
             "'s purity contract): the current view decides the flip, the retract/assert pair carries the cardinality-one update (",
@@ -2750,38 +2750,38 @@ demo.view.toggle(
         ])
     ])
     db.schema(db.command())
-    db.shape([morph(), view(), view()])
+    db.shape([ui.morph(), ui.view(), ui.view()])
 
     db.command.batch(batch, m, a, b)::
-        db.datom(m, morph.view(), current)
+        db.datom(m, ui.morph.view(), current)
         try current = a
         then v = b
         else v = a
         end
         batch = [
-            [db.op.retract(), m, morph.view(), current]
-            [db.op.assert(), m, morph.view(), v]
+            [db.op.retract(), m, ui.morph.view(), current]
+            [db.op.assert(), m, ui.morph.view(), v]
         ]
     end
 
     test()::
         uuid.now(m)
         uuid.now(bare)
-        db.transact(_, [[m, morph.view(), view.query()]])
+        db.transact(_, [[m, ui.morph.view(), db.query.view()]])
         db.datom(demo.view.toggle(), db.command.batch(), clause)
-        apply([batch, m, view.query(), view.source()], clause)
+        apply([batch, m, db.query.view(), db.entity.view()], clause)
         test.eq(
             [
-                [db.op.retract(), m, morph.view(), view.query()]
-                [db.op.assert(), m, morph.view(), view.source()]
+                [db.op.retract(), m, ui.morph.view(), db.query.view()]
+                [db.op.assert(), m, ui.morph.view(), db.entity.view()]
             ],
             batch
         )
-        db.command.execute(_, demo.view.toggle(m, view.query(), view.source()))
-        test.ok(db.datom(m, morph.view(), view.source()))
-        db.command.execute(_, demo.view.toggle(m, view.query(), view.source()))
-        test.ok(db.datom(m, morph.view(), view.query()))
-        test.fail(db.command.execute(_, demo.view.toggle(bare, view.query(), view.source())))
+        db.command.execute(_, demo.view.toggle(m, db.query.view(), db.entity.view()))
+        test.ok(db.datom(m, ui.morph.view(), db.entity.view()))
+        db.command.execute(_, demo.view.toggle(m, db.query.view(), db.entity.view()))
+        test.ok(db.datom(m, ui.morph.view(), db.query.view()))
+        test.fail(db.command.execute(_, demo.view.toggle(bare, db.query.view(), db.entity.view())))
     end
 )
 
@@ -2801,53 +2801,53 @@ demo.board_morphs.query(
         ])
     ])
     db.schema(db.query())
-    db.shape([board()])
+    db.shape([ui.board()])
 
     db.query.rows(row, b)::
-        db.datom(row, morph.parent(), b)
+        db.datom(row, ui.morph.parent(), b)
     end
 )
 
 demo.morph.graphics.gallery(
     db.id("01a22e1e-620a-71c2-9aed-13552f72e405")
     test.screenshot("docs/screenshots/demo.png")
-    morph.view(demo.gallery())
-    morph.position(point(24.0, 24.0))
-    morph.size(size(200.0, 160.0))
-    morph.parent(demo.board.graphics())
-    morph.value("primitives")
+    ui.morph.view(demo.gallery())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(200.0, 160.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value("primitives")
 )
 
 demo.morph.graphics.shape.a(
     db.id("01a22e1e-620a-71c2-9aed-1356530b104d")
-    morph.view(demo.shape())
-    morph.position(point(240.0, 24.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.graphics())
-    morph.value("alpha")
+    ui.morph.view(demo.shape())
+    ui.morph.position(point(240.0, 24.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value("alpha")
 )
 
 demo.morph.graphics.shape.b(
     db.id("01a22e1e-620a-71c2-9aed-1357698ca3a6")
-    morph.view(demo.shape())
-    morph.position(point(240.0, 80.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.graphics())
-    morph.value("beta")
+    ui.morph.view(demo.shape())
+    ui.morph.position(point(240.0, 80.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value("beta")
 )
 
 demo.morph.graphics.query(
     db.id("01a23330-5a60-72c6-bdea-c6fd6fe0fd28")
-    morph.view(view.query())
-    morph.position(point(240.0, 136.0))
-    morph.size(size(240.0, 80.0))
-    morph.parent(demo.board.graphics())
-    morph.value(demo.board_morphs.query(demo.board.graphics()))
-    view.query.label(demo.query.label_value())
-    view.query.filter(demo.query.labeled())
+    ui.morph.view(db.query.view())
+    ui.morph.position(point(240.0, 136.0))
+    ui.morph.size(size(240.0, 80.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(demo.board_morphs.query(demo.board.graphics()))
+    db.query.view.label(demo.query.label_value())
+    db.query.view.filter(demo.query.labeled())
 )
 
-// The view.source specimen: a small data entity the standard source view
+// The db.entity.view specimen: a small data entity the standard source view
 // tabulates -- one row per datom, attr and value in canonical source form.
 demo.source.specimen(
     db.id("01a2335b-b101-72f1-b647-74d21da3b226")
@@ -2858,11 +2858,11 @@ demo.source.specimen(
 
 demo.morph.graphics.source(
     db.id("01a2335b-b101-72f1-b647-74d3d58e5b83")
-    morph.view(view.source())
-    morph.position(point(24.0, 252.0))
-    morph.size(size(240.0, 80.0))
-    morph.parent(demo.board.graphics())
-    morph.value(demo.source.specimen())
+    ui.morph.view(db.entity.view())
+    ui.morph.position(point(24.0, 252.0))
+    ui.morph.size(size(240.0, 80.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(demo.source.specimen())
 )
 
 // The toggle: a standard button carrying the view-toggle command complete
@@ -2871,27 +2871,27 @@ demo.morph.graphics.source(
 // transaction, so the flip is undoable and auditable like any command.
 demo.morph.graphics.toggle(
     db.id("01a2336d-b912-72f5-8d2e-01e6d0084e5b")
-    morph.view(view.button())
-    morph.position(point(280.0, 228.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.graphics())
-    morph.value(
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(280.0, 228.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(
         demo.view.toggle(
             demo.morph.graphics.query()
-            view.query()
-            view.source()
+            db.query.view()
+            db.entity.view()
         )
     )
-    view.button.label("toggle")
+    db.command.view.label("toggle")
 )
 
 demo.morph.chrome(
     db.id("01a22e1e-620a-71c2-9aed-13594b5eb956")
-    morph.view(demo.inspector())
-    morph.position(point(336.0, 8.0))
-    morph.size(size(136.0, 256.0))
-    morph.parent(screen.root())
-    morph.value("inspector")
+    ui.morph.view(demo.inspector())
+    ui.morph.position(point(336.0, 8.0))
+    ui.morph.size(size(136.0, 256.0))
+    ui.morph.parent(ui.screen.root())
+    ui.morph.value("inspector")
     demo.inspector.home(demo.board())
 )
 
@@ -2925,12 +2925,12 @@ demo.morph.repl(
             "). Nothing here evaluates -- keystrokes commit typed commands, enter commits the submit or next intent, and the driver answers the stamps at the boundary."
         ])
     ])
-    morph.view(view.repl())
-    morph.position(point(280.0, 200.0))
-    morph.size(size(288.0, 224.0))
-    morph.parent(demo.board())
-    morph.value(demo.repl.session())
-    view.repl.cell(8.0)
+    ui.morph.view(repl.session.view())
+    ui.morph.position(point(280.0, 200.0))
+    ui.morph.size(size(288.0, 224.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(demo.repl.session())
+    repl.session.view.cell(8.0)
 )
 
 demo.board.gallery.button(
@@ -2940,11 +2940,11 @@ demo.board.gallery.button(
             "The button gallery (",
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
             "): the components catalog's first board -- one morph per parameter variant of ",
-            text.link(view.button()),
+            text.link(db.command.view()),
             ", the board itself the screenshot manifest's first board carrier (the golden renders the board page alone, its canvas the board's derived extent, the viewport chrome out of the frame). Reached from home's buttons link; the gallery's own first button presents the way back."
         ])
     ])
-    board.theme(demo.theme.classic())
+    ui.board.theme(demo.theme.classic())
     demo.board.label("buttons")
     test.screenshot("docs/screenshots/gallery/button.png")
 )
@@ -2958,12 +2958,12 @@ demo.morph.gallery.button.caption(
             ") introducing the variants below -- the catalog page's own labels."
         ])
     ])
-    morph.view(demo.doc())
-    morph.position(point(24.0, 24.0))
-    morph.size(size(232.0, 208.0))
-    morph.parent(demo.board.gallery.button())
-    morph.value([
-        text.heading(["view.button"])
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 208.0))
+    ui.morph.parent(demo.board.gallery.button())
+    ui.morph.value([
+        text.heading(["db.command.view"])
         text.para([
             "The standard button: chrome, a label, and a command (",
             text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
@@ -2977,18 +2977,18 @@ demo.morph.gallery.button.labeled(
     db.doc([
         text.para([
             "The explicit-label variant: ",
-            text.code("view.button.label"),
+            text.code("db.command.view.label"),
             " carries the caption, so the button need not borrow the command head's ident. Its command presents ",
             text.code("demo.board.text()"),
             " -- any board would do; the label is the exhibit (the way back lives on the inspector's chrome, the derived history, ADR-0068)."
         ])
     ])
-    morph.view(view.button())
-    morph.position(point(24.0, 232.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.gallery.button())
-    morph.value(screen.navigate(demo.board.text(), {}))
-    view.button.label("text")
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(24.0, 232.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.gallery.button())
+    ui.morph.value(ui.screen.navigate(demo.board.text(), {}))
+    db.command.view.label("text")
 )
 
 demo.morph.gallery.button.fallback(
@@ -2996,17 +2996,17 @@ demo.morph.gallery.button.fallback(
     db.doc([
         text.para([
             "The fallback-label variant: no ",
-            text.code("view.button.label"),
+            text.code("db.command.view.label"),
             " attr, so the button labels itself from the command head's ident -- ",
-            text.code("screen.navigate"),
+            text.code("ui.screen.navigate"),
             ". A wider frame gives the borrowed label room."
         ])
     ])
-    morph.view(view.button())
-    morph.position(point(136.0, 232.0))
-    morph.size(size(160.0, 40.0))
-    morph.parent(demo.board.gallery.button())
-    morph.value(screen.navigate(demo.board.gallery.button(), {}))
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(136.0, 232.0))
+    ui.morph.size(size(160.0, 40.0))
+    ui.morph.parent(demo.board.gallery.button())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
 )
 
 demo.morph.gallery.button.wide(
@@ -3014,16 +3014,16 @@ demo.morph.gallery.button.wide(
     db.doc([
         text.para([
             "The size variant: the frame is the parameter -- ",
-            text.code("morph.size"),
+            text.code("ui.morph.size"),
             " gives a longer caption room at the same view, chrome, and command. Its command re-presents this board (the no-op presentation, the resize precedent)."
         ])
     ])
-    morph.view(view.button())
-    morph.position(point(312.0, 232.0))
-    morph.size(size(208.0, 40.0))
-    morph.parent(demo.board.gallery.button())
-    morph.value(screen.navigate(demo.board.gallery.button(), {}))
-    view.button.label("a wider button")
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(312.0, 232.0))
+    ui.morph.size(size(208.0, 40.0))
+    ui.morph.parent(demo.board.gallery.button())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
+    db.command.view.label("a wider button")
 )
 
 demo.morph.home.link.buttons(
@@ -3035,12 +3035,12 @@ demo.morph.home.link.buttons(
             " gallery board's way in: the components catalog lives one click from home, and the gallery's own first button presents the way back."
         ])
     ])
-    morph.view(view.button())
-    morph.position(point(248.0, 416.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board())
-    morph.value(screen.navigate(demo.board.gallery.button(), {}))
-    view.button.label("buttons")
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(248.0, 416.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
+    db.command.view.label("buttons")
 )
 
 demo.board.gallery.doc(
@@ -3054,7 +3054,7 @@ demo.board.gallery.doc(
             " document view's catalog page -- the markup roles, and the wrap rule at work. Reached from the text board's docs button; its own first button presents the way back."
         ])
     ])
-    board.theme(demo.theme.classic())
+    ui.board.theme(demo.theme.classic())
     demo.board.label("docs")
     test.screenshot("docs/screenshots/gallery/doc.png")
 )
@@ -3066,11 +3066,11 @@ demo.morph.gallery.doc.caption(
             "The gallery board's caption: a document morph introducing the variants -- the catalog page's own labels, each variant a doc value as stored data."
         ])
     ])
-    morph.view(demo.doc())
-    morph.position(point(24.0, 24.0))
-    morph.size(size(232.0, 176.0))
-    morph.parent(demo.board.gallery.doc())
-    morph.value([
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 176.0))
+    ui.morph.parent(demo.board.gallery.doc())
+    ui.morph.value([
         text.heading(["demo.doc"])
         text.para([
             "The standard document view renders an ",
@@ -3095,11 +3095,11 @@ demo.morph.gallery.doc.roles(
             ")."
         ])
     ])
-    morph.view(demo.doc())
-    morph.position(point(272.0, 184.0))
-    morph.size(size(232.0, 264.0))
-    morph.parent(demo.board.gallery.doc())
-    morph.value([
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(272.0, 184.0))
+    ui.morph.size(size(232.0, 264.0))
+    ui.morph.parent(demo.board.gallery.doc())
+    ui.morph.value([
         text.heading(["The roles"])
         text.para([
             "Inline content is semantic: ",
@@ -3132,11 +3132,11 @@ demo.morph.gallery.doc.wrap(
             " 's published rule)."
         ])
     ])
-    morph.view(demo.doc())
-    morph.position(point(24.0, 224.0))
-    morph.size(size(232.0, 200.0))
-    morph.parent(demo.board.gallery.doc())
-    morph.value([
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 224.0))
+    ui.morph.size(size(232.0, 200.0))
+    ui.morph.parent(demo.board.gallery.doc())
+    ui.morph.value([
         text.para([
             "One long paragraph, wrapped: documents lay their blocks out at the morph's measured width, greedy over the concatenated text, re-merging same-role fragments per line -- the same published functions the view code computes layout from, so a golden tests exactly the claim the view relies on."
         ])
@@ -3152,7 +3152,7 @@ demo.board.gallery.query(
             "): the standard listing control's catalog page -- the default row rendering, the filter, the limit. Reached from the graphics board's queries button; the listing's rows are this very board's morphs."
         ])
     ])
-    board.theme(demo.theme.classic())
+    ui.board.theme(demo.theme.classic())
     demo.board.label("queries")
     test.screenshot("docs/screenshots/gallery/query.png")
 )
@@ -3164,12 +3164,12 @@ demo.morph.gallery.query.caption(
             "The gallery board's caption: the query view's params are the morph's -- the query value names what to ask, the morph decides how this presentation narrows and displays it."
         ])
     ])
-    morph.view(demo.doc())
-    morph.position(point(24.0, 24.0))
-    morph.size(size(232.0, 152.0))
-    morph.parent(demo.board.gallery.query())
-    morph.value([
-        text.heading(["view.query"])
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.gallery.query())
+    ui.morph.value([
+        text.heading(["db.query.view"])
         text.para([
             "The standard listing control (",
             text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
@@ -3181,21 +3181,21 @@ demo.morph.gallery.query.caption(
 demo.morph.gallery.query.card.a(
     db.id("01a2378f-0000-7000-8000-0000000000b6")
     db.doc("alpha")
-    morph.view(demo.card())
-    morph.position(point(24.0, 192.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.gallery.query())
-    morph.value("alpha")
+    ui.morph.view(demo.card())
+    ui.morph.position(point(24.0, 192.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.gallery.query())
+    ui.morph.value("alpha")
 )
 
 demo.morph.gallery.query.card.b(
     db.id("01a2378f-0000-7000-8000-0000000000b7")
     db.doc("beta")
-    morph.view(demo.card())
-    morph.position(point(136.0, 192.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.gallery.query())
-    morph.value("beta")
+    ui.morph.view(demo.card())
+    ui.morph.position(point(136.0, 192.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.gallery.query())
+    ui.morph.value("beta")
 )
 
 demo.morph.gallery.query.default(
@@ -3207,11 +3207,11 @@ demo.morph.gallery.query.default(
             " (a bare row reads as its doc), else the empty string, so the two specimen cards label themselves and every doc-less morph renders an empty band."
         ])
     ])
-    morph.view(view.query())
-    morph.position(point(24.0, 248.0))
-    morph.size(size(240.0, 96.0))
-    morph.parent(demo.board.gallery.query())
-    morph.value(demo.board_morphs.query(demo.board.gallery.query()))
+    ui.morph.view(db.query.view())
+    ui.morph.position(point(24.0, 248.0))
+    ui.morph.size(size(240.0, 96.0))
+    ui.morph.parent(demo.board.gallery.query())
+    ui.morph.value(demo.board_morphs.query(demo.board.gallery.query()))
 )
 
 demo.morph.gallery.query.filtered(
@@ -3221,19 +3221,19 @@ demo.morph.gallery.query.filtered(
             "The labeled variant: ",
             text.code("demo.query.label_value"),
             " binds each row's display text to its ",
-            text.code("morph.value"),
+            text.code("ui.morph.value"),
             " string, and ",
             text.code("demo.query.labeled"),
             " keeps the string-valued rows -- the listing shows the two specimen cards, the query morphs themselves filtering out."
         ])
     ])
-    morph.view(view.query())
-    morph.position(point(280.0, 248.0))
-    morph.size(size(240.0, 96.0))
-    morph.parent(demo.board.gallery.query())
-    morph.value(demo.board_morphs.query(demo.board.gallery.query()))
-    view.query.label(demo.query.label_value())
-    view.query.filter(demo.query.labeled())
+    ui.morph.view(db.query.view())
+    ui.morph.position(point(280.0, 248.0))
+    ui.morph.size(size(240.0, 96.0))
+    ui.morph.parent(demo.board.gallery.query())
+    ui.morph.value(demo.board_morphs.query(demo.board.gallery.query()))
+    db.query.view.label(demo.query.label_value())
+    db.query.view.filter(demo.query.labeled())
 )
 
 demo.morph.gallery.query.limited(
@@ -3241,18 +3241,18 @@ demo.morph.gallery.query.limited(
     db.doc([
         text.para([
             "The limit variant: the same filter, truncated to ",
-            text.code("view.query.limit(1)"),
+            text.code("db.query.view.limit(1)"),
             " -- the limit truncates silently."
         ])
     ])
-    morph.view(view.query())
-    morph.position(point(24.0, 360.0))
-    morph.size(size(240.0, 96.0))
-    morph.parent(demo.board.gallery.query())
-    morph.value(demo.board_morphs.query(demo.board.gallery.query()))
-    view.query.label(demo.query.label_value())
-    view.query.filter(demo.query.labeled())
-    view.query.limit(1)
+    ui.morph.view(db.query.view())
+    ui.morph.position(point(24.0, 360.0))
+    ui.morph.size(size(240.0, 96.0))
+    ui.morph.parent(demo.board.gallery.query())
+    ui.morph.value(demo.board_morphs.query(demo.board.gallery.query()))
+    db.query.view.label(demo.query.label_value())
+    db.query.view.filter(demo.query.labeled())
+    db.query.view.limit(1)
 )
 
 demo.board.gallery.source(
@@ -3264,7 +3264,7 @@ demo.board.gallery.source(
             "): the per-datom table view's catalog page -- the entity form, and the completed-box form that names the vocabulary which produced it. Reached from the graphics board's sources button."
         ])
     ])
-    board.theme(demo.theme.classic())
+    ui.board.theme(demo.theme.classic())
     demo.board.label("sources")
     test.screenshot("docs/screenshots/gallery/source.png")
 )
@@ -3276,12 +3276,12 @@ demo.morph.gallery.source.caption(
             "The gallery board's caption: one row per datom, attr and value in canonical source form."
         ])
     ])
-    morph.view(demo.doc())
-    morph.position(point(24.0, 24.0))
-    morph.size(size(232.0, 152.0))
-    morph.parent(demo.board.gallery.source())
-    morph.value([
-        text.heading(["view.source"])
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.gallery.source())
+    ui.morph.value([
+        text.heading(["db.entity.view"])
         text.para([
             "The standard table view. A 0-item box is the entity; a completed box names the vocabulary that produced it -- the two forms side by side below."
         ])
@@ -3297,11 +3297,11 @@ demo.morph.gallery.source.entity(
             " -- the value's head entity, its datoms tabulated."
         ])
     ])
-    morph.view(view.source())
-    morph.position(point(24.0, 200.0))
-    morph.size(size(240.0, 96.0))
-    morph.parent(demo.board.gallery.source())
-    morph.value(demo.source.specimen())
+    ui.morph.view(db.entity.view())
+    ui.morph.position(point(24.0, 200.0))
+    ui.morph.size(size(240.0, 96.0))
+    ui.morph.parent(demo.board.gallery.source())
+    ui.morph.value(demo.source.specimen())
 )
 
 demo.morph.gallery.source.qbox(
@@ -3311,11 +3311,11 @@ demo.morph.gallery.source.qbox(
             "The completed-box variant: the stored query as a box over its board -- the table shows the query's own definition."
         ])
     ])
-    morph.view(view.source())
-    morph.position(point(280.0, 200.0))
-    morph.size(size(240.0, 96.0))
-    morph.parent(demo.board.gallery.source())
-    morph.value(demo.board_morphs.query(demo.board.gallery.source()))
+    ui.morph.view(db.entity.view())
+    ui.morph.position(point(280.0, 200.0))
+    ui.morph.size(size(240.0, 96.0))
+    ui.morph.parent(demo.board.gallery.source())
+    ui.morph.value(demo.board_morphs.query(demo.board.gallery.source()))
 )
 
 demo.board.gallery.repl(
@@ -3327,7 +3327,7 @@ demo.board.gallery.repl(
             "): the interactive surface's catalog page -- the fresh session at two input-cell widths, and a session mid-conversation. Reached from home's repl button."
         ])
     ])
-    board.theme(demo.theme.classic())
+    ui.board.theme(demo.theme.classic())
     demo.board.label("repl")
     test.screenshot("docs/screenshots/gallery/repl.png")
 )
@@ -3339,17 +3339,17 @@ demo.morph.gallery.repl.caption(
             "The gallery board's caption: the REPL view over the demo session -- nothing here evaluates; the transcript is database state."
         ])
     ])
-    morph.view(demo.doc())
-    morph.position(point(24.0, 24.0))
-    morph.size(size(232.0, 208.0))
-    morph.parent(demo.board.gallery.repl())
-    morph.value([
-        text.heading(["view.repl"])
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 208.0))
+    ui.morph.parent(demo.board.gallery.repl())
+    ui.morph.value([
+        text.heading(["repl.session.view"])
         text.para([
             "The interactive surface (",
             text.link("adr/0062-repl-session.md", ["ADR-0062"]),
             "). The top pair presents the fresh session at two stored ",
-            text.code("view.repl.cell"),
+            text.code("repl.session.view.cell"),
             " widths; below, a session mid-conversation -- the transcript a few entries deep."
         ])
     ])
@@ -3362,12 +3362,12 @@ demo.morph.gallery.repl.cell8(
             "The cell-8 variant: the home morph's own width."
         ])
     ])
-    morph.view(view.repl())
-    morph.position(point(24.0, 256.0))
-    morph.size(size(288.0, 144.0))
-    morph.parent(demo.board.gallery.repl())
-    morph.value(demo.repl.session())
-    view.repl.cell(8.0)
+    ui.morph.view(repl.session.view())
+    ui.morph.position(point(24.0, 256.0))
+    ui.morph.size(size(288.0, 144.0))
+    ui.morph.parent(demo.board.gallery.repl())
+    ui.morph.value(demo.repl.session())
+    repl.session.view.cell(8.0)
 )
 
 demo.morph.gallery.repl.cell12(
@@ -3377,12 +3377,12 @@ demo.morph.gallery.repl.cell12(
             "The cell-12 variant: wider input cells, wider caret steps."
         ])
     ])
-    morph.view(view.repl())
-    morph.position(point(328.0, 256.0))
-    morph.size(size(288.0, 144.0))
-    morph.parent(demo.board.gallery.repl())
-    morph.value(demo.repl.session())
-    view.repl.cell(12.0)
+    ui.morph.view(repl.session.view())
+    ui.morph.position(point(328.0, 256.0))
+    ui.morph.size(size(288.0, 144.0))
+    ui.morph.parent(demo.board.gallery.repl())
+    ui.morph.value(demo.repl.session())
+    repl.session.view.cell(12.0)
 )
 
 // The galleries' ways in: one button per host board, the components'
@@ -3395,12 +3395,12 @@ demo.morph.home.link.repl(
             "The repl gallery's way in from home: the interactive surface's catalog, beside the live REPL morph it catalogs."
         ])
     ])
-    morph.view(view.button())
-    morph.position(point(360.0, 416.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board())
-    morph.value(screen.navigate(demo.board.gallery.repl(), {}))
-    view.button.label("repl")
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(360.0, 416.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.repl(), {}))
+    db.command.view.label("repl")
 )
 
 demo.morph.text.gallery(
@@ -3410,12 +3410,12 @@ demo.morph.text.gallery(
             "The doc gallery's way in from the text board: the document view's catalog, beside the showcase doc it catalogs."
         ])
     ])
-    morph.view(view.button())
-    morph.position(point(168.0, 424.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.text())
-    morph.value(screen.navigate(demo.board.gallery.doc(), {}))
-    view.button.label("docs")
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(168.0, 424.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.text())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.doc(), {}))
+    db.command.view.label("docs")
 )
 
 demo.morph.graphics.gallery.queries(
@@ -3425,12 +3425,12 @@ demo.morph.graphics.gallery.queries(
             "The query gallery's way in from the graphics board: the listing control's catalog, below the live query morph it catalogs."
         ])
     ])
-    morph.view(view.button())
-    morph.position(point(24.0, 344.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.graphics())
-    morph.value(screen.navigate(demo.board.gallery.query(), {}))
-    view.button.label("queries")
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(24.0, 344.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.query(), {}))
+    db.command.view.label("queries")
 )
 
 demo.morph.graphics.gallery.sources(
@@ -3440,12 +3440,12 @@ demo.morph.graphics.gallery.sources(
             "The source gallery's way in from the graphics board: the table view's catalog, below the live source morph it catalogs."
         ])
     ])
-    morph.view(view.button())
-    morph.position(point(136.0, 344.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.graphics())
-    morph.value(screen.navigate(demo.board.gallery.source(), {}))
-    view.button.label("sources")
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(136.0, 344.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.source(), {}))
+    db.command.view.label("sources")
 )
 
 // The repl gallery's in-progress session: a second session entity whose
@@ -3458,7 +3458,7 @@ demo.repl.session.live(
     db.doc([
         text.para([
             "A session mid-conversation: the input line empty (the last submit consumed it), the sequence at six -- the transcript's next entry. The gallery's third listing presents it; typing into that listing edits this session, the morph's ",
-            text.code("morph.value"),
+            text.code("ui.morph.value"),
             " like any REPL morph."
         ])
     ])
@@ -3525,12 +3525,12 @@ demo.morph.gallery.repl.live(
             "; the input line waits at the bottom edge."
         ])
     ])
-    morph.view(view.repl())
-    morph.position(point(24.0, 424.0))
-    morph.size(size(288.0, 176.0))
-    morph.parent(demo.board.gallery.repl())
-    morph.value(demo.repl.session.live())
-    view.repl.cell(8.0)
+    ui.morph.view(repl.session.view())
+    ui.morph.position(point(24.0, 424.0))
+    ui.morph.size(size(288.0, 176.0))
+    ui.morph.parent(demo.board.gallery.repl())
+    ui.morph.value(demo.repl.session.live())
+    repl.session.view.cell(8.0)
 )
 
 demo.board.gallery.views(
@@ -3548,7 +3548,7 @@ demo.board.gallery.views(
             "). One page for the family rather than one per component: the views are small, and they share the graphics board this page is reached from. The primitives card keeps its isolated morph golden (the suite's reserved view-contract pin -- the pattern-fill and chrome pixel probes)."
         ])
     ])
-    board.theme(demo.theme.classic())
+    ui.board.theme(demo.theme.classic())
     demo.board.label("views")
     test.screenshot("docs/screenshots/gallery/views.png")
 )
@@ -3560,11 +3560,11 @@ demo.morph.gallery.views.caption(
             "The gallery board's caption: each variant below is stored data -- a size, a label, a name."
         ])
     ])
-    morph.view(demo.doc())
-    morph.position(point(24.0, 24.0))
-    morph.size(size(232.0, 176.0))
-    morph.parent(demo.board.gallery.views())
-    morph.value([
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 176.0))
+    ui.morph.parent(demo.board.gallery.views())
+    ui.morph.value([
         text.heading(["demo views"])
         text.para([
             "The demo's own view family: ",
@@ -3585,11 +3585,11 @@ demo.morph.gallery.views.card.narrow(
             "The narrow variant: 120 wide -- the card and its rule line hug the width; the swatch keeps its size."
         ])
     ])
-    morph.view(demo.gallery())
-    morph.position(point(24.0, 224.0))
-    morph.size(size(120.0, 160.0))
-    morph.parent(demo.board.gallery.views())
-    morph.value("primitives")
+    ui.morph.view(demo.gallery())
+    ui.morph.position(point(24.0, 224.0))
+    ui.morph.size(size(120.0, 160.0))
+    ui.morph.parent(demo.board.gallery.views())
+    ui.morph.value("primitives")
 )
 
 demo.morph.gallery.views.card.standard(
@@ -3599,11 +3599,11 @@ demo.morph.gallery.views.card.standard(
             "The standard variant: the graphics board's own primitives card at its live size (200×160) -- card chrome, the rule line, the dithered swatch."
         ])
     ])
-    morph.view(demo.gallery())
-    morph.position(point(160.0, 224.0))
-    morph.size(size(200.0, 160.0))
-    morph.parent(demo.board.gallery.views())
-    morph.value("primitives")
+    ui.morph.view(demo.gallery())
+    ui.morph.position(point(160.0, 224.0))
+    ui.morph.size(size(200.0, 160.0))
+    ui.morph.parent(demo.board.gallery.views())
+    ui.morph.value("primitives")
 )
 
 demo.morph.gallery.views.card.wide(
@@ -3613,11 +3613,11 @@ demo.morph.gallery.views.card.wide(
             "The wide, short variant: 320×96 -- the rule line stretches across; the swatch sits tight above the card's bottom edge."
         ])
     ])
-    morph.view(demo.gallery())
-    morph.position(point(24.0, 400.0))
-    morph.size(size(320.0, 96.0))
-    morph.parent(demo.board.gallery.views())
-    morph.value("primitives")
+    ui.morph.view(demo.gallery())
+    ui.morph.position(point(24.0, 400.0))
+    ui.morph.size(size(320.0, 96.0))
+    ui.morph.parent(demo.board.gallery.views())
+    ui.morph.value("primitives")
 )
 
 demo.morph.gallery.views.label.standard(
@@ -3625,15 +3625,15 @@ demo.morph.gallery.views.label.standard(
     db.doc([
         text.para([
             "The labeled card: ",
-            text.code("morph.value"),
+            text.code("ui.morph.value"),
             " is the label -- the text board's own card's reading."
         ])
     ])
-    morph.view(demo.card())
-    morph.position(point(24.0, 520.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.gallery.views())
-    morph.value("a morph")
+    ui.morph.view(demo.card())
+    ui.morph.position(point(24.0, 520.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.gallery.views())
+    ui.morph.value("a morph")
 )
 
 demo.morph.gallery.views.label.clipped(
@@ -3645,11 +3645,11 @@ demo.morph.gallery.views.label.clipped(
             " clips, never wraps."
         ])
     ])
-    morph.view(demo.card())
-    morph.position(point(136.0, 520.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.gallery.views())
-    morph.value("a rather long label")
+    ui.morph.view(demo.card())
+    ui.morph.position(point(136.0, 520.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.gallery.views())
+    ui.morph.value("a rather long label")
 )
 
 demo.morph.gallery.views.shape.alpha(
@@ -3657,15 +3657,15 @@ demo.morph.gallery.views.shape.alpha(
     db.doc([
         text.para([
             "The shape: a dithered swatch and its name -- the graphics board's own alpha. A click runs ",
-            text.code("screen.select"),
+            text.code("ui.screen.select"),
             " (the selection vocabulary's demo; the highlight itself is presentation state)."
         ])
     ])
-    morph.view(demo.shape())
-    morph.position(point(248.0, 520.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.gallery.views())
-    morph.value("alpha")
+    ui.morph.view(demo.shape())
+    ui.morph.position(point(248.0, 520.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.gallery.views())
+    ui.morph.value("alpha")
 )
 
 demo.morph.gallery.views.shape.beta(
@@ -3675,11 +3675,11 @@ demo.morph.gallery.views.shape.beta(
             "The beta shape: the same view, another name -- the variant story is the stored value."
         ])
     ])
-    morph.view(demo.shape())
-    morph.position(point(360.0, 520.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.gallery.views())
-    morph.value("beta")
+    ui.morph.view(demo.shape())
+    ui.morph.position(point(360.0, 520.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.gallery.views())
+    ui.morph.value("beta")
 )
 
 demo.morph.graphics.gallery.views(
@@ -3689,12 +3689,12 @@ demo.morph.graphics.gallery.views(
             "The demo views gallery's way in from the graphics board: the view family's catalog, below the live views it catalogs."
         ])
     ])
-    morph.view(view.button())
-    morph.position(point(248.0, 344.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board.graphics())
-    morph.value(screen.navigate(demo.board.gallery.views(), {}))
-    view.button.label("views")
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(248.0, 344.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.views(), {}))
+    db.command.view.label("views")
 )
 
 // ---- The test gallery (ADR-0071): the standard test view's catalog page --
@@ -3713,7 +3713,7 @@ demo.test.specimen(
             ") -- and the rows render the descriptions in place of the clauses. The cargo gate runs its tests but pins the depicted verdicts and descriptions instead of the pass assertion (",
             text.link("adr/0071-ui-test-runner.md", ["ADR-0071"]),
             ", amended) -- an edit that changes the depicted outcome re-fails the gate. Deliberately small: every render of a ",
-            text.link(view.test()),
+            text.link(test.view()),
             " morph re-runs the subject's tests, one machine rollback per test -- three is invisible; a whole-glossary subject would not be."
         ])
     ])
@@ -3744,7 +3744,7 @@ demo.board.gallery.test(
             " attr, the pass/fail swatch the verdict. Reached from home's tests button."
         ])
     ])
-    board.theme(demo.theme.classic())
+    ui.board.theme(demo.theme.classic())
     demo.board.label("tests")
     test.screenshot("docs/screenshots/gallery/test.png")
 )
@@ -3758,12 +3758,12 @@ demo.morph.gallery.test.caption(
             " attrs -- the view runs them fresh on every render."
         ])
     ])
-    morph.view(demo.doc())
-    morph.position(point(24.0, 24.0))
-    morph.size(size(232.0, 152.0))
-    morph.parent(demo.board.gallery.test())
-    morph.value([
-        text.heading(["view.test"])
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.gallery.test())
+    ui.morph.value([
+        text.heading(["test.view"])
         text.para([
             "The standard test view. The morph names an entity; the rows are its ",
             text.code("test()"),
@@ -3779,7 +3779,7 @@ demo.morph.gallery.test.specimen(
     db.doc([
         text.para([
             "The live run: ",
-            text.link(view.test()),
+            text.link(test.view()),
             " over ",
             text.code("demo.test.specimen()"),
             " -- two passing rows and one deliberately failing row, one per test attr in datom order, each row showing its test's description (",
@@ -3787,11 +3787,11 @@ demo.morph.gallery.test.specimen(
             ")."
         ])
     ])
-    morph.view(view.test())
-    morph.position(point(280.0, 24.0))
-    morph.size(size(200.0, 96.0))
-    morph.parent(demo.board.gallery.test())
-    morph.value(demo.test.specimen())
+    ui.morph.view(test.view())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(200.0, 96.0))
+    ui.morph.parent(demo.board.gallery.test())
+    ui.morph.value(demo.test.specimen())
 )
 
 demo.morph.home.link.tests(
@@ -3801,10 +3801,10 @@ demo.morph.home.link.tests(
             "The test gallery's way in from home: the runner's catalog, beside the repl gallery's own button -- the two live-inspection surfaces of the shell."
         ])
     ])
-    morph.view(view.button())
-    morph.position(point(248.0, 416.0))
-    morph.size(size(96.0, 40.0))
-    morph.parent(demo.board())
-    morph.value(screen.navigate(demo.board.gallery.test(), {}))
-    view.button.label("tests")
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(248.0, 416.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.test(), {}))
+    db.command.view.label("tests")
 )

@@ -8226,9 +8226,9 @@ span.b(
         // chain; the store's transact decode used to read the slot raw and
         // misreport it as an unbound var (db.error.type_mismatch "var").
         let appendix = "fx.mint(db.id(\"a1400066-0000-4000-8000-0000000000a1\") db.doc(\"m\") \
-[screen]::\n uuid.now(screen)\n db.transact(_, [[screen, screen.size(), size(1.0, 1.0)]])\nend)\n";
+[screen]::\n uuid.now(screen)\n db.transact(_, [[screen, ui.screen.size(), size(1.0, 1.0)]])\nend)\n";
         let (steps, _m) = run_loaded_with(
-            "fx.mint(s), test.ok(db.datom(s, screen.size(), size(1.0, 1.0)))",
+            "fx.mint(s), test.ok(db.datom(s, ui.screen.size(), size(1.0, 1.0)))",
             appendix,
         );
         assert_eq!(steps.len(), 1, "the mint commits; the datom read sees it");

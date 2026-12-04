@@ -322,7 +322,7 @@ impl Compositor {
     /// grabber that opted in by capturing `ui.event.moved` commits one
     /// `moved` event — the drag frame's new position in the frame's
     /// parent's coordinates (the frame `drag_frame` names; the machine
-    /// reads it straight into `morph.position`). The client painted the
+    /// reads it straight into `ui.morph.position`). The client painted the
     /// gesture provisionally (`set_gesture_pan`), so this one commit is the
     /// whole drag's semantic payload — nothing streamed mid-gesture, the
     /// pan's shape. A zero-delta release commits nothing: a press-and-

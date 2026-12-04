@@ -99,7 +99,7 @@ function clearGhost() {
 }
 
 /// The authoritative viewport origin, read from the scene: the plane sits
-/// at −screen.origin, and the scene is truth — a pan committed by any
+/// at −ui.screen.origin, and the scene is truth — a pan committed by any
 /// window is every window's reading.
 function sceneOrigin() {
   return { x: -comp.sectionX(plane), y: -comp.sectionY(plane) };
@@ -406,7 +406,7 @@ document.addEventListener('keydown', (e) => {
   flushEvents();
 });
 
-// The viewport: the screen's size is database state (screen.size), updated
+// The viewport: the screen's size is database state (ui.screen.size), updated
 // by the resize command — the environment's boundary-internal write — so the
 // reproducible cache carries it. Logical pixels, floored from the window box.
 let sessionUp = false;

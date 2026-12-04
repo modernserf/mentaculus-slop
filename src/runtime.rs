@@ -7,10 +7,10 @@
 //! The contract, per ADR-0054:
 //!
 //! **Assemble** — the scene root is the screen's (the demo file's
-//! `screen.root` singleton: `screen.size` the viewport, `screen.origin` the
-//! pan position, `screen.board` the presented board). The root's first child
+//! `ui.screen.root` singleton: `ui.screen.size` the viewport, `ui.screen.origin` the
+//! pan position, `ui.screen.board` the presented board). The root's first child
 //! is the machinery-made **board plane section** — positioned at
-//! −`screen.origin`, sized to the board's derived extent (the bounding box
+//! −`ui.screen.origin`, sized to the board's derived extent (the bounding box
 //! over its morphs' geometry, ADR-0055) — and each morph presented on the
 //! board gets a machinery-made **frame section** under it — position/size
 //! converted from the morph's stored stdlib `point`/`size` geometry,
@@ -18,15 +18,15 @@
 //! child. The screen's own morphs follow as root children at screen
 //! coordinates (viewport-fixed chrome), each with a machinery-made
 //! **chrome shadow section** interleaved immediately before its frame —
-//! offset 3 logical pixels down-right, sized `morph.size`, one full-bleed
+//! offset 3 logical pixels down-right, sized `ui.morph.size`, one full-bleed
 //! rect in the shadow style, capturing nothing — so painter's order stacks
 //! overlapping chrome and the elevation cue is uniform with zero view code
 //! (ADR-0057). Views render
 //! frame-local: content coordinates are relative to the frame's top-left,
-//! clipped to `morph.size`.
+//! clipped to `ui.morph.size`.
 //!
 //! **Invoke** — a view is an entity implementing the predicate-typed
-//! `view.render` attr (the `db.error.message` interface-method pattern): the
+//! `ui.view.render` attr (the `db.error.message` interface-method pattern): the
 //! driver reads the stored clause value and applies it —
 //! `apply([tree, morph], clause)` — taking the **first solution** (views are
 //! pure, so the first solution is deterministic, ADR-0045). Failure or throw
@@ -45,7 +45,7 @@
 //! **Deliver** — a routed event arrives addressed to a section id the
 //! runtime itself assigned (ADR-0052 decision 5's envelope rule). The driver
 //! resolves the owning frame through its assembly table → (morph, view); if
-//! the view implements `view.handle`, the driver delivers **one provide
+//! the view implements `ui.view.handle`, the driver delivers **one provide
 //! extent per event** over the stored clause — structurally the ADR-0053
 //! drift test's shape: `provide(evt:: apply([morph, evt], clause) end,
 //! [use(event)])` — a fresh pattern scope per delivery. No handle attr, or a
@@ -53,9 +53,9 @@
 //! outcome). A handler throw surfaces to the caller as the thrown value
 //! (batch-abort policy is the caller's).
 //!
-//! Morph enumeration is attr-driven for v1: an entity with a `morph.parent`
+//! Morph enumeration is attr-driven for v1: an entity with a `ui.morph.parent`
 //! datom parented to the screen or the presented board is presented. Schema
-//! membership (`db.schema(morph())`) is declaration data; the requiredness
+//! membership (`db.schema(ui.morph())`) is declaration data; the requiredness
 //! machinery (ADR-0020) enforces the five attrs on members at commit, and
 //! tightening the enumeration to membership lands with it.
 
@@ -96,7 +96,7 @@ pub struct DemoSeed {
     pub shape_b: uuid::Uuid,
     pub inspector: uuid::Uuid,
     /// The web REPL (ADR-0062): the session entity and the home board's
-    /// morph presenting it through `view.repl`.
+    /// morph presenting it through `repl.session.view`.
     pub repl_session: uuid::Uuid,
     pub repl: uuid::Uuid,
 }
@@ -125,7 +125,7 @@ pub fn load_bundled_glossary(m: &mut Machine, force: bool) -> Result<bool, Strin
     // not just any glossary presence: a log recorded by an older core
     // replays with "ui.section" resolving, so probing it alone would strand
     // every session that predates a vocabulary change (the boot over a
-    // pre-screen.origin log rendered exactly that failure). The demo
+    // pre-ui.screen.origin log rendered exactly that failure). The demo
     // namespace is not part of this probe — it lives in its own seed-once
     // file with its own probe (load_demo_text). When the probe fails, the
     // bundled source re-lands over the old frames — the loader's
@@ -135,13 +135,13 @@ pub fn load_bundled_glossary(m: &mut Machine, force: bool) -> Result<bool, Strin
     // deterministic and converges).
     if !force
         && id(m, "ui.section").is_ok()
-        && id(m, "screen.origin").is_ok()
+        && id(m, "ui.screen.origin").is_ok()
         && id(m, "ui.style.shadow").is_ok()
-        && id(m, "screen.navigate").is_ok()
-        && id(m, "view.button").is_ok()
-        && id(m, "screen.mode").is_ok()
-        && id(m, "morph.place").is_ok()
-        && id(m, "view.palette").is_ok()
+        && id(m, "ui.screen.navigate").is_ok()
+        && id(m, "db.command.view").is_ok()
+        && id(m, "ui.screen.mode").is_ok()
+        && id(m, "ui.morph.place").is_ok()
+        && id(m, "ui.view.palette").is_ok()
     {
         return Ok(false);
     }
@@ -228,7 +228,7 @@ pub fn load_bundled_demo(m: &mut Machine, force: bool) -> Result<bool, String> {
 /// The outcome of one delivery (ADR-0054 decision 5/7).
 #[derive(Debug)]
 pub enum Delivery {
-    /// No owning morph, or the view implements no `view.handle` — the event
+    /// No owning morph, or the view implements no `ui.view.handle` — the event
     /// drops; undelivered is a normal outcome.
     Dropped,
     /// The handler ran. The count is its solution count — one by
@@ -362,10 +362,10 @@ impl Driver {
         let ids = Ids::resolve(m)?;
 
         // The screen: the root section — position (0,0), viewport from
-        // screen.size, theme from the presented board (absent board: an
+        // ui.screen.size, theme from the presented board (absent board: an
         // empty scene; absent theme: the compositor's default, #28 open).
-        let screen = id(m, "screen.root")?;
-        let size = one_attr(m, screen, ids.screen_size, "screen.size")?;
+        let screen = id(m, "ui.screen.root")?;
+        let size = one_attr(m, screen, ids.screen_size, "ui.screen.size")?;
         let mut root_props = PropBuilder::new();
         root_props.set(ids.sec_position, geometry(ids.ui_position, 0.0, 0.0));
         root_props.set(ids.sec_size, convert(&ids, ids.ui_size, size)?);
@@ -429,7 +429,7 @@ impl Driver {
             Vec::new()
         };
 
-        // The board plane section (ADR-0055): positioned at −screen.origin,
+        // The board plane section (ADR-0055): positioned at −ui.screen.origin,
         // sized to the derived extent (the bounding box over the board's
         // morphs — boards carry no stored geometry). Pan moves one section;
         // the frames keep their stored coordinates. An absent board renders
@@ -502,7 +502,7 @@ impl Driver {
                     Ok(tree) => {
                         // The chrome shadow (ADR-0057): a machinery sibling
                         // section immediately before the frame — offset 3
-                        // logical pixels down-right, sized morph.size,
+                        // logical pixels down-right, sized ui.morph.size,
                         // capturing nothing — so painter's order stacks
                         // overlapping chrome and routes clicks through the
                         // exposed margin. Shadow and frame rise and fall
@@ -607,13 +607,13 @@ impl Driver {
         };
         // The select mode's delivery half (ADR-0070 decision 2, as amended):
         // routed events on every morph but the palette are machinery's — the
-        // press selects (the standard `screen.select` executing
+        // press selects (the standard `ui.screen.select` executing
         // machinery-side, the `pan_screen` precedent: the gesture is
         // machinery's, so its commit's handler is too), the move commit
-        // places (the promoted `morph.place`), and everything view-bound —
+        // places (the promoted `ui.morph.place`), and everything view-bound —
         // click commits, pointer streams, keys routed to a section focused
         // while browse held the grab — drops. The palette (the morph
-        // presenting a `view.palette` view) is exempt: its presses stay
+        // presenting a `ui.view.palette` view) is exempt: its presses stay
         // view-bound so its rows dispatch and it never selects itself.
         if select_mode(m)? && !palette_exempt(m, &ids, morph)? {
             return match &ev.kind {
@@ -683,7 +683,7 @@ impl Driver {
             EventKind::Scrolled(p) => event_box(m, "ui.event.scrolled", p)?,
             // The pure-local move gesture's commit (ADR-0061): the drag
             // frame's new position in the frame's parent's coordinates —
-            // the machine reads it straight into morph.position.
+            // the machine reads it straight into ui.morph.position.
             EventKind::Moved(p) => event_box(m, "ui.event.moved", p)?,
         };
 
@@ -1147,24 +1147,24 @@ impl Ids {
             sec_theme: id(m, "ui.section.theme")?,
             sec_capture: id(m, "ui.section.capture")?,
             ui_capture: id(m, "ui.capture")?,
-            screen_root: id(m, "screen.root")?,
-            screen_size: id(m, "screen.size")?,
-            screen_origin: id(m, "screen.origin")?,
-            screen_board: id(m, "screen.board")?,
-            screen_selected: id(m, "screen.selected")?,
-            screen_mode: id(m, "screen.mode")?,
-            mode_select: id(m, "screen.mode.select")?,
-            screen_select: id(m, "screen.select")?,
-            morph_place: id(m, "morph.place")?,
+            screen_root: id(m, "ui.screen.root")?,
+            screen_size: id(m, "ui.screen.size")?,
+            screen_origin: id(m, "ui.screen.origin")?,
+            screen_board: id(m, "ui.screen.board")?,
+            screen_selected: id(m, "ui.screen.selected")?,
+            screen_mode: id(m, "ui.screen.mode")?,
+            mode_select: id(m, "ui.screen.mode.select")?,
+            screen_select: id(m, "ui.screen.select")?,
+            morph_place: id(m, "ui.morph.place")?,
             event_pointer_down: id(m, "ui.event.pointer.down")?,
             event_scrolled: id(m, "ui.event.scrolled")?,
-            board_theme: id(m, "board.theme")?,
-            morph_position: id(m, "morph.position")?,
-            morph_size: id(m, "morph.size")?,
-            morph_view: id(m, "morph.view")?,
-            morph_parent: id(m, "morph.parent")?,
-            view_handle: id(m, "view.handle")?,
-            view_palette: id(m, "view.palette")?,
+            board_theme: id(m, "ui.board.theme")?,
+            morph_position: id(m, "ui.morph.position")?,
+            morph_size: id(m, "ui.morph.size")?,
+            morph_view: id(m, "ui.morph.view")?,
+            morph_parent: id(m, "ui.morph.parent")?,
+            view_handle: id(m, "ui.view.handle")?,
+            view_palette: id(m, "ui.view.palette")?,
             ui_rect: id(m, "ui.rect")?,
             rect_position: id(m, "ui.rect.position")?,
             rect_size: id(m, "ui.rect.size")?,
@@ -1319,13 +1319,13 @@ fn is_element(m: &Machine, tree: &Value) -> bool {
         .any(|name| id(m, name).is_ok_and(|h| h == head))
 }
 
-/// The view invocation's tree: the morph's view entity's `view.render`
+/// The view invocation's tree: the morph's view entity's `ui.view.render`
 /// clause solved once over the morph — the frame's child.
 fn view_tree(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, String> {
-    let view = one_attr(m, morph, ids.morph_view, "morph.view")?;
+    let view = one_attr(m, morph, ids.morph_view, "ui.morph.view")?;
     let view = ref_of(&view);
-    let clause = one_attr(m, view, id(m, "view.render")?, "view.render")
-        .map_err(|_| "the view entity carries no view.render clause".to_string())?;
+    let clause = one_attr(m, view, id(m, "ui.view.render")?, "ui.view.render")
+        .map_err(|_| "the view entity carries no ui.view.render clause".to_string())?;
     let tree = match apply_first(m, &clause, vec![Value::box_(morph, Vec::new())], "tree")? {
         Applied::Tree(tree) => tree,
         Applied::Exhausted => return Err("the render clause has no solutions".into()),
@@ -1359,12 +1359,12 @@ fn invoke_view(
     edit_frame: bool,
     selected: bool,
 ) -> Result<Value, String> {
-    let position = one_attr(m, morph, ids.morph_position, "morph.position")?;
-    let size = one_attr(m, morph, ids.morph_size, "morph.size")?;
+    let position = one_attr(m, morph, ids.morph_position, "ui.morph.position")?;
+    let size = one_attr(m, morph, ids.morph_size, "ui.morph.size")?;
     let tree = view_tree(m, ids, morph)?;
     // The ring reads the geometry before the protocol conversion consumes
     // the stored values.
-    let (rw, rh) = stored_pair(ids, &size).ok_or("morph.size is not a size")?;
+    let (rw, rh) = stored_pair(ids, &size).ok_or("ui.morph.size is not a size")?;
     let mut props = PropBuilder::new();
     props.set(ids.sec_position, convert(ids, ids.ui_position, position)?);
     props.set(ids.sec_size, convert(ids, ids.ui_size, size)?);
@@ -1429,12 +1429,12 @@ fn invoke_view(
 /// content: what the driver would splice inside the morph's frame, alone.
 pub(crate) fn render_isolated(m: &mut Machine, morph: uuid::Uuid) -> Result<Value, String> {
     let ids = Ids::resolve(m)?;
-    let size = one_attr(m, morph, ids.morph_size, "morph.size")?;
+    let size = one_attr(m, morph, ids.morph_size, "ui.morph.size")?;
     let tree = view_tree(m, &ids, morph)?;
     let mut props = PropBuilder::new();
     props.set(ids.sec_position, geometry(ids.ui_position, 0.0, 0.0));
     props.set(ids.sec_size, convert(&ids, ids.ui_size, size)?);
-    let parent = one_attr(m, morph, ids.morph_parent, "morph.parent")?;
+    let parent = one_attr(m, morph, ids.morph_parent, "ui.morph.parent")?;
     if let Some(theme) = m
         .checkout
         .attr_values(ref_of(&parent), ids.board_theme)
@@ -1450,7 +1450,7 @@ pub(crate) fn render_isolated(m: &mut Machine, morph: uuid::Uuid) -> Result<Valu
 }
 
 /// The chrome shadow's machinery section (ADR-0057): offset 3 logical
-/// pixels down and right of `morph.position`, sized `morph.size`, one
+/// pixels down and right of `ui.morph.position`, sized `ui.morph.size`, one
 /// full-bleed rect in the shadow style, capturing nothing. The frame
 /// paints over the overlap; the exposed right/bottom margins carry the
 /// dither; the section routes nothing (strict capture-or-nothing). The
@@ -1458,10 +1458,10 @@ pub(crate) fn render_isolated(m: &mut Machine, morph: uuid::Uuid) -> Result<Valu
 /// reconciler resolves and uploads it like any view's.
 fn shadow_section(m: &Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, String> {
     const OFFSET: f64 = 3.0;
-    let position = one_attr(m, morph, ids.morph_position, "morph.position")?;
-    let size = one_attr(m, morph, ids.morph_size, "morph.size")?;
-    let (x, y) = stored_pair(ids, &position).ok_or("morph.position is not a point")?;
-    let (w, h) = stored_pair(ids, &size).ok_or("morph.size is not a size")?;
+    let position = one_attr(m, morph, ids.morph_position, "ui.morph.position")?;
+    let size = one_attr(m, morph, ids.morph_size, "ui.morph.size")?;
+    let (x, y) = stored_pair(ids, &position).ok_or("ui.morph.position is not a point")?;
+    let (w, h) = stored_pair(ids, &size).ok_or("ui.morph.size is not a size")?;
     let mut props = PropBuilder::new();
     props.set(
         ids.sec_position,
@@ -1571,14 +1571,14 @@ fn subtree_captures(
 
 /// Resolves the demo's entities by ident after boot: the screen, the three
 /// boards, and the morphs the driver tests and the navigation paths
-/// address by name (`screen.root`, `demo.board*`, the `demo.morph.*`
+/// address by name (`ui.screen.root`, `demo.board*`, the `demo.morph.*`
 /// entries, `demo.editor`). The demo.mnt load put the idents in place —
 /// a session whose demo data predates the file has its own entities under
 /// the old idents, which this deliberately does not chase (seed-once: the
 /// source never clobbers stored state).
 pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
     Ok(DemoSeed {
-        screen: id(m, "screen.root")?,
+        screen: id(m, "ui.screen.root")?,
         board: id(m, "demo.board")?,
         text_board: id(m, "demo.board.text")?,
         graphics_board: id(m, "demo.board.graphics")?,
@@ -1610,8 +1610,8 @@ pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
 /// the additive case the demo phase actually hits.
 pub fn repair_screen(m: &mut Machine) -> Result<(), String> {
     use crate::db::Op;
-    let screen = crate::emit::ident_of(m, "screen.root")?;
-    let attr = crate::emit::ident_of(m, "screen.origin")?;
+    let screen = crate::emit::ident_of(m, "ui.screen.root")?;
+    let attr = crate::emit::ident_of(m, "ui.screen.origin")?;
     if m.checkout
         .attr_values(screen, attr)
         .into_iter()
@@ -1624,20 +1624,20 @@ pub fn repair_screen(m: &mut Machine) -> Result<(), String> {
     let batch = vec![(Op::Assert, screen, attr, geometry(point_head, 0.0, 0.0))];
     m.transact(
         batch,
-        Value::string("boot repair: screen.origin".to_string()),
+        Value::string("boot repair: ui.screen.origin".to_string()),
     )
     .map_err(|e| {
         let v = builtins::write_tx_error(e);
         throw_string(m, &v)
     })?;
     m.emit(format!(
-        "view runtime: boot repair — the stored screen predates screen.origin; defaulted to (0, 0)\n"
+        "view runtime: boot repair — the stored screen predates ui.screen.origin; defaulted to (0, 0)\n"
     ));
     Ok(())
 }
 
 /// Whether the morph presents a palette view (ADR-0070 decision 8, as
-/// amended): the `view.palette` marker on the view entity declares the
+/// amended): the `ui.view.palette` marker on the view entity declares the
 /// mode UI — the select-mode machinery exempts morphs presenting it, so
 /// the palette's own rows keep dispatching and it never selects itself,
 /// while every other morph (board and screen alike) is machinery-managed.
@@ -1658,7 +1658,7 @@ fn palette_exempt(m: &Machine, ids: &Ids, morph: uuid::Uuid) -> Result<bool, Str
         .is_some())
 }
 
-/// Whether the screen is in select mode (ADR-0070): the `screen.mode` attr
+/// Whether the screen is in select mode (ADR-0070): the `ui.screen.mode` attr
 /// names the select box. Absent is browse — the ordinary-signal convention.
 fn select_mode(m: &Machine) -> Result<bool, String> {
     let ids = Ids::resolve(m)?;
@@ -1701,7 +1701,7 @@ fn machinery_execute(m: &mut Machine, cmd: Value) -> Result<usize, String> {
 
 /// Boot repair (the dev-phase posture, [`repair_screen`]'s precedent): a
 /// demo view stored before the palette marker existed gains it. The
-/// select-mode machinery reads `view.palette` to exempt the palette — and
+/// select-mode machinery reads `ui.view.palette` to exempt the palette — and
 /// without the marker on a stored session the palette's rows go dead the
 /// moment select mode starts (the delivery masking eats the dispatch, and
 /// there would be no way back to browse). Bounded like every repair: the
@@ -1709,11 +1709,11 @@ fn machinery_execute(m: &mut Machine, cmd: Value) -> Result<usize, String> {
 /// ident does not resolve) is nothing to repair.
 pub fn repair_palette(m: &mut Machine) -> Result<(), String> {
     use crate::db::Op;
-    let marker_attr = match crate::emit::ident_of(m, "view.palette") {
+    let marker_attr = match crate::emit::ident_of(m, "ui.view.palette") {
         Ok(id) => id,
         Err(_) => return Ok(()), // pre-0070 vocabulary: nothing to repair with
     };
-    let morph_view_attr = crate::emit::ident_of(m, "morph.view")?;
+    let morph_view_attr = crate::emit::ident_of(m, "ui.morph.view")?;
     let chrome = match crate::emit::ident_of(m, "demo.morph.chrome") {
         Ok(id) => id,
         Err(_) => return Ok(()), // no demo stored: nothing to repair
@@ -1744,20 +1744,20 @@ pub fn repair_palette(m: &mut Machine) -> Result<(), String> {
     // the marker's value is its own 0-item box -- the attr's self-spelling
     m.transact(
         batch,
-        Value::string("boot repair: view.palette marker".to_string()),
+        Value::string("boot repair: ui.view.palette marker".to_string()),
     )
     .map_err(|e| {
         let v = builtins::write_tx_error(e);
         throw_string(m, &v)
     })?;
     m.emit(format!(
-        "view runtime: boot repair — the stored palette view predates the view.palette marker; defaulted\n"
+        "view runtime: boot repair — the stored palette view predates the ui.view.palette marker; defaulted\n"
     ));
     Ok(())
 }
 
 /// The pan commit (ADR-0055): the viewport origin is database state —
-/// retracts/asserts `screen.origin` in one transaction, clamped against the
+/// retracts/asserts `ui.screen.origin` in one transaction, clamped against the
 /// presented board's derived extent minus the viewport (page semantics:
 /// `[0, max(0, extent − size)]` per axis), with the resize precedent's
 /// no-op suppression (unchanged geometry commits nothing — a same-EAV
@@ -1767,9 +1767,9 @@ pub fn repair_palette(m: &mut Machine) -> Result<(), String> {
 pub fn pan_screen(m: &mut Machine, x: f64, y: f64) -> Result<(), String> {
     use crate::db::Op;
     let ids = Ids::resolve(m)?;
-    let screen = id(m, "screen.root")?;
-    let size = one_attr(m, screen, ids.screen_size, "screen.size")?;
-    let (vw, vh) = stored_pair(&ids, &size).ok_or("screen.size is not a size value")?;
+    let screen = id(m, "ui.screen.root")?;
+    let size = one_attr(m, screen, ids.screen_size, "ui.screen.size")?;
+    let (vw, vh) = stored_pair(&ids, &size).ok_or("ui.screen.size is not a size value")?;
     let board = m
         .checkout
         .attr_values(screen, ids.screen_board)
@@ -1863,7 +1863,7 @@ pub fn board_demo(path: &str, board: Option<&str>) -> Result<(), String> {
     // board with the chrome's readout agreeing.
     if let Some(name) = board {
         let ids = Ids::resolve(&driver.machine)?;
-        let screen = id(&driver.machine, "screen.root")?;
+        let screen = id(&driver.machine, "ui.screen.root")?;
         let target = id(&driver.machine, name)?;
         present_board(&mut driver, &ids, screen, target, "board-demo navigate")
             .map_err(|e| format!("navigate to {name}: {e}"))?;
@@ -1901,7 +1901,7 @@ pub fn board_demo(path: &str, board: Option<&str>) -> Result<(), String> {
 }
 
 /// Presents a board on the screen: the navigation discipline as data —
-/// retract/assert `screen.board` onto the target and reset `screen.origin`
+/// retract/assert `ui.screen.board` onto the target and reset `ui.screen.origin`
 /// to (0, 0). The no-op suppression (the resize precedent): a same-EAV
 /// retract/assert pair nets to absence at commit, so presenting the already
 /// presented board with the origin it already has commits an empty batch.
@@ -1967,14 +1967,14 @@ pub(crate) fn present_board(
 /// alone, the floating viewport chrome out of the frame. Returns the
 /// message log, the board plane's protocol id — the golden paints at the
 /// plane's size (the board's derived extent), not the viewport's, so the
-/// whole board page is visible regardless of `screen.size` — and the
+/// whole board page is visible regardless of `ui.screen.size` — and the
 /// containment diagnostics the render surfaced (a failed view invocation
 /// paints the error box by design; the words ride the report).
 pub(crate) fn render_board(board: uuid::Uuid) -> Result<(Vec<Message>, u64, Vec<String>), String> {
     let mut driver = Driver::new(crate::glossary::load_disk_machine());
     driver.set_chrome(false);
     let ids = Ids::resolve(&driver.machine)?;
-    let screen = id(&driver.machine, "screen.root")?;
+    let screen = id(&driver.machine, "ui.screen.root")?;
     present_board(&mut driver, &ids, screen, board, "screenshot board carrier")?;
     // The viewport fits the board: the golden is the whole board page, and
     // paint clips the plane's content to the root section's bounds (the
@@ -1982,7 +1982,7 @@ pub(crate) fn render_board(board: uuid::Uuid) -> Result<(Vec<Message>, u64, Vec<
     // The extent transacts as the screen's size (the resize precedent's
     // no-op suppression); chrome keeps its stored screen coordinates.
     let (ew, eh) = presented_extent(&driver.machine, &ids, board);
-    let size_attr = id(&driver.machine, "screen.size")?;
+    let size_attr = id(&driver.machine, "ui.screen.size")?;
     let size_head = id(&driver.machine, "size")?;
     let old = driver
         .machine
@@ -2013,18 +2013,18 @@ pub(crate) fn render_board(board: uuid::Uuid) -> Result<(Vec<Message>, u64, Vec<
 /// The screenshot manifest's screen-carrier path (ADR-0065): the whole
 /// presented screen on a fresh disk-machine session, one full driver render
 /// with the chrome up — chrome and presented board both, the golden's
-/// canvas the root section at the stored `screen.size` viewport (no fit
+/// canvas the root section at the stored `ui.screen.size` viewport (no fit
 /// transaction, no presentation: a screen golden is the screen as stored).
-/// The carrier must be the screen the driver presents — the `screen.root`
+/// The carrier must be the screen the driver presents — the `ui.screen.root`
 /// singleton; anything else is a manifest authoring bug.
 pub(crate) fn render_screen(
     screen: uuid::Uuid,
 ) -> Result<(Vec<Message>, u64, Vec<String>), String> {
     let mut driver = Driver::new(crate::glossary::load_disk_machine());
-    let root_entity = id(&driver.machine, "screen.root")?;
+    let root_entity = id(&driver.machine, "ui.screen.root")?;
     if screen != root_entity {
         return Err(
-            "screen carriers render the screen the driver presents — the screen.root singleton"
+            "screen carriers render the screen the driver presents — the ui.screen.root singleton"
                 .into(),
         );
     }
@@ -2055,7 +2055,10 @@ mod tests {
     fn buffer(m: &Machine, editor: uuid::Uuid) -> String {
         let v = m
             .checkout
-            .attr_values(editor, id(m, "morph.value").expect("morph.value ident"))
+            .attr_values(
+                editor,
+                id(m, "ui.morph.value").expect("ui.morph.value ident"),
+            )
             .into_iter()
             .next()
             .expect("the editor carries a buffer");
@@ -2123,8 +2126,8 @@ mod tests {
     /// palette's select half presents it, and the driver tests read it
     /// directly (the old pick line retired with ADR-0070's palette).
     fn selected_of(d: &mut Driver) -> Option<uuid::Uuid> {
-        let sel_attr = id(&d.machine, "screen.selected").expect("ident");
-        let screen = id(&d.machine, "screen.root").expect("screen");
+        let sel_attr = id(&d.machine, "ui.screen.selected").expect("ident");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
         d.machine
             .checkout
             .attr_values(screen, sel_attr)
@@ -2447,17 +2450,17 @@ mod tests {
 
     #[test]
     fn stale_vocabulary_re_lands_and_boot_repair_defaults_the_origin() {
-        // The user's scenario: a log recorded before screen.origin existed.
+        // The user's scenario: a log recorded before ui.screen.origin existed.
         // Correctness-mode boot replays it; the freshness probe (naming the
         // newest vocabulary) fails; the bundled source re-lands; boot repair
         // defaults the stored screen's missing attr; the driver renders.
         let mut machine = crate::glossary::load_disk_machine();
 
-        // Age the log: retract the screen.origin entry's ident record and
+        // Age the log: retract the ui.screen.origin entry's ident record and
         // the screen's origin datom — exactly what a pre-ADR-0055 log lacks.
         let ids = Ids::resolve(&machine).expect("ids");
-        let screen = id(&machine, "screen.root").expect("screen");
-        let origin_entity = id(&machine, "screen.origin").expect("entry");
+        let screen = id(&machine, "ui.screen.root").expect("screen");
+        let origin_entity = id(&machine, "ui.screen.origin").expect("entry");
         let old = machine
             .checkout
             .attr_values(screen, ids.screen_origin)
@@ -2471,24 +2474,30 @@ mod tests {
                         crate::db::Op::Retract,
                         origin_entity,
                         crate::idents::DB_IDENT,
-                        Value::string("screen.origin".into()),
+                        Value::string("ui.screen.origin".into()),
                     ),
                     (crate::db::Op::Retract, screen, ids.screen_origin, old),
                 ],
                 Value::string("age the log".into()),
             )
             .expect("aged");
-        assert!(id(&machine, "screen.origin").is_err(), "the ident is gone");
+        assert!(
+            id(&machine, "ui.screen.origin").is_err(),
+            "the ident is gone"
+        );
 
         // The freshness probe now fails: the bundled source re-lands.
         let loaded = load_bundled_glossary(&mut machine, false).expect("load");
         assert!(loaded, "a stale vocabulary re-lands");
-        assert!(id(&machine, "screen.origin").is_ok(), "the ident is back");
+        assert!(
+            id(&machine, "ui.screen.origin").is_ok(),
+            "the ident is back"
+        );
 
         // Boot repair: the stored screen gains the new required attr.
         repair_screen(&mut machine).expect("repair");
         let ids = Ids::resolve(&machine).expect("ids");
-        let screen = id(&machine, "screen.root").expect("screen");
+        let screen = id(&machine, "ui.screen.root").expect("screen");
         let origin = machine
             .checkout
             .attr_values(screen, ids.screen_origin)
@@ -2533,7 +2542,7 @@ mod tests {
                 vec![(
                     crate::db::Op::Retract,
                     seed.card,
-                    id(&d.machine, "morph.parent").expect("ident"),
+                    id(&d.machine, "ui.morph.parent").expect("ident"),
                     Value::box_(seed.text_board, Vec::new()),
                 )],
                 Value::string("test: delete the card".into()),
@@ -2550,7 +2559,7 @@ mod tests {
     #[test]
     fn clicking_the_board_link_navigates() {
         // The navigation-as-content loop (ADR-0055): click → handler →
-        // commands → screen.board re-pointed, screen.origin reset, next
+        // commands → ui.screen.board re-pointed, ui.screen.origin reset, next
         // render presents the linked board — and the board's own home link
         // returns.
         let mut d = driver();
@@ -2568,7 +2577,7 @@ mod tests {
         d.render().expect("render");
 
         let ids = Ids::resolve(&d.machine).expect("ids");
-        let screen = id(&d.machine, "screen.root").expect("screen ident");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen ident");
         let board = d
             .machine
             .checkout
@@ -2618,7 +2627,7 @@ mod tests {
     /// The screen's current origin, as floats — the tests' pan assertions.
     fn origin_of(d: &Driver) -> (f64, f64) {
         let ids = Ids::resolve(&d.machine).expect("ids");
-        let screen = id(&d.machine, "screen.root").expect("screen ident");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen ident");
         d.machine
             .checkout
             .attr_values(screen, ids.screen_origin)
@@ -2670,7 +2679,7 @@ mod tests {
     #[test]
     fn failed_render_is_contained_per_morph() {
         let mut d = driver();
-        // A morph whose view entity has no view.render clause: the frame
+        // A morph whose view entity has no ui.view.render clause: the frame
         // drops, the plane renders, the machine survives, and the failure
         // reports through the log channel.
         let board = id(&d.machine, "demo.board").expect("demo.board ident");
@@ -2687,31 +2696,31 @@ mod tests {
                     (
                         crate::db::Op::Assert,
                         broken,
-                        id(&d.machine, "morph.view").expect("ident"),
+                        id(&d.machine, "ui.morph.view").expect("ident"),
                         Value::box_(board, Vec::new()),
                     ),
                     (
                         crate::db::Op::Assert,
                         broken,
-                        id(&d.machine, "morph.position").expect("ident"),
+                        id(&d.machine, "ui.morph.position").expect("ident"),
                         geometry(id(&d.machine, "point").expect("ident"), 150.0, 24.0),
                     ),
                     (
                         crate::db::Op::Assert,
                         broken,
-                        id(&d.machine, "morph.size").expect("ident"),
+                        id(&d.machine, "ui.morph.size").expect("ident"),
                         geometry(id(&d.machine, "size").expect("ident"), 40.0, 40.0),
                     ),
                     (
                         crate::db::Op::Assert,
                         broken,
-                        id(&d.machine, "morph.parent").expect("ident"),
+                        id(&d.machine, "ui.morph.parent").expect("ident"),
                         Value::box_(board, Vec::new()),
                     ),
                     (
                         crate::db::Op::Assert,
                         broken,
-                        id(&d.machine, "morph.value").expect("ident"),
+                        id(&d.machine, "ui.morph.value").expect("ident"),
                         Value::string("broken".into()),
                     ),
                 ],
@@ -2772,7 +2781,7 @@ mod tests {
     fn chrome_carries_the_driver_shadow() {
         // ADR-0057: each screen-parented morph's frame has a machinery
         // sibling shadow — interleaved immediately before it in the root's
-        // children, offset 3px down-right, sized morph.size, capturing
+        // children, offset 3px down-right, sized ui.morph.size, capturing
         // nothing — and board morphs have none. The seed's inspector sits
         // past the home board's extent, so the test widens the plane with
         // one more board morph to cover the shadow's bottom margin.
@@ -2786,31 +2795,31 @@ mod tests {
                     (
                         crate::db::Op::Assert,
                         wide,
-                        id(&d.machine, "morph.view").expect("ident"),
+                        id(&d.machine, "ui.morph.view").expect("ident"),
                         Value::box_(id(&d.machine, "demo.card").expect("ident"), Vec::new()),
                     ),
                     (
                         crate::db::Op::Assert,
                         wide,
-                        id(&d.machine, "morph.position").expect("ident"),
+                        id(&d.machine, "ui.morph.position").expect("ident"),
                         geometry(id(&d.machine, "point").expect("ident"), 200.0, 100.0),
                     ),
                     (
                         crate::db::Op::Assert,
                         wide,
-                        id(&d.machine, "morph.size").expect("ident"),
+                        id(&d.machine, "ui.morph.size").expect("ident"),
                         geometry(id(&d.machine, "size").expect("ident"), 200.0, 200.0),
                     ),
                     (
                         crate::db::Op::Assert,
                         wide,
-                        id(&d.machine, "morph.parent").expect("ident"),
+                        id(&d.machine, "ui.morph.parent").expect("ident"),
                         Value::box_(home, Vec::new()),
                     ),
                     (
                         crate::db::Op::Assert,
                         wide,
-                        id(&d.machine, "morph.value").expect("ident"),
+                        id(&d.machine, "ui.morph.value").expect("ident"),
                         Value::string("wide".into()),
                     ),
                 ],
@@ -2836,12 +2845,12 @@ mod tests {
         assert_eq!(
             shadow_sec.position,
             render::Point::new(339.0, 11.0),
-            "morph.position + (3, 3)"
+            "ui.morph.position + (3, 3)"
         );
         assert_eq!(
             shadow_sec.size,
             render::Size::new(136.0, 256.0),
-            "morph.size"
+            "ui.morph.size"
         );
         assert!(shadow_sec.capture.is_empty(), "the shadow captures nothing");
         assert!(shadow_sec.children.is_empty(), "no child sections");
@@ -2925,7 +2934,7 @@ mod tests {
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
-        let screen = id(&d.machine, "screen.root").expect("screen ident");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen ident");
         let broken = uuid::Uuid::now_v7();
         d.machine
             .transact(
@@ -2939,25 +2948,25 @@ mod tests {
                     (
                         crate::db::Op::Assert,
                         broken,
-                        id(&d.machine, "morph.position").expect("ident"),
+                        id(&d.machine, "ui.morph.position").expect("ident"),
                         geometry(id(&d.machine, "point").expect("ident"), 20.0, 200.0),
                     ),
                     (
                         crate::db::Op::Assert,
                         broken,
-                        id(&d.machine, "morph.size").expect("ident"),
+                        id(&d.machine, "ui.morph.size").expect("ident"),
                         geometry(id(&d.machine, "size").expect("ident"), 40.0, 40.0),
                     ),
                     (
                         crate::db::Op::Assert,
                         broken,
-                        id(&d.machine, "morph.parent").expect("ident"),
+                        id(&d.machine, "ui.morph.parent").expect("ident"),
                         Value::box_(screen, Vec::new()),
                     ),
                     (
                         crate::db::Op::Assert,
                         broken,
-                        id(&d.machine, "morph.value").expect("ident"),
+                        id(&d.machine, "ui.morph.value").expect("ident"),
                         Value::string("broken chrome".into()),
                     ),
                 ],
@@ -2999,7 +3008,7 @@ mod tests {
         // The press-fix and the selection loop end to end: a press over a
         // shape routes to the shape — not the plane's pan capture — the
         // release-inside click commits to the grabber, the handler writes
-        // screen.selected, and the chrome's pick line follows.
+        // ui.screen.selected, and the chrome's pick line follows.
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
@@ -3037,8 +3046,8 @@ mod tests {
 
         // The selection is database state on the screen, and the chrome's
         // pick line agrees.
-        let sel_attr = id(&d.machine, "screen.selected").expect("ident");
-        let screen = id(&d.machine, "screen.root").expect("screen");
+        let sel_attr = id(&d.machine, "ui.screen.selected").expect("ident");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
         let sel = d
             .machine
             .checkout
@@ -3105,7 +3114,7 @@ mod tests {
         d.render().expect("render");
 
         let ids = Ids::resolve(&d.machine).expect("ids");
-        let screen = id(&d.machine, "screen.root").expect("screen");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
         let board = d
             .machine
             .checkout
@@ -3128,7 +3137,7 @@ mod tests {
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
-        let screen = id(&d.machine, "screen.root").expect("screen");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
         let ids = Ids::resolve(&d.machine).expect("ids");
         let presented = |d: &Driver| -> uuid::Uuid {
             let b = d
@@ -3314,7 +3323,7 @@ mod tests {
 
         // The commit is database state, and the frame follows on the next
         // emission — same section id, new geometry.
-        let pos_attr = id(&d.machine, "morph.position").expect("ident");
+        let pos_attr = id(&d.machine, "ui.morph.position").expect("ident");
         let pos = d
             .machine
             .checkout
@@ -3326,7 +3335,7 @@ mod tests {
         assert_eq!(
             stored_pair(&ids, &pos),
             Some((360.0, 20.0)),
-            "the commit wrote morph.position"
+            "the commit wrote ui.morph.position"
         );
         d.render().expect("render");
         comp.apply_log(d.log());
@@ -3368,7 +3377,7 @@ mod tests {
     #[test]
     fn repair_palette_restores_the_marker_on_stored_sessions() {
         // The dev-phase posture (repair_screen's precedent): a stored demo
-        // predating the view.palette marker gains it at boot — without it
+        // predating the ui.view.palette marker gains it at boot — without it
         // the select-mode machinery would manage the palette and its rows
         // would go dead in select mode. Bounded: the repair is a no-op once
         // the attr is present.
@@ -3385,7 +3394,7 @@ mod tests {
                 .expect("the chrome's view");
             ref_of(&v)
         };
-        let marker_attr = id(&d.machine, "view.palette").expect("ident");
+        let marker_attr = id(&d.machine, "ui.view.palette").expect("ident");
         assert!(
             d.machine
                 .checkout
@@ -3434,8 +3443,8 @@ mod tests {
         navigate_to_graphics(&mut d, &seed);
         d.render().expect("render");
         let ids = Ids::resolve(&d.machine).expect("ids");
-        let screen = id(&d.machine, "screen.root").expect("screen");
-        let mode_attr = id(&d.machine, "screen.mode").expect("ident");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
         let shape_pos = |d: &Driver, morph: uuid::Uuid| -> (f64, f64) {
             let v = d
                 .machine
@@ -3475,7 +3484,7 @@ mod tests {
 
         // The palette's select row: the press routes to the chrome frame
         // (the subtree union carries it), the release-inside click commits,
-        // and the dispatch executes screen.mode.set — the mode is a
+        // and the dispatch executes ui.screen.mode.set — the mode is a
         // transaction like everything else.
         comp.apply_log(d.log());
         comp.pointer_down(render::Point::new(366.0, 62.0));
@@ -3498,7 +3507,7 @@ mod tests {
             .expect("the mode set");
         assert_eq!(
             ref_of(&mode),
-            id(&d.machine, "screen.mode.select").expect("ident")
+            id(&d.machine, "ui.screen.mode.select").expect("ident")
         );
 
         // The assembly's select-mode half: the plane-child frames opted in,
@@ -3517,9 +3526,9 @@ mod tests {
         );
         assert_eq!(comp.section(frame_b).expect("frame b").children.len(), 1);
 
-        // The press selects — machinery executing screen.select at the
+        // The press selects — machinery executing ui.screen.select at the
         // press, the pan_screen precedent — and the drag places: one moved
-        // commit executing morph.place, the outline having tracked the
+        // commit executing ui.morph.place, the outline having tracked the
         // pointer client-side.
         let hit = comp.pointer_down(render::Point::new(280.0, 44.0));
         assert_eq!(d.owners[&hit.expect("the press routes")], seed.shape_a);
@@ -3529,7 +3538,7 @@ mod tests {
         let sel = d
             .machine
             .checkout
-            .attr_values(screen, id(&d.machine, "screen.selected").expect("ident"))
+            .attr_values(screen, id(&d.machine, "ui.screen.selected").expect("ident"))
             .into_iter()
             .next()
             .expect("the press selected");
@@ -3574,7 +3583,7 @@ mod tests {
         );
 
         // The drag: press held from the select, move, release — one moved
-        // commit, machinery executing morph.place with the drag frame's new
+        // commit, machinery executing ui.morph.place with the drag frame's new
         // position in board coordinates.
         comp.pointer_move(render::Point::new(300.0, 60.0));
         comp.pointer_up(render::Point::new(300.0, 60.0));
@@ -3677,7 +3686,7 @@ mod tests {
             "the screen morph dragged (screen coordinates)"
         );
 
-        // The palette is exempt (its view carries view.palette): a press on
+        // The palette is exempt (its view carries ui.view.palette): a press on
         // it stays view-bound — never a machinery selection — and its
         // dispatch still runs in select mode.
         comp.apply_log(d.log());
@@ -3775,7 +3784,7 @@ mod tests {
             .expect("the mode set");
         assert_eq!(
             ref_of(&mode),
-            id(&d.machine, "screen.mode.browse").expect("ident")
+            id(&d.machine, "ui.screen.mode.browse").expect("ident")
         );
         comp.apply_log(d.log());
         assert!(
@@ -3798,7 +3807,7 @@ mod tests {
     fn query_view_selects_through_the_default() {
         // The demo query morph's payoff shot (ADR-0060's follow-up): a
         // click on the graphics board's listing row selects the morph behind
-        // it — the DEFAULT screen.select head, no extra data — and the
+        // it — the DEFAULT ui.screen.select head, no extra data — and the
         // inspector's pick line follows.
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
@@ -3830,8 +3839,8 @@ mod tests {
             .delivered_or_panic();
         d.render().expect("render");
 
-        let sel_attr = id(&d.machine, "screen.selected").expect("ident");
-        let screen = id(&d.machine, "screen.root").expect("screen");
+        let sel_attr = id(&d.machine, "ui.screen.selected").expect("ident");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
         let sel = d
             .machine
             .checkout

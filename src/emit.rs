@@ -67,7 +67,7 @@ pub const EYEBALL_SCALE: u32 = 4;
 /// board plane's derived extent, the board page alone (ADR-0065); a
 /// **screen** carrier renders the whole presented screen — chrome and
 /// board both — at the stored viewport. The discriminator is stored
-/// schema: screens carry `screen.size`, boards `board.theme`, morphs
+/// schema: screens carry `ui.screen.size`, boards `ui.board.theme`, morphs
 /// neither.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Carrier {
@@ -93,8 +93,8 @@ pub struct Golden {
 /// entity-id order.
 pub fn manifest(m: &mut Machine) -> Result<Vec<Golden>, String> {
     let attr = ident_of(m, "test.screenshot")?;
-    let board_theme = ident_of(m, "board.theme")?;
-    let screen_size = ident_of(m, "screen.size")?;
+    let board_theme = ident_of(m, "ui.board.theme")?;
+    let screen_size = ident_of(m, "ui.screen.size")?;
     let mut goldens = Vec::new();
     for scene in m.checkout.entities_with(attr) {
         let vals = m.checkout.attr_values(scene, attr);
@@ -607,11 +607,11 @@ mod tests {
     #[test]
     fn screen_carriers_render_the_whole_screen() {
         // test.screenshot on the screen singleton (ADR-0065): the
-        // discriminator is screen.size — a screen attr no morph or board
+        // discriminator is ui.screen.size — a screen attr no morph or board
         // carries — and the render is the full driver screen, chrome and
         // presented board both, the canvas the stored viewport
         let mut m = demo_machine();
-        let screen = ident_of(&m, "screen.root").expect("screen.root ident");
+        let screen = ident_of(&m, "ui.screen.root").expect("ui.screen.root ident");
         let attr = ident_of(&m, "test.screenshot").expect("test.screenshot ident");
         m.transact(
             vec![(
@@ -640,7 +640,7 @@ mod tests {
         assert_eq!(
             (canvas.w, canvas.h),
             (480.0, 280.0),
-            "the canvas is the stored screen.size, not the board extent"
+            "the canvas is the stored ui.screen.size, not the board extent"
         );
         // the whole screen: plane, the inspector's shadow, its frame
         assert_eq!(

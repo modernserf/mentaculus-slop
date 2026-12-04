@@ -316,7 +316,7 @@ fn text_editing_gesture_end_to_end() {
 
     // The state entity: one write of the boundary-internal path (test
     // setup, ADR-0049 decision 5's boundary-internal arm). ADR-0054's
-    // fold-in: the buffer lives as morph.value, the cell width as extra
+    // fold-in: the buffer lives as ui.morph.value, the cell width as extra
     // data.
     let state = uuid::Uuid::now_v7();
     let attr = |name: &str| machine.idents.resolve(name).expect("attr resolved");
@@ -326,7 +326,7 @@ fn text_editing_gesture_end_to_end() {
                 (
                     crate::db::Op::Assert,
                     state,
-                    attr("morph.value"),
+                    attr("ui.morph.value"),
                     crate::value::Value::string(String::new()),
                 ),
                 (
@@ -516,7 +516,7 @@ fn text_editing_gesture_end_to_end() {
     let sols = run(
         &mut machine,
         &format!(
-            "{STATE}, db.datom(e, morph.value(), b), db.datom(e, demo.editor.caret(), c), db.datom(e, demo.editor.anchor(), a)"
+            "{STATE}, db.datom(e, ui.morph.value(), b), db.datom(e, demo.editor.caret(), c), db.datom(e, demo.editor.anchor(), a)"
         ),
     );
     assert_eq!(
@@ -1410,14 +1410,14 @@ fn glossary_entry_count() {
     // splice/index/mods/edit helpers, the key and deliver dispatches, and
     // the view), plus demo.style.select; 13 more for the view runtime
     // (7.12, ADR-0054): the morph/screen/board attr vocabulary (five morph
-    // attrs, screen.size/board, board.theme — demo.editor.buffer retired
-    // into morph.value, demo.editor.cell joining), view.render/handle,
+    // attrs, ui.screen.size/board, ui.board.theme — demo.editor.buffer retired
+    // into ui.morph.value, demo.editor.cell joining), ui.view.render/handle,
     // the ui.focus/ui.unfocus display sends, and the demo.card view; 3 more
-    // for the board plane (ADR-0055): screen.origin and the demo.link view
+    // for the board plane (ADR-0055): ui.screen.origin and the demo.link view
     // with its label extra-data attr; 8 more for the three-board demo: the
     // demo.board.label/demo.shape.label/demo.inspector.home
     // attrs and the demo.doc/demo.shape/demo.inspector/demo.gallery views
-    // (demo.selected since retired onto the screen.selected vocabulary,
+    // (demo.selected since retired onto the ui.screen.selected vocabulary,
     // ADR-0060's follow-up)
     // 1 more for ADR-0056: demo.style.field — the reference field's buffer
     // style, decoupled from the body style so the field's monospace-cell
@@ -1429,9 +1429,9 @@ fn glossary_entry_count() {
     // 11 more for ADR-0059, the typed commands: db.op and its two cases
     // (the op-tagged batch items), db.command.batch (the expansion clause
     // attr) and db.command.commit (the reserved send-through commit) and
-    // db.command.execute (the in-language executor), screen.navigate (the
-    // presentation command) and screen.of (the structural screen walk),
-    // view.button and view.button.label (the standard button) and
+    // db.command.execute (the in-language executor), ui.screen.navigate (the
+    // presentation command) and ui.screen.of (the structural screen walk),
+    // db.command.view and db.command.view.label (the standard button) and
     // ui.style.button (its chrome style); db.command gains the required
     // batch attr
     // −41 for the demo data split: the whole demo namespace moved to
@@ -1441,17 +1441,17 @@ fn glossary_entry_count() {
     // stays, demo data seeds
     // 3 more for the standard source view: string.render (the canonical
     // source-form renderer — the writeq-style sibling of string.display,
-    // view.source's cell renderer), view.source (the per-datom table view
-    // of any entity), and view.source.row_sections (its row layout walk)
+    // db.entity.view's cell renderer), db.entity.view (the per-datom table view
+    // of any entity), and db.entity.view.row_sections (its row layout walk)
     // 47 more for the web REPL (ADR-0062): the repl.session state schema and
     // its five attrs, the repl.entry transcript schema and its four attrs
     // (the kind attr punned with its enum, three case members), the four
     // session commands (edit/submit/next and the stamp-only eval), the
-    // view.repl field vocabulary (cell attr, splice/index/mods/insertable,
+    // repl.session.view field vocabulary (cell attr, splice/index/mods/insertable,
     // write/insert/backspace/delete/move/key/enter/down/drag/deliver), the
     // continuation scanner (needs_continuation, step, plain, token, the
     // word/line/byte/space classifiers), the display-line helpers
-    // (entry.lines, error.line, lines), and view.repl itself
+    // (entry.lines, error.line, lines), and repl.session.view itself
     // 2 more for the interaction-test helpers (ADR-0064's follow-ups):
     // test.screen (the screen/board fixture) and test.deliver (the
     // provide/use delivery idiom, packaged) — the handler-contract tier's
@@ -1460,27 +1460,27 @@ fn glossary_entry_count() {
     // pointer-stream rules (press/move/release/release.moved/scroll/key),
     // their helpers (at/origin/origin.at/local/frame), and test.board (the
     // fixture)
-    // 3 more for ADR-0068, the screen history: screen.move (the shared
+    // 3 more for ADR-0068, the screen history: ui.screen.move (the shared
     // expansion the navigation commands' batch clauses delegate to) and
-    // screen.back/screen.forward (the history heads — same move, the head
+    // ui.screen.back/ui.screen.forward (the history heads — same move, the head
     // records the intent the derived stack replays)
     // 1 more for ADR-0069, the body/headline face pairing:
     // ui.style.button.label (the standard button's label style — the face
     // set grew a prose face, so the button's label needed its own headline
     // style instead of riding ui.doc.style.body)
     // 6 more for ADR-0070, the interaction modes:
-    // screen.mode (the screen's interaction mode attr) +
-    // screen.mode.browse / screen.mode.select (the two mode boxes) +
-    // screen.mode.set (the mode-setting typed command) +
-    // morph.place (the move commit's standard writer, promoted from the
+    // ui.screen.mode (the screen's interaction mode attr) +
+    // ui.screen.mode.browse / ui.screen.mode.select (the two mode boxes) +
+    // ui.screen.mode.set (the mode-setting typed command) +
+    // ui.morph.place (the move commit's standard writer, promoted from the
     // demo chrome's demo.inspector.place) +
     // ui.style.selection (the machinery selection ring's stroke style)
-    // 1 more for the ADR-0070 amendment: view.palette (the palette marker —
+    // 1 more for the ADR-0070 amendment: ui.view.palette (the palette marker —
     // the select-mode machinery exempts morphs presenting it)
     // 5 more for ADR-0071, the UI test runner: test.run (the in-language
     // runner builtin — one test, one snapshot/restore, the ok()/fail(detail)
-    // result), view.test (the standard view that runs an entity's test
-    // attrs) and view.test.row_sections (its row walk, the fail rows'
+    // result), test.view (the standard view that runs an entity's test
+    // attrs) and test.view.row_sections (its row walk, the fail rows'
     // second band), and the two marker styles ui.style.pass/ui.style.fail
     // (drawn swatches — the bundled face has no check/cross glyphs)
     assert_eq!(

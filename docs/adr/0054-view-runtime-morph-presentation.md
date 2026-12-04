@@ -28,17 +28,17 @@ Seven decisions, taken together. The recurring shape: the machinery owns the fra
 
 Three schema entities join the glossary (the definitions live there once implemented; this record fixes their shape):
 
-- **`screen`** — the root plane, a singleton entity minted in the boot seed under `db.ident` `screen.root` (source-stable via the `db.id` pseudo-attr, ADR-0050). Attrs: `screen.size` (a `size()`, cardinality one — the viewport, see decision 3) and `screen.board` (a ref to the presented board, cardinality one; a command re-points it). Absent `screen.board` renders an empty scene.
+- **`screen`** — the root plane, a singleton entity minted in the boot seed under `db.ident` `ui.screen.root` (source-stable via the `db.id` pseudo-attr, ADR-0050). Attrs: `ui.screen.size` (a `size()`, cardinality one — the viewport, see decision 3) and `ui.screen.board` (a ref to the presented board, cardinality one; a command re-points it). Absent `ui.screen.board` renders an empty scene.
 - **`board`** — a 2D layout plane; an empty schema marker for v1 (no attrs). Board geometry (size, offset, chrome) joins the gesture follow-up. Morphs point at boards; boards do not point at morphs.
 - **`morph`** — the visible representation of a value. A morph entity carries five required attrs (cardinality one; requiredness via `db.schema.attr_required`, ADR-0020):
 
-| Attr             | Type                                | Meaning                                               |
-| ---------------- | ----------------------------------- | ----------------------------------------------------- |
-| `morph.value`    | `value()`                           | The value the view renders.                           |
-| `morph.view`     | `view()`                            | The view entity that renders it.                      |
-| `morph.position` | `point()`                           | Top-left in the parent's coordinates.                 |
-| `morph.size`     | `size()`                            | The morph's frame size.                               |
-| `morph.parent`   | `union(board(), screen(), morph())` | Exactly one parent (board, screen, or another morph). |
+| Attr                | Type                                         | Meaning                                               |
+| ------------------- | -------------------------------------------- | ----------------------------------------------------- |
+| `ui.morph.value`    | `value()`                                    | The value the view renders.                           |
+| `ui.morph.view`     | `ui.view()`                                  | The view entity that renders it.                      |
+| `ui.morph.position` | `point()`                                    | Top-left in the parent's coordinates.                 |
+| `ui.morph.size`     | `size()`                                     | The morph's frame size.                               |
+| `ui.morph.parent`   | `union(ui.board(), ui.screen(), ui.morph())` | Exactly one parent (board, screen, or another morph). |
 
 Anything else a view needs is **extra data**: additional attrs on the morph entity, named by the view's own vocabulary (`demo.editor.caret()`-style). Extra data is not a sub-model — it is ordinary entity attrs, read by the render clause and written by the handler through the standing command flow. Stored geometry is stdlib `point()`/`size()`, not the `ui.position`/`ui.size` protocol values; `ui.position.of`/`ui.size.of` convert at the frame boundary (the separation the glossary already draws).
 
@@ -46,27 +46,27 @@ The view-selection relationship is **explicit, not typed**: a morph names its vi
 
 ### 2. View entities: the render and handle clauses
 
-A **view** is an entity carrying `db.schema(view())` and implementing up to two predicate-typed attrs (the `db.error.message` pattern: the clause item's head names the attr):
+A **view** is an entity carrying `db.schema(ui.view())` and implementing up to two predicate-typed attrs (the `db.error.message` pattern: the clause item's head names the attr):
 
-- **`view.render`** — required. The clause is `[tree, morph]::` — `view.render(tree, morph)` binds `tree` to the element tree (the `ui.section(props, children)` value form, ADR-0036 per-arity shapes) presenting the morph. Render is **pure**: it reads the current checkout (`db.datom`/`db.query`, pure builtins) and performs nothing — no writes, no `use` sends. This is ADR-0010's "views are pure functions" as an enforced convention, and it makes first-solution invocation deterministic (the pure-program schedule is deterministic, ADR-0045).
-- **`view.handle`** — optional. The clause is `[morph, event]::` — `view.handle(morph, event)` reacts to one delivered event box. Handlers are **single-solution by construction**: the dispatch is a single-clause try-chain over the event shapes (the `demo.editor.deliver` discipline, ADR-0053 — a multi-clause search is a generator, and each solution's writes are effects that commit). Writes ride `db.transact`/`db.retract` through the ADR-0049 approval flow; an event carries no authority of its own (ADR-0052).
+- **`ui.view.render`** — required. The clause is `[tree, morph]::` — `ui.view.render(tree, morph)` binds `tree` to the element tree (the `ui.section(props, children)` value form, ADR-0036 per-arity shapes) presenting the morph. Render is **pure**: it reads the current checkout (`db.datom`/`db.query`, pure builtins) and performs nothing — no writes, no `use` sends. This is ADR-0010's "views are pure functions" as an enforced convention, and it makes first-solution invocation deterministic (the pure-program schedule is deterministic, ADR-0045).
+- **`ui.view.handle`** — optional. The clause is `[morph, event]::` — `ui.view.handle(morph, event)` reacts to one delivered event box. Handlers are **single-solution by construction**: the dispatch is a single-clause try-chain over the event shapes (the `demo.editor.deliver` discipline, ADR-0053 — a multi-clause search is a generator, and each solution's writes are effects that commit). Writes ride `db.transact`/`db.retract` through the ADR-0049 approval flow; an event carries no authority of its own (ADR-0052).
 
-One handler per view, not per section: the granularity of interactivity is the view invocation (in practice, the morph). Routing _between_ a view's sub-sections is the handler's internal dispatch on the event shape; ADR-0052's capture sets remain the routing predicate that decides whether an event reaches the handler at all. A view whose sections capture events but implements no `view.handle` is an authoring error — documented, not enforced (the driver simply never delivers).
+One handler per view, not per section: the granularity of interactivity is the view invocation (in practice, the morph). Routing _between_ a view's sub-sections is the handler's internal dispatch on the event shape; ADR-0052's capture sets remain the routing predicate that decides whether an event reaches the handler at all. A view whose sections capture events but implements no `ui.view.handle` is an authoring error — documented, not enforced (the driver simply never delivers).
 
 Sketch of a view entity (glossary form; ids elided — `mentaculus mint` assigns):
 
 ```
 demo.clock(
     db.doc("…")
-    db.schema(view())
+    db.schema(ui.view())
 
-    view.render(tree, morph)::
-        db.datom(morph, morph.value(), now)
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.value(), now)
         … layout arithmetic over the published metrics …
         tree = ui.section({…}, […])
     end
 
-    view.handle(morph, event)::
+    ui.view.handle(morph, event)::
         try event = ui.event.click(pt)
         then … a command …
         else ok()
@@ -79,11 +79,11 @@ demo.clock(
 
 The scene is assembled by the **display driver** — the machine-side runtime loop (in the harness, a Rust module; deployed, part of the WASM core in the SharedWorker, ADR-0051). Assembly is machinery's, in three layers:
 
-1. **The root section** is the screen's: positioned at (0,0), sized from `screen.size`, capturing nothing.
-2. **Morph frames** are machinery-made. For each morph presented on the active plane, the driver creates a frame section: position `ui.position.of(morph.position)`, size `ui.size.of(morph.size)`, capturing nothing. The frame is what clips — a morph's content never paints outside `morph.size`, whatever the view emits — and it is the unit the driver moves on a geometry change.
-3. **The view invocation** fills the frame: the driver reads the view entity's `view.render` attr as a clause value and applies it — `apply([tree, morph], clause)` — splicing the resulting tree as the frame's child. View code renders **frame-local**: content coordinates are relative to (0,0) at the frame's top-left, sized for `morph.size`. No per-view frame boilerplate; the geometry props are machinery's by construction.
+1. **The root section** is the screen's: positioned at (0,0), sized from `ui.screen.size`, capturing nothing.
+2. **Morph frames** are machinery-made. For each morph presented on the active plane, the driver creates a frame section: position `ui.position.of(ui.morph.position)`, size `ui.size.of(ui.morph.size)`, capturing nothing. The frame is what clips — a morph's content never paints outside `ui.morph.size`, whatever the view emits — and it is the unit the driver moves on a geometry change.
+3. **The view invocation** fills the frame: the driver reads the view entity's `ui.view.render` attr as a clause value and applies it — `apply([tree, morph], clause)` — splicing the resulting tree as the frame's child. View code renders **frame-local**: content coordinates are relative to (0,0) at the frame's top-left, sized for `ui.morph.size`. No per-view frame boilerplate; the geometry props are machinery's by construction.
 
-**Staged scope for v1**: the presented plane is the screen root showing the `screen.board` board's morphs (board origin at screen origin, unframed — board chrome is deferred) plus screen-parented morphs at screen coordinates. Morph-parented morphs are schema-legal but driver support lands with the gesture/plane work (they are compound-morph machinery, not board machinery). Which morphs are "presented" is derived from `morph.parent` each render — re-parenting is a command, and the next render follows it.
+**Staged scope for v1**: the presented plane is the screen root showing the `ui.screen.board` board's morphs (board origin at screen origin, unframed — board chrome is deferred) plus screen-parented morphs at screen coordinates. Morph-parented morphs are schema-legal but driver support lands with the gesture/plane work (they are compound-morph machinery, not board machinery). Which morphs are "presented" is derived from `ui.morph.parent` each render — re-parenting is a command, and the next render follows it.
 
 This makes ADR-0052's envelope rule structural: the driver built the frames, so the section-id → morph mapping is a table it maintains as it assembles, resolved through the reconciler's tree positions. No tree parsing, no marker props in display data.
 
@@ -101,13 +101,13 @@ The browser's own states stay outside this contract exactly as already decided: 
 
 ### 5. Delivery: the receiver context (closing ADR-0052's follow-up)
 
-A routed event arrives with its section id. The driver resolves the owning frame through its assembly table → (morph, view). If the view implements `view.handle`, the driver delivers **one `provide` extent per event**, over the view's stored handle clause applied to the morph:
+A routed event arrives with its section id. The driver resolves the owning frame through its assembly table → (morph, view). If the view implements `ui.view.handle`, the driver delivers **one `provide` extent per event**, over the view's stored handle clause applied to the morph:
 
 ```
 provide(evt:: apply([morph, evt], handle_clause) end, [use(event_box)])
 ```
 
-— structurally what ADR-0053's drift test scripts at the source level (`provide(evt:: demo.editor.deliver(e, evt, 8.0) end, [use(…)])`): a fresh pattern scope per delivery, the stored clause's capture pairs re-linked by the loader (ADR-0033), innermost-first receiver rules unchanged, delegation by re-`use` available to the handler. The envelope is consumed by the driver; the in-language delivery is the event box alone (ADR-0052 decision 5, now with the mapping decided rather than promised). A view with no `view.handle` drops the event — undelivered is a normal outcome. An event delivered where the handler's try-chain falls through its catch-all changes nothing — also normal (the editor's release-inside-grab case).
+— structurally what ADR-0053's drift test scripts at the source level (`provide(evt:: demo.editor.deliver(e, evt, 8.0) end, [use(…)])`): a fresh pattern scope per delivery, the stored clause's capture pairs re-linked by the loader (ADR-0033), innermost-first receiver rules unchanged, delegation by re-`use` available to the handler. The envelope is consumed by the driver; the in-language delivery is the event box alone (ADR-0052 decision 5, now with the mapping decided rather than promised). A view with no `ui.view.handle` drops the event — undelivered is a normal outcome. An event delivered where the handler's try-chain falls through its catch-all changes nothing — also normal (the editor's release-inside-grab case).
 
 No new engine machinery: the runtime resolves stored clauses and applies them — the pieces are clause values, `apply`, and the provide machinery, all landed.
 
@@ -129,7 +129,7 @@ The driver is the error boundary, per morph:
 
 - The vertical slice is fully specified. The remaining work is enumeration, not design: glossary schema/attr entities, the driver module in the harness, boot-seeded demo content, and the ADR-0051 shell (WASM core, SharedWorker host, window client) — all glue over landed pieces.
 - No engine changes: view invocation is `apply` over stored clause values; delivery is the provide machinery; focus is the `log` mechanic; geometry conversion is two pure builtins that already exist.
-- The demo editor becomes a real morph: its state entity folds into a morph (buffer as `morph.value`, caret/anchor as extra data), its dispatch becomes a `view.handle` clause, its hardcoded cell size becomes extra data — and the drift test's explicitly-established-provide scaffolding becomes the driver's actual delivery path.
+- The demo editor becomes a real morph: its state entity folds into a morph (buffer as `ui.morph.value`, caret/anchor as extra data), its dispatch becomes a `ui.view.handle` clause, its hardcoded cell size becomes extra data — and the drift test's explicitly-established-provide scaffolding becomes the driver's actual delivery path.
 - Multi-window stays free: the loop is worker-side and emits the message log; windows replay it (ADR-0051, unchanged).
 
 **Harder:**
@@ -148,7 +148,7 @@ The driver is the error boundary, per morph:
 
 **Follow-up work this creates:**
 
-- Glossary: `screen`/`board`/`morph`/`view` gain their schema and attr entities (`screen.size`, `screen.board`, `morph.value`, `morph.view`, `morph.position`, `morph.size`, `morph.parent`, `view.render`, `view.handle`) with docs and executable tests; the four concept entries' `db.doc`s cite this record; the definition paragraphs here are authoritative for shape.
+- Glossary: `screen`/`board`/`morph`/`view` gain their schema and attr entities (`ui.screen.size`, `ui.screen.board`, `ui.morph.value`, `ui.morph.view`, `ui.morph.position`, `ui.morph.size`, `ui.morph.parent`, `ui.view.render`, `ui.view.handle`) with docs and executable tests; the four concept entries' `db.doc`s cite this record; the definition paragraphs here are authoritative for shape.
 - Harness: the display driver module (assemble → invoke → reconcile → deliver); demo boot content (screen, board, morphs — seeded by an ordinary transaction, not a boot schema frame); `demo.editor.*` folded into a view entity per decision 7's consequence.
 - The ADR-0051 shell, now unblocked: WASM core, SharedWorker host, window client (canvas applier + input encoding per ADR-0052).
 - Doc sync landed with this record: DESIGN.md's ADR index, browser.md's invariant amendment and open-question resolution, WORKPLAN's T7 row.

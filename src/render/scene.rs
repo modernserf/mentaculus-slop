@@ -406,7 +406,7 @@ pub struct Event {
 /// `scrolled`, and ADR-0061's `moved`). Payload geometry is in the addressed
 /// section's local coordinates — `Moved` the exception: its payload is the
 /// drag frame's new position in the frame's PARENT's coordinates (the
-/// machine reads it straight into `morph.position`). `Key`'s `text` follows
+/// machine reads it straight into `ui.morph.position`). `Key`'s `text` follows
 /// the browser key-name convention (the W3C `KeyboardEvent.key` spelling)
 /// and `mods` names `ui.event.mod.*` idents. `PointerMove` delivers only
 /// under a grab, capture-gated on the grabber (ADR-0053 decision 2);

@@ -9,7 +9,7 @@ The glossary test runner (`run_test_attrs`, `src/glossary.rs`) executes every `t
 
 The consequences, all live today:
 
-- Tests restore shared state manually — the demo tests' trailing `demo.editor.clear(e, morph.value())` lines — a discipline enforced by review, not machinery.
+- Tests restore shared state manually — the demo tests' trailing `demo.editor.clear(e, ui.morph.value())` lines — a discipline enforced by review, not machinery.
 - A test that throws mid-way leaks its writes into every later test: failures cascade, and the failure messages point at the wrong test.
 - `random` draws are cumulative across the suite: a test's draws depend on what ran before it, so a `random`-using test is order-dependent and not individually repeatable. (`uuid.now` and transaction ids stamp clock UUIDv7s via `ids::now_v7` — unique regardless of position, so they carry no order dependence.)
 - The runner's own effects paragraph asked for "its own fixture story" for write-side assertions — but the story already grew organically: demo entries ([ADR-0058](0058-demo-data-as-source.md)) mint per-test state entities via `uuid.now` and assert through `db.datom`, writes running through the base command handler ([ADR-0049](0049-command-approval-flow.md)). The paragraph is stale; the machinery it wanted is one snapshot away.

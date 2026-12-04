@@ -11,16 +11,16 @@ A second face now exists: **Body**, authored in the same Bits'n'Picas workflow a
 
 - Which roles set which face, given that roles are glossary data (`ui.doc.style.*`, `demo.style.*`) and several views derive band arithmetic from the body role's line height.
 - What "the app face" means once there are two: ADR-0056 pinned unknown `font_face` names and omitted style attrs to headline, and the reconciler's shadow default (and the wire's determinism stance) lean on that fallback.
-- Buttons: `view.button`'s label rides `ui.doc.style.body` — the ADR-0059 render shares the doc view's body style — so a body-role face change silently re-faces every button.
+- Buttons: `db.command.view`'s label rides `ui.doc.style.body` — the ADR-0059 render shares the doc view's body style — so a body-role face change silently re-faces every button.
 
 ## Decision
 
 **The compiled face set grows to three; the roles split display from prose.** `build.rs` compiles each checked-in `.kbitx` to its own static tables (`body_face.rs`, `headline_face.rs` — per-face generated files, the kbitx still the source of truth); `font.rs`'s face set gains `body`. Assignments:
 
 - **Body text sets the body face.** The doc view's body roles (`ui.doc.style.body`, `.code`, `.link`) move to `font_face("body")` at its native 1× — `font_size(14.0)`, the integer-zoom rule unchanged. `demo.style.body` (the demo scene's text style) follows. The views that ride the body role inherit it: query rows, source rows, REPL transcript and prompt bands.
-- **Headings and buttons keep the headline face.** `ui.doc.style.heading` stays headline at 2× (32.0). `view.button`'s label gets its own style entity — `ui.style.button.label` (headline at 1×, 16.0, foreground) — so the button stops sharing the doc view's body style and body-role restyling can never re-face a button. The demo inspector's hand-rolled chrome buttons point at the same entity (their widths follow headline label widths).
+- **Headings and buttons keep the headline face.** `ui.doc.style.heading` stays headline at 2× (32.0). `db.command.view`'s label gets its own style entity — `ui.style.button.label` (headline at 1×, 16.0, foreground) — so the button stops sharing the doc view's body style and body-role restyling can never re-face a button. The demo inspector's hand-rolled chrome buttons point at the same entity (their widths follow headline label widths).
 - **Headline remains the app face.** Unknown `font_face` names and style entities that omit the attr resolve to headline, exactly as ADR-0056 pinned; layout stays deterministic on any style string. The body face is selected by name, never by fallback.
-- **The body band arithmetic follows the metrics.** The hardcoded band heights that cite `ui.doc.style.body`'s line height — `view.query.row_sections`/`row_at`, `view.source.row_sections`, `view.repl`'s transcript bands, caret height, and input field — move 16 → 14 with the style entity (the "keep the two in sync" rule: the entities are the restyling surface, the engine's `DOC_BODY_SIZE`/band constants the measuring surface).
+- **The body band arithmetic follows the metrics.** The hardcoded band heights that cite `ui.doc.style.body`'s line height — `db.query.view.row_sections`/`row_at`, `db.entity.view.row_sections`, `repl.session.view`'s transcript bands, caret height, and input field — move 16 → 14 with the style entity (the "keep the two in sync" rule: the entities are the restyling surface, the engine's `DOC_BODY_SIZE`/band constants the measuring surface).
 - **The doc view's engine constants split by face**: `DOC_BODY_SIZE` measures the body face at 14, `DOC_HEADING_SIZE` the headline face at 32; block gaps and indents stay in body-line multiples of the published metrics.
 
 ## Consequences
@@ -39,5 +39,5 @@ A second face now exists: **Body**, authored in the same Bits'n'Picas workflow a
 **Follow-up work:**
 
 - Body's first export drew caps to `lineAscent` with a 0 line gap; proportion corrections ride the ordinary edit → save → build → re-bless loop, no code on the numbers.
-- The REPL's caret column (`caret × view.repl.cell`) is still monospace arithmetic over a proportional face — approximate until measurement is in-language (8.7).
+- The REPL's caret column (`caret × repl.session.view.cell`) is still monospace arithmetic over a proportional face — approximate until measurement is in-language (8.7).
 - `font_style` flags (DESIGN.md #23) remain open; neither face ships a bold/italic.

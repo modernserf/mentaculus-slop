@@ -2919,8 +2919,8 @@ splat.param(
         // order independence is pinned here, not just arranged.
         let real = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
         let text = real
-            + "\nrollback_writer(db.id(\"a1400000-0000-4000-8000-0000000000b1\") db.doc(\"w\") test():: uuid.now(e) db.transact(_, [[e, morph.value(), \"x\"]]) test.ok(db.datom(e, morph.value(), \"x\")) end)\n"
-            + "rollback_observer(db.id(\"a1400000-0000-4000-8000-0000000000b2\") db.doc(\"o\") test():: test.fail(db.datom(rollback_writer(), morph.value(), \"x\")) end)\n";
+            + "\nrollback_writer(db.id(\"a1400000-0000-4000-8000-0000000000b1\") db.doc(\"w\") test():: uuid.now(e) db.transact(_, [[e, ui.morph.value(), \"x\"]]) test.ok(db.datom(e, ui.morph.value(), \"x\")) end)\n"
+            + "rollback_observer(db.id(\"a1400000-0000-4000-8000-0000000000b2\") db.doc(\"o\") test():: test.fail(db.datom(rollback_writer(), ui.morph.value(), \"x\")) end)\n";
         let outcomes = test_runner::run_test_attrs(&[&text]);
         for o in &outcomes {
             assert!(

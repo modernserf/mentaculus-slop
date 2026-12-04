@@ -57,7 +57,7 @@ converged (decision 1). Reload: the IndexedDB/OPFS log replays (decision 2).
   config raises the wasm stack to 32 MB. Load-bearing; do not remove.
 - **Vocabulary evolution (dev-phase posture)**: the bundled glossary's
   freshness probe names the current vocabulary's newest requirement
-  (`screen.origin` today), so a log recorded by an older core re-lands the
+  (`ui.screen.origin` today), so a log recorded by an older core re-lands the
   bundled source on boot; `repair_screen` then defaults newly required
   screen attrs (a recorded frame — it runs once and replays
   deterministically). Repaired sessions keep their data but predate the

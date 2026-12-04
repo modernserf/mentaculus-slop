@@ -282,7 +282,7 @@ pub const HEAD_NAMES: &[&str] = &[
     "string.display",
     // The canonical source-form renderer (writeq-style — strings quoted,
     // ready for parse_top): the source-style sibling of string.display and
-    // view.source's cell renderer. Feeds the lowering collision check and
+    // db.entity.view's cell renderer. Feeds the lowering collision check and
     // seeds the printer.
     "string.render",
     // The read half of the round-trip contract (ADR-0063): source text →
@@ -444,7 +444,7 @@ pub const HEAD_NAMES: &[&str] = &[
     // test under ADR-0064's per-run machine rollback — snapshot, enumerate
     // the wrapped predicate, restore — and binds the ok()/fail(detail)
     // result. Pure by machinery: the rollback leaves no residue, so view
-    // render clauses may run tests (the standard view.test is the UI). The
+    // render clauses may run tests (the standard test.view is the UI). The
     // cfg(test) harness in src/glossary.rs shares the verdict logic. Feeds
     // the lowering collision check and seeds the printer.
     "test.run",
@@ -2624,7 +2624,7 @@ pub fn string_display(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> F
 /// printer's canonical source form (writeq-style: strings quoted, ready for
 /// `parse_top` — the round-trip contract) and unify the string into `out`.
 /// Always succeeds: any value renders, including unbound variables. The
-/// source-style sibling of [`string_display`] — `view.source`'s cell
+/// source-style sibling of [`string_display`] — `db.entity.view`'s cell
 /// renderer (the glossary entry documents the round-trip contract's standing
 /// exemptions: the `<box:id>` placeholder, id-carrying varrefs, unrenderable
 /// names).
@@ -6550,7 +6550,7 @@ pub(crate) fn test_throw_detail(m: &mut Machine, v: &Value) -> String {
 /// restored afterward — db, both checkouts, the ident table, the entropy
 /// source, scheduler residue — so the run leaves no residue and the call
 /// is a pure read **by machinery**: view render clauses may run tests
-/// (the standard `view.test` is the UI), and determinism holds regardless
+/// (the standard `test.view` is the UI), and determinism holds regardless
 /// of what the test effects. `result` binds `ok()` on at least one
 /// solution without a throw, `fail(detail)` otherwise — the detail the
 /// harness's verdicts verbatim: a thrown `report` renders its message

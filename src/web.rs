@@ -287,7 +287,7 @@ pub extern "C" fn ment_session_new(log_ptr: *const u8, log_len: u32, dev: u32) -
         // default (the probe/re-land above put the vocabulary in place).
         return fail(e);
     } else if let Err(e) = crate::runtime::repair_palette(&mut driver.machine) {
-        // A stored palette view predating the view.palette marker gains it
+        // A stored palette view predating the ui.view.palette marker gains it
         // (the select-mode machinery's exemption reads the marker; without
         // it the palette would go dead in select mode).
         return fail(e);
@@ -321,15 +321,15 @@ fn batch_json_with(
 fn resize_screen(driver: &mut Driver, w: f64, h: f64) -> Result<(), String> {
     use crate::db::Op;
     let m = &mut driver.machine;
-    let screen = crate::emit::ident_of(m, "screen.root")?;
-    let attr = crate::emit::ident_of(m, "screen.size")?;
+    let screen = crate::emit::ident_of(m, "ui.screen.root")?;
+    let attr = crate::emit::ident_of(m, "ui.screen.size")?;
     let size_head = crate::emit::ident_of(m, "size")?;
     let old = m
         .checkout
         .attr_values(screen, attr)
         .into_iter()
         .next()
-        .ok_or("screen.size absent")?;
+        .ok_or("ui.screen.size absent")?;
     let new = crate::runtime::geometry(size_head, w, h);
     if old == new {
         // A no-op resize must not commit: a same-EAV retract/assert pair
@@ -545,7 +545,7 @@ pub unsafe extern "C" fn ment_rects(s: *mut Session) -> u32 {
     stage_str(out)
 }
 
-/// The viewport changed: re-point `screen.size` (a command through the
+/// The viewport changed: re-point `ui.screen.size` (a command through the
 /// ordinary transact path — the environment's own boundary-internal write),
 /// then render. The client's resize gesture is the deferred pure-local
 /// machinery's first commit, spelled as the command it is.
@@ -727,7 +727,7 @@ pub unsafe extern "C" fn ment_compositor_section_h(c: *mut WebCompositor, id: Id
 }
 
 /// A cached section's position — the client reads the pan from the scene
-/// (the plane sits at −`screen.origin`; the scene is truth, so a pan
+/// (the plane sits at −`ui.screen.origin`; the scene is truth, so a pan
 /// committed by any window is every window's reading).
 ///
 /// # Safety
