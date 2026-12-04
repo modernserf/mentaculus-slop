@@ -301,9 +301,12 @@ canvas.addEventListener('pointermove', (e) => {
   }
   // The move gesture's provisional feedback: the outline follows the raw
   // pointer delta — all browser-local, the machine sees nothing until the
-  // release commits. Hit-testing ignores the outline (it is not a
-  // section), so the routing truth never wobbles; repaints coalesce to
-  // animation frames because pointermove outruns the display.
+  // release commits. The compositor rounds the outline to the pixel grid
+  // (the same snap the release's moved commit applies), so the ghost
+  // always previews the exact whole-number destination. Hit-testing
+  // ignores the outline (it is not a section), so the routing truth never
+  // wobbles; repaints coalesce to animation frames because pointermove
+  // outruns the display.
   if (drag.active) {
     drag.dx = x - drag.startX;
     drag.dy = y - drag.startY;

@@ -3375,6 +3375,56 @@ mod tests {
     }
 
     #[test]
+    fn the_moved_commit_snaps_to_whole_numbers() {
+        // Drag positioning quantizes to the pixel grid (ADR-0061's commit
+        // payload, amended): the release rounds `frame.position + delta` to
+        // the nearest whole number — fractional pointer coordinates land
+        // whole — and the floats stay floats (`360.0`, not `360`).
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+
+        // The inspector frame at (336, 8), the grip band its top 18px: a
+        // fractional press-and-release — the raw sum would be (360.4, 20.6).
+        let hit = comp.pointer_down(render::Point::new(376.0, 17.0));
+        assert!(hit.is_some(), "the grip captures the press");
+        comp.take_events();
+        comp.pointer_up(render::Point::new(400.4, 29.6));
+        let evs = comp.take_events();
+        let moved = evs
+            .iter()
+            .find(|e| matches!(e.kind, EventKind::Moved(_)))
+            .expect("the release commits the move");
+        assert_eq!(
+            moved.kind,
+            EventKind::Moved(render::Point::new(360.0, 21.0)),
+            "the snapped payload: whole numbers, still floats"
+        );
+        d.deliver(moved)
+            .expect("delivery runs")
+            .delivered_or_panic();
+
+        // The stored position is the same whole-valued pair.
+        let pos_attr = id(&d.machine, "ui.morph.position").expect("ident");
+        let pos = d
+            .machine
+            .checkout
+            .attr_values(seed.inspector, pos_attr)
+            .into_iter()
+            .next()
+            .expect("the position moved");
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        assert_eq!(
+            stored_pair(&ids, &pos),
+            Some((360.0, 21.0)),
+            "ui.morph.position holds whole-valued floats"
+        );
+    }
+
+    #[test]
     fn repair_palette_restores_the_marker_on_stored_sessions() {
         // The dev-phase posture (repair_screen's precedent): a stored demo
         // predating the ui.view.palette marker gains it at boot — without it

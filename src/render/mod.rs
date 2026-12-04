@@ -322,7 +322,11 @@ impl Compositor {
     /// grabber that opted in by capturing `ui.event.moved` commits one
     /// `moved` event — the drag frame's new position in the frame's
     /// parent's coordinates (the frame `drag_frame` names; the machine
-    /// reads it straight into `ui.morph.position`). The client painted the
+    /// reads it straight into `ui.morph.position`), snapped to whole
+    /// logical pixels: `frame.position + delta` rounds to the nearest
+    /// whole number, drag positioning quantizing to the pixel grid while
+    /// the floats stay floats (whole-valued `360.0`, never `360.4`). The
+    /// client painted the
     /// gesture provisionally (`set_gesture_pan`), so this one commit is the
     /// whole drag's semantic payload — nothing streamed mid-gesture, the
     /// pan's shape. A zero-delta release commits nothing: a press-and-
@@ -375,9 +379,16 @@ impl Compositor {
         if delta != Point::default() && moved_opt_in {
             if let Some(frame) = frame {
                 if let Some(frame_section) = self.sections.get(&frame) {
+                    // The snap (ADR-0061's commit, amended): the payload
+                    // rounds `frame.position + delta` to the nearest whole
+                    // logical pixel — fractional pointer coordinates land
+                    // whole-valued floats, so every drag places the morph
+                    // on the pixel grid. The provisional outline rounds the
+                    // same sum at paint, the ghost always previewing the
+                    // exact position this commit writes.
                     let moved = Point::new(
-                        frame_section.position.x + delta.x,
-                        frame_section.position.y + delta.y,
+                        (frame_section.position.x + delta.x).round(),
+                        (frame_section.position.y + delta.y).round(),
                     );
                     self.events.push(Event {
                         section: grab,
@@ -795,10 +806,18 @@ impl Compositor {
         // pixel row/column), theme-resolved at paint like every draw.
         if let Some((id, off)) = self.gesture_outline {
             if let Some(section) = self.sections.get(&id).cloned() {
+                // The outline previews the snapped commit: the same
+                // `round(position + offset)` the release's moved payload
+                // applies, so the ghost sits on the exact whole-number
+                // position the drag will write (and the 1-pixel edges stay
+                // on the pixel grid).
                 let mut painter = Painter {
                     fb: &mut fb,
                     scale,
-                    origin: Point::new(section.position.x + off.x, section.position.y + off.y),
+                    origin: Point::new(
+                        (section.position.x + off.x).round(),
+                        (section.position.y + off.y).round(),
+                    ),
                     clip,
                     theme: self.theme,
                     warnings: &mut self.warnings,
@@ -1395,6 +1414,23 @@ mod tests {
             after.pixel(1, 1),
             Some([0, 0, 0, 0]),
             "nothing outside the bounds"
+        );
+
+        // The outline previews the snapped commit: the paint rounds
+        // `position + offset` to the whole-number origin — the same sum the
+        // release's moved payload rounds (drag positioning snaps to whole
+        // numbers) — so a fractional pointer delta still ghosts on the grid.
+        comp.set_gesture_outline(CARD, Point::new(5.5, 3.4));
+        let snapped = comp.paint(Size::new(20.0, 20.0), 1);
+        assert_eq!(
+            snapped.pixel(6, 3),
+            Some(black),
+            "the fractional offset paints rounded"
+        );
+        assert_eq!(
+            snapped.pixel(5, 3),
+            Some([255, 0, 0, 255]),
+            "the unrounded position reverts to the scene"
         );
 
         // A repeat call replaces; a zero offset clears, restoring the
