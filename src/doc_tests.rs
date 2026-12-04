@@ -581,6 +581,12 @@ fn event_use_source(ev: &crate::render::Event) -> String {
         EventKind::FocusLost => "use(ui.event.focus.lost())".into(),
         EventKind::Scrolled(p) => format!("use(ui.event.scrolled({}))", point(*p)),
         EventKind::Moved(p) => format!("use(ui.event.moved({}))", point(*p)),
+        // The resize commit's payload is position + size pairs (ADR-0074);
+        // no doc-test tree captures it, the arm exists for exhaustiveness.
+        EventKind::Resized(r) => format!(
+            "use(ui.event.resized(ui.position({}, {}), ui.size({}, {})))",
+            r.x, r.y, r.w, r.h
+        ),
     }
 }
 
@@ -1468,13 +1474,21 @@ fn glossary_entry_count() {
     // ui.style.button.label (the standard button's label style — the face
     // set grew a prose face, so the button's label needed its own headline
     // style instead of riding ui.doc.style.body)
+    // +2 net for ADR-0074, the pure-local resize gesture: ui.morph.resize
+    // (the resize commit's standard writer — place's twin, one command
+    // carrying the position + size slots the rect payload delivers) and the
+    // two ring styles ui.style.ring.tint/ui.style.ring.tone (select mode's
+    // ambient tint ring and the selected morph's tone upgrade); −1 for
+    // ui.style.selection, whose consumer — the inner selection ring —
+    // retires onto the tone ring
     // 6 more for ADR-0070, the interaction modes:
     // ui.screen.mode (the screen's interaction mode attr) +
     // ui.screen.mode.browse / ui.screen.mode.select (the two mode boxes) +
     // ui.screen.mode.set (the mode-setting typed command) +
     // ui.morph.place (the move commit's standard writer, promoted from the
     // demo chrome's demo.inspector.place) +
-    // ui.style.selection (the machinery selection ring's stroke style)
+    // ui.style.selection (the machinery selection ring's stroke style —
+    // since retired by ADR-0074 onto the ring.tint/ring.tone pair)
     // 1 more for the ADR-0070 amendment: ui.view.palette (the palette marker —
     // the select-mode machinery exempts morphs presenting it)
     // 5 more for ADR-0071, the UI test runner: test.run (the in-language
@@ -1488,7 +1502,7 @@ fn glossary_entry_count() {
     // refine; the values gallery board's flip common denominator)
     assert_eq!(
         entries.len(),
-        404,
+        406,
         "glossary entry count changed; update this test deliberately"
     );
 }

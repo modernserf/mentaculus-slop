@@ -184,6 +184,9 @@
         scrollCommit: (x_, y_, ox, oy, fallback) => x.ment_compositor_scroll_commit(c, x_, y_, ox, oy, fallback),
         paintPan: (id, ox, oy) => x.ment_compositor_paint_pan(c, id, ox, oy),
         paintOutline: (id, ox, oy) => x.ment_compositor_paint_outline(c, id, ox, oy),
+        resizeFrame: (id) => x.ment_compositor_resize_frame(c, id),
+        ringFrame: (id) => x.ment_compositor_ring_frame(c, id),
+        setGestureRect: (id, rx, ry, rw, rh) => x.ment_compositor_set_gesture_rect(c, id, rx, ry, rw, rh),
         captures: (id, kind) => {
           const [p, l] = this.writeStr(kind);
           const hit = x.ment_compositor_captures(c, id, p, l);

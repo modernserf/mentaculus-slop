@@ -54,20 +54,24 @@ const pan = {
   commitPending: false,
 };
 
-// The pure-local move gesture's browser-local state (ADR-0061): the drag
-// feedback is the outline form — the content stays put, and a 1-logical-
-// pixel outline of the frame's bounding box follows the pointer
+// The pure-local move and resize gestures' browser-local state (ADR-0061,
+// ADR-0074): the feedback is the ghost form — the content stays put, and
+// either the 1-logical-pixel outline of the frame's bounding box (browse:
+// the chrome grip) or the select-mode ring itself follows the pointer
 // (paint-time-only, no machine events, no log frames). The release commits
 // once: the compositor's pointerUp emits ui.event.moved (the drag frame's
-// new position) and the authoritative render lands the morph where the
-// outline sat. Repaints coalesce to animation frames — pointermove
-// outruns the display, and the compositor coalesces machine moves the
-// same way. commitPending mirrors the pan's: the outline survives until
-// the commit's batch lands, so the morph appears exactly where the
-// outline sat, never snapping back.
+// new position) or ui.event.resized (the ring's new rect), and the
+// authoritative render lands the content where the ghost sat. Repaints
+// coalesce to animation frames — pointermove outruns the display, and the
+// compositor coalesces machine moves the same way. commitPending mirrors
+// the pan's: the ghost survives until the commit's batch lands, so the
+// morph appears exactly where the ghost sat, never snapping back.
 const drag = {
   active: false,
-  frame: 0,
+  frame: 0, // the outline ghost's section (browse mode)
+  ring: 0, // the ring ghost's section (select mode, ADR-0074)
+  resize: null, // the press's edge bands when this drag resizes
+  startRect: null, // the ghosted ring's scene rect at the press
   startX: 0,
   startY: 0,
   dx: 0,
@@ -76,8 +80,67 @@ const drag = {
   commitPending: false,
 };
 
-function paintGhost(dx, dy) {
-  comp.paintOutline(drag.frame, dx, dy);
+// The select-mode ring's stroke and the commit's floor (ADR-0074): the
+// same machinery constants the compositor's commit and the runtime's
+// inset run — the preview must land where the release will (the pan
+// pre-clamp precedent).
+const RING_STROKE = 4;
+const RING_MIN = 1 + 2 * RING_STROKE;
+
+function ringRect(id) {
+  return [comp.sectionX(id), comp.sectionY(id), comp.sectionW(id), comp.sectionH(id)];
+}
+
+// The press's bands within the ring: a side band names one moving edge, a
+// corner band two — the same classification the commit runs compositor-side.
+function resizeEdges(px, py, r) {
+  return {
+    left: px < r[0] + RING_STROKE,
+    right: px >= r[0] + r[2] - RING_STROKE,
+    top: py < r[1] + RING_STROKE,
+    bottom: py >= r[1] + r[3] - RING_STROKE,
+  };
+}
+
+// The snapped, floored rect: the anchored edges stay exact, the moving
+// edges round to whole numbers (drag positioning quantizes to the pixel
+// grid), and no edge crosses its opposite past the 1×1 frame floor.
+function resizeRect(edges, r, dx, dy) {
+  let x1 = r[0];
+  let x2 = r[0] + r[2];
+  let y1 = r[1];
+  let y2 = r[1] + r[3];
+  if (edges.left) x1 = Math.round(r[0] + dx);
+  if (edges.right) x2 = Math.round(r[0] + r[2] + dx);
+  if (edges.top) y1 = Math.round(r[1] + dy);
+  if (edges.bottom) y2 = Math.round(r[1] + r[3] + dy);
+  if (x2 - x1 < RING_MIN) {
+    if (edges.right) x2 = x1 + RING_MIN;
+    else x1 = x2 - RING_MIN;
+  }
+  if (y2 - y1 < RING_MIN) {
+    if (edges.bottom) y2 = y1 + RING_MIN;
+    else y1 = y2 - RING_MIN;
+  }
+  return [x1, y1, x2 - x1, y2 - y1];
+}
+
+function paintGhost() {
+  if (drag.ring) {
+    // The ring ghost (ADR-0074): the ring slides with a move drag or
+    // stretches with a resize, the content landing at the commit render.
+    const [x, y, w, h] = drag.resize
+      ? resizeRect(drag.resize, drag.startRect, drag.dx, drag.dy)
+      : [
+          drag.startRect[0] + Math.round(drag.dx),
+          drag.startRect[1] + Math.round(drag.dy),
+          drag.startRect[2],
+          drag.startRect[3],
+        ];
+    comp.setGestureRect(drag.ring, x, y, w, h);
+  } else {
+    comp.paintOutline(drag.frame, drag.dx, drag.dy);
+  }
   paint();
 }
 
@@ -85,7 +148,7 @@ function scheduleGhost() {
   if (drag.repaint) return; // one paint per animation frame
   drag.repaint = requestAnimationFrame(() => {
     drag.repaint = 0;
-    if (drag.active && comp) paintGhost(drag.dx, drag.dy);
+    if (drag.active && comp) paintGhost();
   });
 }
 
@@ -94,8 +157,12 @@ function clearGhost() {
     cancelAnimationFrame(drag.repaint);
     drag.repaint = 0;
   }
-  comp.paintOutline(drag.frame, 0, 0);
+  if (drag.ring) comp.setGestureRect(drag.ring, 0, 0, 0, 0);
+  else comp.paintOutline(drag.frame, 0, 0);
   drag.frame = 0;
+  drag.ring = 0;
+  drag.resize = null;
+  drag.startRect = null;
 }
 
 /// The authoritative viewport origin, read from the scene: the plane sits
@@ -208,6 +275,9 @@ worker.port.onmessage = async (ev) => {
     drag.active = false;
     drag.commitPending = false;
     drag.frame = 0;
+    drag.ring = 0;
+    drag.resize = null;
+    drag.startRect = null;
     if (drag.repaint) {
       cancelAnimationFrame(drag.repaint);
       drag.repaint = 0;
@@ -280,13 +350,35 @@ canvas.addEventListener('pointerdown', (e) => {
     // The move gesture's opt-in, generalized (ADR-0070 decision 4): the
     // grabber capturing ui.event.moved (the grip — grabber-exact, ADR-0061)
     // or its drag frame capturing it (select mode opts plane-child frames
-    // in, so a press over a view section drags the morph).
+    // in, so a press over a view section drags the morph). Select mode
+    // pairs a resize ring with every managed frame — the ring, when
+    // present, is the ghost; browse mode ghosts the 1px outline.
     const frame = comp.moveDragFrame(hit);
     if (frame) {
+      const ring = comp.ringFrame(frame);
       drag.active = true;
-      drag.frame = frame;
       drag.startX = x;
       drag.startY = y;
+      if (ring) {
+        drag.ring = ring;
+        drag.startRect = ringRect(ring);
+      } else {
+        drag.frame = frame;
+      }
+    } else {
+      // A resize press: the ring itself grabbed (ADR-0074) — the grabber's
+      // own capture of ui.event.resized names the ring, the drag frame the
+      // walk returns is the ring itself. The press's bands name the moving
+      // edges; the preview mirrors the commit's arithmetic.
+      const ring = comp.resizeFrame(hit);
+      if (ring) {
+        drag.active = true;
+        drag.ring = ring;
+        drag.startX = x;
+        drag.startY = y;
+        drag.startRect = ringRect(ring);
+        drag.resize = resizeEdges(x, y, drag.startRect);
+      }
     }
   }
   canvas.setPointerCapture(e.pointerId);
@@ -299,14 +391,14 @@ canvas.addEventListener('pointermove', (e) => {
     const origin = sceneOrigin();
     paintProvisional(clampTarget(origin.x + (x - pan.startX), origin.y + (y - pan.startY)));
   }
-  // The move gesture's provisional feedback: the outline follows the raw
-  // pointer delta — all browser-local, the machine sees nothing until the
-  // release commits. The compositor rounds the outline to the pixel grid
-  // (the same snap the release's moved commit applies), so the ghost
-  // always previews the exact whole-number destination. Hit-testing
-  // ignores the outline (it is not a section), so the routing truth never
-  // wobbles; repaints coalesce to animation frames because pointermove
-  // outruns the display.
+  // The move and resize gestures' provisional feedback: the ghost follows
+  // the raw pointer delta — all browser-local, the machine sees nothing
+  // until the release commits. Select mode ghosts the ring (the commit's
+  // snap-and-floor arithmetic mirrored here, so the ghost always previews
+  // the exact whole-number destination); browse mode ghosts the outline.
+  // Hit-testing ignores the ghost (it is not a section), so the routing
+  // truth never wobbles; repaints coalesce to animation frames because
+  // pointermove outruns the display.
   if (drag.active) {
     drag.dx = x - drag.startX;
     drag.dy = y - drag.startY;
@@ -330,9 +422,9 @@ canvas.addEventListener('pointerup', (e) => {
   }
   if (drag.active) {
     // The release commits through pointerUp: the compositor emits one
-    // ui.event.moved (the drag frame's new position, zero-delta
-    // suppressed) to the grabber. The ghost holds until the commit's
-    // authoritative render lands.
+    // ui.event.moved (the drag frame's new position) or ui.event.resized
+    // (the ring's new rect, ADR-0074), zero-delta suppressed. The ghost
+    // holds until the commit's authoritative render lands.
     drag.active = false;
     drag.commitPending = true;
   }

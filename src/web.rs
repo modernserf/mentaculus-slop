@@ -906,6 +906,52 @@ pub unsafe extern "C" fn ment_compositor_paint_outline(
     })
 }
 
+/// The press's resize opt-in (ADR-0074): the grabbed section itself
+/// capturing `ui.event.resized` — the select-mode ring. Returns the gesture
+/// subject (the walk names the ring itself), 0 when the press is not a
+/// resize.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_resize_frame(c: *mut WebCompositor, id: Id) -> Id {
+    with_comp(c, |wc| wc.comp.resize_frame(id)).unwrap_or(0)
+}
+
+/// The resize ring paired to a frame (ADR-0074): the frame's next sibling
+/// when that sibling itself captures `ui.event.resized` — select mode
+/// interleaves each ring immediately after its frame. 0 in browse mode (no
+/// rings: the client reads it as the mode signal and ghosts the outline).
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_ring_frame(c: *mut WebCompositor, id: Id) -> Id {
+    with_comp(c, |wc| wc.comp.ring_for_frame(id)).unwrap_or(0)
+}
+
+/// The ring ghost (ADR-0074): the named section paints at the overriding
+/// rect `(x, y, w, h)` in place of its scene geometry — the ring sliding
+/// with a move drag or stretching with a resize — above the painted scene;
+/// hit-testing ignores it. Zero width or height clears.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_set_gesture_rect(
+    c: *mut WebCompositor,
+    id: Id,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+) {
+    with_comp(c, |wc| {
+        wc.comp
+            .set_gesture_rect(id, crate::render::scene::Rect::new(x, y, w, h))
+    })
+}
+
 /// Keyboard input for the focused section: `text` in the browser key-name
 /// convention; `mods_mask` bits 1/2/4/8 = shift/control/alt/meta.
 ///

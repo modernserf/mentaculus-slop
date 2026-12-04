@@ -44,9 +44,21 @@ pub mod scene;
 
 pub use raster::{Framebuffer, Painter};
 pub use scene::{
-    Color, DrawOp, Event, EventKind, Id, Image, Message, Pattern, Point, Section, Size, Style,
-    Theme,
+    Color, DrawOp, Event, EventKind, Id, Image, Message, Pattern, Point, Rect, Section, Size,
+    Style, Theme,
 };
+
+/// The select-mode resize ring's stroke width, in logical pixels (ADR-0074).
+/// The ring section is the morph frame inflated by this much on every side;
+/// the runtime's assembly and delivery mirror it (the ADR-0057 shadow
+/// offset's precedent: a machinery constant, pinned by tests on both ends).
+pub const RESIZE_RING_STROKE: f64 = 4.0;
+
+/// The smallest rect a resize commit can produce: the 1×1 frame floor plus
+/// the stroke on every side. Whole numbers throughout — the commit snaps
+/// the moving edges and clamps against this floor (no flip; the anchored
+/// edge stays put).
+pub const RESIZE_RING_MIN: f64 = 1.0 + 2.0 * RESIZE_RING_STROKE;
 use std::collections::{HashMap, HashSet};
 
 /// The uploaded shared resources a scene references by id.
@@ -100,6 +112,11 @@ pub struct Compositor {
     /// anchor (ADR-0061).
     grab: Option<Id>,
     grab_press: Point,
+    /// The resize classification (ADR-0074): which of the ring's bands the
+    /// press landed in, when the grabber itself captures `ui.event.resized`
+    /// — the select-mode ring. The bands name the moving edges; anchored
+    /// edges stay exact at the commit. `None` for every non-resize grab.
+    grab_edges: Option<ResizeEdges>,
     /// The provisional gesture offsets (ADR-0055 decision 6, generalized
     /// by ADR-0061): the section subtrees and logical-pixel offsets pure-
     /// local gestures paint with — browser gesture feedback, never display
@@ -119,6 +136,13 @@ pub struct Compositor {
     /// not a section, so routing never sees it. Zero offset clears; NaN
     /// clears (the same JSON-null poison the pans guard).
     gesture_outline: Option<(Id, Point)>,
+    /// The select-mode ring's ghost (ADR-0074): the section painting at an
+    /// overriding rect — the ring sliding with a move drag or stretching
+    /// with a resize — in place of its scene geometry, floating above the
+    /// painted scene (the outline form; the ring is the outline). Browser
+    /// gesture feedback, never display state; hit-testing ignores it, so
+    /// routing never sees it. Zero width or height clears; NaN clears.
+    gesture_rect: Option<(Id, Rect)>,
     /// Delivered events (the browser → Mentaculus direction), drained by
     /// [`Compositor::take_events`] — routing produced them, the environment
     /// runtime delivers them in-language as `use` sends (ADR-0052 decision 5).
@@ -295,6 +319,28 @@ impl Compositor {
             Some(flat) => {
                 self.grab = Some(flat.id);
                 self.grab_press = world;
+                // The resize classification (ADR-0074): the grabber itself
+                // capturing `ui.event.resized` is the select-mode ring — a
+                // resize press. The press's bands within the ring's bounds
+                // name the moving edges (a corner band names two).
+                self.grab_edges = None;
+                if self
+                    .sections
+                    .get(&flat.id)
+                    .is_some_and(|s| s.captures_directly("ui.event.resized"))
+                {
+                    let flats = self.flatten();
+                    if let Some(frame) = self.drag_frame(&flats, flat.id) {
+                        if let Some(f) = flats.iter().find(|f| f.id == frame) {
+                            self.grab_edges = Some(ResizeEdges {
+                                left: world.x < f.bounds.x0 + RESIZE_RING_STROKE,
+                                right: world.x >= f.bounds.x1 - RESIZE_RING_STROKE,
+                                top: world.y < f.bounds.y0 + RESIZE_RING_STROKE,
+                                bottom: world.y >= f.bounds.y1 - RESIZE_RING_STROKE,
+                            });
+                        }
+                    }
+                }
                 self.events.push(Event {
                     section: flat.id,
                     kind: EventKind::PointerDown(Point::new(
@@ -306,6 +352,7 @@ impl Compositor {
             }
             None => {
                 self.grab = None;
+                self.grab_edges = None;
                 None
             }
         }
@@ -326,12 +373,19 @@ impl Compositor {
     /// logical pixels: `frame.position + delta` rounds to the nearest
     /// whole number, drag positioning quantizing to the pixel grid while
     /// the floats stay floats (whole-valued `360.0`, never `360.4`). The
-    /// client painted the
-    /// gesture provisionally (`set_gesture_pan`), so this one commit is the
+    /// client painted the gesture provisionally (`set_gesture_pan`), so this one commit is the
     /// whole drag's semantic payload — nothing streamed mid-gesture, the
     /// pan's shape. A zero-delta release commits nothing: a press-and-
     /// release on the handle is a click, not a move (the no-op resize
     /// precedent).
+    ///
+    /// The pure-local resize gesture's commit (ADR-0074) takes the release
+    /// when the grab itself carries edge bands — the grabber being the
+    /// select-mode ring: one `resized` event, the ring's new rect in its
+    /// parent's coordinates, the moving edges snapped to whole numbers and
+    /// floored (no flip; the delivery insets the stroke to get the frame).
+    /// The ring never captures `moved`, so the two commits cannot both
+    /// fire.
     #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
     pub fn pointer_up(&mut self, world: Point) {
         let Some(grab) = self.grab else {
@@ -376,7 +430,55 @@ impl Compositor {
                     .get(&f)
                     .is_some_and(|s| s.captures("ui.event.moved"))
             });
-        if delta != Point::default() && moved_opt_in {
+        if let Some(edges) = self.grab_edges.take() {
+            // The resize commit (ADR-0074): one `resized` event — the ring's
+            // new rect in its parent's coordinates, the delivery insetting
+            // the stroke to get the frame. The anchored edges stay exact;
+            // the moving edges carry the delta, snapped to whole numbers
+            // (drag positioning quantizes to the pixel grid, the floats
+            // staying floats) and clamped against the 1×1 frame floor in
+            // ring space — no flip, the moving edge giving way. A zero-delta
+            // release commits nothing: a press on the ring is a select, not
+            // a resize (the no-op move precedent).
+            if delta != Point::default() {
+                if let Some(frame) = frame {
+                    if let Some(f) = flats.iter().find(|f| f.id == frame) {
+                        let (mut x1, mut x2) = (f.bounds.x0, f.bounds.x1);
+                        let (mut y1, mut y2) = (f.bounds.y0, f.bounds.y1);
+                        if edges.left {
+                            x1 = (x1 + delta.x).round();
+                        }
+                        if edges.right {
+                            x2 = (x2 + delta.x).round();
+                        }
+                        if edges.top {
+                            y1 = (y1 + delta.y).round();
+                        }
+                        if edges.bottom {
+                            y2 = (y2 + delta.y).round();
+                        }
+                        if x2 - x1 < RESIZE_RING_MIN {
+                            if edges.right {
+                                x2 = x1 + RESIZE_RING_MIN;
+                            } else {
+                                x1 = x2 - RESIZE_RING_MIN;
+                            }
+                        }
+                        if y2 - y1 < RESIZE_RING_MIN {
+                            if edges.bottom {
+                                y2 = y1 + RESIZE_RING_MIN;
+                            } else {
+                                y1 = y2 - RESIZE_RING_MIN;
+                            }
+                        }
+                        self.events.push(Event {
+                            section: grab,
+                            kind: EventKind::Resized(Rect::new(x1, y1, x2 - x1, y2 - y1)),
+                        });
+                    }
+                }
+            }
+        } else if delta != Point::default() && moved_opt_in {
             if let Some(frame) = frame {
                 if let Some(frame_section) = self.sections.get(&frame) {
                     // The snap (ADR-0061's commit, amended): the payload
@@ -510,6 +612,44 @@ impl Compositor {
             .then_some(frame)
     }
 
+    /// The press's resize opt-in (ADR-0074): the grabber itself capturing
+    /// `ui.event.resized` — the select-mode ring. The walk names the ring
+    /// itself (a plane/root child: the plane case hands back the first
+    /// chain element), so the returned id is both the commit's gesture
+    /// subject and the ghost's target. None — not a resize press —
+    /// otherwise.
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn resize_frame(&mut self, id: Id) -> Option<Id> {
+        if self
+            .sections
+            .get(&id)
+            .is_some_and(|s| s.captures_directly("ui.event.resized"))
+        {
+            return self.gesture_frame(id);
+        }
+        None
+    }
+
+    /// The resize ring paired to a frame (ADR-0074): the frame's next
+    /// sibling in paint order when that sibling itself captures
+    /// `ui.event.resized` — select mode's assembly interleaves each ring
+    /// immediately after its frame, so the pairing is structural. None in
+    /// browse mode (no rings): the client reads it as the mode signal and
+    /// ghosts the 1px outline instead.
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn ring_for_frame(&mut self, id: Id) -> Option<Id> {
+        let flats = self.flatten();
+        let flat = flats.iter().find(|f| f.id == id)?;
+        let parent = flat.parent?;
+        let section = self.sections.get(&parent)?;
+        let idx = section.children.iter().position(|c| *c == id)?;
+        let ring = *section.children.get(idx + 1)?;
+        self.sections
+            .get(&ring)
+            .is_some_and(|s| s.captures_directly("ui.event.resized"))
+            .then_some(ring)
+    }
+
     /// Whether a section captures an event kind (or the wildcard
     /// `ui.event.any`). The client's gesture engine reads it off the
     /// press's hit — the pure-local move gesture's opt-in is the grabber
@@ -641,6 +781,33 @@ impl Compositor {
         self.gesture_outline
     }
 
+    /// Sets the select-mode ring's ghost (ADR-0074): the named section
+    /// paints at the overriding rect — the ring sliding with a move drag or
+    /// stretching with a resize — in place of its scene geometry, floating
+    /// above the painted scene (the outline form: the ring is the outline).
+    /// Hit-testing ignores it, so routing never wobbles; the section's own
+    /// paint suppresses so the ghost is the only ring. Degenerate geometry
+    /// (zero width or height) or NaN clears — the pans' JSON-null poison
+    /// guard (a NaN payload serializes as null and the worker drops the
+    /// batch).
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn set_gesture_rect(&mut self, id: Id, rect: Rect) {
+        self.gesture_rect = Some((id, rect)).filter(|(_, r)| {
+            r.x.is_finite()
+                && r.y.is_finite()
+                && r.w.is_finite()
+                && r.h.is_finite()
+                && r.w > 0.0
+                && r.h > 0.0
+        });
+    }
+
+    #[cfg(test)]
+    /// The provisional ring ghost, for the tests.
+    pub fn gesture_rect(&self) -> Option<(Id, Rect)> {
+        self.gesture_rect
+    }
+
     /// Drains the events routed since the last drain — pointer deliveries,
     /// clicks, keys, and the focus.lost/focus.gained pairs [`apply`]
     /// produces for `SetFocus` messages. The queue is order-preserving;
@@ -745,7 +912,31 @@ impl Compositor {
             f.ancestor_clip.contains(world.x, world.y)
                 && f.bounds.contains(world.x, world.y)
                 && self.sections.get(&f.id).is_some_and(|s| s.captures(kind))
+                && self.routes_press(f, world)
         })
+    }
+
+    /// The resize ring's band-only hit region (ADR-0074): a section that
+    /// itself captures `ui.event.resized` — the select-mode ring, or a
+    /// view's grabber-exact opt-in — routes presses on its edge bands only;
+    /// its interior falls through to what's beneath. The ring paints above
+    /// its own frame, so without this rule every body press would grab the
+    /// ring and no morph could ever be moved or clicked. The ring is
+    /// full-bounds scene geometry (one section, one rect op); the band is
+    /// the hit semantics the capture set declares.
+    fn routes_press(&self, flat: &FlatSection, world: Point) -> bool {
+        let Some(s) = self.sections.get(&flat.id) else {
+            return false;
+        };
+        if !s.captures_directly("ui.event.resized") {
+            return true;
+        }
+        let inset = RESIZE_RING_STROKE;
+        let in_band = world.x < flat.bounds.x0 + inset
+            || world.x >= flat.bounds.x1 - inset
+            || world.y < flat.bounds.y0 + inset
+            || world.y >= flat.bounds.y1 - inset;
+        in_band
     }
 
     #[cfg(test)]
@@ -760,6 +951,14 @@ impl Compositor {
     /// the grab as an option path, the machine holds the id.
     pub fn grab(&self) -> Option<Id> {
         self.grab
+    }
+
+    #[cfg(test)]
+    /// A section's draw-op list, for the ring-style assertions (ADR-0074:
+    /// the selected morph's ring carries the tone style, its siblings the
+    /// tint).
+    pub fn section_ops(&self, id: Id) -> Option<&[DrawOp]> {
+        self.ops.get(&id).map(|v| v.as_slice())
     }
 
     #[cfg(test)]
@@ -798,6 +997,53 @@ impl Compositor {
         let mut visited = HashSet::new();
         for id in roots {
             self.paint_section(&mut fb, id, Point::default(), clip, scale, &mut visited);
+        }
+        // The ring ghost (ADR-0074) paints after the scene: the overridden
+        // section's own paint suppressed in the walk, the ghost re-emits
+        // its sole full-bounds rect op at the overriding rect — the ring
+        // sliding with a move drag or stretching with a resize, above
+        // everything (the outline form; the ring is the outline). The
+        // ancestors' provisional pan offsets ride along, so the ghost
+        // tracks a mid-gesture pan instead of detaching from its morph.
+        if let Some((id, rect)) = self.gesture_rect {
+            if self.sections.contains_key(&id) {
+                let flats = self.flatten();
+                let mut pan = Point::default();
+                let mut cur = Some(id);
+                while let Some(cid) = cur {
+                    if let Some((_, off)) = self.gesture_pans.iter().find(|(pid, _)| *pid == cid) {
+                        pan.x += off.x;
+                        pan.y += off.y;
+                    }
+                    cur = flats.iter().find(|f| f.id == cid).and_then(|f| f.parent);
+                }
+                let ops = self.ops.get(&id).cloned().unwrap_or_default();
+                let resources = &self.resources;
+                let mut painter = Painter {
+                    fb: &mut fb,
+                    scale,
+                    origin: Point::new(rect.x + pan.x, rect.y + pan.y),
+                    clip,
+                    theme: self.theme,
+                    warnings: &mut self.warnings,
+                };
+                // The assembly contract (ADR-0074): a ring section carries
+                // exactly one full-bounds ui.rect op — the machinery owns
+                // the shape, so the ghost re-emits its style at the
+                // overriding rect, the op's own geometry replaced.
+                for op in &ops {
+                    if let DrawOp::Rect { style, .. } = op {
+                        painter.draw(
+                            &DrawOp::Rect {
+                                position: Point::new(0.0, 0.0),
+                                size: Size::new(rect.w, rect.h),
+                                style: *style,
+                            },
+                            resources,
+                        );
+                    }
+                }
+            }
         }
         // The drag outline (ADR-0061) paints last: the ghosted frame's
         // bounding box as a 1-logical-pixel foreground outline, floating
@@ -852,6 +1098,12 @@ impl Compositor {
             ));
             return;
         };
+        // The ring ghost's suppression (ADR-0074): the overridden section
+        // paints only through the ghost (after the roots, at the overriding
+        // rect) — its scene paint would be a stale second ring.
+        if self.gesture_rect.is_some_and(|(gid, _)| gid == id) {
+            return;
+        }
         if !visited.insert(id) {
             self.warnings
                 .push(format!("section {id} re-entered (cycle); subtree skipped"));
@@ -920,7 +1172,7 @@ impl Compositor {
     }
 }
 
-/// One flattened section in paint order — the hit-test's unit.
+/// A flattened section in paint order — the hit-test's unit.
 /// Crate-visible because [`Compositor::hit_test`] returns it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FlatSection {
@@ -931,6 +1183,19 @@ pub(crate) struct FlatSection {
     /// The accumulated ancestor clip, *before* this section's own bounds
     /// intersect it (the clip the section's own draws paint under).
     ancestor_clip: raster::PlaneRect,
+}
+
+/// Which of the resize ring's bands a press landed in (ADR-0074): the ring
+/// is the hit zone, and the press's band names the moving edges — a side
+/// band moves one edge, a corner band moves two. Anchored edges stay exact
+/// at the commit; the moving edges carry the drag delta, snapped to whole
+/// numbers and clamped against the 1×1 frame floor in ring space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResizeEdges {
+    pub left: bool,
+    pub right: bool,
+    pub top: bool,
+    pub bottom: bool,
 }
 
 /// A compositor-stress fixture: one retro card exercising every primitive —
@@ -1445,6 +1710,232 @@ mod tests {
         // A non-finite offset clears (the pans' NaN guard).
         comp.set_gesture_outline(CARD, Point::new(f64::NAN, 3.0));
         assert_eq!(comp.gesture_outline(), None);
+    }
+
+    // -----------------------------------------------------------------------
+    // ADR-0074, the pure-local resize gesture: the ring is the hit zone
+    // (band-only routing), the walk names it as the commit's subject, the
+    // commit snaps the moving edges and floors at the 1×1 frame, and the
+    // ghost override slides or stretches the ring above the scene.
+
+    /// The select-mode gesture scene: a plane (the root's first child,
+    /// scrolled-captured — the walk's plane recognition), one morph frame
+    /// (body: pointer.down + moved) and its ring sibling (pointer.down +
+    /// resized) wrapping the frame by the 4px stroke. World coords: the
+    /// frame [50,110)×[50,90), the ring [46,114)×[46,94).
+    fn resize_scene() -> (Compositor, Id, Id, Id) {
+        let mut comp = Compositor::new();
+        let sec =
+            |id: Id, x: f64, y: f64, w: f64, h: f64, capture: &[&str], children: &[Id]| Section {
+                id,
+                position: Point::new(x, y),
+                size: Size::new(w, h),
+                capture: capture.iter().map(|s| s.to_string()).collect(),
+                children: children.to_vec(),
+                caret: None,
+            };
+        comp.apply(&Message::UpsertSection(sec(
+            1,
+            0.0,
+            0.0,
+            200.0,
+            200.0,
+            &[],
+            &[2],
+        )));
+        comp.apply(&Message::UpsertSection(sec(
+            2,
+            10.0,
+            10.0,
+            180.0,
+            180.0,
+            &["ui.event.pointer.down", "ui.event.scrolled"],
+            &[3, 4],
+        )));
+        comp.apply(&Message::UpsertSection(sec(
+            3,
+            40.0,
+            40.0,
+            60.0,
+            40.0,
+            &["ui.event.pointer.down", "ui.event.moved"],
+            &[],
+        )));
+        comp.apply(&Message::UpsertSection(sec(
+            4,
+            36.0,
+            36.0,
+            68.0,
+            48.0,
+            &["ui.event.pointer.down", "ui.event.resized"],
+            &[],
+        )));
+        (comp, 2, 3, 4)
+    }
+
+    #[test]
+    fn ring_presses_resize_and_body_presses_move() {
+        // The two zones (ADR-0074): a body press grabs the morph — the
+        // ring's interior falls through (band-only routing), or nothing
+        // inside a morph could ever be pressed; a band press grabs the
+        // ring, and the walk names the ring itself as the commit's subject.
+        let (mut comp, _plane, frame, ring) = resize_scene();
+        assert_eq!(comp.pointer_down(Point::new(70.0, 70.0)), Some(frame));
+        comp.take_events();
+        comp.pointer_move(Point::new(77.4, 74.9));
+        comp.pointer_up(Point::new(77.4, 74.9));
+        let moved = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Moved(_)))
+            .expect("the body drag commits the move");
+        assert_eq!(moved.section, frame);
+        assert_eq!(
+            moved.kind,
+            EventKind::Moved(Point::new(47.0, 45.0)),
+            "frame position + the snapped delta"
+        );
+
+        // The right band: the anchored edges stay exact, the moving edge
+        // carries the delta snapped to whole numbers.
+        assert_eq!(comp.pointer_down(Point::new(111.5, 70.0)), Some(ring));
+        comp.take_events();
+        comp.pointer_move(Point::new(119.0, 73.0));
+        comp.pointer_up(Point::new(119.0, 73.0));
+        let resized = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Resized(_)))
+            .expect("the band drag commits the resize");
+        assert_eq!(resized.section, ring);
+        assert_eq!(
+            resized.kind,
+            EventKind::Resized(Rect::new(46.0, 46.0, 76.0, 48.0)),
+            "right edge +7.5 rounds to x2 122; the anchored edges exact"
+        );
+
+        // A corner press names two moving edges.
+        comp.pointer_down(Point::new(112.0, 91.0));
+        comp.take_events();
+        comp.pointer_up(Point::new(118.0, 86.5));
+        let resized = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Resized(_)))
+            .expect("the corner drag commits the resize");
+        assert_eq!(
+            resized.kind,
+            EventKind::Resized(Rect::new(46.0, 46.0, 74.0, 44.0)),
+            "x2 rounds 119.5 to 120, y2 rounds 89.5 to 90 (half away from zero)"
+        );
+    }
+
+    #[test]
+    fn the_resize_commit_floors_without_flipping() {
+        let (mut comp, _plane, _frame, ring) = resize_scene();
+        // The right band dragged far past the left edge: the moving edge
+        // gives way at the 1×1 frame floor (9 in ring space) — no flip, the
+        // anchored edge staying put.
+        comp.pointer_down(Point::new(111.0, 70.0));
+        comp.take_events();
+        comp.pointer_up(Point::new(30.0, 70.0));
+        let resized = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Resized(_)))
+            .expect("the floor clamps the resize");
+        assert_eq!(
+            resized.kind,
+            EventKind::Resized(Rect::new(46.0, 46.0, 9.0, 48.0)),
+            "the moving edge stops at the floor"
+        );
+
+        // A zero-delta band press commits nothing: a ring press-release is
+        // a select (the press and the release alone).
+        comp.pointer_down(Point::new(111.0, 70.0));
+        comp.pointer_up(Point::new(111.0, 70.0));
+        let evs = comp.take_events();
+        assert!(
+            !evs.iter().any(|e| matches!(e.kind, EventKind::Resized(_))),
+            "zero-delta suppression"
+        );
+        assert_eq!(
+            kinds(&evs),
+            vec![
+                ("ui.event.pointer.down", ring),
+                ("ui.event.pointer.up", ring)
+            ],
+            "a band press-release is a press and a release, nothing else"
+        );
+    }
+
+    #[test]
+    fn the_ring_ghost_paints_the_override_and_suppresses_the_scene() {
+        // The ghost channel (ADR-0074): the overridden section's scene paint
+        // suppresses and the ghost re-emits its own op's style at the
+        // overriding rect — the ring sliding with a move drag or stretching
+        // with a resize, above the scene; hit-testing ignores it; a
+        // degenerate rect restores the authoritative paint.
+        let (mut comp, _) = setup(30.0);
+        comp.apply(&Message::UpsertSection(Section {
+            id: CARD,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(10.0, 10.0),
+            capture: vec![],
+            children: vec![],
+            caret: None,
+        }));
+        comp.apply(&Message::Draw {
+            section: CARD,
+            ops: vec![rect_op(10, 2.0, 2.0, 6.0, 6.0)],
+        });
+        let before = comp.paint(Size::new(30.0, 30.0), 1);
+        assert_eq!(
+            before.pixel(4, 4),
+            Some([255, 0, 0, 255]),
+            "the scene paints"
+        );
+
+        comp.set_gesture_rect(CARD, Rect::new(14.0, 6.0, 10.0, 6.0));
+        let ghosted = comp.paint(Size::new(30.0, 30.0), 1);
+        assert_eq!(
+            ghosted.pixel(4, 4),
+            Some([0, 0, 0, 0]),
+            "the scene paint suppresses — no stale second ring"
+        );
+        assert_eq!(
+            ghosted.pixel(18, 8),
+            Some([255, 0, 0, 255]),
+            "the ghost paints the op's style at the overriding rect"
+        );
+        // Hit-testing ignores the ghost: the authoritative bounds win.
+        comp.apply(&Message::UpsertSection(Section {
+            id: CARD,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(10.0, 10.0),
+            capture: vec!["ui.event.pointer.down".into()],
+            children: vec![],
+            caret: None,
+        }));
+        assert_eq!(
+            comp.pointer_down(Point::new(18.0, 8.0)),
+            None,
+            "the ghost's rect is not hit-testable"
+        );
+        assert_eq!(
+            comp.pointer_down(Point::new(4.0, 4.0)),
+            Some(CARD),
+            "the authoritative position wins"
+        );
+
+        // A degenerate rect clears; the paint returns to authoritative.
+        comp.set_gesture_rect(CARD, Rect::new(0.0, 0.0, 0.0, 0.0));
+        assert_eq!(comp.gesture_rect(), None);
+        let cleared = comp.paint(Size::new(30.0, 30.0), 1);
+        assert_eq!(cleared.data, before.data);
+        // NaN clears (the JSON-null poison guard).
+        comp.set_gesture_rect(CARD, Rect::new(f64::NAN, 0.0, 5.0, 5.0));
+        assert_eq!(comp.gesture_rect(), None);
     }
 
     #[test]
@@ -2632,6 +3123,10 @@ mod route_publication {
             EventKind::PointerUp(p) => Shape::Point("ui.event.pointer.up".into(), p.x, p.y),
             EventKind::Click(p) => Shape::Point("ui.event.click".into(), p.x, p.y),
             EventKind::Moved(p) => Shape::Point("ui.event.moved".into(), p.x, p.y),
+            // The resize commit's machinery routes it before any view sees
+            // it (the delivery mask), so the sweeps never produce one; the
+            // arm exists for the exhaustive match.
+            EventKind::Resized(_) => Shape::Point("ui.event.resized".into(), 0.0, 0.0),
             EventKind::Scrolled(p) => Shape::Point("ui.event.scrolled".into(), p.x, p.y),
             EventKind::Key { text, mods } => {
                 let mut names = mods.clone();

@@ -25,18 +25,18 @@ Event kinds are glossary entities under a `ui.event` enum-type schema (the `ord.
 
 The vocabulary, minimal per the cases-join-when-a-gesture-needs-them discipline (ADR-0016's rule applied to protocols):
 
-| Kind (0-item form)      | Delivered value                     | Tier / routing source                                                                    |
-| ----------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------- |
-| `ui.event.pointer.down` | `ui.event.pointer.down(point)`      | raw; hit-tested                                                                          |
-| `ui.event.pointer.up`   | `ui.event.pointer.up(point)`        | raw; the grabber, else hit-tested                                                        |
-| `ui.event.click`        | `ui.event.click(point)`             | semantic (pure-local); press+release, one section                                        |
-| `ui.event.key`          | `ui.event.key(text, mods)`          | raw; the focused section                                                                 |
-| `ui.event.focus.gained` | `ui.event.focus.gained()`           | focus change; the section gaining focus                                                  |
-| `ui.event.focus.lost`   | `ui.event.focus.lost()`             | focus change; the section losing focus                                                   |
-| `ui.event.moved`        | `ui.event.moved(position)`          | semantic; pure-local move gesture commit — vocabulary pinned, gesture machinery deferred |
-| `ui.event.resized`      | `ui.event.resized(size)`            | semantic; resize gesture commit — deferred                                               |
-| `ui.event.scrolled`     | `ui.event.scrolled(delta)`          | semantic; scroll gesture commit — deferred                                               |
-| `ui.event.selected`     | `ui.event.selected(top_left, size)` | semantic; select gesture commit — deferred                                               |
+| Kind (0-item form)      | Delivered value                     | Tier / routing source                                                                                                                                                 |
+| ----------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ui.event.pointer.down` | `ui.event.pointer.down(point)`      | raw; hit-tested                                                                                                                                                       |
+| `ui.event.pointer.up`   | `ui.event.pointer.up(point)`        | raw; the grabber, else hit-tested                                                                                                                                     |
+| `ui.event.click`        | `ui.event.click(point)`             | semantic (pure-local); press+release, one section                                                                                                                     |
+| `ui.event.key`          | `ui.event.key(text, mods)`          | raw; the focused section                                                                                                                                              |
+| `ui.event.focus.gained` | `ui.event.focus.gained()`           | focus change; the section gaining focus                                                                                                                               |
+| `ui.event.focus.lost`   | `ui.event.focus.lost()`             | focus change; the section losing focus                                                                                                                                |
+| `ui.event.moved`        | `ui.event.moved(position)`          | semantic; pure-local move gesture commit — vocabulary pinned, gesture machinery deferred                                                                              |
+| `ui.event.resized`      | `ui.event.resized(position, size)`  | semantic; resize gesture commit — landed (ADR-0074; the payload amended from the pinned bare `size`: a top- or left-edge resize moves the frame as well as sizing it) |
+| `ui.event.scrolled`     | `ui.event.scrolled(delta)`          | semantic; scroll gesture commit — deferred                                                                                                                            |
+| `ui.event.selected`     | `ui.event.selected(top_left, size)` | semantic; select gesture commit — deferred                                                                                                                            |
 
 `point`/`position`/`delta`/`top_left` are `ui.position` values, `size` is `ui.size`, `text` is the key-name string under the browser's key-name convention (the W3C `KeyboardEvent.key` spelling — `"a"`, `"escape"`, `"arrow_left"`, …), and `mods` is a set of modifier idents: `ui.event.mod.shift`, `ui.event.mod.control`, `ui.event.mod.alt`, `ui.event.mod.meta`. One wildcard joins the family for encoding purposes only: `ui.event.any()` — a capture set containing it receives _every_ kind; it is a filter, never a delivered value (no event carries its head).
 

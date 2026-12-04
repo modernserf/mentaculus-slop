@@ -436,6 +436,9 @@ impl Driver {
         // an empty scene (no plane). The plane is machinery's — root child
         // 0, ahead of the chrome's shadow/frame pairs (ADR-0057).
         let mut root_owners: Vec<Option<uuid::Uuid>> = Vec::new();
+        let mut root_frames: Vec<bool> = Vec::new();
+        let mut board_child_owners: Vec<Option<uuid::Uuid>> = Vec::new();
+        let mut board_child_frames: Vec<bool> = Vec::new();
         if let Some(board_id) = board_id {
             let origin = m
                 .checkout
@@ -461,16 +464,32 @@ impl Driver {
                 Value::box_(ids.ui_capture, vec![Value::map(kinds)]),
             );
             let mut plane_children = Vec::new();
+            // Per-child envelope records (ADR-0074): each morph contributes
+            // its frame and — in select mode — the resize ring immediately
+            // after it; frame and ring both route to the morph, and the
+            // frame flag keeps the frame_of detection exact (the ring is a
+            // sibling, not a frame).
             for morph in &board_morphs {
                 let exempt = palette_exempt(m, &ids, *morph)?;
-                match invoke_view(
-                    m,
-                    &ids,
-                    *morph,
-                    select_mode && !exempt,
-                    select_mode && !exempt && selected == Some(*morph),
-                ) {
-                    Ok(tree) => plane_children.push(tree),
+                match invoke_view(m, &ids, *morph, select_mode && !exempt) {
+                    Ok(tree) => {
+                        plane_children.push(tree);
+                        board_child_owners.push(Some(*morph));
+                        board_child_frames.push(true);
+                        if select_mode && !exempt {
+                            let tone = selected == Some(*morph);
+                            match ring_section(m, &ids, *morph, tone) {
+                                Ok(ring) => {
+                                    plane_children.push(ring);
+                                    board_child_owners.push(Some(*morph));
+                                    board_child_frames.push(false);
+                                }
+                                Err(why) => containment.push(format!(
+                                    "view runtime: morph {morph} ring failed ({why}); the morph keeps its frame"
+                                )),
+                            }
+                        }
+                    }
                     Err(why) => {
                         // Per-morph containment (ADR-0054 decision 7): the frame
                         // drops, the plane renders, the machine survives. The
@@ -488,17 +507,12 @@ impl Driver {
                 vec![plane.into_map(), Value::list(plane_children)],
             ));
             root_owners.push(None);
+            root_frames.push(false);
         }
         if self.chrome {
             for morph in &screen_morphs {
                 let exempt = palette_exempt(m, &ids, *morph)?;
-                match invoke_view(
-                    m,
-                    &ids,
-                    *morph,
-                    select_mode && !exempt,
-                    select_mode && !exempt && selected == Some(*morph),
-                ) {
+                match invoke_view(m, &ids, *morph, select_mode && !exempt) {
                     Ok(tree) => {
                         // The chrome shadow (ADR-0057): a machinery sibling
                         // section immediately before the frame — offset 3
@@ -510,8 +524,24 @@ impl Driver {
                         // shadow of nothing renders nothing).
                         children.push(shadow_section(m, &ids, *morph)?);
                         root_owners.push(None);
+                        root_frames.push(false);
                         children.push(tree);
                         root_owners.push(Some(*morph));
+                        root_frames.push(true);
+                        // The resize ring (ADR-0074) follows its frame.
+                        if select_mode && !exempt {
+                            let tone = selected == Some(*morph);
+                            match ring_section(m, &ids, *morph, tone) {
+                                Ok(ring) => {
+                                    children.push(ring);
+                                    root_owners.push(Some(*morph));
+                                    root_frames.push(false);
+                                }
+                                Err(why) => containment.push(format!(
+                                    "view runtime: morph {morph} ring failed ({why}); the morph keeps its frame"
+                                )),
+                            }
+                        }
                     }
                     Err(why) => {
                         containment.push(format!(
@@ -536,9 +566,11 @@ impl Driver {
         // section-id → morph mapping is its own assembly walked through the
         // shadow (ADR-0054 decision 3/5). Path [] is the root; [0] the board
         // plane or the first chrome shadow when the plane is absent
-        // (machinery's — no owner); [0, i, …] a board frame and its subtree;
-        // [j, …] (j ≥ 1) a screen frame, its subtree, or a chrome shadow —
-        // the root_owners table the assembly built (ADR-0057).
+        // (machinery's — no owner); [0, i, …] a board frame, its resize ring
+        // (ADR-0074), and their subtrees; [j, …] (j ≥ 1) a screen frame, its
+        // ring, their subtrees, or a chrome shadow — the per-child records
+        // the assembly built (the root_owners table, ADR-0057, plus the
+        // frame flags).
         self.owners.clear();
         self.frame_of.clear();
         if let Some(paths) = self.reconciler.shadow_paths() {
@@ -546,14 +578,23 @@ impl Driver {
                 let owner = match path.as_slice() {
                     [] => None,
                     [0] => None, // the plane — and the first shadow, also machinery's
-                    [0, i, ..] => self.board_morphs.get(*i).copied(),
+                    [0, i, ..] => board_child_owners.get(*i).copied().flatten(),
                     [j, ..] => self.root_owners.get(*j).copied().flatten(),
                 };
                 if let Some(morph) = owner {
                     let frame = match path.len() {
-                        1 => true,         // a screen morph's frame
-                        2 => path[0] == 0, // a board morph's frame
-                        _ => false,        // subtree below a frame
+                        1 => root_frames
+                            .get(*path.last().expect("path"))
+                            .copied()
+                            .unwrap_or(false),
+                        2 => {
+                            path[0] == 0
+                                && board_child_frames
+                                    .get(*path.last().expect("path"))
+                                    .copied()
+                                    .unwrap_or(false)
+                        }
+                        _ => false, // subtree below a frame
                     };
                     if frame {
                         self.frame_of.insert(morph, id);
@@ -639,6 +680,26 @@ impl Driver {
                     machinery_execute(m, cmd)?;
                     Ok(Delivery::Delivered(1))
                 }
+                EventKind::Resized(r) => {
+                    // The resize commit (ADR-0074): the payload is the ring's
+                    // new rect in its parent's coordinates — the frame's rect
+                    // is the ring inset by the stroke. One command, one
+                    // transaction; top- and left-edge resizes arrive already
+                    // position-compensated (the commit's anchor arithmetic),
+                    // the moving edges already snapped, the 1×1 frame floor
+                    // already clamped in ring space.
+                    let s = render::RESIZE_RING_STROKE;
+                    let cmd = Value::box_(
+                        ids.morph_resize,
+                        vec![
+                            Value::box_(morph, Vec::new()),
+                            geometry(ids.ui_position, r.x + s, r.y + s),
+                            geometry(ids.ui_size, r.w - 2.0 * s, r.h - 2.0 * s),
+                        ],
+                    );
+                    machinery_execute(m, cmd)?;
+                    Ok(Delivery::Delivered(1))
+                }
                 _ => Ok(Delivery::Dropped),
             };
         }
@@ -685,6 +746,18 @@ impl Driver {
             // frame's new position in the frame's parent's coordinates —
             // the machine reads it straight into ui.morph.position.
             EventKind::Moved(p) => event_box(m, "ui.event.moved", p)?,
+            // The pure-local resize gesture's commit (ADR-0074): the drag
+            // frame's new rect as position + size pairs. A view-bound
+            // delivery (a view opting in grabber-exact) receives it like any
+            // event; select-mode ring commits never reach this arm — the
+            // machinery mask above handles them first.
+            EventKind::Resized(r) => Value::box_(
+                id(m, "ui.event.resized")?,
+                vec![
+                    geometry(ids.ui_position, r.x, r.y),
+                    geometry(ids.ui_size, r.w, r.h),
+                ],
+            ),
         };
 
         // One provide extent per event — a fresh pattern scope per delivery,
@@ -1117,7 +1190,9 @@ pub(crate) struct Ids {
     mode_select: uuid::Uuid,
     screen_select: uuid::Uuid,
     morph_place: uuid::Uuid,
+    morph_resize: uuid::Uuid,
     event_pointer_down: uuid::Uuid,
+    event_resized: uuid::Uuid,
     event_scrolled: uuid::Uuid,
     board_theme: uuid::Uuid,
     morph_position: uuid::Uuid,
@@ -1131,7 +1206,8 @@ pub(crate) struct Ids {
     rect_size: uuid::Uuid,
     rect_style: uuid::Uuid,
     shadow_style: uuid::Uuid,
-    selection_style: uuid::Uuid,
+    ring_tint: uuid::Uuid,
+    ring_tone: uuid::Uuid,
 }
 
 impl Ids {
@@ -1156,7 +1232,9 @@ impl Ids {
             mode_select: id(m, "ui.screen.mode.select")?,
             screen_select: id(m, "ui.screen.select")?,
             morph_place: id(m, "ui.morph.place")?,
+            morph_resize: id(m, "ui.morph.resize")?,
             event_pointer_down: id(m, "ui.event.pointer.down")?,
+            event_resized: id(m, "ui.event.resized")?,
             event_scrolled: id(m, "ui.event.scrolled")?,
             board_theme: id(m, "ui.board.theme")?,
             morph_position: id(m, "ui.morph.position")?,
@@ -1170,7 +1248,8 @@ impl Ids {
             rect_size: id(m, "ui.rect.size")?,
             rect_style: id(m, "ui.rect.style")?,
             shadow_style: id(m, "ui.style.shadow")?,
-            selection_style: id(m, "ui.style.selection")?,
+            ring_tint: id(m, "ui.style.ring.tint")?,
+            ring_tone: id(m, "ui.style.ring.tone")?,
         })
     }
 }
@@ -1346,25 +1425,19 @@ fn view_tree(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, Str
 /// `pointer.down` and `moved` on top of the subtree union, so inert morphs
 /// become pressable and every board morph draggable (a morph whose view
 /// opted into `moved` itself — the grip — keeps its grabber-exact opt-in;
-/// the union skip for gesture commits stands). `selected` is the ring half:
-/// a second machinery child inside the frame, after the view tree (painter's
-/// order puts it over the content), full-bounds rect in `ui.style.selection`,
-/// capturing nothing — the ADR-0057 shadow's mechanic, placed inside the
-/// frame so the plane's child indexing never moves (a mid-gesture re-render
-/// cannot delete the grabbed section).
+/// the union skip for gesture commits stands). The select-mode resize ring
+/// is a separate machinery sibling, emitted beside the frame by the
+/// assembly walk (`ring_section`, ADR-0074) — a plane/root child, not
+/// frame content, so the gesture walk names it as the commit's subject.
 fn invoke_view(
     m: &mut Machine,
     ids: &Ids,
     morph: uuid::Uuid,
     edit_frame: bool,
-    selected: bool,
 ) -> Result<Value, String> {
     let position = one_attr(m, morph, ids.morph_position, "ui.morph.position")?;
     let size = one_attr(m, morph, ids.morph_size, "ui.morph.size")?;
     let tree = view_tree(m, ids, morph)?;
-    // The ring reads the geometry before the protocol conversion consumes
-    // the stored values.
-    let (rw, rh) = stored_pair(ids, &size).ok_or("ui.morph.size is not a size")?;
     let mut props = PropBuilder::new();
     props.set(ids.sec_position, convert(ids, ids.ui_position, position)?);
     props.set(ids.sec_size, convert(ids, ids.ui_size, size)?);
@@ -1399,26 +1472,57 @@ fn invoke_view(
             Value::box_(ids.ui_capture, vec![Value::map(members)]),
         );
     }
-    let mut children = vec![tree];
-    if selected {
-        let mut rect = PropBuilder::new();
-        rect.set(ids.rect_position, geometry(ids.ui_position, 0.0, 0.0));
-        rect.set(ids.rect_size, geometry(ids.ui_size, rw, rh));
-        rect.set(ids.rect_style, Value::box_(ids.selection_style, Vec::new()));
-        let mut ring = PropBuilder::new();
-        ring.set(ids.sec_position, geometry(ids.ui_position, 0.0, 0.0));
-        ring.set(ids.sec_size, geometry(ids.ui_size, rw, rh));
-        children.push(Value::box_(
-            ids.ui_section,
-            vec![
-                ring.into_map(),
-                Value::list(vec![Value::box_(ids.ui_rect, vec![rect.into_map()])]),
-            ],
-        ));
-    }
+    let children = vec![tree];
     Ok(Value::box_(
         ids.ui_section,
         vec![props.into_map(), Value::list(children)],
+    ))
+}
+
+/// The select-mode resize ring (ADR-0074): a machinery section immediately
+/// after the morph's frame — the frame inflated by the 4px stroke on every
+/// side, one full-bounds rect in the tint style (tone when the morph is the
+/// selected one), capturing `pointer.down` + `resized`. The ring is the
+/// resize gesture's hit zone: pressing it grabs the ring, whose drag frame
+/// is the ring itself (the walk's plane/root case), so the commit's payload
+/// is its rect in the morph's parent's coordinates and the delivery insets
+/// the stroke. The ring doubles as the ghost — the compositor's gesture-rect
+/// override slides it with a move drag and stretches it with a resize, the
+/// content landing at the commit re-render. Adjacency is the frame→ring
+/// pairing the compositor reads (`ring_for_frame`).
+fn ring_section(m: &Machine, ids: &Ids, morph: uuid::Uuid, tone: bool) -> Result<Value, String> {
+    let s = render::RESIZE_RING_STROKE;
+    let position = one_attr(m, morph, ids.morph_position, "ui.morph.position")?;
+    let size = one_attr(m, morph, ids.morph_size, "ui.morph.size")?;
+    let (x, y) = stored_pair(ids, &position).ok_or("ui.morph.position is not a point")?;
+    let (w, h) = stored_pair(ids, &size).ok_or("ui.morph.size is not a size")?;
+    let style = if tone { ids.ring_tone } else { ids.ring_tint };
+    let mut props = PropBuilder::new();
+    props.set(ids.sec_position, geometry(ids.ui_position, x - s, y - s));
+    props.set(
+        ids.sec_size,
+        geometry(ids.ui_size, w + 2.0 * s, h + 2.0 * s),
+    );
+    let mut kinds = im::OrdMap::new();
+    kinds.insert(Value::box_(ids.event_pointer_down, Vec::new()), None);
+    kinds.insert(Value::box_(ids.event_resized, Vec::new()), None);
+    props.set(
+        ids.sec_capture,
+        Value::box_(ids.ui_capture, vec![Value::map(kinds)]),
+    );
+    let mut rect = PropBuilder::new();
+    rect.set(ids.rect_position, geometry(ids.ui_position, 0.0, 0.0));
+    rect.set(
+        ids.rect_size,
+        geometry(ids.ui_size, w + 2.0 * s, h + 2.0 * s),
+    );
+    rect.set(ids.rect_style, Value::box_(style, Vec::new()));
+    Ok(Value::box_(
+        ids.ui_section,
+        vec![
+            props.into_map(),
+            Value::list(vec![Value::box_(ids.ui_rect, vec![rect.into_map()])]),
+        ],
     ))
 }
 
@@ -3425,6 +3529,107 @@ mod tests {
     }
 
     #[test]
+    fn the_ring_resizes_end_to_end() {
+        // ADR-0074 end to end: select mode, a band press on the selected
+        // morph's ring, the release committing one resized — the delivery
+        // insetting the stroke and executing ui.morph.resize, the stored
+        // geometry the snapped frame rect (whole-valued floats, the
+        // anchored edges exact).
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        navigate_to_graphics(&mut d, &seed);
+        d.render().expect("render");
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        // Select mode: the attr transacted directly (the palette's click
+        // path is the policy test's job).
+        let select = id(&d.machine, "ui.screen.mode.select").expect("ident");
+        d.machine
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    screen,
+                    ids.screen_mode,
+                    Value::box_(select, Vec::new()),
+                )],
+                Value::string("test: select mode".into()),
+            )
+            .expect("the mode set");
+        d.render().expect("render");
+
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let frame_a = d.frame_of[&seed.shape_a];
+        let root = d.root_id().expect("root");
+        let plane = comp.section(root).expect("root").children[0];
+        let kids = comp.section(plane).expect("plane").children.clone();
+        let idx = kids
+            .iter()
+            .position(|c| *c == frame_a)
+            .expect("the frame is a plane child");
+        let ring = kids[idx + 1];
+        let r = comp.section(ring).expect("ring");
+        // shape_a sits at (240, 24) sized 96×40, so the ring is (236, 20)
+        // sized 104×48; the press is a fractional point in the bottom band
+        // (the right band runs under the inspector chrome here).
+        let press_x = r.position.x + 10.5;
+        let press_y = r.position.y + r.size.h - 2.0;
+        let hit = comp.pointer_down(render::Point::new(press_x, press_y));
+        assert_eq!(hit, Some(ring), "the band press grabs the ring");
+        d.deliver(&comp.take_events()[0])
+            .expect("delivery runs")
+            .delivered_or_panic();
+
+        // The bottom edge drags +12.6 — the commit snaps it to 13: the ring
+        // y2 68 + 13 = 81, so the rect is (236, 20, 104, 61).
+        comp.pointer_move(render::Point::new(press_x, press_y + 12.6));
+        comp.pointer_up(render::Point::new(press_x, press_y + 12.6));
+        let resized = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Resized(_)))
+            .expect("the release commits the resize");
+        assert_eq!(
+            resized.kind,
+            EventKind::Resized(render::Rect::new(236.0, 20.0, 104.0, 61.0)),
+            "the snapped ring rect"
+        );
+        d.deliver(&resized)
+            .expect("delivery runs")
+            .delivered_or_panic();
+
+        // The stored geometry: the ring inset by the stroke — the anchored
+        // position unchanged, the size the snapped frame rect, whole-valued
+        // floats.
+        let pos = d
+            .machine
+            .checkout
+            .attr_values(seed.shape_a, ids.morph_position)
+            .into_iter()
+            .next();
+        let pos = pos.expect("the position");
+        let size = d
+            .machine
+            .checkout
+            .attr_values(seed.shape_a, ids.morph_size)
+            .into_iter()
+            .next()
+            .expect("the size");
+        assert_eq!(
+            stored_pair(&ids, &pos),
+            Some((240.0, 24.0)),
+            "the anchored edge is exact"
+        );
+        assert_eq!(
+            stored_pair(&ids, &size),
+            Some((96.0, 53.0)),
+            "the frame rect is the ring inset (whole-valued floats)"
+        );
+        d.render().expect("render");
+    }
+
+    #[test]
     fn repair_palette_restores_the_marker_on_stored_sessions() {
         // The dev-phase posture (repair_screen's precedent): a stored demo
         // predating the ui.view.palette marker gains it at boot — without it
@@ -3561,27 +3766,75 @@ mod tests {
         );
 
         // The assembly's select-mode half: the plane-child frames opted in,
-        // and the selected morph (none yet) has no ring while an unselected
-        // sibling has none either.
+        // and every non-palette morph carries a resize ring immediately
+        // after its frame (ADR-0074) — the selected morph's ring the tone
+        // style, its sibling's the tint. The frame itself never grows a ring
+        // child: the ring is a plane sibling, the walk's gesture subject.
+        // (The ring's insertion shifts later siblings' reconciler ids, so
+        // the frame ids re-read here.)
         comp.apply_log(d.log());
+        let frame_a = d.frame_of[&seed.shape_a];
         assert!(
             comp.captures(frame_a, "ui.event.moved"),
             "select mode opts the frame in"
         );
-        let frame_b = d.frame_of[&seed.shape_b];
+        let plane = comp
+            .section(d.root_id().expect("root"))
+            .expect("root")
+            .children[0];
+        let plane_kids = comp.section(plane).expect("plane").children.clone();
+        let ring_of = |frame: render::Id, kids: &[render::Id]| -> render::Id {
+            let idx = kids.iter().position(|c| *c == frame).expect("the frame");
+            kids[idx + 1]
+        };
+        let rect_style = |comp: &Compositor, ring: render::Id| match comp
+            .section_ops(ring)
+            .expect("the ring's draw op")
+        {
+            [render::DrawOp::Rect { style, .. }] => *style,
+            ops => panic!("the ring carries one full-bounds rect op, got {ops:?}"),
+        };
+        let tint_id = d
+            .reconciler
+            .resource_id(ids.ring_tint)
+            .expect("the tint style uploaded");
+        let ring_a = ring_of(frame_a, &plane_kids);
+        assert_eq!(rect_style(&comp, ring_a), tint_id, "the ambient tint");
         assert_eq!(
             comp.section(frame_a).expect("frame a").children.len(),
             1,
-            "no ring before selection"
+            "the ring is a sibling, never frame content"
         );
-        assert_eq!(comp.section(frame_b).expect("frame b").children.len(), 1);
+        assert!(comp.captures(ring_a, "ui.event.resized"));
+        assert!(comp.captures(ring_a, "ui.event.pointer.down"));
+        assert!(!comp.captures(ring_a, "ui.event.moved"));
+        let (fx, fy, fw, fh) = {
+            let f = comp.section(frame_a).expect("frame a");
+            (f.position.x, f.position.y, f.size.w, f.size.h)
+        };
+        assert_eq!(
+            comp.section(ring_a).expect("ring").position,
+            render::Point::new(fx - 4.0, fy - 4.0),
+            "the ring wraps the frame (the stroke outside the content)"
+        );
+        assert_eq!(
+            comp.section(ring_a).expect("ring").size,
+            render::Size::new(fw + 8.0, fh + 8.0)
+        );
 
         // The press selects — machinery executing ui.screen.select at the
         // press, the pan_screen precedent — and the drag places: one moved
-        // commit executing ui.morph.place, the outline having tracked the
-        // pointer client-side.
-        let hit = comp.pointer_down(render::Point::new(280.0, 44.0));
+        // commit executing ui.morph.place, the ring having tracked the
+        // pointer client-side. The press is a body press (well inside the
+        // frame, clear of the ring's 4px bands): the ring grabs edge
+        // presses, body presses grab the morph (ADR-0074's two zones).
+        let hit = comp.pointer_down(render::Point::new(260.0, 40.0));
         assert_eq!(d.owners[&hit.expect("the press routes")], seed.shape_a);
+        assert_ne!(
+            hit.expect("the press routes"),
+            frame_a,
+            "the body press grabs the view, not the frame"
+        );
         d.deliver(&comp.take_events()[0])
             .expect("delivery runs")
             .delivered_or_panic();
@@ -3595,48 +3848,56 @@ mod tests {
         assert_eq!(ref_of(&sel), seed.shape_a, "select mode press-selects");
         d.render().expect("render");
 
-        // The ring: a second machinery child inside the selected frame —
-        // capturing nothing, so routing is untouched.
+        // The ring upgrades: the selected morph's ring re-renders in the
+        // tone style — solid stroke — while the sibling stays tint. The ring
+        // is a plane sibling after the frame; the geometry is unchanged.
         comp.apply_log(d.log());
-        let frame_kids = comp.section(frame_a).expect("frame a").children.clone();
-        assert_eq!(frame_kids.len(), 2, "the ring rides the selected frame");
-        let ring = comp.section(frame_kids[1]).expect("the ring section");
-        assert!(
-            ring.capture.is_empty(),
-            "the ring is annotation, not a route"
-        );
-        let (fx, fy, fw, fh) = {
-            let f = comp.section(frame_a).expect("frame a");
-            (f.position.x, f.position.y, f.size.w, f.size.h)
-        };
+        let plane_kids = comp
+            .section(
+                comp.section(d.root_id().expect("root"))
+                    .expect("root")
+                    .children[0],
+            )
+            .expect("plane")
+            .children
+            .clone();
+        let ring_a = ring_of(frame_a, &plane_kids);
+        let frame_b = d.frame_of[&seed.shape_b];
+        let ring_b = ring_of(frame_b, &plane_kids);
+        let tone_id = d
+            .reconciler
+            .resource_id(ids.ring_tone)
+            .expect("the tone style uploaded");
+        let tint_id = d
+            .reconciler
+            .resource_id(ids.ring_tint)
+            .expect("the tint style uploaded");
         assert_eq!(
-            (ring.position.x, ring.position.y, ring.size.w, ring.size.h),
-            (0.0, 0.0, fw, fh),
-            "the ring hugs the frame (frame-local full-bounds)"
+            rect_style(&comp, ring_a),
+            tone_id,
+            "the selected morph's ring is the tone"
         );
-        // And it paints: the 2px stroke at the frame's top-left corner reads
+        assert_eq!(rect_style(&comp, ring_b), tint_id, "the sibling stays tint");
+        // And it paints: the 4px stroke hugging the frame's outside reads
         // foreground against the board's background (the style resolved, the
         // rect drawn — a failed resource upload would leave the section
         // empty and the pixel unpainted).
         let canvas = comp.section(d.root_id().expect("root")).expect("root").size;
         let fb = comp.paint(canvas, 1);
-        let ring_px = fb.pixel(fx as u32, fy as u32).expect("in canvas");
+        let ring_px = fb
+            .pixel((fx - 2.0) as u32, (fy - 2.0) as u32)
+            .expect("in canvas");
         let bg_px = fb.pixel(fx as u32 - 10, fy as u32 - 6).expect("in canvas");
         assert_ne!(
             ring_px, bg_px,
             "the ring's stroke paints over the board background"
         );
-        assert_eq!(
-            comp.section(frame_b).expect("frame b").children.len(),
-            1,
-            "the unselected sibling has no ring"
-        );
 
         // The drag: press held from the select, move, release — one moved
         // commit, machinery executing ui.morph.place with the drag frame's new
         // position in board coordinates.
-        comp.pointer_move(render::Point::new(300.0, 60.0));
-        comp.pointer_up(render::Point::new(300.0, 60.0));
+        comp.pointer_move(render::Point::new(280.0, 56.0));
+        comp.pointer_up(render::Point::new(280.0, 56.0));
         let moved = comp
             .take_events()
             .into_iter()
@@ -3656,8 +3917,8 @@ mod tests {
         // (the grabber's union carries it) and the select-mode arm drops it
         // — the shape's own view handler never runs in select mode.
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(280.0, 44.0));
-        comp.pointer_up(render::Point::new(280.0, 44.0));
+        comp.pointer_down(render::Point::new(260.0, 40.0));
+        comp.pointer_up(render::Point::new(260.0, 40.0));
         let click = comp
             .take_events()
             .into_iter()

@@ -1036,6 +1036,14 @@ impl Reconciler {
         walk(prev, &mut path, &mut out);
         Some(out)
     }
+
+    #[cfg(test)]
+    /// The protocol id a shared-resource entity last uploaded under, for
+    /// the ring-style assertions (ADR-0074: the selected morph's ring
+    /// carries the tone style, its siblings the tint).
+    pub fn resource_id(&self, entity: uuid::Uuid) -> Option<Id> {
+        self.resources.get(&entity).and_then(|t| t.id)
+    }
 }
 
 /// Emits an element tree as a full message log — a fresh reconciler's

@@ -51,6 +51,23 @@ impl Size {
     }
 }
 
+/// A rectangle in logical pixels: top-left corner plus `w`×`h` extents
+/// (glossary `ui.rect`'s border-box; the pure-local resize commit's payload
+/// shape -- position + size, ADR-0074).
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Rect {
+    pub fn new(x: f64, y: f64, w: f64, h: f64) -> Self {
+        Rect { x, y, w, h }
+    }
+}
+
 /// An RGBA color: int channels 0-255 plus float alpha 0.0-1.0
 /// (glossary `color.rgba`).
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -299,6 +316,14 @@ impl Section {
             .iter()
             .any(|k| k == kind || k == "ui.event.any")
     }
+
+    /// Whether the capture set NAMES `kind` directly — no wildcard
+    /// reading. The resize ring's band-only hit rule (ADR-0074) keys on
+    /// the direct member: `ui.event.any` must not inherit the ring's
+    /// band semantics by accident.
+    pub fn captures_directly(&self, kind: &str) -> bool {
+        self.capture.iter().any(|k| k == kind)
+    }
 }
 
 /// One render operation within a section, in the section's local coordinates
@@ -391,10 +416,12 @@ pub enum Message {
 ///
 /// The semantic gesture commits join as their machinery lands: `scrolled`
 /// is here (the pure-local pan commit, ADR-0055 decision 6 — the absolute
-/// new viewport origin, not a delta) and `moved` joins (the pure-local move
+/// new viewport origin, not a delta), `moved` joins (the pure-local move
 /// gesture's commit, ADR-0061 — the drag frame's new position in its
-/// parent's coordinates); `resized`/`selected` remain vocabulary-pinned
-/// (ADR-0052 decision 1) until their machinery lands.
+/// parent's coordinates), and `resized` joins (the pure-local resize
+/// gesture's commit, ADR-0074 — the drag frame's new rect in its parent's
+/// coordinates, position + size); `selected` remains vocabulary-pinned
+/// (ADR-0052 decision 1) until its machinery lands.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Event {
     pub section: Id,
@@ -431,6 +458,7 @@ pub enum EventKind {
     FocusLost,
     Scrolled(#[cfg_attr(not(test), allow(dead_code))] Point),
     Moved(#[cfg_attr(not(test), allow(dead_code))] Point),
+    Resized(#[cfg_attr(not(test), allow(dead_code))] Rect),
 }
 
 impl EventKind {
@@ -447,6 +475,7 @@ impl EventKind {
             EventKind::FocusLost => "ui.event.focus.lost",
             EventKind::Scrolled(_) => "ui.event.scrolled",
             EventKind::Moved(_) => "ui.event.moved",
+            EventKind::Resized(_) => "ui.event.resized",
         }
     }
 }

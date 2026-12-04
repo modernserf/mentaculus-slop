@@ -8762,16 +8762,22 @@ ui.event.resized(
     db.id("01a1f5ca-5298-7423-9ae4-883478436d0c")
     db.doc([
         text.para([
-            "The pure-local resize gesture's commit: one semantic event on release carrying the section's new size (",
-            text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
-            "). Vocabulary pinned by ",
+            "The pure-local resize gesture's commit: one semantic event on release carrying the drag frame's new rect as a position + size pair -- the frame's parent's coordinates, so the handler reads them straight in as ",
+            text.code("ui.morph.position"),
+            " and ",
+            text.code("ui.morph.size"),
+            " (",
+            text.link("adr/0074-pure-local-resize-gesture.md", ["ADR-0074"]),
+            "). ",
             text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            "; the browser-side gesture machinery is follow-up work."
+            " pinned the payload as a bare size; the rect amendment lands with the machinery -- a top- or left-edge resize moves the frame as well as sizing it, so one commit carries both slots. Opt-in is the grabbing section's own capture of ",
+            text.code("ui.event.resized"),
+            " -- select mode's resize ring (the frame's subtree union never carries it). The browser paints the gesture provisionally -- the ring itself stretches -- and a zero-delta release commits nothing."
         ])
     ])
     db.schema(ui.event())
     db.schema.extends(ui.event())
-    db.shape([ui.size()])
+    db.shape([ui.position(), ui.size()])
 )
 
 ui.event.scrolled(
@@ -9057,6 +9063,66 @@ ui.morph.place(
         apply([batch, m, ui.position(30.0, 20.0)], clause)
         test.eq([], batch)
         db.command.execute(_, ui.morph.place(m, ui.position(31.0, 20.0)))
+        test.ok(db.datom(m, ui.morph.position(), point(31.0, 20.0)))
+        test.fail(db.datom(m, ui.morph.position(), point(30.0, 20.0)))
+    end
+)
+
+ui.morph.resize(
+    db.id("01a2400a-0000-7000-8000-0000000000c2")
+    db.doc([
+        text.para([
+            "Resize a morph: ",
+            text.code("ui.morph.resize(morph, pt, size)"),
+            " writes pt as the morph's ",
+            text.link(ui.morph.position()),
+            " and size as its ",
+            text.link(ui.morph.size()),
+            " -- the resize commit's standard writer (",
+            text.link("adr/0074-pure-local-resize-gesture.md", ["ADR-0074"]),
+            "): the rect the ",
+            text.code("ui.event.resized"),
+            " commit carries, in the frame's parent's coordinates inset by the resize ring's stroke -- a top- or left-edge resize moves the frame as well as sizing it, so the one command carries both slots and one gesture stays one transaction."
+        ])
+        text.para([
+            "Unchanged values write nothing: each slot guards on its datom (the try reads the current value and skips the pair when it already matches), so a resize that moves only one slot leaves the other datom alone -- a same-EAV retract/assert pair nets the datom to absence, the pan_screen lesson, never emitted. Constraint-one discipline: each previous value retracts explicitly before the new one asserts. One command, one transaction."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), ui.position(), ui.size()])
+
+    db.command.batch(batch, morph, ui.position(nx, ny), ui.size(nw, nh))::
+        try db.datom(morph, ui.morph.position(), point(nx, ny))
+        then b1 = []
+        else
+            db.datom(morph, ui.morph.position(), previous_pt)
+            list.append(b1, [], [
+                [db.op.retract(), morph, ui.morph.position(), previous_pt]
+                [db.op.assert(), morph, ui.morph.position(), point(nx, ny)]
+            ])
+        end
+        try db.datom(morph, ui.morph.size(), size(nw, nh))
+        then b2 = b1
+        else
+            db.datom(morph, ui.morph.size(), previous_size)
+            list.append(b2, b1, [
+                [db.op.retract(), morph, ui.morph.size(), previous_size]
+                [db.op.assert(), morph, ui.morph.size(), size(nw, nh)]
+            ])
+        end
+        batch = b2
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [[m, ui.morph.position(), point(10.0, 10.0)], [m, ui.morph.size(), size(96.0, 40.0)]])
+        db.command.execute(_, ui.morph.resize(m, ui.position(30.0, 20.0), ui.size(120.0, 48.0)))
+        test.ok(db.datom(m, ui.morph.position(), point(30.0, 20.0)))
+        test.ok(db.datom(m, ui.morph.size(), size(120.0, 48.0)))
+        db.datom(ui.morph.resize(), db.command.batch(), clause)
+        apply([batch, m, ui.position(30.0, 20.0), ui.size(120.0, 48.0)], clause)
+        test.eq([], batch)
+        db.command.execute(_, ui.morph.resize(m, ui.position(31.0, 20.0), ui.size(120.0, 48.0)))
         test.ok(db.datom(m, ui.morph.position(), point(31.0, 20.0)))
         test.fail(db.datom(m, ui.morph.position(), point(30.0, 20.0)))
     end
@@ -10992,22 +11058,39 @@ ui.style.selected(
     ui.style.fill_color(color.tint())
 )
 
-ui.style.selection(
-    db.id("01a2400a-0000-7000-8000-0000000000c1")
+ui.style.ring.tint(
+    db.id("01a2400a-0000-7000-8000-0000000000c3")
     db.doc([
         text.para([
-            "The selection-ring style: a 2px stroke in the theme's ",
+            "The ambient resize-ring style: a 4px stroke in the 50% dither of the theme's ",
             text.code("color.foreground()"),
-            " slot, no fill, square corners -- the display driver's ring around the selected morph's frame in select mode (",
-            text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
-            "): the chrome shadow's mechanic (a machinery sibling computed from database state, ",
-            text.link("adr/0057-screen-chrome-drop-shadow.md", ["ADR-0057"]),
-            ") painting over the frame's content edge. The theme resolves at draw time, so a theme switch recolors every ring."
+            " slot, no fill, square corners -- select mode's ring around every machinery-managed morph, the resize gesture's hit zone and provisional ghost (",
+            text.link("adr/0074-pure-local-resize-gesture.md", ["ADR-0074"]),
+            "). The tint reads as available-but-inactive; the selected morph's ring upgrades to ",
+            text.link(ui.style.ring.tone()),
+            ". The theme resolves at draw time, so a theme switch recolors every ring."
         ])
     ])
     db.schema(ui.rect.style())
     ui.style.stroke_color(color.foreground())
-    ui.style.stroke_width(2.0)
+    ui.style.stroke_width(4.0)
+    ui.style.stroke_pattern(ui.pattern.dither50())
+)
+
+ui.style.ring.tone(
+    db.id("01a2400a-0000-7000-8000-0000000000c4")
+    db.doc([
+        text.para([
+            "The selected morph's resize-ring style: a 4px stroke in the theme's ",
+            text.code("color.foreground()"),
+            " slot, no pattern, no fill, square corners -- the tone upgrade select mode's ambient tint ring takes when its morph is the selected one (",
+            text.link("adr/0074-pure-local-resize-gesture.md", ["ADR-0074"]),
+            "). The theme resolves at draw time, so a theme switch recolors every ring."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(4.0)
 )
 
 ui.style.shadow(
