@@ -32,7 +32,9 @@
 //! - **Colors** resolve theme slots at draw time (ADR-0002) and composite
 //!   source-over with round-to-nearest 8-bit arithmetic.
 
-use super::scene::{Color, DrawOp, Id, Image, Pattern, Point, Rgba, Size, Style, TextStyle, Theme};
+use super::scene::{
+    Bitmap, BitmapEncoding, Color, DrawOp, Id, Pattern, Point, Rgba, Size, Style, TextStyle, Theme,
+};
 use super::{Resources, font};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -449,29 +451,70 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// Blit an image at 1 image pixel per logical pixel (provisional raw
-    /// RGBA8 encoding pending DESIGN.md #26), origin snapped to the nearest
-    /// device pixel.
-    pub fn blit_image(&mut self, position: Point, image: &Image) {
-        let k = self.scale as usize;
+    /// Paints a bitmap at `position`'s top-left corner, integer-zoomed: each
+    /// bitmap pixel covers `scale` logical pixels (the element's
+    /// `ui.image.scale`, default 1 — the k×-expansion property, ADR-0075
+    /// decision 6: a scaled bitmap is the exact k× replication on the
+    /// logical grid), origin snapped to the nearest device pixel. mono1
+    /// resolves its two colors against the current theme at draw time (0 →
+    /// background, 1 → foreground; without a theme the slot-color rule —
+    /// warn and skip) and paints opaque, paper first; its out-of-range bit
+    /// reads draw paper (ADR-0075 decision 2's render tolerance — a
+    /// malformed store degrades, never blanks). rgba8 composites source-over
+    /// with rounded 8-bit arithmetic; out-of-range pixels skip.
+    pub fn paint_bitmap(&mut self, position: Point, scale: u32, bitmap: &Bitmap) {
+        let zoom = self.scale as usize * scale.max(1) as usize;
         let p = self.plane(position);
         let dx0 = (p.x * self.scale as f64).round() as i64;
         let dy0 = (p.y * self.scale as f64).round() as i64;
         let clip = self.clip;
         let (w, h) = (self.fb.width as i64, self.fb.height as i64);
-        for iy in 0..image.height as i64 {
-            for ix in 0..image.width as i64 {
-                let o = ((iy * image.width as i64 + ix) * 4) as usize;
-                let rgba = Rgba::new(
-                    image.pixels[o],
-                    image.pixels[o + 1],
-                    image.pixels[o + 2],
-                    image.pixels[o + 3] as f64 / 255.0,
-                );
-                for sj in 0..k {
-                    for si in 0..k {
-                        let i = dx0 + ix * k as i64 + si as i64;
-                        let j = dy0 + iy * k as i64 + sj as i64;
+        let (bw, bh) = (bitmap.width as usize, bitmap.height as usize);
+        let (paper, ink) = match bitmap.encoding {
+            BitmapEncoding::Mono1 => {
+                match (
+                    self.resolve(Color::Background, "bitmap paper"),
+                    self.resolve(Color::Foreground, "bitmap ink"),
+                ) {
+                    (Some(paper), Some(ink)) => (Some(paper), Some(ink)),
+                    _ => (None, None), // resolution warned; skip the bitmap
+                }
+            }
+            BitmapEncoding::Rgba8 => (None, None),
+        };
+        let stride =
+            (bw * match bitmap.encoding {
+                BitmapEncoding::Mono1 => 1,
+                BitmapEncoding::Rgba8 => 32,
+            } + 7)
+                / 8;
+        for iy in 0..bh {
+            for ix in 0..bw {
+                let color = match bitmap.encoding {
+                    BitmapEncoding::Mono1 => {
+                        let bi = iy * stride + ix / 8;
+                        let bit = match bitmap.data.get(bi) {
+                            Some(byte) => (byte >> (7 - ix % 8)) & 1,
+                            None => 0, // out-of-range reads draw paper
+                        };
+                        match (bit, paper, ink) {
+                            (1, _, Some(ink)) => ink,
+                            (_, Some(paper), _) => paper,
+                            _ => continue, // unresolved theme: warned above
+                        }
+                    }
+                    BitmapEncoding::Rgba8 => {
+                        let o = (iy * bw + ix) * 4;
+                        match bitmap.data.get(o..o + 4) {
+                            Some(px) => Rgba::new(px[0], px[1], px[2], px[3] as f64 / 255.0),
+                            None => continue, // out-of-range pixels skip
+                        }
+                    }
+                };
+                for sj in 0..zoom {
+                    for si in 0..zoom {
+                        let i = dx0 + ix as i64 * zoom as i64 + si as i64;
+                        let j = dy0 + iy as i64 * zoom as i64 + sj as i64;
                         if i < 0 || j < 0 || i >= w || j >= h {
                             continue;
                         }
@@ -479,8 +522,20 @@ impl<'a> Painter<'a> {
                         let cx = (iu as f64 + 0.5) / self.scale as f64;
                         let cy = (ju as f64 + 0.5) / self.scale as f64;
                         if clip.contains(cx, cy) {
-                            self.fb
-                                .set(iu, ju, source_over(self.fb.pixel(iu, ju).unwrap(), rgba));
+                            if bitmap.encoding == BitmapEncoding::Mono1 {
+                                // opaque: overwrite (theme slots are opaque)
+                                self.fb.set(
+                                    iu,
+                                    ju,
+                                    [color.r, color.g, color.b, (color.a * 255.0).round() as u8],
+                                );
+                            } else {
+                                self.fb.set(
+                                    iu,
+                                    ju,
+                                    source_over(self.fb.pixel(iu, ju).unwrap(), color),
+                                );
+                            }
                         }
                     }
                 }
@@ -539,10 +594,14 @@ impl<'a> Painter<'a> {
                 }
                 other => self.warn_style("ui.rect", *style, other, "ui.rect.style"),
             },
-            DrawOp::Image { position, image } => match res.image(*image) {
-                Some(im) => self.blit_image(*position, &im),
+            DrawOp::Image {
+                position,
+                image,
+                scale,
+            } => match res.bitmap(*image) {
+                Some(bm) => self.paint_bitmap(*position, *scale, &bm),
                 None => self.warnings.push(format!(
-                    "draw ui.image references missing image {image}; skipped"
+                    "draw ui.image references missing bitmap {image}; skipped"
                 )),
             },
         }
@@ -926,14 +985,52 @@ mod tests {
     fn image_blits_one_logical_pixel_each() {
         let mut fb = Framebuffer::new(8, 8);
         let mut warns = Vec::new();
-        let mut img = Image::solid(2, 2, Rgba::new(255, 0, 0, 1.0));
-        img.pixels[0] = 0;
-        img.pixels[3] = 0; // top-left image pixel now transparent
-        painter(&mut fb, 2, &mut warns).blit_image(Point::new(2.0, 2.0), &img);
+        let mut img = Bitmap::solid(2, 2, Rgba::new(255, 0, 0, 1.0));
+        img.data[0] = 0;
+        img.data[3] = 0; // top-left bitmap pixel now transparent
+        painter(&mut fb, 2, &mut warns).paint_bitmap(Point::new(2.0, 2.0), 1, &img);
         let red = mask(&fb, Rgba::new(255, 0, 0, 1.0));
-        assert_eq!(red.len(), 3 * 4); // three image pixels × 2×2 device px
+        assert_eq!(red.len(), 3 * 4); // three bitmap pixels × 2×2 device px
         assert!(red.contains(&(6, 6)));
         assert!(!red.contains(&(4, 4)));
+    }
+
+    #[test]
+    fn bitmap_zoom_is_the_kx_expansion_and_mono1_resolves_the_theme() {
+        // A 2×1 mono1 bitmap, bit 1 then 0: at element scale 2 on a 2× device
+        // grid, each bitmap pixel is the exact 4×4 device block.
+        let mut fb = Framebuffer::new(16, 8);
+        let mut warns = Vec::new();
+        let mut p = painter(&mut fb, 2, &mut warns);
+        p.theme = Some(Theme::classic());
+        let bm = Bitmap {
+            width: 2,
+            height: 1,
+            encoding: BitmapEncoding::Mono1,
+            data: vec![0b1000_0000],
+        };
+        p.paint_bitmap(Point::new(1.0, 1.0), 2, &bm);
+        let theme = Theme::classic();
+        let ink = theme.slot(Color::Foreground).unwrap();
+        let paper = theme.slot(Color::Background).unwrap();
+        let ink_mask = mask(&fb, ink);
+        let paper_mask = mask(&fb, paper);
+        // the bitmap's 1 logical-pixel origin snap × the 2×2 zoom per pixel:
+        // ink at device x 2..6, paper at 6..10, both at y 2..6
+        assert_eq!(ink_mask.len(), 16);
+        assert_eq!(paper_mask.len(), 16);
+        assert!(
+            ink_mask
+                .iter()
+                .copied()
+                .all(|(i, j)| (2..6).contains(&i) && (2..6).contains(&j))
+        );
+        assert!(
+            paper_mask
+                .iter()
+                .copied()
+                .all(|(i, j)| (6..10).contains(&i) && (2..6).contains(&j))
+        );
     }
 
     #[test]

@@ -70,8 +70,8 @@
 //!   every Headline re-export — bless after each font iteration.
 
 use super::scene::{
-    Color, DrawOp, Id, Image, LineStyle, Message, Point, RectStyle, Rgba, Section, Size, Style,
-    TextStyle, Theme,
+    Bitmap, BitmapEncoding, Color, DrawOp, Id, LineStyle, Message, Point, RectStyle, Rgba, Section,
+    Size, Style, TextStyle, Theme,
 };
 use super::{Compositor, Framebuffer, font};
 
@@ -342,6 +342,7 @@ fn snap_fixture() -> Fixture {
         ops.push(DrawOp::Image {
             position: Point::new(x_snap + 72.0, y_snap),
             image: 40,
+            scale: 1,
         });
     }
     scene_log(
@@ -350,12 +351,13 @@ fn snap_fixture() -> Fixture {
         vec![
             Message::UploadStyle(10, Style::Text(text_style("harness", 8.0))),
             Message::UploadStyle(20, Style::Rect(fill_style())),
-            Message::UploadImage(
+            Message::UploadBitmap(
                 40,
-                Image {
+                Bitmap {
                     width: w,
                     height: h,
-                    pixels,
+                    encoding: BitmapEncoding::Rgba8,
+                    data: pixels,
                 },
             ),
         ],

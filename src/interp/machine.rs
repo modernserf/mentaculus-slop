@@ -1981,6 +1981,15 @@ impl Machine {
             ("bytes.hex.decode", 2) => builtins::bytes_hex_decode(self, args, cont),
             ("bytes.base64.encode", 2) => builtins::bytes_base64_encode(self, args, cont),
             ("bytes.base64.decode", 2) => builtins::bytes_base64_decode(self, args, cont),
+            // The bitmap family (ADR-0075): the authoring gate and the
+            // per-pixel pair over bitmap entities — reads through the task's
+            // read checkout, bounds violations fail, content violations
+            // throw (the bytes discipline with the ADR's authoring-gate
+            // split).
+            ("bitmap.of", 4) => builtins::bitmap_of(self, args, cont),
+            ("bitmap.get", 4) => builtins::bitmap_get(self, args, cont),
+            ("bitmap.set", 5) => builtins::bitmap_set(self, args, cont),
+            ("bitmap.put", 6) => builtins::bitmap_put(self, args, cont),
             // The parsing family (stdlib.md "Parsing", #43): span.of computes
             // the span value; parse.run invokes a parser value's wrapped
             // clause through call_clause (the store-clause splice mechanism);
@@ -2091,6 +2100,11 @@ impl Machine {
             // type and an unresolved argument both fail the predicate.
             ("int", 1) => builtins::type_check("int", self, args),
             ("float", 1) => builtins::type_check("float", self, args),
+            // The float→int conversion (ADR-0075's coordinate math): the
+            // greatest int ≤ f; non-float throws type_mismatch, inf/nan and
+            // out-of-range magnitudes throw (the int-overflow discipline —
+            // a float that floors outside the int range is not an int).
+            ("float.floor", 2) => builtins::float_floor(self, args, cont),
             ("string", 1) => builtins::type_check("string", self, args),
             ("bytes", 1) => builtins::type_check("bytes", self, args),
             ("map", 1) => builtins::type_check("map", self, args),

@@ -65,13 +65,13 @@
 //! of the reorder signature, so a capture-only change never reorders.
 
 use crate::emit::{
-    box_parts, capture_of, caret_of, color_of, float_of, floats2, ident_of, ints2, list_of, one,
-    point_of, prop, ref_id, require, size_of, string_of,
+    box_parts, capture_of, caret_of, color_of, float_of, floats2, ident_of, int_of, ints2, list_of,
+    one, point_of, prop, ref_id, require, size_of, string_of,
 };
 use crate::interp::machine::Machine;
 use crate::render::scene::{
-    Caret, Color, DrawOp, Id, Image, LineStyle, Message, Pattern, Point, RectStyle, Section, Size,
-    Style, TextStyle, Theme,
+    Bitmap, BitmapEncoding, Caret, Color, DrawOp, Id, LineStyle, Message, Pattern, Point,
+    RectStyle, Section, Size, Style, TextStyle, Theme,
 };
 use crate::value::Value;
 use std::collections::HashMap;
@@ -104,7 +104,7 @@ impl PartialEq for ShadowRes {
 pub(crate) enum Resource {
     Style(ShadowStyle),
     Pattern(Pattern),
-    Image(Image),
+    Bitmap(Bitmap),
     Theme(Theme),
 }
 
@@ -151,6 +151,7 @@ pub(crate) enum ShadowOp {
     Image {
         position: Point,
         image: ShadowRes,
+        scale: u32,
     },
 }
 
@@ -194,12 +195,17 @@ impl ShadowOp {
                 },
             ) => position == p && size == s && res(style, st),
             (
-                ShadowOp::Image { position, image },
+                ShadowOp::Image {
+                    position,
+                    image,
+                    scale,
+                },
                 ShadowOp::Image {
                     position: p,
                     image: i,
+                    scale: s,
                 },
-            ) => position == p && res(image, i),
+            ) => position == p && scale == s && res(image, i),
             _ => false,
         }
     }
@@ -467,11 +473,26 @@ fn resolve_op(m: &Machine, v: &Value) -> Result<ShadowOp, String> {
             &props_key(&props, m, "ui.image.position")?,
             "ui.image.position",
         )?;
-        let image = resolve_image(
+        let image = resolve_bitmap(
             m,
             ref_id(&props_key(&props, m, "ui.image.image")?, "ui.image.image")?,
         )?;
-        Ok(ShadowOp::Image { position, image })
+        // The zoom is optional: absent = 1 (ADR-0075 decision 6).
+        let scale = match prop(m, &props, "ui.image.scale")? {
+            Some(v) => {
+                let s = int_of(&v, "ui.image.scale")?;
+                if s < 1 {
+                    return Err(format!("ui.image.scale must be ≥ 1, got {s}"));
+                }
+                s as u32
+            }
+            None => 1,
+        };
+        Ok(ShadowOp::Image {
+            position,
+            image,
+            scale,
+        })
     } else {
         Err(format!(
             "children must be ui.section or ui.primitive members; unknown element head {head}"
@@ -502,30 +523,47 @@ fn resolve_pattern(m: &Machine, entity: uuid::Uuid) -> Result<ShadowRes, String>
     })
 }
 
-fn resolve_image(m: &Machine, entity: uuid::Uuid) -> Result<ShadowRes, String> {
+fn resolve_bitmap(m: &Machine, entity: uuid::Uuid) -> Result<ShadowRes, String> {
     let [width, height] = ints2(
-        &require(m, entity, "image.size", "image size")?,
-        "image size",
+        &require(m, entity, "bitmap.size", "bitmap size")?,
+        "bitmap size",
     )?;
     let width = width as u32;
     let height = height as u32;
-    let pixels = require(m, entity, "image.data", "image")?
+    let (head, items) = box_parts(&require(m, entity, "bitmap.encoding", "bitmap encoding")?)?;
+    if !items.is_empty() {
+        return Err("bitmap encoding: expected a 0-item bitmap.encoding case box".into());
+    }
+    let encoding = match m.idents.name(&head) {
+        Some("bitmap.encoding.mono1") => BitmapEncoding::Mono1,
+        Some("bitmap.encoding.rgba8") => BitmapEncoding::Rgba8,
+        _ => {
+            return Err(
+                "bitmap encoding: the case is not a debuting bitmap.encoding member".into(),
+            );
+        }
+    };
+    let data = require(m, entity, "bitmap.data", "bitmap")?
         .resolve_bytes()
-        .map_err(|_| "image data must be bytes")?
+        .map_err(|_| "bitmap data must be bytes")?
         .to_vec();
-    let need = width as usize * height as usize * 4;
-    if pixels.len() != need {
+    let need = match encoding {
+        BitmapEncoding::Mono1 => (width as usize).div_ceil(8) * height as usize,
+        BitmapEncoding::Rgba8 => width as usize * height as usize * 4,
+    };
+    if data.len() != need {
         return Err(format!(
-            "image data is {} bytes, expected {need} ({width}×{height} RGBA8)",
-            pixels.len()
+            "bitmap data is {} bytes, expected {need} ({width}×{height}, {encoding:?})",
+            data.len()
         ));
     }
     Ok(ShadowRes {
         entity,
-        content: Resource::Image(Image {
+        content: Resource::Bitmap(Bitmap {
             width,
             height,
-            pixels,
+            encoding,
+            data,
         }),
     })
 }
@@ -684,9 +722,9 @@ impl<'a> Walk<'a> {
                 id.expect("patterns carry ids"),
                 p.clone(),
             )),
-            Resource::Image(i) => self.msgs.push(Message::UploadImage(
-                id.expect("images carry ids"),
-                i.clone(),
+            Resource::Bitmap(b) => self.msgs.push(Message::UploadBitmap(
+                id.expect("bitmaps carry ids"),
+                b.clone(),
             )),
             Resource::Theme(t) => self.msgs.push(Message::SetTheme(*t)),
         }
@@ -767,9 +805,14 @@ impl<'a> Walk<'a> {
                 size: *size,
                 style: self.id_of(style),
             },
-            ShadowOp::Image { position, image } => DrawOp::Image {
+            ShadowOp::Image {
+                position,
+                image,
+                scale,
+            } => DrawOp::Image {
                 position: *position,
                 image: self.id_of(image),
+                scale: *scale,
             },
         }
     }
@@ -1148,6 +1191,22 @@ pub(crate) mod builders {
         )
     }
 
+    /// An `ui.image` element over `entity` at `(x, y)`, the zoom optional
+    /// (absent = 1, ADR-0075 decision 6).
+    pub(crate) fn image(m: &Machine, x: f64, y: f64, entity: &str, scale: Option<i64>) -> Value {
+        let mut items = vec![
+            (key(m, "ui.image.position"), pos(m, x, y)),
+            (key(m, "ui.image.image"), key(m, entity)),
+        ];
+        if let Some(s) = scale {
+            items.push((key(m, "ui.image.scale"), Value::int(s)));
+        }
+        Value::box_(
+            ident_of(m, "ui.image").expect("defined"),
+            vec![props(m, items)],
+        )
+    }
+
     /// A plain sub-section at `(x, y)`, `40×30`.
     pub(crate) fn sub(m: &Machine, x: f64, y: f64, children: Vec<Value>) -> Value {
         section(
@@ -1252,7 +1311,7 @@ mod tests {
             .map(|m| match m {
                 Message::UploadStyle(id, _) => ("upload_style", *id),
                 Message::UploadPattern(id, _) => ("upload_pattern", *id),
-                Message::UploadImage(id, _) => ("upload_image", *id),
+                Message::UploadBitmap(id, _) => ("upload_bitmap", *id),
                 Message::SetTheme(_) => ("set_theme", 0),
                 Message::SetFocus(_) => ("set_focus", 0),
                 Message::UpsertSection(s) => ("upsert", s.id),
@@ -1630,6 +1689,38 @@ mod tests {
             other => panic!("expected a rect style re-upload, got {other:?}"),
         }
         assert_paint_equal(&[first, delta].concat(), &fresh_m);
+    }
+
+    #[test]
+    fn image_scale_change_redraws_without_reupload() {
+        let m = demo_machine();
+        let mut rec = Reconciler::new();
+        let a = tree(&m, vec![image(&m, 2.0, 2.0, "demo.gradient", None)]);
+        let first = rec.reconcile(&m, &a).expect("first emission");
+        // the absent scale resolves to 1; the first emission uploads the
+        // bitmap resource once (theme, the structural upsert, the resource
+        // upload at reference, the draw)
+        assert_eq!(
+            shape(&first),
+            vec![
+                ("set_theme", 0),
+                ("upsert", 1),
+                ("upload_bitmap", 2),
+                ("draw", 1)
+            ]
+        );
+        // the explicit same scale is content-identical: no delta at all —
+        // the op matches (position + scale + entity ref) and the resource
+        // refresh reuses the upload
+        let b = tree(&m, vec![image(&m, 2.0, 2.0, "demo.gradient", Some(1))]);
+        let delta = rec.reconcile(&m, &b).expect("delta");
+        assert_eq!(shape(&delta), vec![]);
+        // a scale change redraws the op — the resource content is unchanged,
+        // so no re-upload rides it (ADR-0075 decision 6: a scale change is
+        // an op replacement, not a resource event)
+        let c = tree(&m, vec![image(&m, 2.0, 2.0, "demo.gradient", Some(2))]);
+        let delta = rec.reconcile(&m, &c).expect("delta");
+        assert_eq!(shape(&delta), vec![("draw", 1)]);
     }
 
     #[test]

@@ -239,30 +239,50 @@ pub enum Style {
     Rect(RectStyle),
 }
 
-/// An image resource. Provisional pending DESIGN.md #26 (image encoding is
-/// open): raw RGBA8 pixel data with dimensions, one image pixel per logical
-/// pixel.
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub struct Image {
-    pub width: u32,
-    pub height: u32,
-    /// `width * height` RGBA8 pixels, row-major, top-left first.
-    pub pixels: Vec<u8>,
+/// The pixel encodings a bitmap resource may carry (ADR-0075 decision 3) —
+/// the protocol's decoding key; the glossary `bitmap.encoding.*` cases are
+/// the contract's home, each pinning its packing in db.doc.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum BitmapEncoding {
+    /// 1 bit per pixel, the mask case — the `pattern` packing: row-major,
+    /// top-left origin, rows padded to whole bytes (stride = ceil(width/8)),
+    /// MSB-first; bit 1 = ink. No colors stored: 0 resolves to the theme's
+    /// background slot and 1 to the foreground slot at draw time (ADR-0002),
+    /// so theme changes recolor every mono1 bitmap free.
+    Mono1,
+    /// 4 bytes per pixel, R, G, B, A in that order — straight alpha,
+    /// composited source-over at paint with rounded 8-bit arithmetic.
+    Rgba8,
 }
 
-impl Image {
-    /// A solid RGBA8 image, for tests and demos.
+/// A bitmap resource (ADR-0075): the uploaded form of a `bitmap` entity —
+/// headerless pixel payload plus its dimensions and encoding. Length is
+/// exactly stride × height per `encoding`'s contract; the emitter checks it
+/// at upload and the renderer tolerates out-of-range reads (they draw
+/// paper) so a malformed store can never blank a card.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Bitmap {
+    pub width: u32,
+    pub height: u32,
+    pub encoding: BitmapEncoding,
+    /// The packed bytes, per `encoding`'s contract.
+    pub data: Vec<u8>,
+}
+
+impl Bitmap {
+    /// A solid RGBA8 bitmap, for tests and demos.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn solid(width: u32, height: u32, rgba: Rgba) -> Self {
         let px = width as usize * height as usize;
-        let mut pixels = Vec::with_capacity(px * 4);
+        let mut data = Vec::with_capacity(px * 4);
         for _ in 0..px {
-            pixels.extend_from_slice(&[rgba.r, rgba.g, rgba.b, (rgba.a * 255.0).round() as u8]);
+            data.extend_from_slice(&[rgba.r, rgba.g, rgba.b, (rgba.a * 255.0).round() as u8]);
         }
-        Image {
+        Bitmap {
             width,
             height,
-            pixels,
+            encoding: BitmapEncoding::Rgba8,
+            data,
         }
     }
 }
@@ -348,9 +368,14 @@ pub enum DrawOp {
         size: Size,
         style: Id,
     },
-    /// An image anchored at `position`'s top-left corner (glossary
-    /// `ui.image`), drawn 1 image pixel per logical pixel.
-    Image { position: Point, image: Id },
+    /// A bitmap anchored at `position`'s top-left corner (glossary
+    /// `ui.image`), integer-zoomed: each bitmap pixel covers `scale` logical
+    /// pixels (absent scale = 1; ADR-0075 decision 6).
+    Image {
+        position: Point,
+        image: Id,
+        scale: u32,
+    },
 }
 
 /// A display-protocol message in the Mentaculus → browser direction
@@ -364,12 +389,12 @@ pub enum DrawOp {
 /// SetFocus in the log *is* the focus.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Message {
-    /// Resource upload — styles, patterns, and images by id; uploading over
+    /// Resource upload — styles, patterns, and bitmaps by id; uploading over
     /// an existing id replaces it (shared resources referenced by render
     /// messages).
     UploadStyle(Id, Style),
     UploadPattern(Id, Pattern),
-    UploadImage(Id, Image),
+    UploadBitmap(Id, Bitmap),
     /// Sets (replaces) the current theme; slot selectors resolve against it
     /// at draw time (ADR-0002). The global selection mechanism is open
     /// (DESIGN.md #28).

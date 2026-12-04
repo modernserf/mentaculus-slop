@@ -99,6 +99,9 @@ pub struct DemoSeed {
     /// morph presenting it through `repl.session.view`.
     pub repl_session: uuid::Uuid,
     pub repl: uuid::Uuid,
+    /// The bitmap editor (ADR-0075): the specimen and the editor morph.
+    pub icon: uuid::Uuid,
+    pub bitmap_editor: uuid::Uuid,
 }
 
 /// The glossary source, bundled into the binary. The browser shell's
@@ -1714,6 +1717,8 @@ pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
         inspector: id(m, "demo.morph.chrome")?,
         repl_session: id(m, "demo.repl.session")?,
         repl: id(m, "demo.morph.repl")?,
+        icon: id(m, "demo.icon")?,
+        bitmap_editor: id(m, "demo.morph.graphics.bitmap.editor")?,
     })
 }
 
@@ -3551,6 +3556,108 @@ mod tests {
     }
 
     #[test]
+    fn the_bitmap_editor_paints_end_to_end() {
+        // ADR-0075's editor end to end: a canvas press paints through the
+        // log (one demo.bitmap.paint command per delivered press or move,
+        // the Bresenham segment folded through bitmap.put), a fast diagonal
+        // drag connects across the coalesced move, the release lifts the
+        // stroke cursor, and the eraser paints 0.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        navigate_to_graphics(&mut d, &seed);
+        d.render().expect("render");
+        let data_attr = id(&d.machine, "bitmap.data").expect("ident");
+        let bit = |m: &crate::interp::machine::Machine, x: usize, y: usize| -> i64 {
+            let data = m
+                .checkout
+                .attr_values(seed.icon, data_attr)
+                .into_iter()
+                .next()
+                .expect("the specimen carries data");
+            let bytes = match &*data.0 {
+                crate::value::ValueData::Bytes(b) => b.clone(),
+                other => panic!("bitmap data must be bytes, got {other:?}"),
+            };
+            ((bytes[y * 4 + x / 8] >> (7 - x % 8)) & 1) as i64
+        };
+        // the untouched specimen: the canvas pixel (2, 2) is paper
+        assert_eq!(bit(&d.machine, 2, 2), 0);
+
+        // Deliveries address the morph's frame with frame-local points: the
+        // 8× zoom maps frame point (px·8, py·8) to pixel (px, py), the
+        // handler flooring — a point inside the pixel paints it.
+        let editor_frame = d.frame_of[&seed.bitmap_editor];
+        let point = |ev: EventKind| Event {
+            section: editor_frame,
+            kind: ev,
+        };
+
+        // press at frame (20.5, 12.5): pixel (2, 1), one paint command
+        d.deliver(&point(EventKind::PointerDown(render::Point::new(
+            20.5, 12.5,
+        ))))
+        .expect("delivery runs")
+        .delivered_or_panic();
+        assert_eq!(bit(&d.machine, 2, 1), 1, "the press paints (2, 1)");
+
+        // a fast diagonal drag to frame (100.5, 60.5): pixel (12, 7) -- the
+        // move arrives coalesced, the handler connects (2, 1) -> (12, 7),
+        // so the mid line pixel (7, 4) is inked by the connect
+        d.deliver(&point(EventKind::PointerMove(render::Point::new(
+            100.5, 60.5,
+        ))))
+        .expect("delivery runs")
+        .delivered_or_panic();
+        assert_eq!(bit(&d.machine, 12, 7), 1, "the drag paints (12, 7)");
+        assert_eq!(bit(&d.machine, 7, 4), 1, "the connect inks (7, 4)");
+
+        // the release lifts the stroke cursor
+        d.deliver(&point(EventKind::PointerUp(render::Point::new(
+            100.5, 60.5,
+        ))))
+        .expect("delivery runs")
+        .delivered_or_panic();
+        let last_attr = id(&d.machine, "demo.bitmap.editor.last").expect("ident");
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(seed.bitmap_editor, last_attr)
+                .is_empty(),
+            "the release lifts the cursor"
+        );
+
+        // the authoritative render carries the bitmap at the stored zoom:
+        // the canvas emits one ui.image op with scale 8 (the grid lines and
+        // the tool label beside it)
+        let image_op = d.log().iter().find_map(|m| match m {
+            Message::Draw { ops, .. } => ops.iter().find_map(|op| match op {
+                crate::render::scene::DrawOp::Image { image, scale, .. } if *scale == 8 => {
+                    Some(*image)
+                }
+                _ => None,
+            }),
+            _ => None,
+        });
+        assert!(
+            image_op.is_some(),
+            "the editor renders a bitmap at the stored 8× zoom"
+        );
+
+        // the tool toggle: the eraser paints 0 through the same flow
+        let toggle = Value::box_(
+            id(&d.machine, "demo.bitmap.editor.toggle").expect("ident"),
+            vec![Value::box_(seed.bitmap_editor, Vec::new())],
+        );
+        machinery_execute(&mut d.machine, toggle).expect("the toggle commits");
+        d.deliver(&point(EventKind::PointerDown(render::Point::new(
+            124.0, 124.0,
+        ))))
+        .expect("delivery runs")
+        .delivered_or_panic();
+        assert_eq!(bit(&d.machine, 15, 15), 0, "the eraser paints 0");
+    }
+
     fn the_ring_resizes_end_to_end() {
         // ADR-0074 end to end: select mode, a band press on the selected
         // morph's ring, the release committing one resized — the delivery

@@ -1500,9 +1500,31 @@ fn glossary_entry_count() {
     // 1 more for the standard value view: value.view (any value as one
     // string.render line — the universal fallback the more specific views
     // refine; the values gallery board's flip common denominator)
+    // 9 more for ADR-0075, the bitmap values: bitmap (the attrs-only schema,
+    // the pattern shape) and its three attrs (bitmap.size, bitmap.data, and
+    // bitmap.encoding — the attr punned with its enum-type schema per the
+    // repl.entry.kind precedent), the two debuting encoding cases
+    // (bitmap.encoding.mono1/rgba8), and the three builtins (bitmap.of the
+    // authoring gate, bitmap.get/bitmap.set the per-pixel pair)
+    // −3 +1 net for ADR-0075's paint path: the provisional image entries
+    // (image, image.data, image.size — question #26's placeholders) retire
+    // onto the bitmap vocabulary, and ui.image.scale joins (the integer
+    // zoom); ui.image.image retargets to bitmap()
+    // 3 more for ADR-0075's views: bitmap.view (the standard read-only view)
+    // and bitmap.view.scale (its zoom extra data), plus float.floor (the
+    // float→int conversion the pixel editor's coordinate math rides)
+    // 1 more for ADR-0075's performance pass: bitmap.put (the pure
+    // value-level paint — the fold the segment-stroke command rides, so a
+    // multi-pixel batch never hand-packs a per-pixel fold)
+    // 3 more for ADR-0068's performance amendment: ui.screen.history (the
+    // maintained [H, p] model datom -- the per-render full-log replay of the
+    // demo nav derivation cost one scheduler fork per stamp and grew with
+    // every committed command), ui.screen.history.kind (the move params key
+    // naming the navigation head), and ui.screen.advance (the incremental
+    // step, demo.nav.replay's fold promoted)
     assert_eq!(
         entries.len(),
-        406,
+        420,
         "glossary entry count changed; update this test deliberately"
     );
 }

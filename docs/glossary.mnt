@@ -348,6 +348,419 @@ apply(
     end
 )
 
+bitmap(
+    db.id("01a24298-ac53-7531-b0d0-1c6479d4732f")
+    db.doc([
+        text.para([
+            "A pixel-grid value: ", text.code("bitmap.size"), " gives the pixel dimensions, ", text.code("bitmap.encoding"), " the pixel format, and ", text.code("bitmap.data"), " the packed bytes -- icons, sprites, and pixel art as database content (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            ", resolving DESIGN.md question #26)."
+        ])
+        text.para([
+            "An attrs-only entity like ",
+            text.link(pattern()),
+            " -- no db.shape, referenced by id (the shared-resource model). The data is headerless pixel payload: dimensions and encoding travel as attrs, so metadata is queryable without decoding bytes. The packing contract is the pinned ",
+            text.link(pattern()),
+            " packing -- row-major, top-left origin, rows padded to whole bytes, MSB-first -- with length exactly stride × height: ",
+            text.code("bitmap.of"),
+            " is the authoring gate, ",
+            text.code("bitmap.get"),
+            " and ",
+            text.code("bitmap.set"),
+            " the per-pixel vocabulary, ",
+            text.code("ui.image"),
+            " the renderer."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema.attr_required(bitmap.size())
+    db.schema.attr_required(bitmap.encoding())
+    db.schema.attr_required(bitmap.data())
+)
+
+bitmap.size(
+    db.id("01a24298-ac53-7531-b0d0-1c65b5e69b3b")
+    db.doc([
+        text.para([
+            "The pixel dimensions of a ",
+            text.code("bitmap"),
+            " as ",
+            text.code("[width, height]"),
+            " -- pixel counts are ints, the ",
+            text.code("pattern.size"),
+            " precedent, not the float ",
+            text.code("size()"),
+            " geometry type."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type([int(), int()])
+    db.constraint(db.constraint.one())
+)
+
+bitmap.data(
+    db.id("01a24299-9318-7176-a05d-848a2d7939b1")
+    db.doc([
+        text.para([
+            "The byte representation of a ",
+            text.code("bitmap"),
+            "'s pixels -- headerless payload packed per ",
+            text.code("bitmap.encoding"),
+            "'s contract, length exactly stride × height (",
+            text.code("bitmap.of"),
+            " is the authoring gate). The ",
+            text.code("pattern.data"),
+            " sibling."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(bytes())
+    db.constraint(db.constraint.one())
+)
+
+bitmap.encoding(
+    db.id("01a24298-ac53-7531-b0d0-1c661a5e1604")
+    db.doc([
+        text.para([
+            "A ",
+            text.code("bitmap"),
+            "'s pixel format, and the enum its values are members of -- one ident in both roles, the ",
+            text.link(repl.entry.kind()),
+            " pun: an attr whose ",
+            text.code("db.attr.type"),
+            " names the enum-type schema declared on the same entity. A value is a 0-item case box; the case's db.doc pins the packing contract its bytes follow. The cases: ",
+            text.code("bitmap.encoding.mono1()"),
+            " and ",
+            text.code("bitmap.encoding.rgba8()"),
+            " (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            "); indexed and grayscale cases join when consumers appear."
+        ])
+    ])
+    db.schema(db.attr())
+    db.schema(db.schema())
+    db.attr.type(bitmap.encoding())
+    db.constraint(db.constraint.one())
+)
+
+bitmap.encoding.mono1(
+    db.id("01a24298-ac53-7531-b0d0-1c67dde195fd")
+    db.doc([
+        text.para([
+            "The 1-bit encoding: one bit per pixel, the mask case. The ",
+            text.code("pattern"),
+            " packing -- row-major from the top-left, rows padded to whole bytes (stride = ceil(width / 8)), MSB-first -- with bit 1 = ink, set bit paints."
+        ])
+        text.para([
+            "No colors are stored: the mapping is a render decision resolved at draw time, default 0 → ",
+            text.code("color.background()"),
+            ", 1 → ",
+            text.code("color.foreground()"),
+            " -- theme changes recolor every mono1 bitmap free (",
+            text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
+            "). The pixel unit for ",
+            text.code("bitmap.get"),
+            " and ",
+            text.code("bitmap.set"),
+            " is the int 0 or 1."
+        ])
+    ])
+    db.schema(bitmap.encoding())
+)
+
+bitmap.encoding.rgba8(
+    db.id("01a24298-ac53-7531-b0d0-1c68785d1c8e")
+    db.doc([
+        text.para([
+            "The full-color encoding: four bytes per pixel, R, G, B, A in that order -- straight alpha, composited source-over at paint time with rounded 8-bit arithmetic. Width × height × 4 bytes exactly, no padding."
+        ])
+        text.para([
+            "The pixel unit for ",
+            text.code("bitmap.get"),
+            " and ",
+            text.code("bitmap.set"),
+            " is the ",
+            text.code("[r, g, b, a]"),
+            " channel list in data's own units (bytes); the ",
+            text.code("color.rgba"),
+            " reading is the caller's one-line conversion."
+        ])
+    ])
+    db.schema(bitmap.encoding())
+)
+
+bitmap.of(
+    db.doc([
+        text.para([
+            "The authoring gate: ",
+            text.code("bitmap.of(out, size, encoding, data)"),
+            " unifies out with data iff the triple satisfies the packing invariant -- the validation gate a write site runs before asserting ",
+            text.code("bitmap.data"),
+            " (with ",
+            text.code("_"),
+            " in the slot it reads as a pure validation). Malformed slots and a length violation throw ",
+            text.code("db.error.type_mismatch"),
+            " (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            " decision 2) -- renderers tolerate malformed data, but nothing writes through unvalidated."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        bitmap.of(data, [3, 2], bitmap.encoding.mono1(), $A0_80)
+        test.eq(data, $A0_80)
+        test.fail(bitmap.of($01, [3, 2], bitmap.encoding.mono1(), $A0_80))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bitmap.data of length 24"), test.eq(got1, "bytes of length 2") end,
+            [bitmap.of(probe1, [3, 2], bitmap.encoding.rgba8(), $A0_80)])
+    end
+)
+
+bitmap.put(
+    db.doc([
+        text.para([
+            "The pure value-level paint: ",
+            text.code("bitmap.put(out, size, encoding, data, pixels, v)"),
+            " unifies out with data re-packed with every pixel in pixels set to v -- the fold a segment-stroke command rides, so a multi-pixel batch never hand-packs byte arithmetic (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            " decision 8's amendment). Pixels are ",
+            text.code("[x, y]"),
+            " int pairs; the value slot is per encoding (mono1 the int 0 or 1, rgba8 the ",
+            text.code("[r, g, b, a]"),
+            " channel list)."
+        ])
+        text.para([
+            "Any out-of-bounds pixel fails the predicate -- the veto is the editor's decline (the handler pre-clips, and a line between in-bounds endpoints stays in bounds); malformed inputs throw ",
+            text.code("db.error.type_mismatch"),
+            "; an empty list unifies out with data unchanged. The entity-reading ",
+            text.code("bitmap.set"),
+            " is the single-pixel sibling; ",
+            text.code("map.put"),
+            " the value-level-update precedent."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        bitmap.put(next, [3, 2], bitmap.encoding.mono1(), $80_80, [[2, 1], [0, 0]], 1)
+        test.eq(next, $80_A0)
+        bitmap.put(same, [3, 2], bitmap.encoding.mono1(), $80_80, [], 1)
+        test.eq(same, $80_80)
+        bitmap.put(erase, [3, 2], bitmap.encoding.mono1(), $A0_A0, [[0, 0]], 0)
+        test.eq(erase, $20_A0)
+        test.fail(bitmap.put(x, [3, 2], bitmap.encoding.mono1(), $80_80, [[9, 9]], 1))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0 or 1"), test.eq(got1, "int") end,
+            [bitmap.put(probe1, [3, 2], bitmap.encoding.mono1(), $80_80, [[0, 0]], 7)])
+    end
+)
+
+bitmap.get(
+    db.doc([
+        text.para([
+            "The pixel value: ",
+            text.code("bitmap.get(v, bmp, x, y)"),
+            " -- coordinates 0-based, x right / y down from the top-left (the UI orientation). The pixel unit per encoding: ",
+            text.code("bitmap.encoding.mono1()"),
+            " the int 0 or 1, ",
+            text.code("bitmap.encoding.rgba8()"),
+            " the ",
+            text.code("[r, g, b, a]"),
+            " channel list -- each encoding case's db.doc pins its unit."
+        ])
+        text.para([
+            "Negative or out-of-bounds coordinates fail the predicate (the ",
+            text.code("bytes.at"),
+            " bound discipline); a non-bitmap operand or malformed entity content throws ",
+            text.code("db.error.type_mismatch"),
+            ". See ",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            "."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        uuid.now(b)
+        db.transact(_, [
+            [b, bitmap.size(), [3, 2]]
+            [b, bitmap.encoding(), bitmap.encoding.mono1()]
+            [b, bitmap.data(), $A0_80]
+        ])
+        bitmap.get(ink, b, 0, 0)
+        test.eq(ink, 1)
+        bitmap.get(paper, b, 1, 0)
+        test.eq(paper, 0)
+        bitmap.get(last, b, 2, 0)
+        test.eq(last, 1)
+        bitmap.get(row1, b, 0, 1)
+        test.eq(row1, 1)
+        test.fail(bitmap.get(x, b, 3, 0))
+        test.fail(bitmap.get(x, b, 0, 2))
+        test.fail(bitmap.get(x, b, -1, 0))
+        uuid.now(bad)
+        db.transact(_, [
+            [bad, bitmap.size(), [3, 2]]
+            [bad, bitmap.encoding(), bitmap.encoding.mono1()]
+            [bad, bitmap.data(), $A0]
+        ])
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bitmap.data of length 2"), test.eq(got1, "bytes of length 1") end,
+            [bitmap.get(probe1, bad, 0, 0)])
+    end
+)
+
+bitmap.set(
+    db.doc([
+        text.para([
+            "The pure update: ",
+            text.code("bitmap.set(out, bmp, x, y, v)"),
+            " unifies out with ",
+            text.code("bmp"),
+            "'s data re-packed with the pixel at (x, y) set to v -- values are immutable, nothing writes; the caller asserts the new bytes (the pixel editor's paint command does, one command per pixel). The value slot is per encoding: mono1 the int 0 or 1, rgba8 the ",
+            text.code("[r, g, b, a]"),
+            " channel list, each channel a byte."
+        ])
+        text.para([
+            "Out-of-bounds coordinates fail the predicate -- the editor's off-canvas moves decline as empty batches (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "'s no-op suppression); a wrong-shape or out-of-range value throws ",
+            text.code("db.error.type_mismatch"),
+            ". See ",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            "."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        uuid.now(b)
+        db.transact(_, [
+            [b, bitmap.size(), [3, 2]]
+            [b, bitmap.encoding(), bitmap.encoding.mono1()]
+            [b, bitmap.data(), $A0_80]
+        ])
+        bitmap.set(next, b, 1, 0, 1)
+        test.eq(next, $E0_80)
+        bitmap.set(clear, b, 0, 0, 0)
+        test.eq(clear, $20_80)
+        bitmap.set(same, b, 0, 0, 1)
+        test.eq(same, $A0_80)
+        test.fail(bitmap.set(x, b, 3, 0, 1))
+        test.fail(bitmap.set(x, b, 0, -1, 1))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0 or 1"), test.eq(got1, "int") end,
+            [bitmap.set(probe1, b, 0, 0, 7)])
+        uuid.now(px)
+        db.transact(_, [
+            [px, bitmap.size(), [2, 1]]
+            [px, bitmap.encoding(), bitmap.encoding.rgba8()]
+            [px, bitmap.data(), $FF_00_00_FF_00_FF_00_FF]
+        ])
+        bitmap.set(blue, px, 0, 0, [0, 0, 255, 255])
+        test.eq(blue, $00_00_FF_FF_00_FF_00_FF)
+        bitmap.get(check, px, 1, 0)
+        test.eq(check, [0, 255, 0, 255])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "0-255"), test.eq(got2, "int") end,
+            [bitmap.set(probe2, px, 0, 0, [0, 0, 300, 255])])
+    end
+)
+
+bitmap.view(
+    db.id("01a242b8-878a-775b-8ac7-5fe5fb6fb647")
+    db.doc([
+        text.para([
+            "The standard read-only view of a ",
+            text.code("bitmap"),
+            " value: the morph's ",
+            text.code("ui.morph.value"),
+            " renders as one ",
+            text.code("ui.image"),
+            " at the frame's origin, integer-zoomed by the morph's ",
+            text.code("bitmap.view.scale"),
+            " extra data (absent = 1) -- the compositor decodes the bitmap and resolves theme slots and palettes at paint time (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            " decision 7)."
+        ])
+        text.para([
+            "Captures nothing -- no capture set, no ",
+            text.code("ui.view.handle"),
+            " -- read-only and event-transparent (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "), the standard-view posture. The pixel-editing view is the demo's ",
+            text.code("demo.editor.bitmap"),
+            " (the demo.editor reference-field precedent), promoting to a standard editor view when a second consumer appears."
+        ])
+    ])
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.size(), size(fw, fh))
+        db.datom(morph, ui.morph.value(), bmp)
+        db.datom(bmp, bitmap.size(), [w, h])
+        try db.datom(morph, bitmap.view.scale(), zoom)
+        then s = zoom
+        else s = 1
+        end
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(fw, fh)
+            },
+            [
+                ui.image(
+                    {
+                        ui.image.position() => ui.position(0.0, 0.0)
+                        ui.image.image() => bmp
+                        ui.image.scale() => s
+                    }
+                )
+            ]
+        )
+    end
+
+    test()::
+        uuid.now(bmp)
+        db.transact(_, [
+            [bmp, bitmap.size(), [3, 2]]
+            [bmp, bitmap.encoding(), bitmap.encoding.mono1()]
+            [bmp, bitmap.data(), $A0_80]
+        ])
+        uuid.now(morph)
+        db.transact(_, [
+            [morph, ui.morph.view(), bitmap.view()]
+            [morph, ui.morph.value(), bmp]
+            [morph, ui.morph.size(), size(300.0, 200.0)]
+            [morph, bitmap.view.scale(), 4]
+        ])
+        db.datom(bitmap.view(), ui.view.render(), clause)
+        apply([tree, morph], clause)
+        ui.section(props, kids) = tree
+        map.get(ok(nil), props, ui.section.size())
+        test.eq(nil, ui.size(300.0, 200.0))
+        list.first(img, kids)
+        ui.image(img_props) = img
+        map.get(ok(img_ref), img_props, ui.image.image())
+        test.eq(img_ref, bmp)
+        map.get(ok(zoom), img_props, ui.image.scale())
+        test.eq(zoom, 4)
+    end
+)
+
+bitmap.view.scale(
+    db.id("01a242b8-878a-775b-8ac7-5fe6f0f768e5")
+    db.doc([
+        text.para([
+            "A ",
+            text.code("bitmap.view"),
+            " morph's integer zoom extra data: each bitmap pixel draws scale × scale logical pixels; absent = 1 -- the ",
+            text.code("ui.image.scale"),
+            " prop the render clause supplies from it (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            " decision 7)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+)
+
 boolean(
     db.id("01a1f02b-1fe5-7088-a294-e2b3a9639c2f")
     db.doc([
@@ -3303,37 +3716,32 @@ float(
     end
 )
 
-image(
-    db.id("01a1f02b-1fe5-7088-a294-e2a0a50399d1")
+float.floor(
     db.doc([
         text.para([
-            "An image value: pixel data plus enough metadata to draw it. Its encoding -- e.g. PNG vs. raw bytes with separate metadata -- is open. (Tracked in DESIGN.md as question #26.) No db.shape: the encoding is undecided."
+            "The greatest int ≤ f: ", text.code("float.floor(out, f)"), " -- the float→int conversion (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            "'s coordinate math: a pointer position divided by the zoom, floored to the pixel). A non-float input throws ",
+            text.code("db.error.type_mismatch(\"float\", received)"),
+            "; inf, nan, and magnitudes that floor outside the int range throw (the int-overflow discipline -- a float with no representable floor has no int to bind). Always exactly one solution for a finite in-range float. See ",
+            text.link("stdlib.md § Bitmaps", ["Bitmaps in stdlib.md"]),
+            "."
         ])
     ])
-)
+    db.schema(predicate.builtin())
 
-image.data(
-    db.id("01a1f02b-1fe5-7088-a294-e2edd9c9a411")
-    db.doc([
-        text.para([
-            "Provisional harness encoding pending question #26: an image's pixels as raw RGBA8 bytes, row-major, top-left first -- four bytes per pixel. A real encoding (PNG, or bytes plus metadata) supersedes this."
-        ])
-    ])
-    db.schema(db.attr())
-    db.attr.type(bytes())
-    db.constraint(db.constraint.one())
-)
-
-image.size(
-    db.id("01a1f02b-1fe5-7088-a294-e2ec6122b53a")
-    db.doc([
-        text.para([
-            "Provisional harness encoding pending question #26 (the image encoding is undecided): an image's pixel dimensions as [width, height], in logical pixels -- one image pixel per logical pixel at draw time."
-        ])
-    ])
-    db.schema(db.attr())
-    db.attr.type([int(), int()])
-    db.constraint(db.constraint.one())
+    test()::
+        float.floor(low, 12.5)
+        test.eq(low, 12)
+        float.floor(neg, -1.5)
+        test.eq(neg, -2)
+        float.floor(exact, 8.0)
+        test.eq(exact, 8)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "float"), test.eq(got1, "string") end,
+            [float.floor(probe1, "x")])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "int-representable float"), test.eq(got2, "float") end,
+            [float.floor(probe2, inf)])
+    end
 )
 
 int(
@@ -8875,16 +9283,20 @@ ui.image.image(
     db.doc([
         text.para([
             "The ",
-            text.code("image"),
+            text.code("bitmap"),
             " entity an ",
             text.code("ui.image"),
-            " entity draws. Provisional harness vocabulary -- see ",
+            " entity draws -- the compositor decodes it per ",
+            text.code("bitmap.encoding"),
+            " and resolves theme slots and palettes at paint time (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            " decision 6). Provisional harness vocabulary -- see ",
             text.code("ui.section.position"),
             "."
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(image())
+    db.attr.type(bitmap())
     db.constraint(db.constraint.one())
 )
 
@@ -8894,7 +9306,9 @@ ui.image.position(
         text.para([
             "Where an ",
             text.code("ui.image"),
-            " entity's top-left corner sits, in its section's local frame; image pixels draw one per logical pixel. Provisional harness vocabulary -- see ",
+            " entity's top-left corner sits, in its section's local frame; each bitmap pixel draws ",
+            text.code("ui.image.scale"),
+            " logical pixels on a side (1 at the default). Provisional harness vocabulary -- see ",
             text.code("ui.section.position"),
             "."
         ])
@@ -8902,6 +9316,23 @@ ui.image.position(
     db.schema(db.attr())
     db.attr.type(ui.position())
     db.constraint(db.constraint.one())
+)
+
+ui.image.scale(
+    db.id("01a242a6-936e-77db-9db8-9a80f55a4a40")
+    db.doc([
+        text.para([
+            "The integer zoom of an ",
+            text.code("ui.image"),
+            " entity: each bitmap pixel covers scale × scale logical pixels; absent = 1. The k×-expansion property holds -- a scaled bitmap is the exact k× replication on the logical grid (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            " decision 6), the ",
+            text.code("ui.style.font_size"),
+            " integer-zoom precedent."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
 )
 
 ui.line(
@@ -10205,16 +10636,20 @@ ui.screen.back(
             text.link(ui.screen.navigate()),
             " (",
             text.link(ui.screen.move()),
-            "'s expansion, the no-op suppression and params key included), a different head: the log records that this move went back, which is what makes the browser stack derivable from the stamps alone (",
+            "'s expansion, the no-op suppression and params key included), a different head: the log records that this move went back, and the commands maintain the derived stack as ",
+            text.link(ui.screen.history()),
+            " -- replay-preserving, since only the commands write it (",
             text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
-            ")."
+            ", amended)."
         ])
         text.para([
-            "The board item is history context, not authoring data: the executing view derives it -- the entry behind the current position in the replayed stack -- and supplies it at gesture time (",
+            "The board item is history context, not authoring data: the executing view derives it -- the entry behind the current position in the history datom -- and supplies it at gesture time (",
             text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
             "'s context binding; the demo's ",
-            text.code("demo.nav.*"),
-            " clauses the derivation). The command trusts its items and verifies nothing: a stale derivation is corrected by the next render. Origin semantics match navigate -- the params ",
+            text.code("demo.nav.back"),
+            " / ",
+            text.code("demo.nav.forward"),
+            " the derivation). The command trusts its items and verifies nothing: a stale derivation is corrected by the next render. Origin semantics match navigate -- the params ",
             text.code("ui.screen.origin()"),
             " key or the (0, 0) reset; restoring the pre-move pan waits for the tx-datom-read surface (",
             text.code("docs/DESIGN.md"),
@@ -10225,7 +10660,8 @@ ui.screen.back(
     db.shape([ui.screen(), ui.board(), map()])
 
     db.command.batch(batch, screen, board, params)::
-        ui.screen.move(batch, screen, board, params)
+    map.put(kinded, params, ui.screen.history.kind(), ui.screen.back())
+    ui.screen.move(batch, screen, board, kinded)
     end
 
     test()::
@@ -10288,7 +10724,8 @@ ui.screen.forward(
     db.shape([ui.screen(), ui.board(), map()])
 
     db.command.batch(batch, screen, board, params)::
-        ui.screen.move(batch, screen, board, params)
+    map.put(kinded, params, ui.screen.history.kind(), ui.screen.forward())
+    ui.screen.move(batch, screen, board, kinded)
     end
 
     test()::
@@ -10416,6 +10853,145 @@ ui.screen.mode.set(
     end
 )
 
+ui.screen.history(
+    db.id("01a242f6-7c29-70a6-9a3d-6b8ade1a62d8")
+    db.doc([
+        text.para([
+            "The screen's derived browser history: the model ",
+            text.code("[H, p]"),
+            " -- H the visited-board list, p the position -- as a maintained datom the three navigation commands write through ",
+            text.code("ui.screen.move"),
+            "'s expansion (",
+            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
+            ", amended: the model was a per-render replay of the whole stamped log, and the replay cost one scheduler fork per stamp -- a chrome read that grew with every committed command, dragging every render. The commands maintain the datom incrementally instead: one move, one step, replay-preserving -- a boot replay re-executes the same batch clauses over the same stamps and lands the identical model, and undo restores the prior datom from the log like any state."
+        ])
+        text.para([
+            "Absent = no history: the first navigation seeds ",
+            text.code("[[board], 0]"),
+            " (a screen whose seed predates the attr forgets its pre-attr moves -- the additive-case posture the boot repair takes for ",
+            text.code("ui.screen.origin"),
+            "). The demo's screen singleton seeds its base explicitly. Reads: the demo inspector's back/forward derivation (",
+            text.code("demo.nav.back"),
+            " / ",
+            text.code("demo.nav.forward"),
+            "); the entry behind or ahead is ",
+            text.code("H[p \u{2212} 1]"),
+            " / ",
+            text.code("H[p + 1]"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type([list.of(ui.board()), int()])
+)
+
+ui.screen.history.kind(
+    db.id("01a242f6-7c29-70a6-9a3d-6b8bfa2abae1")
+    db.doc([
+        text.para([
+            "The ",
+            text.code("ui.screen.move"),
+            " params key naming the moving command -- one of the three navigation heads as a 0-item box (",
+            text.code("ui.screen.navigate()"),
+            ", ",
+            text.code("ui.screen.back()"),
+            ", ",
+            text.code("ui.screen.forward()"),
+            ") -- so the expansion's history step knows which move it advances (",
+            text.link(ui.screen.history()),
+            "). Absent = navigate: older commands and older stamps carry no key and read as fresh navigations, so a boot replay of a pre-attr log lands the identical model. Unrecognized keys were already ignored; this one is recognized."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+)
+
+ui.screen.advance(
+    db.id("01a242f6-7c2a-7150-a412-a41fb7cf4053")
+    db.doc([
+        text.para([
+            "The history model's step: ",
+            text.code("ui.screen.advance(out, old, kind, board)"),
+            " -- a pure value function over ",
+            text.code("old"),
+            ", the ",
+            text.link(ui.screen.history()),
+            " model the caller read (",
+            text.code("ui.screen.move"),
+            "'s expansion supplies it), binding out to the model after one move of ",
+            text.code("kind"),
+            " landing on ",
+            text.code("board"),
+            " -- a navigation truncates the future after p, appends, and lands (the fresh-navigation-kills-forward rule); back and forward step one, clamped at the ends. The step semantics ",
+            text.code("demo.nav.replay"),
+            " folded, now incremental."
+        ])
+        text.para([
+            "The empty history ",
+            text.code("[[], 0]"),
+            " only a navigation can seed (",
+            text.code("[[board], 0]"),
+            ") -- ",
+            text.code("ui.screen.move"),
+            " supplies it when the datom is absent -- and a back at the floor or a forward at the ceiling fails the predicate -- zero solutions, the caller contributes nothing."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, old, kind, board]::
+        [H, p] = old
+        try kind = ui.screen.navigate()
+        then
+             try H = []
+             then out = [[board], 0]
+             else
+                  np1 = p + 1
+                  front = [b for range.to(i, 0, np1), list.at(b, H, i)]
+                  list.append(H2, front, [board])
+                  out = [H2, np1]
+             end
+        else try kind = ui.screen.back()
+             then
+                  p > 0
+                  i = p - 1
+                  out = [H, i]
+             else kind = ui.screen.forward()
+                  list.length(n, H)
+                  p + 1 < n
+                  i = p + 1
+                  out = [H, i]
+             end
+        end
+    end
+
+    test()::
+        uuid.now(base)
+        ui.screen.advance(m1, [[base], 0], ui.screen.navigate(), a)
+        test.eq(m1, [[base, a], 1])
+        ui.screen.advance(m2, m1, ui.screen.navigate(), b)
+        test.eq(m2, [[base, a, b], 2])
+        ui.screen.advance(m3, m2, ui.screen.back(), a)
+        test.eq(m3, [[base, a, b], 1])
+        ui.screen.advance(m4, m3, ui.screen.forward(), b)
+        test.eq(m4, [[base, a, b], 2])
+        ui.screen.advance(m5, m4, ui.screen.back(), base)
+        test.eq(m5, [[base, a, b], 1])
+        ui.screen.advance(m6, m5, ui.screen.forward(), b)
+        test.eq(m6, [[base, a, b], 2])
+        test.fail(ui.screen.advance(m7, m6, ui.screen.forward(), base))
+        ui.screen.advance(m8, m6, ui.screen.back(), base)
+        test.eq(m8, [[base, a, b], 1])
+        ui.screen.advance(m9, m8, ui.screen.back(), base)
+        test.eq(m9, [[base, a, b], 0])
+        test.fail(ui.screen.advance(m10, m9, ui.screen.back(), base))
+        ui.screen.advance(m11, m9, ui.screen.navigate(), a)
+        test.eq(m11, [[base, a], 1])
+        ui.screen.advance(m12, [[], 0], ui.screen.navigate(), a)
+        test.eq(m12, [[a], 0])
+        test.fail(ui.screen.advance(m13, [[], 0], ui.screen.back(), a))
+    end
+)
+
 ui.screen.move(
     db.id("01a23309-f93a-76ee-898c-3c730d3ac001")
     db.doc([
@@ -10438,7 +11014,13 @@ ui.screen.move(
             text.code("ui.screen.origin()"),
             " -- a ",
             text.code("point()"),
-            " the move lands on instead of the (0, 0) reset; unrecognized keys are ignored, so older cores read newer commands (the branching-log world's forward compatibility)."
+            " the move lands on instead of the (0, 0) reset; and ",
+            text.link(ui.screen.history.kind()),
+            " -- the navigation head whose move this is, driving the history step: ",
+            text.code("ui.screen.advance"),
+            " over the screen's maintained ",
+            text.link(ui.screen.history()),
+            " model, one retract/assert pair when it moves (absent seeds on the first navigation; an unsteppable back or forward contributes nothing; absent kind = navigate, so older cores read newer commands and a boot replay lands the identical model). Other unrecognized keys are ignored, so older cores read newer commands (the branching-log world's forward compatibility)."
         ])
         text.para([
             "Pure -- the clause reads the checkout and performs nothing -- so the expansion is deterministic and the command inspectable before it commits. Failure is a veto (the command produces no transaction), a throw a loud decline (the command-flow signals)."
@@ -10471,7 +11053,32 @@ ui.screen.move(
              end
         else origin_moves = [[db.op.assert(), screen, ui.screen.origin(), origin]]
         end
-        list.append(batch, board_moves, origin_moves)
+        try map.get(ok(kind), params, ui.screen.history.kind())
+        then kind = kind
+        else kind = ui.screen.navigate()
+        end
+        try map.get(ok(kind), params, ui.screen.history.kind())
+        then kind = kind
+        else kind = ui.screen.navigate()
+        end
+        try db.datom(screen, ui.screen.history(), hist)
+        then try ui.screen.advance(new, hist, kind, board)
+             then try new = hist
+                  then hist_moves = []
+                  else hist_moves = [
+                      [db.op.retract(), screen, ui.screen.history(), hist]
+                      [db.op.assert(), screen, ui.screen.history(), new]
+                  ]
+                  end
+             else hist_moves = []
+             end
+        else try ui.screen.advance(new, [[], 0], kind, board)
+             then hist_moves = [[db.op.assert(), screen, ui.screen.history(), new]]
+             else hist_moves = []
+             end
+        end
+        list.append(mv, board_moves, origin_moves)
+        list.append(batch, mv, hist_moves)
     end
 
     test()::
@@ -10490,6 +11097,7 @@ ui.screen.move(
                 [db.op.assert(), screen, ui.screen.board(), target]
                 [db.op.retract(), screen, ui.screen.origin(), point(12.0, 34.0)]
                 [db.op.assert(), screen, ui.screen.origin(), point(0.0, 0.0)]
+                [db.op.assert(), screen, ui.screen.history(), [[target], 0]]
             ],
             batch
         )
@@ -10499,12 +11107,20 @@ ui.screen.move(
             [
                 [db.op.retract(), screen, ui.screen.origin(), point(0.0, 0.0)]
                 [db.op.assert(), screen, ui.screen.origin(), point(5.0, 6.0)]
+                [db.op.retract(), screen, ui.screen.history(), [[target], 0]]
+                [db.op.assert(), screen, ui.screen.history(), [[target, target], 1]]
             ],
             same
         )
         db.command.execute(_, ui.screen.navigate(screen, target, {ui.screen.origin() => point(5.0, 6.0)}))
         ui.screen.move(none, screen, target, {ui.screen.origin() => point(5.0, 6.0)})
-        test.eq([], none)
+        test.eq(
+            [
+                [db.op.retract(), screen, ui.screen.history(), [[target, target], 1]]
+                [db.op.assert(), screen, ui.screen.history(), [[target, target, target], 2]]
+            ],
+            none
+        )
     end
 )
 
@@ -10559,8 +11175,10 @@ ui.screen.navigate(
         db.command.execute(_, ui.screen.navigate(screen, target, {}))
         test.ok(db.datom(screen, ui.screen.board(), target))
         test.ok(db.datom(screen, ui.screen.origin(), point(0.0, 0.0)))
+        test.ok(db.datom(screen, ui.screen.history(), [[target], 0]))
         db.command.execute(_, ui.screen.navigate(screen, target, {}))
         test.ok(db.datom(screen, ui.screen.origin(), point(0.0, 0.0)))
+        test.ok(db.datom(screen, ui.screen.history(), [[target, target], 1]))
         db.datom(tx, db.tx.command(), ui.screen.navigate(screen, target, {}))
     end
 )

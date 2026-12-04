@@ -112,6 +112,30 @@ Every member is deterministic — exactly one solution per ground input, no choi
 
 Deferred (not decided against): subsequence search (`bytes.find`), the byte-value reverse index (`bytes.index`, the `list.index` mirror), construction from a list of ints (`bytes.of`), split/join, prefix/suffix, repeat, bitwise operations, the range-value overload of `slice` bounds, the URL-safe base64 variant, digest/hash — add on concrete need. `pattern.data` bit packing is ADR-0002's separate rider, now writable against this vocabulary.
 
+### Bitmaps
+
+A **bitmap** is a database entity, not a primitive — the `pattern` shape ([ADR-0075](adr/0075-bitmap-values.md), resolving #26): an attrs-only entity carrying `bitmap.size` (`[int, int]`, pixel counts — not the float `size()` geometry type), `bitmap.encoding` (a 0-item case box of the `bitmap.encoding()` enum — the attr punned with its enum-type schema, the `repl.entry.kind` precedent), and `bitmap.data` (the packed bytes). Referenced by id like every shared resource; the data is headerless pixel payload — dimensions and encoding travel as attrs, so metadata is queryable without decoding bytes.
+
+**The packing contract is one convention for every pixel-grid value** — the pinned `pattern` packing: row-major, top-left origin (row 0 = top, the UI orientation), stride = ceil(width × bpp / 8) (whole-byte padding, never 2/4-byte alignment), MSB-first within a byte; multi-byte-per-pixel encodings are per-pixel byte sequences, so no endianness question arises. The length invariant is exactly stride × height.
+
+**Encodings debut with the consumers that exist**; cases join on need, each case's `db.doc` pinning its contract:
+
+- `bitmap.encoding.mono1()` — 1 bpp, the mask case; bit 1 = ink (set bit paints). No colors stored — the mapping is a render decision (default 0 → `color.background()`, 1 → `color.foreground()`, theme-resolved at draw), so theme changes recolor every mono1 bitmap free.
+- `bitmap.encoding.rgba8()` — 4 bytes per pixel, R, G, B, A straight alpha, source-over at paint.
+
+Deferred encodings: indexed2/4/8 (when a palette consumer appears), gray8 (on demonstrated need). Out of scope: 16/24-bit packed, planar formats, compression — PNG import/export, when it comes, is a codec family over bytes (the ADR-0028 hex/base64 precedent), not an encoding. Palettes, where indexed modes need one, ride the _view_, never the bitmap — pixel semantics are a render decision.
+
+**The discipline is the bytes family's split, sharpened by the authoring gate**: input slots are strict (`type_mismatch` throws); coordinate bounds violations fail the predicate — zero solutions, so the pixel editor's off-canvas moves decline as empty batches (ADR-0059's no-op suppression); content violations — malformed entity attrs, a data length off the invariant — throw, because readers must not mis-decode and mutators cannot build valid bytes from an invalid entity. The renderer's tolerance (out-of-range reads draw paper) lives compositor-side and never sees this vocabulary.
+
+**Operations** (output first, ADR-0006):
+
+- `bitmap.of(out, size, encoding, data)` — the authoring gate: unifies `out` with `data` iff the triple satisfies the packing invariant; the check a write site runs before asserting `bitmap.data` (with `_` in the slot it reads as a pure validation). Malformed slots and a length violation throw.
+- `bitmap.get(v, bmp, x, y)` — the pixel value. The pixel unit per encoding: mono1 the int 0 or 1; rgba8 the `[r, g, b, a]` channel list in data's own units (bytes) — the `color.rgba` reading is the caller's one-line conversion. Negative or out-of-bounds coordinates fail.
+- `bitmap.set(out, bmp, x, y, v)` — the pure update: `out` is `bmp`'s data re-packed with the pixel set; values are immutable, nothing writes — the caller asserts the new bytes. Same failure discipline; a wrong-shape or out-of-range value throws.
+- `bitmap.put(out, size, encoding, data, pixels, v)` — the pure **value-level** paint over a `[x, y]` pixel list (the `map.put` reading: value in, value out — `set`'s entity-reading sibling). One call folds the whole list, so a segment-stroke command commits one transaction per move: every commit is a durable append, and the durability work must scale with strokes, not pixels. Any out-of-bounds pixel fails the predicate — the veto is the decline.
+
+Rendering is `ui.image`'s: the compositor decodes the referenced bitmap and resolves theme slots and palettes at paint time ([ADR-0075](adr/0075-bitmap-values.md) decision 6). The standard read-only view is `bitmap.view` — the morph's value at the integer zoom of its `bitmap.view.scale` extra data (absent = 1); the demo's `demo.editor.bitmap` is the editing surface, promoting to a standard editor view when a second consumer appears. Deferred: per-pixel vocabulary for indexed/gray8 cases joins with the encodings; tiles or chunking for large bitmaps is a future open question.
+
 ### Uuids
 
 There is **no `uuid` primitive value type**: a **uuid value** is a **0-item box whose tag is the uuid itself** ([ADR-0019](adr/0019-uuid-values.md)). Since every box value is `id` + items, an empty box with a uuid tag _is_ a uuid — equality is tag identity, and ordering and groundness are inherited from boxes (box ordering compares the id first). Core idents make this free everywhere: every `db.ident`-named entity's id — including every database id (entity, attr, tx) — is an ordinary uuid value.

@@ -212,14 +212,17 @@ demo.gradient(
     db.id("01a1f02b-1fe5-7088-a294-e2f52037f545")
     db.doc([
         text.para([
-            "The demo scene's image: an 8×6 indigo gradient in the provisional raw RGBA8 encoding (question #26 still open -- see ",
-            text.code("image.data"),
+            "The demo scene's bitmap: an 8×6 indigo gradient in the rgba8 encoding (",
+            text.code("bitmap.encoding.rgba8()"),
+            " -- ",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
             ")."
         ])
     ])
-    db.schema(image())
-    image.size([8, 6])
-    image.data($004B82FF244B82FF484B82FF6D4B82FF914B82FFB64B82FFDA4B82FFFF4B82FF_004B96FF244B96FF484B96FF6D4B96FF914B96FFB64B96FFDA4B96FFFF4B96FF_004BAAFF244BAAFF484BAAFF6D4BAAFF914BAAFFB64BAAFFDA4BAAFFFF4BAAFF_004BBEFF244BBEFF484BBEFF6D4BBEFF914BBEFFB64BBEFFDA4BBEFFFF4BBEFF_004BD2FF244BD2FF484BD2FF6D4BD2FF914BD2FFB64BD2FFDA4BD2FFFF4BD2FF_004BE6FF244BE6FF484BE6FF6D4BE6FF914BE6FFB64BE6FFDA4BE6FFFF4BE6FF)
+    db.schema(bitmap())
+    bitmap.size([8, 6])
+    bitmap.encoding(bitmap.encoding.rgba8())
+    bitmap.data($004B82FF244B82FF484B82FF6D4B82FF914B82FFB64B82FFDA4B82FFFF4B82FF_004B96FF244B96FF484B96FF6D4B96FF914B96FFB64B96FFDA4B96FFFF4B96FF_004BAAFF244BAAFF484BAAFF6D4BAAFF914BAAFFB64BAAFFDA4BAAFFFF4BAAFF_004BBEFF244BBEFF484BBEFF6D4BBEFF914BBEFFB64BBEFFDA4BBEFFFF4BBEFF_004BD2FF244BD2FF484BD2FF6D4BD2FF914BD2FFB64BD2FFDA4BD2FFFF4BD2FF_004BE6FF244BE6FF484BE6FF6D4BE6FF914BE6FFB64BE6FFDA4BE6FFFF4BE6FF)
 )
 
 demo.style.select(
@@ -1874,150 +1877,9 @@ demo.shape(
     end
 )
 
-demo.nav.moves(
-    db.id("01a23397-1f7b-77a0-85d9-2e0ad5339a01")
-    db.doc([
-        text.para([
-            "The navigation log's reading: ",
-            text.code("demo.nav.moves(moves, s)"),
-            " binds moves to every navigation command screen ",
-            text.code("s"),
-            " has committed, in commit order -- ",
-            text.code("[\"nav\", board]"),
-            " / ",
-            text.code("[\"back\", board]"),
-            " / ",
-            text.code("[\"fwd\", board]"),
-            " pairs distilled from the stamps at ",
-            text.code("(tx, db.tx.command)"),
-            " (the transaction entities are present-day facts, so the walk is an ordinary ",
-            text.code("db.datom"),
-            " scan -- no historical-state surface; ",
-            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
-            "). Order is the tx ids' -- UUIDv7, so commit order in practice (ADR-0007) -- made explicit by a sort; a contractual log-order surface is row #66's. Non-navigation stamps (triple lists, pan, defines, boot's absence) fail the head match and drop out. Demo-level: the stdlib promotion waits for the history view, the walk's second consumer."
-        ])
-    ])
-    db.schema(predicate())
 
-    [moves, s]::
-        pairs = [[tx, cmd] for db.datom(tx, db.tx.command(), cmd)]
-        list.sort(sorted, pairs)
-        moves = [mv for list.member(pair, sorted), demo.nav.move(mv, pair, s)]
-    end
-)
 
-demo.nav.move(
-    db.id("01a23397-1f7b-77a0-85d9-2e0ad5339a02")
-    db.doc([
-        text.para([
-            "One stamp's distillation: ",
-            text.code("demo.nav.move(mv, pair, s)"),
-            " -- pair is a ",
-            text.code("[tx, cmd]"),
-            " pair from ",
-            text.link(demo.nav.moves()),
-            "'s scan; mv binds the move iff cmd is one of the three navigation heads completed for screen ",
-            text.code("s"),
-            " (the subject slot bound, so another screen's history never mixes in). Anything else -- a generic write's triple list, a definition's clause -- fails: absence, the ordinary signal."
-        ])
-    ])
-    db.schema(predicate())
 
-    [mv, pair, s]::
-        [_, cmd] = pair
-        try cmd = ui.screen.navigate(s, b, _)
-        then mv = ["nav", b]
-        else try cmd = ui.screen.back(s, b, _)
-             then mv = ["back", b]
-             else try cmd = ui.screen.forward(s, b, _)
-                  then mv = ["fwd", b]
-                  else fail()
-                  end
-             end
-        end
-    end
-)
-
-demo.nav.replay(
-    db.id("01a23397-1f7b-77a0-85d9-2e0ad5339a03")
-    db.doc([
-        text.para([
-            "The stack machine: ",
-            text.code("demo.nav.replay(out, state, moves)"),
-            " folds the moves over state -- a ",
-            text.code("[H, p]"),
-            " pair, H the history list and p the position -- and binds out to the final state. A ",
-            text.code("nav"),
-            " truncates the future after p (the fresh-navigation-kills-forward rule), appends its board, and lands on it; a ",
-            text.code("back"),
-            " steps behind; a ",
-            text.code("fwd"),
-            " steps ahead -- the step clamped at the ends, so a stamp contradicting the model degrades to a stay rather than a misread. Pure: the whole model is a reading of the log, never stored state (",
-            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
-            ")."
-        ])
-    ])
-    db.schema(predicate())
-
-    [out, state, moves]::
-        try list.first(mv, moves)
-        then
-            list.rest(rest, moves)
-            [H, p] = state
-            try mv = ["nav", target]
-            then
-                np1 = p + 1
-                front = [b for range.to(i, 0, np1), list.at(b, H, i)]
-                list.append(H2, front, [target])
-                p2 = np1
-            else try mv = ["back", _]
-                 then
-                     H2 = H
-                     try p > 0
-                     then p2 = p - 1
-                     else p2 = 0
-                     end
-                 else
-                     H2 = H
-                     list.length(n, H)
-                     try p + 1 < n
-                     then p2 = p + 1
-                     else p2 = p
-                     end
-                 end
-            end
-            demo.nav.replay(out, [H2, p2], rest)
-        else out = state
-        end
-    end
-)
-
-demo.nav.model(
-    db.id("01a23397-1f7b-77a0-85d9-2e0ad5339a04")
-    db.doc([
-        text.para([
-            "The derived browser stack: ",
-            text.code("demo.nav.model(out, s)"),
-            " binds out to screen ",
-            text.code("s"),
-            "'s ",
-            text.code("[H, p]"),
-            " -- the history list replayed from ",
-            text.link(demo.nav.moves()),
-            " over the boot base ",
-            text.code("[demo.board()]"),
-            " at position 0 (boot transactions carry no stamps, so the seed is the base; a log that writes ",
-            text.code("ui.screen.board"),
-            " outside the three commands desyncs the model until the next one -- accepted, ADR-0068 decision 7). The render reads it for enabled/disabled, the handlers for the board items -- one derivation, two consumers."
-        ])
-    ])
-    db.schema(predicate())
-
-    [out, s]::
-        demo.nav.moves(moves, s)
-        demo.nav.replay(out, [[demo.board()], 0], moves)
-    end
-)
 
 demo.nav.back(
     db.id("01a23397-1f7b-77a0-85d9-2e0ad5339a05")
@@ -2028,7 +1890,7 @@ demo.nav.back(
             " binds board to the board a ",
             text.code("ui.screen.back"),
             " from here would present -- position p − 1 in ",
-            text.link(demo.nav.model()),
+            text.link(ui.screen.history()),
             "'s stack. Fails at the stack's floor -- nothing behind means the back button renders disabled (captureless) and its click region no-ops (",
             text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
             "). Pure: callable from the render and the handler alike."
@@ -2037,7 +1899,7 @@ demo.nav.back(
     db.schema(predicate())
 
     [board, s]::
-        demo.nav.model([H, p], s)
+        db.datom(s, ui.screen.history(), [H, p])
         p > 0
         i = p - 1
         list.at(board, H, i)
@@ -2047,6 +1909,7 @@ demo.nav.back(
         test.screen(s, home, 200.0, 100.0)
         uuid.now(a)
         uuid.now(b)
+        db.transact(_, [[s, ui.screen.history(), [[demo.board()], 0]]])
         test.fail(demo.nav.back(any_bt, s))
         test.fail(demo.nav.forward(any_ft, s))
         db.command.execute(_, ui.screen.navigate(s, a, {}))
@@ -2083,9 +1946,9 @@ demo.nav.forward(
             text.code("demo.nav.forward(board, s)"),
             " binds board to the board a ",
             text.code("ui.screen.forward"),
-            " from here would present -- position p + 1 in ",
-            text.link(demo.nav.model()),
-            "'s stack, which only exists while backs are pending: a fresh navigation truncates the future, a forward spends it (",
+            " from here would present -- position p + 1 in the screen's maintained history datom (",
+            text.link(ui.screen.history()),
+            "), which only exists while backs are pending: a fresh navigation truncates the future, a forward spends it (",
             text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
             "). Fails at the stack's top -- the forward button's disabled state."
         ])
@@ -2093,7 +1956,7 @@ demo.nav.forward(
     db.schema(predicate())
 
     [board, s]::
-        demo.nav.model([H, p], s)
+        db.datom(s, ui.screen.history(), [H, p])
         list.length(n, H)
         np1 = p + 1
         np1 < n
@@ -2104,6 +1967,7 @@ demo.nav.forward(
         test.screen(s, home, 200.0, 100.0)
         uuid.now(a)
         uuid.now(b)
+        db.transact(_, [[s, ui.screen.history(), [[demo.board()], 0]]])
         db.command.execute(_, ui.screen.navigate(s, a, {}))
         db.command.execute(_, ui.screen.navigate(s, b, {}))
         db.command.execute(_, ui.screen.back(s, a, {}))
@@ -2322,6 +2186,7 @@ demo.inspector(
         db.transact(_, [
             [screen, ui.screen.board(), elsewhere]
             [screen, ui.screen.origin(), point(12.0, 34.0)]
+            [screen, ui.screen.history(), [[home], 0]]
             [elsewhere, demo.board.label(), "away"]
             [home, demo.board.label(), "home"]
             [insp, ui.morph.view(), demo.inspector()]
@@ -2466,7 +2331,7 @@ demo.inspector(
         db.command.execute(_, ui.screen.navigate(screen, away2, {}))
         test.deliver(insp, ui.event.click(ui.position(17.0, 234.0)))
         db.datom(screen, ui.screen.board(), went_back)
-        test.eq(went_back, demo.board())
+        test.eq(went_back, home)
         test.deliver(insp, ui.event.click(ui.position(55.0, 234.0)))
         db.datom(screen, ui.screen.board(), went_fwd)
         test.eq(went_fwd, away2)
@@ -2582,6 +2447,7 @@ ui.screen.root(
     ui.screen.size(size(480.0, 280.0))
     ui.screen.origin(point(0.0, 0.0))
     ui.screen.board(demo.board())
+    ui.screen.history([[demo.board()], 0])
 )
 
 demo.board(
@@ -4060,4 +3926,735 @@ demo.morph.graphics.gallery.values(
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.value(), {}))
     db.command.view.label("values")
+)
+
+// -- The bitmap editor (ADR-0075): the demo's drawing surface. -------------
+//
+// A 32×32 mono1 specimen, the pencil view painting through the log (one
+// demo.bitmap.paint command per newly-inked pixel, Bresenham-connected
+// across coalesced moves), the ink/eraser toggle, and a read-only
+// bitmap.view morph beside it.
+
+demo.icon(
+    db.id("01a242ba-0fa9-7197-b59b-61b24b9aa05e")
+    db.doc([
+        text.para([
+            "The pixel editor's specimen: a 32×32 mono1 bitmap -- a ring and a filled center block, room to draw around (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            ")."
+        ])
+    ])
+    db.schema(bitmap())
+    bitmap.size([32, 32])
+    bitmap.encoding(bitmap.encoding.mono1())
+    bitmap.data($FF_FF_FF_FF_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_0F_F0_01_80_0F_F0_01_80_0F_F0_01_80_0F_F0_01_80_0F_F0_01_80_0F_F0_01_80_0F_F0_01_80_0F_F0_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_FF_FF_FF_FF)
+)
+
+demo.bitmap.editor.scale(
+    db.id("01a242ba-0fa9-7197-b59b-61b3915d65c2")
+    db.doc([
+        text.para([
+            "The editor morph's integer zoom extra data: each bitmap pixel draws scale × scale logical pixels -- the canvas is the zoom times the bitmap's size, and the pointer math divides by it."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+demo.bitmap.editor.tool(
+    db.id("01a242ba-0fa9-7197-b59b-61b42e4b0fce")
+    db.doc([
+        text.para([
+            "The editor morph's tool, and the enum its values are members of -- one ident in both roles, the ",
+            text.code("repl.entry.kind"),
+            " pun. The toggle command flips the attr; the view reads it to name the pixel value each stroke paints and to label the canvas band."
+        ])
+    ])
+    db.schema(db.attr())
+    db.schema(db.schema())
+    db.attr.type(demo.bitmap.editor.tool())
+    db.constraint(db.constraint.one())
+)
+
+demo.bitmap.editor.tool.ink(
+    db.id("01a242ba-0fa9-7197-b59b-61b5fb1c9241")
+    db.doc([
+        text.para([
+            "The pencil: strokes paint 1 -- bit 1 is ink (",
+            text.code("bitmap.encoding.mono1()"),
+            "'s polarity)."
+        ])
+    ])
+    db.schema(demo.bitmap.editor.tool())
+)
+
+demo.bitmap.editor.tool.eraser(
+    db.id("01a242ba-0fa9-7197-b59b-61b6e78cd58e")
+    db.doc([
+        text.para([
+            "The eraser: strokes paint 0. The pencil's mirror -- the MVP's second tool value, not a second tool."
+        ])
+    ])
+    db.schema(demo.bitmap.editor.tool())
+)
+
+demo.bitmap.editor.last(
+    db.id("01a242ba-0fa9-7197-b59b-61b745676eb5")
+    db.doc([
+        text.para([
+            "The stroke cursor: the last pixel the current stroke touched, as ",
+            text.code("[x, y]"),
+            " -- the Bresenham connect's anchor across coalesced moves (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            " decision 8). Absent between strokes: the advance command writes it, the lift command clears it."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type([int(), int()])
+)
+
+demo.bitmap.paint(
+    db.id("01a242ba-0fa9-7197-b59b-61b82b116db3")
+    db.doc([
+        text.para([
+            "The pixel editor's writer: one command per delivered press or move -- ",
+            text.code("demo.bitmap.paint(bmp, pixels, v)"),
+            " subject-open, pixels the handler's Bresenham segment (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            " decision 8). The batch clause reads the current data once and computes the re-packed bytes through ",
+            text.code("bitmap.put"),
+            " -- one transaction per stroke fragment, the durability work scaling with strokes, not pixels. The pair is guarded on the value so a segment of already-set pixels contributes an empty batch (the no-op suppression; the pan_screen lesson's guard); any out-of-bounds pixel fails the batch -- the veto is the off-canvas decline."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([bitmap(), list.of(list.of(int())), int()])
+
+    db.command.batch(batch, bmp, pixels, v)::
+        db.datom(bmp, bitmap.size(), size)
+        db.datom(bmp, bitmap.encoding(), encoding)
+        db.datom(bmp, bitmap.data(), old)
+        bitmap.put(new, size, encoding, old, pixels, v)
+        try new = old
+        then batch = []
+        else batch = [
+            [db.op.retract(), bmp, bitmap.data(), old]
+            [db.op.assert(), bmp, bitmap.data(), new]
+        ]
+        end
+    end
+
+    test()::
+        uuid.now(b)
+        db.transact(_, [
+            [b, bitmap.size(), [3, 2]]
+            [b, bitmap.encoding(), bitmap.encoding.mono1()]
+            [b, bitmap.data(), $80_80]
+        ])
+        db.command.execute(_, demo.bitmap.paint(b, [[2, 1]], 1))
+        test.ok(db.datom(b, bitmap.data(), $80_A0))
+        db.command.execute(_, demo.bitmap.paint(b, [[0, 0], [1, 0]], 1))
+        test.ok(db.datom(b, bitmap.data(), $C0_A0))
+        db.command.execute(_, demo.bitmap.paint(b, [[0, 0]], 0))
+        test.ok(db.datom(b, bitmap.data(), $40_A0))
+        db.command.execute(_, demo.bitmap.paint(b, [[0, 0]], 0))
+        test.ok(db.datom(b, bitmap.data(), $40_A0))
+        test.fail(db.command.execute(_, demo.bitmap.paint(b, [[9, 9]], 1)))
+    end
+)
+
+demo.bitmap.editor.stroke(
+    db.id("01a242ba-0fa9-7197-b59b-61b971d67d16")
+    db.doc([
+        text.para([
+            "The stroke cursor's advance: one command per delivered press or move -- the batch writes ",
+            text.code("demo.bitmap.editor.last"),
+            ", guarded on the old value (a same-pixel advance contributes an empty batch; the pan_screen lesson)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), int(), int()])
+
+    db.command.batch(batch, morph, x, y)::
+        try db.datom(morph, demo.bitmap.editor.last(), [x, y])
+        then batch = []
+        else try db.datom(morph, demo.bitmap.editor.last(), old)
+             then batch = [
+                 [db.op.retract(), morph, demo.bitmap.editor.last(), old]
+                 [db.op.assert(), morph, demo.bitmap.editor.last(), [x, y]]
+             ]
+             else batch = [
+                 [db.op.assert(), morph, demo.bitmap.editor.last(), [x, y]]
+             ]
+             end
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.value(), demo.icon()]
+            [m, ui.morph.view(), demo.editor.bitmap()]
+            [m, ui.morph.size(), size(264.0, 284.0)]
+            [m, demo.bitmap.editor.scale(), 8]
+            [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
+        ])
+        db.command.execute(_, demo.bitmap.editor.stroke(m, 2, 3))
+        test.ok(db.datom(m, demo.bitmap.editor.last(), [2, 3]))
+        db.command.execute(_, demo.bitmap.editor.stroke(m, 5, 3))
+        test.ok(db.datom(m, demo.bitmap.editor.last(), [5, 3]))
+        db.command.execute(_, demo.bitmap.editor.stroke(m, 5, 3))
+        test.ok(db.datom(m, demo.bitmap.editor.last(), [5, 3]))
+    end
+)
+
+demo.bitmap.editor.stroke.end(
+    db.id("01a242ba-0fa9-7197-b59b-61ba09cc8f5f")
+    db.doc([
+        text.para([
+            "The stroke's lift: the release command clearing the cursor -- guarded, so a lift with no open stroke contributes an empty batch (the release inside a drag always arrives; a stray lift is a no-op)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph()])
+
+    db.command.batch(batch, morph)::
+        try db.datom(morph, demo.bitmap.editor.last(), old)
+        then batch = [
+            [db.op.retract(), morph, demo.bitmap.editor.last(), old]
+        ]
+        else batch = []
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.value(), demo.icon()]
+            [m, ui.morph.view(), demo.editor.bitmap()]
+            [m, ui.morph.size(), size(264.0, 284.0)]
+            [m, demo.bitmap.editor.scale(), 8]
+            [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
+        ])
+        db.command.execute(_, demo.bitmap.editor.stroke(m, 2, 3))
+        db.command.execute(_, demo.bitmap.editor.stroke.end(m))
+        test.fail(db.datom(m, demo.bitmap.editor.last(), _))
+        db.command.execute(_, demo.bitmap.editor.stroke.end(m))
+        test.fail(db.datom(m, demo.bitmap.editor.last(), _))
+    end
+)
+
+demo.bitmap.editor.toggle(
+    db.id("01a242ba-0fa9-7197-b59b-61bb7225e88a")
+    db.doc([
+        text.para([
+            "The tool toggle: the button command flipping the morph's tool between ink and eraser -- the attr write is itself a command, so the tool state is stored, stamped, and undoable with every stroke (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            " decision 8). The demo's button morph carries it complete, the subject the editor morph by name."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph()])
+
+    db.command.batch(batch, morph)::
+        db.datom(morph, demo.bitmap.editor.tool(), tool)
+        try tool = demo.bitmap.editor.tool.ink()
+        then next = demo.bitmap.editor.tool.eraser()
+        else next = demo.bitmap.editor.tool.ink()
+        end
+        batch = [
+            [db.op.retract(), morph, demo.bitmap.editor.tool(), tool]
+            [db.op.assert(), morph, demo.bitmap.editor.tool(), next]
+        ]
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.value(), demo.icon()]
+            [m, ui.morph.view(), demo.editor.bitmap()]
+            [m, ui.morph.size(), size(264.0, 284.0)]
+            [m, demo.bitmap.editor.scale(), 8]
+            [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
+        ])
+        db.command.execute(_, demo.bitmap.editor.toggle(m))
+        test.ok(db.datom(m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.eraser()))
+        db.command.execute(_, demo.bitmap.editor.toggle(m))
+        test.ok(db.datom(m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()))
+    end
+)
+
+demo.bitmap.editor.line(
+    db.id("01a242ba-0fa9-7197-b59b-61bc0e645e78")
+    db.doc([
+        text.para([
+            "The Bresenham walk's pixel list: ",
+            text.code("demo.bitmap.editor.line(out, x0, y0, x1, y1)"),
+            " -- the handler's connect across coalesced moves (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            " decision 8): the standard integer walk, the start pixel plotted, each step advancing x and/or y by the error term until the target. Termination by construction -- the walk stops at the target, never past it."
+        ])
+    ])
+    [out, x0, y0, x1, y1]::
+        ord.max(mx, x0, x1)
+        ord.min(mn, x0, x1)
+        dx = mx - mn
+        ord.max(my, y0, y1)
+        ord.min(ny, y0, y1)
+        dy = ny - my
+        try x0 < x1
+        then sx = 1
+        else sx = -1
+        end
+        try y0 < y1
+        then sy = 1
+        else sy = -1
+        end
+        demo.bitmap.editor.line.walk(out, [[x0, y0]], x0, y0, x1, y1, dx, dy, sx, sy, dx + dy)
+    end
+
+    test()::
+        demo.bitmap.editor.line(px, 2, 2, 2, 2)
+        test.eq(px, [[2, 2]])
+        demo.bitmap.editor.line(hline, 0, 0, 3, 0)
+        test.eq(hline, [[0, 0], [1, 0], [2, 0], [3, 0]])
+        demo.bitmap.editor.line(diag, 0, 0, 3, 3)
+        test.eq(diag, [[0, 0], [1, 1], [2, 2], [3, 3]])
+        demo.bitmap.editor.line(shallow, 0, 0, 4, 2)
+        test.eq(shallow, [[0, 0], [1, 0], [2, 1], [3, 1], [4, 2]])
+        demo.bitmap.editor.line(back, 4, 2, 0, 0)
+        test.eq(back, [[4, 2], [3, 2], [2, 1], [1, 1], [0, 0]])
+    end
+)
+
+demo.bitmap.editor.line.walk(
+    db.id("01a242ba-0fa9-7197-b59b-61bd0500131b")
+    db.doc([
+        text.para([
+            "The walk behind ",
+            text.code("demo.bitmap.editor.line"),
+            ": one clause, the try/then/else split -- the terminal case binds the accumulator, the step case advances x when the error term says so, y likewise, recurses. The accumulator carries the pixels reversed (append-at-front); the caller reads the start-first order."
+        ])
+    ])
+    [out, acc, x, y, x1, y1, dx, dy, sx, sy, err]::
+        try x = x1, y = y1
+        then out = acc
+        else
+            e2 = 2 * err
+            try e2 > dy
+            then nx = x + sx
+                 e1 = err + dy
+            else nx = x
+                 e1 = err
+            end
+            try e2 < dx
+            then ny = y + sy
+                 ne = e1 + dx
+            else ny = y
+                 ne = e1
+            end
+            list.append(acc2, acc, [[nx, ny]])
+            demo.bitmap.editor.line.walk(out, acc2, nx, ny, x1, y1, dx, dy, sx, sy, ne)
+        end
+    end
+)
+
+demo.bitmap.editor.grid.style(
+    db.id("01a242ba-0fa9-7197-b59b-61be80037bb3")
+    db.doc([
+        text.para([
+            "The canvas grid's line style: 1 logical pixel in the theme's tone slot -- visible but recessive under the ink (",
+            text.code("color.tone()"),
+            " resolving at draw time, the ADR-0002 move)."
+        ])
+    ])
+    db.schema(ui.line.style())
+    ui.style.stroke_color(color.tone())
+    ui.style.stroke_width(1.0)
+)
+
+demo.editor.bitmap.paint.at(
+    db.id("01a242ba-0fa9-7197-b59b-61c08041a699")
+    db.doc([
+        text.para([
+            "One delivered press or move, pixelized: the point divides by the zoom and floors (",
+            text.code("float.floor"),
+            "), out-of-canvas points decline (the else's no-op -- the veto is the decline), in-canvas points advance the stroke cursor and paint the segment from it."
+        ])
+    ])
+    [morph, bmp, pxf, pyf, s, w, h, v]::
+        float.floor(fx, pxf / s)
+        float.floor(fy, pyf / s)
+        try fx >= 0, fx < w, fy >= 0, fy < h
+        then
+            try db.datom(morph, demo.bitmap.editor.last(), [lx, ly])
+            then demo.bitmap.editor.line(pixels, lx, ly, fx, fy)
+            else pixels = [[fx, fy]]
+            end
+            db.command.execute(_, demo.bitmap.editor.stroke(morph, fx, fy))
+            db.command.execute(_, demo.bitmap.paint(bmp, pixels, v))
+        else ok()
+        end
+    end
+)
+
+demo.editor.bitmap.deliver(
+    db.id("01a242ba-0fa9-7197-b59b-61c1e3b712c1")
+    db.doc([
+        text.para([
+            "The receiver-side dispatch: one clause, a try chain unifying the event against each shape the editor handles -- press, drag, release -- with the catch-all no-op (the click the grab commits, the focus pairs) as the final else. Single-solution like the reference field's dispatch: the writes are effects (",
+            text.link("adr/0048-code-in-db-landing.md", ["ADR-0048, stage 2"]),
+            "'s enumeration would multiply them). The canvas captures no click -- the press already painted."
+        ])
+    ])
+    [morph, ev]::
+        db.datom(morph, ui.morph.value(), bmp)
+        db.datom(morph, demo.bitmap.editor.scale(), s)
+        db.datom(bmp, bitmap.size(), [w, h])
+        db.datom(morph, demo.bitmap.editor.tool(), tool)
+        try tool = demo.bitmap.editor.tool.ink()
+        then v = 1
+        else v = 0
+        end
+        try ev = ui.event.pointer.down(ui.position(px, py))
+        then demo.editor.bitmap.paint.at(morph, bmp, px, py, s, w, h, v)
+        else try ev = ui.event.pointer.move(ui.position(px, py))
+             then demo.editor.bitmap.paint.at(morph, bmp, px, py, s, w, h, v)
+             else try ev = ui.event.pointer.up(_)
+                  then db.command.execute(_, demo.bitmap.editor.stroke.end(morph))
+                  else ok()
+                  end
+             end
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.value(), demo.icon()]
+            [m, ui.morph.view(), demo.editor.bitmap()]
+            [m, ui.morph.size(), size(264.0, 284.0)]
+            [m, demo.bitmap.editor.scale(), 8]
+            [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
+        ])
+        demo.editor.bitmap.deliver(m, ui.event.pointer.down(ui.position(20.5, 12.5)))
+        db.datom(m, demo.bitmap.editor.last(), L)
+        test.eq(L, [2, 1])
+        demo.editor.bitmap.deliver(m, ui.event.pointer.move(ui.position(100.5, 60.5)))
+        db.datom(m, demo.bitmap.editor.last(), M)
+        test.eq(M, [12, 7])
+        bitmap.get(a, demo.icon(), 2, 1)
+        test.eq(a, 1)
+        bitmap.get(b, demo.icon(), 12, 7)
+        test.eq(b, 1)
+        demo.editor.bitmap.deliver(m, ui.event.pointer.up(ui.position(100.5, 60.5)))
+        test.fail(db.datom(m, demo.bitmap.editor.last(), _))
+        bitmap.get(mid, demo.icon(), 7, 4)
+        test.eq(mid, 1)
+    end
+)
+
+demo.editor.bitmap(
+    db.id("01a242ba-0fa9-7197-b59b-61c2c5220adb")
+    db.doc([
+        text.para([
+            "The pixel editor's element tree: a canvas section -- the capture set naming press, drag, release -- holding the ",
+            text.code("ui.image"),
+            " at the zoom and the drawn pixel grid (a line per cell edge in the recessive tone), the tool label on the band under it. The handle clause dispatches through ",
+            text.code("demo.editor.bitmap.deliver"),
+            " the reference-field way: the press paints, the drag connects, the release lifts (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            " decision 8)."
+        ])
+        text.para([
+            "A ",
+            text.code("ui.view()"),
+            " entity: its render clause wraps ",
+            text.code("demo.editor.bitmap.view(tree, morph)"),
+            ", its handle clause the deliver -- the ",
+            text.code("demo.editor"),
+            " field's shape, the state folded into the morph (the buffer as ",
+            text.code("ui.morph.value"),
+            ", the scale/tool/cursor as extra data)."
+        ])
+    ])
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        demo.editor.bitmap.view(tree, morph)
+    end
+
+    ui.view.handle(morph, event)::
+        demo.editor.bitmap.deliver(morph, event)
+    end
+)
+
+demo.editor.bitmap.view(
+    db.id("01a242ba-f2c9-710f-ac58-eae618524c08")
+    db.doc([
+        text.para([
+            "The editor's element-tree walk beside its dispatch -- the reference field's split: the render clause wraps this spelling, the handle clause the deliver (",
+            text.code("demo.editor.view"),
+            "'s shape)."
+        ])
+    ])
+    [out, morph]::
+        db.datom(morph, ui.morph.size(), size(fw, fh))
+        db.datom(morph, ui.morph.value(), bmp)
+        db.datom(morph, demo.bitmap.editor.scale(), s)
+        db.datom(bmp, bitmap.size(), [w, h])
+        db.datom(morph, demo.bitmap.editor.tool(), tool)
+        try tool = demo.bitmap.editor.tool.ink()
+        then label = "ink"
+        else label = "eraser"
+        end
+        cw = w * s * 1.0
+        ch = h * s * 1.0
+        vgrid = [
+            ui.line(
+                {
+                    ui.line.style() => demo.bitmap.editor.grid.style()
+                },
+                ui.position(x, 0.0),
+                ui.position(x, ch)
+            ) for range.through(i, 0, w), x = i * s * 1.0
+        ]
+        hgrid = [
+            ui.line(
+                {
+                    ui.line.style() => demo.bitmap.editor.grid.style()
+                },
+                ui.position(0.0, y),
+                ui.position(cw, y)
+            ) for range.through(j, 0, h), y = j * s * 1.0
+        ]
+        list.append(grid, vgrid, hgrid)
+        list.append(kids, [ui.image({
+            ui.image.position() => ui.position(0.0, 0.0)
+            ui.image.image() => bmp
+            ui.image.scale() => s
+        })], grid)
+        out = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(fw, fh)
+            },
+            [
+                ui.text(
+                    {
+                        ui.text.position() => ui.position(4.0, ch + 10.0)
+                        ui.text.style() => ui.doc.style.body()
+                    },
+                    label
+                )
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(4.0, 4.0)
+                        ui.section.size() => ui.size(cw, ch)
+                        ui.section.capture() => ui.capture(
+                            {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.pointer.up()}
+                        )
+                    },
+                    kids
+                )
+            ]
+        )
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.value(), demo.icon()]
+            [m, ui.morph.view(), demo.editor.bitmap()]
+            [m, ui.morph.size(), size(264.0, 284.0)]
+            [m, demo.bitmap.editor.scale(), 8]
+            [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
+        ])
+        db.datom(demo.editor.bitmap(), ui.view.render(), clause)
+        apply([tree, m], clause)
+        ui.section(props, kids) = tree
+        map.get(ok(caps), props, ui.section.size())
+        test.eq(caps, ui.size(264.0, 284.0))
+    end
+)
+
+demo.morph.graphics.bitmap.editor(
+    db.id("01a242ba-0fa9-7197-b59b-61c3d0e7ef39")
+    db.doc([
+        text.para([
+            "The graphics board's pixel editor: the specimen at 8×, the pencil painting through the log -- the bitmap editor's live surface (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            ")."
+        ])
+    ])
+    ui.morph.view(demo.editor.bitmap())
+    ui.morph.position(point(360.0, 24.0))
+    ui.morph.size(size(264.0, 284.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(demo.icon())
+    demo.bitmap.editor.scale(8)
+    demo.bitmap.editor.tool(demo.bitmap.editor.tool.ink())
+)
+
+demo.morph.graphics.bitmap.toggle(
+    db.id("01a242ba-0fa9-7197-b59b-61c4e6272bec")
+    db.doc([
+        text.para([
+            "The editor's tool button: a standard ",
+            text.code("db.command.view"),
+            " morph carrying the toggle complete -- the subject the editor morph by name -- so a press flips ink and eraser wherever the editor sits."
+        ])
+    ])
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(360.0, 316.0))
+    ui.morph.size(size(96.0, 24.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(demo.bitmap.editor.toggle(demo.morph.graphics.bitmap.editor()))
+    db.command.view.label("tool")
+)
+
+demo.morph.graphics.bitmap.view(
+    db.id("01a242ba-0fa9-7197-b59b-61c5d153442f")
+    db.doc([
+        text.para([
+            "The read-only sibling: the same specimen through ",
+            text.code("bitmap.view"),
+            " at 2× -- the standard view's presentation beside the editor's editing one (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            " decision 7)."
+        ])
+    ])
+    ui.morph.view(bitmap.view())
+    ui.morph.position(point(640.0, 24.0))
+    ui.morph.size(size(72.0, 72.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(demo.icon())
+    bitmap.view.scale(2)
+)
+
+// The bitmap gallery: the bitmap views' catalog page -- the specimen through
+// bitmap.view at its zoom variants (absent = 1, then 2 and 4), and the pixel
+// editor as the live editing surface beside it (ADR-0065's stored-state
+// discipline, ADR-0075 decision 7). Reached from the graphics board's
+// bitmaps button.
+demo.board.gallery.bitmap(
+    db.id("01a242d3-9644-7151-9726-f0996a147e82")
+    db.doc([
+        text.para([
+            "The bitmap gallery (",
+            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
+            "): the bitmap views' catalog page -- ",
+            text.link(bitmap.view()),
+            " over ",
+            text.code("demo.icon()"),
+            " at its zoom variants (absent = 1, then 2 and 4 -- the integer zoom, the exact k× replication), and the pixel editor as the live editing surface. Reached from the graphics board's bitmaps button."
+        ])
+    ])
+    ui.board.theme(demo.theme.classic())
+    demo.board.label("bitmaps")
+    test.screenshot("docs/screenshots/gallery/bitmap.png")
+)
+
+demo.morph.gallery.bitmap.caption(
+    db.id("01a242d3-9644-7151-9726-f09aa380c4d0")
+    db.doc([
+        text.para([
+            "The gallery board's caption: the specimen is database content -- queryable by encoding, theme-recolorable at draw time, and editable in place through the ordinary command flow."
+        ])
+    ])
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 128.0))
+    ui.morph.parent(demo.board.gallery.bitmap())
+    ui.morph.value([
+        text.heading(["bitmap.view"])
+        text.para([
+            "The standard read-only view renders the morph's bitmap at the integer zoom of its ",
+            text.code("bitmap.view.scale"),
+            " extra data -- absent = 1. The pixel editor (",
+            text.code("demo.editor.bitmap"),
+            ") is the editing surface: pencil strokes paint through the log, one command per newly-inked pixel."
+        ])
+    ])
+)
+
+demo.morph.gallery.bitmap.zoom1(
+    db.id("01a242d3-9644-7151-9726-f09b38cdf132")
+    db.doc([
+        text.para([
+            "The default variant: no ",
+            text.code("bitmap.view.scale"),
+            " extra data -- each bitmap pixel draws one logical pixel."
+        ])
+    ])
+    ui.morph.view(bitmap.view())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(32.0, 32.0))
+    ui.morph.parent(demo.board.gallery.bitmap())
+    ui.morph.value(demo.icon())
+)
+
+demo.morph.gallery.bitmap.zoom2(
+    db.id("01a242d3-9644-7151-9726-f09c3ed89045")
+    db.doc([
+        text.para([
+            "The 2× variant: the exact k× replication on the logical grid (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            " decision 6)."
+        ])
+    ])
+    ui.morph.view(bitmap.view())
+    ui.morph.position(point(328.0, 24.0))
+    ui.morph.size(size(64.0, 64.0))
+    ui.morph.parent(demo.board.gallery.bitmap())
+    ui.morph.value(demo.icon())
+    bitmap.view.scale(2)
+)
+
+demo.morph.gallery.bitmap.zoom4(
+    db.id("01a242d3-9644-7151-9726-f09d4434838d")
+    db.doc([
+        text.para([
+            "The 4× variant: ink reads as ink at any zoom -- the theme slots resolve at draw time, so no zoom stores or bakes colors."
+        ])
+    ])
+    ui.morph.view(bitmap.view())
+    ui.morph.position(point(408.0, 24.0))
+    ui.morph.size(size(128.0, 128.0))
+    ui.morph.parent(demo.board.gallery.bitmap())
+    ui.morph.value(demo.icon())
+    bitmap.view.scale(4)
+)
+
+demo.morph.gallery.bitmap.editor(
+    db.id("01a242d3-9644-7151-9726-f09eee9323ac")
+    db.doc([
+        text.para([
+            "The live editing surface: ",
+            text.code("demo.editor.bitmap"),
+            " over the same specimen at 8× -- the pencil painting through the log, the grid drawn at one recessive line per cell edge, the tool named on the band under the canvas."
+        ])
+    ])
+    ui.morph.view(demo.editor.bitmap())
+    ui.morph.position(point(280.0, 176.0))
+    ui.morph.size(size(264.0, 284.0))
+    ui.morph.parent(demo.board.gallery.bitmap())
+    ui.morph.value(demo.icon())
+    demo.bitmap.editor.scale(8)
+    demo.bitmap.editor.tool(demo.bitmap.editor.tool.ink())
+)
+
+demo.morph.graphics.bitmap.gallery(
+    db.id("01a242d3-9644-7151-9726-f09fbcbf6591")
+    db.doc([
+        text.para([
+            "The bitmap gallery's way in from the graphics board: the views' catalog page, beside the editor's own toggle."
+        ])
+    ])
+    ui.morph.view(db.command.view())
+    ui.morph.position(point(640.0, 104.0))
+    ui.morph.size(size(96.0, 24.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.bitmap(), {}))
+    db.command.view.label("bitmaps")
 )

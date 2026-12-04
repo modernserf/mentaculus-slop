@@ -533,6 +533,7 @@ mod tests {
             goldens.iter().map(|g| g.path.as_str()).collect::<Vec<_>>(),
             vec![
                 "docs/screenshots/demo.png",
+                "docs/screenshots/gallery/bitmap.png",
                 "docs/screenshots/gallery/button.png",
                 "docs/screenshots/gallery/doc.png",
                 "docs/screenshots/gallery/query.png",
@@ -545,10 +546,11 @@ mod tests {
         );
         // each carrier is the named entity, with the right kind: the card
         // view's morph golden — the suite's reserved isolated view-contract
-        // pin (the pattern-fill and chrome pixel probes) — and the seven
+        // pin (the pattern-fill and chrome pixel probes) — and the eight
         // gallery boards (ADR-0065)
         let names = [
             ("demo.morph.graphics.gallery", Carrier::Morph),
+            ("demo.board.gallery.bitmap", Carrier::Board),
             ("demo.board.gallery.button", Carrier::Board),
             ("demo.board.gallery.doc", Carrier::Board),
             ("demo.board.gallery.query", Carrier::Board),

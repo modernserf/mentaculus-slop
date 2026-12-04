@@ -337,6 +337,17 @@ pub const HEAD_NAMES: &[&str] = &[
     "bytes.hex.decode",
     "bytes.base64.encode",
     "bytes.base64.decode",
+    // The bitmap family (stdlib.md "Bitmaps", ADR-0075): the authoring gate
+    // and the per-pixel pair over bitmap entities — the pattern shape
+    // (attrs-only, referenced by id), so the family reads attr values
+    // through the task's read checkout. The attr entities and the encoding
+    // cases are glossary entries resolved through the db.ident records (the
+    // runtime Ids::resolve pattern). All feed the lowering collision check
+    // and seed the printer.
+    "bitmap.of",
+    "bitmap.get",
+    "bitmap.set",
+    "bitmap.put",
     // The parsing family (stdlib.md "Parsing", #43): the span computation
     // and the parser-value combinators. The combinators are native by
     // necessity, not just by the ADR-0025 audit: a glossary-clause
@@ -433,6 +444,11 @@ pub const HEAD_NAMES: &[&str] = &[
     "bytes",
     "map",
     "box",
+    // The float→int conversion (stdlib.md "Bitmaps", ADR-0075's coordinate
+    // math — the pixel editor divides a pointer position by the zoom and
+    // floors it): the greatest int ≤ f. Feeds the lowering collision check
+    // and seeds the printer.
+    "float.floor",
     // The standard doc view (browser.md "Views"; wave 4 item 7.8): db.doc
     // structured text (ADR-0035) laid out as an element tree — the view-side
     // currency the reference compositor paints. One engine head: run-aware
@@ -3739,6 +3755,405 @@ pub fn bytes_base64_decode(m: &mut Machine, args: &[Term], _cont: Option<&Cont>)
     unify_out(m, &args[0], out)
 }
 
+// ---- stdlib.md "Bitmaps" (ADR-0075): the bitmap entity vocabulary ----
+//
+// A bitmap is an attrs-only entity (the `pattern` shape): bitmap.size
+// ([int, int]), bitmap.encoding (an enum case box), bitmap.data (the packed
+// bytes). The family reads attr values through the task's read checkout
+// (`m.view` — the db.datom discipline); the attr entities and the encoding
+// cases are glossary entries, so their ids ride the db.ident records (the
+// runtime Ids::resolve pattern) and a session without the glossary has no
+// bitmap vocabulary — the throw names the missing entry. Discipline: bounds
+// violations fail the predicate (the bytes.at convention); content
+// violations throw type_mismatch — renderers tolerate malformed data
+// (compositor-side), but readers must not mis-decode and mutators cannot
+// build valid bytes from an invalid entity.
+
+/// Resolve one bitmap-vocabulary entity through the db.ident records.
+fn bitmap_ident(m: &Machine, name: &str) -> Result<uuid::Uuid, Flow> {
+    m.view
+        .entities_by_value(crate::idents::DB_IDENT, &Value::string(name.to_string()))
+        .first()
+        .copied()
+        .ok_or_else(|| Flow::Throw(does_not_exist(name, 0)))
+}
+
+/// The encoding case box's contract: (case head id, bits per pixel). A
+/// 0-item box whose head is a declared case; anything else is a
+/// `bitmap.encoding` mismatch.
+fn bitmap_encoding_of(m: &Machine, v: &Value) -> Result<(uuid::Uuid, usize), Flow> {
+    let mono1 = bitmap_ident(m, "bitmap.encoding.mono1")?;
+    let rgba8 = bitmap_ident(m, "bitmap.encoding.rgba8")?;
+    let (id, items) = match &*v.0 {
+        ValueData::Box { id, items } => (*id, items),
+        _ => return Err(Flow::Throw(type_mismatch("bitmap.encoding", v.type_name()))),
+    };
+    if !items.is_empty() {
+        return Err(Flow::Throw(type_mismatch("bitmap.encoding", "box")));
+    }
+    match id {
+        h if h == mono1 => Ok((h, 1)),
+        h if h == rgba8 => Ok((h, 32)),
+        _ => Err(Flow::Throw(type_mismatch("bitmap.encoding", "box"))),
+    }
+}
+
+/// The `[width, height]` dims value — a 2-item int list, non-negative.
+fn bitmap_dims(v: &Value) -> Result<(usize, usize), Flow> {
+    let (id, items) = match &*v.0 {
+        ValueData::Box { id, items } => (*id, items),
+        _ => return Err(Flow::Throw(type_mismatch("[int, int]", v.type_name()))),
+    };
+    if id != crate::idents::LIST || items.len() != 2 {
+        return Err(Flow::Throw(type_mismatch("[int, int]", "box")));
+    }
+    let mut dims = [0i64; 2];
+    for (slot, item) in dims.iter_mut().zip(items.iter()) {
+        match &*item.0 {
+            ValueData::Int(i) => *slot = *i,
+            _ => return Err(Flow::Throw(type_mismatch("int", item.type_name()))),
+        }
+    }
+    match (usize::try_from(dims[0]), usize::try_from(dims[1])) {
+        (Ok(w), Ok(h)) => Ok((w, h)),
+        _ => Err(Flow::Throw(type_mismatch("non-negative int", "int"))),
+    }
+}
+
+/// Row stride in bytes: whole-byte padding, MSB-first (the `pattern`
+/// packing, ADR-0075 decision 2).
+fn bitmap_stride(w: usize, bpp: usize) -> usize {
+    (w * bpp + 7) / 8
+}
+
+/// The bitmap entity's parts: (width, height, encoding case, data). Absent
+/// attrs fail (not a bitmap here); a wrong-typed attr value or a data length
+/// violating the packing invariant throws.
+fn bitmap_parts(m: &Machine, bmp: uuid::Uuid) -> Result<(usize, usize, uuid::Uuid, Vec<u8>), Flow> {
+    let size_id = bitmap_ident(m, "bitmap.size")?;
+    let enc_id = bitmap_ident(m, "bitmap.encoding")?;
+    let data_id = bitmap_ident(m, "bitmap.data")?;
+    let (Some(size_v), Some(enc_v), Some(data_v)) = (
+        m.view.attr_values(bmp, size_id).into_iter().next(),
+        m.view.attr_values(bmp, enc_id).into_iter().next(),
+        m.view.attr_values(bmp, data_id).into_iter().next(),
+    ) else {
+        return Err(Flow::Fail);
+    };
+    let (w, h) = bitmap_dims(&size_v)?;
+    let (case, bpp) = bitmap_encoding_of(m, &enc_v)?;
+    let data = match &*data_v.0 {
+        ValueData::Bytes(b) => b.clone(),
+        _ => return Err(Flow::Throw(type_mismatch("bytes", data_v.type_name()))),
+    };
+    let expected = bitmap_stride(w, bpp) * h;
+    if data.len() != expected {
+        return Err(Flow::Throw(type_mismatch(
+            &format!("bitmap.data of length {expected}"),
+            &format!("bytes of length {}", data.len()),
+        )));
+    }
+    Ok((w, h, case, data))
+}
+
+/// The strict bitmap operand — a 0-item box naming the entity (the
+/// entity-reference reading; a box with items is not an entity ref).
+fn bitmap_entity_operand(m: &Machine, t: &Term) -> Result<uuid::Uuid, Flow> {
+    let v = match materialize(&m.subst, t) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Err(Flow::Fail),
+    };
+    match &*v.0 {
+        ValueData::Box { id, items } if items.is_empty() => Ok(*id),
+        _ => Err(Flow::Throw(type_mismatch("bitmap", v.type_name()))),
+    }
+}
+
+/// A strict int input slot (the bytes.at discipline: non-int throws
+/// `type_mismatch("number", received)`; an unbound slot fails).
+fn bitmap_int_operand(m: &Machine, t: &Term) -> Result<i64, Flow> {
+    let v = match materialize(&m.subst, t) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Err(Flow::Fail),
+    };
+    match &*v.0 {
+        ValueData::Int(i) => Ok(*i),
+        _ => Err(Flow::Throw(type_mismatch("number", v.type_name()))),
+    }
+}
+
+/// The rgba8 pixel value slot: a 4-item int list, each channel a byte.
+fn bitmap_channels_operand(m: &Machine, t: &Term) -> Result<[u8; 4], Flow> {
+    let v = match materialize(&m.subst, t) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Err(Flow::Fail),
+    };
+    let (id, items) = match &*v.0 {
+        ValueData::Box { id, items } => (*id, items),
+        _ => return Err(Flow::Throw(type_mismatch("[r, g, b, a]", v.type_name()))),
+    };
+    if id != crate::idents::LIST || items.len() != 4 {
+        return Err(Flow::Throw(type_mismatch("[r, g, b, a]", "box")));
+    }
+    let mut px = [0u8; 4];
+    for (slot, item) in px.iter_mut().zip(items.iter()) {
+        match &*item.0 {
+            ValueData::Int(i) if (0..=255).contains(i) => *slot = *i as u8,
+            ValueData::Int(_) => return Err(Flow::Throw(type_mismatch("0-255", "int"))),
+            _ => return Err(Flow::Throw(type_mismatch("int", item.type_name()))),
+        }
+    }
+    Ok(px)
+}
+
+/// `bitmap.of/4` — the authoring gate (ADR-0075 decision 2):
+/// `bitmap.of(out, size, encoding, data)` unifies out with data iff the
+/// triple satisfies the packing invariant — the validation gate a write
+/// site runs before asserting bitmap.data (with `_` in the slot it reads
+/// as a pure check; a non-matching out fails the predicate, so the gate
+/// composes with unification). Malformed slots and a length violation
+/// throw `db.error.type_mismatch`.
+pub fn bitmap_of(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let size_v = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let enc_v = match materialize(&m.subst, &args[2]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let data = match bytes_operand(m, &args[3]) {
+        Ok(b) => b,
+        Err(f) => return f,
+    };
+    let (w, h) = match bitmap_dims(&size_v) {
+        Ok(dims) => dims,
+        Err(f) => return f,
+    };
+    let (_, bpp) = match bitmap_encoding_of(m, &enc_v) {
+        Ok(enc) => enc,
+        Err(f) => return f,
+    };
+    let expected = bitmap_stride(w, bpp) * h;
+    if data.len() != expected {
+        return Flow::Throw(type_mismatch(
+            &format!("bitmap.data of length {expected}"),
+            &format!("bytes of length {}", data.len()),
+        ));
+    }
+    unify_out(m, &args[0], Value::bytes(data))
+}
+
+/// `bitmap.get/4` — the pixel value: `bitmap.get(v, bmp, x, y)`. Coordinates
+/// are 0-based, x right / y down from the top-left (the UI orientation). The
+/// pixel unit per encoding: mono1 the int 0 or 1 (bit 1 = ink); rgba8 the
+/// `[r, g, b, a]` channel list in data's own units (bytes, straight alpha).
+/// Negative or out-of-bounds coordinates fail the predicate; malformed
+/// entity content throws.
+pub fn bitmap_get(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let bmp = match bitmap_entity_operand(m, &args[1]) {
+        Ok(b) => b,
+        Err(f) => return f,
+    };
+    let x = match bitmap_int_operand(m, &args[2]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    let y = match bitmap_int_operand(m, &args[3]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    let (w, h, case, data) = match bitmap_parts(m, bmp) {
+        Ok(parts) => parts,
+        Err(f) => return f,
+    };
+    if x < 0 || y < 0 || x >= w as i64 || y >= h as i64 {
+        return Flow::Fail;
+    }
+    let (x, y) = (x as usize, y as usize);
+    let mono1 = match bitmap_ident(m, "bitmap.encoding.mono1") {
+        Ok(id) => id,
+        Err(f) => return f,
+    };
+    let pixel = if case == mono1 {
+        let stride = bitmap_stride(w, 1);
+        let bit = (data[y * stride + x / 8] >> (7 - x % 8)) & 1;
+        Value::int(bit as i64)
+    } else {
+        let o = 4 * (y * w + x);
+        Value::list(vec![
+            Value::int(data[o] as i64),
+            Value::int(data[o + 1] as i64),
+            Value::int(data[o + 2] as i64),
+            Value::int(data[o + 3] as i64),
+        ])
+    };
+    unify_out(m, &args[0], pixel)
+}
+
+/// `bitmap.put/6` — the pure value-level paint (ADR-0075 decision 8's
+/// amendment): `bitmap.put(out, size, encoding, data, pixels, v)` unifies
+/// out with data re-packed with every pixel in pixels set to v — the fold a
+/// segment-stroke command rides, so a multi-pixel batch never hand-packs
+/// byte arithmetic. Pixels are `[x, y]` int pairs; any out-of-bounds pixel
+/// fails the predicate (the veto discipline — a line between in-bounds
+/// endpoints stays in bounds, and the veto is the editor's decline);
+/// malformed inputs throw; an empty list unifies out with data unchanged.
+pub fn bitmap_put(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let size_v = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let enc_v = match materialize(&m.subst, &args[2]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let data = match bytes_operand(m, &args[3]) {
+        Ok(b) => b,
+        Err(f) => return f,
+    };
+    let (w, h) = match bitmap_dims(&size_v) {
+        Ok(dims) => dims,
+        Err(f) => return f,
+    };
+    let (case, _bpp) = match bitmap_encoding_of(m, &enc_v) {
+        Ok(enc) => enc,
+        Err(f) => return f,
+    };
+    let pixels = match list_items(m, &args[4]) {
+        Ok(items) => items,
+        Err(f) => return f,
+    };
+    let mono1 = match bitmap_ident(m, "bitmap.encoding.mono1") {
+        Ok(id) => id,
+        Err(f) => return f,
+    };
+    let mut out = data;
+    if case == mono1 {
+        let v = match bitmap_int_operand(m, &args[5]) {
+            Ok(0) => 0u8,
+            Ok(1) => 1,
+            Ok(_) => return Flow::Throw(type_mismatch("0 or 1", "int")),
+            Err(f) => return f,
+        };
+        let stride = bitmap_stride(w, 1);
+        for pixel in pixels.iter() {
+            let (x, y) = match bitmap_pixel_of(pixel) {
+                Ok(p) => p,
+                Err(f) => return f,
+            };
+            if x >= w || y >= h {
+                return Flow::Fail;
+            }
+            let bi = y * stride + x / 8;
+            let mask = 1u8 << (7 - x % 8);
+            out[bi] = if v == 1 {
+                out[bi] | mask
+            } else {
+                out[bi] & !mask
+            };
+        }
+    } else {
+        let channels = match bitmap_channels_operand(m, &args[5]) {
+            Ok(px) => px,
+            Err(f) => return f,
+        };
+        let stride = bitmap_stride(w, 32);
+        for pixel in pixels.iter() {
+            let (x, y) = match bitmap_pixel_of(pixel) {
+                Ok(p) => p,
+                Err(f) => return f,
+            };
+            if x >= w || y >= h {
+                return Flow::Fail;
+            }
+            let o = y * stride + x * 4;
+            out[o..o + 4].copy_from_slice(&channels);
+        }
+    }
+    unify_out(m, &args[0], Value::bytes(out))
+}
+
+/// One `[x, y]` pixel pair — ints, non-negative (bounds are checked against
+/// the dims by the caller).
+fn bitmap_pixel_of(pixel: &Value) -> Result<(usize, usize), Flow> {
+    let (id, items) = match &*pixel.0 {
+        ValueData::Box { id, items } => (*id, items),
+        _ => return Err(Flow::Throw(type_mismatch("[x, y]", pixel.type_name()))),
+    };
+    if id != crate::idents::LIST || items.len() != 2 {
+        return Err(Flow::Throw(type_mismatch("[x, y]", "box")));
+    }
+    let mut xy = [0i64; 2];
+    for (slot, item) in xy.iter_mut().zip(items.iter()) {
+        match &*item.0 {
+            ValueData::Int(i) => *slot = *i,
+            _ => return Err(Flow::Throw(type_mismatch("int", item.type_name()))),
+        }
+    }
+    match (usize::try_from(xy[0]), usize::try_from(xy[1])) {
+        (Ok(x), Ok(y)) => Ok((x, y)),
+        _ => Err(Flow::Throw(type_mismatch("non-negative int", "int"))),
+    }
+}
+
+/// `bitmap.set/5` — the pure update: `bitmap.set(out, bmp, x, y, v)` unifies
+/// out with bmp's data re-packed with the pixel at (x, y) set to v — values
+/// are immutable, nothing writes; the caller asserts the new bytes (the
+/// editor's paint command). Out-of-bounds coordinates fail the predicate —
+/// the editor's off-canvas moves decline as empty batches (ADR-0059's no-op
+/// suppression); a wrong-shape or out-of-range value throws.
+pub fn bitmap_set(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let bmp = match bitmap_entity_operand(m, &args[1]) {
+        Ok(b) => b,
+        Err(f) => return f,
+    };
+    let x = match bitmap_int_operand(m, &args[2]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    let y = match bitmap_int_operand(m, &args[3]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    let (w, h, case, data) = match bitmap_parts(m, bmp) {
+        Ok(parts) => parts,
+        Err(f) => return f,
+    };
+    if x < 0 || y < 0 || x >= w as i64 || y >= h as i64 {
+        return Flow::Fail;
+    }
+    let (x, y, w) = (x as usize, y as usize, w as usize);
+    let mono1 = match bitmap_ident(m, "bitmap.encoding.mono1") {
+        Ok(id) => id,
+        Err(f) => return f,
+    };
+    let mut out = data;
+    if case == mono1 {
+        let v = match bitmap_int_operand(m, &args[4]) {
+            Ok(0) => 0u8,
+            Ok(1) => 1,
+            Ok(_) => return Flow::Throw(type_mismatch("0 or 1", "int")),
+            Err(f) => return f,
+        };
+        let bi = y * bitmap_stride(w, 1) + x / 8;
+        let mask = 1u8 << (7 - x % 8);
+        out[bi] = if v == 1 {
+            out[bi] | mask
+        } else {
+            out[bi] & !mask
+        };
+    } else {
+        let channels = match bitmap_channels_operand(m, &args[4]) {
+            Ok(px) => px,
+            Err(f) => return f,
+        };
+        let o = 4 * (y * w + x);
+        out[o..o + 4].copy_from_slice(&channels);
+    }
+    unify_out(m, &args[0], Value::bytes(out))
+}
+
 // ---- stdlib.md "Parsing" (#43): the span value, the parser-value ----
 // ---- combinators, and parse.run ----
 //
@@ -4407,6 +4822,32 @@ pub fn parser_many(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
 // walker over compound type expressions — schema refs, shapes, unions —
 // stays with the planned `type.check(expr, value)` (database.md §
 // Conformity); these predicates are its primitive-ref spellings.
+/// `float.floor/2` — the greatest int ≤ f (ADR-0075's coordinate math: the
+/// pixel editor divides a pointer position by the zoom and floors it). A
+/// non-float input throws `type_mismatch("float", received)`; inf, nan, and
+/// magnitudes that floor outside the int range throw (the int-overflow
+/// discipline — a float that is not representable as an int has no floor
+/// int to bind).
+pub fn float_floor(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let v = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::Float(f) = &*v.0 else {
+        return Flow::Throw(type_mismatch("float", v.type_name()));
+    };
+    if !f.is_finite() {
+        return Flow::Throw(type_mismatch("int-representable float", "float"));
+    }
+    let floored = f.floor();
+    let lo = -(2u64.pow(63) as f64);
+    let hi = 2u64.pow(63) as f64; // exclusive: i64::MAX + 1
+    if floored < lo || floored >= hi {
+        return Flow::Throw(type_mismatch("int-representable float", "float"));
+    }
+    unify_out(m, &args[0], Value::int(floored as i64))
+}
+
 pub fn type_check(expected: &'static str, m: &mut Machine, args: &[Term]) -> Flow {
     let Some(v) = materialize(&m.subst, &args[0]) else {
         return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)

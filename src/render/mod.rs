@@ -44,8 +44,8 @@ pub mod scene;
 
 pub use raster::{Framebuffer, Painter};
 pub use scene::{
-    Color, DrawOp, Event, EventKind, Id, Image, Message, Pattern, Point, Rect, Section, Size,
-    Style, Theme,
+    Bitmap, BitmapEncoding, Color, DrawOp, Event, EventKind, Id, Message, Pattern, Point, Rect,
+    Section, Size, Style, Theme,
 };
 
 /// The select-mode resize ring's stroke width, in logical pixels (ADR-0074).
@@ -66,7 +66,7 @@ use std::collections::{HashMap, HashSet};
 pub struct Resources {
     styles: HashMap<Id, Style>,
     patterns: HashMap<Id, Pattern>,
-    images: HashMap<Id, Image>,
+    bitmaps: HashMap<Id, Bitmap>,
 }
 
 impl Resources {
@@ -78,8 +78,8 @@ impl Resources {
         self.patterns.get(&id).cloned()
     }
 
-    pub fn image(&self, id: Id) -> Option<Image> {
-        self.images.get(&id).cloned()
+    pub fn bitmap(&self, id: Id) -> Option<Bitmap> {
+        self.bitmaps.get(&id).cloned()
     }
 }
 
@@ -163,8 +163,8 @@ impl Compositor {
             Message::UploadPattern(id, pattern) => {
                 self.resources.patterns.insert(*id, pattern.clone());
             }
-            Message::UploadImage(id, image) => {
-                self.resources.images.insert(*id, image.clone());
+            Message::UploadBitmap(id, bitmap) => {
+                self.resources.bitmaps.insert(*id, bitmap.clone());
             }
             Message::SetTheme(theme) => self.theme = Some(*theme),
             Message::SetFocus(focus) => {
@@ -1266,7 +1266,7 @@ fn fixture_log() -> Vec<Message> {
                     .collect::<Vec<_>>(),
             ),
         ),
-        Message::UploadImage(16, gradient_image()),
+        Message::UploadBitmap(16, gradient_bitmap()),
         Message::UpsertSection(Section {
             id: 100,
             position: Point::new(0.0, 0.0),
@@ -1329,6 +1329,7 @@ fn fixture_log() -> Vec<Message> {
     ops.push(DrawOp::Image {
         position: Point::new(40.0, 58.0),
         image: 16,
+        scale: 1,
     });
     log.push(Message::Draw {
         section: card,
@@ -1345,15 +1346,14 @@ fn fixture_log() -> Vec<Message> {
     log
 }
 
-/// An 8×6 RGBA gradient for the fixture (provisional raw encoding pending
-/// DESIGN.md #26).
+/// An 8×6 RGBA gradient for the fixture (the rgba8 encoding, ADR-0075).
 #[cfg(test)]
-fn gradient_image() -> Image {
+fn gradient_bitmap() -> Bitmap {
     let (w, h) = (8u32, 6u32);
-    let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+    let mut data = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         for x in 0..w {
-            pixels.extend_from_slice(&[
+            data.extend_from_slice(&[
                 (x * 255 / (w - 1)) as u8,
                 75,
                 130 + (y * 100 / (h - 1)) as u8,
@@ -1361,10 +1361,11 @@ fn gradient_image() -> Image {
             ]);
         }
     }
-    Image {
+    Bitmap {
         width: w,
         height: h,
-        pixels,
+        encoding: BitmapEncoding::Rgba8,
+        data,
     }
 }
 
