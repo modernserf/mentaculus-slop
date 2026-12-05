@@ -7496,6 +7496,93 @@ string.render(
     end
 )
 
+string.render.pretty(
+    db.doc([
+        text.para([
+            "Multi-line presentation form: ",
+            text.code("string.render.pretty(out, value, width, style)"),
+            " renders value through the canonical source form -- exactly ",
+            text.link(string.render()),
+            "'s tokens, names over ids, strings quoted -- and breaks it at composite delimiters against the pixel width, measured in the caller-chosen text style's face. Flat-first: a value whose flat form fits renders exactly ",
+            text.code("string.render"),
+            "'s line; otherwise composites break one item per line -- the head and opening delimiter end the first line, each item indented two spaces deeper than its head's column and closed by a trailing comma, the closing delimiter on its own line at the head's indent -- list sugar breaking as brackets, maps one ",
+            text.code("key => value"),
+            " pair per line. A broken composite's items recurse with the effective width reduced by their indent -- an item that fits its remaining space stays flat, so breaking is minimal per node. Tokens are atomic: a string, a bytes literal, a name, a number never split -- a too-wide token overflows past the width, and the consumer's frame clips it. See ",
+            text.link("adr/0077-pretty-printing.md", ["ADR-0077"]),
+            "."
+        ])
+        text.para([
+            "The style is a ",
+            text.code("ui.text.style()"),
+            " entity reference -- the caller passes the very style entity it renders the text with, so measurement and painting share one face/size by construction: the metrics resolve through the published rules (",
+            text.code("metrics_for"),
+            " -- an unknown face name resolves to the app face, a non-integer size rounds to the nearest whole zoom), so arbitrary faces and sizes work from day one. Strictness follows the family: a non-float or negative width throws the standard type mismatch (",
+            text.code("ui.doc.view"),
+            "'s width precedent), as do a non-entity style and a style entity missing its face or size attr -- a ref can be checked, so layout rests on requiredness, not a silent fallback. Width is logical pixels, the output one string whose lines join with ",
+            text.code("\\n"),
+            " -- consumers split with ",
+            text.code("string.split"),
+            " and lay the lines out themselves."
+        ])
+        text.para([
+            "Determinism is a contract -- identical inputs, identical output, the view runtime re-invoking views per quiescent batch. The multi-line form is canonical-form-equivalent: newlines are separators, so parsing the pretty text re-lowers to the same value -- byte-different only, and never the stored form: the canonical record stays ",
+            text.link(string.render()),
+            "'s flat single line, the pretty form presentation-only. Both round-trip."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        string.render.pretty(s, [1, 2], 232.0, ui.doc.style.body())
+        test.eq(s, "[1, 2]")
+        // the break: flat is 99px in the body face, the width 90 -- one
+        // item per line, two-space indents, trailing commas, the dangling
+        // close
+        string.render.pretty(b, string.concat("a", "b"), 90.0, ui.doc.style.body())
+        test.eq(b, "string.concat(\n  \"a\",\n  \"b\",\n)")
+        // minimal per node: the outer list breaks, its item -- fitting its
+        // reduced width (16 + 131 <= 150) -- stays flat
+        string.render.pretty(n, [string.concat("alpha", "beta"), 42], 150.0, ui.doc.style.body())
+        test.eq(n, "[\n  string.concat(\"alpha\", \"beta\"),\n  42,\n]")
+        // the item that no longer fits its reduced width breaks in turn
+        string.render.pretty(nb, [string.concat("alpha", "beta"), 42], 130.0, ui.doc.style.body())
+        test.eq(nb, "[\n  string.concat(\n    \"alpha\",\n    \"beta\",\n  ),\n  42,\n]")
+        // maps break one pair per line; the pair's value hangs from the
+        // arrow, its continuation lines at the whole-space floor of the
+        // arrow's end column
+        string.render.pretty(mp, {1 => string.concat("alpha", "beta"), 2 => 20}, 160.0, ui.doc.style.body())
+        test.eq(mp, "{\n  1 => string.concat(\n        \"alpha\",\n        \"beta\",\n      ),\n  2 => 20,\n}")
+        // tokens are atomic: a too-wide string overflows, never splits
+        string.render.pretty(o, "a very long string literal that cannot fit", 40.0, ui.doc.style.body())
+        test.eq(o, "\"a very long string literal that cannot fit\"")
+        // determinism is a contract: the same value at the same width in
+        // the same style renders identically every time
+        string.render.pretty(d1, [string.concat("alpha", "beta"), 42], 130.0, ui.doc.style.body())
+        test.eq(d1, nb)
+        // strictness: a non-float width, a negative width, a non-entity
+        // style -- each throws the standard type mismatch
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "float"), test.eq(got1, "int") end,
+            [string.render.pretty(probe1, [1], 232, ui.doc.style.body())])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "non-negative float width"), test.eq(got2, "out of range") end,
+            [string.render.pretty(probe2, [1], -1.0, ui.doc.style.body())])
+        catch(db.error.type_mismatch(exp3, got3):: test.eq(exp3, "ui.text.style"), test.eq(got3, "int") end,
+            [string.render.pretty(probe3, [1], 232.0, 7)])
+        // a style entity missing its face or size attr throws too -- a ref
+        // can be checked, so layout rests on requiredness
+        uuid.now(faceless)
+        db.transact(_, [[faceless, db.schema(), ui.text.style()]])
+        catch(db.error.type_mismatch(exp4, got4):: test.eq(exp4, "ui.style.font_face"), test.eq(got4, "absent") end,
+            [string.render.pretty(probe4, [1], 232.0, faceless)])
+        uuid.now(sized)
+        db.transact(_, [
+            [sized, db.schema(), ui.text.style()]
+            [sized, ui.style.font_face(), "body"]
+        ])
+        catch(db.error.type_mismatch(exp5, got5):: test.eq(exp5, "ui.style.font_size"), test.eq(got5, "absent") end,
+            [string.render.pretty(probe5, [1], 232.0, sized)])
+    end
+)
+
 string.split(
     db.doc([
         text.para([
@@ -12423,16 +12510,18 @@ value.view(
             text.link(db.command.view()),
             "). The morph's ",
             text.code("ui.morph.value"),
-            " renders as one body-band line of ",
+            " renders through ",
+            text.link(string.render.pretty()),
+            " at the frame's text width (w - 8.0 -- the 4-logical-pixel gutters the band position already uses) in ",
+            text.code("ui.doc.style.body"),
+            " -- a value whose flat form fits reads as one body-band line of ",
             text.link(string.render()),
-            "'s canonical source form -- strings quoted, names over ids -- under the full-bleed ",
+            "'s canonical source form, exactly as it always did -- and an overlong value breaks at composite delimiters, one stacked band per line under the full-bleed ",
             text.code("ui.style.card"),
-            " background (primitives precede child sections), the cell clipping like every standard view's: ",
-            text.code("ui.text"),
-            " is one line and the canonical form is single-line by the round-trip contract, so an overlong value reads truncated."
+            " background: tokens are atomic, so a too-wide token overflows its band and the frame clips it."
         ])
         text.para([
-            text.link(string.render()),
+            text.link(string.render.pretty()),
             " renders any value -- unbound variables included -- so the view has no out-of-contract case: it is the fallback presentation every value carries, the flip vocabulary's common denominator. The same value reads as its source text here, as its datoms in ",
             text.link(db.entity.view()),
             ", as its vocabulary's own presentation in the schema-specific view -- the demo's values gallery board (",
@@ -12441,18 +12530,22 @@ value.view(
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
             ") walks one specimen through all three with its ",
             text.code("demo.view.set"),
-            " buttons."
+            " buttons, and the pretty gallery board (",
+            text.code("demo.board.gallery.pretty"),
+            ") shows the break thresholds at graduated widths."
         ])
         text.para([
             "The view captures nothing -- no capture set, no ",
             text.code("ui.view.handle"),
             " -- read-only and event-transparent (",
             text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            "). No morph params: one line at the body band (",
+            "). No morph params: the bands stack one body line apart (",
             text.code("ui.doc.style.body"),
             " at ",
-            text.code("ui.position(4.0, 2.0)"),
-            "), the frame clips."
+            text.code("ui.position(4.0, 2.0 + i × 14.0)"),
+            ", the walk ",
+            text.link(value.view.lines()),
+            "), growing downward under the unchanged full-bleed card -- no auto-resize, the frame clips."
         ])
     ])
     db.schema(ui.view())
@@ -12460,7 +12553,9 @@ value.view(
     ui.view.render(tree, morph)::
         db.datom(morph, ui.morph.size(), size(w, h))
         db.datom(morph, ui.morph.value(), val)
-        string.render(line, val)
+        string.render.pretty(pretty, val, w - 8.0, ui.doc.style.body())
+        string.split(lines, pretty, "\n")
+        value.view.lines(bands, lines, 0.0)
         list.append(
             kids,
             [
@@ -12472,15 +12567,7 @@ value.view(
                     }
                 )
             ],
-            [
-                ui.text(
-                    {
-                        ui.text.position() => ui.position(4.0, 2.0)
-                        ui.text.style() => ui.doc.style.body()
-                    },
-                    line
-                )
-            ]
+            bands
         )
         tree = ui.section(
             {
@@ -12541,8 +12628,95 @@ value.view(
         ui.section(_, kids3) = tree3
         kids3 = [_, l3]
         l3 = ui.text(_, "string.concat(\"a\", \"b\")")
+        // an overlong value breaks: the flat form (99px) misses the 88px
+        // text width of a 96-wide morph, so the pretty form stacks one
+        // band per line at the 14-px pitch -- flat-first pins above, the
+        // multi-line machinery here
+        uuid.now(m4)
+        db.transact(_, [
+            [m4, ui.morph.view(), value.view()]
+            [m4, ui.morph.position(), point(10.0, 160.0)]
+            [m4, ui.morph.size(), size(96.0, 80.0)]
+            [m4, ui.morph.parent(), board]
+            [m4, ui.morph.value(), string.concat("a", "b")]
+        ])
+        apply([tree4, m4], rclause)
+        ui.section(_, kids4) = tree4
+        kids4 = [_, b1, b2, b3, b4]
+        b1 = ui.text(p1, "string.concat(")
+        map.get(ok(p1_at), p1, ui.text.position())
+        test.eq(ui.position(4.0, 2.0), p1_at)
+        b2 = ui.text(p2, "  \"a\",")
+        map.get(ok(p2_at), p2, ui.text.position())
+        test.eq(ui.position(4.0, 16.0), p2_at)
+        b3 = ui.text(p3, "  \"b\",")
+        map.get(ok(p3_at), p3, ui.text.position())
+        test.eq(ui.position(4.0, 30.0), p3_at)
+        b4 = ui.text(p4, ")")
+        map.get(ok(p4_at), p4, ui.text.position())
+        test.eq(ui.position(4.0, 44.0), p4_at)
         // the view captures nothing -- event-transparent, read-only
         map.get(no_capture, props, ui.section.capture())
         test.eq(no_capture, fail())
+    end
+)
+
+value.view.lines(
+    db.id("01a243db-41ca-70ed-857c-415150d1c2d3")
+    db.doc([
+        text.para([
+            "The line-band walk: ",
+            text.code("value.view.lines(out, lines, y)"),
+            " lays ",
+            text.link(string.render.pretty()),
+            "'s output lines out as one ",
+            text.code("ui.text"),
+            " band per line in ",
+            text.code("ui.doc.style.body"),
+            ", stacked one body line (14 logical pixels) apart starting at ",
+            text.code("ui.position(4.0, 2.0 + y)"),
+            " -- the structural sibling of ",
+            text.link(db.entity.view.row_sections()),
+            " minus attr cells and sections: the bands are the view's children directly, the frame clipping whatever grows past it. The empty list lays no bands."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, lines, y]::
+        try list.first(line, lines)
+        then
+            list.rest(rest, lines)
+            value.view.lines(more, rest, y + 14.0)
+            band = ui.text(
+                {
+                    ui.text.position() => ui.position(4.0, 2.0 + y)
+                    ui.text.style() => ui.doc.style.body()
+                },
+                line
+            )
+            list.append(out, [band], more)
+        else out = []
+        end
+    end
+
+    test()::
+        value.view.lines(bands, ["string.concat(", "  \"a\",", "  \"b\",", ")"], 0.0)
+        list.length(4, bands)
+        bands = [b1, b2, b3, b4]
+        b1 = ui.text(p1, "string.concat(")
+        map.get(ok(p1_at), p1, ui.text.position())
+        test.eq(ui.position(4.0, 2.0), p1_at)
+        b4 = ui.text(p4, ")")
+        map.get(ok(p4_at), p4, ui.text.position())
+        test.eq(ui.position(4.0, 44.0), p4_at)
+        map.get(ok(p4_style), p4, ui.text.style())
+        test.eq(p4_style, ui.doc.style.body())
+        value.view.lines(offset, ["one"], 28.0)
+        offset = [ob]
+        ob = ui.text(op, "one")
+        map.get(ok(op_at), op, ui.text.position())
+        test.eq(ui.position(4.0, 30.0), op_at)
+        value.view.lines(none, [], 0.0)
+        test.eq(none, [])
     end
 )

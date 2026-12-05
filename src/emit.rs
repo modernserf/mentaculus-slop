@@ -536,6 +536,7 @@ mod tests {
                 "docs/screenshots/gallery/bitmap.png",
                 "docs/screenshots/gallery/button.png",
                 "docs/screenshots/gallery/doc.png",
+                "docs/screenshots/gallery/pretty.png",
                 "docs/screenshots/gallery/query.png",
                 "docs/screenshots/gallery/repl.png",
                 "docs/screenshots/gallery/source.png",
@@ -546,13 +547,14 @@ mod tests {
         );
         // each carrier is the named entity, with the right kind: the card
         // view's morph golden — the suite's reserved isolated view-contract
-        // pin (the pattern-fill and chrome pixel probes) — and the eight
-        // gallery boards (ADR-0065)
+        // pin (the pattern-fill and chrome pixel probes) — and the nine
+        // gallery boards (ADR-0065; the pretty board ADR-0077's)
         let names = [
             ("demo.morph.graphics.gallery", Carrier::Morph),
             ("demo.board.gallery.bitmap", Carrier::Board),
             ("demo.board.gallery.button", Carrier::Board),
             ("demo.board.gallery.doc", Carrier::Board),
+            ("demo.board.gallery.pretty", Carrier::Board),
             ("demo.board.gallery.query", Carrier::Board),
             ("demo.board.gallery.repl", Carrier::Board),
             ("demo.board.gallery.source", Carrier::Board),

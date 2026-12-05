@@ -1527,9 +1527,14 @@ fn glossary_entry_count() {
     // ui.screen.layer (the enum-type schema over the screen's content layers)
     // and its two cases ui.screen.layer.board / ui.screen.layer.chrome, and
     // the three typed commands ui.screen.layer.hide / show / toggle
+    // 2 more for ADR-0077, the multi-line pretty-printing: string.render.pretty
+    // (the layout sibling of string.render breaking the canonical form at
+    // composite delimiters against a pixel width measured in a caller-chosen
+    // style's face) and value.view.lines (the line-band walk its value.view
+    // consumer stacks the bands with)
     assert_eq!(
         entries.len(),
-        427,
+        429,
         "glossary entry count changed; update this test deliberately"
     );
 }

@@ -285,6 +285,13 @@ pub const HEAD_NAMES: &[&str] = &[
     // db.entity.view's cell renderer. Feeds the lowering collision check and
     // seeds the printer.
     "string.render",
+    // The pretty sibling (ADR-0077): string.render.pretty(out, value, width,
+    // style) — the layout walk over the canonical form, breaking at composite
+    // delimiters against a pixel width measured in the caller-chosen text
+    // style's face. Presentation only: the canonical record stays
+    // string.render's flat line. Feeds the lowering collision check and seeds
+    // the printer.
+    "string.render.pretty",
     // The read half of the round-trip contract (ADR-0063): source text →
     // the stored form — ok(goal(clause, names)) / ok(definition(name,
     // clause)) / the structured parse-error values. Pure; joins the
@@ -2655,6 +2662,103 @@ pub fn string_render(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Fl
     } else {
         Flow::Fail
     }
+}
+
+/// `string.render.pretty/4` (ADR-0077) — `string.render.pretty(out, value,
+/// width, style)`: the layout sibling of [`string_render`]. The value renders
+/// through the printer's [`printer::render_pretty`] walk — flat-first,
+/// breaking at composite delimiters against the pixel `width` measured in the
+/// caller-chosen text style — and the lines (joined with `\n`) unify into
+/// `out`. Deterministic: identical inputs, identical output.
+///
+/// `width` is a logical-pixel float (a non-float or negative width throws,
+/// the `ui.doc.view` width precedent); `style` is a `ui.text.style()` entity
+/// reference whose metrics resolve by reading its `ui.style.font_face`/
+/// `ui.style.font_size` datoms through the published rules (`metrics_for`:
+/// an unknown face name resolves to the app face, a non-integer size rounds
+/// to the nearest whole zoom per `cell_scale`) — so arbitrary faces and sizes
+/// work from day one, the body face only the first consumer's choice. A
+/// non-entity style, or an entity missing a face/size attr, throws the
+/// standard type mismatch (a ref can be checked; there is no silent
+/// fallback). Attribute reads go through the task's read checkout, the
+/// bitmap family's pattern.
+pub fn string_render_pretty(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let v = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail, // non-ground map key: predicate failure
+    };
+    let wv = match materialize(&m.subst, &args[2]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::Float(width) = &*wv.0 else {
+        return Flow::Throw(type_mismatch("float", wv.type_name()));
+    };
+    if !width.is_finite() || *width < 0.0 {
+        return Flow::Throw(type_mismatch("non-negative float width", "out of range"));
+    }
+    let width = *width;
+    let metrics = match style_metrics(m, &args[3]) {
+        Ok(met) => met,
+        Err(f) => return f,
+    };
+    let rendered = Value::string(printer::render_pretty(&v, &m.idents, width, &metrics));
+    if unify_term_value(&mut m.subst, &args[0], &rendered) {
+        Flow::Proceed
+    } else {
+        Flow::Fail
+    }
+}
+
+/// The published metrics of a `ui.text.style()` entity reference: the
+/// strict entity operand (a 0-item box naming the entity — the bitmap
+/// family's reading), the face name and size read through the task's read
+/// checkout, and [`metrics_for`]'s resolution rules applied. Missing attrs
+/// throw — the caller chose the style, so a faceless style is a contract
+/// violation, not an omission to default.
+fn style_metrics(m: &Machine, t: &Term) -> Result<crate::render::font::FontMetrics, Flow> {
+    let v = match materialize(&m.subst, t) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Err(Flow::Fail),
+    };
+    let entity = match &*v.0 {
+        ValueData::Box { id, items } if items.is_empty() => *id,
+        _ => return Err(Flow::Throw(type_mismatch("ui.text.style", v.type_name()))),
+    };
+    let face_attr = bitmap_ident(m, "ui.style.font_face")?;
+    let size_attr = bitmap_ident(m, "ui.style.font_size")?;
+    let face = match m.view.attr_values(entity, face_attr).into_iter().next() {
+        Some(v) => match v.resolve_string() {
+            Ok(s) => s.to_string(),
+            Err(_) => {
+                return Err(Flow::Throw(type_mismatch("string", v.type_name())));
+            }
+        },
+        None => {
+            return Err(Flow::Throw(type_mismatch("ui.style.font_face", "absent")));
+        }
+    };
+    let size = match m.view.attr_values(entity, size_attr).into_iter().next() {
+        Some(v) => match v.resolve_float() {
+            Ok(f) => f,
+            Err(_) => {
+                return Err(Flow::Throw(type_mismatch("float", v.type_name())));
+            }
+        },
+        None => {
+            return Err(Flow::Throw(type_mismatch("ui.style.font_size", "absent")));
+        }
+    };
+    Ok(crate::render::font::metrics_for(
+        &crate::render::scene::TextStyle {
+            font_face: face,
+            font_size: size,
+            // the flags' representation is open (DESIGN.md #23); the compiled
+            // bitmap faces ignore them anyway
+            font_style: Vec::new(),
+            text_color: crate::render::scene::Color::Foreground,
+        },
+    ))
 }
 
 /// The scoped-renaming walkers `string.parse` serializes through (ADR-0063

@@ -18,6 +18,7 @@
 
 use crate::idents as core_idents;
 use crate::interp::builtins;
+use crate::render::font::{FontMetrics, advance, measure};
 use crate::value::{Value, ValueData};
 use std::collections::HashMap;
 
@@ -145,6 +146,148 @@ pub fn render(v: &Value, idents: &Idents) -> String {
 /// else matches [`render`]. `log/1` and the REPL `Error:` line use this.
 pub fn render_display(v: &Value, idents: &Idents) -> String {
     render_value(v, idents, true)
+}
+
+/// ADR-0077: the multi-line presentation renderer — `string.render.pretty`'s
+/// layout walk. The flat-first sibling of [`render`]: the value renders flat
+/// (the identical canonical form) when its measured width fits `width` from
+/// column 0; otherwise composites break one item per line at their
+/// delimiters — the head and opening delimiter end the first line, each item
+/// indented two spaces deeper than its head's column and closed by a trailing
+/// comma, the closing delimiter on its own line at the head's indent (the
+/// dangling-`)` style; list sugar breaks as brackets; maps break one
+/// `key => value` pair per line). A broken composite's items recurse with the
+/// effective width reduced by their indent — an item that fits its remaining
+/// space stays flat, so breaking is minimal per node. Tokens are atomic: a
+/// quoted string, a `$`-hex bytes literal, a name, a number never split; a
+/// node with no legal break point (a string, an atom, an empty composite)
+/// overflows past `width` and the consumer's frame clips it.
+///
+/// Determinism is a contract (the view runtime re-invokes views per quiescent
+/// batch): the walk is a pure function of (value, width, metrics) — identical
+/// inputs, identical output. The multi-line form is canonical-form-equivalent:
+/// newlines are separators, so parsing the output re-lowers to the same value
+/// — byte-different only, and never the stored form (the canonical record
+/// stays [`render`]'s flat single line).
+///
+/// `metrics` is the published face measurement ([`FontMetrics`]) — the caller
+/// passes the metrics of the very style it paints with, so layout and painting
+/// share one face/size by construction. Indentation is two literal spaces
+/// (measured, so the column arithmetic is pixel-exact under proportional
+/// faces); the pair value's continuation lines indent to the whole-space
+/// floor of their pixel column — never past the arrow they hang from.
+pub fn render_pretty(v: &Value, idents: &Idents, width: f64, metrics: &FontMetrics) -> String {
+    layout_value(v, idents, width, metrics, 0.0)
+}
+
+/// One node's lines: the first line unindented (the caller placed it at
+/// `col`), every continuation line carrying its absolute indent as literal
+/// spaces. The flat-first check is pixel-exact: `col + measure(flat) <= width`.
+fn layout_value(v: &Value, idents: &Idents, width: f64, metrics: &FontMetrics, col: f64) -> String {
+    let flat = render(v, idents);
+    if col + measure(&flat, metrics) <= width {
+        return flat;
+    }
+    match &*v.0 {
+        ValueData::Box { id, items } if !items.is_empty() => {
+            let list = *id == core_idents::LIST;
+            let head = if list {
+                String::new()
+            } else {
+                idents
+                    .name(id)
+                    .and_then(render_ident_name)
+                    .unwrap_or_else(|| format!("<box:{id}>"))
+            };
+            let (open, close) = if list { ("[", "]") } else { ("(", ")") };
+            let item_col = col + indent_width(metrics) * 2.0;
+            let mut out = String::new();
+            out.push_str(&head);
+            out.push_str(open);
+            for item in items {
+                out.push('\n');
+                out.push_str(&indent_for(item_col, metrics));
+                out.push_str(&layout_value(item, idents, width, metrics, item_col));
+                out.push(',');
+            }
+            out.push('\n');
+            out.push_str(&indent_for(col, metrics));
+            out.push_str(close);
+            out
+        }
+        ValueData::Map(m) if !m.is_empty() => {
+            let item_col = col + indent_width(metrics) * 2.0;
+            let mut out = String::new();
+            out.push('{');
+            for (k, mv) in m.iter() {
+                out.push('\n');
+                out.push_str(&indent_for(item_col, metrics));
+                out.push_str(&layout_pair(k, mv, idents, width, metrics, item_col));
+                out.push(',');
+            }
+            out.push('\n');
+            out.push_str(&indent_for(col, metrics));
+            out.push('}');
+            out
+        }
+        // No legal break point: the flat form overflows, never splits.
+        _ => flat,
+    }
+}
+
+/// One `key => value` pair (or a bare set-style key) on its own line. The
+/// pair is an item like any other: flat when it fits from `col` (the pair's
+/// own minimality inside a broken map), otherwise the key and the value lay
+/// out at their own legal break points — the arrow rides the key's last line,
+/// and the value starts at the column the arrow ends at. The arrow is never a
+/// break point (delimiters of composites are the only legal breaks), and the
+/// value's continuation lines carry the whole-space floor of that column.
+fn layout_pair(
+    k: &Value,
+    mv: &Option<Value>,
+    idents: &Idents,
+    width: f64,
+    metrics: &FontMetrics,
+    col: f64,
+) -> String {
+    let key_flat = render(k, idents);
+    let flat = match mv {
+        Some(v) => format!("{key_flat} => {}", render(v, idents)),
+        None => key_flat.clone(),
+    };
+    if col + measure(&flat, metrics) <= width {
+        return flat;
+    }
+    let key = layout_value(k, idents, width, metrics, col);
+    let Some(v) = mv else {
+        return key;
+    };
+    // The value starts where the arrow ends. A broken key's last line carries
+    // its absolute indent as leading spaces, so its measured width IS its end
+    // column; a flat key sits at `col` and needs the offset added.
+    let multiline = key.contains('\n');
+    let last = key.rsplit('\n').next().unwrap_or(&key);
+    let key_end = if multiline {
+        measure(last, metrics)
+    } else {
+        col + measure(last, metrics)
+    };
+    let vcol = key_end + measure(" => ", metrics);
+    let value = layout_value(v, idents, width, metrics, vcol);
+    format!("{key} => {value}")
+}
+
+/// The two-space indent unit, measured in the caller's face.
+fn indent_width(metrics: &FontMetrics) -> f64 {
+    advance(metrics, " ")
+}
+
+/// The literal-space prefix for absolute pixel column `col`: whole spaces,
+/// floored — never indents past the column it approximates (the only
+/// off-grid columns are pair-value continuations; structural indents ride
+/// the two-space grid exactly).
+fn indent_for(col: f64, metrics: &FontMetrics) -> String {
+    " ".repeat((col / indent_width(metrics)).floor().max(0.0) as usize)
 }
 
 /// ADR-0026(10): the float literal renderer — shortest-round-trip decimal
@@ -674,6 +817,184 @@ mod tests {
     }
 
     #[test]
+    fn pretty_lays_out_pinned_shapes() {
+        // ADR-0077's pinned walk over the metric-trivial harness face (8px
+        // per grapheme, two-space indent = 16px): flat-first, one item per
+        // line, two-space indents, trailing commas, the dangling close —
+        // each case an exact string.
+        let mut idents = idents_with(&["string.concat"]);
+        let m = crate::render::font::bundled_metrics("harness", 8.0);
+        let v = Value::box_(
+            core_idents::id("string.concat"),
+            vec![Value::string("alpha".into()), Value::string("beta".into())],
+        );
+        // flat-first: the whole node when it fits — identical to render
+        let flat = "string.concat(\"alpha\", \"beta\")";
+        assert_eq!(
+            render_pretty(&v, &idents, f64::INFINITY, &m),
+            flat,
+            "a fitting value renders the canonical flat form"
+        );
+        assert_eq!(render(&v, &idents), flat);
+        // the fits boundary is ≤: exact fit stays flat, one pixel less breaks
+        assert_eq!(
+            render_pretty(&v, &idents, (flat.chars().count() * 8) as f64, &m),
+            flat
+        );
+        assert_eq!(
+            render_pretty(&v, &idents, (flat.chars().count() * 8 - 1) as f64, &m),
+            "string.concat(\n  \"alpha\",\n  \"beta\",\n)"
+        );
+        // minimal per node: the outer list breaks, and its item — fitting
+        // its reduced width — stays flat
+        let nested = Value::list(vec![v.clone(), Value::int(42)]);
+        assert_eq!(
+            render_pretty(&nested, &idents, 280.0, &m),
+            "[\n  string.concat(\"alpha\", \"beta\"),\n  42,\n]"
+        );
+        // the item that no longer fits its reduced width breaks in turn,
+        // its items indented two spaces deeper than its own head's column
+        assert_eq!(
+            render_pretty(&nested, &idents, 200.0, &m),
+            "[\n  string.concat(\n    \"alpha\",\n    \"beta\",\n  ),\n  42,\n]"
+        );
+        // maps break one pair per line; a pair that fits stays flat, one
+        // that doesn't breaks after the arrow, the value's continuation
+        // lines hanging at the whole-space floor of the arrow's end column
+        let mut map = im::OrdMap::new();
+        map.insert(Value::int(1), Some(v.clone()));
+        map.insert(Value::int(2), Some(Value::int(20)));
+        let mv = Value::map(map);
+        assert_eq!(
+            render_pretty(&mv, &idents, 400.0, &m),
+            "{1 => string.concat(\"alpha\", \"beta\"), 2 => 20}"
+        );
+        assert_eq!(
+            render_pretty(&mv, &idents, 200.0, &m),
+            "{\n  1 => string.concat(\n         \"alpha\",\n         \"beta\",\n       ),\n  2 => 20,\n}"
+        );
+        // set-style pairs break the same way — the bare key is the whole item
+        let mut set = im::OrdMap::new();
+        set.insert(Value::int(3), None);
+        set.insert(Value::int(4), Some(v.clone()));
+        assert_eq!(
+            render_pretty(&Value::map(set), &idents, 160.0, &m),
+            "{\n  3,\n  4 => string.concat(\n         \"alpha\",\n         \"beta\",\n       ),\n}"
+        );
+    }
+
+    #[test]
+    fn pretty_keeps_tokens_atomic_and_overflows() {
+        // a string, a bytes literal, an atom — no legal break point, so a
+        // too-wide token overflows past the width and never splits
+        let mut idents = idents_with(&["foo.bar"]);
+        let m = crate::render::font::bundled_metrics("harness", 8.0);
+        let long = "a very long string literal that cannot fit".to_string();
+        let v = Value::list(vec![
+            Value::string(long.clone()),
+            Value::bytes([0xde, 0xad]),
+        ]);
+        let printed = render_pretty(&v, &idents, 100.0, &m);
+        assert_eq!(
+            printed,
+            format!(
+                "[\n  {},\n  $dead,\n]",
+                render(&Value::string(long), &idents)
+            )
+        );
+        // an empty composite has no items to break: flat at any width
+        for empty in [Value::list(vec![]), Value::map(im::OrdMap::new())] {
+            assert_eq!(
+                render_pretty(&empty, &idents, 0.0, &m),
+                render(&empty, &idents)
+            );
+        }
+        let id = idents.register("foo.bar");
+        assert_eq!(
+            render_pretty(&Value::box_(id, vec![]), &idents, 0.0, &m),
+            "foo.bar()"
+        );
+        // a placeholder-headed box (unrenderable name) breaks like any box
+        let mystery = uuid::Uuid::now_v7();
+        let printed = render_pretty(
+            &Value::box_(mystery, vec![Value::int(1), Value::int(2)]),
+            &idents,
+            40.0,
+            &m,
+        );
+        assert_eq!(printed, format!("<box:{mystery}>(\n  1,\n  2,\n)"));
+    }
+
+    #[test]
+    fn pretty_round_trips_through_the_parser() {
+        // the multi-line form is canonical-form-equivalent: newlines are
+        // separators, so parse_top re-lowers to the same value — flat or
+        // broken, at any width (ADR-0077 decision 3)
+        let mut idents = idents_with(&["string.concat", "foo-bar", "ok"]);
+        let m = crate::render::font::bundled_metrics("harness", 8.0);
+        let cases: Vec<Value> = vec![
+            Value::int(-7),
+            Value::float(2.5),
+            Value::string("say \"hi\"".into()),
+            Value::bytes([0x00, 0xff]),
+            Value::list(vec![
+                Value::int(1),
+                Value::list(vec![Value::string("a b".into())]),
+            ]),
+            Value::box_(
+                core_idents::id("string.concat"),
+                vec![
+                    Value::box_(core_idents::id("ok"), vec![]),
+                    Value::string("x".into()),
+                ],
+            ),
+            {
+                let id = idents.register("foo-bar");
+                Value::box_(id, vec![Value::int(1)])
+            },
+            {
+                let mut m2 = im::OrdMap::new();
+                m2.insert(Value::int(1), Some(Value::string("one".into())));
+                m2.insert(Value::string("k".into()), None);
+                Value::map(m2)
+            },
+        ];
+        for v in &cases {
+            for width in [f64::INFINITY, 300.0, 120.0, 40.0] {
+                let printed = render_pretty(v, &idents, width, &m);
+                let items = parse_top(&printed).unwrap_or_else(|e| {
+                    panic!("pretty rendering {printed:?} did not parse: {e:?}")
+                });
+                let t = lower_term(&items[0], &mut idents)
+                    .unwrap_or_else(|e| panic!("pretty rendering did not lower: {e:?}"));
+                let subst = crate::interp::unify::Subst::default();
+                let rematerialized = crate::interp::unify::materialize(&subst, &t)
+                    .unwrap_or_else(|| panic!("re-materialization failed for {printed:?}"));
+                assert_eq!(&rematerialized, v, "pretty round-trip drifted\n{printed}");
+            }
+        }
+    }
+
+    #[test]
+    fn pretty_is_deterministic_and_measures_proportionally() {
+        // identical inputs, identical output — the reconciler's contract
+        let mut idents = idents_with(&["string.concat"]);
+        let m = crate::render::font::bundled_metrics("body", 14.0);
+        let v = Value::box_(
+            core_idents::id("string.concat"),
+            vec![Value::string("one".into()), Value::string("two".into())],
+        );
+        let flat = render(&v, &idents);
+        // the fits boundary rides the published measure under a
+        // proportional face: exact fit flat, one pixel less broken
+        let w = crate::render::font::measure(&flat, &m);
+        assert_eq!(render_pretty(&v, &idents, w, &m), flat);
+        let broken = render_pretty(&v, &idents, w - 1.0, &m);
+        assert_eq!(broken, "string.concat(\n  \"one\",\n  \"two\",\n)");
+        assert_eq!(render_pretty(&v, &idents, w - 1.0, &m), broken);
+    }
+
+    #[test]
     fn register_is_deterministic_and_reversible() {
         let mut idents = Idents::new();
         let a = idents.register("list");
@@ -855,5 +1176,43 @@ mod tests {
             ],
         );
         assert_eq!(render(&anon, &idents), "clause([_], [])");
+    }
+}
+
+#[cfg(test)]
+mod probe_board2 {
+    use super::*;
+    #[test]
+    fn probe_map_162() {
+        let mut idents = Idents::new();
+        idents.register("string.concat");
+        let m = crate::render::font::bundled_metrics("body", 14.0);
+        let sc = Value::box_(
+            core_idents::id("string.concat"),
+            vec![Value::string("alpha".into()), Value::string("beta".into())],
+        );
+        let mut map = im::OrdMap::new();
+        map.insert(Value::int(1), Some(sc));
+        map.insert(Value::int(2), Some(Value::int(20)));
+        let mv = Value::map(map);
+        let flat_pair = format!(
+            "1 => {}",
+            render(
+                &Value::box_(
+                    core_idents::id("string.concat"),
+                    vec![Value::string("alpha".into()), Value::string("beta".into())]
+                ),
+                &idents
+            )
+        );
+        println!(
+            "PROBE2 pair-flat={} w162={}",
+            measure(&flat_pair, &m),
+            render_pretty(&mv, &idents, 162.0, &m).replace('\n', "|")
+        );
+        println!(
+            "PROBE2 w155={}",
+            render_pretty(&mv, &idents, 155.0, &m).replace('\n', "|")
+        );
     }
 }

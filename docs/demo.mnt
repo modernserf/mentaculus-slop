@@ -4658,3 +4658,122 @@ demo.morph.graphics.bitmap.gallery(
     ui.morph.value(ui.screen.navigate(demo.board.gallery.bitmap(), {}))
     db.command.view.label("bitmaps")
 )
+
+demo.board.gallery.pretty(
+    db.id("01a243de-bed2-73ee-845e-564c943b25f3")
+    db.doc([
+        text.para([
+            "The pretty-printing gallery (",
+            text.link("adr/0077-pretty-printing.md", ["ADR-0077"]),
+            "): ",
+            text.link(string.render.pretty()),
+            "'s break thresholds at graduated widths -- one specimen per kind (a nested list, a map, a long string) presented in ",
+            text.link(value.view()),
+            " morphs that narrow down the rows, so the width where flat turns to broken is visible side by side: minimal per node (an item that fits its reduced width stays flat), tokens atomic (the long string overflows and clips, never splits)."
+        ])
+    ])
+    ui.board.theme(demo.theme.classic())
+    demo.board.label("pretty")
+    test.screenshot("docs/screenshots/gallery/pretty.png")
+)
+
+demo.morph.gallery.pretty.caption(
+    db.id("01a243de-bed2-73ee-845e-564dce8fc0a9")
+    db.doc([
+        text.para([
+            "The pretty walk is pure in (value, width, metrics): identical inputs, identical lines. The flat form is exactly ",
+            text.code("string.render"),
+            "'s -- everything that fit before still renders as it did."
+        ])
+    ])
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(256.0, 168.0))
+    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.value([
+        text.heading(["string.render.pretty"])
+        text.para([
+            "The layout sibling of string.render: the canonical form, flat when it fits the caller-chosen style's measured width, one item per line at two-space indents otherwise. value.view consumes it at the frame's text width (w - 8.0)."
+        ])
+    ])
+)
+
+demo.morph.gallery.pretty.list.flat(
+    db.id("01a243de-bed2-73ee-845e-564e03225713")
+    db.doc("nested list, 280 wide -- flat")
+    ui.morph.view(value.view())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(280.0, 40.0))
+    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.value([string.concat("alpha", "beta"), 42])
+)
+
+demo.morph.gallery.pretty.list.three(
+    db.id("01a243de-bed2-73ee-845e-564ff2b8863b")
+    db.doc("nested list, 164 wide -- the outer list breaks, its item fits")
+    ui.morph.view(value.view())
+    ui.morph.position(point(280.0, 80.0))
+    ui.morph.size(size(164.0, 56.0))
+    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.value([string.concat("alpha", "beta"), 42])
+)
+
+demo.morph.gallery.pretty.list.seven(
+    db.id("01a243de-bed2-73ee-845e-56501d2125bf")
+    db.doc("nested list, 140 wide -- the item breaks in turn")
+    ui.morph.view(value.view())
+    ui.morph.position(point(280.0, 152.0))
+    ui.morph.size(size(140.0, 112.0))
+    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.value([string.concat("alpha", "beta"), 42])
+)
+
+demo.morph.gallery.pretty.map.flat(
+    db.id("01a243de-bed2-73ee-845e-5651f5a5119d")
+    db.doc("map, 240 wide -- flat")
+    ui.morph.view(value.view())
+    ui.morph.position(point(280.0, 280.0))
+    ui.morph.size(size(240.0, 40.0))
+    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.value({1 => string.concat("alpha", "beta"), 2 => 20})
+)
+
+demo.morph.gallery.pretty.map.pairs(
+    db.id("01a243de-bed2-73ee-845e-5652726a3938")
+    db.doc("map, 184 wide -- one pair per line, the pairs stay flat")
+    ui.morph.view(value.view())
+    ui.morph.position(point(280.0, 336.0))
+    ui.morph.size(size(184.0, 72.0))
+    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.value({1 => string.concat("alpha", "beta"), 2 => 20})
+)
+
+demo.morph.gallery.pretty.map.hang(
+    db.id("01a243de-bed2-73ee-845e-565399d69d3c")
+    db.doc("map, 164 wide -- the wide pair's value hangs from the arrow")
+    ui.morph.view(value.view())
+    ui.morph.position(point(280.0, 424.0))
+    ui.morph.size(size(164.0, 112.0))
+    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.value({1 => string.concat("alpha", "beta"), 2 => 20})
+)
+
+demo.morph.gallery.pretty.string.flat(
+    db.id("01a243de-bed2-73ee-845e-56547d5539f6")
+    db.doc("long string, 240 wide -- flat")
+    ui.morph.view(value.view())
+    ui.morph.position(point(24.0, 208.0))
+    ui.morph.size(size(240.0, 40.0))
+    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.value("a very long string literal that cannot fit")
+)
+
+demo.morph.gallery.pretty.string.clip(
+    db.id("01a243de-bed2-73ee-845e-5655cc1e943f")
+    db.doc("long string, 160 wide -- tokens are atomic: overflow, the frame clips")
+    ui.morph.view(value.view())
+    ui.morph.position(point(24.0, 264.0))
+    ui.morph.size(size(160.0, 40.0))
+    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.value("a very long string literal that cannot fit")
+)

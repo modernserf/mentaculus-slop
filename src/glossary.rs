@@ -2342,7 +2342,7 @@ dbl(
         assert_eq!(
             &*eq_args[0].0,
             &crate::value::ValueData::Var {
-                name: "out".into(),
+                name: "out".to_string(),
                 id: Some(out_id),
             },
             "the handler body binds the ENCLOSING clause's out"

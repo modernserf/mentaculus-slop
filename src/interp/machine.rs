@@ -1941,6 +1941,11 @@ impl Machine {
             ("string.concat", 3) => builtins::string_concat(self, args, cont),
             ("string.display", 2) => builtins::string_display(self, args, cont),
             ("string.render", 2) => builtins::string_render(self, args, cont),
+            // The pretty sibling (ADR-0077): the layout walk over the
+            // canonical form against a pixel width measured in the
+            // caller-chosen style's face — value.view's stacked-line
+            // presentation, presentation only.
+            ("string.render.pretty", 4) => builtins::string_render_pretty(self, args, cont),
             // The grapheme view (glossary string.length/string.graphemes,
             // stdlib.md "Strings" #49): graphemes are the user-facing
             // unit; segmentation pinned to UAX #29 / Unicode 17.0.0.
