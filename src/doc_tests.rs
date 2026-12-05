@@ -1583,9 +1583,16 @@ fn glossary_entry_count() {
     // mods.plain / insertable / insert / backspace / delete / move retire
     // with the promotion (the demo's key/down/drag/deliver rewrite onto
     // ui.field.edit in place, so the demo count carries no refactor line)
+    // 19 more for ADR-0082 stage 3, the two standard editors: value.editor
+    // and db.entity.editor (the views, with their declared param
+    // interfaces), each with its four params (buffer/caret/anchor/error),
+    // the buffer read (value.editor.text / db.entity.editor.text), the
+    // per-keystroke edit command, and the submit command --
+    // value.editor.submit; db.entity.editor.submit plus the reject record
+    // and the two spec reads db.entity.editor.named / .spelled
     assert_eq!(
         entries.len(),
-        490,
+        509,
         "glossary entry count changed; update this test deliberately"
     );
 }
@@ -2153,30 +2160,55 @@ fn adr_0017_recorded() {
 fn dbg_dump_insert_attrs() {
     let text = read_doc(crate::validator::GLOSSARY_PATH);
     let demo = read_doc(crate::validator::DEMO_PATH);
-    let machine = crate::glossary::load_machine_with(&[&text, &demo]);
-    let e = *machine
-        .checkout
-        .entities_by_value(
-            crate::idents::DB_IDENT,
-            &crate::value::Value::string("ui.field.insert".into()),
-        )
-        .first()
-        .expect("insert ident");
-    for (attr, vals) in [
-        (
-            "predicate",
-            machine
-                .checkout
-                .attr_values(e, crate::idents::id("predicate")),
-        ),
-        (
-            "test",
-            machine.checkout.attr_values(e, crate::idents::id("test")),
-        ),
-    ] {
-        for v in vals {
-            let name = machine.idents.name(&crate::idents::id(attr)).unwrap_or("?");
-            eprintln!("attr {name}: {v:?}");
+    let mut machine = crate::glossary::load_machine_with(&[&text, &demo]);
+    let src = r#"
+uuid.now(subject)
+uuid.now(e)
+db.transact(_, [
+    [subject, ui.morph.value(), "alpha"]
+    [subject, ui.morph.view(), value.view()]
+])
+db.transact(_, [
+    [e, ui.morph.value(), subject]
+    [e, ui.morph.view(), db.entity.editor()]
+    [e, ui.morph.size(), size(320.0, 16.0)]
+    [e, db.entity.editor.buffer(), "[ui.morph.value(\"beta\")]"]
+    [e, db.entity.editor.caret(), 9]
+])
+// render: the field IS the tree (no error band)
+db.datom(db.entity.editor(), ui.view.render(), rclause)
+apply([tree, e], rclause)
+ui.section(props, kids) = tree
+map.get(ok(ui.size(320.0, 16.0)), props, ui.section.size())
+kids = [sel, txt]
+ui.text(_, s) = txt
+test.eq("[ui.morph.value(\"beta\")]", s)
+// the keyboard flow through the handle clause: the press places the
+// caret (x 40 = grapheme 5), the arrow moves it, the key inserts
+test.deliver(e, ui.event.pointer.down(ui.position(40.0, 4.0)))
+test.deliver(e, ui.event.key("arrow_left", _))
+test.deliver(e, ui.event.key("x", {}))
+db.datom(e, db.entity.editor.buffer(), actual)
+string.render(actuals, actual)
+"#;
+    let items = crate::parser::parse_top(src).expect("scratch parses");
+    let (p, named) =
+        crate::interp::lower::lower(&items, &mut machine.idents).expect("scratch lowers");
+    let sols: Vec<_> = machine.ask(p, named).by_ref().collect();
+    for s in &sols {
+        match s {
+            Ok(sol) => {
+                for (n, v) in &sol.bindings {
+                    eprintln!(
+                        "BINDING {n}: {}",
+                        crate::interp::printer::render(v, &machine.idents)
+                    );
+                }
+            }
+            Err(e) => eprintln!(
+                "THROW: {}",
+                crate::interp::printer::render(&e, &machine.idents)
+            ),
         }
     }
 }

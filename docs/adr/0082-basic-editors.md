@@ -95,10 +95,12 @@ end
 The `db.entity.editor` buffer is **one expression: a list of attr boxes** — the glossary entry-body notation, `string.parse.value`-parseable because it is ordinary data:
 
 ```
-[ui.morph.value(ui.screen.navigate(demo.board(), {})), ui.morph.view(db.command.view), db.command.view.label("Home")]
+[ui.morph.value(ui.screen.navigate(demo.board(), {})), ui.morph.view(db.command.view()), db.command.view.label("Home")]
 ```
 
 Submit semantics are **per-attr set-replace**: each attr named in the buffer is replaced wholesale — its current values not spelled are retracted, its spelled values asserted (card-many attrs spell every survivor); `attr()` — the 0-item box — retracts the attr's whole set; **attrs absent from the buffer are untouched**. The untouched rule is what makes the tool safe: omission can never silently destroy, and a datom whose value renders as the `<box:id>` placeholder (unparseable — ADR-0030's standing round-trip exemption) can be deleted from the buffer to edit around it. The derived buffer spells every datom, so an untouched resubmit expands to the empty batch. No-op suppression and same-EAV netting (the commit path's assert-first sort) carry the rest.
+
+(Entity refs inside the buffer spell the 0-item box form — `db.command.view()`, the printer's canonical rendering; a bare `db.command.view` is a variable, and the value read rejects it unground.)
 
 Shape alternatives examined and rejected: a **map** `{attr => value}` (keys are ground attr idents, so it works, but the retract spelling is awkward — a bare key would overload the set reading — and the list form _is_ the stored entry notation, `string.render`-native both directions); **transact-triple lines** (the subject slot repeats on every line — noise; the triples are the storage form, not the presentation); the **pretty-printed entry form** (head-name identity is not what the editor edits — it edits datoms, and the entity has no head).
 
