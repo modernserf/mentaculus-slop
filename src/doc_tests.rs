@@ -1563,9 +1563,13 @@ fn glossary_entry_count() {
     // on sizeless children); value.view.lines and test.view.row_sections
     // reshape in place -- wrap-and-build, not position -- so the count
     // carries no refactor line for them
+    // 1 more for ADR-0081, the source view's measured columns and pretty
+    // data: db.entity.view.data_lines (the data-column band wrapper the
+    // row walk packs) -- db.entity.view and db.entity.view.row_sections
+    // reshape in place, so the count carries no refactor line for them
     assert_eq!(
         entries.len(),
-        476,
+        477,
         "glossary entry count changed; update this test deliberately"
     );
 }

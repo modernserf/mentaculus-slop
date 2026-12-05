@@ -1959,34 +1959,42 @@ db.entity.view(
             text.code("demo.view.toggle"),
             " reading behind the graphics board's query morph); a value with no head entity -- a bare string -- is out of the view's contract and degrades to the empty card. One row section per datom, enumerated by ",
             text.code("db.datom"),
-            " with the entity bound (the EAVT entity-prefix order -- deterministic, database.md \"Queries\"), the attr column the attr rendered in source form and the value column the value in canonical source form, both through ",
+            " with the entity bound (the EAVT entity-prefix order -- deterministic, database.md \"Queries\"), the ident column the attr rendered in source form through ",
             text.link(string.render()),
-            " -- names over ids, strings quoted, the ",
+            " and the data column the value through ",
+            text.link(string.render.pretty()),
+            " -- the same canonical tokens (names over ids, strings quoted, the ",
             text.code("<box:id>"),
             " placeholder for an entity with no ",
             text.code("db.ident"),
-            " in the rendering context. Rows stack at the 14-logical-pixel body band (",
+            " in the rendering context), broken at composite delimiters when the flat form misses the column. The ident column is measured, not fixed: the widest attr's rendered width in the body face (",
+            text.code("font.measure"),
+            "), the data column starting one body gutter past it. Rows sit at the 14-logical-pixel body band (",
             text.code("ui.doc.style.body"),
             "'s line height) under a full-bleed ",
             text.code("ui.style.card"),
-            " background (primitives precede child sections); the value column sits at a fixed 96-logical-pixel gutter (measured column widths wait on the measurement primitives' in-language surface) and cells clip, never wrap -- ",
-            text.code("ui.text"),
-            " is one line and the canonical form is single-line by the round-trip contract, so an overlong cell reads truncated."
+            " background (primitives precede child sections); the data column is the wider of a 96-logical-pixel floor -- the fixed gutter this layout replaced, the column never narrowing past plausible -- and the morph's remaining width (the 4-logical-pixel right gutter), and a value that breaks grows its row one band per line, a too-wide token overflowing its band and the frame clipping it (",
+            text.link("adr/0077-pretty-printing.md", ["ADR-0077"]),
+            "'s clip contract, no auto-resize)."
         ])
         text.para([
             "The view captures nothing -- no capture set, no ",
             text.code("ui.view.handle"),
             " -- read-only and event-transparent: a non-capturing section routes no events (",
             text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            "), undelivered is a normal outcome. No morph params yet: every datom renders, an entity with none renders the empty card, and content beyond the frame clips. Layout is view-computed (",
+            "), undelivered is a normal outcome. No morph params: every datom renders, an entity with none renders the empty card, and content beyond the frame clips. Layout is view-computed (",
             text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
-            "): the row walk is ",
+            ") through the shared predicates: the rows wrap-and-build in ",
             text.code("db.entity.view.row_sections"),
-            ", this view's own -- a shared table vocabulary waits for a second consumer (",
-            text.code("ui.view.complete"),
-            "'s extraction precedent, ",
-            text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
-            ")."
+            " -- this view's own, the ",
+            text.link(value.view.lines()),
+            " shape -- and ",
+            text.code("ui.layout"),
+            " stacks them at gap 0 under the declared frame extent (",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            "; ",
+            text.link("adr/0081-source-view-measured-columns.md", ["ADR-0081"]),
+            "), the data lines inside each row the same wrap-and-stack; the two-column inner row stays a grid -- hand-placed ident and data text, columns not being flex children."
         ])
     ])
     db.schema(ui.view())
@@ -1997,8 +2005,10 @@ db.entity.view(
         try box(val, e, _)
         then
             list.collect(rows, [row]:: db.datom(e, a, v) row = [a, v] end)
-            db.entity.view.row_sections(sections, rows, w, 0.0)
-        else sections = []
+            db.entity.view.row_sections(sections, rows, w)
+            ui.layout(stacked, {ui.section.size() => ui.size(w, h)}, sections)
+            wrapped = [stacked]
+        else wrapped = []
         end
         list.append(
             kids,
@@ -2011,7 +2021,7 @@ db.entity.view(
                     }
                 )
             ],
-            sections
+            wrapped
         )
         tree = ui.section(
             {
@@ -2023,16 +2033,12 @@ db.entity.view(
     end
 
     test()::
-        uuid.now(screen)
-        uuid.now(board)
+        test.screen(screen, board, 280.0, 140.0)
         uuid.now(morph)
         uuid.now(subject)
-        uuid.now(m2)
         uuid.now(empty)
+        uuid.now(m2)
         db.transact(_, [
-            [screen, ui.screen.size(), size(280.0, 140.0)]
-            [screen, ui.screen.board(), board]
-            [screen, ui.screen.origin(), point(0.0, 0.0)]
             [morph, ui.morph.view(), db.entity.view()]
             [morph, ui.morph.position(), point(10.0, 10.0)]
             [morph, ui.morph.size(), size(240.0, 64.0)]
@@ -2050,33 +2056,53 @@ db.entity.view(
         db.datom(db.entity.view(), ui.view.render(), rclause)
         apply([tree, morph], rclause)
         ui.section(props, kids) = tree
-        kids = [bg, row0, row1, row2]
+        kids = [bg, stacked]
         bg = ui.rect(bp)
         map.get(ok(bp_style), bp, ui.rect.style())
         test.eq(ui.style.card(), bp_style)
-        // the subject's three db.doc values stream in value order, one
-        // 14-pixel band each; the value text sits at the gutter
+        // the ident column is measured -- db.doc() the widest (only) ident,
+        // the data column one body gutter past it; the subject's three db.doc
+        // values stream in value order, one 14-pixel row each, flat in its band
+        font.measure(a_w, "db.doc()", ui.doc.style.body())
+        v_x = 4.0 + a_w + 4.0
+        stacked = ui.section(sp, [row0, row1, row2])
+        map.get(ok(sp_at), sp, ui.section.position())
+        test.eq(ui.position(0.0, 0.0), sp_at)
+        map.get(ok(sp_sz), sp, ui.section.size())
+        test.eq(ui.size(240.0, 64.0), sp_sz)
         row0 = ui.section(p0, k0)
         map.get(ok(p0_at), p0, ui.section.position())
         test.eq(ui.position(0.0, 0.0), p0_at)
-        k0 = [a0, v0]
-        a0 = ui.text(_, "db.doc()")
+        map.get(ok(p0_sz), p0, ui.section.size())
+        test.eq(ui.size(240.0, 14.0), p0_sz)
+        k0 = [a0, stack0]
+        a0 = ui.text(ap0, "db.doc()")
+        map.get(ok(ap0_at), ap0, ui.text.position())
+        test.eq(ui.position(4.0, 2.0), ap0_at)
+        stack0 = ui.section(_, [band0])
+        band0 = ui.section(_, [v0])
         v0 = ui.text(vp0, "\"alpha\"")
         map.get(ok(vp0_at), vp0, ui.text.position())
-        test.eq(ui.position(96.0, 2.0), vp0_at)
+        test.eq(ui.position(v_x, 2.0), vp0_at)
         row1 = ui.section(p1, k1)
         map.get(ok(p1_at), p1, ui.section.position())
         test.eq(ui.position(0.0, 14.0), p1_at)
-        k1 = [_, v1]
+        k1 = [_, stack1]
+        stack1 = ui.section(_, [band1])
+        band1 = ui.section(_, [v1])
         v1 = ui.text(_, "\"beta\"")
         row2 = ui.section(_, k2)
-        k2 = [_, v2]
+        k2 = [_, stack2]
+        stack2 = ui.section(_, [band2])
+        band2 = ui.section(_, [v2])
         v2 = ui.text(_, "\"gamma\"")
-        // an entity with no datoms renders the empty card
+        // an entity with no datoms renders the empty card -- the layout
+        // stack empty, the background alone
         apply([tree2, m2], rclause)
         ui.section(_, kids2) = tree2
-        kids2 = [bg2]
+        kids2 = [bg2, stacked2]
         bg2 = ui.rect(_)
+        stacked2 = ui.section(_, [])
         // a completed box names its head entity -- the vocabulary the value
         // invokes (the toggle-demo reading: a query box tables the query's
         // definition) -- string.concat's datoms in attr-uuid order: db.doc,
@@ -2091,7 +2117,8 @@ db.entity.view(
         ])
         apply([tree3, m3], rclause)
         ui.section(_, kids3) = tree3
-        kids3 = [_, r0, r1, r2, r3]
+        kids3 = [_, stacked3]
+        stacked3 = ui.section(_, [r0, r1, r2, r3])
         r0 = ui.section(_, [da0, _])
         da0 = ui.text(_, "db.doc()")
         r1 = ui.section(_, [da1, _])
@@ -2113,6 +2140,44 @@ db.entity.view(
         ui.section(_, kids4) = tree4
         kids4 = [bg4]
         bg4 = ui.rect(_)
+        // a value too wide for its data column breaks: the 120-wide morph's
+        // remaining width misses the 96 floor (so the floor wins) and the
+        // flat 99px call form misses 96 too -- the row grows one band per line
+        // (a minted top-typed attr, db.doc being string-or-blocks)
+        uuid.now(m5)
+        uuid.now(composite)
+        uuid.now(flag)
+        db.transact(_, [
+            [flag, db.schema(), db.attr()]
+            [flag, db.attr.type(), value()]
+            [m5, ui.morph.view(), db.entity.view()]
+            [m5, ui.morph.position(), point(10.0, 290.0)]
+            [m5, ui.morph.size(), size(120.0, 80.0)]
+            [m5, ui.morph.parent(), board]
+            [m5, ui.morph.value(), composite]
+            [composite, flag, string.concat("a", "b")]
+        ])
+        apply([tree5, m5], rclause)
+        ui.section(_, kids5) = tree5
+        kids5 = [_, stacked5]
+        stacked5 = ui.section(_, [row5])
+        row5 = ui.section(p5, k5)
+        map.get(ok(p5_sz), p5, ui.section.size())
+        test.eq(ui.size(120.0, 56.0), p5_sz)
+        k5 = [_, stack5]
+        stack5 = ui.section(_, [b1, b2, b3, b4])
+        b1 = ui.section(q1, [t1])
+        map.get(ok(q1_at), q1, ui.section.position())
+        test.eq(ui.position(0.0, 0.0), q1_at)
+        t1 = ui.text(_, "string.concat(")
+        b2 = ui.section(q2, [t2])
+        map.get(ok(q2_at), q2, ui.section.position())
+        test.eq(ui.position(0.0, 14.0), q2_at)
+        t2 = ui.text(_, "  \"a\",")
+        b3 = ui.section(_, [t3])
+        t3 = ui.text(_, "  \"b\",")
+        b4 = ui.section(_, [t4])
+        t4 = ui.text(_, ")")
         // the view captures nothing -- event-transparent, read-only
         map.get(no_capture, props, ui.section.capture())
         test.eq(no_capture, fail())
@@ -2124,30 +2189,62 @@ db.entity.view.row_sections(
     db.doc([
         text.para([
             "The row layout walk: ",
-            text.code("db.entity.view.row_sections(secs, rows, w, y)"),
-            " lays the (attr, value) pair rows out as one section per row, stacked at the 14-logical-pixel band (",
+            text.code("db.entity.view.row_sections(secs, rows, w)"),
+            " lays the (attr, value) pair rows out as one section per row, its height the pretty form's line count at the 14-logical-pixel band (",
             text.code("ui.doc.style.body"),
-            "'s line height), the attr text at ",
+            "'s line height). The ident column is measured: the widest attr's ",
+            text.code("font.measure"),
+            " width in the body face, the attr text at ",
             text.code("ui.position(4.0, 2.0)"),
-            " and the value text at the 96-logical-pixel gutter, both in ",
+            " in ",
             text.code("ui.doc.style.body"),
-            " and rendered by ",
+            " through ",
             text.link(string.render()),
-            " -- the structural sibling of ",
+            "; the data column starts one body gutter past it, its width the wider of the 96-logical-pixel floor and the morph's remaining width, each value rendered through ",
+            text.link(string.render.pretty()),
+            " at the column width and wrapped one band per line by ",
+            text.code("db.entity.view.data_lines"),
+            " -- ",
+            text.code("ui.layout"),
+            " packs the bands into the row, the caller stacking the rows (",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            "; ",
+            text.link("adr/0081-source-view-measured-columns.md", ["ADR-0081"]),
+            ") -- the structural sibling of ",
             text.link(db.query.view.row_sections()),
             " minus selection and capture: the source view is read-only."
         ])
     ])
     db.schema(predicate())
 
-    [secs, rows, w, y]::
-        try list.first(r, rows)
-        then
-            list.rest(rest, rows)
+    [secs, rows, w]::
+        // pass 1 -- the ident column: the widest attr in canonical source
+        // form, measured in the body face
+        collect_while(_, [widest, _], [0.0, rows], [st, _, st2]::
+            [best, rest] = st
+            list.first(r, rest)
+            list.rest(rest2, rest)
+            [a, _] = r
+            string.render(a_text, a)
+            font.measure(aw, a_text, ui.doc.style.body())
+            ord.max(best2, best, aw)
+            st2 = [best2, rest2]
+        end)
+        v_x = 4.0 + widest + 4.0
+        ord.max(v_w, w - v_x - 4.0, 96.0)
+        // pass 2 -- one section per row, its height the pretty form's line
+        // count: the data lines a packed stack, the ident at the band top
+        collect_while(secs, [[]], [rows], [st, sec, st2]::
+            [rest] = st
+            list.first(r, rest)
+            list.rest(rest2, rest)
             [a, v] = r
             string.render(a_text, a)
-            string.render(v_text, v)
-            db.entity.view.row_sections(more, rest, w, y + 14.0)
+            string.render.pretty(pretty, v, v_w, ui.doc.style.body())
+            string.split(v_lines, pretty, "\n")
+            list.length(n, v_lines)
+            db.entity.view.data_lines(bands, v_lines, v_x, w)
+            ui.layout(v_stack, {}, bands)
             a_run = ui.text(
                 {
                     ui.text.position() => ui.position(4.0, 2.0)
@@ -2155,53 +2252,131 @@ db.entity.view.row_sections(
                 },
                 a_text
             )
-            v_run = ui.text(
-                {
-                    ui.text.position() => ui.position(96.0, 2.0)
-                    ui.text.style() => ui.doc.style.body()
-                },
-                v_text
+            sec = ui.section(
+                {ui.section.size() => ui.size(w, 14.0 * n)},
+                [a_run, v_stack]
             )
-            list.append(
-                secs,
-                [
-                    ui.section(
-                        {
-                            ui.section.position() => ui.position(0.0, y)
-                            ui.section.size() => ui.size(w, 14.0)
-                        },
-                        [a_run, v_run]
-                    )
-                ],
-                more
-            )
-        else secs = []
-        end
+            st2 = [rest2]
+        end)
     end
 
     test()::
         db.entity.view.row_sections(
             secs,
             [[db.doc(), "alpha"], [db.schema(), predicate()]],
-            200.0,
-            0.0
+            200.0
         )
         list.length(2, secs)
         secs = [first, second]
-        first = ui.section(p1, kids1)
-        map.get(ok(pos1), p1, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), pos1)
-        kids1 = [t1, t2]
+        first = ui.section(p1, k1)
+        map.get(ok(sz1), p1, ui.section.size())
+        test.eq(ui.size(200.0, 14.0), sz1)
+        k1 = [t1, stack1]
         t1 = ui.text(_, "db.doc()")
-        t2 = ui.text(_, "\"alpha\"")
-        second = ui.section(p2, kids2)
-        map.get(ok(pos2), p2, ui.section.position())
-        test.eq(ui.position(0.0, 14.0), pos2)
-        kids2 = [t3, t4]
+        stack1 = ui.section(_, [band1])
+        band1 = ui.section(_, [v1])
+        v1 = ui.text(vp1, "\"alpha\"")
+        // the ident column: db.schema() the widest ident, the data text one
+        // body gutter past it
+        font.measure(a_w, "db.schema()", ui.doc.style.body())
+        map.get(ok(vp1_at), vp1, ui.text.position())
+        test.eq(ui.position(4.0 + a_w + 4.0, 2.0), vp1_at)
+        second = ui.section(p2, k2)
+        map.get(ok(sz2), p2, ui.section.size())
+        test.eq(ui.size(200.0, 14.0), sz2)
+        k2 = [t3, _]
         t3 = ui.text(_, "db.schema()")
-        t4 = ui.text(_, "predicate()")
-        db.entity.view.row_sections(none, [], 200.0, 0.0)
+        // the remaining-width branch: 300 wide leaves the flat 99px call
+        // form plenty of column -- one line, one band
+        db.entity.view.row_sections(flat, [[db.doc(), string.concat("a", "b")]], 300.0)
+        flat = [row_f]
+        row_f = ui.section(pf, _)
+        map.get(ok(sz_f), pf, ui.section.size())
+        test.eq(ui.size(300.0, 14.0), sz_f)
+        // the floor branch: 96 wide leaves less than the floor, so the data
+        // column is 96 and the 99px flat form misses it -- the row grows a
+        // band per pretty line
+        db.entity.view.row_sections(
+            broke,
+            [[db.doc(), string.concat("a", "b")]],
+            96.0
+        )
+        broke = [row_b]
+        row_b = ui.section(pb, [_, stack_b])
+        map.get(ok(sz_b), pb, ui.section.size())
+        test.eq(ui.size(96.0, 56.0), sz_b)
+        stack_b = ui.section(_, [bb1, _, _, _])
+        bb1 = ui.section(_, [tb1])
+        tb1 = ui.text(_, "string.concat(")
+        db.entity.view.row_sections(none, [], 200.0)
         test.eq([], none)
+    end
+)
+
+db.entity.view.data_lines(
+    db.id("01a246f5-0000-7000-8000-000000000081")
+    db.doc([
+        text.para([
+            "The data-column band wrapper: ",
+            text.code("db.entity.view.data_lines(out, lines, x, w)"),
+            " wraps a pretty form's output lines, one per list item, in a 14-logical-pixel band section (",
+            text.code("ui.doc.style.body"),
+            "'s line height) sized to the full width -- the ",
+            text.code("ui.text"),
+            " at ",
+            text.code("ui.position(x, 2.0)"),
+            " in the band's local frame, in ",
+            text.code("ui.doc.style.body"),
+            ", x the data column's offset. Positioning is not the wrapper's: the bands carry their own sizes and ",
+            text.code("ui.layout"),
+            " packs them into the row at gap 0 (",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            "), the frame clipping whatever grows past it. The empty list wraps nothing -- the ",
+            text.link(value.view.lines()),
+            " mirror with the data column its x."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, lines, x, w]::
+        out = [
+            ui.section(
+                {ui.section.size() => ui.size(w, 14.0)},
+                [
+                    ui.text(
+                        {
+                            ui.text.position() => ui.position(x, 2.0)
+                            ui.text.style() => ui.doc.style.body()
+                        },
+                        line
+                    )
+                ]
+            )
+            for list.member(line, lines)
+        ]
+    end
+
+    test()::
+        db.entity.view.data_lines(
+            bands,
+            ["string.concat(", "  \"a\",", "  \"b\",", ")"],
+            60.0,
+            96.0
+        )
+        list.length(4, bands)
+        bands = [b1, b2, _, _]
+        b1 = ui.section(p1, [t1])
+        map.get(ok(p1_sz), p1, ui.section.size())
+        test.eq(ui.size(96.0, 14.0), p1_sz)
+        t1 = ui.text(tp1, "string.concat(")
+        map.get(ok(tp1_at), tp1, ui.text.position())
+        test.eq(ui.position(60.0, 2.0), tp1_at)
+        map.get(ok(tp1_style), tp1, ui.text.style())
+        test.eq(tp1_style, ui.doc.style.body())
+        b2 = ui.section(_, [t2])
+        t2 = ui.text(_, "  \"a\",")
+        db.entity.view.data_lines(none, [], 60.0, 96.0)
+        test.eq(none, [])
     end
 )
 
@@ -7732,7 +7907,13 @@ string.render(
             text.code("log"),
             " precedent; render: quoted, writeq-style). The clause-side consumer is ",
             text.link(db.entity.view()),
-            "'s cells -- attr names and datom values tabulated in canonical form."
+            "'s ident column -- the attrs tabulated in canonical form -- and its data column's flat record: the value cells render through ",
+            text.link(string.render.pretty()),
+            ", this predicate's single line staying the canonical form the pretty form presents (",
+            text.link("adr/0077-pretty-printing.md", ["ADR-0077"]),
+            "; ",
+            text.link("adr/0081-source-view-measured-columns.md", ["ADR-0081"]),
+            ")."
         ])
     ])
     db.schema(predicate.builtin())
