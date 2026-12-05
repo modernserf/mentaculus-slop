@@ -2,7 +2,7 @@
 //! side of ADR-0010's published text metrics and wrap rule.
 //!
 //! The protocol publishes a text-measurement contract — the metrics
-//! resource ([`font::metrics_for`], derived from a compiled face via
+//! resource ([`font::bundled_metrics`], derived from a compiled face via
 //! [`font::cell_scale`]), the per-glyph advance ([`font::advance`]), the
 //! measurement function ([`font::measure`]), and the wrap rule
 //! ([`font::wrap`]) — and view code computes layout from it *before*
@@ -123,9 +123,38 @@ fn scene_log(name: &'static str, canvas: Size, uploads: Vec<Message>, ops: Vec<D
     }
 }
 
+/// The face-upload id bases, per face: fixtures sharing a face share one
+/// upload (the scales fixture's five styles reference the same resource),
+/// and glyph bitmap ids allocate deterministically above the base (the
+/// bridge's `base + 1 + i`), clear of every style/pattern/image id.
+const HARNESS_FACE: Id = 900;
+const HEADLINE_FACE: Id = 950;
+
+fn face_base(name: &str) -> Id {
+    if name == "harness" {
+        HARNESS_FACE
+    } else {
+        HEADLINE_FACE
+    }
+}
+
+/// The face + glyph-bitmap uploads for a bundled face — bitmaps before the
+/// face, the reconciler's nested-resource order (ADR-0078's paint half at
+/// the fixture bridge: harness-side scenes upload faces exactly as the
+/// reconciler uploads DB instances).
+fn face_uploads(name: &str, base: Id) -> Vec<Message> {
+    let (res, bitmaps) = font::compiled_face_resources(name, base);
+    let mut msgs: Vec<Message> = bitmaps
+        .into_iter()
+        .map(|(id, b)| Message::UploadBitmap(id, b))
+        .collect();
+    msgs.push(Message::UploadFace(base, res));
+    msgs
+}
+
 fn text_style(face: &str, font_size: f64) -> TextStyle {
     TextStyle {
-        font_face: face.into(),
+        font_face: face_base(face),
         font_size,
         font_style: vec![],
         text_color: Color::Foreground,
@@ -204,11 +233,14 @@ fn wrap_fixture() -> Fixture {
     scene_log(
         "metrics-wrap",
         Size::new(192.0, height),
-        vec![
-            Message::UploadStyle(10, Style::Text(text_style("harness", 8.0))),
-            Message::UploadStyle(20, Style::Rect(fill_style())),
-            Message::UploadStyle(21, Style::Line(line_style())),
-        ],
+        face_uploads("harness", HARNESS_FACE)
+            .into_iter()
+            .chain([
+                Message::UploadStyle(10, Style::Text(text_style("harness", 8.0))),
+                Message::UploadStyle(20, Style::Rect(fill_style())),
+                Message::UploadStyle(21, Style::Line(line_style())),
+            ])
+            .collect(),
         ops,
     )
 }
@@ -227,7 +259,7 @@ fn scales_fixture() -> Fixture {
     let mut ops = Vec::new();
     for (n, size) in SIZES.iter().enumerate() {
         let style = text_style("harness", *size);
-        let m = font::metrics_for(&style);
+        let m = font::bundled_metrics("harness", *size);
         let w = font::measure(TEXT, &m);
         uploads.push(Message::UploadStyle(30 + n as Id, Style::Text(style)));
         ops.push(DrawOp::Rect {
@@ -251,13 +283,14 @@ fn scales_fixture() -> Fixture {
     scene_log(
         "metrics-scales",
         Size::new(width, y),
-        vec![
-            Message::UploadStyle(20, Style::Rect(fill_style())),
-            Message::UploadStyle(21, Style::Line(line_style())),
-        ]
-        .into_iter()
-        .chain(uploads)
-        .collect(),
+        face_uploads("harness", HARNESS_FACE)
+            .into_iter()
+            .chain([
+                Message::UploadStyle(20, Style::Rect(fill_style())),
+                Message::UploadStyle(21, Style::Line(line_style())),
+            ])
+            .chain(uploads)
+            .collect(),
         ops,
     )
 }
@@ -297,10 +330,13 @@ fn fit_fixture() -> Fixture {
     scene_log(
         "metrics-fit",
         Size::new(216.0, 48.0),
-        vec![
-            Message::UploadStyle(10, Style::Text(text_style("harness", 8.0))),
-            Message::UploadStyle(20, Style::Rect(fill_style())),
-        ],
+        face_uploads("harness", HARNESS_FACE)
+            .into_iter()
+            .chain([
+                Message::UploadStyle(10, Style::Text(text_style("harness", 8.0))),
+                Message::UploadStyle(20, Style::Rect(fill_style())),
+            ])
+            .collect(),
         ops,
     )
 }
@@ -348,19 +384,22 @@ fn snap_fixture() -> Fixture {
     scene_log(
         "metrics-snap",
         Size::new(112.0, 76.0),
-        vec![
-            Message::UploadStyle(10, Style::Text(text_style("harness", 8.0))),
-            Message::UploadStyle(20, Style::Rect(fill_style())),
-            Message::UploadBitmap(
-                40,
-                Bitmap {
-                    width: w,
-                    height: h,
-                    encoding: BitmapEncoding::Rgba8,
-                    data: pixels,
-                },
-            ),
-        ],
+        face_uploads("harness", HARNESS_FACE)
+            .into_iter()
+            .chain([
+                Message::UploadStyle(10, Style::Text(text_style("harness", 8.0))),
+                Message::UploadStyle(20, Style::Rect(fill_style())),
+                Message::UploadBitmap(
+                    40,
+                    Bitmap {
+                        width: w,
+                        height: h,
+                        encoding: BitmapEncoding::Rgba8,
+                        data: pixels,
+                    },
+                ),
+            ])
+            .collect(),
         ops,
     )
     .with_snapped_origins()
@@ -415,11 +454,14 @@ fn proportional_fixture() -> Fixture {
     scene_log(
         "metrics-proportional",
         Size::new(column + 16.0, height),
-        vec![
-            Message::UploadStyle(10, Style::Text(text_style("headline", 16.0))),
-            Message::UploadStyle(20, Style::Rect(fill_style())),
-            Message::UploadStyle(21, Style::Line(line_style())),
-        ],
+        face_uploads("headline", HEADLINE_FACE)
+            .into_iter()
+            .chain([
+                Message::UploadStyle(10, Style::Text(text_style("headline", 16.0))),
+                Message::UploadStyle(20, Style::Rect(fill_style())),
+                Message::UploadStyle(21, Style::Line(line_style())),
+            ])
+            .collect(),
         ops,
     )
 }
@@ -529,6 +571,7 @@ mod tests {
     /// Renders one text draw alone on a blank canvas (protocol-level: a
     /// log through the compositor, like every real frame).
     fn render_one_text(
+        face: &str,
         style: &TextStyle,
         at: Point,
         text: &str,
@@ -538,7 +581,10 @@ mod tests {
         let fixture = scene_log(
             "probe",
             canvas,
-            vec![Message::UploadStyle(10, Style::Text(style.clone()))],
+            face_uploads(face, face_base(face))
+                .into_iter()
+                .chain([Message::UploadStyle(10, Style::Text(style.clone()))])
+                .collect(),
             vec![DrawOp::Text {
                 position: at,
                 style: 10,
@@ -556,6 +602,7 @@ mod tests {
     /// against.
     fn published_ink(
         text: &str,
+        face: &str,
         style: &TextStyle,
         at: Point,
         scale: u32,
@@ -566,7 +613,7 @@ mod tests {
             (canvas.w * scale as f64).round() as i64,
             (canvas.h * scale as f64).round() as i64,
         );
-        let fce = font::face(&style.font_face);
+        let fce = font::face(face);
         let font_px = font::cell_scale(fce, style.font_size) as i64 * k;
         let ascent = fce.ascent as i64 * font_px;
         let (dx0, dy0) = (
@@ -623,10 +670,10 @@ mod tests {
                     for text in texts {
                         for (x, y) in origins {
                             let at = Point::new(x, y);
-                            let fb = render_one_text(&style, at, text, canvas, scale);
+                            let fb = render_one_text(face, &style, at, text, canvas, scale);
                             assert_eq!(
                                 ink(&fb),
-                                published_ink(text, &style, at, scale, canvas),
+                                published_ink(text, face, &style, at, scale, canvas),
                                 "text {text:?} at ({x},{y}) {face} size {size} scale {scale}"
                             );
                         }
@@ -653,11 +700,11 @@ mod tests {
         for scale in [1, 2, 3, 4] {
             for size in sizes {
                 let style = text_style("harness", size);
-                let m = font::metrics_for(&style);
+                let m = font::bundled_metrics("harness", size);
                 for text in texts {
                     for (x, y) in [(4.0, 4.0), (15.4, 35.5), (2.6, 0.0)] {
                         let at = Point::new(x, y);
-                        let fb = render_one_text(&style, at, text, canvas, scale);
+                        let fb = render_one_text("harness", &style, at, text, canvas, scale);
                         let dx0 = (at.x * scale as f64).round() as i64;
                         let dy0 = (at.y * scale as f64).round() as i64;
                         let width = (font::measure(text, &m) * scale as f64) as i64;
@@ -800,12 +847,18 @@ mod tests {
         let canvas = Size::new(64.0, 32.0);
         let a = Point::new(15.4, 8.0);
         let b = Point::new(15.6, 8.0);
-        let at_1x = |at: Point| ink(&render_one_text(&style, at, "ay", canvas, 1));
-        let at_2x = |at: Point| ink(&render_one_text(&style, at, "ay", canvas, 2));
+        let at_1x = |at: Point| ink(&render_one_text("harness", &style, at, "ay", canvas, 1));
+        let at_2x = |at: Point| ink(&render_one_text("harness", &style, at, "ay", canvas, 2));
         assert_ne!(at_1x(a), at_1x(b), "15.4 and 15.6 differ at 1:1");
-        assert_eq!(at_1x(a), published_ink("ay", &style, a, 1, canvas));
+        assert_eq!(
+            at_1x(a),
+            published_ink("ay", "harness", &style, a, 1, canvas)
+        );
         assert_eq!(at_2x(a), at_2x(b), "15.4 and 15.6 collapse at 2:1");
-        assert_eq!(at_2x(a), published_ink("ay", &style, a, 2, canvas));
+        assert_eq!(
+            at_2x(a),
+            published_ink("ay", "harness", &style, a, 2, canvas)
+        );
     }
 
     /// The byte goldens: each fixture at each suite scale equals its

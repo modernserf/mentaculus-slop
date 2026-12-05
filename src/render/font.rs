@@ -114,6 +114,106 @@ impl PartialEq for Face {
     }
 }
 
+/// One glyph of a [`DerivedFace`] — the layout half's per-glyph metrics
+/// (ADR-0078 decision 3). No ink: the paint half carries the bitmap (the
+/// compiled [`Glyph`] in Stage 1's bridge, the uploaded bitmap resource
+/// once faces flow through the wire).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DerivedGlyph {
+    /// The pen advance, in font pixels.
+    pub advance: u16,
+    /// Left bearing: the bitmap's left column sits this far from the pen.
+    pub x: i16,
+    /// The bitmap's top row sits this far above the baseline.
+    pub y: u16,
+}
+
+/// A face table entry's derived content (ADR-0078 decision 3): the
+/// instance's face-level metrics plus the codepoint → glyph map, decoded
+/// from the database — the derived twin of the compiled [`Face`]. Layout
+/// reads this, never the datoms; the cache that holds it lives on the
+/// session `Db` (`faces::FaceCache`) with per-transaction invalidation.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DerivedFace {
+    /// Rows of the line box above the baseline (font pixels).
+    pub ascent: u16,
+    /// Rows below the baseline (descenders).
+    pub descent: u16,
+    /// Extra rows between lines; the native line height is
+    /// `ascent + descent + line_gap`.
+    pub line_gap: u16,
+    /// Published as data for view code; nothing in the harness reads it.
+    pub x_height: u16,
+    pub cap_height: u16,
+    /// The advance for codepoints without a glyph: the space's advance
+    /// (the space itself is never a stored character — the blank rule).
+    pub blank_advance: u16,
+    /// Keyed by codepoint for cluster lookup.
+    pub glyphs: std::collections::BTreeMap<char, DerivedGlyph>,
+}
+
+impl DerivedFace {
+    /// The face's native size — the line height at 1× zoom, the unit
+    /// `font_size` selects whole multiples of.
+    pub fn native_size(&self) -> u16 {
+        self.ascent + self.descent + self.line_gap
+    }
+
+    /// The glyph for `c`, if the face has one.
+    pub fn glyph(&self, c: char) -> Option<&DerivedGlyph> {
+        self.glyphs.get(&c)
+    }
+
+    /// The advance for `c`'s cluster: the glyph's advance, or the blank
+    /// advance when the face has no glyph for it.
+    pub fn advance(&self, c: char) -> u16 {
+        self.glyph(c).map_or(self.blank_advance, |g| g.advance)
+    }
+}
+
+/// Where a measurement's glyph data comes from — the layout seam's two
+/// halves unified (ADR-0078 decision 3): the compiled statics (the paint
+/// half's Stage-1 bridge and the harness fixtures' measuring surface) or a
+/// derived face table entry (the layout half, decoded from the database).
+#[derive(Clone, Debug, PartialEq)]
+pub enum FaceSource {
+    Static(&'static Face),
+    Derived(std::sync::Arc<DerivedFace>),
+}
+
+impl FaceSource {
+    /// The face's native size — the line height at 1× zoom.
+    pub fn native_size(&self) -> u16 {
+        match self {
+            FaceSource::Static(f) => f.native_size(),
+            FaceSource::Derived(f) => f.native_size(),
+        }
+    }
+
+    pub fn ascent(&self) -> u16 {
+        match self {
+            FaceSource::Static(f) => f.ascent,
+            FaceSource::Derived(f) => f.ascent,
+        }
+    }
+
+    pub fn descent(&self) -> u16 {
+        match self {
+            FaceSource::Static(f) => f.descent,
+            FaceSource::Derived(f) => f.descent,
+        }
+    }
+
+    /// The advance for `c`'s cluster: the glyph's advance, or the blank
+    /// advance when the source has no glyph for it.
+    pub fn advance_of(&self, c: char) -> u16 {
+        match self {
+            FaceSource::Static(f) => f.advance(c),
+            FaceSource::Derived(f) => f.advance(c),
+        }
+    }
+}
+
 impl std::fmt::Debug for Face {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Face")
@@ -150,12 +250,11 @@ pub fn face(name: &str) -> &'static Face {
 }
 
 /// The metrics resource for one face at one size — the uploadable,
-/// protocol-published summary of a bundled face. The rasterizer's text path
-/// reads [`cell_scale`] directly; the golden fixtures consume the published
+/// protocol-published summary of a face. The rasterizer's text path reads
+/// [`cell_scale`] directly; the golden fixtures consume the published
 /// resource ([`metrics_for`], [`advance`], [`measure`], [`wrap`]).
 #[derive(Clone, PartialEq, Debug)]
 pub struct FontMetrics {
-    pub font_face: String,
     pub font_size: f64,
     /// Rows above the baseline, in logical pixels (the line box's baseline
     /// sits this far below its top).
@@ -166,29 +265,109 @@ pub struct FontMetrics {
     /// line box anchored at its position's top-left, and the wrap rule
     /// stacks lines by it.
     pub line_height: f64,
-    face: &'static Face,
+    /// The glyph data the measurement reads (compiled statics or a derived
+    /// face table entry).
+    face: FaceSource,
     zoom: u32,
 }
 
-/// The integer zoom of `face`'s native line height that `font_size` maps
+/// The integer zoom of the face's native line height that `font_size` maps
 /// to: whole multiples render crisply (for the 8px harness cell, 8 → 1×,
 /// 16 → 2×, 24 → 3×; anything else rounds half away from zero, minimum 1).
 /// Pinned by the golden fixtures (`golden`, 7.6): the scales fixture renders
 /// the boundary sizes, so the rounding case and the minimum carry bytes.
 pub fn cell_scale(face: &Face, font_size: f64) -> u32 {
-    (font_size / face.native_size() as f64).round().max(1.0) as u32
+    scale_of_native(face.native_size(), font_size)
 }
 
-/// The published metrics for `style`'s face and size. Unknown faces resolve
-/// to the app face ([`face`]) — layout must not diverge on face names.
-pub fn metrics_for(style: &TextStyle) -> FontMetrics {
-    let face = face(&style.font_face);
-    let zoom = cell_scale(face, style.font_size);
+/// [`cell_scale`] over either glyph source (ADR-0078: the zoom rule keys
+/// off the instance's `ascent + descent + line_gap`, compiled or derived
+/// alike).
+pub fn scale_for(face: &FaceSource, font_size: f64) -> u32 {
+    scale_of_native(face.native_size(), font_size)
+}
+
+/// The zoom rule over a native line height — the one implementation
+/// [`cell_scale`] and [`scale_for`] delegate to and the uploaded
+/// [`super::scene::FaceRes`] path rides (ADR-0078's paint half).
+pub fn scale_of_native(native: u16, font_size: f64) -> u32 {
+    (font_size / native as f64).round().max(1.0) as u32
+}
+
+/// Convenience: metrics for a bundled face at `font_size` — the fixtures'
+/// measuring surface (they lay scenes by the published functions, then
+/// upload the same face as resources for paint).
+pub fn bundled_metrics(font_face: &str, font_size: f64) -> FontMetrics {
+    metrics_for_source(FaceSource::Static(face(font_face)), font_size)
+}
+
+/// A compiled face as uploadable resources (ADR-0078's paint half, the
+/// fixture bridge): the [`FaceRes`] plus per-glyph mono1 bitmaps with
+/// deterministic ids — the face resource gets `base`, glyph `i` gets
+/// `base + 1 + i`. Harness-side scenes (the golden fixtures and demo
+/// boards) upload their faces exactly as the reconciler uploads DB
+/// instances, so the raster's text path is one path. The space never
+/// uploads (the blank rule — its advance is `blank_advance`), mirroring
+/// the DB seed.
+pub fn compiled_face_resources(
+    name: &str,
+    base: super::scene::Id,
+) -> (
+    super::scene::FaceRes,
+    Vec<(super::scene::Id, super::scene::Bitmap)>,
+) {
+    use super::scene::{Bitmap, BitmapEncoding, FaceGlyph, FaceRes};
+    let fce = face(name);
+    let mut bitmaps = Vec::new();
+    let mut glyphs = Vec::new();
+    for (i, (c, g)) in fce.glyphs.iter().enumerate() {
+        if *c == ' ' {
+            continue;
+        }
+        let gid = base + 1 + i as super::scene::Id;
+        bitmaps.push((
+            gid,
+            Bitmap {
+                width: g.width as u32,
+                height: g.height as u32,
+                encoding: BitmapEncoding::Mono1,
+                data: pack_mono1(g),
+            },
+        ));
+        glyphs.push(FaceGlyph {
+            codepoint: *c as u32,
+            advance: g.advance,
+            offset: (g.x, g.y),
+            bitmap: gid,
+        });
+    }
+    (
+        FaceRes {
+            ascent: fce.ascent,
+            descent: fce.descent,
+            line_gap: fce.line_gap,
+            blank_advance: fce.blank_advance,
+            glyphs,
+        },
+        bitmaps,
+    )
+}
+
+/// One glyph's ink in the pinned mono1 packing: row-major from the top-left,
+/// rows padded to whole bytes, MSB-first, bit 1 = ink — the `pattern`
+/// packing the bitmap schema pins. The compiled rows are one LSB-first word
+/// per row; the two orders carry identical bits (the seed and the fixture
+/// bridge both convert through here, so DB bytes and fixture bytes agree).
+
+/// The published metrics for any glyph source at `font_size` — the
+/// generalized rule the face table path rides ([`metrics_for`] is the
+/// compiled special case).
+pub fn metrics_for_source(face: FaceSource, font_size: f64) -> FontMetrics {
+    let zoom = scale_for(&face, font_size);
     FontMetrics {
-        font_face: style.font_face.clone(),
-        font_size: style.font_size,
-        ascent: face.ascent as f64 * zoom as f64,
-        descent: face.descent as f64 * zoom as f64,
+        font_size,
+        ascent: face.ascent() as f64 * zoom as f64,
+        descent: face.descent() as f64 * zoom as f64,
         line_height: face.native_size() as f64 * zoom as f64,
         face,
         zoom,
@@ -201,7 +380,7 @@ pub fn metrics_for(style: &TextStyle) -> FontMetrics {
 /// cluster advances whatever it renders as.
 pub fn advance(metrics: &FontMetrics, grapheme: &str) -> f64 {
     let c = grapheme.chars().next().unwrap_or(' ');
-    metrics.face.advance(c) as f64 * metrics.zoom as f64
+    metrics.face.advance_of(c) as f64 * metrics.zoom as f64
 }
 
 /// The width of `text` in logical pixels under `metrics` — the reference
@@ -256,14 +435,17 @@ pub fn wrap(text: &str, metrics: &FontMetrics, max_width: f64) -> Vec<String> {
     lines
 }
 
-/// Convenience: metrics for a bundled face at `font_size`.
-pub fn bundled_metrics(font_face: &str, font_size: f64) -> FontMetrics {
-    metrics_for(&TextStyle {
-        font_face: font_face.to_string(),
-        font_size,
-        font_style: Vec::new(),
-        text_color: super::scene::Color::Foreground,
-    })
+pub fn pack_mono1(g: &Glyph) -> Vec<u8> {
+    let stride = (g.width as usize + 7) / 8;
+    let mut out = vec![0u8; stride * g.height as usize];
+    for (r, word) in g.rows.iter().enumerate() {
+        for c in 0..g.width as usize {
+            if (word >> c) & 1 == 1 {
+                out[r * stride + c / 8] |= 0x80 >> (c % 8);
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -417,13 +599,7 @@ mod tmp_label_measure {
     use super::*;
     #[test]
     fn measure_button_labels() {
-        let style = crate::render::scene::TextStyle {
-            font_face: "headline".into(),
-            font_size: 16.0,
-            font_style: vec![],
-            text_color: crate::render::scene::Color::Foreground,
-        };
-        let m = metrics_for(&style);
+        let m = bundled_metrics("headline", 16.0);
         for t in [
             "home", "back", "fwd", "pick up", "put down", "pick", "put", "copy", "close",
         ] {

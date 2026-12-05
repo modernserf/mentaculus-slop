@@ -3744,6 +3744,215 @@ float.floor(
     end
 )
 
+font.headline(
+    db.id("01a2440a-be3a-7006-bb65-00b3d9605168")
+    db.doc([
+        text.para([
+            "The bundled headline typeface's family (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            "): the drawn cuts of the display face headings and buttons set, compiled at build time from the checked-in Bits'n'Picas source (",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            ") and seeded as database content at boot. The family groups the instances -- ",
+            text.link(font.headline.regular()),
+            " today; a bold or condensed cut joins as another instance."
+        ])
+    ])
+    db.schema(ui.font())
+)
+
+font.headline.regular(
+    db.id("01a2440a-be3a-7006-bb65-00b428125e60")
+    db.doc([
+        text.para([
+            "The headline family's regular cut: the native-size drawn instance (16px line height) that headings and button labels set in. Seeded at boot from the compiled face -- one anonymous ",
+            text.link(ui.font.character()),
+            " entity per glyph, metrics per ",
+            text.link(ui.font.instance()),
+            " -- so ",
+            text.link(ui.style.font_face()),
+            " references this entity, not a name."
+        ])
+    ])
+    db.schema(ui.font.instance())
+    ui.font(font.headline())
+    ui.font.instance.ascent(12)
+    ui.font.instance.descent(3)
+    ui.font.instance.line_gap(1)
+    ui.font.instance.cap_height(9)
+    ui.font.instance.x_height(5)
+    ui.font.instance.blank_advance(5)
+)
+
+font.body(
+    db.id("01a2440a-be3a-7006-bb65-00b5ad2c7f49")
+    db.doc([
+        text.para([
+            "The bundled body typeface's family (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            "): the drawn cuts of the prose face body text sets in (",
+            text.link("adr/0069-body-headline-face-pairing.md", ["ADR-0069"]),
+            "), compiled at build time from the checked-in Bits'n'Picas source and seeded as database content at boot. The family groups the instances -- ",
+            text.link(font.body.regular()),
+            " today."
+        ])
+    ])
+    db.schema(ui.font())
+)
+
+font.body.regular(
+    db.id("01a2440a-be3a-7006-bb65-00b6e9e9fa08")
+    db.doc([
+        text.para([
+            "The body family's regular cut: the native-size drawn instance (14px line height) that body text sets in -- the doc view's body roles, the pretty printer's default band. Seeded at boot from the compiled face -- one anonymous ",
+            text.link(ui.font.character()),
+            " entity per glyph, metrics per ",
+            text.link(ui.font.instance()),
+            " -- so ",
+            text.link(ui.style.font_face()),
+            " references this entity, not a name."
+        ])
+    ])
+    db.schema(ui.font.instance())
+    ui.font(font.body())
+    ui.font.instance.ascent(10)
+    ui.font.instance.descent(2)
+    ui.font.instance.line_gap(0)
+    ui.font.instance.cap_height(8)
+    ui.font.instance.x_height(6)
+    ui.font.instance.blank_advance(5)
+)
+
+font.characters(
+    db.doc([
+        text.para([
+            "The instance's codepoints, codepoint-ascending: ",
+            text.code("font.characters(out, instance)"),
+            " binds out to the int list (the empty list for an instance with no characters). The order is the face table's own -- db.datom streams entity order, which is not codepoint order, so the character table's row walk rides this instead. The instance is a 0-item box; a malformed one throws the standard type mismatch (the render-side posture -- the table build validates the metrics). Rides the engine-side face table, so enumeration agrees with paint and with ",
+            text.link(font.glyph()),
+            " by construction (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            " decision 3)."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        font.characters(cps, font.harness.regular())
+        list.length(n, cps)
+        test.ok(n > 90)
+        list.at(first, cps, 0)
+        test.ok(first < 97)
+        font.glyph(g, font.harness.regular(), 97)
+        test.ok(db.datom(g, ui.font.character.codepoint(), 97))
+        uuid.now(empty_inst)
+        db.transact(_, [
+            [empty_inst, db.schema(), ui.font.instance()]
+            [empty_inst, ui.font(), font.body()]
+            [empty_inst, ui.font.instance.ascent(), 10]
+            [empty_inst, ui.font.instance.descent(), 2]
+            [empty_inst, ui.font.instance.line_gap(), 0]
+            [empty_inst, ui.font.instance.cap_height(), 8]
+            [empty_inst, ui.font.instance.x_height(), 6]
+            [empty_inst, ui.font.instance.blank_advance(), 5]
+        ])
+        font.characters(none, empty_inst)
+        test.eq([], none)
+    end
+)
+
+font.glyph(
+    db.doc([
+        text.para([
+            "The compound lookup: ",
+            text.code("font.glyph(out, instance, codepoint)"),
+            " binds out to the ",
+            text.link(ui.font.character()),
+            " entity drawing codepoint in instance -- lookup is the compound (instance, codepoint), nothing names a glyph. Rides the engine-side face table (the paint path's own derived state), so a found glyph is a glyph paint would draw. Absence is failure, never a throw: an unknown codepoint and an unrepresentable one (negative, surrogate, past U+10FFFF) alike yield zero solutions, the blank rule's lookup-side reading -- the caller's control flow owns it. The instance is a 0-item box; a non-box throws the type mismatch, and so does a dangling or malformed instance -- a ref can be checked (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            " decision 3)."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        font.glyph(g, font.body.regular(), 97)
+        test.ok(db.datom(g, ui.font.character.codepoint(), 97))
+        test.ok(db.datom(g, ui.font.instance(), font.body.regular()))
+        test.fail(font.glyph(miss, font.body.regular(), 128169))
+        test.fail(font.glyph(neg, font.body.regular(), -1))
+        uuid.now(ghost)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "ui.font.instance") end,
+            [font.glyph(dangling, ghost, 97)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "int"), test.eq(got2, "string") end,
+            [font.glyph(badcp, font.body.regular(), "a")])
+    end
+)
+
+font.harness(
+    db.id("01a2440a-be3a-7006-bb65-00b72a930d19")
+    db.doc([
+        text.para([
+            "The metric-trivial reference face's family (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            "): the public-domain 8×8 monospace cell the contract fixtures ride, regenerated into the ADR-0056 face shape and seeded as database content at boot. Its metrics stay pinned -- the goldens keep meaning what they meant -- because the fixture suite's numbers ride exactly this cell."
+        ])
+    ])
+    db.schema(ui.font())
+)
+
+font.harness.regular(
+    db.id("01a2440a-be3a-7006-bb65-00b8f75ad12d")
+    db.doc([
+        text.para([
+            "The harness family's regular cut: the 8×8 cell itself (8px line height, every glyph a full cell wide). Seeded at boot from the compiled table -- one anonymous ",
+            text.link(ui.font.character()),
+            " entity per glyph, metrics per ",
+            text.link(ui.font.instance()),
+            " -- with its bytes pinned to the compiled cell exactly: the harness face's contract fixtures must keep meaning what they meant."
+        ])
+    ])
+    db.schema(ui.font.instance())
+    ui.font(font.harness())
+    ui.font.instance.ascent(7)
+    ui.font.instance.descent(1)
+    ui.font.instance.line_gap(0)
+    ui.font.instance.cap_height(7)
+    ui.font.instance.x_height(5)
+    ui.font.instance.blank_advance(8)
+)
+
+font.measure(
+    db.doc([
+        text.para([
+            "The measurement vocabulary: ",
+            text.code("font.measure(out, text, style)"),
+            " binds out to the width of text, in logical pixels, under the style's face -- the specimen view's layout primitive, laying sample strings through it so a face's row is exactly as wide as its own rendering. The style is a ",
+            text.code("ui.text.style()"),
+            " entity reference, the strict resolution (",
+            text.link(string.render.pretty()),
+            "'s): a non-entity style, a dangling instance ref, a missing face or size attr throw -- a ref can be checked. A non-string text throws; the empty text measures 0.0. Determinism is the contract: identical inputs, identical width, the measurement riding the engine-side face table the paint path reads (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            " decision 3). The wrap rule's in-language surface stays 8.7's."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        font.measure(w1, "sphinx of black quartz", ui.doc.style.body())
+        test.ok(w1 > 0.0)
+        font.measure(w2, "sphinx of black quartz", ui.doc.style.body())
+        test.eq(w1, w2)
+        font.measure(zero, "", ui.doc.style.body())
+        test.eq(zero, 0.0)
+        font.measure(wide, "sphinx of black quartz, judge my vow", ui.doc.style.body())
+        test.ok(wide > w1)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(got1, "int") end,
+            [font.measure(w3, "x", 7)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string") end,
+            [font.measure(w4, 42, ui.doc.style.body())])
+    end
+)
+
 int(
     db.doc([
         text.para([
@@ -7514,9 +7723,11 @@ string.render.pretty(
         text.para([
             "The style is a ",
             text.code("ui.text.style()"),
-            " entity reference -- the caller passes the very style entity it renders the text with, so measurement and painting share one face/size by construction: the metrics resolve through the published rules (",
-            text.code("metrics_for"),
-            " -- an unknown face name resolves to the app face, a non-integer size rounds to the nearest whole zoom), so arbitrary faces and sizes work from day one. Strictness follows the family: a non-float or negative width throws the standard type mismatch (",
+            " entity reference -- the caller passes the very style entity it renders the text with, so measurement and painting share one face/size by construction: the metrics resolve through the face table (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            " -- the face attr names an ",
+            text.code("ui.font.instance()"),
+            " entity, a non-integer size rounds to the nearest whole zoom), so arbitrary instances and sizes work from day one. Strictness follows the family: a non-float or negative width throws the standard type mismatch (",
             text.code("ui.doc.view"),
             "'s width precedent), as do a non-entity style and a style entity missing its face or size attr -- a ref can be checked, so layout rests on requiredness, not a silent fallback. Width is logical pixels, the output one string whose lines join with ",
             text.code("\\n"),
@@ -7576,7 +7787,7 @@ string.render.pretty(
         uuid.now(sized)
         db.transact(_, [
             [sized, db.schema(), ui.text.style()]
-            [sized, ui.style.font_face(), "body"]
+            [sized, ui.style.font_face(), font.body.regular()]
         ])
         catch(db.error.type_mismatch(exp5, got5):: test.eq(exp5, "ui.style.font_size"), test.eq(got5, "absent") end,
             [string.render.pretty(probe5, [1], 232.0, sized)])
@@ -8872,7 +9083,7 @@ ui.doc.style.body(
         ])
     ])
     db.schema(ui.text.style())
-    ui.style.font_face("body")
+    ui.style.font_face(font.body.regular())
     ui.style.font_size(14.0)
     ui.style.text_color(color.foreground())
 )
@@ -8885,7 +9096,7 @@ ui.doc.style.code(
         ])
     ])
     db.schema(ui.text.style())
-    ui.style.font_face("body")
+    ui.style.font_face(font.body.regular())
     ui.style.font_size(14.0)
     ui.style.text_color(color.tone())
 )
@@ -8900,7 +9111,7 @@ ui.doc.style.heading(
         ])
     ])
     db.schema(ui.text.style())
-    ui.style.font_face("headline")
+    ui.style.font_face(font.headline.regular())
     ui.style.font_size(32.0)
     ui.style.text_color(color.foreground())
 )
@@ -8915,7 +9126,7 @@ ui.doc.style.link(
         ])
     ])
     db.schema(ui.text.style())
-    ui.style.font_face("body")
+    ui.style.font_face(font.body.regular())
     ui.style.font_size(14.0)
     ui.style.text_color(color.tone())
 )
@@ -9347,6 +9558,746 @@ ui.focus(
         ])
     ])
     db.schema(predicate.builtin())
+)
+
+ui.font(
+    db.id("01a2440a-be3a-7006-bb65-00b95ba02cae")
+    db.doc([
+        text.para([
+            "A font family: the drawn cuts of one typeface -- the Bits'n'Picas concept. An attrs-only entity like ",
+            text.link(pattern()),
+            "; the metrics-bearing unit is the ",
+            text.link(ui.font.instance()),
+            " it groups. Faces are database content (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            "): glyphs are ",
+            text.link(ui.font.character()),
+            " entities -- bitmaps, editable through the ordinary command flow."
+        ])
+        text.para([
+            "The ident is one in both roles, the ",
+            text.link(bitmap.encoding()),
+            " pun: the family schema and the instance's family-reference attr. Styles reference instances, never families -- ",
+            text.link(ui.style.font_face()),
+            " -- so the family exists for grouping (the specimen view enumerates a family's instances; ",
+            text.code("ui.font.default"),
+            " names a canonical cut where one exists)."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema(db.attr())
+    db.schema.attr(ui.font.default())
+    db.attr.type(ui.font())
+    db.constraint(db.constraint.one())
+)
+
+ui.font.default(
+    db.id("01a2440a-be3a-7006-bb65-00baaa39db3d")
+    db.doc([
+        text.para([
+            "The family's canonical instance -- \"set the family, get the regular cut\" convenience, optional, one per family (the ",
+            text.code("db.constraint.one"),
+            " shape). Nothing in the style vocabulary reads it: ",
+            text.link(ui.style.font_face()),
+            " references an ",
+            text.link(ui.font.instance()),
+            " directly; the default serves views that present a family (the specimen view's highlighted row)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.font.instance())
+    db.constraint(db.constraint.one())
+)
+
+ui.font.instance(
+    db.id("01a2440a-be3a-7006-bb65-00bb51d9f43b")
+    db.doc([
+        text.para([
+            "One size/style cut of a ",
+            text.link(ui.font()),
+            " -- the metrics-bearing unit (ADR-0056's \"face\"): face-level ascent, descent, line gap, cap height, x height, and the blank advance (the no-glyph advance; the space's advance is the instance's). The zoom rule keys off exactly ascent + descent + line gap: ",
+            text.code("font_size"),
+            " selects a whole multiple of the native line height (",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            " decision 2)."
+        ])
+        text.para([
+            "The ident is one in both roles, the ",
+            text.link(bitmap.encoding()),
+            " pun: the instance schema and the ",
+            text.link(ui.font.character()),
+            " entity's instance-reference attr. Styles reference instances (",
+            text.link(ui.style.font_face()),
+            "), and the engine-side face table -- the derived layout half -- reads one of these per referenced instance (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            " decision 3)."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema(db.attr())
+    db.schema.attr_required(ui.font())
+    db.schema.attr_required(ui.font.instance.ascent())
+    db.schema.attr_required(ui.font.instance.descent())
+    db.schema.attr_required(ui.font.instance.line_gap())
+    db.schema.attr_required(ui.font.instance.cap_height())
+    db.schema.attr_required(ui.font.instance.x_height())
+    db.schema.attr_required(ui.font.instance.blank_advance())
+    db.attr.type(ui.font.instance())
+    db.constraint(db.constraint.one())
+)
+
+ui.font.instance.ascent(
+    db.id("01a2440a-be3a-7006-bb65-00bcecedaeb4")
+    db.doc([
+        text.para([
+            "Rows of the line box above the baseline, in font pixels -- the ",
+            text.link(ui.font.instance()),
+            " metric the zoom rule and every paint geometry read (",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            ")."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+ui.font.instance.descent(
+    db.id("01a2440a-be3a-7006-bb65-00bda50f2b97")
+    db.doc([
+        text.para([
+            "Rows below the baseline (descenders), in font pixels -- the ",
+            text.link(ui.font.instance()),
+            " metric the zoom rule and every paint geometry read."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+ui.font.instance.line_gap(
+    db.id("01a2440a-be3a-7006-bb65-00be5f85a086")
+    db.doc([
+        text.para([
+            "Extra rows between lines, in font pixels -- Bits'n'Picas's own line-height convention: the native line height is ascent + descent + line gap, the unit ",
+            text.code("font_size"),
+            " selects whole multiples of."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+ui.font.instance.cap_height(
+    db.id("01a2440a-be3a-7006-bb65-00bf4cd0ed2a")
+    db.doc([
+        text.para([
+            "The cap height, in font pixels -- published as data for view code; nothing in the harness reads it yet (",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            ")."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+ui.font.instance.view(
+    db.id("01a2464f-048c-7257-b9f1-dee74016dbb4")
+    db.doc([
+        text.para([
+            "The character table: a view of one ",
+            text.link(ui.font.instance()),
+            " -- the glyph-aware shape of ",
+            text.link(db.entity.view()),
+            " (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            " decision 5). The morph's ",
+            text.code("ui.morph.value"),
+            " names the instance; one row per character in codepoint order -- the face table's order, enumerated by ",
+            text.link(font.characters()),
+            " and resolved by ",
+            text.link(font.glyph()),
+            " -- each row a glyph swatch (the drawn-swatch precedent: the character's own bitmap through ",
+            text.code("ui.image"),
+            ", the whole ADR-0075 pipeline) beside the codepoint, advance, and offset in source form. Rows stack at the instance's own line height (read from its metrics, the zoom rule's sum), the view-local walk ",
+            text.code("ui.font.instance.view.rows"),
+            " the ",
+            text.code("db.entity.view.row_sections"),
+            " precedent. Captures nothing -- read-only and event-transparent."
+        ])
+    ])
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.size(), size(w, h))
+        db.datom(morph, ui.morph.value(), inst)
+        ui.font.instance.view.pitch(pitch, inst)
+        font.characters(cps, inst)
+        ui.font.instance.view.rows(rows, inst, cps, pitch, 4.0)
+        list.append(
+            kids,
+            [
+                ui.rect(
+                    {
+                        ui.rect.position() => ui.position(0.0, 0.0)
+                        ui.rect.size() => ui.size(w, h)
+                        ui.rect.style() => ui.style.card()
+                    }
+                )
+            ],
+            rows
+        )
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            kids
+        )
+    end
+
+    test()::
+        uuid.now(board)
+        uuid.now(morph)
+        db.transact(_, [
+            [board, ui.screen.size(), size(280.0, 140.0)]
+            [morph, ui.morph.view(), ui.font.instance.view()]
+            [morph, ui.morph.position(), point(10.0, 10.0)]
+            [morph, ui.morph.size(), size(240.0, 96.0)]
+            [morph, ui.morph.parent(), board]
+            [morph, ui.morph.value(), font.harness.regular()]
+        ])
+        db.datom(ui.font.instance.view(), ui.view.render(), rclause)
+        apply([tree, morph], rclause)
+        ui.section(_, kids) = tree
+        list.first(bg, kids)
+        list.rest(rest_kids, kids)
+        list.first(row0, rest_kids)
+        bg = ui.rect(_)
+        ui.section(p0, k0) = row0
+        map.get(ok(p0_at), p0, ui.section.position())
+        test.eq(ui.position(0.0, 4.0), p0_at)
+        k0 = [swatch, label]
+        swatch = ui.image(sp)
+        map.get(ok(sp_img), sp, ui.image.image())
+        test.ok(db.datom(sp_img, ui.font.character.codepoint(), 33))
+        label = ui.text(_, "33 x 8 @ [0, 7]")
+    end
+)
+
+ui.font.instance.view.pitch(
+    db.id("01a2464f-048c-7257-b9f1-dee840a05d8e")
+    db.doc([
+        text.para([
+            "The character table's row pitch: the instance's native line height -- the zoom rule's sum, ascent + descent + line gap -- plus two pixels of breathing room. The walk's stack unit, read from the instance's own metrics."
+        ])
+    ])
+    db.schema(predicate())
+
+    [pitch, inst]::
+        db.datom(inst, ui.font.instance.ascent(), a)
+        db.datom(inst, ui.font.instance.descent(), d)
+        db.datom(inst, ui.font.instance.line_gap(), g)
+        pitch = a + d + g + 6.0
+    end
+)
+
+ui.font.instance.view.row(
+    db.id("01a2464f-048c-7257-b9f1-dee99e782915")
+    db.doc([
+        text.para([
+            "One character-table row's cells: the glyph swatch -- ui.image of the character's own bitmap, the whole ADR-0075 pipeline -- beside the codepoint, advance, and offset in source form."
+        ])
+    ])
+    db.schema(predicate())
+
+    [kids, inst, cp]::
+        font.glyph(ch, inst, cp)
+        string.render(cp_text, cp)
+        db.datom(ch, ui.font.character.width(), wd)
+        string.render(wd_text, wd)
+        db.datom(ch, ui.font.character.offset(), off)
+        string.render(off_text, off)
+        string.concat(c1, cp_text, " x ")
+        string.concat(c2, c1, wd_text)
+        string.concat(c3, c2, " @ ")
+        string.concat(label, c3, off_text)
+        kids = [
+            ui.image(
+                {
+                    ui.image.image() => ch
+                    ui.image.position() => ui.position(2.0, 1.0)
+                }
+            )
+            ui.text(
+                {
+                    ui.text.position() => ui.position(20.0, 1.0)
+                    ui.text.style() => ui.doc.style.body()
+                },
+                label
+            )
+        ]
+    end
+)
+
+ui.font.instance.view.rows(
+    db.id("01a2464f-048c-7257-b9f1-deea2d503088")
+    db.doc([
+        text.para([
+            "The character table's row walk: the codepoint list (codepoint-ascending, font.characters's order) folded into positioned row sections -- the db.entity.view.row_sections precedent, view-local."
+        ])
+    ])
+    db.schema(predicate())
+
+    [rows, inst, cps, pitch, y]::
+        try list.first(cp, cps)
+        then
+            list.rest(rest, cps)
+            ui.font.instance.view.row(row, inst, cp)
+            ui.font.instance.view.rows(rest_rows, inst, rest, pitch, y + pitch)
+            section = ui.section(
+                {
+                    ui.section.position() => ui.position(0.0, y)
+                    ui.section.size() => ui.size(96.0, pitch - 2.0)
+                },
+                row
+            )
+            list.append(rows, [section], rest_rows)
+        else rows = []
+        end
+    end
+)
+
+ui.font.instance.x_height(
+    db.id("01a2440a-be3a-7006-bb65-00c0fe44cef5")
+    db.doc([
+        text.para([
+            "The x height, in font pixels -- published as data for view code; nothing in the harness reads it yet."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+ui.font.instance.blank_advance(
+    db.id("01a2440a-be3a-7006-bb65-00c1d2647a01")
+    db.doc([
+        text.para([
+            "The advance for codepoints without a glyph, in font pixels: the space's advance. A missing glyph advances this and paints no ink -- the blank rule (",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            "); the space itself is never a stored ",
+            text.link(ui.font.character()),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+ui.font.character(
+    db.id("01a2440a-be3a-7006-bb65-00c29b2bac07")
+    db.doc([
+        text.para([
+            "One glyph of a ",
+            text.link(ui.font.instance()),
+            ": the codepoint, the per-glyph advance (",
+            text.code("ui.font.character.width"),
+            "), and the ",
+            text.code("ui.font.character.offset"),
+            " pair -- left bearing and bitmap-top-above-baseline, the ADR-0056 per-glyph metric triple with the baseline offset stored rather than implicit (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            ")."
+        ])
+        text.para([
+            "Extends ",
+            text.link(bitmap()),
+            " (db.schema.extends): glyphs are bitmaps -- ",
+            text.code("bitmap.encoding.mono1()"),
+            ", theme-resolved at draw -- so the whole ADR-0075 pipeline applies unchanged: ",
+            text.link(bitmap.get()),
+            " and ",
+            text.link(bitmap.set()),
+            " the per-pixel vocabulary, ",
+            text.link(bitmap.view()),
+            " the editor. Lookup is the compound (instance, codepoint) -- nothing names a glyph; the bundled seed's characters are anonymous entities (thousands of glyph ident records would be datom volume without a consumer). The space is never a character: its advance is the instance's blank advance."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema.extends(bitmap())
+    db.schema.attr_required(ui.font.instance())
+    db.schema.attr_required(ui.font.character.codepoint())
+    db.schema.attr_required(ui.font.character.width())
+    db.schema.attr_required(ui.font.character.offset())
+)
+
+ui.font.character.codepoint(
+    db.id("01a2440a-be3a-7006-bb65-00c3cdbde251")
+    db.doc([
+        text.para([
+            "The Unicode codepoint a ",
+            text.link(ui.font.character()),
+            " draws, as an int. Lookup is the compound (instance, codepoint); combining sequences take their base char's glyph (",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            ")."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+ui.font.character.set.offset(
+    db.id("01a2464e-9be6-7778-a929-492b9375ad7f")
+    db.doc([
+        text.para([
+            "Set a glyph's placement: ",
+            text.code("ui.font.character.set.offset(character, offset)"),
+            " writes the ",
+            text.code("[left bearing, baseline offset]"),
+            " pair to the character's ",
+            text.link(ui.font.character.offset()),
+            " (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            " decision 5). The standard command shape: the retract carried, unchanged values writing nothing (the ",
+            text.link(ui.screen.mode.set()),
+            " no-op suppression) -- each commit a typed command, whole font pixels, the character editor's margin carets the gesture that produces them. Editing a glyph's placement re-uploads that glyph's ink placement through the face table's invalidation; the referencing styles stand."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.font.character(), [int(), int()]])
+
+    db.command.batch(batch, ch, offset)::
+        try db.datom(ch, ui.font.character.offset(), offset)
+        then batch = []
+        else
+            try db.datom(ch, ui.font.character.offset(), old)
+            then batch = [
+                [db.op.retract(), ch, ui.font.character.offset(), old]
+                [db.op.assert(), ch, ui.font.character.offset(), offset]
+            ]
+            else batch = [[db.op.assert(), ch, ui.font.character.offset(), offset]]
+            end
+        end
+    end
+
+    test()::
+        uuid.now(ch)
+        db.transact(_, [
+            [ch, db.schema(), ui.font.character()]
+            [ch, ui.font.instance(), font.body.regular()]
+            [ch, ui.font.character.codepoint(), 1]
+            [ch, ui.font.character.width(), 2]
+            [ch, ui.font.character.offset(), [0, 8]]
+            [ch, bitmap.size(), [1, 8]]
+            [ch, bitmap.encoding(), bitmap.encoding.mono1()]
+            [ch, bitmap.data(), $80]
+        ])
+        db.command.execute(_, ui.font.character.set.offset(ch, [1, 11]))
+        test.ok(db.datom(ch, ui.font.character.offset(), [1, 11]))
+        db.command.execute(_, ui.font.character.set.offset(ch, [1, 11]))
+        test.ok(db.datom(ch, ui.font.character.offset(), [1, 11]))
+        db.datom(ui.font.character.set.offset(), db.command.batch(), clause)
+        apply([batch, ch, [1, 11]], clause)
+        test.eq([], batch)
+        db.command.execute(_, ui.font.character.set.offset(ch, [0, 8]))
+        test.ok(db.datom(ch, ui.font.character.offset(), [0, 8]))
+    end
+)
+
+ui.font.character.set.width(
+    db.id("01a2464e-9be6-7778-a929-492c1cdcb8ca")
+    db.doc([
+        text.para([
+            "Set a glyph's advance: ",
+            text.code("ui.font.character.set.width(character, width)"),
+            " writes the pen advance, in font pixels, to the character's ",
+            text.link(ui.font.character.width()),
+            " (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            " decision 5). The standard command shape: the retract carried, unchanged values writing nothing (the ",
+            text.link(ui.screen.mode.set()),
+            " no-op suppression) -- whole font pixels, the character editor's width caret the drag that produces them. Layout reads the edit through the face table's invalidation."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.font.character(), int()])
+
+    db.command.batch(batch, ch, width)::
+        try db.datom(ch, ui.font.character.width(), width)
+        then batch = []
+        else
+            try db.datom(ch, ui.font.character.width(), old)
+            then batch = [
+                [db.op.retract(), ch, ui.font.character.width(), old]
+                [db.op.assert(), ch, ui.font.character.width(), width]
+            ]
+            else batch = [[db.op.assert(), ch, ui.font.character.width(), width]]
+            end
+        end
+    end
+
+    test()::
+        uuid.now(ch)
+        db.transact(_, [
+            [ch, db.schema(), ui.font.character()]
+            [ch, ui.font.instance(), font.body.regular()]
+            [ch, ui.font.character.codepoint(), 2]
+            [ch, ui.font.character.width(), 3]
+            [ch, ui.font.character.offset(), [0, 8]]
+            [ch, bitmap.size(), [1, 8]]
+            [ch, bitmap.encoding(), bitmap.encoding.mono1()]
+            [ch, bitmap.data(), $80]
+        ])
+        db.command.execute(_, ui.font.character.set.width(ch, 6))
+        test.ok(db.datom(ch, ui.font.character.width(), 6))
+        db.command.execute(_, ui.font.character.set.width(ch, 6))
+        test.ok(db.datom(ch, ui.font.character.width(), 6))
+        db.datom(ui.font.character.set.width(), db.command.batch(), clause)
+        apply([batch, ch, 6], clause)
+        test.eq([], batch)
+    end
+)
+ui.font.character.width(
+    db.id("01a2440a-be3a-7006-bb65-00c4c7b13671")
+    db.doc([
+        text.para([
+            "The glyph's pen advance, in font pixels -- the per-glyph metric ",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            " generalized to data, and the character editor's width caret's drag target."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+ui.font.character.offset(
+    db.id("01a2440a-be3a-7006-bb65-00c5fdc0d55e")
+    db.doc([
+        text.para([
+            "The glyph bitmap's placement pair ",
+            text.code("[left bearing, baseline offset]"),
+            ", in font pixels: the bitmap's left column sits this far from the pen (negative pulls left of it), its top row this far above the baseline -- the ADR-0056 per-glyph metric triple's stored form; both components the character editor's margin carets drag."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type([int(), int()])
+    db.constraint(db.constraint.one())
+)
+
+ui.font.view(
+    db.id("01a2464f-048c-7257-b9f1-deebd26b260b")
+    db.doc([
+        text.para([
+            "The specimen view: a view of one ",
+            text.link(ui.font()),
+            " family -- the face set's own self-presentation (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            " decision 5). The morph's ",
+            text.code("ui.morph.value"),
+            " names the family; one row per instance, each laying the sample string \"sphinx of black quartz\" through ",
+            text.link(font.measure()),
+            " -- the measured width read out on the row's label line, the sample itself set in that instance's face through whatever ",
+            text.link(ui.style.font_face()),
+            " style entity references it (found by lookup, not convention: the data drives the presentation; an instance no style names renders its label line only). The label carries the instance's ",
+            text.code("db.ident"),
+            " name and its own metrics -- native line height and blank advance, the zoom rule's inputs. Captures nothing -- read-only and event-transparent. ",
+            text.link(ui.font.default()),
+            " marks a family's canonical cut for consumers that want one; the specimen presents every cut alike."
+        ])
+    ])
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.size(), size(w, h))
+        db.datom(morph, ui.morph.value(), family)
+        list.collect(specs, [row]:: db.datom(inst, ui.font(), family) ui.font.view.spec(row, inst) end)
+        ui.font.view.specs(sections, specs, w, 4.0)
+        list.append(
+            kids,
+            [
+                ui.rect(
+                    {
+                        ui.rect.position() => ui.position(0.0, 0.0)
+                        ui.rect.size() => ui.size(w, h)
+                        ui.rect.style() => ui.style.card()
+                    }
+                )
+            ],
+            sections
+        )
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            kids
+        )
+    end
+
+    test()::
+        uuid.now(board)
+        uuid.now(morph)
+        db.transact(_, [
+            [board, ui.screen.size(), size(280.0, 140.0)]
+            [morph, ui.morph.view(), ui.font.view()]
+            [morph, ui.morph.position(), point(10.0, 10.0)]
+            [morph, ui.morph.size(), size(240.0, 96.0)]
+            [morph, ui.morph.parent(), board]
+            [morph, ui.morph.value(), font.body()]
+        ])
+        db.datom(ui.font.view(), ui.view.render(), rclause)
+        apply([tree, morph], rclause)
+        ui.section(_, kids) = tree
+        list.first(bg, kids)
+        bg = ui.rect(_)
+        list.rest(rest_kids, kids)
+        list.first(row_section, rest_kids)
+        ui.section(rp, row_kids) = row_section
+        map.get(ok(rp_at), rp, ui.section.position())
+        test.eq(ui.position(0.0, 4.0), rp_at)
+        list.first(label_text, row_kids)
+        label_text = ui.text(_, _)
+        list.rest(row_rest, row_kids)
+        list.first(sample_text, row_rest)
+        sample_text = ui.text(sp, "sphinx of black quartz")
+        map.get(ok(sp_style), sp, ui.text.style())
+        test.ok(db.datom(sp_style, ui.style.font_face(), font.body.regular()))
+    end
+)
+
+ui.font.view.spec(
+    db.id("01a2464f-048c-7257-b9f1-deec34fc6b6c")
+    db.doc([
+        text.para([
+            "One specimen row's content: the instance's db.ident name, its own metrics (native line height, blank advance), and the sample slot -- ok(style) when a ui.style.font_face names the instance, fail() when none does (the row renders its label only)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [spec, inst]::
+        db.datom(inst, db.ident(), name)
+        ui.font.view.metrics(meta, inst)
+        string.concat(l1, name, "  --  ")
+        string.concat(label, l1, meta)
+        // the style lookup is single-solution by construction: collect the
+        // referencing styles (db.datom streams entity order) and take the
+        // first -- a try whose condition matches twice would enumerate the
+        // condition's every candidate through the then block
+        try
+            list.collect(styles, [s]:: db.datom(s, ui.style.font_face(), inst) end)
+            list.first(st, styles)
+        then spec = [label, ok(st)]
+        else spec = [label, fail()]
+        end
+    end
+)
+
+ui.font.view.metrics(
+    db.id("01a2464f-048c-7257-b9f1-deed79359edd")
+    db.doc([
+        text.para([
+            "The specimen row's metrics line: the instance's native line height (the zoom rule's sum) and blank advance, as source text."
+        ])
+    ])
+    db.schema(predicate())
+
+    [meta, inst]::
+        db.datom(inst, ui.font.instance.ascent(), a)
+        db.datom(inst, ui.font.instance.descent(), d)
+        db.datom(inst, ui.font.instance.line_gap(), g)
+        db.datom(inst, ui.font.instance.blank_advance(), b)
+        native = a + d + g
+        string.render(nat_text, native)
+        string.render(b_text, b)
+        string.concat(m1, "native ", nat_text)
+        string.concat(m2, m1, "  blank ")
+        string.concat(meta, m2, b_text)
+    end
+)
+
+ui.font.view.place(
+    db.id("01a2464f-048c-7257-b9f1-deeec8db9a02")
+    db.doc([
+        text.para([
+            "The specimen walker's positioner: one spec laid at y -- the label line plus, when a style names the instance, the sample string in that face; y_next carries the row's height to the next."
+        ])
+    ])
+    db.schema(predicate())
+
+    [section, y_next, sp, w, y]::
+        [label, sample_opt] = sp
+        try ok(st) = sample_opt
+        then
+            font.measure(px, "sphinx of black quartz", st)
+            string.render(px_text, px)
+            string.concat(j1, label, "  --  ")
+            string.concat(line, j1, px_text)
+            row_kids = [
+                ui.text(
+                    {
+                        ui.text.position() => ui.position(4.0, 1.0)
+                        ui.text.style() => ui.doc.style.body()
+                    },
+                    line
+                )
+                ui.text(
+                    {
+                        ui.text.position() => ui.position(4.0, 17.0)
+                        ui.text.style() => st
+                    },
+                    "sphinx of black quartz"
+                )
+            ]
+            height = 34.0
+            y_next = y + 34.0
+        else
+            row_kids = [
+                ui.text(
+                    {
+                        ui.text.position() => ui.position(4.0, 1.0)
+                        ui.text.style() => ui.doc.style.body()
+                    },
+                    label
+                )
+            ]
+            height = 18.0
+            y_next = y + 18.0
+        end
+        section = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, y)
+                ui.section.size() => ui.size(w, height)
+            },
+            row_kids
+        )
+    end
+)
+
+ui.font.view.specs(
+    db.id("01a2464f-048c-7257-b9f1-deef782b57b9")
+    db.doc([
+        text.para([
+            "The specimen walker: the spec list folded into positioned row sections, each through ui.font.view.place -- the db.entity.view.row_sections precedent, view-local."
+        ])
+    ])
+    db.schema(predicate())
+
+    [sections, specs, w, y]::
+        try list.first(sp, specs)
+        then
+            list.rest(rest, specs)
+            ui.font.view.place(section, y_next, sp, w, y)
+            ui.font.view.specs(rest_sections, rest, w, y_next)
+            list.append(sections, [section], rest_sections)
+        else sections = []
+        end
+    end
 )
 
 ui.image(
@@ -11830,7 +12781,7 @@ ui.style.button.label(
         ])
     ])
     db.schema(ui.text.style())
-    ui.style.font_face("headline")
+    ui.style.font_face(font.headline.regular())
     ui.style.font_size(16.0)
     ui.style.text_color(color.foreground())
 )
@@ -11907,13 +12858,19 @@ ui.style.font_face(
     db.id("01a1f02b-1fe5-7088-a294-e2aa60e093d2")
     db.doc([
         text.para([
-            "Typeface name for ui.text.style: names a compiled bundled face -- headline (the display face headings and buttons set) or body (the prose face body text sets, ADR-0069), each generated at build time from its checked-in Bits'n'Picas source, or harness (the metric-trivial 8×8 reference cell the contract fixtures ride). Not system fonts, not font-data entities: faces are harness resources, and unknown names resolve to headline so layout stays deterministic (",
+            "The ",
+            text.code("ui.font.instance()"),
+            " entity a ui.text.style renders with -- a ref, not a name (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            "): the instance is what has metrics -- the zoom rule, measurement, and paint all read it -- so the string-era naming scheme retires, its unknown-name-to-headline fallback with it (that was a determinism patch for string resolution, not a design). Omitted, the style renders in the app face's instance (",
+            text.link(font.headline.regular()),
+            ", ",
             text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
-            ")."
+            "'s stance). A dangling ref -- an instance id with no entity, or an instance whose subtree was retracted -- is a render failure under the per-morph failure containment, not a silent fallback: a ref can be checked, so layout determinism rests on requiredness and containment."
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(string())
+    db.attr.type(ui.font.instance())
     db.constraint(db.constraint.one())
 )
 

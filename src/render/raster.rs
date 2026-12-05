@@ -388,20 +388,28 @@ impl<'a> Painter<'a> {
     /// Blit one line of text (glossary `ui.text`): grapheme clusters at
     /// their face's per-glyph advances, glyph ink placed by left bearing
     /// and baseline offset (ADR-0056), the line-box origin snapped to the
-    /// nearest device pixel. Graphemes without a glyph paint no ink and
-    /// advance the face's blank advance; combining sequences use their
-    /// base char's glyph.
-    pub fn blit_text(&mut self, position: Point, style: &TextStyle, text: &str) {
+    /// nearest device pixel. The face and glyph inks resolve from the
+    /// uploaded resources (ADR-0078's paint half — the same resource path
+    /// the browser rides, so harness and client paint cannot drift).
+    /// Graphemes without a glyph paint no ink and advance the face's blank
+    /// advance; combining sequences use their base char's glyph.
+    pub fn blit_text(&mut self, position: Point, style: &TextStyle, text: &str, res: &Resources) {
         let Some(rgba) = self.resolve(style.text_color, "text") else {
             return;
         };
-        let fce = font::face(&style.font_face);
+        let Some(face) = res.face(style.font_face) else {
+            self.warn(format!(
+                "ui.text: face {} is not uploaded (ADR-0078: the style names a face resource)",
+                style.font_face
+            ));
+            return;
+        };
         // font pixels are `zoom` logical px each, and one logical pixel is
         // `scale` device px
-        let zoom = font::cell_scale(fce, style.font_size) as usize;
+        let zoom = font::scale_of_native(face.native_size(), style.font_size) as usize;
         let k = self.scale as usize;
         let font_px = zoom * k; // device px per font bitmap pixel
-        let ascent = fce.ascent as i64 * font_px as i64;
+        let ascent = face.ascent as i64 * font_px as i64;
         let p = self.plane(position);
         let dx0 = (p.x * self.scale as f64).round() as i64;
         let dy0 = (p.y * self.scale as f64).round() as i64;
@@ -409,16 +417,33 @@ impl<'a> Painter<'a> {
         let (w, h) = (self.fb.width as i64, self.fb.height as i64);
         let mut pen = 0i64;
         for g in text.graphemes(true) {
-            let glyph = g.chars().next().and_then(|c| fce.glyph(c));
+            let glyph = g.chars().next().and_then(|c| face.glyph(c));
             if let Some(glyph) = glyph {
+                let Some(bitmap) = res.bitmap(glyph.bitmap) else {
+                    self.warn(format!(
+                        "ui.text: face {} glyph {}'s ink {} is not uploaded",
+                        style.font_face, glyph.codepoint, glyph.bitmap
+                    ));
+                    pen += glyph.advance as i64 * font_px as i64;
+                    continue;
+                };
+                if bitmap.encoding != BitmapEncoding::Mono1 {
+                    self.warn(format!(
+                        "ui.text: face {} glyph {}'s ink is not mono1",
+                        style.font_face, glyph.codepoint
+                    ));
+                    pen += glyph.advance as i64 * font_px as i64;
+                    continue;
+                }
                 // the bitmap's top-left: baseline row minus the glyph's
                 // baseline offset, pen plus its left bearing
-                let gy0 = dy0 + ascent - glyph.y as i64 * font_px as i64;
-                let gx0 = dx0 + pen + glyph.x as i64 * font_px as i64;
-                for r in 0..glyph.height as usize {
-                    let word = glyph.rows[r];
-                    for c in 0..glyph.width as usize {
-                        if (word >> c) & 1 == 0 {
+                let gy0 = dy0 + ascent - glyph.offset.1 as i64 * font_px as i64;
+                let gx0 = dx0 + pen + glyph.offset.0 as i64 * font_px as i64;
+                let stride = (bitmap.width as usize + 7) / 8;
+                for r in 0..bitmap.height as usize {
+                    for c in 0..bitmap.width as usize {
+                        let byte = bitmap.data[r * stride + c / 8];
+                        if (byte >> (7 - c % 8)) & 1 == 0 {
                             continue;
                         }
                         for sj in 0..font_px {
@@ -442,12 +467,10 @@ impl<'a> Painter<'a> {
                         }
                     }
                 }
+                pen += glyph.advance as i64 * font_px as i64;
+            } else {
+                pen += face.blank_advance as i64 * font_px as i64;
             }
-            pen += match glyph {
-                Some(glyph) => glyph.advance,
-                None => fce.blank_advance,
-            } as i64
-                * font_px as i64;
         }
     }
 
@@ -552,7 +575,7 @@ impl<'a> Painter<'a> {
                 style,
                 text,
             } => match res.style(*style) {
-                Some(Style::Text(ts)) => self.blit_text(*position, ts, text),
+                Some(Style::Text(ts)) => self.blit_text(*position, ts, text, res),
                 other => self.warn_style("ui.text", *style, other, "ui.text.style"),
             },
             DrawOp::Line { from, to, style } => match res.style(*style) {
@@ -612,6 +635,10 @@ impl<'a> Painter<'a> {
             None => format!("draw {what} references missing style {id}; skipped"),
             Some(_) => format!("draw {what} references style {id} that is not a {wanted}; skipped"),
         };
+        self.warnings.push(note);
+    }
+
+    fn warn(&mut self, note: String) {
         self.warnings.push(note);
     }
 }
@@ -927,20 +954,35 @@ mod tests {
         assert_eq!(source_over(white, Rgba::new(9, 9, 9, 0.0)), white);
     }
 
+    /// A harness face uploaded as resources (the fixture bridge) — the
+    /// blit path's only source of glyph data now. Direct resource inserts:
+    /// the same state `Compositor::apply` builds from the upload messages.
+    fn uploaded_harness() -> Resources {
+        let mut res = Resources::default();
+        let (face, bitmaps) = font::compiled_face_resources("harness", 900);
+        for (id, b) in bitmaps {
+            res.bitmaps.insert(id, b);
+        }
+        res.faces.insert(900, face);
+        res
+    }
+
     #[test]
     fn text_blits_the_bundled_glyph() {
         // 'A' at 8px, 1:1, at (0,0): the glyph bitmap lands on the canvas.
         let mut fb = Framebuffer::new(16, 8);
         let mut warns = Vec::new();
+        let res = uploaded_harness();
         painter(&mut fb, 1, &mut warns).blit_text(
             Point::new(0.0, 0.0),
             &TextStyle {
-                font_face: "harness".into(),
+                font_face: 900,
                 font_size: 8.0,
                 font_style: Vec::new(),
                 text_color: Color::Rgba(BLACK),
             },
             "A",
+            &res,
         );
         let hits = mask(&fb, BLACK);
         // row 2 of 'A' is 0x33 = ##..##.. → device x 0,1,4,5
@@ -957,15 +999,17 @@ mod tests {
         // one glyph cell is 32 device px wide.
         let mut fb = Framebuffer::new(64, 32);
         let mut warns = Vec::new();
+        let res = uploaded_harness();
         painter(&mut fb, 2, &mut warns).blit_text(
             Point::new(0.0, 0.0),
             &TextStyle {
-                font_face: "harness".into(),
+                font_face: 900,
                 font_size: 16.0,
                 font_style: Vec::new(),
                 text_color: Color::Rgba(BLACK),
             },
             "A",
+            &res,
         );
         let hits = mask(&fb, BLACK);
         // 'A' row 0 is 0x0C = ..####.. → font-pixel cols 2,3 → device x 8..16
@@ -1076,5 +1120,126 @@ mod tests {
         assert!(feasible(&[]));
         // crossing bounds
         assert!(!feasible(&[Lower(2.0, false), Upper(1.0, true)]));
+    }
+
+    /// The resource path paints multi-glyph text exactly as the statics
+    /// path did — two glyphs, ink-position verified.
+    #[test]
+    fn resource_text_paints_multiglyph() {
+        let mut fb = Framebuffer::new(64, 16);
+        let mut warns = Vec::new();
+        let mut res = Resources::default();
+        let (face, bitmaps) = font::compiled_face_resources("harness", 900);
+        for (id, b) in &bitmaps {
+            res.bitmaps.insert(*id, b.clone());
+        }
+        res.faces.insert(900, face);
+        let style = TextStyle {
+            font_face: 900,
+            font_size: 8.0,
+            font_style: Vec::new(),
+            text_color: Color::Rgba(BLACK),
+        };
+        painter(&mut fb, 1, &mut warns).blit_text(Point::new(0.0, 0.0), &style, "co", &res);
+        let mut hits = Vec::new();
+        for j in 0..fb.height {
+            for i in 0..fb.width {
+                if fb.pixel(i, j) != Some([0, 0, 0, 0]) {
+                    hits.push((i, j));
+                }
+            }
+        }
+        hits.sort();
+        assert_eq!(hits.len(), 38, "c and o paint fully from resources");
+        assert!(warns.is_empty());
+    }
+
+    /// The resource path's tolerance (ADR-0075's posture at the paint half):
+    /// a missing face warns and paints nothing; a missing glyph bitmap warns
+    /// and the line still advances (and paints the glyphs it has).
+    #[test]
+    fn text_with_missing_face_resources_warns_and_degrades() {
+        // a missing face: one warning, no ink
+        let mut fb = Framebuffer::new(16, 8);
+        let mut warns = Vec::new();
+        let res = Resources::default();
+        painter(&mut fb, 1, &mut warns).blit_text(
+            Point::new(0.0, 0.0),
+            &TextStyle {
+                font_face: 4242,
+                font_size: 8.0,
+                font_style: Vec::new(),
+                text_color: Color::Rgba(BLACK),
+            },
+            "A",
+            &res,
+        );
+        assert_eq!(warns.len(), 1, "the missing face warns");
+        assert!(mask(&fb, BLACK).is_empty(), "no ink without a face");
+
+        // a missing glyph bitmap: that glyph warns and advances blank; the
+        // rest of the line paints
+        let mut fb = Framebuffer::new(32, 8);
+        let mut warns = Vec::new();
+        let mut res = Resources::default();
+        let (face, _) = font::compiled_face_resources("harness", 900);
+        // drop every glyph ink: the face uploads, the bitmaps do not
+        res.faces.insert(900, face);
+        painter(&mut fb, 1, &mut warns).blit_text(
+            Point::new(0.0, 0.0),
+            &TextStyle {
+                font_face: 900,
+                font_size: 8.0,
+                font_style: Vec::new(),
+                text_color: Color::Rgba(BLACK),
+            },
+            "co",
+            &res,
+        );
+        assert_eq!(warns.len(), 2, "each missing glyph ink warns");
+        assert!(mask(&fb, BLACK).is_empty(), "both glyphs skipped, warned");
+
+        // and through the compositor: the painter's warnings are the
+        // compositor's (the fixture suite's zero-warning criterion reads
+        // them), so a scene naming an unuploaded face is loud, never silent
+        let mut comp = crate::render::Compositor::new();
+        comp.apply(&crate::render::scene::Message::SetTheme(
+            crate::render::scene::Theme::classic(),
+        ));
+        comp.apply(&crate::render::scene::Message::UploadStyle(
+            10,
+            crate::render::scene::Style::Text(TextStyle {
+                font_face: 4242,
+                font_size: 8.0,
+                font_style: vec![],
+                text_color: crate::render::scene::Color::Foreground,
+            }),
+        ));
+        comp.apply(&crate::render::scene::Message::UpsertSection(
+            crate::render::scene::Section {
+                id: 1,
+                position: Point::new(0.0, 0.0),
+                size: Size::new(16.0, 8.0),
+                capture: vec![],
+                children: vec![],
+                caret: None,
+            },
+        ));
+        comp.apply(&crate::render::scene::Message::Draw {
+            section: 1,
+            ops: vec![DrawOp::Text {
+                position: Point::new(0.0, 0.0),
+                style: 10,
+                text: "A".into(),
+            }],
+        });
+        let fb2 = comp.paint(Size::new(16.0, 8.0), 1);
+        let w2 = comp.take_warnings();
+        assert_eq!(w2.len(), 1, "the compositor hears the missing-face warning");
+        assert!(
+            w2[0].contains("face 4242"),
+            "the warning names the face: {w2:?}"
+        );
+        let _ = fb2;
     }
 }

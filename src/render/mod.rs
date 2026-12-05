@@ -44,8 +44,8 @@ pub mod scene;
 
 pub use raster::{Framebuffer, Painter};
 pub use scene::{
-    Bitmap, BitmapEncoding, Color, DrawOp, Event, EventKind, Id, Message, Pattern, Point, Rect,
-    Section, Size, Style, Theme,
+    Bitmap, BitmapEncoding, Color, DrawOp, Event, EventKind, FaceGlyph, FaceRes, Id, Message,
+    Pattern, Point, Rect, Section, Size, Style, Theme,
 };
 
 /// The select-mode resize ring's stroke width, in logical pixels (ADR-0074).
@@ -67,6 +67,7 @@ pub struct Resources {
     styles: HashMap<Id, Style>,
     patterns: HashMap<Id, Pattern>,
     bitmaps: HashMap<Id, Bitmap>,
+    faces: HashMap<Id, FaceRes>,
 }
 
 impl Resources {
@@ -80,6 +81,10 @@ impl Resources {
 
     pub fn bitmap(&self, id: Id) -> Option<Bitmap> {
         self.bitmaps.get(&id).cloned()
+    }
+
+    pub fn face(&self, id: Id) -> Option<&FaceRes> {
+        self.faces.get(&id)
     }
 }
 
@@ -165,6 +170,9 @@ impl Compositor {
             }
             Message::UploadBitmap(id, bitmap) => {
                 self.resources.bitmaps.insert(*id, bitmap.clone());
+            }
+            Message::UploadFace(id, face) => {
+                self.resources.faces.insert(*id, face.clone());
             }
             Message::SetTheme(theme) => self.theme = Some(*theme),
             Message::SetFocus(focus) => {
@@ -1209,89 +1217,94 @@ fn fixture_log() -> Vec<Message> {
     use scene::*;
     let card = 1;
     let content = 2;
-    let mut log = vec![
-        Message::SetTheme(Theme::classic()),
-        Message::UploadStyle(
-            10,
-            Style::Rect(RectStyle {
-                fill_color: Some(Color::Background),
-                stroke_color: Some(Color::Tone),
-                stroke_width: Some(2.0),
-                corner_radius: Some((6.0, 6.0)),
-                ..Default::default()
-            }),
-        ),
-        Message::UploadStyle(
-            11,
-            Style::Text(TextStyle {
-                font_face: "harness".into(),
-                font_size: 8.0,
-                font_style: vec![],
-                text_color: Color::Foreground,
-            }),
-        ),
-        Message::UploadStyle(
-            12,
-            Style::Line(LineStyle {
-                stroke_color: Some(Color::Tone),
-                stroke_width: Some(2.0),
-                stroke_pattern: None,
-            }),
-        ),
-        Message::UploadStyle(
-            13,
-            Style::Line(LineStyle {
-                stroke_color: Some(Color::Foreground),
-                stroke_width: Some(3.0),
-                stroke_pattern: None,
-            }),
-        ),
-        Message::UploadStyle(
-            14,
-            Style::Rect(RectStyle {
-                fill_color: Some(Color::Tint),
-                fill_pattern: Some(15),
-                stroke_color: Some(Color::Foreground),
-                stroke_width: Some(1.0),
-                ..Default::default()
-            }),
-        ),
-        // the classic Mac 50% gray: alternating bits, 8×8
-        Message::UploadPattern(
-            15,
-            Pattern::from_bits(
-                8,
-                &(0..64)
-                    .map(|i| (i / 8 + i % 8) % 2 == 1)
-                    .collect::<Vec<_>>(),
-            ),
-        ),
-        Message::UploadBitmap(16, gradient_bitmap()),
-        Message::UpsertSection(Section {
-            id: 100,
-            position: Point::new(0.0, 0.0),
-            size: Size::new(160.0, 110.0),
-            capture: vec![],
-            children: vec![card],
-            caret: None,
+    let mut log = vec![Message::SetTheme(Theme::classic())];
+    // the harness face uploads before the styles that reference it (the
+    // reconciler's nested-resource order; ADR-0078's paint half)
+    let (face_res, face_bitmaps) = font::compiled_face_resources("harness", 900);
+    for (id, b) in face_bitmaps {
+        log.push(Message::UploadBitmap(id, b));
+    }
+    log.push(Message::UploadFace(900, face_res));
+    log.push(Message::UploadStyle(
+        10,
+        Style::Rect(RectStyle {
+            fill_color: Some(Color::Background),
+            stroke_color: Some(Color::Tone),
+            stroke_width: Some(2.0),
+            corner_radius: Some((6.0, 6.0)),
+            ..Default::default()
         }),
-        Message::UpsertSection(Section {
-            id: card,
-            position: Point::new(12.0, 10.0),
-            size: Size::new(136.0, 90.0),
-            capture: vec!["click".into()],
-            children: vec![content],
-            caret: None,
+    ));
+    log.push(Message::UploadStyle(
+        11,
+        Style::Text(TextStyle {
+            font_face: 900, // the harness face, uploaded above
+            font_size: 8.0,
+            font_style: vec![],
+            text_color: Color::Foreground,
         }),
-        Message::UpsertSection(Section {
-            id: content,
-            position: Point::new(8.0, 8.0),
-            size: Size::new(120.0, 72.0),
-            capture: vec![],
-            children: vec![],
-            caret: None,
+    ));
+    log.push(Message::UploadStyle(
+        12,
+        Style::Line(LineStyle {
+            stroke_color: Some(Color::Tone),
+            stroke_width: Some(2.0),
+            stroke_pattern: None,
         }),
-    ];
+    ));
+    log.push(Message::UploadStyle(
+        13,
+        Style::Line(LineStyle {
+            stroke_color: Some(Color::Foreground),
+            stroke_width: Some(3.0),
+            stroke_pattern: None,
+        }),
+    ));
+    log.push(Message::UploadStyle(
+        14,
+        Style::Rect(RectStyle {
+            fill_color: Some(Color::Tint),
+            fill_pattern: Some(15),
+            stroke_color: Some(Color::Foreground),
+            stroke_width: Some(1.0),
+            ..Default::default()
+        }),
+    ));
+    // the classic Mac 50% gray: alternating bits, 8×8
+    log.push(Message::UploadPattern(
+        15,
+        Pattern::from_bits(
+            8,
+            &(0..64)
+                .map(|i| (i / 8 + i % 8) % 2 == 1)
+                .collect::<Vec<_>>(),
+        ),
+    ));
+    log.push(Message::UploadBitmap(16, gradient_bitmap()));
+    log.push(Message::UpsertSection(Section {
+        id: 100,
+        position: Point::new(0.0, 0.0),
+        size: Size::new(160.0, 110.0),
+        capture: vec![],
+        children: vec![card],
+        caret: None,
+    }));
+    log.push(Message::UpsertSection(Section {
+        id: card,
+        position: Point::new(12.0, 10.0),
+        size: Size::new(136.0, 90.0),
+        capture: vec!["click".into()],
+        children: vec![content],
+        caret: None,
+    }));
+    log.push(Message::UpsertSection(Section {
+        id: content,
+        position: Point::new(8.0, 8.0),
+        size: Size::new(120.0, 72.0),
+        capture: vec![],
+        children: vec![],
+        caret: None,
+    }));
     let body = "Mentaculus sends; the screen obeys.";
     let wrap_width = 112.0;
     let metrics = font::bundled_metrics("harness", 8.0);

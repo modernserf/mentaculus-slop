@@ -16,6 +16,8 @@ const {
   canvasData,
   deltas,
   clickMorph,
+  waitForRects,
+  waitForSettled,
 } = require('./helpers.cjs');
 
 (async () => {
@@ -25,6 +27,7 @@ const {
   try {
     await page.goto(state.url);
     await waitForReady(page);
+    await waitForSettled(page);
     await waitForDeltasGE(page, 1); // the viewport batch: resized + repainted
     const data1 = await canvasData(page);
     check(state, 'boot + catch-up + paint', data1.length > 2000, `${data1.length} bytes of PNG`);
@@ -50,12 +53,14 @@ const {
     // inspector's way back that cannot depend on the palette (the palette
     // is the thing hidden). The rects table is the authoritative
     // presentation record; the canvas repaints twice.
-    const rectsOf = () =>
-      page.evaluate(() => window.__mentaculusRects.map((r) => r.ident));
     const beforeChord = await deltas(page);
     await page.keyboard.press('ControlOrMeta+i');
-    await waitForDeltasGE(page, beforeChord + 1);
-    const hidden = await rectsOf();
+    // the gates poll the asserted state, not a delta count — a driver
+    // batch may split, so "the Nth delta" is not always "the chord's batch"
+    const hidden = await waitForRects(
+      page,
+      (idents) => !idents.includes('demo.morph.chrome'),
+    );
     check(
       state,
       'layer chord: chrome hides',
@@ -64,8 +69,9 @@ const {
     );
     const dataHidden = await waitForCanvasChange(page, dataTyped);
     await page.keyboard.press('ControlOrMeta+i');
-    await waitForDeltasGE(page, beforeChord + 2);
-    const shown = await rectsOf();
+    const shown = await waitForRects(page, (idents) =>
+      idents.includes('demo.morph.chrome'),
+    );
     check(
       state,
       'layer chord: chrome returns',

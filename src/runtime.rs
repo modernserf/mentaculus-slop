@@ -102,6 +102,10 @@ pub struct DemoSeed {
     /// The bitmap editor (ADR-0075): the specimen and the editor morph.
     pub icon: uuid::Uuid,
     pub bitmap_editor: uuid::Uuid,
+    /// The font gallery (ADR-0078): the board and the character editor
+    /// morph (the margin carets + the pencil over the headline's A).
+    pub font_board: uuid::Uuid,
+    pub font_editor: uuid::Uuid,
 }
 
 /// The glossary source, bundled into the binary. The browser shell's
@@ -145,6 +149,11 @@ pub fn load_bundled_glossary(m: &mut Machine, force: bool) -> Result<bool, Strin
         && id(m, "ui.screen.mode").is_ok()
         && id(m, "ui.morph.place").is_ok()
         && id(m, "ui.view.palette").is_ok()
+        // ADR-0078's vocabulary is the freshness probe's newest requirement:
+        // a log predating the face-content migration replays with everything
+        // above resolving but styles carrying string-era faces — the re-land
+        // retargets them to instance refs.
+        && id(m, "ui.font.character").is_ok()
     {
         return Ok(false);
     }
@@ -226,6 +235,15 @@ pub fn load_demo_text(m: &mut Machine, text: &str, force: bool) -> Result<bool, 
 /// Returns whether it loaded (see [`load_demo_text`] for the semantics).
 pub fn load_bundled_demo(m: &mut Machine, force: bool) -> Result<bool, String> {
     load_demo_text(m, DEMO_SOURCE, force)
+}
+
+/// Load the bundled faces (ADR-0078 decision 2, the seed-once posture):
+/// the probe skips a session whose log already carries the seed, `force`
+/// replaces it. Rides the boot between the glossary (the instances are
+/// glossary entries the seed's characters reference) and the demo (whose
+/// styles reference the instances).
+pub fn load_bundled_faces(m: &mut Machine, force: bool) -> Result<bool, String> {
+    crate::faces::load_bundled_faces(m, force)
 }
 
 /// The outcome of one delivery (ADR-0054 decision 5/7).
@@ -1757,6 +1775,8 @@ pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
         repl: id(m, "demo.morph.repl")?,
         icon: id(m, "demo.icon")?,
         bitmap_editor: id(m, "demo.morph.graphics.bitmap.editor")?,
+        font_board: id(m, "demo.board.gallery.font")?,
+        font_editor: id(m, "demo.morph.gallery.font.editor")?,
     })
 }
 
@@ -2330,6 +2350,81 @@ mod tests {
             .into_iter()
             .next()
             .map(|v| ref_of(&v))
+    }
+
+    #[test]
+    fn styles_measure_through_the_face_table() {
+        let mut d = driver();
+        // The ADR-0078 migration: ui.doc.style.body's face is an instance
+        // ref (font.body.regular), and the layout half measures through the
+        // derived face table — the glossary's own string.render.pretty test
+        // attrs exercise the path; this pins the seeded machine's table
+        // against the compiled face it seeded from.
+        let inst = id(&d.machine, "font.body.regular").expect("the instance ident");
+        let derived = crate::faces::face_table(&d.machine, inst).expect("the table builds");
+        let compiled = crate::render::font::face("body");
+        assert_eq!(derived.native_size(), compiled.native_size());
+        assert_eq!(derived.blank_advance, compiled.blank_advance);
+        for (c, glyph) in compiled.glyphs {
+            if *c == ' ' {
+                continue; // the blank rule: never a stored character
+            }
+            let g = derived.glyph(*c).unwrap_or_else(|| panic!("{c:?} missing"));
+            assert_eq!((g.advance, g.x, g.y), (glyph.advance, glyph.x, glyph.y));
+        }
+        assert_eq!(derived.glyphs.len(), compiled.glyphs.len() - 1);
+
+        // The containment posture (ADR-0078 decision 4): a dangling instance
+        // ref is a render failure, not a silent fallback — the table errs,
+        // and string.render.pretty throws the standard type mismatch.
+        let ghost = crate::ids::now_v7();
+        assert!(crate::faces::face_table(&d.machine, ghost).is_err());
+        let ghost_ident = "test.ghost.instance";
+        let style_ident = "test.ghost.style";
+        let style = crate::ids::now_v7();
+        let ident = |entity: uuid::Uuid, name: &str| {
+            (
+                crate::db::Op::Assert,
+                entity,
+                crate::idents::DB_IDENT,
+                Value::string(name.to_string()),
+            )
+        };
+        d.machine
+            .transact(
+                vec![
+                    ident(ghost, ghost_ident),
+                    ident(style, style_ident),
+                    (
+                        crate::db::Op::Assert,
+                        style,
+                        id(&d.machine, "db.schema").unwrap(),
+                        Value::box_(id(&d.machine, "ui.text.style").unwrap(), im::Vector::new()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        style,
+                        id(&d.machine, "ui.style.font_face").unwrap(),
+                        Value::box_(ghost, im::Vector::new()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        style,
+                        id(&d.machine, "ui.style.font_size").unwrap(),
+                        Value::float(14.0),
+                    ),
+                ],
+                Value::string("the dangling-face rig".into()),
+            )
+            .expect("the rig commits");
+        d.machine.sync_ident_datoms();
+        let results = run(
+            &mut d.machine,
+            "catch(db.error.type_mismatch(exp, got):: test.eq(exp, \"ui.font.instance\") end,\
+             \n [string.render.pretty(s, [1], 232.0, test.ghost.style())])",
+        );
+        assert_eq!(results.len(), 1, "the catch fires over the dangling ref");
+        assert!(results[0].is_ok(), "and binds the expected/got pair");
     }
 
     #[test]
@@ -3621,6 +3716,195 @@ mod tests {
     }
 
     #[test]
+    /// ADR-0078's character editor end to end: a caret press grabs, the
+    /// drag commits the attribute through the typed command (one set.width
+    /// per delivered move, snapped to whole font pixels, no-op-suppressed),
+    /// the release clears the grab, and a canvas press paints through the
+    /// ADR-0075 command pair. The authoritative render carries the glyph at
+    /// the stored zoom.
+    #[test]
+    fn the_character_editor_drives_the_typed_commands() {
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        present_board(
+            &mut d,
+            &ids,
+            screen,
+            seed.font_board,
+            "the font gallery presented",
+        )
+        .expect("navigate");
+        d.render().expect("render");
+
+        // the editor's glyph: the headline instance's A (codepoint 65),
+        // resolved through the compound lookup
+        let inst = id(&d.machine, "font.headline.regular").expect("ident");
+        let glyph = run(
+            &mut d.machine,
+            "font.glyph(g, font.headline.regular(), 65) test.ok(db.datom(g, ui.font.character.codepoint(), 65))",
+        );
+        assert_eq!(glyph.len(), 1, "the compound lookup binds the glyph");
+        let glyph_box = glyph[0]
+            .as_ref()
+            .ok()
+            .and_then(|s| s.bindings.iter().find(|(n, _)| n == "g"))
+            .map(|(_, v)| v.clone())
+            .expect("the glyph binds");
+        let glyph_entity = ref_of(&glyph_box);
+        let width_attr = id(&d.machine, "ui.font.character.width").expect("ident");
+        let width_of = |m: &crate::interp::machine::Machine| -> i64 {
+            let v = m
+                .checkout
+                .attr_values(glyph_entity, width_attr)
+                .into_iter()
+                .next()
+                .expect("the glyph carries width");
+            match &*v.0 {
+                crate::value::ValueData::Int(i) => *i,
+                other => panic!("width must be an int, got {other:?}"),
+            }
+        };
+        let wd = width_of(&d.machine);
+
+        // deliveries carry the point in the capturing canvas section's own
+        // frame -- the browser's routed events are section-local, the
+        // bitmap-editor test's convention
+        let editor_frame = d.frame_of[&seed.font_editor];
+        let point = |ev: EventKind| Event {
+            section: editor_frame,
+            kind: ev,
+        };
+        let frame_at = |cx: f64, cy: f64| render::Point::new(cx, cy);
+
+        // press two device pixels right of the advance caret: the grab
+        d.deliver(&point(EventKind::PointerDown(frame_at(
+            wd as f64 * 8.0 + 2.0,
+            30.0,
+        ))))
+        .expect("delivery runs")
+        .delivered_or_panic();
+        let drag_attr = id(&d.machine, "demo.character.editor.drag").expect("ident");
+        let width_caret = id(&d.machine, "demo.character.editor.caret.width").expect("ident");
+        let grabbed = d
+            .machine
+            .checkout
+            .attr_values(seed.font_editor, drag_attr)
+            .into_iter()
+            .next()
+            .expect("the press grabs");
+        assert_eq!(ref_of(&grabbed), width_caret, "the width caret grabs");
+
+        // the drag one cell right: the width commits wd + 1 through
+        // ui.font.character.set.width
+        d.deliver(&point(EventKind::PointerMove(frame_at(
+            wd as f64 * 8.0 + 10.0,
+            30.0,
+        ))))
+        .expect("delivery runs")
+        .delivered_or_panic();
+        assert_eq!(
+            width_of(&d.machine),
+            wd + 1,
+            "the drag commits the advance through the typed command"
+        );
+
+        // the release clears the grab
+        d.deliver(&point(EventKind::PointerUp(render::Point::new(0.0, 0.0))))
+            .expect("delivery runs")
+            .delivered_or_panic();
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(seed.font_editor, drag_attr)
+                .is_empty(),
+            "the release clears the grab"
+        );
+
+        // a canvas press paints through the ADR-0075 command pair: the
+        // glyph's own (2, 4) cell inks (the point maps through the glyph's
+        // placement -- the left bearing and the baseline offset)
+        let offset_attr = id(&d.machine, "ui.font.character.offset").expect("ident");
+        let (ox, oy) = {
+            let v = d
+                .machine
+                .checkout
+                .attr_values(glyph_entity, offset_attr)
+                .into_iter()
+                .next()
+                .expect("the glyph carries offset");
+            let (head, items) = crate::value::Value::resolve_box(&v).expect("a pair");
+            let _ = head;
+            let x = match &*items[0].0 {
+                crate::value::ValueData::Int(i) => *i,
+                other => panic!("bearing must be an int, got {other:?}"),
+            };
+            let y = match &*items[1].0 {
+                crate::value::ValueData::Int(i) => *i,
+                other => panic!("baseline offset must be an int, got {other:?}"),
+            };
+            (x, y)
+        };
+        let ascent = {
+            let v = d
+                .machine
+                .checkout
+                .attr_values(
+                    inst,
+                    id(&d.machine, "ui.font.instance.ascent").expect("ident"),
+                )
+                .into_iter()
+                .next()
+                .expect("the instance carries ascent");
+            match &*v.0 {
+                crate::value::ValueData::Int(i) => *i,
+                other => panic!("ascent must be an int, got {other:?}"),
+            }
+        };
+        let data_attr = id(&d.machine, "bitmap.data").expect("ident");
+        let bit = |m: &crate::interp::machine::Machine, x: usize, y: usize| -> i64 {
+            let data = m
+                .checkout
+                .attr_values(glyph_entity, data_attr)
+                .into_iter()
+                .next()
+                .expect("the glyph carries data");
+            let bytes = match &*data.0 {
+                crate::value::ValueData::Bytes(b) => b.clone(),
+                other => panic!("bitmap data must be bytes, got {other:?}"),
+            };
+            let stride = usize::div_ceil(6, 8);
+            ((bytes[y * stride + x / 8] >> (7 - x % 8)) & 1) as i64
+        };
+        let _ = (ox, oy);
+        d.deliver(&point(EventKind::PointerDown(frame_at(
+            ox as f64 * 8.0 + 16.0,
+            (ascent - oy) as f64 * 8.0 + 32.0,
+        ))))
+        .expect("delivery runs")
+        .delivered_or_panic();
+        assert_eq!(bit(&d.machine, 2, 4), 1, "the canvas press inks (2, 4)");
+
+        // the authoritative render carries the glyph at the stored zoom:
+        // the canvas emits one ui.image op with scale 8 (the grid, the
+        // baseline, and the carets beside it)
+        let image_op = d.log().iter().find_map(|m| match m {
+            Message::Draw { ops, .. } => ops.iter().find_map(|op| match op {
+                crate::render::scene::DrawOp::Image { image, scale, .. } if *scale == 8 => {
+                    Some(*image)
+                }
+                _ => None,
+            }),
+            _ => None,
+        });
+        assert!(
+            image_op.is_some(),
+            "the editor renders the glyph at the stored 8× zoom"
+        );
+    }
+
     fn the_bitmap_editor_paints_end_to_end() {
         // ADR-0075's editor end to end: a canvas press paints through the
         // log (one demo.bitmap.paint command per delivered press or move,
@@ -5065,6 +5349,7 @@ mod wire_integration_tests {
         assert!(frames.is_empty());
         let mut machine = Machine::open_bytes(&[], false, log, "reload test").unwrap();
         crate::runtime::load_bundled_glossary(&mut machine, false).unwrap();
+        crate::runtime::load_bundled_faces(&mut machine, false).unwrap();
         crate::runtime::load_bundled_demo(&mut machine, false).unwrap();
         let mut driver = Driver::new(machine);
         let first = driver.render().unwrap();

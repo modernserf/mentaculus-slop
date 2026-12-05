@@ -516,7 +516,9 @@ fn id_existing(db: &Db, pending: &HashMap<String, uuid::Uuid>, name: &str) -> Op
 /// non-degenerate uuid. `None` — the entry carries none (legal only for
 /// reserved heads, checked by the caller). The id is consumed, never
 /// stored: the `db.ident` datom already carries the name→id mapping.
-fn extract_db_id(items: &[Spanned<Ast>]) -> Result<Option<(uuid::Uuid, Span)>, LoadError> {
+pub(crate) fn extract_db_id(
+    items: &[Spanned<Ast>],
+) -> Result<Option<(uuid::Uuid, Span)>, LoadError> {
     let mut found = None;
     for item in items {
         let Ast::Box { head, items: args } = &item.node else {
@@ -1672,6 +1674,11 @@ pub(crate) fn load_machine_with(texts: &[&str]) -> crate::interp::machine::Machi
         )
         .unwrap_or_else(|e| panic!("glossary load failed: {e:?}"));
     }
+    // The bundled faces seed as database content (ADR-0078 decision 2):
+    // one anonymous character entity per compiled glyph. No-op on loads
+    // without the font vocabulary (a non-glossary text set).
+    crate::faces::seed_faces(&mut m.db, &mut m.checkout)
+        .unwrap_or_else(|e| panic!("face seed failed: {e}"));
     // The direct load bypasses the command channel (the boundary-internal
     // write path, ADR-0049 decision 5), so the running
     // task's read snapshot must be advanced by hand (ADR-0045 decision

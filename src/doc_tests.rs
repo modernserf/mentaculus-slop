@@ -1532,9 +1532,27 @@ fn glossary_entry_count() {
     // composite delimiters against a pixel width measured in a caller-chosen
     // style's face) and value.view.lines (the line-band walk its value.view
     // consumer stacks the bands with)
+    // 19 more for ADR-0078, faces as database content: the ui.font family
+    // schema (and its instance-reference attr pun) with ui.font.default,
+    // the ui.font.instance schema (and character-reference attr pun) with
+    // its six metrics attrs, the ui.font.character schema extending bitmap
+    // with its three attrs, and the six font.* seed entries (three bundled
+    // families, their regular instances) the boot seed's characters hang
+    // under — plus ui.style.font_face's retarget from string to instance
+    // ref (the entry count is unchanged by a retarget)
+    // 5 more for ADR-0078 stage 3, the in-language face vocabulary: the
+    // lookup/enum/measurement builtins font.glyph / font.characters /
+    // font.measure (riding the engine-side face table) and the character
+    // editor's two typed commands ui.font.character.set.offset /
+    // ui.font.character.set.width (the mode.set command shape)
+    // 9 more for ADR-0078 stage 3's views: the specimen view ui.font.view
+    // and the character table ui.font.instance.view, each with its
+    // view-local walk helpers (spec/metrics/place/specs and
+    // pitch/row/rows) as top-level entries -- the db.query.view helper
+    // family's precedent
     assert_eq!(
         entries.len(),
-        429,
+        462,
         "glossary entry count changed; update this test deliberately"
     );
 }

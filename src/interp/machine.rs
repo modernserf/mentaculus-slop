@@ -1946,6 +1946,11 @@ impl Machine {
             // caller-chosen style's face — value.view's stacked-line
             // presentation, presentation only.
             ("string.render.pretty", 4) => builtins::string_render_pretty(self, args, cont),
+            // The font vocabulary (glossary font.*, ADR-0078 decision 3):
+            // lookup, enumeration, and measurement riding the face table.
+            ("font.glyph", 3) => builtins::font_glyph(self, args, cont),
+            ("font.characters", 2) => builtins::font_characters(self, args, cont),
+            ("font.measure", 3) => builtins::font_measure(self, args, cont),
             // The grapheme view (glossary string.length/string.graphemes,
             // stdlib.md "Strings" #49): graphemes are the user-facing
             // unit; segmentation pinned to UAX #29 / Unicode 17.0.0.

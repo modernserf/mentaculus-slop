@@ -274,6 +274,13 @@ pub extern "C" fn ment_session_new(log_ptr: *const u8, log_len: u32, dev: u32) -
     if let Err(e) = crate::runtime::load_bundled_glossary(&mut driver.machine, dev != 0) {
         return fail(e);
     }
+    // The bundled faces seed as database content (ADR-0078 decision 2):
+    // after the glossary (the instances are glossary entries), before the
+    // demo (whose styles reference the instances). Seed-once — a log whose
+    // replay already carries the seed skips via the probe.
+    if let Err(e) = crate::runtime::load_bundled_faces(&mut driver.machine, dev != 0) {
+        return fail(e);
+    }
     if log_bytes.is_empty() {
         // Fresh machine: the demo data file (bundled; seed-once — though on
         // a fresh log it always lands) — screen, boards, morphs, all

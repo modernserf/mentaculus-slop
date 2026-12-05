@@ -440,6 +440,19 @@ pub const HEAD_NAMES: &[&str] = &[
     // boolean/option/result path, ADR-0038), and the case heads stay in
     // VALUE_HEAD_NAMES so the ordering values remain core-seeded.
     "ord.cmp",
+    // The font vocabulary (glossary font.*, ADR-0078 decision 3): the
+    // compound lookup (font.glyph — the character entity drawing a
+    // codepoint in an instance), the table-order enumeration (font.characters
+    // — the codepoint-ascending list the character table lays rows in;
+    // db.datom streams entity order, which is not codepoint order), and the
+    // measurement vocabulary (font.measure — the width of text in a style's
+    // face, the specimen view's layout primitive). All three ride the
+    // engine-side face table — the same derived state the paint path reads —
+    // so lookup, enumeration, and measurement agree with paint by
+    // construction. Feed the lowering collision check and seed the printer.
+    "font.glyph",
+    "font.characters",
+    "font.measure",
     // The runtime type-check predicates (stdlib.md "Primitives"): the
     // predicate-form mirror of the declarative primitive type expressions
     // (database.md § Types). `float` joined with ADR-0026's literal
@@ -2673,15 +2686,19 @@ pub fn string_render(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Fl
 ///
 /// `width` is a logical-pixel float (a non-float or negative width throws,
 /// the `ui.doc.view` width precedent); `style` is a `ui.text.style()` entity
-/// reference whose metrics resolve by reading its `ui.style.font_face`/
-/// `ui.style.font_size` datoms through the published rules (`metrics_for`:
-/// an unknown face name resolves to the app face, a non-integer size rounds
-/// to the nearest whole zoom per `cell_scale`) — so arbitrary faces and sizes
-/// work from day one, the body face only the first consumer's choice. A
-/// non-entity style, or an entity missing a face/size attr, throws the
-/// standard type mismatch (a ref can be checked; there is no silent
-/// fallback). Attribute reads go through the task's read checkout, the
-/// bitmap family's pattern.
+/// reference whose metrics resolve through the face table (ADR-0078 decision
+/// 3): the `ui.style.font_face` attr names an `ui.font.instance()` entity —
+/// the ref-typed style vocabulary, the string-era naming scheme and its
+/// unknown-name→headline fallback retired — and the derived face decodes
+/// from the instance subtree per the published rules (`scale_for`: the zoom
+/// rule keys off the instance's ascent + descent + line gap, a non-integer
+/// size rounding to the nearest whole zoom). A non-entity style, a
+/// non-instance face ref, or a dangling one throws the standard type
+/// mismatch — a ref can be checked; there is no silent fallback, and the
+/// driver's per-morph containment owns the render-failure case. Missing
+/// attrs throw — the caller chose the style, so a faceless style is a
+/// contract violation, not an omission to default. Attribute reads go
+/// through the task's read checkout, the bitmap family's pattern.
 pub fn string_render_pretty(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let v = match materialize(&m.subst, &args[1]) {
         Some(v) => deref_value(&m.subst, &v),
@@ -2712,10 +2729,12 @@ pub fn string_render_pretty(m: &mut Machine, args: &[Term], _cont: Option<&Cont>
 
 /// The published metrics of a `ui.text.style()` entity reference: the
 /// strict entity operand (a 0-item box naming the entity — the bitmap
-/// family's reading), the face name and size read through the task's read
-/// checkout, and [`metrics_for`]'s resolution rules applied. Missing attrs
-/// throw — the caller chose the style, so a faceless style is a contract
-/// violation, not an omission to default.
+/// family's reading), the face read through the face table (ADR-0078:
+/// `ui.style.font_face` names an `ui.font.instance()` entity; the derived
+/// face decodes from its subtree, cached and invalidated per commit), the
+/// size through the task's read checkout. Missing attrs throw — the caller
+/// chose the style, so a faceless style is a contract violation, not an
+/// omission to default.
 fn style_metrics(m: &Machine, t: &Term) -> Result<crate::render::font::FontMetrics, Flow> {
     let v = match materialize(&m.subst, t) {
         Some(v) => deref_value(&m.subst, &v),
@@ -2727,11 +2746,14 @@ fn style_metrics(m: &Machine, t: &Term) -> Result<crate::render::font::FontMetri
     };
     let face_attr = bitmap_ident(m, "ui.style.font_face")?;
     let size_attr = bitmap_ident(m, "ui.style.font_size")?;
-    let face = match m.view.attr_values(entity, face_attr).into_iter().next() {
-        Some(v) => match v.resolve_string() {
-            Ok(s) => s.to_string(),
-            Err(_) => {
-                return Err(Flow::Throw(type_mismatch("string", v.type_name())));
+    let instance = match m.view.attr_values(entity, face_attr).into_iter().next() {
+        Some(v) => match &*v.0 {
+            ValueData::Box { id, items } if items.is_empty() => *id,
+            _ => {
+                return Err(Flow::Throw(type_mismatch(
+                    "ui.font.instance",
+                    v.type_name(),
+                )));
             }
         },
         None => {
@@ -2749,16 +2771,163 @@ fn style_metrics(m: &Machine, t: &Term) -> Result<crate::render::font::FontMetri
             return Err(Flow::Throw(type_mismatch("ui.style.font_size", "absent")));
         }
     };
-    Ok(crate::render::font::metrics_for(
-        &crate::render::scene::TextStyle {
-            font_face: face,
-            font_size: size,
-            // the flags' representation is open (DESIGN.md #23); the compiled
-            // bitmap faces ignore them anyway
-            font_style: Vec::new(),
-            text_color: crate::render::scene::Color::Foreground,
-        },
+    let face = crate::faces::face_table(m, instance)
+        .map_err(|e| Flow::Throw(type_mismatch("ui.font.instance", &e)))?;
+    Ok(crate::render::font::metrics_for_source(
+        crate::render::font::FaceSource::Derived(face),
+        size,
     ))
+}
+
+/// The font vocabulary (ADR-0078 decision 3): lookup, enumeration, and
+/// measurement riding the engine-side face table — the same derived state
+/// the paint path reads, so the in-language surface agrees with paint by
+/// construction.
+
+/// `font.glyph(out, instance, codepoint)`: the compound lookup — the
+/// character entity drawing `codepoint` in `instance`. The instance is a
+/// 0-item box (the bitmap family's entity reading; a non-box throws the
+/// standard type mismatch); the table consult validates the instance (a
+/// malformed one throws, the render-side posture) and the glyph's presence
+/// agrees with paint. Absent glyph: failure, never a throw — the caller's
+/// control flow owns absence (the blank rule's lookup-side reading), as
+/// does an unrepresentable codepoint (negative, surrogate, past U+10FFFF:
+/// no glyph can exist). The bound entity is a 0-item box.
+pub fn font_glyph(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let entity = match font_instance_of(m, &args[1]) {
+        Ok(e) => e,
+        Err(f) => return f,
+    };
+    let cp = match font_codepoint_of(m, &args[2]) {
+        Ok(cp) => cp,
+        Err(f) => return f,
+    };
+    let table = match crate::faces::face_table(m, entity) {
+        Ok(t) => t,
+        Err(e) => return Flow::Throw(type_mismatch("ui.font.instance", &e)),
+    };
+    let c = match char::from_u32(cp) {
+        Some(c) => c,
+        None => return Flow::Fail, // no glyph can exist at this codepoint
+    };
+    if table.glyph(c).is_none() {
+        return Flow::Fail;
+    }
+    // the table has the glyph — its character entity exists (the table
+    // enumerated these very links); first entity per codepoint, the
+    // table build's or_insert discipline
+    let link = Value::box_(entity, Vec::new());
+    let character = m
+        .view
+        .entities_by_value(crate::faces::UI_FONT_INSTANCE, &link)
+        .into_iter()
+        .find(|e| {
+            m.view
+                .attr_values(*e, crate::faces::UI_FONT_CHARACTER_CODEPOINT)
+                .first()
+                .is_some_and(|v| matches!(&*v.0, ValueData::Int(i) if *i == cp as i64))
+        });
+    match character {
+        Some(e) => {
+            let boxv = Value::box_(e, Vec::new());
+            if unify_term_value(&mut m.subst, &args[0], &boxv) {
+                Flow::Proceed
+            } else {
+                Flow::Fail
+            }
+        }
+        None => Flow::Fail, // unreachable for a coherent table; absence
+    }
+}
+
+/// `font.characters(out, instance)`: the instance's codepoints,
+/// codepoint-ascending — the face table's own order, the deterministic walk
+/// the character table lays rows in (db.datom streams entity order, which
+/// is not codepoint order; the table is). Malformed instance throws; an
+/// instance with no characters binds the empty list.
+pub fn font_characters(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let entity = match font_instance_of(m, &args[1]) {
+        Ok(e) => e,
+        Err(f) => return f,
+    };
+    let table = match crate::faces::face_table(m, entity) {
+        Ok(t) => t,
+        Err(e) => return Flow::Throw(type_mismatch("ui.font.instance", &e)),
+    };
+    let cps: Vec<Value> = table
+        .glyphs
+        .keys()
+        .map(|c| Value::int(*c as u32 as i64))
+        .collect();
+    let listv = Value::list(cps);
+    if unify_term_value(&mut m.subst, &args[0], &listv) {
+        Flow::Proceed
+    } else {
+        Flow::Fail
+    }
+}
+
+/// `font.measure(out, text, style)`: the measurement vocabulary — the width
+/// of `text` in logical pixels under `style`'s face, the strict style
+/// resolution (a non-entity style, a dangling instance ref, a missing face
+/// or size attr throw; a non-string text throws). Empty text measures 0.0.
+/// The specimen view lays sample strings through this; the wrap rule's
+/// in-language surface stays 8.7's.
+pub fn font_measure(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let tv = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail, // non-ground map key: predicate failure
+    };
+    let text = match tv.resolve_string() {
+        Ok(s) => s.to_string(),
+        Err(_) => return Flow::Throw(type_mismatch("string", tv.type_name())),
+    };
+    let metrics = match style_metrics(m, &args[2]) {
+        Ok(met) => met,
+        Err(f) => return f,
+    };
+    // the empty sum's -0.0 canonicalizes: the language's unification
+    // distinguishes zero signs (ADR-0026's total_cmp), so the measurement
+    // surface produces the one zero
+    let w = crate::render::font::measure(&text, &metrics);
+    let w = if w == 0.0 { 0.0 } else { w };
+    let widthv = Value::float(w);
+    if unify_term_value(&mut m.subst, &args[0], &widthv) {
+        Flow::Proceed
+    } else {
+        Flow::Fail
+    }
+}
+
+/// The lookup family's instance operand: the 0-item box (the bitmap
+/// family's entity reading).
+fn font_instance_of(m: &Machine, t: &Term) -> Result<uuid::Uuid, Flow> {
+    let v = match materialize(&m.subst, t) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Err(Flow::Fail),
+    };
+    match &*v.0 {
+        ValueData::Box { id, items } if items.is_empty() => Ok(*id),
+        _ => Err(Flow::Throw(type_mismatch(
+            "ui.font.instance",
+            v.type_name(),
+        ))),
+    }
+}
+
+/// The lookup family's codepoint operand: an int a char can represent.
+/// Out-of-range ints fail (no glyph can exist), they do not throw —
+/// absence, not type error.
+fn font_codepoint_of(m: &Machine, t: &Term) -> Result<u32, Flow> {
+    let v = match materialize(&m.subst, t) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Err(Flow::Fail),
+    };
+    match &*v.0 {
+        ValueData::Int(i) if *i >= 0 && *i <= u32::MAX as i64 => Ok(*i as u32),
+        ValueData::Int(_) => Err(Flow::Fail),
+        _ => Err(Flow::Throw(type_mismatch("int", v.type_name()))),
+    }
 }
 
 /// The scoped-renaming walkers `string.parse` serializes through (ADR-0063

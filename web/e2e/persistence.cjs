@@ -13,6 +13,7 @@ const {
   waitForCanvasMatch,
   canvasData,
   moveToLogical,
+  waitForSettled,
 } = require('./helpers.cjs');
 
 (async () => {
@@ -22,6 +23,7 @@ const {
   try {
     await page.goto(state.url);
     await waitForReady(page);
+    await waitForSettled(page);
     const data1 = await canvasData(page);
 
     // A pan beyond the fold — database state after the settle's commit.

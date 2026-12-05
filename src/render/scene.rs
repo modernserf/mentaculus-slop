@@ -192,19 +192,74 @@ impl Pattern {
 /// Text styling (glossary `ui.text.style`).
 ///
 /// Provisional: `font_style` flags' representation is open (DESIGN.md #23) so
-/// they ride as a flag-name list; the compiled bitmap faces ignore them (no
-/// face ships a bold/italic variant — ADR-0056). `font_face` names a bundled
-/// face ("headline", the app face, or "harness", the 8×8 reference cell);
-/// unknown names resolve to the app face. `font_size` selects an integer
-/// zoom of the face's native line height for crisp scaling; other sizes
-/// round to the nearest whole multiple (minimum 1) per the
-/// published-metrics rule in [`crate::render::font`].
+/// they ride as a flag-name list; the bitmap faces ignore them (no face
+/// ships a bold/italic variant — ADR-0056). `font_face` names an uploaded
+/// face resource (ADR-0078's paint half — the [`FaceRes`] the reconciler
+/// uploads keyed by the `ui.font.instance` entity); layout and paint read
+/// it, never a name. `font_size` selects an integer zoom of the face's
+/// native line height for crisp scaling; other sizes round to the nearest
+/// whole multiple (minimum 1) per the published-metrics rule in
+/// [`crate::render::font`].
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct TextStyle {
-    pub font_face: String,
+    pub font_face: Id,
     pub font_size: f64,
     pub font_style: Vec<String>,
     pub text_color: Color,
+}
+
+/// A face resource (ADR-0078 decision 3's paint half): the uploaded form of
+/// a `ui.font.instance` — the summary metrics the paint geometry reads
+/// plus the codepoint table, each glyph's ink referenced as an uploaded
+/// bitmap resource (keyed by its character entity, so editing one glyph
+/// re-uploads exactly that glyph). Layout's derived twin lives engine-side
+/// ([`crate::render::font::DerivedFace`]); the reconciler uploads from the
+/// same face table, so the two halves cannot drift.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct FaceRes {
+    /// Rows of the line box above the baseline (font pixels).
+    pub ascent: u16,
+    /// Rows below the baseline (descenders).
+    pub descent: u16,
+    /// Extra rows between lines; the native line height is
+    /// `ascent + descent + line_gap` — the unit `font_size` zooms.
+    pub line_gap: u16,
+    /// The advance for codepoints without a table entry (the space's
+    /// advance; a missing glyph paints no ink — the blank rule).
+    pub blank_advance: u16,
+    /// The codepoint table, ascending by codepoint (deterministic wire
+    /// order; binary-searchable).
+    pub glyphs: Vec<FaceGlyph>,
+}
+
+impl FaceRes {
+    /// The face's native size — the line height at 1× zoom.
+    pub fn native_size(&self) -> u16 {
+        self.ascent + self.descent + self.line_gap
+    }
+
+    /// The table entry for `c`'s cluster, if the face has one.
+    pub fn glyph(&self, c: char) -> Option<&FaceGlyph> {
+        let cp = c as u32;
+        self.glyphs
+            .binary_search_by_key(&cp, |g| g.codepoint)
+            .ok()
+            .map(|i| &self.glyphs[i])
+    }
+}
+
+/// One glyph of a [`FaceRes`]: the paint geometry plus the ink reference.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct FaceGlyph {
+    pub codepoint: u32,
+    /// The pen advance, in font pixels.
+    pub advance: u16,
+    /// `[left bearing, baseline offset]` — the bitmap's left column sits
+    /// this far from the pen (negative pulls left), its top row this far
+    /// above the baseline.
+    pub offset: (i16, u16),
+    /// The glyph ink's bitmap resource id (mono1; the mask packing).
+    pub bitmap: Id,
 }
 
 /// Line styling (glossary `ui.line.style`). Absent fields mean "not drawn":
@@ -395,6 +450,12 @@ pub enum Message {
     UploadStyle(Id, Style),
     UploadPattern(Id, Pattern),
     UploadBitmap(Id, Bitmap),
+    /// The face resource (ADR-0078's paint half): a `ui.font.instance`'s
+    /// summary metrics and codepoint table; the table's glyph entries
+    /// reference bitmap resources uploaded alongside (per character
+    /// entity, so one glyph's edit re-uploads one glyph). Uploading over
+    /// an existing id replaces it, like every resource.
+    UploadFace(Id, FaceRes),
     /// Sets (replaces) the current theme; slot selectors resolve against it
     /// at draw time (ADR-0002). The global selection mechanism is open
     /// (DESIGN.md #28).

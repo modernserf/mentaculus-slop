@@ -160,7 +160,7 @@ demo.style.body(
         ])
     ])
     db.schema(ui.text.style())
-    ui.style.font_face("body")
+    ui.style.font_face(font.body.regular())
     ui.style.font_size(14.0)
     ui.style.text_color(color.foreground())
 )
@@ -177,7 +177,7 @@ demo.style.field(
         ])
     ])
     db.schema(ui.text.style())
-    ui.style.font_face("harness")
+    ui.style.font_face(font.harness.regular())
     ui.style.font_size(8.0)
     ui.style.text_color(color.foreground())
 )
@@ -4776,4 +4776,717 @@ demo.morph.gallery.pretty.string.clip(
     ui.morph.size(size(160.0, 40.0))
     ui.morph.parent(demo.board.gallery.pretty())
     ui.morph.value("a very long string literal that cannot fit")
+)
+
+// The font gallery: the face views' catalog page -- the headline family
+// through the specimen view (the family's own self-presentation: the
+// sample laid through font.measure, set in whatever style names the
+// instance) and the instance through the character table (one glyph swatch
+// per codepoint, the face table's order -- ADR-0078's views presenting the
+// seeded face set).
+demo.board.gallery.font(
+    db.id("01a24661-5df6-72dd-8e0f-90322b7a3c89")
+    db.doc([
+        text.para([
+            "The font gallery (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            "): the face views' catalog page -- the headline family through ",
+            text.link(ui.font.view()),
+            " (the specimen: the sample laid through ",
+            text.link(font.measure()),
+            ", set in whatever style names the instance), ",
+            text.link(font.headline.regular()),
+            " through ",
+            text.link(ui.font.instance.view()),
+            " (the character table: one glyph swatch per codepoint, the face table's order), and the character editor -- margin carets for advance and placement, the pencil for the pixels, every commit a typed command."
+        ])
+    ])
+    ui.board.theme(demo.theme.classic())
+    demo.board.label("fonts")
+    test.screenshot("docs/screenshots/gallery/font.png")
+)
+
+demo.morph.gallery.font.caption(
+    db.id("01a24661-5df6-72dd-8e0f-9033d8b7bfe8")
+    db.doc([
+        text.para([
+            "Faces are database content: the headline family presents itself through the specimen view beside its character table -- one row per glyph, the face table's order."
+        ])
+    ])
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 120.0))
+    ui.morph.parent(demo.board.gallery.font())
+    ui.morph.value([
+        text.heading(["the font views"])
+        text.para([
+            "The specimen lays a sample string in each instance's own face, measured through ",
+            text.code("font.measure"),
+            "; the character table lists the glyphs the face table serves; the editor edits the glyph directly -- drag the carets, paint the pixels."
+        ])
+    ])
+)
+
+demo.morph.gallery.font.specimen(
+    db.id("01a24661-5df6-72dd-8e0f-9034284b2cd9")
+    db.doc([
+        text.para([
+            "The headline family's specimen: one row per instance -- the ",
+            text.code("db.ident"),
+            " name, the metrics line, and the sample in whatever style names the instance."
+        ])
+    ])
+    ui.morph.view(ui.font.view())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(264.0, 56.0))
+    ui.morph.parent(demo.board.gallery.font())
+    ui.morph.value(font.headline())
+)
+
+demo.morph.gallery.font.table(
+    db.id("01a24661-5df6-72dd-8e0f-903553ad9aae")
+    db.doc([
+        text.para([
+            "The headline instance's character table: one row per glyph in the face table's codepoint order -- the swatch the character's own bitmap, the label its codepoint, advance, and offset. Content beyond the frame clips."
+        ])
+    ])
+    ui.morph.view(ui.font.instance.view())
+    ui.morph.position(point(280.0, 96.0))
+    ui.morph.size(size(264.0, 320.0))
+    ui.morph.parent(demo.board.gallery.font())
+    ui.morph.value(font.headline.regular())
+)
+
+demo.morph.gallery.font.editor(
+    db.id("01a246a4-e633-757b-a778-0621ea7ad847")
+    db.doc([
+        text.para([
+            "The headline instance's character editor: the glyph at 8x over its grid and baseline, the margin carets for advance and placement (drag them -- each commit a typed command, whole font pixels, no-op-suppressed), the pencil painting through the ADR-0075 command pair. This editor edits the ",
+            text.code("A"),
+            " -- codepoint 65 of the instance the specimen and table present."
+        ])
+    ])
+    ui.morph.view(demo.editor.character())
+    ui.morph.position(point(568.0, 96.0))
+    ui.morph.size(size(216.0, 232.0))
+    ui.morph.parent(demo.board.gallery.font())
+    ui.morph.value(font.headline.regular())
+    demo.character.editor.scale(8)
+    demo.character.editor.codepoint(65)
+)
+
+// The character editor's data vocabulary: the editor morph carries the
+// instance (ui.morph.value), the codepoint (the compound lookup's other
+// half), the zoom, and the grabbed caret during a drag.
+demo.character.editor.scale(
+    db.id("01a246a3-0196-704a-a4a5-fde3445a1169")
+    db.doc([
+        text.para([
+            "The character editor's zoom: each font pixel of the glyph renders scale x scale logical pixels (the ",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            " editor's scale, the integer-zoom rule)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+demo.character.editor.codepoint(
+    db.id("01a246a3-0196-704a-a4a5-fde4dabebfb2")
+    db.doc([
+        text.para([
+            "Which glyph the editor edits: the morph's ",
+            text.code("ui.morph.value"),
+            " names the instance, this attr the codepoint -- the compound (instance, codepoint) resolved through ",
+            text.link(font.glyph()),
+            " at render and at commit (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            " decision 5)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+demo.character.editor.caret(
+    db.id("01a246a3-0196-704a-a4a5-fde50ab02d74")
+    db.doc([
+        text.para([
+            "The editor's margin carets, as an enum: ",
+            text.code("caret.width()"),
+            " at the pen advance (drag horizontally to set ",
+            text.link(ui.font.character.width()),
+            "), ",
+            text.code("caret.bearing()"),
+            " at the bitmap's left edge (drag horizontally to set the offset's left bearing), ",
+            text.code("caret.baseline()"),
+            " at the bitmap's top edge (drag vertically to set the offset's baseline offset). The drag's commits are the typed commands, whole font pixels, no-op-suppressed."
+        ])
+    ])
+    db.schema(db.schema())
+    db.attr.type(demo.character.editor.caret())
+)
+
+demo.character.editor.caret.width(
+    db.id("01a246a3-0196-704a-a4a5-fde66c9dc46e")
+    db.doc([
+        text.para([
+            "The advance caret: a vertical bar at the pen position, one font pixel per zoom cell right of the glyph's last column."
+        ])
+    ])
+    db.schema(demo.character.editor.caret())
+)
+
+demo.character.editor.caret.bearing(
+    db.id("01a246a3-0196-704a-a4a5-fde7136ec55d")
+    db.doc([
+        text.para([
+            "The left-bearing caret: a vertical bar at the bitmap's left column -- negative bearings pull it left of the pen origin."
+        ])
+    ])
+    db.schema(demo.character.editor.caret())
+)
+
+demo.character.editor.caret.baseline(
+    db.id("01a246a3-0196-704a-a4a5-fde80486c296")
+    db.doc([
+        text.para([
+            "The baseline-offset caret: a horizontal bar at the bitmap's top row, which sits offset.y font pixels above the baseline."
+        ])
+    ])
+    db.schema(demo.character.editor.caret())
+)
+
+demo.character.editor.drag(
+    db.id("01a246a3-0196-704a-a4a5-fde9783161ff")
+    db.doc([
+        text.para([
+            "The grabbed caret during a drag: present between press and release, the move events recompute the dragged attribute through the typed commands; the release clears it (guarded -- a stray clear is a no-op, the ",
+            text.code("demo.bitmap.editor.last"),
+            " lift's lesson)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(demo.character.editor.caret())
+    db.constraint(db.constraint.one())
+)
+
+demo.character.editor.caret.style(
+    db.id("01a246a3-0196-704a-a4a5-fdeae3c0da00")
+    db.doc([
+        text.para([
+            "The carets' line style: 2 logical pixels in the theme's tone slot -- a step heavier than the 1-pixel grid, so the draggable margins read against it."
+        ])
+    ])
+    db.schema(ui.line.style())
+    ui.style.stroke_color(color.tone())
+    ui.style.stroke_width(2.0)
+)
+
+demo.character.editor.drag.set(
+    db.id("01a246a3-0196-704a-a4a5-fdeb4429a0c5")
+    db.doc([
+        text.para([
+            "Grab a caret: one command per press on a caret's snap range -- the batch writes ",
+            text.link(demo.character.editor.drag()),
+            ", guarded on the old value (a re-grab contributes an empty batch, the ",
+            text.link(ui.screen.mode.set()),
+            " no-op suppression)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), demo.character.editor.caret()])
+
+    db.command.batch(batch, morph, caret)::
+        try db.datom(morph, demo.character.editor.drag(), caret)
+        then batch = []
+        else
+            try db.datom(morph, demo.character.editor.drag(), old)
+            then batch = [
+                [db.op.retract(), morph, demo.character.editor.drag(), old]
+                [db.op.assert(), morph, demo.character.editor.drag(), caret]
+            ]
+            else batch = [[db.op.assert(), morph, demo.character.editor.drag(), caret]]
+            end
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.value(), font.headline.regular()]
+            [m, demo.character.editor.codepoint(), 65]
+            [m, demo.character.editor.scale(), 8]
+        ])
+        db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.width()))
+        test.ok(db.datom(m, demo.character.editor.drag(), demo.character.editor.caret.width()))
+        db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.width()))
+        test.ok(db.datom(m, demo.character.editor.drag(), demo.character.editor.caret.width()))
+        db.datom(demo.character.editor.drag.set(), db.command.batch(), clause)
+        apply([batch, m, demo.character.editor.caret.width()], clause)
+        test.eq([], batch)
+        db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.baseline()))
+        test.ok(db.datom(m, demo.character.editor.drag(), demo.character.editor.caret.baseline()))
+    end
+)
+
+demo.character.editor.drag.clear(
+    db.id("01a246a3-0196-704a-a4a5-fdec565a8902")
+    db.doc([
+        text.para([
+            "Release the grab: the release command clearing ",
+            text.link(demo.character.editor.drag()),
+            " -- guarded, so a clear with no open drag contributes an empty batch (the release inside a drag always arrives; a stray clear is a no-op)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph()])
+
+    db.command.batch(batch, morph)::
+        try db.datom(morph, demo.character.editor.drag(), old)
+        then batch = [[db.op.retract(), morph, demo.character.editor.drag(), old]]
+        else batch = []
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.value(), font.headline.regular()]
+            [m, demo.character.editor.codepoint(), 65]
+            [m, demo.character.editor.scale(), 8]
+        ])
+        db.command.execute(_, demo.character.editor.drag.clear(m))
+        test.fail(db.datom(m, demo.character.editor.drag(), _))
+        db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.width()))
+        db.command.execute(_, demo.character.editor.drag.clear(m))
+        test.fail(db.datom(m, demo.character.editor.drag(), _))
+    end
+)
+
+demo.character.editor.caret.at(
+    db.id("01a246a3-0196-704a-a4a5-fdedc1bb5d20")
+    db.doc([
+        text.para([
+            "The press-side hit test: which caret's snap range (half a zoom cell around the caret line) contains the canvas point -- ",
+            text.code("caret.width()"),
+            " at the advance, ",
+            text.code("caret.bearing()"),
+            " at the left bearing, ",
+            text.code("caret.baseline()"),
+            " at the bitmap's top. The try chain commits to the first range hit; a point in no range fails the clause (zero solutions -- the press falls through to the canvas and paints)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [caret, px, py, s, wd, ox, oy, a]::
+        try
+            lo = wd * s * 1.0 - s / 2.0
+            hi = wd * s * 1.0 + s / 2.0
+            px >= lo
+            px <= hi
+        then caret = demo.character.editor.caret.width()
+        else
+            try
+                lo = ox * s * 1.0 - s / 2.0
+                hi = ox * s * 1.0 + s / 2.0
+                px >= lo
+                px <= hi
+            then caret = demo.character.editor.caret.bearing()
+            else
+                top = a - oy
+                topf = top * s * 1.0
+                lo = topf - s / 2.0
+                hi = topf + s / 2.0
+                py >= lo
+                py <= hi
+                caret = demo.character.editor.caret.baseline()
+            end
+        end
+    end
+
+    test()::
+        // the harness cell at scale 8: advance 8, bearing 0, top at
+        // ascent 7 (oy 7): the width caret's snap center x = 64, the
+        // bearing's x = 0, the baseline caret's y = 0
+        demo.character.editor.caret.at(c1, 66.0, 30.0, 8, 8, 0, 7, 7)
+        test.eq(c1, demo.character.editor.caret.width())
+        demo.character.editor.caret.at(c2, 2.0, 30.0, 8, 8, 0, 7, 7)
+        test.eq(c2, demo.character.editor.caret.bearing())
+        demo.character.editor.caret.at(c3, 30.0, 2.0, 8, 8, 0, 7, 7)
+        test.eq(c3, demo.character.editor.caret.baseline())
+        test.fail(demo.character.editor.caret.at(c4, 30.0, 30.0, 8, 8, 0, 7, 7))
+    end
+)
+
+demo.character.editor.drag.move(
+    db.id("01a246a3-0196-704a-a4a5-fdee05f6ecdc")
+    db.doc([
+        text.para([
+            "The dragged caret's commit: one command per delivered move during a drag -- the point snaps to whole font pixels (",
+            text.code("float.floor"),
+            " of the half-cell-rounded divide) and the dragged attribute writes through its typed command (",
+            text.link(ui.font.character.set.width()),
+            " / ",
+            text.link(ui.font.character.set.offset()),
+            "), composed by apply over the command's own batch clause, no-op-suppressed. The baseline caret clamps at the baseline (a glyph top below it is out of the vocabulary's reading); the bearing may go negative (the bitmap pulls left of the pen)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), ui.font.character(), float(), float(), int(), int(), int(), int()])
+
+    db.command.batch(batch, morph, ch, px, py, s, ox, oy, a)::
+        db.datom(morph, demo.character.editor.drag(), caret)
+        db.datom(ui.font.character.set.width(), db.command.batch(), wclause)
+        db.datom(ui.font.character.set.offset(), db.command.batch(), oclause)
+        try caret = demo.character.editor.caret.width()
+        then
+            float.floor(snap, px / s + 0.5)
+            apply([batch, ch, snap], wclause)
+        else
+            try caret = demo.character.editor.caret.bearing()
+            then
+                float.floor(snap, px / s + 0.5)
+                db.datom(ch, ui.font.character.offset(), [oldx, oldy])
+                apply([batch, ch, [snap, oldy]], oclause)
+            else
+                float.floor(snap, py / s + 0.5)
+                try a - snap >= 0
+                then ny = a - snap
+                else ny = 0
+                end
+                db.datom(ch, ui.font.character.offset(), [oldx, oldy])
+                apply([batch, ch, [oldx, ny]], oclause)
+            end
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        uuid.now(ch)
+        db.transact(_, [
+            [m, ui.morph.value(), font.headline.regular()]
+            [m, demo.character.editor.codepoint(), 65]
+            [m, demo.character.editor.scale(), 8]
+            [ch, db.schema(), ui.font.character()]
+            [ch, ui.font.instance(), font.headline.regular()]
+            [ch, ui.font.character.codepoint(), 9]
+            [ch, ui.font.character.width(), 5]
+            [ch, ui.font.character.offset(), [0, 7]]
+            [ch, bitmap.size(), [2, 8]]
+            [ch, bitmap.encoding(), bitmap.encoding.mono1()]
+            [ch, bitmap.data(), $C0_C0]
+        ])
+        db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.width()))
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, 42.0, 10.0, 8, 0, 7, 7))
+        db.datom(ch, ui.font.character.width(), w)
+        test.eq(w, 5)
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, 44.0, 10.0, 8, 0, 7, 7))
+        db.datom(ch, ui.font.character.width(), w2)
+        test.eq(w2, 6)
+        db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.bearing()))
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, 6.0, 10.0, 8, 0, 7, 7))
+        db.datom(ch, ui.font.character.offset(), o1)
+        test.eq(o1, [1, 7])
+        db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.baseline()))
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, 10.0, 62.0, 8, 0, 7, 7))
+        db.datom(ch, ui.font.character.offset(), o2)
+        test.eq(o2, [1, 0])
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, 10.0, 12.0, 8, 0, 7, 7))
+        db.datom(ch, ui.font.character.offset(), o3)
+        test.eq(o3, [1, 5])
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, 10.0, 100.0, 8, 0, 7, 7))
+        db.datom(ch, ui.font.character.offset(), o4)
+        test.eq(o4, [1, 0])
+    end
+)
+
+demo.editor.character.view(
+    db.id("01a246a4-b74f-762e-b650-1961bbac771e")
+    db.doc([
+        text.para([
+            "The character editor's element tree: a canvas section -- the capture set naming press, drag, release -- holding the glyph's own bitmap at the zoom (",
+            text.code("ui.image"),
+            ", the whole ADR-0075 pipeline), the pixel grid and the baseline row in the recessive tone, and the three margin carets in the heavier caret style: the advance at the pen position, the bearing at the bitmap's left edge, the baseline-offset bar at the bitmap's top. The label band reads the edited glyph and its metrics. The glyph resolves through ",
+            text.link(font.glyph()),
+            " -- a codepoint the instance does not draw renders nothing (the containment posture)."
+        ])
+    ])
+    [out, morph]::
+        db.datom(morph, ui.morph.size(), size(fw, fh))
+        db.datom(morph, ui.morph.value(), inst)
+        db.datom(morph, demo.character.editor.codepoint(), cp)
+        db.datom(morph, demo.character.editor.scale(), s)
+        font.glyph(ch, inst, cp)
+        db.datom(ch, ui.font.character.width(), wd)
+        db.datom(ch, ui.font.character.offset(), [ox, oy])
+        db.datom(inst, ui.font.instance.ascent(), a)
+        db.datom(inst, ui.font.instance.descent(), dsc)
+        cells_x = wd + 4
+        cells_y = a + dsc + 2
+        cw = cells_x * s * 1.0
+        chh = cells_y * s * 1.0
+        vgrid = [
+            ui.line(
+                {
+                    ui.line.style() => demo.bitmap.editor.grid.style()
+                },
+                ui.position(x, 0.0),
+                ui.position(x, chh)
+            ) for range.through(i, 0, cells_x), x = i * s * 1.0
+        ]
+        hgrid = [
+            ui.line(
+                {
+                    ui.line.style() => demo.bitmap.editor.grid.style()
+                },
+                ui.position(0.0, y),
+                ui.position(cw, y)
+            ) for range.through(j, 0, cells_y), y = j * s * 1.0
+        ]
+        list.append(grid, vgrid, hgrid)
+        base_f = a * s * 1.0
+        wd_f = wd * s * 1.0
+        ox_f = ox * s * 1.0
+        top = a - oy
+        top_f = top * s * 1.0
+        list.append(
+            marks,
+            grid,
+            [
+                ui.line(
+                    {
+                        ui.line.style() => demo.character.editor.caret.style()
+                    },
+                    ui.position(0.0, base_f),
+                    ui.position(cw, base_f)
+                )
+                ui.line(
+                    {
+                        ui.line.style() => demo.character.editor.caret.style()
+                    },
+                    ui.position(wd_f, 0.0),
+                    ui.position(wd_f, chh)
+                )
+                ui.line(
+                    {
+                        ui.line.style() => demo.character.editor.caret.style()
+                    },
+                    ui.position(ox_f, 0.0),
+                    ui.position(ox_f, base_f)
+                )
+                ui.line(
+                    {
+                        ui.line.style() => demo.character.editor.caret.style()
+                    },
+                    ui.position(0.0, top_f),
+                    ui.position(cw, top_f)
+                )
+                ui.image(
+                    {
+                        ui.image.image() => ch
+                        ui.image.position() => ui.position(ox_f, top_f)
+                        ui.image.scale() => s
+                    }
+                )
+            ]
+        )
+        string.render(cp_text, cp)
+        string.render(wd_text, wd)
+        db.datom(ch, ui.font.character.offset(), off)
+        string.render(off_text, off)
+        string.concat(t1, "glyph ", cp_text)
+        string.concat(t2, t1, "  adv ")
+        string.concat(t3, t2, wd_text)
+        string.concat(t4, t3, "  off ")
+        string.concat(label, t4, off_text)
+        out = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(fw, fh)
+            },
+            [
+                ui.text(
+                    {
+                        ui.text.position() => ui.position(4.0, chh + 12.0)
+                        ui.text.style() => ui.doc.style.body()
+                    },
+                    label
+                )
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(4.0, 4.0)
+                        ui.section.size() => ui.size(cw, chh)
+                        ui.section.capture() => ui.capture(
+                            {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.pointer.up()}
+                        )
+                    },
+                    marks
+                )
+            ]
+        )
+    end
+)
+
+demo.editor.character.paint.at(
+    db.id("01a246a4-b74f-762e-b650-1962b98a0cfb")
+    db.doc([
+        text.para([
+            "One delivered press or move, pixelized into the glyph: the point divides by the zoom and floors, mapped through the glyph's placement (the bitmap sits at the left bearing, its top at ascent minus the baseline offset -- ",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            " decision 5), out-of-glyph points decline (the no-op), in-glyph points advance the stroke cursor and paint the segment through ",
+            text.link(demo.bitmap.paint()),
+            " -- the ADR-0075 command pair verbatim, ink-only (the drawing's value is 1; the bitmap editor owns the tool story)."
+        ])
+    ])
+    [morph, ch, pxf, pyf, s, ox, oy, a]::
+        ox_f = ox * 1.0
+        top = a - oy
+        top_f = top * 1.0
+        float.floor(fx, pxf / s - ox_f)
+        float.floor(fy, pyf / s - top_f)
+        db.datom(ch, bitmap.size(), [w, h])
+        try fx >= 0, fx < w, fy >= 0, fy < h
+        then
+            try db.datom(morph, demo.bitmap.editor.last(), [lx, ly])
+            then demo.bitmap.editor.line(pixels, lx, ly, fx, fy)
+            else pixels = [[fx, fy]]
+            end
+            db.command.execute(_, demo.bitmap.editor.stroke(morph, fx, fy))
+            db.command.execute(_, demo.bitmap.paint(ch, pixels, 1))
+        else ok()
+        end
+    end
+)
+
+demo.editor.character.press(
+    db.id("01a246a4-b74f-762e-b650-19636802a96d")
+    db.doc([
+        text.para([
+            "One delivered press: a point in a caret's snap range grabs it (",
+            text.link(demo.character.editor.drag.set()),
+            "); a point in no range paints (the canvas is the glyph)."
+        ])
+    ])
+    [morph, ch, inst, px, py, s, wd, ox, oy, a]::
+        try demo.character.editor.caret.at(caret, px, py, s, wd, ox, oy, a)
+        then db.command.execute(_, demo.character.editor.drag.set(morph, caret))
+        else demo.editor.character.paint.at(morph, ch, px, py, s, ox, oy, a)
+        end
+    end
+)
+
+demo.editor.character.move(
+    db.id("01a246a4-b74f-762e-b650-19643914b35c")
+    db.doc([
+        text.para([
+            "One delivered move: with a caret grabbed, the drag commits (",
+            text.link(demo.character.editor.drag.move()),
+            "); with a paint stroke open, the stroke continues (",
+            text.code("demo.editor.character.paint.at"),
+            "); with neither, a no-op (the coalesced moves between strokes drop)."
+        ])
+    ])
+    [morph, ch, inst, px, py, s, wd, ox, oy, a]::
+        try db.datom(morph, demo.character.editor.drag(), _)
+        then db.command.execute(_, demo.character.editor.drag.move(morph, ch, px, py, s, ox, oy, a))
+        else demo.editor.character.paint.at(morph, ch, px, py, s, ox, oy, a)
+        end
+    end
+)
+
+demo.editor.character.deliver(
+    db.id("01a246a4-b74f-762e-b650-19656ae14969")
+    db.doc([
+        text.para([
+            "The receiver-side dispatch: one clause, a try chain unifying the event against each shape the editor handles -- release, press, drag -- with the catch-all no-op as the final else. Single-solution like ",
+            text.link(demo.editor.bitmap.deliver()),
+            "'s dispatch: the writes are effects, enumeration would multiply them. The release clears the stroke cursor and the grabbed caret; the press grabs or paints; the move commits the drag or continues the stroke."
+        ])
+    ])
+    [morph, ev]::
+        db.datom(morph, ui.morph.value(), inst)
+        db.datom(morph, demo.character.editor.codepoint(), cp)
+        db.datom(morph, demo.character.editor.scale(), s)
+        font.glyph(ch, inst, cp)
+        db.datom(ch, ui.font.character.width(), wd)
+        db.datom(ch, ui.font.character.offset(), [ox, oy])
+        db.datom(inst, ui.font.instance.ascent(), a)
+        try ev = ui.event.pointer.up(_)
+        then
+            db.command.execute(_, demo.bitmap.editor.stroke.end(morph))
+            db.command.execute(_, demo.character.editor.drag.clear(morph))
+        else try ev = ui.event.pointer.down(ui.position(px, py))
+             then demo.editor.character.press(morph, ch, inst, px, py, s, wd, ox, oy, a)
+             else try ev = ui.event.pointer.move(ui.position(px, py))
+                  then demo.editor.character.move(morph, ch, inst, px, py, s, wd, ox, oy, a)
+                  else ok()
+                  end
+             end
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.value(), font.headline.regular()]
+            [m, demo.character.editor.codepoint(), 65]
+            [m, demo.character.editor.scale(), 8]
+        ])
+        font.glyph(ch, font.headline.regular(), 65)
+        db.datom(ch, ui.font.character.width(), wd)
+        db.datom(ch, ui.font.character.offset(), [ox, oy])
+        // grab the advance caret and drag it one cell right: the width
+        // commits through the typed command
+        press_x = wd * 8.0 + 2.0
+        demo.editor.character.deliver(m, ui.event.pointer.down(ui.position(press_x, 30.0)))
+        test.ok(db.datom(m, demo.character.editor.drag(), demo.character.editor.caret.width()))
+        demo.editor.character.deliver(m, ui.event.pointer.move(ui.position(wd * 8.0 + 10.0, 30.0)))
+        db.datom(ch, ui.font.character.width(), w2)
+        test.eq(w2, wd + 1)
+        demo.editor.character.deliver(m, ui.event.pointer.up(ui.position(0.0, 0.0)))
+        test.fail(db.datom(m, demo.character.editor.drag(), _))
+        // a press on the glyph canvas paints: the bitmap's own (0, 0) cell
+        db.datom(m, ui.morph.value(), inst)
+        db.datom(inst, ui.font.instance.ascent(), asc)
+        top = asc - oy
+        // a press mid-glyph: in no caret's snap range, on the canvas
+        paint_x = ox * 8.0 + 16.0
+        paint_y = top * 8.0 + 32.0
+        demo.editor.character.deliver(m, ui.event.pointer.down(ui.position(paint_x, paint_y)))
+        bitmap.get(b0, ch, 2, 4)
+        test.eq(b0, 1)
+        demo.editor.character.deliver(m, ui.event.pointer.up(ui.position(0.0, 0.0)))
+        test.fail(db.datom(m, demo.bitmap.editor.last(), _))
+    end
+)
+
+demo.editor.character(
+    db.id("01a246a4-b74f-762e-b650-19667aa808da")
+    db.doc([
+        text.para([
+            "The character editor: ",
+            text.code("bitmap.view"),
+            "'s editing machinery plus margin carets -- the glyph at the zoom over a pixel grid and its baseline, the three carets at advance, left bearing, and bitmap top, and the pencil painting through the ADR-0075 command pair (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            " decision 5). A caret drag commits its attribute through the typed commands per delivered move, snapped to whole font pixels, no-op-suppressed; pixel drawing rides ",
+            text.link(demo.bitmap.paint()),
+            " unchanged, ink-only. A ",
+            text.code("ui.view()"),
+            " entity: the render clause wraps ",
+            text.code("demo.editor.character.view"),
+            ", the handle clause ",
+            text.code("demo.editor.character.deliver"),
+            " -- the ",
+            text.link(demo.editor.bitmap()),
+            " shape."
+        ])
+    ])
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph):: demo.editor.character.view(tree, morph) end
+
+    ui.view.handle(morph, event):: demo.editor.character.deliver(morph, event) end
 )

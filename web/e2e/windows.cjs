@@ -16,6 +16,7 @@ const {
   deltas,
   clickMorph,
   moveToLogical,
+  waitForSettled,
 } = require('./helpers.cjs');
 
 (async () => {
@@ -27,6 +28,7 @@ const {
     // must catch up to.
     await page1.goto(state.url);
     await waitForReady(page1);
+    await waitForSettled(page1);
     await clickMorph(page1, 'demo.morph.home.link.text', 48, 20);
     await waitForDeltasGE(page1, (await deltas(page1)) + 1);
     await sleep(400);
@@ -36,8 +38,10 @@ const {
     await waitForDeltasGE(page1, before + 1);
     await page1.keyboard.type('hello');
     await waitForDeltasGE(page1, before + 6);
-    // The deltas gate implies the paint (the client paints inside applyBatch)
-    // — this is the settled post-typing canvas window 2 must catch up to.
+    // settle before capturing the baseline: the deltas gate counts received
+    // batches, and a batch in flight (or split) would make this a mid-typing
+    // capture window 2 can never converge to (it plays the whole log)
+    await waitForSettled(page1);
     const dataAfterType = await canvasData(page1);
 
     // ---- window 2: catch-up replay converges (decision 1) ---------------
@@ -45,6 +49,7 @@ const {
     page2.on('pageerror', (e) => console.log('  [page2 pageerror]', e.message));
     await page2.goto(state.url);
     await waitForReady(page2);
+    await waitForSettled(page2);
     const data2 = await canvasData(page2);
     check(state, 'window 2 catches up by log replay', data2 === dataAfterType);
 

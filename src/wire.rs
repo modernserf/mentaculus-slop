@@ -87,7 +87,7 @@ mod tests {
             Message::UploadStyle(
                 8,
                 Style::Text(TextStyle {
-                    font_face: "mentaculus-8".to_string(),
+                    font_face: 900, // the uploaded face resource's protocol id
                     font_size: 8.0,
                     font_style: vec!["bold".to_string()],
                     text_color: Color::Foreground,
@@ -102,6 +102,32 @@ mod tests {
                 }),
             ),
             Message::UploadPattern(3, Pattern::from_bits(2, &[true, false, false, true])),
+            // the face resource (ADR-0078's paint half): summary + codepoint
+            // table, glyph inks referenced as bitmap resources
+            Message::UploadFace(
+                900,
+                crate::render::scene::FaceRes {
+                    ascent: 12,
+                    descent: 3,
+                    line_gap: 1,
+                    blank_advance: 5,
+                    glyphs: vec![crate::render::scene::FaceGlyph {
+                        codepoint: 33,
+                        advance: 4,
+                        offset: (1, 9),
+                        bitmap: 901,
+                    }],
+                },
+            ),
+            Message::UploadBitmap(
+                901,
+                crate::render::scene::Bitmap {
+                    width: 2,
+                    height: 9,
+                    encoding: crate::render::scene::BitmapEncoding::Mono1,
+                    data: vec![0b1100_0000; 9 * 1],
+                },
+            ),
             Message::SetTheme(Theme {
                 background: Rgba::new(255, 255, 255, 1.0),
                 tint: Rgba::new(255, 255, 0, 1.0),

@@ -867,6 +867,11 @@ pub struct Db {
     /// `None` — the in-memory sessions the tests and the default REPL run —
     /// commits nowhere and behaves exactly as before.
     sink: Option<Box<dyn crate::storage::LogSink>>,
+    /// The engine-side face table (ADR-0078 decision 3): per-instance
+    /// derived faces, built lazily, invalidated per commit by the subtree
+    /// rule. `RefCell` because the reconciler builds through a shared
+    /// `&Machine` while the commit path holds `&mut self`.
+    pub(crate) faces: std::cell::RefCell<crate::faces::FaceCache>,
 }
 
 impl Default for Db {
@@ -885,6 +890,9 @@ impl Clone for Db {
         Db {
             log: self.log.clone(),
             sink: self.sink.as_ref().map(|s| s.clone_box()),
+            // derived state rebuilds lazily from the log — a fresh cache,
+            // not a copied one
+            faces: std::cell::RefCell::default(),
         }
     }
 }
@@ -923,6 +931,7 @@ impl Db {
         Self {
             log: BTreeSet::new(),
             sink: None,
+            faces: std::cell::RefCell::default(),
         }
     }
 
@@ -933,6 +942,7 @@ impl Db {
         let mut db = Self {
             log: BTreeSet::new(),
             sink,
+            faces: std::cell::RefCell::default(),
         };
         let seeds: Vec<Datom> = crate::idents::ALL
             .iter()
@@ -1156,6 +1166,10 @@ impl Db {
         }
         checkout.apply_with(&stamped, &meta);
         self.log.extend(stamped.iter().cloned());
+        // the face table's per-commit invalidation (ADR-0078 decision 3):
+        // the same trigger the reconciler's resource-refresh rides, walked
+        // over the committed batch against the post-commit checkout
+        crate::faces::FaceCache::invalidate(checkout, &self.faces, &stamped);
         Ok(TxId(tx))
     }
 

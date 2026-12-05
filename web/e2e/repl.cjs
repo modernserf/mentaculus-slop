@@ -16,6 +16,7 @@ const {
   canvasData,
   deltas,
   clickMorph,
+  waitForSettled,
 } = require('./helpers.cjs');
 
 (async () => {

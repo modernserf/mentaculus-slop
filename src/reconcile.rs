@@ -70,11 +70,11 @@ use crate::emit::{
 };
 use crate::interp::machine::Machine;
 use crate::render::scene::{
-    Bitmap, BitmapEncoding, Caret, Color, DrawOp, Id, LineStyle, Message, Pattern, Point,
-    RectStyle, Section, Size, Style, TextStyle, Theme,
+    Bitmap, BitmapEncoding, Caret, Color, DrawOp, FaceGlyph, FaceRes, Id, LineStyle, Message,
+    Pattern, Point, RectStyle, Section, Size, Style, TextStyle, Theme,
 };
-use crate::value::Value;
-use std::collections::HashMap;
+use crate::value::{Value, ValueData};
+use std::collections::{BTreeMap, HashMap};
 
 // ---------------------------------------------------------------------------
 // the shadow: the element tree resolved to protocol shapes, entity refs
@@ -97,22 +97,85 @@ impl PartialEq for ShadowRes {
     }
 }
 
-/// Resolved resource contents. Styles keep their nested pattern refs as
-/// [`ShadowRes`]s (protocol ids do not exist until the walk uploads); the
+/// Resolved resource contents. Styles keep their nested pattern/face refs
+/// as [`ShadowRes`]s (protocol ids do not exist until the walk uploads); the
 /// other three are protocol-final.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Resource {
     Style(ShadowStyle),
     Pattern(Pattern),
     Bitmap(Bitmap),
+    Face(FaceRes),
     Theme(Theme),
 }
 
-/// A style resource, unresolved form of [`Style`] (patterns are entity
-/// refs here, protocol ids in the upload).
+/// A text style resource, unresolved form of [`Style`]: the face is the
+/// instance entity's shadow — summary metrics plus per-glyph entries whose
+/// inks are nested bitmap resources (uploaded keyed by the character
+/// entity), the protocol ids existing only after the walk uploads.
+#[derive(Clone, Debug)]
+pub(crate) struct TextShadow {
+    pub(crate) face: FaceShadow,
+    pub(crate) font_size: f64,
+    pub(crate) font_style: Vec<String>,
+    pub(crate) text_color: Color,
+}
+
+impl PartialEq for TextShadow {
+    /// The face compares by the instance entity it references — the
+    /// per-entity keying rule (as for [`FaceGlyphShadow`]): a metric edit
+    /// re-uploads the face resource itself, never the styles that name it.
+    fn eq(&self, other: &Self) -> bool {
+        self.face.entity == other.face.entity
+            && self.font_size == other.font_size
+            && self.font_style == other.font_style
+            && self.text_color == other.text_color
+    }
+}
+
+/// One `ui.font.instance`'s shadow (ADR-0078's paint half): the summary
+/// metrics plus the codepoint table, ascending by codepoint.
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) struct FaceShadow {
+    pub(crate) entity: uuid::Uuid,
+    pub(crate) ascent: u16,
+    pub(crate) descent: u16,
+    pub(crate) line_gap: u16,
+    pub(crate) blank_advance: u16,
+    pub(crate) glyphs: Vec<FaceGlyphShadow>,
+}
+
+/// One glyph's shadow: the paint geometry plus the ink as a nested bitmap
+/// resource (the character entity; content-keyed, so one glyph's edit
+/// re-uploads one glyph).
+#[derive(Clone, Debug)]
+pub(crate) struct FaceGlyphShadow {
+    pub(crate) codepoint: u32,
+    pub(crate) advance: u16,
+    pub(crate) offset: (i16, u16),
+    pub(crate) bitmap: ShadowRes,
+}
+
+impl PartialEq for FaceGlyphShadow {
+    /// The ink compares by the entity it references — the per-entity keying
+    /// rule (an op's identity being the entity it references, extended to
+    /// nested resources): a glyph's byte edit re-uploads the bitmap itself
+    /// (its own tracked content changed), never the style or face that
+    /// reference it — the granularity a face-wide reload would lack
+    /// (ADR-0078 decision 3).
+    fn eq(&self, other: &Self) -> bool {
+        self.codepoint == other.codepoint
+            && self.advance == other.advance
+            && self.offset == other.offset
+            && self.bitmap.entity == other.bitmap.entity
+    }
+}
+
+/// A style resource, unresolved form of [`Style`] (patterns and faces are
+/// entity refs here, protocol ids in the upload).
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum ShadowStyle {
-    Text(TextStyle),
+    Text(TextShadow),
     Line {
         stroke_color: Option<Color>,
         stroke_width: Option<f64>,
@@ -523,6 +586,53 @@ fn resolve_pattern(m: &Machine, entity: uuid::Uuid) -> Result<ShadowRes, String>
     })
 }
 
+/// One `ui.font.instance`'s shadow (ADR-0078's paint half): the summary
+/// metrics and codepoint table from the face table (the same derived state
+/// layout reads — the coherence point), each glyph's ink resolved as a
+/// bitmap resource keyed by its character entity. Glyph order is ascending
+/// codepoint; the space never appears (the blank rule).
+fn resolve_face(m: &Machine, instance: uuid::Uuid) -> Result<FaceShadow, String> {
+    let table = crate::faces::face_table(m, instance)?;
+    // codepoint → character entity, first entity per codepoint (the same
+    // or_insert discipline the table's build rides)
+    let link = Value::box_(instance, Vec::new());
+    let mut by_cp: BTreeMap<u32, uuid::Uuid> = BTreeMap::new();
+    for e in m
+        .view
+        .entities_by_value(crate::faces::UI_FONT_INSTANCE, &link)
+    {
+        if let Some(v) = m
+            .view
+            .attr_values(e, crate::faces::UI_FONT_CHARACTER_CODEPOINT)
+            .first()
+        {
+            if let ValueData::Int(cp) = &*v.0 {
+                by_cp.entry(*cp as u32).or_insert(e);
+            }
+        }
+    }
+    let mut glyphs = Vec::with_capacity(table.glyphs.len());
+    for (c, g) in &table.glyphs {
+        let Some(entity) = by_cp.get(&(*c as u32)) else {
+            continue; // unreachable for a coherent table; skip, not err
+        };
+        glyphs.push(FaceGlyphShadow {
+            codepoint: *c as u32,
+            advance: g.advance,
+            offset: (g.x, g.y),
+            bitmap: resolve_bitmap(m, *entity)?,
+        });
+    }
+    Ok(FaceShadow {
+        entity: instance,
+        ascent: table.ascent,
+        descent: table.descent,
+        line_gap: table.line_gap,
+        blank_advance: table.blank_advance,
+        glyphs,
+    })
+}
+
 fn resolve_bitmap(m: &Machine, entity: uuid::Uuid) -> Result<ShadowRes, String> {
     let [width, height] = ints2(
         &require(m, entity, "bitmap.size", "bitmap size")?,
@@ -607,15 +717,22 @@ fn resolve_style(m: &Machine, entity: uuid::Uuid) -> Result<ShadowRes, String> {
     let kind = schema_kind(&["ui.text.style", "ui.line.style", "ui.rect.style"])?
         .ok_or_else(|| format!("style entity {entity} declares no ui.*.style schema"))?;
     let content = match kind.as_str() {
-        "ui.text.style" => Resource::Style(ShadowStyle::Text(TextStyle {
-            // defaults are the app face at its native 1× size (ADR-0056)
-            font_face: match one(m, entity, ident_of(m, "ui.style.font_face")?, "font face")? {
-                Some(v) => string_of(&v, "ui.style.font_face")?,
-                None => "headline".into(),
+        "ui.text.style" => Resource::Style(ShadowStyle::Text(TextShadow {
+            // the face resolves through the face table (ADR-0078): the attr
+            // names an ui.font.instance entity, and the resource half
+            // uploads from the same table layout reads — omitted, the app
+            // face's instance (decision 4)
+            face: {
+                let instance =
+                    match one(m, entity, ident_of(m, "ui.style.font_face")?, "font face")? {
+                        Some(v) => ref_id(&v, "ui.style.font_face")?,
+                        None => crate::faces::app_instance(m)?,
+                    };
+                resolve_face(m, instance)?
             },
             font_size: opt_width(m, entity, "ui.style.font_size")?.unwrap_or(16.0),
-            // the flags' representation is open (DESIGN.md #23); the compiled
-            // bitmap faces ignore them anyway
+            // the flags' representation is open (DESIGN.md #23); the bitmap
+            // faces ignore them anyway
             font_style: Vec::new(),
             text_color: opt_color(m, entity, "ui.style.text_color")?.unwrap_or(Color::Foreground),
         })),
@@ -701,7 +818,17 @@ impl<'a> Walk<'a> {
     /// protocol id; changed or first-seen content re-uploads (the same id
     /// for a known entity — upload-over-id replaces). Returns the id, None
     /// for the theme.
+    ///
+    /// The protocol form's computation IS the nested refresh — it runs
+    /// before the equality short-circuit so a style's patterns and face
+    /// glyph bitmaps refresh every emission even when the style itself is
+    /// unchanged (each nested resource's own content compare decides whether
+    /// its bytes moved; ADR-0078's per-glyph granularity rides this).
     fn refresh(&mut self, res: &ShadowRes) -> Option<Id> {
+        let protocol = match &res.content {
+            Resource::Style(s) => Some(self.protocol_style(s)),
+            _ => None,
+        };
         if let Some(t) = self.resources.get(&res.entity) {
             if &t.content == &res.content {
                 return t.id;
@@ -714,9 +841,10 @@ impl<'a> Walk<'a> {
         };
         match &res.content {
             Resource::Style(s) => {
-                let style = self.protocol_style(s);
-                self.msgs
-                    .push(Message::UploadStyle(id.expect("styles carry ids"), style));
+                self.msgs.push(Message::UploadStyle(
+                    id.expect("styles carry ids"),
+                    protocol.expect("the style computed its protocol form"),
+                ));
             }
             Resource::Pattern(p) => self.msgs.push(Message::UploadPattern(
                 id.expect("patterns carry ids"),
@@ -726,6 +854,9 @@ impl<'a> Walk<'a> {
                 id.expect("bitmaps carry ids"),
                 b.clone(),
             )),
+            Resource::Face(f) => self
+                .msgs
+                .push(Message::UploadFace(id.expect("faces carry ids"), f.clone())),
             Resource::Theme(t) => self.msgs.push(Message::SetTheme(*t)),
         }
         self.resources.insert(
@@ -738,12 +869,18 @@ impl<'a> Walk<'a> {
         id
     }
 
-    /// The protocol form of a shadow style, uploading nested patterns
+    /// The protocol form of a shadow style, uploading nested resources
     /// first (the static emitter's order: a style's pattern uploads before
-    /// the style itself; a rect's fill pattern before its stroke pattern).
+    /// the style itself; a rect's fill pattern before its stroke pattern;
+    /// a face's glyph bitmaps before the face).
     fn protocol_style(&mut self, s: &ShadowStyle) -> Style {
         match s {
-            ShadowStyle::Text(ts) => Style::Text(ts.clone()),
+            ShadowStyle::Text(ts) => Style::Text(TextStyle {
+                font_face: self.id_of_face(&ts.face),
+                font_size: ts.font_size,
+                font_style: ts.font_style.clone(),
+                text_color: ts.text_color,
+            }),
             ShadowStyle::Line {
                 stroke_color,
                 stroke_width,
@@ -778,6 +915,35 @@ impl<'a> Walk<'a> {
     fn id_of(&mut self, res: &ShadowRes) -> Id {
         self.refresh(res)
             .unwrap_or_else(|| panic!("resource {} carries no protocol id", res.entity))
+    }
+
+    /// Uploads a face shadow: each glyph's ink bitmap first (the nested
+    /// resource order), then the face itself — tracked keyed by the
+    /// instance entity, so a re-pointed face re-uploads while a glyph edit
+    /// re-uploads only that glyph's bitmap (the per-entity keying the ADR
+    /// names as the granularity a face-wide reload would lack).
+    fn id_of_face(&mut self, f: &FaceShadow) -> Id {
+        let glyphs = f
+            .glyphs
+            .iter()
+            .map(|g| FaceGlyph {
+                codepoint: g.codepoint,
+                advance: g.advance,
+                offset: g.offset,
+                bitmap: self.id_of(&g.bitmap),
+            })
+            .collect();
+        let res = ShadowRes {
+            entity: f.entity,
+            content: Resource::Face(FaceRes {
+                ascent: f.ascent,
+                descent: f.descent,
+                line_gap: f.line_gap,
+                blank_advance: f.blank_advance,
+                glyphs,
+            }),
+        };
+        self.id_of(&res)
     }
 
     fn draw_op(&mut self, op: &ShadowOp) -> DrawOp {
@@ -1312,6 +1478,7 @@ mod tests {
                 Message::UploadStyle(id, _) => ("upload_style", *id),
                 Message::UploadPattern(id, _) => ("upload_pattern", *id),
                 Message::UploadBitmap(id, _) => ("upload_bitmap", *id),
+                Message::UploadFace(id, _) => ("upload_face", *id),
                 Message::SetTheme(_) => ("set_theme", 0),
                 Message::SetFocus(_) => ("set_focus", 0),
                 Message::UpsertSection(s) => ("upsert", s.id),
@@ -1386,7 +1553,7 @@ mod tests {
                 section: 1,
                 ops: vec![DrawOp::Text {
                     position: Point::new(2.0, 2.0),
-                    style: 3,
+                    style: 98,
                     text: "HELLO".into()
                 }]
             }]
@@ -1416,11 +1583,14 @@ mod tests {
         let first = rec.reconcile(&m, &a).expect("first emission");
         let fresh_b = emit_fresh(&m, &b).expect("fresh");
         let delta = rec.reconcile(&m, &b).expect("delta");
-        // ids across the two emissions: root 1, sections 2/3, styles 4/5;
-        // the appended tail takes the next fresh id 6. The root's
-        // children list grew → one upsert; the new section → one upsert
-        // (op-less, so no Draw); the untouched siblings → nothing.
-        assert_eq!(shape(&delta), vec![("upsert", 1), ("upsert", 6)]);
+        // ids across the two emissions: root 1, sections 2/3, then the
+        // text style's face resources (the body face's glyph bitmaps, the
+        // face, the style — ADR-0078's paint half rides the same counter),
+        // the rect styles — so the appended tail takes the next fresh id
+        // 101. The root's children list grew → one upsert; the new section
+        // → one upsert (op-less, so no Draw); the untouched siblings →
+        // nothing.
+        assert_eq!(shape(&delta), vec![("upsert", 1), ("upsert", 101)]);
         assert_paint_equal(&[first, delta].concat(), &fresh_b);
         // ADR-0051's catch-up property: replaying the log paints the same
         assert_paint_equal(rec.log(), &fresh_b);
@@ -1472,9 +1642,11 @@ mod tests {
         let delta = rec.reconcile(&m, &b).expect("delta");
         // every later sibling's position shifted: each inherits its
         // predecessor's id and re-upserts (the tree-position rule's honest
-        // consequence), the inserted tail takes a fresh id. The moved-in
-        // partner mismatches also re-draw sections 2 and 3 — section 2's
-        // cleared (the inserted section has no ops), section 3's re-emitted.
+        // consequence), the inserted tail takes a fresh id (101 — the face
+        // resources consumed 2..100, the ADR-0078 paint half riding the
+        // same counter). The moved-in partner mismatches also re-draw
+        // sections 2 and 3 — section 2's cleared (the inserted section has
+        // no ops), section 3's re-emitted.
         assert_eq!(
             shape(&delta),
             vec![
@@ -1483,8 +1655,8 @@ mod tests {
                 ("draw", 2),
                 ("upsert", 3),
                 ("draw", 3),
-                ("upsert", 6),
-                ("draw", 6)
+                ("upsert", 101),
+                ("draw", 101)
             ]
         );
         assert_paint_equal(&[first, delta].concat(), &fresh_b);
@@ -1615,6 +1787,133 @@ mod tests {
         assert_paint_equal(&[first, delta].concat(), &fresh_b);
     }
 
+    /// The face resource's per-entity granularity (ADR-0078 decision 3's
+    /// acceptance shape): editing ONE glyph's ink re-uploads exactly that
+    /// glyph's bitmap — same protocol id, no face re-upload, no redraws —
+    /// and editing an instance metric re-uploads the face, no bitmaps.
+    #[test]
+    fn glyph_edit_reuploads_one_bitmap_instance_edit_reuploads_the_face() {
+        let mut m = demo_machine();
+        let tree_v = tree(&m, vec![text(&m, 2.0, 2.0, "hello")]);
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &tree_v).expect("first emission");
+        // the first emission: the body face's glyph bitmaps, the face, the
+        // style — every upload keyed by its entity
+        let uploads: Vec<(&str, u64)> = first
+            .iter()
+            .filter_map(|msg| match msg {
+                Message::UploadBitmap(id, _) => Some(("bitmap", *id)),
+                Message::UploadFace(id, _) => Some(("face", *id)),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            uploads.iter().filter(|(k, _)| *k == "bitmap").count() > 90,
+            "the bundled face's glyphs upload as bitmaps"
+        );
+
+        // edit one glyph's ink through the ordinary write path — the body
+        // instance's, the face the demo text style references
+        let instance = crate::emit::ident_of(&m, "font.body.regular").expect("defined");
+        let link = crate::value::Value::box_(instance, Vec::new());
+        let character = m
+            .view
+            .entities_by_value(crate::faces::UI_FONT_INSTANCE, &link)
+            .into_iter()
+            .next()
+            .expect("a character exists");
+        let data_attr = crate::emit::ident_of(&m, "bitmap.data").expect("defined");
+        let old = m
+            .view
+            .attr_values(character, data_attr)
+            .into_iter()
+            .next()
+            .expect("glyph bytes");
+        // the protocol id the first emission assigned this character's ink:
+        // the one uploaded bitmap carrying exactly these bytes
+        let old_bytes = old.resolve_bytes().expect("bytes").to_vec();
+        let ink_id = first
+            .iter()
+            .find_map(|msg| match msg {
+                Message::UploadBitmap(id, b) if b.data == old_bytes => Some(*id),
+                _ => None,
+            })
+            .expect("the character's ink uploaded");
+        let mut bytes = old_bytes.clone();
+        bytes[0] ^= 0x01;
+        // explicit retraction (ADR-0009): retract the old value, assert the
+        // new — distinct datoms (the value changed), so one transaction
+        // carries both and the one()/required() checks see the final state
+        m.transact(
+            vec![
+                (crate::db::Op::Retract, character, data_attr, old.clone()),
+                (
+                    crate::db::Op::Assert,
+                    character,
+                    data_attr,
+                    crate::value::Value::bytes(bytes),
+                ),
+            ],
+            crate::value::Value::string("redraw a glyph".into()),
+        )
+        .expect("the edit commits");
+        m.view = m.checkout.clone();
+
+        let delta = rec.reconcile(&m, &tree_v).expect("delta");
+        let shape: Vec<(&str, u64)> = delta
+            .iter()
+            .map(|msg| match msg {
+                Message::UploadBitmap(id, _) => ("bitmap", *id),
+                Message::UploadFace(id, _) => ("face", *id),
+                Message::UploadStyle(id, _) => ("style", *id),
+                Message::Draw { section, .. } => ("draw", *section),
+                Message::UpsertSection(s) => ("upsert", s.id),
+                _ => ("other", 0),
+            })
+            .collect();
+        assert_eq!(
+            shape,
+            vec![("bitmap", ink_id)],
+            "one glyph's bitmap re-uploads (same id); the face, style, and draws stand"
+        );
+
+        // an instance metric edit: the face re-uploads, no bitmaps
+        let ascent = crate::faces::UI_FONT_INSTANCE_ASCENT;
+        let old = m
+            .view
+            .attr_values(instance, ascent)
+            .into_iter()
+            .next()
+            .expect("ascent");
+        // explicit retraction (ADR-0009) — the old and new values are
+        // distinct datoms, so one transaction carries both
+        m.transact(
+            vec![
+                (crate::db::Op::Retract, instance, ascent, old),
+                (
+                    crate::db::Op::Assert,
+                    instance,
+                    ascent,
+                    crate::value::Value::int(11),
+                ),
+            ],
+            crate::value::Value::string("retune the face".into()),
+        )
+        .expect("the edit commits");
+        m.view = m.checkout.clone();
+        let delta = rec.reconcile(&m, &tree_v).expect("delta");
+        let kinds: Vec<&str> = delta
+            .iter()
+            .filter_map(|msg| match msg {
+                Message::UploadFace(..) => Some("face"),
+                Message::UploadBitmap(..) => Some("bitmap"),
+                Message::UploadStyle(..) => Some("style"),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(kinds, vec!["face"], "only the face re-uploads");
+    }
+
     #[test]
     fn op_count_change_replaces_the_op_list() {
         let m = demo_machine();
@@ -1629,9 +1928,10 @@ mod tests {
         let delta = rec.reconcile(&m, &b).expect("delta");
         // the op list grew → replacement Draw carrying both ops (the
         // protocol has no per-op delta); the fresh rect's style upload
-        // rides the walk (the first emission only uploaded the text style,
-        // id 2 — the card style arrives as id 3)
-        assert_eq!(shape(&delta), vec![("upload_style", 3), ("draw", 1)]);
+        // rides the walk (the first emission uploaded the text style's
+        // face resources first — ADR-0078's paint half — then the text
+        // style at 97 and the card rect style at 98)
+        assert_eq!(shape(&delta), vec![("upload_style", 98), ("draw", 1)]);
         assert_paint_equal(&[first, delta].concat(), &fresh_b);
     }
 

@@ -101,6 +101,48 @@ async function waitForDeltasGE(page, atLeast, timeoutMs = 8000) {
   throw new Error(`deltas never reached ${atLeast}`);
 }
 
+/// Waits for the shell to settle: no new delta batches and a stable canvas
+/// across two consecutive polls. The boot's catch-up is heavy (faces upload
+/// per glyph, ADR-0078), and input events dispatched while the window is
+/// still chewing the catch-up's paints queue behind them — a click "sent"
+/// before the settle can land seconds late, after the probe moved on. Every
+/// probe gates its first interaction on this.
+async function waitForSettled(page, quietMs = 300, timeoutMs = 20000) {
+  const t0 = Date.now();
+  let lastDeltas = -1;
+  let lastCanvas = null;
+  let quietSince = null;
+  while (Date.now() - t0 < timeoutMs) {
+    const d = await deltas(page);
+    const c = await canvasData(page);
+    if (d === lastDeltas && c === lastCanvas) {
+      if (quietSince === null || Date.now() - quietSince >= quietMs) return;
+      if (quietSince === null) quietSince = Date.now();
+    } else {
+      quietSince = null;
+    }
+    lastDeltas = d;
+    lastCanvas = c;
+    await sleep(150);
+  }
+  throw new Error('the shell never settled');
+}
+
+/// Polls the rects table until `pred` holds — the gate for state the batch
+/// arithmetic cannot pin (a driver batch may split, so "the Nth delta" is
+/// not always "the chord's batch"). Times out naming the last state.
+async function waitForRects(page, pred, timeoutMs = 8000) {
+  const t0 = Date.now();
+  let rects = [];
+  while (Date.now() - t0 < timeoutMs) {
+    rects = await page.evaluate(() => window.__mentaculusRects || []);
+    const idents = rects.map((r) => r.ident);
+    if (pred(idents)) return idents;
+    await sleep(100);
+  }
+  throw new Error(`rects never satisfied the gate (last: ${rects.map((r) => r.ident).join(',')})`);
+}
+
 /// The locator hook: the morph frames' rects, canvas-relative logical px,
 /// shipped with every batch. Resolves a morph ident to its rect.
 async function rectOf(page, ident, timeoutMs = 8000) {
@@ -158,7 +200,9 @@ module.exports = {
   waitForCanvasMatch,
   deltas,
   waitForDeltasGE,
+  waitForSettled,
   rectOf,
   clickMorph,
   moveToLogical,
+  waitForRects,
 };
