@@ -2843,7 +2843,7 @@ splat.param(
         // instead of the pass assertion.
         let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
         let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).unwrap();
-        let outcomes = test_runner::run_test_attrs(&[&text, &demo]);
+        let outcomes = super::test_runner::run_test_attrs(&[&text, &demo]);
         assert!(!outcomes.is_empty(), "the glossary carries no test attrs");
         // The one deliberate exception (ADR-0071, amended): the test
         // gallery's specimen carries a failing test attr on purpose — the
@@ -2928,7 +2928,7 @@ splat.param(
         let text = real
             + "\nrollback_writer(db.id(\"a1400000-0000-4000-8000-0000000000b1\") db.doc(\"w\") test():: uuid.now(e) db.transact(_, [[e, ui.morph.value(), \"x\"]]) test.ok(db.datom(e, ui.morph.value(), \"x\")) end)\n"
             + "rollback_observer(db.id(\"a1400000-0000-4000-8000-0000000000b2\") db.doc(\"o\") test():: test.fail(db.datom(rollback_writer(), ui.morph.value(), \"x\")) end)\n";
-        let outcomes = test_runner::run_test_attrs(&[&text]);
+        let outcomes = super::test_runner::run_test_attrs(&[&text]);
         for o in &outcomes {
             assert!(
                 o.passed,
@@ -2954,7 +2954,7 @@ splat.param(
             + "    test():: test.fail(ok()) end\n"
             + ")\n"
             + "zero(db.id(\"a1400000-0000-4000-8000-0000000000a3\") db.doc(\"z\") test():: fail() end)\n";
-        let outcomes = test_runner::run_test_attrs(&[&text]);
+        let outcomes = super::test_runner::run_test_attrs(&[&text]);
         let by_entity = |name: &str| -> Vec<&test_runner::TestOutcome> {
             outcomes.iter().filter(|o| o.entity == name).collect()
         };

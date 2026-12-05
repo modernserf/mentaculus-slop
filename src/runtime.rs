@@ -4958,16 +4958,27 @@ mod tests {
             "the datom table rendered under the flipped view ({rows})"
         );
 
-        // Back to the source line: the one-line card, no row sections.
+        // Back to the source line: the one-line card, no row sections --
+        // the wrapped bands ride one layout stack section (ADR-0079), a
+        // single stack child of the view root where the datom table has a
+        // row section per datom.
         let frame = d.frame_of[&value_btn];
         click_frame(&mut d, frame);
         assert_eq!(view_of(&d), value_view, "flipped back");
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
-        let rows = count_descendant_sections(&comp, d.frame_of[&specimen]);
-        assert!(
-            rows <= 1,
-            "the source line is a childless card again ({rows})"
+        let frame_section = comp.section(d.frame_of[&specimen]).expect("the frame");
+        let view_root = comp
+            .section(frame_section.children[0])
+            .expect("the view root");
+        let stacks = view_root
+            .children
+            .iter()
+            .filter(|c| comp.section(**c).is_some())
+            .count();
+        assert_eq!(
+            stacks, 1,
+            "the source read is one layout stack under the card, not a row table"
         );
 
         // The repro the gallery caught: clicking the mode the specimen is

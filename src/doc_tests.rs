@@ -1554,9 +1554,18 @@ fn glossary_entry_count() {
     // declaration attr -- one datom per param attr, two per-arity shapes,
     // the text.link precedent) and ui.view.param.of (the uniform
     // absent-falls-back-to-declared-default read, a DB-resident clause)
+    // 12 more for ADR-0079, the view-local layout: ui.layout (the pure
+    // stack/row predicate -- the params map a partial ui.section props map
+    // plus the ui.layout.* algorithm keys, pack-vs-declared extent, justify,
+    // gap), its three params attrs (ui.layout.direction/gap/justify), the
+    // ui.direction and ui.justify enum case families (two schema + four
+    // case entries), and ui.element.size (the child-size extractor throwing
+    // on sizeless children); value.view.lines and test.view.row_sections
+    // reshape in place -- wrap-and-build, not position -- so the count
+    // carries no refactor line for them
     assert_eq!(
         entries.len(),
-        464,
+        476,
         "glossary entry count changed; update this test deliberately"
     );
 }

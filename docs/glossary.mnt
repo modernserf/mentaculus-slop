@@ -8427,9 +8427,13 @@ test.view(
             text.code("ui.view.handle"),
             " -- read-only and event-transparent: a test run is a report, not a gesture (",
             text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            "). The row walk is ",
+            "). The rows are ",
             text.code("test.view.row_sections"),
-            ", this view's own -- the fail rows' variable height its delta from the source view's fixed bands. The cost model is per-render: every re-render re-runs the subject's tests, one machine rollback per test -- a small specimen is invisible, a whole-glossary subject would not be (the demo's specimen keeps it small)."
+            "'s, this view's own -- the fail rows' variable height its delta from the source view's fixed bands -- and ",
+            text.code("ui.layout"),
+            " stacks them at gap 0 (",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            "): the walk builds one section per test at its own height, the layout reads the sizes. The cost model is per-render: every re-render re-runs the subject's tests, one machine rollback per test -- a small specimen is invisible, a whole-glossary subject would not be (the demo's specimen keeps it small)."
         ])
     ])
     db.schema(ui.view())
@@ -8444,9 +8448,10 @@ test.view(
                 test.run(outcome, clause)
                 r = [clause, outcome]
             end)
-            test.view.row_sections(sections, results, w, 0.0)
-        else sections = []
+            test.view.row_sections(rows, results, w)
+        else rows = []
         end
+        ui.layout(stacked, {ui.section.size() => ui.size(w, h)}, rows)
         list.append(
             kids,
             [
@@ -8458,7 +8463,7 @@ test.view(
                     }
                 )
             ],
-            sections
+            [stacked]
         )
         tree = ui.section(
             {
@@ -8482,10 +8487,15 @@ test.view(
         db.datom(test.view(), ui.view.render(), rclause)
         apply([tree, morph], rclause)
         ui.section(props, kids) = tree
-        kids = [bg, row0]
+        kids = [bg, stacked]
         bg = ui.rect(bp)
         map.get(ok(bp_style), bp, ui.rect.style())
         test.eq(ui.style.card(), bp_style)
+        stacked = ui.section(sp0, [row0])
+        map.get(ok(sp0_at), sp0, ui.section.position())
+        test.eq(ui.position(0.0, 0.0), sp0_at)
+        map.get(ok(sp0_sz), sp0, ui.section.size())
+        test.eq(ui.size(240.0, 96.0), sp0_sz)
         // test.eq()'s own test attr is the subject's one test, and it
         // passes: one 14-pixel band, pass swatch, the clause rendered
         row0 = ui.section(p0, k0)
@@ -8521,8 +8531,9 @@ test.view(
         ])
         apply([tree2, m2], rclause)
         ui.section(_, kids2) = tree2
-        kids2 = [bg2, row1]
+        kids2 = [bg2, stacked2]
         bg2 = ui.rect(_)
+        stacked2 = ui.section(_, [row1])
         row1 = ui.section(p1, k1)
         map.get(ok(p1_sz), p1, ui.section.size())
         test.eq(ui.size(240.0, 28.0), p1_sz)
@@ -8548,8 +8559,9 @@ test.view(
         ])
         apply([tree5, m5], rclause)
         ui.section(_, kids5) = tree5
-        kids5 = [bg5, row5]
+        kids5 = [bg5, stacked5]
         bg5 = ui.rect(_)
+        stacked5 = ui.section(_, [row5])
         row5 = ui.section(_, k5)
         k5 = [_, dlabel]
         dlabel = ui.text(_, "the described subject")
@@ -8565,7 +8577,7 @@ test.view(
         ])
         apply([tree3, m3], rclause)
         ui.section(_, kids3) = tree3
-        kids3 = [bg3]
+        kids3 = [bg3, _]
         bg3 = ui.rect(_)
         // a value with no head entity is out of contract -- the empty card
         uuid.now(m4)
@@ -8578,7 +8590,7 @@ test.view(
         ])
         apply([tree4, m4], rclause)
         ui.section(_, kids4) = tree4
-        kids4 = [bg4]
+        kids4 = [bg4, _]
         bg4 = ui.rect(_)
         // the view captures nothing -- event-transparent, read-only
         map.get(no_capture, props, ui.section.capture())
@@ -8590,11 +8602,9 @@ test.view.row_sections(
     db.id("01a23f09-a8c7-747e-8b2b-1c34baae6815")
     db.doc([
         text.para([
-            "The test view's row layout walk: ",
-            text.code("test.view.row_sections(secs, rows, w, y)"),
-            " lays the (clause, outcome) pair rows out as one section per test, stacked from ",
-            text.code("y"),
-            " -- a passing row one 14-logical-pixel band (",
+            "The test view's row builder: ",
+            text.code("test.view.row_sections(secs, rows, w)"),
+            " builds the (clause, outcome) pair rows as one section per test at the row's own height -- a passing row one 14-logical-pixel band (",
             text.code("ui.doc.style.body"),
             "'s line height), the ",
             text.link(ui.style.pass()),
@@ -8614,17 +8624,17 @@ test.view.row_sections(
             text.code("ui.position(20.0, 16.0)"),
             " in ",
             text.link(string.display()),
-            " display form -- a failure message reads as prose, never as data -- so the walk's y advance is per-row (",
-            text.code("db.entity.view.row_sections"),
-            "'s fixed bands are this walk's sibling)."
+            " display form -- a failure message reads as prose, never as data. The rows carry their own sizes and ",
+            text.code("ui.layout"),
+            " stacks them at gap 0 (",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            ") -- the walk builds, the layout positions, the fail rows' variable height the delta from the source view's fixed bands. The empty list builds no rows."
         ])
     ])
     db.schema(predicate())
 
-    [secs, rows, w, y]::
-        try list.first(r, rows)
-        then
-            list.rest(rest, rows)
+    [secs, rows, w]::
+        list.map(secs, rows, [sec, r]::
             [test_clause, outcome] = r
             try test_clause = clause([desc], _, _)
                 string(desc)
@@ -8636,75 +8646,54 @@ test.view.row_sections(
             try outcome = fail(detail)
             then
                 string.display(detail_text, detail)
-                test.view.row_sections(more, rest, w, y + 28.0)
-                list.append(
-                    secs,
+                sec = ui.section(
+                    {ui.section.size() => ui.size(w, 28.0)},
                     [
-                        ui.section(
+                        ui.rect(
                             {
-                                ui.section.position() => ui.position(0.0, y)
-                                ui.section.size() => ui.size(w, 28.0)
-                            },
-                            [
-                                ui.rect(
-                                    {
-                                        ui.rect.position() => ui.position(4.0, 3.0)
-                                        ui.rect.size() => ui.size(8.0, 8.0)
-                                        ui.rect.style() => ui.style.fail()
-                                    }
-                                )
-                                ui.text(
-                                    {
-                                        ui.text.position() => ui.position(20.0, 2.0)
-                                        ui.text.style() => ui.doc.style.body()
-                                    },
-                                    clause_text
-                                )
-                                ui.text(
-                                    {
-                                        ui.text.position() => ui.position(20.0, 16.0)
-                                        ui.text.style() => ui.doc.style.body()
-                                    },
-                                    detail_text
-                                )
-                            ]
+                                ui.rect.position() => ui.position(4.0, 3.0)
+                                ui.rect.size() => ui.size(8.0, 8.0)
+                                ui.rect.style() => ui.style.fail()
+                            }
                         )
-                    ],
-                    more
+                        ui.text(
+                            {
+                                ui.text.position() => ui.position(20.0, 2.0)
+                                ui.text.style() => ui.doc.style.body()
+                            },
+                            clause_text
+                        )
+                        ui.text(
+                            {
+                                ui.text.position() => ui.position(20.0, 16.0)
+                                ui.text.style() => ui.doc.style.body()
+                            },
+                            detail_text
+                        )
+                    ]
                 )
             else
-                test.view.row_sections(more, rest, w, y + 14.0)
-                list.append(
-                    secs,
+                sec = ui.section(
+                    {ui.section.size() => ui.size(w, 14.0)},
                     [
-                        ui.section(
+                        ui.rect(
                             {
-                                ui.section.position() => ui.position(0.0, y)
-                                ui.section.size() => ui.size(w, 14.0)
-                            },
-                            [
-                                ui.rect(
-                                    {
-                                        ui.rect.position() => ui.position(4.0, 3.0)
-                                        ui.rect.size() => ui.size(8.0, 8.0)
-                                        ui.rect.style() => ui.style.pass()
-                                    }
-                                )
-                                ui.text(
-                                    {
-                                        ui.text.position() => ui.position(20.0, 2.0)
-                                        ui.text.style() => ui.doc.style.body()
-                                    },
-                                    clause_text
-                                )
-                            ]
+                                ui.rect.position() => ui.position(4.0, 3.0)
+                                ui.rect.size() => ui.size(8.0, 8.0)
+                                ui.rect.style() => ui.style.pass()
+                            }
                         )
-                    ],
-                    more
+                        ui.text(
+                            {
+                                ui.text.position() => ui.position(20.0, 2.0)
+                                ui.text.style() => ui.doc.style.body()
+                            },
+                            clause_text
+                        )
+                    ]
                 )
             end
-        else secs = []
-        end
+        end)
     end
 
     test()::
@@ -8716,14 +8705,11 @@ test.view.row_sections(
                 [clause(["the described case"], [], []), ok()]
                 [clause(["the described fail"], [], []), fail("bang")]
             ],
-            200.0,
-            0.0
+            200.0
         )
         list.length(4, secs)
         secs = [pass0, failed1, described2, describedfail3]
         pass0 = ui.section(pp, pk)
-        map.get(ok(pp_at), pp, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), pp_at)
         map.get(ok(pp_sz), pp, ui.section.size())
         test.eq(ui.size(200.0, 14.0), pp_sz)
         pk = [psw, ptx]
@@ -8732,8 +8718,6 @@ test.view.row_sections(
         test.eq(ui.style.pass(), psp_style)
         ptx = ui.text(_, "ok()")
         failed1 = ui.section(fp, fk)
-        map.get(ok(fp_at), fp, ui.section.position())
-        test.eq(ui.position(0.0, 14.0), fp_at)
         map.get(ok(fp_sz), fp, ui.section.size())
         test.eq(ui.size(200.0, 28.0), fp_sz)
         fk = [fsw, ftx, fdx]
@@ -8743,8 +8727,6 @@ test.view.row_sections(
         ftx = ui.text(_, "fail(\"boom\")")
         fdx = ui.text(_, "boom")
         described2 = ui.section(dp, dk)
-        map.get(ok(dp_at), dp, ui.section.position())
-        test.eq(ui.position(0.0, 42.0), dp_at)
         map.get(ok(dp_sz), dp, ui.section.size())
         test.eq(ui.size(200.0, 14.0), dp_sz)
         dk = [dsw, dtx]
@@ -8753,8 +8735,6 @@ test.view.row_sections(
         test.eq(ui.style.pass(), dsp_style)
         dtx = ui.text(_, "the described case")
         describedfail3 = ui.section(gp, gk)
-        map.get(ok(gp_at), gp, ui.section.position())
-        test.eq(ui.position(0.0, 56.0), gp_at)
         map.get(ok(gp_sz), gp, ui.section.size())
         test.eq(ui.size(200.0, 28.0), gp_sz)
         gk = [gsw, gtx, gdx]
@@ -8763,7 +8743,7 @@ test.view.row_sections(
         test.eq(ui.style.fail(), gsp_style)
         gtx = ui.text(_, "the described fail")
         gdx = ui.text(_, "bang")
-        test.view.row_sections(none, [], 200.0, 0.0)
+        test.view.row_sections(none, [], 200.0)
         test.eq([], none)
     end
 )
@@ -9117,6 +9097,93 @@ ui.caret(
     end
 )
 
+ui.direction(
+    db.id("01a246f4-98ac-7749-989e-c77038304159")
+    db.doc([
+        text.para([
+            "Enum-type schema over the layout axis cases: the ",
+            text.code("ui.layout.direction"),
+            " params key names the axis a ",
+            text.code("ui.layout"),
+            " stacks its children along -- ",
+            text.code("ui.direction.x()"),
+            " (the horizontal row) or ",
+            text.code("ui.direction.y()"),
+            " (the vertical column, the default -- the vertical stack dominates the standard views). The 0-item case boxes are pure markers: the axis is an algorithm setting, never a delivered value. The ",
+            text.link(ord.ordering()),
+            " pattern applied to layout params ",
+            "(",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            ")",
+            "."
+        ])
+        text.para([
+            "Extends ",
+            text.link(db.type()),
+            " via ",
+            text.link(db.schema.extends()),
+            ", so the enum is a type expression and a receiver head: ",
+            text.code("ui.direction(d)::"),
+            " type-member-matches either case."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema.extends(db.type())
+
+    test()::
+        test.ok(db.datom(ui.direction.x(), db.schema(), ui.direction()))
+        test.ok(db.datom(ui.direction.x(), db.schema.extends(), ui.direction()))
+        test.ok(db.datom(ui.direction.y(), db.schema(), ui.direction()))
+        test.ok(db.datom(ui.direction.y(), db.schema.extends(), ui.direction()))
+        test.ok(db.datom(ui.direction(), db.schema(), db.schema()))
+        test.ok(db.datom(ui.direction(), db.schema.extends(), db.type()))
+        test.fail(ui.direction.x() = ui.direction.y())
+    end
+)
+
+ui.direction.x(
+    db.id("01a246f4-98ac-7749-989e-c77155ce03eb")
+    db.doc([
+        text.para([
+            "The horizontal layout axis: a ",
+            text.code("ui.layout"),
+            " params map carrying ",
+            text.code("ui.layout.direction() => ui.direction.x()"),
+            " stacks its children left to right -- the main axis is x, the cross axis y, every child anchored at the container's top-left cross coordinate ",
+            "(",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            ")",
+            "."
+        ])
+    ])
+    db.schema(ui.direction())
+    db.schema.extends(ui.direction())
+)
+
+ui.direction.y(
+    db.id("01a246f4-98ac-7749-989e-c7720d5f8bf1")
+    db.doc([
+        text.para([
+            "The vertical layout axis: a ",
+            text.code("ui.layout"),
+            " params map carrying ",
+            text.code("ui.layout.direction() => ui.direction.y()"),
+            " stacks its children top to bottom -- the main axis is y, the cross axis x. The default: the key's absence means y, the vertical stack the standard views dominate ",
+            "(",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            ")",
+            "."
+        ])
+    ])
+    db.schema(ui.direction())
+    db.schema.extends(ui.direction())
+
+    test()::
+        test.ok(ui.direction.y() = ui.direction.y())
+        test.fail(ui.direction.y() = ui.direction.x())
+    end
+)
+
 ui.doc.style.body(
     db.id("01a1f02b-1fe5-7088-a294-e2f89f25bf28")
     db.doc([
@@ -9228,6 +9295,70 @@ ui.doc.view(
 
     test()::
         ui.doc.view(tree, [text.para(["hi there"])], 80.0)
+    end
+)
+
+ui.element.size(
+    db.id("01a246f4-98ac-7749-989e-c773550b4ee2")
+    db.doc([
+        text.para([
+            "The child-size extractor beside ",
+            text.code("ui.layout"),
+            ": ",
+            text.code("ui.element.size(out, el)"),
+            " reads an element tree child's size -- ",
+            text.code("ui.section.size()"),
+            " off a section, falling back to ",
+            text.code("ui.rect.size()"),
+            " off a rect, the two size-carrying element kinds -- and throws a standard error on a child with neither, the ",
+            text.code("ui.doc.view"),
+            " width precedent: an authoring error at render time, contained per-morph by the failure containment ",
+            "(",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            ")",
+            " -- better than a silent zero-size row. Bare ",
+            text.code("ui.text"),
+            " has no size prop by design -- measurement is the caller's job, the ",
+            text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
+            " measurement seam -- so a text child is wrapped in a sized section first; the error makes the omission loud instead of laying the text out as nothing. The ",
+            text.code("ui.view.complete"),
+            " extraction tradition; the role-named size attrs stay role-named -- what is shared is the value type, not the attr ",
+            "(",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            ")",
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, el]::
+        try el = ui.section(props, _), map.get(ok(out), props, ui.section.size())
+        then ok()
+        else
+            try el = ui.rect(rprops), map.get(ok(out), rprops, ui.rect.size())
+            then ok()
+            else throw(db.error.type_mismatch("a size-carrying element", el))
+            end
+        end
+    end
+
+    test()::
+        ui.element.size(s1, ui.section({ui.section.size() => ui.size(3.0, 4.0)}, []))
+        test.eq(ui.size(3.0, 4.0), s1)
+        ui.element.size(s2, ui.rect({ui.rect.size() => ui.size(5.0, 6.0)}))
+        test.eq(ui.size(5.0, 6.0), s2)
+        catch(
+            db.error(e1):: test.eq(db.error.type_mismatch("a size-carrying element", ui.text({}, "x")), e1) end,
+            [ui.element.size(_, ui.text({}, "x"))]
+        )
+        catch(
+            db.error(e2):: test.eq(db.error.type_mismatch("a size-carrying element", ui.section({}, [])), e2) end,
+            [ui.element.size(_, ui.section({}, []))]
+        )
+        catch(
+            db.error(e3):: test.eq(db.error.type_mismatch("a size-carrying element", ui.rect({})), e3) end,
+            [ui.element.size(_, ui.rect({}))]
+        )
     end
 )
 
@@ -10415,6 +10546,488 @@ ui.image.scale(
     ])
     db.schema(db.attr())
     db.attr.type(int())
+)
+
+ui.justify(
+    db.id("01a246f4-98ac-7749-989e-c77483bb0480")
+    db.doc([
+        text.para([
+            "Enum-type schema over the layout justify cases: the ",
+            text.code("ui.layout.justify"),
+            " params key names how a ",
+            text.code("ui.layout"),
+            " distributes its content within a declared main-axis extent -- ",
+            text.code("ui.justify.start()"),
+            " (packed from the origin, the default), ",
+            text.code("ui.justify.middle()"),
+            " (centered), or ",
+            text.code("ui.justify.end()"),
+            " (pushed to the far edge). The 0-item case boxes are pure markers; justify is main-axis only -- cross-axis children anchor at 0, no align -- and pack mode (no declared ",
+            text.code("ui.section.size"),
+            ") degrades silently to start, the ",
+            text.code("map.get"),
+            " fallback culture ",
+            "(",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            ")",
+            ". The ",
+            text.link(ord.ordering()),
+            " pattern applied to layout params."
+        ])
+        text.para([
+            "Extends ",
+            text.link(db.type()),
+            " via ",
+            text.link(db.schema.extends()),
+            ", so the enum is a type expression and a receiver head: ",
+            text.code("ui.justify(j)::"),
+            " type-member-matches any case."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema.extends(db.type())
+
+    test()::
+        test.ok(db.datom(ui.justify.start(), db.schema(), ui.justify()))
+        test.ok(db.datom(ui.justify.middle(), db.schema.extends(), ui.justify()))
+        test.ok(db.datom(ui.justify.end(), db.schema(), ui.justify()))
+        test.ok(db.datom(ui.justify.end(), db.schema.extends(), ui.justify()))
+        test.ok(db.datom(ui.justify(), db.schema(), db.schema()))
+        test.ok(db.datom(ui.justify(), db.schema.extends(), db.type()))
+        test.fail(ui.justify.start() = ui.justify.end())
+    end
+)
+
+ui.justify.start(
+    db.id("01a246f4-98ac-7749-989e-c775d764f57c")
+    db.doc([
+        text.para([
+            "The default layout justify: content packed from the origin -- zero leading, the reading every stacked view has always had. A ",
+            text.code("ui.layout"),
+            " params map needs no ",
+            text.code("ui.layout.justify"),
+            " key to mean start; the case box is what an explicit map carries ",
+            "(",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            ")",
+            "."
+        ])
+    ])
+    db.schema(ui.justify())
+    db.schema.extends(ui.justify())
+)
+
+ui.justify.middle(
+    db.id("01a246f4-98ac-7749-989e-c77634313d9e")
+    db.doc([
+        text.para([
+            "The centered layout justify: the content's main-axis extent centered in the declared extent -- leading (extent - content) / 2. An over-content extent (children overflowing the declared size) drives leading negative: the content spills symmetrically and the frame clips, the standing clip contract ",
+            "(",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            ")",
+            "."
+        ])
+    ])
+    db.schema(ui.justify())
+    db.schema.extends(ui.justify())
+)
+
+ui.justify.end(
+    db.id("01a246f4-98ac-7749-989e-c77762b62455")
+    db.doc([
+        text.para([
+            "The trailing layout justify: the content's main-axis extent pushed to the declared extent's far edge -- leading extent - content. In pack mode (no declared size) the layout degrades silently to start, justify being meaningless without an extent to distribute within ",
+            "(",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            ")",
+            "."
+        ])
+    ])
+    db.schema(ui.justify())
+    db.schema.extends(ui.justify())
+
+    test()::
+        test.ok(ui.justify.end() = ui.justify.end())
+        test.fail(ui.justify.end() = ui.justify.middle())
+    end
+)
+
+ui.layout(
+    db.id("01a246f4-98ac-7749-989e-c7781710c6c3")
+    db.doc([
+        text.para([
+            "The view-side layout predicate: ",
+            text.code("ui.layout(out, params, children)"),
+            " positions size-carrying children along one axis and emits the assembled ",
+            text.code("ui.section"),
+            " -- pure, one solution, ADR-0006 order reading as the equation out = layout(params, children). Each child's size is read through ",
+            text.code("ui.element.size"),
+            ", the children are placed along the main axis accumulating the gap, and the output carries them in list order with their own props untouched -- capture sets, nested sizes, caret props all survive: layout rewrites position only. The render contract ",
+            "(",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            ") makes a layout over values compose with rendering trivially -- no runtime involvement, no protocol change; the accumulator thread leaves every stacked view that adopts it ",
+            "(",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            "; geometry absolute in view code per ",
+            text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
+            ")",
+            "."
+        ])
+        text.para([
+            "The params map is a partial ",
+            text.code("ui.section"),
+            " props map plus a ",
+            text.code("ui.layout.*"),
+            " namespace of algorithm settings -- two namespaces, one map, the ",
+            text.code("ui.section(props, children)"),
+            " element-value idiom (",
+            text.link("adr/0036-per-arity-shapes.md", ["ADR-0036"]),
+            "). ",
+            text.code("ui.section.size()"),
+            " declares the output extent: present, the output section carries it and justify distributes within it, cross-axis children anchoring at 0 (top-left, the protocol's anchoring); absent, the layout packs -- the output size is the children's bounding box including gaps, and justify acts as start (the silent ",
+            text.code("map.get"),
+            " degrade, not an error). ",
+            text.code("ui.section.position()"),
+            " is honored if present, else the output sits at ",
+            text.code("ui.position(0.0, 0.0)"),
+            " -- a caller composing layouts nests by wrapping the output in its own positioning. Every other ",
+            text.code("ui.section.*"),
+            " key passes through verbatim; the ",
+            text.code("ui.layout.*"),
+            " keys themselves are stripped from the output props."
+        ])
+        text.para([
+            "The algorithm keys: ",
+            text.code("ui.layout.direction()"),
+            " -- ",
+            text.code("ui.direction.x()"),
+            " or ",
+            text.code("ui.direction.y()"),
+            ", absent = y (the vertical stack the standard views dominate); ",
+            text.code("ui.layout.justify()"),
+            " -- ",
+            text.code("ui.justify.start()"),
+            " / ",
+            text.code("ui.justify.middle()"),
+            " / ",
+            text.code("ui.justify.end()"),
+            ", absent = start; ",
+            text.code("ui.layout.gap()"),
+            " -- a logical-pixel float, absent = 0.0. No align, no wrap, no stretch, no grow/shrink: v1 is exactly the fold the stacked views perform, richer distribution waiting on demonstrated need (the ADR-0077 minimal-walk stance). A declared extent does not constrain children -- an over-wide child overflows and the frame clips, the standing clip contract. Deterministic in (params, children, child sizes), so the re-render/diff discipline holds without churn; because the output children carry their computed ",
+            text.code("ui.section.position()"),
+            ", a hit-test consumer recovers the geometry by reading the children back (",
+            text.code("db.query.view.row_at"),
+            "'s shape) -- one predicate serves the give-me-a-section and give-me-row-bands consumers. The name ",
+            text.code("ui.layout.view"),
+            " is reserved for the deferred morph-level sibling (ADR-0055's embed follow-up)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, params, children]::
+        map.get(d_hit, params, ui.layout.direction())
+        map.get(j_hit, params, ui.layout.justify())
+        map.get(g_hit, params, ui.layout.gap())
+        try g_hit = ok(gap0)
+        then gap = gap0
+        else gap = 0.0
+        end
+        // the direction readers -- closures over the direction hit, the
+        // layout's one direction branch: main/cross selection, the child
+        // position, the output extent box
+        main_of = [main, s]::
+            try d_hit = ok(ui.direction.x())
+            then ui.size(main, _) = s
+            else ui.size(_, main) = s
+            end
+        end
+        cross_of = [cross, s]::
+            try d_hit = ok(ui.direction.x())
+            then ui.size(_, cross) = s
+            else ui.size(cross, _) = s
+            end
+        end
+        pos_of = [at, cur]::
+            try d_hit = ok(ui.direction.x())
+            then at = ui.position(cur, 0.0)
+            else at = ui.position(0.0, cur)
+            end
+        end
+        extent_of = [ext, main, cross]::
+            try d_hit = ok(ui.direction.x())
+            then ext = ui.size(main, cross)
+            else ext = ui.size(cross, main)
+            end
+        end
+        // pass 1 -- the content extent: each child's main size plus the
+        // gap after it, and the widest cross size
+        collect_while(_, [summed, x_max, _], [0.0, 0.0, children], [st, _, st2]::
+            [sum, xmax, rest] = st
+            list.first(c, rest)
+            list.rest(rest2, rest)
+            ui.element.size(sz, c)
+            apply([main_len, sz], main_of)
+            apply([cross_len, sz], cross_of)
+            sum2 = sum + main_len + gap
+            ord.max(xmax2, xmax, cross_len)
+            st2 = [sum2, xmax2, rest2]
+        end)
+        ord.max(total, summed - gap, 0.0)
+        map.get(e_hit, params, ui.section.size())
+        try e_hit = ok(declared)
+        then
+            apply([extent_main, declared], main_of)
+            apply([extent_cross, declared], cross_of)
+            try j_hit = ok(ui.justify.middle())
+            then
+                spread = extent_main - total
+                leading = spread / 2.0
+            else
+                try j_hit = ok(ui.justify.end())
+                then leading = extent_main - total
+                else leading = 0.0
+                end
+            end
+        else
+            extent_main = total
+            extent_cross = x_max
+            leading = 0.0
+        end
+        // pass 2 -- the placement: each child at its accumulated offset,
+        // its own props untouched but the position
+        collect_while(placed, [_, []], [leading, children], [st, kid, st2]::
+            [cur, rest] = st
+            list.first(c, rest)
+            list.rest(rest2, rest)
+            ui.element.size(sz, c)
+            apply([main_len, sz], main_of)
+            apply([at, cur], pos_of)
+            try c = ui.section(cp, ckids)
+            then
+                map.put(cp2, cp, ui.section.position(), at)
+                kid = ui.section(cp2, ckids)
+            else
+                try c = ui.rect(rp)
+                then
+                    map.put(rp2, rp, ui.rect.position(), at)
+                    kid = ui.rect(rp2)
+                else throw(db.error.type_mismatch("a size-carrying element", c))
+                end
+            end
+            st2 = [cur + main_len + gap, rest2]
+        end)
+        map.remove(p1, params, ui.layout.direction())
+        map.remove(p2, p1, ui.layout.justify())
+        map.remove(p3, p2, ui.layout.gap())
+        map.get(pos_hit, params, ui.section.position())
+        try pos_hit = ok(origin0)
+        then origin = origin0
+        else origin = ui.position(0.0, 0.0)
+        end
+        map.put(p4, p3, ui.section.position(), origin)
+        try e_hit = ok(sz0)
+        then extent = sz0
+        else apply([extent, extent_main, extent_cross], extent_of)
+        end
+        map.put(out_props, p4, ui.section.size(), extent)
+        out = ui.section(out_props, placed)
+    end
+
+    test()::
+        // the plain vertical stack: pack extent, gap 0 -- the value.view shape
+        ui.layout(out, {}, [
+            ui.section({ui.section.size() => ui.size(40.0, 10.0)}, [])
+            ui.section({ui.section.size() => ui.size(40.0, 20.0)}, [])
+        ])
+        out = ui.section(props, kids)
+        map.get(ok(at), props, ui.section.position())
+        test.eq(ui.position(0.0, 0.0), at)
+        map.get(ok(sz), props, ui.section.size())
+        test.eq(ui.size(40.0, 30.0), sz)
+        kids = [k1, k2]
+        k1 = ui.section(kp1, _)
+        map.get(ok(kat1), kp1, ui.section.position())
+        test.eq(ui.position(0.0, 0.0), kat1)
+        k2 = ui.section(kp2, _)
+        map.get(ok(kat2), kp2, ui.section.position())
+        test.eq(ui.position(0.0, 10.0), kat2)
+        // declared extent + gap: the output carries the declared size,
+        // the children stack at the gap pitch
+        ui.layout(g, {ui.section.size() => ui.size(100.0, 50.0), ui.layout.gap() => 6.0}, [
+            ui.section({ui.section.size() => ui.size(40.0, 10.0)}, [])
+            ui.section({ui.section.size() => ui.size(40.0, 20.0)}, [])
+        ])
+        g = ui.section(gp, gk)
+        map.get(ok(gsz), gp, ui.section.size())
+        test.eq(ui.size(100.0, 50.0), gsz)
+        gk = [g1, g2]
+        g1 = ui.section(gp1, _)
+        map.get(ok(gat1), gp1, ui.section.position())
+        test.eq(ui.position(0.0, 0.0), gat1)
+        g2 = ui.section(gp2, _)
+        map.get(ok(gat2), gp2, ui.section.position())
+        test.eq(ui.position(0.0, 16.0), gat2)
+        // justify middle: the 36px content centered in the 50px extent
+        ui.layout(m, {ui.section.size() => ui.size(100.0, 50.0), ui.layout.gap() => 6.0, ui.layout.justify() => ui.justify.middle()}, [
+            ui.section({ui.section.size() => ui.size(40.0, 10.0)}, [])
+            ui.section({ui.section.size() => ui.size(40.0, 20.0)}, [])
+        ])
+        m = ui.section(_, [m1, m2])
+        m1 = ui.section(mp1, _)
+        map.get(ok(mat1), mp1, ui.section.position())
+        test.eq(ui.position(0.0, 7.0), mat1)
+        m2 = ui.section(mp2, _)
+        map.get(ok(mat2), mp2, ui.section.position())
+        test.eq(ui.position(0.0, 23.0), mat2)
+        // justify end: the content pushed to the far edge
+        ui.layout(e, {ui.section.size() => ui.size(100.0, 50.0), ui.layout.gap() => 6.0, ui.layout.justify() => ui.justify.end()}, [
+            ui.section({ui.section.size() => ui.size(40.0, 10.0)}, [])
+            ui.section({ui.section.size() => ui.size(40.0, 20.0)}, [])
+        ])
+        e = ui.section(_, [e1, e2])
+        e1 = ui.section(ep1, _)
+        map.get(ok(eat1), ep1, ui.section.position())
+        test.eq(ui.position(0.0, 14.0), eat1)
+        e2 = ui.section(ep2, _)
+        map.get(ok(eat2), ep2, ui.section.position())
+        test.eq(ui.position(0.0, 30.0), eat2)
+        // justify without a declared extent degrades silently to start
+        // -- pack's bounding box, the map.get culture's price
+        ui.layout(dj, {ui.layout.justify() => ui.justify.end()}, [
+            ui.section({ui.section.size() => ui.size(40.0, 10.0)}, [])
+            ui.section({ui.section.size() => ui.size(40.0, 20.0)}, [])
+        ])
+        dj = ui.section(djp, [dj1, dj2])
+        map.get(ok(djsz), djp, ui.section.size())
+        test.eq(ui.size(40.0, 30.0), djsz)
+        dj1 = ui.section(djp1, _)
+        map.get(ok(djat1), djp1, ui.section.position())
+        test.eq(ui.position(0.0, 0.0), djat1)
+        dj2 = ui.section(djp2, _)
+        map.get(ok(djat2), djp2, ui.section.position())
+        test.eq(ui.position(0.0, 10.0), djat2)
+        // the horizontal row: main axis x, cross anchored at 0,
+        // the pack bounding box transposed
+        ui.layout(h, {ui.layout.direction() => ui.direction.x(), ui.layout.gap() => 4.0}, [
+            ui.section({ui.section.size() => ui.size(10.0, 14.0)}, [])
+            ui.section({ui.section.size() => ui.size(20.0, 14.0)}, [])
+        ])
+        h = ui.section(hp, [h1, h2])
+        map.get(ok(hsz), hp, ui.section.size())
+        test.eq(ui.size(34.0, 14.0), hsz)
+        h1 = ui.section(hp1, _)
+        map.get(ok(hat1), hp1, ui.section.position())
+        test.eq(ui.position(0.0, 0.0), hat1)
+        h2 = ui.section(hp2, _)
+        map.get(ok(hat2), hp2, ui.section.position())
+        test.eq(ui.position(14.0, 0.0), hat2)
+        // capture and the child's own props survive: layout rewrites
+        // position only, and a rect child's rect position it rewrites
+        ui.layout(cap, {ui.section.capture() => ui.capture({ui.event.click()}), ui.section.size() => ui.size(100.0, 50.0)}, [
+            ui.rect({ui.rect.size() => ui.size(10.0, 4.0), ui.rect.style() => ui.style.pass()})
+        ])
+        cap = ui.section(capp, [capk])
+        map.get(ok(capset), capp, ui.section.capture())
+        test.eq(ui.capture({ui.event.click()}), capset)
+        capk = ui.rect(capp2)
+        map.get(ok(capk_style), capp2, ui.rect.style())
+        test.eq(ui.style.pass(), capk_style)
+        map.get(ok(capk_at), capp2, ui.rect.position())
+        test.eq(ui.position(0.0, 0.0), capk_at)
+        // an honored output position: the section sits where the map says
+        ui.layout(nest, {ui.section.position() => ui.position(12.0, 8.0)}, [
+            ui.section({ui.section.size() => ui.size(40.0, 10.0)}, [])
+        ])
+        nest = ui.section(nestp, _)
+        map.get(ok(nest_at), nestp, ui.section.position())
+        test.eq(ui.position(12.0, 8.0), nest_at)
+        // the empty stack packs to a zero box with no children
+        ui.layout(none, {}, [])
+        none = ui.section(nonep, [])
+        map.get(ok(nonesz), nonep, ui.section.size())
+        test.eq(ui.size(0.0, 0.0), nonesz)
+        // a sizeless child throws -- the authoring error made loud
+        catch(
+            db.error(err1):: test.eq(db.error.type_mismatch("a size-carrying element", ui.text({}, "bare")), err1) end,
+            [ui.layout(_, {}, [ui.text({}, "bare")])]
+        )
+    end
+)
+
+ui.layout.direction(
+    db.id("01a246f4-98ac-7749-989e-c779e72f781b")
+    db.doc([
+        text.para([
+            "The ",
+            text.code("ui.layout"),
+            " params key naming the layout axis: a ",
+            text.code("ui.direction"),
+            " case -- ",
+            text.code("ui.direction.x()"),
+            " or ",
+            text.code("ui.direction.y()"),
+            "; absent, the layout stacks down the page (y, the vertical stack the standard views dominate). An algorithm setting, not a ",
+            text.code("ui.section"),
+            " prop: the key is stripped from the output section's props ",
+            "(",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            ")",
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.direction())
+    db.constraint(db.constraint.one())
+)
+
+ui.layout.gap(
+    db.id("01a246f4-98ac-7749-989e-c77aa485030e")
+    db.doc([
+        text.para([
+            "The ",
+            text.code("ui.layout"),
+            " params key naming the gap between adjacent children: a logical-pixel float, absent 0.0 -- the gap rides between the children, the pack bounding box including it (n children, n - 1 gaps). An algorithm setting, not a ",
+            text.code("ui.section"),
+            " prop: the key is stripped from the output section's props ",
+            "(",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            ")",
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(float())
+    db.constraint(db.constraint.one())
+)
+
+ui.layout.justify(
+    db.id("01a246f4-98ac-7749-989e-c77baa82eaf5")
+    db.doc([
+        text.para([
+            "The ",
+            text.code("ui.layout"),
+            " params key naming the main-axis distribution: a ",
+            text.code("ui.justify"),
+            " case -- ",
+            text.code("ui.justify.start()"),
+            " / ",
+            text.code("ui.justify.middle()"),
+            " / ",
+            text.code("ui.justify.end()"),
+            "; absent, start. Meaningful only against a declared ",
+            text.code("ui.section.size"),
+            " extent -- pack mode degrades silently to start. An algorithm setting, not a ",
+            text.code("ui.section"),
+            " prop: the key is stripped from the output section's props ",
+            "(",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            ")",
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.justify())
+    db.constraint(db.constraint.one())
 )
 
 ui.line(
@@ -13653,12 +14266,18 @@ value.view(
             text.code("ui.view.handle"),
             " -- read-only and event-transparent (",
             text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            "). No morph params: the bands stack one body line apart (",
-            text.code("ui.doc.style.body"),
+            "). No morph params: the lines wrap one body line (14 logical pixels) apart -- each a band section sized to the full width, the ",
+            text.code("ui.text"),
             " at ",
-            text.code("ui.position(4.0, 2.0 + i × 14.0)"),
-            ", the walk ",
+            text.code("ui.position(4.0, 2.0)"),
+            " in its band's local frame (",
+            text.code("ui.doc.style.body"),
+            ", the wrapper ",
             text.link(value.view.lines()),
+            ") -- and ",
+            text.code("ui.layout"),
+            " stacks the bands at gap 0 (",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
             "), growing downward under the unchanged full-bleed card -- no auto-resize, the frame clips."
         ])
     ])
@@ -13669,7 +14288,8 @@ value.view(
         db.datom(morph, ui.morph.value(), val)
         string.render.pretty(pretty, val, w - 8.0, ui.doc.style.body())
         string.split(lines, pretty, "\n")
-        value.view.lines(bands, lines, 0.0)
+        value.view.lines(line_secs, lines, w)
+        ui.layout(stacked, {ui.section.size() => ui.size(w, h)}, line_secs)
         list.append(
             kids,
             [
@@ -13681,7 +14301,7 @@ value.view(
                     }
                 )
             ],
-            bands
+            [stacked]
         )
         tree = ui.section(
             {
@@ -13705,15 +14325,25 @@ value.view(
         db.datom(value.view(), ui.view.render(), rclause)
         apply([tree, morph], rclause)
         ui.section(props, kids) = tree
-        kids = [bg, line]
+        kids = [bg, stacked]
         bg = ui.rect(bp)
         map.get(ok(bp_style), bp, ui.rect.style())
         test.eq(ui.style.card(), bp_style)
-        line = ui.text(lp, "\"just a string\"")
-        map.get(ok(lp_at), lp, ui.text.position())
-        test.eq(ui.position(4.0, 2.0), lp_at)
-        map.get(ok(lp_style), lp, ui.text.style())
-        test.eq(ui.doc.style.body(), lp_style)
+        stacked = ui.section(sp, [line])
+        map.get(ok(sp_at), sp, ui.section.position())
+        test.eq(ui.position(0.0, 0.0), sp_at)
+        map.get(ok(sp_sz), sp, ui.section.size())
+        test.eq(ui.size(240.0, 40.0), sp_sz)
+        line = ui.section(lp0, [text0])
+        map.get(ok(lp0_at), lp0, ui.section.position())
+        test.eq(ui.position(0.0, 0.0), lp0_at)
+        map.get(ok(lp0_sz), lp0, ui.section.size())
+        test.eq(ui.size(240.0, 14.0), lp0_sz)
+        text0 = ui.text(tp, "\"just a string\"")
+        map.get(ok(tp_at), tp, ui.text.position())
+        test.eq(ui.position(4.0, 2.0), tp_at)
+        map.get(ok(tp_style), tp, ui.text.style())
+        test.eq(ui.doc.style.body(), tp_style)
         // a map renders its canonical brace form, keys in sorted order --
         // not the source order the literal wrote
         uuid.now(m2)
@@ -13726,7 +14356,9 @@ value.view(
         ])
         apply([tree2, m2], rclause)
         ui.section(_, kids2) = tree2
-        kids2 = [_, l2]
+        kids2 = [_, stacked2]
+        stacked2 = ui.section(_, [band2])
+        band2 = ui.section(_, [l2])
         l2 = ui.text(_, "{1 => 10, 2 => 20}")
         // a completed box renders its call form -- the flip's shared
         // subject: the same box a schema-specific view presents
@@ -13740,7 +14372,9 @@ value.view(
         ])
         apply([tree3, m3], rclause)
         ui.section(_, kids3) = tree3
-        kids3 = [_, l3]
+        kids3 = [_, stacked3]
+        stacked3 = ui.section(_, [band3])
+        band3 = ui.section(_, [l3])
         l3 = ui.text(_, "string.concat(\"a\", \"b\")")
         // an overlong value breaks: the flat form (99px) misses the 88px
         // text width of a 96-wide morph, so the pretty form stacks one
@@ -13756,19 +14390,24 @@ value.view(
         ])
         apply([tree4, m4], rclause)
         ui.section(_, kids4) = tree4
-        kids4 = [_, b1, b2, b3, b4]
-        b1 = ui.text(p1, "string.concat(")
-        map.get(ok(p1_at), p1, ui.text.position())
-        test.eq(ui.position(4.0, 2.0), p1_at)
-        b2 = ui.text(p2, "  \"a\",")
-        map.get(ok(p2_at), p2, ui.text.position())
-        test.eq(ui.position(4.0, 16.0), p2_at)
-        b3 = ui.text(p3, "  \"b\",")
-        map.get(ok(p3_at), p3, ui.text.position())
-        test.eq(ui.position(4.0, 30.0), p3_at)
-        b4 = ui.text(p4, ")")
-        map.get(ok(p4_at), p4, ui.text.position())
-        test.eq(ui.position(4.0, 44.0), p4_at)
+        kids4 = [_, stacked4]
+        stacked4 = ui.section(_, [b1, b2, b3, b4])
+        b1 = ui.section(p1, [t1])
+        map.get(ok(p1_at), p1, ui.section.position())
+        test.eq(ui.position(0.0, 0.0), p1_at)
+        t1 = ui.text(_, "string.concat(")
+        b2 = ui.section(p2, [t2])
+        map.get(ok(p2_at), p2, ui.section.position())
+        test.eq(ui.position(0.0, 14.0), p2_at)
+        t2 = ui.text(_, "  \"a\",")
+        b3 = ui.section(p3, [t3])
+        map.get(ok(p3_at), p3, ui.section.position())
+        test.eq(ui.position(0.0, 28.0), p3_at)
+        t3 = ui.text(_, "  \"b\",")
+        b4 = ui.section(p4, [t4])
+        map.get(ok(p4_at), p4, ui.section.position())
+        test.eq(ui.position(0.0, 42.0), p4_at)
+        t4 = ui.text(_, ")")
         // the view captures nothing -- event-transparent, read-only
         map.get(no_capture, props, ui.section.capture())
         test.eq(no_capture, fail())
@@ -13779,58 +14418,60 @@ value.view.lines(
     db.id("01a243db-41ca-70ed-857c-415150d1c2d3")
     db.doc([
         text.para([
-            "The line-band walk: ",
-            text.code("value.view.lines(out, lines, y)"),
-            " lays ",
+            "The line-band wrapper: ",
+            text.code("value.view.lines(out, lines, w)"),
+            " wraps ",
             text.link(string.render.pretty()),
-            "'s output lines out as one ",
-            text.code("ui.text"),
-            " band per line in ",
+            "'s output lines, one per list item, in a 14-logical-pixel band section (",
             text.code("ui.doc.style.body"),
-            ", stacked one body line (14 logical pixels) apart starting at ",
-            text.code("ui.position(4.0, 2.0 + y)"),
-            " -- the structural sibling of ",
-            text.link(db.entity.view.row_sections()),
-            " minus attr cells and sections: the bands are the view's children directly, the frame clipping whatever grows past it. The empty list lays no bands."
+            "'s line height) sized to the full width -- the ",
+            text.code("ui.text"),
+            " at ",
+            text.code("ui.position(4.0, 2.0)"),
+            " in the band's local frame, in ",
+            text.code("ui.doc.style.body"),
+            ". Positioning is not the wrapper's: the bands carry their own sizes and ",
+            text.code("ui.layout"),
+            " stacks them at gap 0 (",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            "), the frame clipping whatever grows past it. The empty list wraps nothing."
         ])
     ])
     db.schema(predicate())
 
-    [out, lines, y]::
-        try list.first(line, lines)
-        then
-            list.rest(rest, lines)
-            value.view.lines(more, rest, y + 14.0)
-            band = ui.text(
-                {
-                    ui.text.position() => ui.position(4.0, 2.0 + y)
-                    ui.text.style() => ui.doc.style.body()
-                },
-                line
+    [out, lines, w]::
+        out = [
+            ui.section(
+                {ui.section.size() => ui.size(w, 14.0)},
+                [
+                    ui.text(
+                        {
+                            ui.text.position() => ui.position(4.0, 2.0)
+                            ui.text.style() => ui.doc.style.body()
+                        },
+                        line
+                    )
+                ]
             )
-            list.append(out, [band], more)
-        else out = []
-        end
+            for list.member(line, lines)
+        ]
     end
 
     test()::
-        value.view.lines(bands, ["string.concat(", "  \"a\",", "  \"b\",", ")"], 0.0)
+        value.view.lines(bands, ["string.concat(", "  \"a\",", "  \"b\",", ")"], 96.0)
         list.length(4, bands)
-        bands = [b1, b2, b3, b4]
-        b1 = ui.text(p1, "string.concat(")
-        map.get(ok(p1_at), p1, ui.text.position())
-        test.eq(ui.position(4.0, 2.0), p1_at)
-        b4 = ui.text(p4, ")")
-        map.get(ok(p4_at), p4, ui.text.position())
-        test.eq(ui.position(4.0, 44.0), p4_at)
-        map.get(ok(p4_style), p4, ui.text.style())
-        test.eq(p4_style, ui.doc.style.body())
-        value.view.lines(offset, ["one"], 28.0)
-        offset = [ob]
-        ob = ui.text(op, "one")
-        map.get(ok(op_at), op, ui.text.position())
-        test.eq(ui.position(4.0, 30.0), op_at)
-        value.view.lines(none, [], 0.0)
+        bands = [b1, b2, _, _]
+        b1 = ui.section(p1, [t1])
+        map.get(ok(p1_sz), p1, ui.section.size())
+        test.eq(ui.size(96.0, 14.0), p1_sz)
+        t1 = ui.text(tp1, "string.concat(")
+        map.get(ok(tp1_at), tp1, ui.text.position())
+        test.eq(ui.position(4.0, 2.0), tp1_at)
+        map.get(ok(tp1_style), tp1, ui.text.style())
+        test.eq(tp1_style, ui.doc.style.body())
+        b2 = ui.section(_, [t2])
+        t2 = ui.text(_, "  \"a\",")
+        value.view.lines(none, [], 96.0)
         test.eq(none, [])
     end
 )
