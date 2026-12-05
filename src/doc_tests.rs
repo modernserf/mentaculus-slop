@@ -1571,9 +1571,21 @@ fn glossary_entry_count() {
     // value-read half of the round-trip contract -- one ground expression
     // in data position, nothing executes; the native beside string.parse,
     // the operator precedent)
+    // 12 more for ADR-0082 stage 2, the single-line field family the two
+    // standard editors share: ui.style.field and ui.style.field.select (the
+    // demo field's styles promoted beside the helpers), the promoted
+    // arithmetic ui.field.splice / index.at / mods.plain / insertable, the
+    // computed edit-state walks ui.field.insert / backspace / delete /
+    // move, ui.field.edit (the whole dispatch, computed -- the caller's
+    // handler executes its own edit command with the triple), and
+    // ui.field.view (the field's element tree; demo.editor.view keeps its
+    // legacy tree until it migrates). demo.editor.splice / index.at /
+    // mods.plain / insertable / insert / backspace / delete / move retire
+    // with the promotion (the demo's key/down/drag/deliver rewrite onto
+    // ui.field.edit in place, so the demo count carries no refactor line)
     assert_eq!(
         entries.len(),
-        478,
+        490,
         "glossary entry count changed; update this test deliberately"
     );
 }
@@ -2146,7 +2158,7 @@ fn dbg_dump_insert_attrs() {
         .checkout
         .entities_by_value(
             crate::idents::DB_IDENT,
-            &crate::value::Value::string("demo.editor.insert".into()),
+            &crate::value::Value::string("ui.field.insert".into()),
         )
         .first()
         .expect("insert ident");

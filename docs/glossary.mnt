@@ -14280,6 +14280,502 @@ ui.view.param.of(
     end
 )
 
+// The single-line text field (ADR-0082 decision 2): the demo editor's
+// mechanics promoted to standard vocabulary -- the second-consumer rule
+// firing, the two standard editors arriving with the field. The helpers
+// are pure: the edit-state walks COMPUTE, never commit -- the caller's
+// handle clause executes its own edit command with the triple (the
+// repl.session.edit shape). The cell width is an explicit argument
+// throughout; the bundled face's uniform advance is the monospace cell
+// the geometry arithmetic runs at (ADR-0053), the wrap-aware general
+// helpers waiting for the measurement primitives (8.7).
+
+ui.style.field(
+    db.id("01a247d6-ce79-7454-919a-53766f4ae6ca")
+    db.doc([
+        text.para([
+            "The standard field's buffer style: the metric-trivial harness cell at 8px, foreground -- the field's caret, selection, and cell geometry are monospace-cell arithmetic over this face's uniform advance, so the buffer rides the same cell (",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            "; the ",
+            text.code("demo.style.field"),
+            " precedent, promoted beside the ",
+            text.code("ui.field.*"),
+            " helpers). Proportional editing waits for the in-language measurement primitives (8.7)."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face(font.harness.regular())
+    ui.style.font_size(8.0)
+    ui.style.text_color(color.foreground())
+)
+
+ui.style.field.select(
+    db.id("01a247d6-ce79-7454-919a-537775804844")
+    db.doc([
+        text.para([
+            "The standard field's selection style: tint fill, no stroke -- the highlight the field draws under its buffer text (the ",
+            text.code("demo.style.select"),
+            " precedent, promoted beside the ",
+            text.code("ui.field.*"),
+            " helpers). The theme resolves at draw time, so a theme switch recolors every selection (",
+            text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
+            ")."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.tint())
+)
+
+ui.field.splice(
+    db.id("01a247d6-ce79-7454-919a-537839cabbca")
+    db.doc([
+        text.para([
+            "The buffer edit primitive: ",
+            text.code("ui.field.splice(out, s, i, j, insertion)"),
+            " is s with the half-open grapheme range [i, j) replaced by ",
+            text.code("insertion"),
+            " -- an insertion when i = j, a deletion when ",
+            text.code("insertion"),
+            " is empty, a replacement otherwise. Out-of-range bounds clip (the ranges enumerate only what ",
+            text.code("list.at"),
+            " answers), so the predicate is total. Pure -- the ",
+            text.code("demo.editor.splice"),
+            " spelling promoted (",
+            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
+            ")."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, s, i, j, insertion]::
+        string.graphemes(gs, s)
+        string.length(n, s)
+        before = [g for range.to(k, 0, i), list.at(g, gs, k)]
+        after = [g for range.to(k, j, n), list.at(g, gs, k)]
+        string.join(head, before, "")
+        string.join(tail, after, "")
+        string.concat(left, head, insertion)
+        string.concat(out, left, tail)
+    end
+
+    test()::
+        ui.field.splice(out, "hello", 1, 3, "L")
+        test.eq("hLlo", out)
+        ui.field.splice(ins, "hello", 2, 2, ", world")
+        test.eq("he, worldllo", ins)
+        ui.field.splice(app, "hello", 5, 5, "!")
+        test.eq("hello!", app)
+        ui.field.splice(del, "hello", 1, 4, "")
+        test.eq("ho", del)
+        ui.field.splice(clip, "hello", 3, 99, "")
+        test.eq("hel", clip)
+    end
+)
+
+ui.field.index.at(
+    db.id("01a247d6-ce79-7454-919a-537910a19190")
+    db.doc([
+        text.para([
+            "The monospace caret math: ",
+            text.code("ui.field.index.at(out, x, cell, s)"),
+            " binds out to the grapheme index whose cell x lands nearest -- the count of cell boundaries b in 0..",
+            text.code("string.length(s)"),
+            " with b*cell at-or-left of x plus half a cell (round-to-nearest), so it clamps to [0, length] by construction. The stopgap over the bundled face's fixed cell; the wrap-aware general helpers wait for the measurement primitives (8.7) (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, x, cell, s]::
+        string.length(n, s)
+        limit = x + cell / 2
+        list.count(out, [b]::
+            range.to(b, 1, n + 1)
+            b * cell <= limit
+        end)
+    end
+
+    test()::
+        ui.field.index.at(i, 0.0, 8.0, "hello")
+        test.eq(i, 0)
+        ui.field.index.at(mid, 12.0, 8.0, "hello")
+        test.eq(mid, 2)
+        ui.field.index.at(left, 9.0, 8.0, "hello")
+        test.eq(left, 1)
+        ui.field.index.at(past, 999.0, 8.0, "hello")
+        test.eq(past, 5)
+    end
+)
+
+ui.field.mods.plain(
+    db.id("01a247d6-ce79-7454-919a-537a855ab588")
+    db.doc([
+        text.para([
+            "The field's chord test: succeeds iff the mods set carries no command modifier (",
+            text.link(ui.event.mod.control()),
+            " or ",
+            text.link(ui.event.mod.meta()),
+            "). Shift stays an insert -- the key text is already shifted (the W3C key-name convention); alt composes its own key text on the platforms that do. Handler policy, not protocol (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            ")."
+        ])
+    ])
+    db.schema(predicate())
+
+    [mods]::
+        try map.member(ui.event.mod.control(), mods)
+        then fail()
+        else ok()
+        end
+        try map.member(ui.event.mod.meta(), mods)
+        then fail()
+        else ok()
+        end
+    end
+
+    test()::
+        test.ok(ui.field.mods.plain({}))
+        test.ok(ui.field.mods.plain({ui.event.mod.shift()}))
+        test.fail(ui.field.mods.plain({ui.event.mod.meta()}))
+        test.fail(ui.field.mods.plain({ui.event.mod.control()}))
+    end
+)
+
+ui.field.insertable(
+    db.id("01a247d6-ce79-7454-919a-537bacac8958")
+    db.doc([
+        text.para([
+            "The insert guard: the key text is one grapheme and the mods set carries no chord modifier (",
+            text.link(ui.field.mods.plain()),
+            ") -- the key dispatch's readable spelling of its insert case."
+        ])
+    ])
+    db.schema(predicate())
+
+    [text, mods]::
+        string.length(1, text)
+        ui.field.mods.plain(mods)
+    end
+
+    test()::
+        test.ok(ui.field.insertable("x", {}))
+        test.ok(ui.field.insertable("O", {ui.event.mod.shift()}))
+        test.fail(ui.field.insertable("ab", {}))
+        test.fail(ui.field.insertable("c", {ui.event.mod.control()}))
+        test.fail(ui.field.insertable("arrow_up", {}))
+    end
+)
+
+ui.field.insert(
+    db.id("01a247d6-ce79-7454-919a-537c3ef499f7")
+    db.doc([
+        text.para([
+            "One keystroke's insertion, computed: ",
+            text.code("ui.field.insert([buffer, caret, anchor], s, c, a, text)"),
+            " replaces the selection when one exists (anchor != caret), else inserts at the caret; the caret lands after the inserted text and the anchor collapses onto it. Pure -- the caller's handler executes its edit command with the triple (the no-op suppression decides whether anything commits)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, s, c, a, text]::
+        ord.min(lo, a, c)
+        ord.max(hi, a, c)
+        string.length(w, text)
+        caret = lo + w
+        ui.field.splice(spliced, s, lo, hi, text)
+        out = [spliced, caret, caret]
+    end
+
+    test()::
+        ui.field.insert([b, c, a], "hello", 2, 2, "X")
+        test.eq("heXllo", b)
+        test.eq(3, c)
+        test.eq(3, a)
+        ui.field.insert([b2, c2, a2], "hello", 1, 3, "!")
+        test.eq("h!lo", b2)
+        test.eq(2, c2)
+        test.eq(2, a2)
+    end
+)
+
+ui.field.backspace(
+    db.id("01a247d6-ce79-7454-919a-537d9dac1749")
+    db.doc([
+        text.para([
+            "The backspace key, computed: deletes the selection when one exists, else the grapheme before the caret (a no-op at the buffer start); caret and anchor collapse to the join. Pure -- the caller's handler executes its edit command with the triple."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, s, c, a]::
+        ord.min(lo, a, c)
+        ord.max(hi, a, c)
+        try hi > lo
+        then ui.field.splice(spliced, s, lo, hi, "")
+             caret = lo
+        else try lo > 0
+             then ui.field.splice(spliced, s, lo - 1, lo, "")
+                  caret = lo - 1
+             else spliced = s
+                  caret = lo
+             end
+        end
+        out = [spliced, caret, caret]
+    end
+
+    test()::
+        ui.field.backspace([b, c, a], "hello", 5, 5)
+        test.eq("hell", b)
+        test.eq(4, c)
+        test.eq(4, a)
+        ui.field.backspace([b0, c0, a0], "hello", 0, 0)
+        test.eq("hello", b0)
+        test.eq(0, c0)
+        ui.field.backspace([b2, c2, a2], "hello", 1, 4)
+        test.eq("ho", b2)
+        test.eq(1, c2)
+    end
+)
+
+ui.field.delete(
+    db.id("01a247d6-ce79-7454-919a-537ef7d2eab8")
+    db.doc([
+        text.para([
+            "The forward-delete key, computed: deletes the selection when one exists, else the grapheme at the caret (a no-op at the buffer end); caret and anchor stay at the join. Pure -- the caller's handler executes its edit command with the triple."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, s, c, a]::
+        ord.min(lo, a, c)
+        ord.max(hi, a, c)
+        string.length(n, s)
+        try hi > lo
+        then ui.field.splice(spliced, s, lo, hi, "")
+        else try c < n
+             then ui.field.splice(spliced, s, c, c + 1, "")
+             else spliced = s
+             end
+        end
+        out = [spliced, lo, lo]
+    end
+
+    test()::
+        ui.field.delete([b, c, a], "hello", 0, 0)
+        test.eq("ello", b)
+        test.eq(0, c)
+        ui.field.delete([b5, c5, a5], "hello", 5, 5)
+        test.eq("hello", b5)
+        test.eq(5, c5)
+        ui.field.delete([b2, c2, a2], "hello", 1, 4)
+        test.eq("ho", b2)
+        test.eq(1, c2)
+    end
+)
+
+ui.field.move(
+    db.id("01a247d6-ce79-7454-919a-537f06fa3182")
+    db.doc([
+        text.para([
+            "One caret move by delta, computed -- the plain arrow keys' reading, clamped to the buffer bounds; the anchor collapses onto the caret, so plain arrows clear the selection. Pure -- the caller's handler executes its edit command with the triple."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, s, c, a, delta]::
+        string.length(n, s)
+        moved = c + delta
+        try moved < 0
+        then caret = 0
+        else try moved > n
+             then caret = n
+             else caret = moved
+             end
+        end
+        out = [s, caret, caret]
+    end
+
+    test()::
+        ui.field.move([b, c, a], "hello", 2, 4, -1)
+        test.eq("hello", b)
+        test.eq(1, c)
+        test.eq(1, a)
+        ui.field.move([b0, c0, a0], "hello", 2, 4, -9)
+        test.eq(0, c0)
+        ui.field.move([bn, cn, an], "hello", 2, 4, 99)
+        test.eq(5, cn)
+    end
+)
+
+ui.field.edit(
+    db.id("01a247d6-ce79-7454-919a-5380740706a6")
+    db.doc([
+        text.para([
+            "The field's whole dispatch, computed: ",
+            text.code("ui.field.edit([buffer, caret, anchor], s, c, a, event, cell)"),
+            " unifies the event against each shape the field handles -- ",
+            text.code("ui.event.key"),
+            " (the editing keys through the ",
+            text.code("ui.field.*"),
+            " walks, an insertable grapheme, anything else a no-op), ",
+            text.code("ui.event.pointer.down"),
+            " (the caret placed at the point, the anchor collapsed -- the press starts a fresh selection), ",
+            text.code("ui.event.pointer.move"),
+            " (the selection extended, the anchor staying where the press put it) -- with the catch-all no-op as the final else (the release inside the grab, the click it commits, the focus pairs). Pure: the triple is the caller's edit command's payload -- one handler run, one command, the no-op suppression deciding whether anything commits. The press's ",
+            text.code("ui.focus"),
+            " send is the caller's (the click-to-focus policy, ",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            " decision 4) -- this walk performs nothing."
+        ])
+        text.para([
+            "One clause, on purpose: the dispatch is a try chain, single-solution by construction -- a multi-clause search would enumerate every matching clause, and the caller's command execution per solution would multiply commits (the ",
+            text.code("demo.editor.deliver"),
+            " discipline, ",
+            text.link("adr/0048-code-in-db-landing.md", ["ADR-0048, stage 2"]),
+            ")."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, s, c, a, ev, cell]::
+        try ev = ui.event.key(text, mods)
+        then
+            try text = "backspace"
+            then ui.field.backspace(out, s, c, a)
+            else try text = "delete"
+                 then ui.field.delete(out, s, c, a)
+                 else try text = "arrow_left"
+                      then ui.field.move(out, s, c, a, -1)
+                      else try text = "arrow_right"
+                           then ui.field.move(out, s, c, a, 1)
+                           else try ui.field.insertable(text, mods)
+                                then ui.field.insert(out, s, c, a, text)
+                                else out = [s, c, a]
+                                end
+                           end
+                      end
+                 end
+            end
+        else try ev = ui.event.pointer.down(ui.position(px, _))
+             then
+                 ui.field.index.at(i, px, cell, s)
+                 out = [s, i, i]
+             else try ev = ui.event.pointer.move(ui.position(mx, _))
+                  then
+                      ui.field.index.at(j, mx, cell, s)
+                      out = [s, j, a]
+                  else out = [s, c, a]
+                  end
+             end
+        end
+    end
+
+    test()::
+        ui.field.edit([b, c, a], "he", 2, 2, ui.event.key("l", {}), 8.0)
+        test.eq("hel", b)
+        test.eq(3, c)
+        ui.field.edit([b2, c2, a2], "hel", 3, 3, ui.event.key("backspace", _), 8.0)
+        test.eq("he", b2)
+        test.eq(2, c2)
+        ui.field.edit([b3, c3, a3], "he", 2, 2, ui.event.key("c", {ui.event.mod.control()}), 8.0)
+        test.eq("he", b3)
+        test.eq(2, c3)
+        ui.field.edit([b4, c4, a4], "he", 1, 1, ui.event.pointer.down(ui.position(10.0, 0.0)), 8.0)
+        test.eq("he", b4)
+        test.eq(1, c4)
+        test.eq(1, a4)
+        ui.field.edit([b5, c5, a5], "hello world", 1, 1, ui.event.pointer.move(ui.position(36.0, 0.0)), 8.0)
+        test.eq("hello world", b5)
+        test.eq(5, c5)
+        test.eq(1, a5)
+        ui.field.edit([b6, c6, a6], "he", 2, 2, ui.event.focus.gained(), 8.0)
+        test.eq("he", b6)
+        test.eq(2, c6)
+        test.eq(2, a6)
+    end
+)
+
+ui.field.view(
+    db.id("01a247d6-ce79-7454-919a-538117536c24")
+    db.doc([
+        text.para([
+            "The field's element tree, computed: one editing section -- the capture set naming what it handles, the ",
+            text.code("ui.section.caret"),
+            " prop placing the compositor's caret bar at the caret index's cell, vertically centered in the band -- with the selection rect (anchor != caret) drawn under the buffer text. All geometry is monospace-cell arithmetic over the given ",
+            text.code("cell"),
+            " width; the prop rides unconditionally, the focus gate deciding visibility (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            "). Pure. The caller paints its own frame background (the chrome-paints-its-frame-background convention, ",
+            text.link("adr/0057-screen-chrome-drop-shadow.md", ["ADR-0057"]),
+            ") and supplies the styles: the buffer text through ",
+            text.link(ui.style.field()),
+            ", the selection through ",
+            text.link(ui.style.field.select()),
+            " by default -- the two standard editors' spelling (",
+            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
+            "); ",
+            text.code("demo.editor.view"),
+            " keeps its legacy tree until it migrates."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, s, c, a, cell, w, h, text_style, sel_style]::
+        ord.min(lo, a, c)
+        ord.max(hi, a, c)
+        cx = c * cell
+        sx = lo * cell
+        span = hi - lo
+        sw = span * cell
+        dy = h - cell
+        ty = dy / 2
+        out = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+                )
+                ui.section.caret() => ui.caret(ui.position(cx, ty), cell)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(sx, ty)
+                    ui.rect.size() => ui.size(sw, cell)
+                    ui.rect.style() => sel_style
+                })
+                ui.text({
+                    ui.text.position() => ui.position(4.0, ty)
+                    ui.text.style() => text_style
+                }, s)
+            ]
+        )
+    end
+
+    test()::
+        ui.field.view(
+            tree, "hello", 1, 3, 8.0, 240.0, 16.0,
+            ui.style.field(), ui.style.field.select()
+        )
+        ui.section(props, children) = tree
+        map.get(ok(ui.capture(kinds)), props, ui.section.capture())
+        test.eq(
+            {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()},
+            kinds
+        )
+        map.get(ok(ui.caret(cp, ch)), props, ui.section.caret())
+        test.eq(cp, ui.position(8.0, 4.0))
+        test.eq(ch, 8.0)
+        children = [sel, txt]
+        ui.rect(rprops) = sel
+        map.get(ok(ui.size(16.0, 8.0)), rprops, ui.rect.size())
+        ui.text(tprops, ts) = txt
+        test.eq("hello", ts)
+        map.get(ok(ui.position(4.0, 4.0)), tprops, ui.text.position())
+    end
+)
+
 ui.view.render(
     db.id("01a1fb3b-569b-719d-a96c-5c0cfc8ba689")
     db.doc([
