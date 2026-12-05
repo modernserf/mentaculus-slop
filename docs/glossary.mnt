@@ -7885,6 +7885,59 @@ string.parse.goal(
     db.shape([box(), list.of(string())])
 )
 
+string.parse.value(
+    db.doc([
+        text.para([
+            "Source text to the value it denotes: ",
+            text.code("string.parse.value(value, source)"),
+            " is the value-read half of the round-trip contract (",
+            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
+            " decision 1) -- the sibling of ",
+            text.link(string.parse()),
+            "'s goal and definition forms. Pure, deterministic, exactly one solution for string input; the outcome is a value -- the ADR-0028 checked-decode reading -- so callers branch on it without losing the solution: parse failure is an expected condition, never a throw. A non-string input throws db.error.type_mismatch."
+        ])
+        text.para([
+            "The buffer is one expression in data position: code is data, nothing executes -- ",
+            text.code("ui.screen.navigate(demo.board(), {})"),
+            " denotes the command box. A buffer whose lowering computes -- infix arithmetic, comprehensions, splats (the ADR-0013 hoists) -- fails invalid; the operator box's data spelling is the prefix box-head form ",
+            text.code("+(1, 2)"),
+            ", the printer's canonical rendering. The buffer must be ground -- free names and ",
+            text.code("_"),
+            " fail invalid (stored values are always ground); clause literals are values and stand, their internal variables the clause's own. The result union: ",
+            text.code("ok(value)"),
+            " or ",
+            text.code("fail(db.error.parse.incomplete(message, span))"),
+            " / ",
+            text.code("fail(db.error.parse.invalid(message, span))"),
+            " -- the classification shared with ",
+            text.link(string.parse()),
+            ". Lowering runs against a snapshot of the ident table -- resolution is the pure read of committed state, and parse records nothing. The editors' validation and the round-trip property's value direction (",
+            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
+            ")."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        string.parse.value(r, "ui.screen.navigate(value.view(), {})")
+        ok(v) = r
+        box(v)
+        string.render(src, v)
+        string.parse.value(rp, src)
+        ok(v) = rp
+        string.parse.value(ri, "foo(")
+        fail(db.error.parse.incomplete(_, _)) = ri
+        string.parse.value(rinv, "foo(1))")
+        fail(db.error.parse.invalid(_, _)) = rinv
+        string.parse.value(rc, "1 + 2")
+        fail(db.error.parse.invalid(_, _)) = rc
+        string.parse.value(rg, "some.free.name")
+        fail(db.error.parse.invalid(_, _)) = rg
+        string.parse.value(rt, "1 2")
+        fail(db.error.parse.invalid(_, _)) = rt
+    end
+)
+
 string.render(
     db.doc([
         text.para([

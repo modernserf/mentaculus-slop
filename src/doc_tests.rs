@@ -1567,9 +1567,13 @@ fn glossary_entry_count() {
     // data: db.entity.view.data_lines (the data-column band wrapper the
     // row walk packs) -- db.entity.view and db.entity.view.row_sections
     // reshape in place, so the count carries no refactor line for them
+    // 1 more for ADR-0082, the basic editors: string.parse.value (the
+    // value-read half of the round-trip contract -- one ground expression
+    // in data position, nothing executes; the native beside string.parse,
+    // the operator precedent)
     assert_eq!(
         entries.len(),
-        477,
+        478,
         "glossary entry count changed; update this test deliberately"
     );
 }

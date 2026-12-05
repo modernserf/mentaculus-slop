@@ -78,6 +78,12 @@ pub enum LowerError {
     /// head has no (name, arity) store key (ADR-0022(e)), so it cannot
     /// define. Expression position is fine (inert headful data).
     BareHeadDefinition,
+    /// A value-position buffer that computes rather than denotes (ADR-0082
+    /// decision 1): infix arithmetic, comprehensions, and splats hoist
+    /// predicates (ADR-0013's sugar) — they evaluate, so they are not
+    /// values. The operator box's data spelling is the prefix box-head form
+    /// (`+(1, 2)` — the printer's canonical rendering), not the infix one.
+    ComputingTerm,
 }
 
 impl std::fmt::Display for LowerError {
@@ -92,6 +98,12 @@ impl std::fmt::Display for LowerError {
             Self::ProvideShape(reason) => write!(f, "malformed provide: {reason}"),
             Self::BareHeadDefinition => {
                 write!(f, "bare-headed clause literal cannot be defined")
+            }
+            Self::ComputingTerm => {
+                write!(
+                    f,
+                    "the expression computes rather than denotes: operator arithmetic, comprehensions, and splats are not values"
+                )
             }
         }
     }
@@ -129,6 +141,26 @@ pub fn lower(
 pub fn lower_term(item: &Spanned<Ast>, idents: &mut Idents) -> Result<Term, LowerError> {
     let mut lw = Lowerer::new(idents);
     lw.lower_expr(item)
+}
+
+/// Lower a single item in **value position** — the value-read parse's
+/// lowering (ADR-0082 decision 1): expression lowering with the sugar
+/// tightened. The value read admits no computing terms — a buffer whose
+/// lowering hoists a predicate (infix arithmetic, comprehension collect,
+/// splat) evaluates rather than denotes, so it errors
+/// [`LowerError::ComputingTerm`] instead of lowering to a fresh variable.
+/// The operator box's data spelling is the prefix box-head form (`+(1, 2)`,
+/// the printer's canonical rendering); infix `1 + 2` is the splat sugar and
+/// computes. Groundness is the caller's check (materialize + the walk over
+/// the materialized value — a clause literal's internal variables are its
+/// own, the clause value itself ground).
+pub fn lower_value_term(item: &Spanned<Ast>, idents: &mut Idents) -> Result<Term, LowerError> {
+    let mut lw = Lowerer::new(idents);
+    let term = lw.lower_expr(item)?;
+    if !lw.hoisted.is_empty() {
+        return Err(LowerError::ComputingTerm);
+    }
+    Ok(term)
 }
 
 struct Lowerer<'t> {

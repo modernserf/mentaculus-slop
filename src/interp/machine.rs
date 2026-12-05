@@ -1976,6 +1976,11 @@ impl Machine {
             // derivation surface (ADR-0023(b)'s create-by-writing rule) the
             // repl.session.define batch resolves entity ids with. Both pure.
             ("string.parse", 2) => builtins::string_parse(self, args, cont),
+            // The value-read half (ADR-0082 decision 1): source text → the
+            // value it denotes — one ground expression in data position,
+            // nothing executes; ok(value) / the structured parse-error
+            // values. Pure, beside its string.parse siblings.
+            ("string.parse.value", 2) => builtins::string_parse_value(self, args, cont),
             ("uuid.derive", 2) => builtins::uuid_derive(self, args, cont),
             // The bytes operation family (stdlib.md "Bytes", ADR-0028):
             // byte-indexed accessors plus the hex/base64 interchange
@@ -8159,6 +8164,245 @@ span.b(
         // An unknown name in a goal parses fine (the v5 derivation resolves
         // it; dispatch would throw does-not-exist at run time).
         let _ = ok_form(string_parse_on(&mut a, "never.defined(1)"));
+    }
+
+    /// Drive `string.parse.value` directly: build the call terms, invoke the
+    /// builtin, return the ok/fail result value (or the throw).
+    fn string_parse_value_on(m: &mut Machine, src: &str) -> Result<Value, Value> {
+        let out = VarId::fresh();
+        let args = vec![
+            Term::Var {
+                name: Some("r".into()),
+                id: out.clone(),
+            },
+            Term::Str(src.to_string()),
+        ];
+        match builtins::string_parse_value(m, &args, None) {
+            Flow::Proceed => m
+                .subst
+                .get(&out)
+                .cloned()
+                .ok_or_else(|| Value::string("unbound result".into())),
+            Flow::Fail => Err(Value::string("predicate failed".into())),
+            Flow::Throw(v) => Err(v),
+            Flow::Cancelled => Err(Value::string("cancelled".into())),
+            Flow::Choice(_) => panic!("string.parse.value is deterministic"),
+        }
+    }
+
+    /// Render a value through `string.render` on the machine (the value term
+    /// bound into the substitution).
+    fn render_src(m: &mut Machine, v: &Value) -> String {
+        let out = VarId::fresh();
+        let src_var = VarId::fresh();
+        m.subst.insert(out.clone(), v.clone());
+        let args = vec![
+            Term::Var {
+                name: Some("s".into()),
+                id: src_var.clone(),
+            },
+            Term::Var {
+                name: Some("v".into()),
+                id: out,
+            },
+        ];
+        match builtins::string_render(m, &args, None) {
+            Flow::Proceed => {}
+            _ => panic!("string.render failed for {v:?}"),
+        }
+        let ValueData::String(s) = &*m.subst[&src_var].0 else {
+            panic!("string.render bound a non-string")
+        };
+        s.clone()
+    }
+
+    #[test]
+    fn string_parse_value_denotes_data() {
+        // ADR-0082 decision 1: the buffer is one ground expression in data
+        // position — boxes, lists, maps, operator boxes in the prefix
+        // box-head form, clause literals (their internals are their own),
+        // and comparisons (inert operator boxes in expression position,
+        // ADR-0012). Nothing executes.
+        let mut m = Machine::new();
+        let v = ok_form(string_parse_value_on(&mut m, "foo(1, \"a\")"));
+        assert_eq!(
+            v,
+            Value::box_(
+                crate::idents::id("foo"),
+                vec![Value::int(1), Value::string("a".into())]
+            )
+        );
+        let v = ok_form(string_parse_value_on(&mut m, "[1, [2, 3], \"x\"]"));
+        assert_eq!(
+            v,
+            Value::list(vec![
+                Value::int(1),
+                Value::list(vec![Value::int(2), Value::int(3)]),
+                Value::string("x".into()),
+            ])
+        );
+        let v = ok_form(string_parse_value_on(&mut m, "+(1, 2)"));
+        assert_eq!(
+            v,
+            Value::box_(crate::idents::id("+"), vec![Value::int(1), Value::int(2)])
+        );
+        // Comparisons are inert boxes in expression position (ADR-0012) —
+        // and unlike infix arithmetic they hoist nothing, so the buffer is
+        // a value: the operator box as data.
+        let v = ok_form(string_parse_value_on(&mut m, "1 = 2"));
+        assert_eq!(
+            v,
+            Value::box_(crate::idents::id("="), vec![Value::int(1), Value::int(2)])
+        );
+        // A clause literal is a value (code is data); its internal variables
+        // are the clause's own — the walk stops at the clause head.
+        let v = ok_form(string_parse_value_on(&mut m, "[x]:: x = 1 end"));
+        let ValueData::Box { id, .. } = &*v.0 else {
+            panic!("expected the clause box, got {v:?}")
+        };
+        assert_eq!(*id, crate::idents::CLAUSE);
+        // The editors' workflow buffer: the command box — the head resolves
+        // through the ident table's derivation (ADR-0023's v5 fallback; the
+        // machine's own table stays unrecorded — purity — so the name
+        // comparison is against the derivation constant), params an empty
+        // map.
+        let v = ok_form(string_parse_value_on(
+            &mut m,
+            "ui.screen.navigate(demo.board(), {})",
+        ));
+        assert_eq!(
+            v,
+            Value::box_(
+                crate::idents::id("ui.screen.navigate"),
+                vec![
+                    Value::box_(crate::idents::id("demo.board"), Vec::new()),
+                    Value::map(im::OrdMap::new())
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn string_parse_value_rejects_computing_and_unground_buffers() {
+        // Infix arithmetic hoists and computes (the ADR-0013 sugar) — not a
+        // value; the data spelling is +(1, 2). Free names and _ have no
+        // denotation to save. One expression per buffer. The classification
+        // rides string.parse's: incomplete stays incomplete.
+        let mut m = Machine::new();
+        let case = fail_case(string_parse_value_on(&mut m, "1 + 2"));
+        let ValueData::Box { id, items } = &*case.0 else {
+            panic!("expected the error case, got {case:?}")
+        };
+        assert_eq!(*id, crate::idents::id("db.error.parse.invalid"));
+        let ValueData::String(msg) = &*items[0].0 else {
+            panic!("expected the message slot")
+        };
+        assert!(msg.contains("computes rather than denotes"), "{msg}");
+        // A small unwrapper: the fail value's error case head.
+        let case_head = |r: Result<Value, Value>| -> uuid::Uuid {
+            let v = fail_case(r);
+            let ValueData::Box { id, .. } = &*v.0 else {
+                panic!("expected the error case box, got {v:?}")
+            };
+            *id
+        };
+        let case = string_parse_value_on(&mut m, "@string.concat(s, \"a\")");
+        assert_eq!(case_head(case), crate::idents::id("db.error.parse.invalid"));
+        for src in ["foo", "_", "[x for range.to(x, 1, 3)]"] {
+            let head = case_head(string_parse_value_on(&mut m, src));
+            assert_eq!(
+                head,
+                crate::idents::id("db.error.parse.invalid"),
+                "unground buffer {src:?}"
+            );
+        }
+        // One value per buffer; the empty buffer has none.
+        for src in ["1 2", ""] {
+            let head = case_head(string_parse_value_on(&mut m, src));
+            assert_eq!(
+                head,
+                crate::idents::id("db.error.parse.invalid"),
+                "buffer {src:?}"
+            );
+        }
+        // The classification is shared with string.parse.
+        let head = case_head(string_parse_value_on(&mut m, "foo("));
+        assert_eq!(head, crate::idents::id("db.error.parse.incomplete"));
+        let head = case_head(string_parse_value_on(&mut m, "foo(1))"));
+        assert_eq!(head, crate::idents::id("db.error.parse.invalid"));
+        // Non-string input throws (string.parse's discipline).
+        let out = VarId::fresh();
+        let args = vec![
+            Term::Var {
+                name: Some("r".into()),
+                id: out,
+            },
+            Term::Int(7),
+        ];
+        assert!(matches!(
+            builtins::string_parse_value(&mut m, &args, None),
+            Flow::Throw(_)
+        ));
+    }
+
+    #[test]
+    fn string_parse_value_is_deterministic_and_pure() {
+        // The string.parse pin, restated: identical source parses to an
+        // identical value, and parsing records nothing — the ident snapshot
+        // absorbs the derivation.
+        let mut a = Machine::new();
+        let mut b = Machine::new();
+        let va = ok_form(string_parse_value_on(&mut a, "never.defined(1, [])"));
+        let vb = ok_form(string_parse_value_on(&mut b, "never.defined(1, [])"));
+        assert_eq!(va, vb);
+        assert_eq!(a.idents.resolve("never.defined"), None);
+    }
+
+    #[test]
+    fn string_render_round_trips_through_string_parse_value() {
+        // The value-read half closes the round trip in-language (ADR-0082
+        // decision 1): string.render's canonical form re-parses to the same
+        // value — every ground value kind. Clause values stay the standing
+        // render exemption (their internal varrefs are not source-writable,
+        // ADR-0030); the id-carrying-varref and <box:id> exemptions apply
+        // as everywhere.
+        let mut m = Machine::new();
+        let mut map = im::OrdMap::new();
+        map.insert(Value::int(1), Some(Value::string("one".into())));
+        map.insert(Value::string("k".into()), None);
+        let cases: Vec<Value> = vec![
+            Value::int(-7),
+            Value::float(2.5),
+            Value::string("say \"hi\"".into()),
+            Value::bytes([0x00, 0xff]),
+            Value::list(vec![
+                Value::int(1),
+                Value::list(vec![Value::string("a b".into())]),
+            ]),
+            Value::map(map),
+            Value::box_(
+                crate::idents::id("string.concat"),
+                vec![
+                    Value::box_(crate::idents::id("ok"), vec![]),
+                    Value::string("x".into()),
+                ],
+            ),
+            // The operator box's data spelling is the prefix box-head form
+            // — the printer's canonical rendering, which re-parses as data.
+            Value::box_(
+                crate::idents::id("+"),
+                vec![Value::float(1.0), Value::float(2.0)],
+            ),
+            {
+                let id = m.idents.register("foo-bar");
+                Value::box_(id, vec![Value::int(1)])
+            },
+        ];
+        for v in &cases {
+            let src = render_src(&mut m, v);
+            let parsed = ok_form(string_parse_value_on(&mut m, &src));
+            assert_eq!(&parsed, v, "round trip drifted for {src:?}");
+        }
     }
 
     #[test]

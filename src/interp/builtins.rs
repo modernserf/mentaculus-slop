@@ -298,6 +298,12 @@ pub const HEAD_NAMES: &[&str] = &[
     // lowering collision check and the printer seeding like its write-
     // style sibling.
     "string.parse",
+    // The value-read half (ADR-0082 decision 1): source text → the value it
+    // denotes — one ground expression in data position, nothing executes.
+    // ok(value) / the structured parse-error values; pure. The editors'
+    // validation, the round-trip contract's value direction closed
+    // in-language.
+    "string.parse.value",
     // The language surface of ADR-0023(b)'s derivation: uuid.derive(out,
     // name) binds out to the name's UUIDv5 derivation — the id every
     // unrecorded name resolves to (create-by-writing formalized; the
@@ -3280,6 +3286,108 @@ pub fn string_parse(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flo
     // The ok/fail wrapper (ADR-0028's checked-decode reading): the outcome is
     // a value, so callers branch on it without losing the solution.
     unify_out(m, &args[0], ok_value(result))
+}
+
+/// Groundness of a materialized value (ADR-0082 decision 1): no variable
+/// references anywhere — a free name or `_` has no denotation to save
+/// (stored values are always ground). A **clause value** is the marked
+/// exception: the `clause` box's internals (params, predicates, capture
+/// pairs) are the clause's own variables — detached trail varrefs are
+/// exactly the stored clause shape apply expects — so the walk stops at the
+/// clause head. Id-carrying varrefs elsewhere (engine-constructed data,
+/// never source-writable — the ADR-0030 round-trip exemption) are rejected
+/// like any variable: source cannot have produced them.
+fn value_is_ground(v: &Value) -> bool {
+    match &*v.0 {
+        ValueData::Var { .. } => false,
+        ValueData::Box { id, items } => {
+            if *id == crate::idents::CLAUSE {
+                true
+            } else {
+                items.iter().all(value_is_ground)
+            }
+        }
+        ValueData::Map(m) => m
+            .iter()
+            .all(|(k, mv)| value_is_ground(k) && mv.as_ref().is_none_or(|v| value_is_ground(v))),
+        _ => true,
+    }
+}
+
+/// `string.parse.value/2` — `string.parse.value(value, source)` (ADR-0082
+/// decision 1): the value-read half of the round-trip contract, the sibling
+/// of `string.parse`'s goal/definition forms. Pure, deterministic, exactly
+/// one solution for string input; the outcome is a value — `ok(v)` /
+/// `fail(db.error.parse.incomplete|invalid(message, span))`, the
+/// classification shared with `string.parse` — so callers branch on it
+/// without losing the solution. A non-string input throws `type_mismatch`
+/// (string.parse's discipline).
+///
+/// The buffer is **one expression in data position**: code is data, nothing
+/// executes — `ui.screen.navigate(demo.board(), {})` denotes the command
+/// box. A buffer whose lowering computes (infix arithmetic, comprehensions,
+/// splats — the ADR-0013 hoists) fails invalid; the operator box's data
+/// spelling is the prefix box-head form `+(1, 2)`, the printer's canonical
+/// rendering. The buffer must be **ground** — free names and `_` fail
+/// invalid (stored values are always ground); clause literals are values
+/// and stand (their internal variables are the clause's own). Lowering runs
+/// against a SNAPSHOT of the ident table — parse records nothing.
+pub fn string_parse_value(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let sv = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::String(src) = &*sv.0 else {
+        return Flow::Throw(type_mismatch("string", sv.type_name()));
+    };
+    let len = src.len();
+    let invalid = |message: String| parse_fail(false, &message, 0, len);
+    // 1. Parse — the first error's classification is the buffer's (the
+    //    string.parse discipline; recovery is engine behavior).
+    let items = match crate::parser::parse_top(src) {
+        Ok(items) => items,
+        Err(errors) => {
+            let e = &errors[0];
+            return unify_out(
+                m,
+                &args[0],
+                parse_fail(e.incomplete, &e.message, e.span.start, e.span.end),
+            );
+        }
+    };
+    // 2. One expression per buffer — a list or map literal is one item, two
+    //    space-separated terms are two.
+    if items.len() != 1 {
+        return unify_out(
+            m,
+            &args[0],
+            invalid("one value per buffer: the buffer is one expression in data position".into()),
+        );
+    }
+    // 3. Lower in value position against the ident snapshot — computing
+    //    buffers error here (ComputingTerm), lowering errors are
+    //    invalid-class parse failures like string.parse's.
+    let mut idents = m.idents.clone();
+    let term = match crate::interp::lower::lower_value_term(&items[0], &mut idents) {
+        Ok(term) => term,
+        Err(e) => return unify_out(m, &args[0], invalid(e.to_string())),
+    };
+    // 4. Materialize (the printer round-trip path) and require groundness.
+    let Some(value) = materialize(&Subst::default(), &term) else {
+        return unify_out(
+            m,
+            &args[0],
+            invalid("the value exceeds the data grammar (a bindable map key)".into()),
+        );
+    };
+    if !value_is_ground(&value) {
+        return unify_out(
+            m,
+            &args[0],
+            invalid("the value must be ground: free names and _ have no denotation to save".into()),
+        );
+    }
+    unify_out(m, &args[0], ok_value(value))
 }
 
 /// `uuid.derive/2` — `uuid.derive(out, name)` (ADR-0063 decision 5): the
