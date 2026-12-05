@@ -784,7 +784,13 @@ demo.inspector.select.click(
         text.para([
             "The select half's dispatch: ",
             text.code("demo.inspector.select.click(s, cx, cy)"),
-            " -- pick (y 224-248, x 12-44) executes ",
+            " -- the create row (y 196-220) mints at the call site and executes ",
+            text.code("demo.morph.new.value"),
+            " / ",
+            text.code("demo.morph.new.entity"),
+            " / ",
+            text.code("demo.morph.edit"),
+            " (edit on the selection; the create gestures need nothing); pick (y 224-248, x 12-44) executes ",
             text.code("demo.morph.pickup"),
             " on the selection; copy (x 46-82) mints the fresh entity at the call site -- ",
             text.code("uuid.now"),
@@ -798,22 +804,43 @@ demo.inspector.select.click(
     db.schema(predicate())
 
     [s, cx, cy]::
-        try cy < 224.0
+        try cy < 196.0
         then ok()
-        else try db.datom(s, ui.screen.selected(), sel)
-             then try cy < 248.0
-                  then try cx < 44.0
-                       then db.command.execute(_, demo.morph.pickup(sel))
-                       else try cx < 82.0
-                            then
-                                uuid.now(n)
-                                db.command.execute(_, demo.morph.copy(sel, n))
-                            else db.command.execute(_, demo.morph.close(sel))
+        else try cy < 220.0
+             then
+                 // the create row: the gestures mint at the call site and
+                 // hand off to browse (the commands retract the mode)
+                 try cx < 50.0
+                 then
+                     uuid.now(n)
+                     db.command.execute(_, demo.morph.new.value(s, n))
+                 else try cx < 94.0
+                      then
+                          uuid.now(n)
+                          db.command.execute(_, demo.morph.new.entity(s, n))
+                      else try db.datom(s, ui.screen.selected(), sel)
+                           then
+                               uuid.now(n)
+                               db.command.execute(_, demo.morph.edit(sel, n))
+                           else fail()
+                           end
+                      end
+                 end
+             else try cy < 248.0
+                  then try db.datom(s, ui.screen.selected(), sel)
+                       then try cx < 44.0
+                            then db.command.execute(_, demo.morph.pickup(sel))
+                            else try cx < 82.0
+                                 then
+                                     uuid.now(n)
+                                     db.command.execute(_, demo.morph.copy(sel, n))
+                                 else db.command.execute(_, demo.morph.close(sel))
+                                 end
                             end
+                       else fail()
                        end
                   else ok()
                   end
-             else fail()
              end
         end
     end
@@ -937,7 +964,7 @@ demo.inspector.select_half(
         text.para([
             "The select half's content: ",
             text.code("demo.inspector.select_half(texts, secs, morph, s)"),
-            " -- the selected morph's read-only presentation and the actions. Presented: the value in ",
+            " -- the selected morph's read-only presentation and the actions. The create row (y 196-220: value x 12-50, entity x 52-94, edit x 96-124) mounts the ADR-0082 editors -- value/entity always enabled in select mode (the create gestures start from nothing), edit enabled on a selection. Presented: the value in ",
             text.code("string.render"),
             " canonical form (the source view's cell convention), the view by ",
             text.code("db.ident"),
@@ -993,6 +1020,9 @@ demo.inspector.select_half(
             then plabel = "put"
             else plabel = "pick"
             end
+            demo.inspector.button(value_sec, "value", 12.0, y, 38.0, ok())
+            demo.inspector.button(entity_sec, "entity", 52.0, y, 42.0, ok())
+            demo.inspector.button(edit_sec, "edit", 96.0, y, 28.0, ok())
             demo.inspector.button(pick_sec, plabel, 12.0, y + 28.0, 32.0, ok())
             demo.inspector.button(copy_sec, "copy", 46.0, y + 28.0, 36.0, ok())
             demo.inspector.button(close_sec, "close", 84.0, y + 28.0, 40.0, ok())
@@ -1018,8 +1048,13 @@ demo.inspector.select_half(
                     ui.text.style() => demo.style.body()
                 }, geo2)
             ]
-            secs = [pick_sec, copy_sec, close_sec]
+            secs = [value_sec, entity_sec, edit_sec, pick_sec, copy_sec, close_sec]
         else
+            // the create row stays enabled with nothing selected -- the
+            // create gestures start from nothing; only edit needs a selection
+            demo.inspector.button(value_sec, "value", 12.0, y, 38.0, ok())
+            demo.inspector.button(entity_sec, "entity", 52.0, y, 42.0, ok())
+            demo.inspector.button(edit_sec, "edit", 96.0, y, 28.0, fail())
             demo.inspector.button(pick_sec, "pick", 12.0, y + 28.0, 32.0, fail())
             demo.inspector.button(copy_sec, "copy", 46.0, y + 28.0, 36.0, fail())
             demo.inspector.button(close_sec, "close", 84.0, y + 28.0, 40.0, fail())
@@ -1029,7 +1064,7 @@ demo.inspector.select_half(
                     ui.text.style() => demo.style.body()
                 }, "nothing selected")
             ]
-            secs = [pick_sec, copy_sec, close_sec]
+            secs = [value_sec, entity_sec, edit_sec, pick_sec, copy_sec, close_sec]
         end
     end
 )
@@ -1206,6 +1241,226 @@ demo.morph.copy(
         db.command.execute(_, demo.morph.copy(src, dst3))
         test.ok(db.datom(dst3, ui.morph.parent(), s))
         test.ok(db.datom(dst3, ui.morph.position(), point(112.0, 112.0)))
+    end
+)
+
+demo.morph.new.value(
+    db.id("01a2400a-0000-7000-8000-0000000000e1")
+    db.doc([
+        text.para([
+            "Create a value editor: ",
+            text.code("demo.morph.new.value(screen, new)"),
+            " asserts the five required morph attrs on the fresh entity new -- value ",
+            text.code("[]"),
+            ", view ",
+            text.code("value.editor()"),
+            ", parent the screen, a cascading position (the screen's origin offset by 20 logical pixels per editor morph already mounted there), a one-band size -- selects it, and retracts ",
+            text.code("ui.screen.mode"),
+            ": the mode handoff (",
+            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
+            " decision 5) -- select mode masks view-bound events for every morph but the palette, so a fresh editor is untypeable until browse returns; the create gesture IS the enter-editing gesture. The fresh entity is minted at the call site (",
+            text.code("uuid.now"),
+            " is an effect and the batch clause is pure -- the ",
+            text.link(demo.morph.copy()),
+            " rule). The count is a pure read of the checkout."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), ui.morph()])
+
+    db.command.batch(batch, screen, new)::
+        n1 = [1 for db.datom(em, ui.morph.parent(), screen), db.datom(em, ui.morph.view(), value.editor())]
+        n2 = [1 for db.datom(em, ui.morph.parent(), screen), db.datom(em, ui.morph.view(), db.entity.editor())]
+        list.length(nv1, n1)
+        list.length(nv2, n2)
+        n = nv1 + nv2
+        db.datom(screen, ui.screen.origin(), point(ox, oy))
+        px = ox + 12.0 + 20.0 * n
+        py = oy + 12.0 + 20.0 * n
+        datoms = [
+            [db.op.assert(), new, ui.morph.value(), []]
+            [db.op.assert(), new, ui.morph.view(), value.editor()]
+            [db.op.assert(), new, ui.morph.parent(), screen]
+            [db.op.assert(), new, ui.morph.position(), point(px, py)]
+            [db.op.assert(), new, ui.morph.size(), size(260.0, 16.0)]
+        ]
+        try db.datom(screen, ui.screen.selected(), old)
+        then
+            list.append(
+                sel_moves,
+                datoms,
+                [
+                    [db.op.retract(), screen, ui.screen.selected(), old]
+                    [db.op.assert(), screen, ui.screen.selected(), new]
+                ]
+            )
+        else list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), new]])
+        end
+        try db.datom(screen, ui.screen.mode(), old_mode)
+        then list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
+        else batch = sel_moves
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
+        uuid.now(n)
+        db.command.execute(_, demo.morph.new.value(s, n))
+        test.ok(db.datom(n, ui.morph.value(), []))
+        test.ok(db.datom(n, ui.morph.view(), value.editor()))
+        test.ok(db.datom(n, ui.morph.parent(), s))
+        test.ok(db.datom(n, ui.morph.size(), size(260.0, 16.0)))
+        test.ok(db.datom(s, ui.screen.selected(), n))
+        // the mode handoff: the create retracts select mode
+        test.fail(db.datom(s, ui.screen.mode(), _))
+        // the cascade: a second editor mounts 20 logical pixels down-right
+        uuid.now(n2)
+        db.command.execute(_, demo.morph.new.value(s, n2))
+        db.datom(n2, ui.morph.position(), point(p2x, p2y))
+        db.datom(n, ui.morph.position(), point(p1x, p1y))
+        test.eq(p2x, p1x + 20.0)
+        test.eq(p2y, p1y + 20.0)
+    end
+)
+
+demo.morph.new.entity(
+    db.id("01a2400a-0000-7000-8000-0000000000e2")
+    db.doc([
+        text.para([
+            "Create an entity editor: ",
+            text.code("demo.morph.new.entity(screen, new)"),
+            " -- ",
+            text.link(demo.morph.new.value()),
+            "'s skeleton with view ",
+            text.code("db.entity.editor()"),
+            " and value the minted UUID itself: a fresh unnamed entity, the editor its first presentation (",
+            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
+            "). Selection, the cascade, and the mode handoff ride as in the value skeleton."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), ui.morph()])
+
+    db.command.batch(batch, screen, new)::
+        n1 = [1 for db.datom(em, ui.morph.parent(), screen), db.datom(em, ui.morph.view(), value.editor())]
+        n2 = [1 for db.datom(em, ui.morph.parent(), screen), db.datom(em, ui.morph.view(), db.entity.editor())]
+        list.length(nv1, n1)
+        list.length(nv2, n2)
+        n = nv1 + nv2
+        db.datom(screen, ui.screen.origin(), point(ox, oy))
+        px = ox + 12.0 + 20.0 * n
+        py = oy + 12.0 + 20.0 * n
+        datoms = [
+            [db.op.assert(), new, ui.morph.value(), new]
+            [db.op.assert(), new, ui.morph.view(), db.entity.editor()]
+            [db.op.assert(), new, ui.morph.parent(), screen]
+            [db.op.assert(), new, ui.morph.position(), point(px, py)]
+            [db.op.assert(), new, ui.morph.size(), size(320.0, 16.0)]
+        ]
+        try db.datom(screen, ui.screen.selected(), old)
+        then
+            list.append(
+                sel_moves,
+                datoms,
+                [
+                    [db.op.retract(), screen, ui.screen.selected(), old]
+                    [db.op.assert(), screen, ui.screen.selected(), new]
+                ]
+            )
+        else list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), new]])
+        end
+        try db.datom(screen, ui.screen.mode(), old_mode)
+        then list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
+        else batch = sel_moves
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(n)
+        db.command.execute(_, demo.morph.new.entity(s, n))
+        // the value IS the fresh entity: the editor its first presentation
+        test.ok(db.datom(n, ui.morph.value(), n))
+        test.ok(db.datom(n, ui.morph.view(), db.entity.editor()))
+        test.ok(db.datom(s, ui.screen.selected(), n))
+        test.fail(db.datom(s, ui.screen.mode(), _))
+    end
+)
+
+demo.morph.edit(
+    db.id("01a2400a-0000-7000-8000-0000000000e3")
+    db.doc([
+        text.para([
+            "Edit the selection: ",
+            text.code("demo.morph.edit(target, editor)"),
+            " mounts an entity editor for whatever is selected -- the editor morph's value the target (",
+            text.code("db.entity.view"),
+            "'s subject rule), view ",
+            text.code("db.entity.editor()"),
+            ", parent the screen found through ",
+            text.code("ui.screen.of"),
+            " (the presenting screen -- the button acts where it is), a cascading position, and the editor selected with the mode handoff riding (",
+            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
+            "; the ",
+            text.link(demo.morph.new.value()),
+            " skeleton). Enabled whenever a selection exists -- it edits whatever is selected, morph or not."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), ui.morph()])
+
+    db.command.batch(batch, target, editor)::
+        ui.screen.of(screen, target)
+        n1 = [1 for db.datom(em, ui.morph.parent(), screen), db.datom(em, ui.morph.view(), value.editor())]
+        n2 = [1 for db.datom(em, ui.morph.parent(), screen), db.datom(em, ui.morph.view(), db.entity.editor())]
+        list.length(nv1, n1)
+        list.length(nv2, n2)
+        n = nv1 + nv2
+        db.datom(screen, ui.screen.origin(), point(ox, oy))
+        px = ox + 12.0 + 20.0 * n
+        py = oy + 12.0 + 20.0 * n
+        datoms = [
+            [db.op.assert(), editor, ui.morph.value(), target]
+            [db.op.assert(), editor, ui.morph.view(), db.entity.editor()]
+            [db.op.assert(), editor, ui.morph.parent(), screen]
+            [db.op.assert(), editor, ui.morph.position(), point(px, py)]
+            [db.op.assert(), editor, ui.morph.size(), size(320.0, 16.0)]
+        ]
+        try db.datom(screen, ui.screen.selected(), old)
+        then
+            list.append(
+                sel_moves,
+                datoms,
+                [
+                    [db.op.retract(), screen, ui.screen.selected(), old]
+                    [db.op.assert(), screen, ui.screen.selected(), editor]
+                ]
+            )
+        else list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), editor]])
+        end
+        try db.datom(screen, ui.screen.mode(), old_mode)
+        then list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
+        else batch = sel_moves
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(target)
+        uuid.now(ed)
+        db.transact(_, [
+            [target, ui.morph.value(), []]
+            [target, ui.morph.view(), value.editor()]
+            [target, ui.morph.parent(), s]
+        ])
+        db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
+        db.command.execute(_, demo.morph.edit(target, ed))
+        test.ok(db.datom(ed, ui.morph.value(), target))
+        test.ok(db.datom(ed, ui.morph.view(), db.entity.editor()))
+        test.ok(db.datom(ed, ui.morph.parent(), s))
+        test.ok(db.datom(s, ui.screen.selected(), ed))
+        test.fail(db.datom(s, ui.screen.mode(), _))
     end
 )
 
@@ -1812,7 +2067,7 @@ demo.inspector(
             text.code("ui.morph.place"),
             " writes as ",
             text.code("ui.morph.position"),
-            " (ADR-0061; the pan gesture's shape, ADR-0055; ADR-0070 decision 5). A press-release on the band moves nothing and navigates nowhere -- a title-bar click. The rows and buttons capture only the click, the frame's subtree union carrying the press, so the dispatch region-tests frame-local points: browse row at y 22-42, select row at y 44-64, then by mode -- home at y 196-220, back at y 224-248 x 12-48, forward x 50-82 in browse; pick x 12-44, copy x 46-82, close x 84-124, all at y 224-248, in select; a disabled button's region no-ops (its read fails -- nothing behind or ahead, or no selection)."
+            " (ADR-0061; the pan gesture's shape, ADR-0055; ADR-0070 decision 5). A press-release on the band moves nothing and navigates nowhere -- a title-bar click. The rows and buttons capture only the click, the frame's subtree union carrying the press, so the dispatch region-tests frame-local points: browse row at y 22-42, select row at y 44-64, then by mode -- home at y 196-220, back at y 224-248 x 12-48, forward x 50-82 in browse; the create row at y 196-220 (value x 12-50, entity x 52-94, edit x 96-124 -- the ADR-0082 editors, the mode handoff riding each create), pick x 12-44, copy x 46-82, close x 84-124, all at y 224-248, in select; a disabled button's region no-ops (its read fails -- nothing behind or ahead, or no selection)."
         ])
     ])
     db.schema(ui.view())
@@ -1955,10 +2210,29 @@ demo.inspector(
         test.ok(db.datom(screen, ui.screen.mode(), ui.screen.mode.select()))
         apply([tree2, insp], rclause)
         ui.section(_, kids2) = tree2
-        kids2 = [_, _, nothing_line, _, browse_row2, select_row2, pick, copy, close]
+        kids2 = [
+            _
+            _
+            nothing_line
+            _
+            browse_row2
+            select_row2
+            value_b
+            entity_b
+            edit_b
+            pick
+            copy
+            close
+        ]
         ui.text(_, "nothing selected") = nothing_line
+        // the create row survives the empty selection: value and entity stay
+        // enabled (the gestures start from nothing), edit is captureless
+        ui.section(vprops2, _) = value_b
+        test.ok(map.get(ok(vcap2), vprops2, ui.section.capture()))
+        ui.section(editprops2, _) = edit_b
+        test.fail(map.get(ok(anycap3), editprops2, ui.section.capture()))
         ui.section(pickprops, _) = pick
-        test.fail(map.get(ok(anycap3), pickprops, ui.section.capture()))
+        test.fail(map.get(ok(anycap4), pickprops, ui.section.capture()))
         ui.section(_, browse_kids2) = browse_row2
         list.length(2, browse_kids2)
         ui.section(_, select_kids2) = select_row2
@@ -1966,7 +2240,24 @@ demo.inspector(
         db.command.execute(_, ui.screen.select(screen, shape))
         apply([tree3, insp], rclause)
         ui.section(_, kids3) = tree3
-        kids3 = [_, _, dline, vline, pline, g1, g2, _, _, _, pick2, _, _]
+        kids3 = [
+            _
+            _
+            dline
+            vline
+            pline
+            g1
+            g2
+            _
+            _
+            _
+            _
+            _
+            _
+            pick2
+            _
+            _
+        ]
         ui.text(_, txt_d) = dline
         test.eq("data: \"alpha\"", txt_d)
         ui.text(_, txt_v) = vline
@@ -1987,7 +2278,7 @@ demo.inspector(
         test.eq(mounted_at, point(100.0, 100.0))
         apply([tree4, insp], rclause)
         ui.section(_, kids4) = tree4
-        kids4 = [_, _, _, _, _, _, _, _, _, _, pick3, _, _]
+        kids4 = [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
         ui.section(_, pick_kids3) = pick3
         pick_kids3 = [_, ptext3]
         ui.text(_, "put") = ptext3
@@ -2023,7 +2314,24 @@ demo.inspector(
         db.command.execute(_, ui.screen.select(screen, ghost))
         apply([tree5, insp], rclause)
         ui.section(_, kids5) = tree5
-        kids5 = [_, _, dline5, vline5, pline5, g15, g25, _, _, _, _, _, _]
+        kids5 = [
+            _
+            _
+            dline5
+            vline5
+            pline5
+            g15
+            g25
+            _
+            _
+            _
+            _
+            _
+            _
+            _
+            _
+            _
+        ]
         ui.text(_, txt_d5) = dline5
         test.eq("data: \"ghost\"", txt_d5)
         ui.text(_, txt_v5) = vline5
@@ -2034,6 +2342,16 @@ demo.inspector(
         test.eq("w ?", txt_w5)
         db.command.execute(_, demo.morph.close(ghost))
         test.fail(db.datom(screen, ui.screen.selected(), _))
+        // the create walkthrough: the value gesture mounts a fresh editor
+        // morph on the screen, selects it, and hands off to browse -- select
+        // mode masks view-bound events, so the handoff IS the gesture
+        test.deliver(insp, ui.event.click(ui.position(30.0, 208.0)))
+        test.fail(db.datom(screen, ui.screen.mode(), _))
+        db.datom(screen, ui.screen.selected(), fresh)
+        test.ok(db.datom(fresh, ui.morph.view(), value.editor()))
+        test.ok(db.datom(fresh, ui.morph.parent(), screen))
+        db.datom(fresh, ui.morph.size(), size(fw, fh))
+        test.eq(size(260.0, 16.0), size(fw, fh))
         test.deliver(insp, ui.event.click(ui.position(30.0, 32.0)))
         test.ok(db.datom(screen, ui.screen.mode(), ui.screen.mode.browse()))
         test.fail(test.deliver(insp, ui.event.click(ui.position(17.0, 234.0))))

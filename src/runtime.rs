@@ -4998,6 +4998,187 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_basic_editors_walk_the_workflow() {
+        // ADR-0082's walkthrough at the driver: select mode's create row
+        // mounts a value editor and hands off to browse; the field types the
+        // command box and enter saves it; edit morph opens db.entity.editor
+        // on the new morph; the buffer edit re-points the view and labels
+        // it; enter commits; and the morph renders as a button.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+
+        let value_editor = id(&d.machine, "value.editor").expect("ident");
+        let entity_editor = id(&d.machine, "db.entity.editor").expect("ident");
+        let command_view = id(&d.machine, "db.command.view").expect("ident");
+        let navigate = id(&d.machine, "ui.screen.navigate").expect("ident");
+        let board = id(&d.machine, "demo.board").expect("ident");
+        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
+        let value_attr = id(&d.machine, "ui.morph.value").expect("ident");
+        let label_attr = id(&d.machine, "db.command.view.label").expect("ident");
+        let buffer_attr = id(&d.machine, "value.editor.buffer").expect("ident");
+        let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+
+        let view_of = |d: &Driver, e: uuid::Uuid| -> uuid::Uuid {
+            d.machine
+                .checkout
+                .attr_values(e, view_attr)
+                .into_iter()
+                .next()
+                .map(|v| ref_of(&v))
+                .expect("the morph carries its view")
+        };
+        let mode_is = |d: &mut Driver| -> bool {
+            !d.machine.checkout.attr_values(screen, mode_attr).is_empty()
+        };
+        let buffer_of = |d: &mut Driver, e: uuid::Uuid, attr: uuid::Uuid| -> String {
+            d.machine
+                .checkout
+                .attr_values(e, attr)
+                .into_iter()
+                .next()
+                .and_then(|v| v.resolve_string().map(|s| s.to_string()).ok())
+                .expect("the editor carries a buffer")
+        };
+        // Replace the whole buffer: press past the text (the caret clamps to
+        // the length), drag left to the start, type the replacement.
+        let replace_buffer = |d: &mut Driver, frame: u64, text: &str| {
+            d.deliver(&Event {
+                section: frame,
+                kind: EventKind::PointerDown(render::Point::new(9999.0, 4.0)),
+            })
+            .expect("delivery runs")
+            .delivered_or_panic();
+            d.deliver(&Event {
+                section: frame,
+                kind: EventKind::PointerMove(render::Point::new(0.0, 4.0)),
+            })
+            .expect("delivery runs")
+            .delivered_or_panic();
+            for c in text.chars() {
+                let key = c.to_string();
+                d.deliver(&Event {
+                    section: frame,
+                    kind: EventKind::Key {
+                        text: key,
+                        mods: Vec::new(),
+                    },
+                })
+                .expect("delivery runs")
+                .delivered_or_panic();
+            }
+            d.deliver(&Event {
+                section: frame,
+                kind: EventKind::Key {
+                    text: "enter".into(),
+                    mods: Vec::new(),
+                },
+            })
+            .expect("delivery runs")
+            .delivered_or_panic();
+            d.render().expect("render");
+        };
+
+        // Select mode, then the create row's value button (y 196-220,
+        // x 12-50): the fresh editor mounts on the screen, is selected, and
+        // the mode handoff returns to browse.
+        click_chrome(&mut d, &seed, 30.0, 54.0);
+        assert!(mode_is(&mut d), "select mode on");
+        click_chrome(&mut d, &seed, 30.0, 208.0);
+        let editor_morph = selected_of(&mut d).expect("the fresh editor is selected");
+        assert_eq!(
+            view_of(&d, editor_morph),
+            value_editor,
+            "the create mounts value.editor"
+        );
+        assert!(
+            !mode_is(&mut d),
+            "the create gesture is the enter-editing gesture: browse"
+        );
+
+        // Type the command box into the derived "[]" and save.
+        let frame = d.frame_of[&editor_morph];
+        replace_buffer(&mut d, frame, "ui.screen.navigate(demo.board(), {})");
+        let val = d
+            .machine
+            .checkout
+            .attr_values(editor_morph, value_attr)
+            .into_iter()
+            .next()
+            .expect("the value saved");
+        let ValueData::Box { id: head, items } = &*val.0 else {
+            panic!("the value is the command box, got {val:?}")
+        };
+        assert_eq!(*head, navigate);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].ref_id(), Some(board));
+        assert_eq!(
+            buffer_of(&mut d, editor_morph, buffer_attr),
+            "ui.screen.navigate(demo.board(), {})",
+            "the buffer canonicalized"
+        );
+
+        // Back to select; "edit" (x 96-124) mounts db.entity.editor on the
+        // still-selected morph and hands off again.
+        click_chrome(&mut d, &seed, 30.0, 54.0);
+        click_chrome(&mut d, &seed, 110.0, 208.0);
+        let ed = selected_of(&mut d).expect("the entity editor is selected");
+        assert_eq!(view_of(&d, ed), entity_editor);
+        let subject = d
+            .machine
+            .checkout
+            .attr_values(ed, value_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("the editor names its subject");
+        assert_eq!(subject, editor_morph);
+        assert!(!mode_is(&mut d), "the second handoff");
+
+        // The derived buffer spells the subject's datoms; replace it with
+        // the workflow's edit -- the view re-point and the label -- and
+        // enter commits per-attr set-replace.
+        let ed_frame = d.frame_of[&ed];
+        replace_buffer(
+            &mut d,
+            ed_frame,
+            "[ui.morph.view(db.command.view()), db.command.view.label(\"Home\")]",
+        );
+        assert_eq!(
+            view_of(&d, editor_morph),
+            command_view,
+            "the entity editor re-pointed the subject's view"
+        );
+        let label = d
+            .machine
+            .checkout
+            .attr_values(editor_morph, label_attr)
+            .into_iter()
+            .next()
+            .and_then(|v| v.resolve_string().map(|s| s.to_string()).ok())
+            .expect("the label attr asserted");
+        assert_eq!(label, "Home");
+
+        // The subject renders as a button under the flipped view: the frame
+        // survives (containment would drop it) and the value is untouched.
+        d.render().expect("the button re-renders");
+        assert!(
+            d.frame_of.contains_key(&editor_morph),
+            "the button's frame stands"
+        );
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(editor_morph, value_attr)
+                .into_iter()
+                .next()
+                .is_some(),
+            "the untouched rule: the value datom survived"
+        );
+    }
+
     // ------------------------------------------------------------------
     // the web REPL (ADR-0062): the driver's stamp-observed boundary
 
