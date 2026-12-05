@@ -675,7 +675,9 @@ bitmap.view(
             text.code("ui.image"),
             " at the frame's origin, integer-zoomed by the morph's ",
             text.code("bitmap.view.scale"),
-            " extra data (absent = 1) -- the compositor decodes the bitmap and resolves theme slots and palettes at paint time (",
+            " param -- declared default 1, the render reading it through ",
+            text.link(ui.view.param.of()),
+            " -- the compositor decodes the bitmap and resolves theme slots and palettes at paint time (",
             text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
             " decision 7)."
         ])
@@ -688,17 +690,22 @@ bitmap.view(
             text.code("demo.editor.bitmap"),
             " (the demo.editor reference-field precedent), promoting to a standard editor view when a second consumer appears."
         ])
+        text.para([
+            "The declared param interface (",
+            text.link("adr/0080-declared-morph-params.md", ["ADR-0080"]),
+            "): ",
+            text.link(bitmap.view.scale()),
+            " with constant default 1 -- the default stays live: editing the declaration re-defaults every absent-param morph."
+        ])
     ])
     db.schema(ui.view())
+    ui.view.param(ui.view.param(bitmap.view.scale(), 1))
 
     ui.view.render(tree, morph)::
         db.datom(morph, ui.morph.size(), size(fw, fh))
         db.datom(morph, ui.morph.value(), bmp)
         db.datom(bmp, bitmap.size(), [w, h])
-        try db.datom(morph, bitmap.view.scale(), zoom)
-        then s = zoom
-        else s = 1
-        end
+        ui.view.param.of(s, morph, bitmap.view.scale())
         tree = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -741,6 +748,19 @@ bitmap.view(
         test.eq(img_ref, bmp)
         map.get(ok(zoom), img_props, ui.image.scale())
         test.eq(zoom, 4)
+        // absent param: the declared default 1 (ui.view.param.of's walk)
+        uuid.now(bare)
+        db.transact(_, [
+            [bare, ui.morph.view(), bitmap.view()]
+            [bare, ui.morph.value(), bmp]
+            [bare, ui.morph.size(), size(300.0, 200.0)]
+        ])
+        apply([tree_default, bare], clause)
+        ui.section(_, kids_default) = tree_default
+        list.first(img_default, kids_default)
+        ui.image(default_props) = img_default
+        map.get(ok(default_zoom), default_props, ui.image.scale())
+        test.eq(default_zoom, 1)
     end
 )
 
@@ -1721,8 +1741,16 @@ db.command.view(
             text.link(db.command.execute()),
             ". The morph's data carries the partial command because the log, not the button, is truth: the transaction stamps the completed command, so undo and audit read what actually ran, while the stored value stays re-parentable -- the button navigates the screen it is presented on, wherever that is. The command itself stays pure: the command names its intent, the executing view plays the application service that binds the gesture's context (the CQRS division of labor)."
         ])
+        text.para([
+            "The declared param interface (",
+            text.link("adr/0080-declared-morph-params.md", ["ADR-0080"]),
+            "): ",
+            text.link(db.command.view.label()),
+            " in the no-default form -- absence is meaningful, the ident fallback staying render code (computed from the command head, no initializer can stamp it)."
+        ])
     ])
     db.schema(ui.view())
+    ui.view.param(ui.view.param(db.command.view.label()))
 
     ui.view.render(tree, morph)::
         db.datom(morph, ui.morph.size(), size(w, h))
@@ -2857,8 +2885,24 @@ db.query.view(
             text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
             "). The query value names what to ask; the morph's params decide how this presentation narrows and displays it -- the CQRS division of labor."
         ])
+        text.para([
+            "The declared param interface (",
+            text.link("adr/0080-declared-morph-params.md", ["ADR-0080"]),
+            "): ",
+            text.link(db.query.view.filter()),
+            ", ",
+            text.link(db.query.view.limit()),
+            ", and ",
+            text.link(db.query.view.select()),
+            " in the no-default form -- their absence is behavioral (unfiltered, unbounded, the ui.screen.select fallback), logic the clauses keep; ",
+            text.link(db.query.view.label()),
+            " stays undeclared -- per-row computed, not a morph param."
+        ])
     ])
     db.schema(ui.view())
+    ui.view.param(ui.view.param(db.query.view.filter()))
+    ui.view.param(ui.view.param(db.query.view.limit()))
+    ui.view.param(ui.view.param(db.query.view.select()))
 
     ui.view.render(tree, morph)::
         db.datom(morph, ui.morph.size(), size(w, h))
@@ -13273,6 +13317,119 @@ ui.view.palette(
         db.transact(_, [[v, ui.view.palette(), ui.view.palette()]])
         test.ok(db.datom(v, ui.view.palette(), ui.view.palette()))
         test.fail(db.datom(db.command.view(), ui.view.palette(), _))
+    end
+)
+
+ui.view.param(
+    db.id("01a246c5-dded-762a-a2bb-61f9202f3f66")
+    db.doc([
+        text.para([
+            "A declared morph param of a ",
+            text.code("ui.view()"),
+            " entity: the param interface as data on the view, one datom per param attr, in two per-arity shapes (",
+            text.link("adr/0036-per-arity-shapes.md", ["ADR-0036"]),
+            "). ",
+            text.code("ui.view.param(attr)"),
+            " declares the attr with no default: absence is meaningful, and the view's db.doc documents the behavior. ",
+            text.code("ui.view.param(attr, default)"),
+            " declares it with a constant default: absence reads as the default, through ",
+            text.link(ui.view.param.of()),
+            ". The attr slot names a member of ",
+            text.link(db.attr()),
+            " -- a declaration the validator polices (the ",
+            text.code("db.type"),
+            " closure check's shape)."
+        ])
+        text.para([
+            "Contract, not gate: nothing rejects a morph carrying an undeclared attr, and nothing rejects a param attr missing its declaration -- state attrs, demo vocabulary, and future view invention stay legal extra data (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            "; ",
+            text.link("adr/0080-declared-morph-params.md", ["ADR-0080"]),
+            "). The declaration is the index; the view's db.doc is the contract."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.shape([db.attr()])
+    db.shape([db.attr(), value()])
+
+    test()::
+        uuid.now(v)
+        db.transact(_, [
+            [v, ui.view.param(), ui.view.param(db.query.view.filter())]
+            [v, ui.view.param(), ui.view.param(bitmap.view.scale(), 1)]
+        ])
+        test.ok(db.datom(v, ui.view.param(), ui.view.param(db.query.view.filter())))
+        test.ok(db.datom(v, ui.view.param(), ui.view.param(bitmap.view.scale(), 1)))
+        // arity separates the shapes: the no-default declaration is not a
+        // defaulted one
+        test.fail(db.datom(v, ui.view.param(), ui.view.param(db.query.view.filter(), _)))
+    end
+)
+
+ui.view.param.of(
+    db.id("01a246c5-dded-762a-a2bb-61fa6e398371")
+    db.doc([
+        text.para([
+            "The uniform param read: ",
+            text.code("ui.view.param.of(value, morph, attr)"),
+            " binds value to attr on the morph, else -- absent -- to the morph's view's declared default, via ",
+            text.link(ui.morph.view()),
+            " (a pure read, so render and handler call it alike; ",
+            text.link("adr/0080-declared-morph-params.md", ["ADR-0080"]),
+            "). A view declaring the attr in the no-default form, or not declaring it, fails the predicate: absence is ordinary failure, consumed by ",
+            text.code("try"),
+            "/",
+            text.code("else"),
+            " where the view's contract says absence is meaningful -- the behavioral-absence sites (",
+            text.code("db.query.view.limit"),
+            ", ",
+            text.code("db.query.view.filter"),
+            ", ",
+            text.code("db.query.view.select"),
+            ") keep their explicit try, their absence-handling logic, not a value. The defaulted views' scattered default-",
+            text.code("try"),
+            "s collapse into this call (",
+            text.link(ui.view.complete()),
+            "'s extraction precedent, ",
+            text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
+            ")."
+        ])
+    ])
+    db.schema(predicate())
+
+    [value, morph, attr]::
+        try db.datom(morph, attr, value)
+        then ok()
+        else
+            db.datom(morph, ui.morph.view(), view)
+            db.datom(view, ui.view.param(), ui.view.param(attr, default))
+            value = default
+        end
+    end
+
+    test()::
+        uuid.now(v)
+        uuid.now(m)
+        uuid.now(bare)
+        db.transact(_, [
+            [v, ui.view.param(), ui.view.param(bitmap.view.scale(), 1)]
+            [v, ui.view.param(), ui.view.param(db.query.view.limit(), 10)]
+            [v, ui.view.param(), ui.view.param(db.query.view.filter())]
+            [m, ui.morph.view(), v]
+            [m, bitmap.view.scale(), 4]
+        ])
+        // present on the morph: the attr value wins over the default
+        ui.view.param.of(z, m, bitmap.view.scale())
+        test.eq(4, z)
+        // absent: the view's declared default
+        ui.view.param.of(n, m, db.query.view.limit())
+        test.eq(10, n)
+        // no-default declaration and no declaration at all: ordinary failure
+        test.fail(ui.view.param.of(_, m, db.query.view.filter()))
+        test.fail(ui.view.param.of(_, m, db.ident()))
+        // a morph on no view: failure (the walk has nowhere to land)
+        test.fail(ui.view.param.of(_, bare, bitmap.view.scale()))
     end
 )
 

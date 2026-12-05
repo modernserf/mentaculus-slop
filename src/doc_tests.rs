@@ -1550,9 +1550,13 @@ fn glossary_entry_count() {
     // view-local walk helpers (spec/metrics/place/specs and
     // pitch/row/rows) as top-level entries -- the db.query.view helper
     // family's precedent
+    // 2 more for ADR-0080, the declared morph params: ui.view.param (the
+    // declaration attr -- one datom per param attr, two per-arity shapes,
+    // the text.link precedent) and ui.view.param.of (the uniform
+    // absent-falls-back-to-declared-default read, a DB-resident clause)
     assert_eq!(
         entries.len(),
-        462,
+        464,
         "glossary entry count changed; update this test deliberately"
     );
 }

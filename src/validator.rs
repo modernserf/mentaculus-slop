@@ -328,7 +328,8 @@ fn validate_block_list(blocks: &[crate::ast::Spanned<Ast>], ctx: &str, errors: &
 /// Validate entries: every entry has `db.doc`; item heads are known; every
 /// referenced ident resolves; type-capable entities are `db.type` members;
 /// shape-required entities carry `db.shape`; `db.doc` values are strings or
-/// well-formed structured-text block lists (ADR-0035).
+/// well-formed structured-text block lists (ADR-0035); `ui.view.param`
+/// declarations are well-shaped boxes naming `db.attr()` members (ADR-0080).
 pub fn validate(entries: &[Entry]) -> Result<(), String> {
     validate_impl(entries, entries.len())
 }
@@ -563,6 +564,78 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
             .any(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.shape"))
         {
             errors.push(format!("entry {name}() lacks a db.shape(...) item"));
+        }
+    }
+
+    // 6. ui.view.param declarations name attr entities (ADR-0080): the param
+    // interface is declared data, so the validator polices it — the db.type
+    // closure check's shape. The item spelling is attr(value): the value must
+    // be a ui.view.param box (one or two items — the per-arity shapes) whose
+    // first item is a 0-item box naming an entry that is a member of
+    // db.attr(), directly or through db.schema.extends. Contract, not gate:
+    // the check covers the declaration's shape only — nothing here rejects an
+    // undeclared param attr or an undeclared morph attr.
+    for entry in entries {
+        for item in &entry.items {
+            let Ast::Box { head, items } = &item.node else {
+                continue;
+            };
+            if head != "ui.view.param" {
+                continue;
+            }
+            let [only] = items.as_slice() else {
+                errors.push(format!(
+                    "entry {}'s ui.view.param item must carry exactly one value (the declaration box)",
+                    entry.head
+                ));
+                continue;
+            };
+            let Ast::Box {
+                head: decl_head,
+                items: decl_args,
+            } = &only.node
+            else {
+                errors.push(format!(
+                    "entry {}'s ui.view.param value must be a ui.view.param(attr) / ui.view.param(attr, default) box",
+                    entry.head
+                ));
+                continue;
+            };
+            if decl_head != "ui.view.param" || decl_args.is_empty() || decl_args.len() > 2 {
+                errors.push(format!(
+                    "entry {}'s ui.view.param value must be a ui.view.param(attr) / ui.view.param(attr, default) box (got {}() with {} items)",
+                    entry.head,
+                    decl_head,
+                    decl_args.len()
+                ));
+                continue;
+            }
+            let Ast::Box {
+                head: attr_head,
+                items: attr_args,
+            } = &decl_args[0].node
+            else {
+                errors.push(format!(
+                    "entry {}'s ui.view.param attr slot must be a 0-item box naming the param attr",
+                    entry.head
+                ));
+                continue;
+            };
+            if !attr_args.is_empty() {
+                errors.push(format!(
+                    "entry {}'s ui.view.param names {}() with arguments (the attr slot is a 0-item box)",
+                    entry.head, attr_head
+                ));
+                continue;
+            }
+            let empty: Vec<String> = Vec::new();
+            let schemas = direct_schemas.get(attr_head.as_str()).unwrap_or(&empty);
+            if !schemas.iter().any(|s| reaches(s, "db.attr")) {
+                errors.push(format!(
+                    "entry {}'s ui.view.param names {}(), which is not a member of db.attr() (directly or via db.schema.extends)",
+                    entry.head, attr_head
+                ));
+            }
         }
     }
 
@@ -848,6 +921,69 @@ mod tests {
         let text = concat!("color.rgba(db.doc(\"c\") db.shape([int()]) db.shape([string()]))\n");
         let errs = validate(&entries(text)).unwrap_err();
         assert!(errs.contains("two db.shape datoms of arity 1"), "{errs}");
+    }
+
+    #[test]
+    fn validator_ui_view_param_declarations() {
+        // ADR-0080: the declaration is data the validator polices — the
+        // db.type closure check's shape. Well-formed 1-item and 2-item
+        // declarations naming db.attr() members pass.
+        let mut ok = infra();
+        ok.extend(entries(concat!(
+            "ui.view.param(db.doc(\"param declaration attr\") db.schema(db.attr()) db.shape([db.attr()]) db.shape([db.attr(), value()]))\n",
+            "some.attr(db.doc(\"an attr\") db.schema(db.attr()))\n",
+            "some.view(db.doc(\"a view\") db.schema(db.schema())\n",
+            "    ui.view.param(ui.view.param(some.attr()))\n",
+            "    ui.view.param(ui.view.param(some.attr(), 1)))\n",
+        )));
+        assert!(validate(&ok).is_ok(), "ok: {:?}", validate(&ok));
+
+        // fault: the attr slot names a non-attr entity
+        let text = concat!(
+            "ui.view.param(db.doc(\"p\") db.schema(db.attr()))\n",
+            "not.attr(db.doc(\"not an attr\") db.schema(db.schema()))\n",
+            "some.view(db.doc(\"a view\") ui.view.param(ui.view.param(not.attr())))\n",
+        );
+        let errs = validate(&entries(text)).unwrap_err();
+        assert!(errs.contains("not a member of db.attr()"), "{errs}");
+
+        // fault: the value is not a ui.view.param box
+        let text = concat!(
+            "ui.view.param(db.doc(\"p\") db.schema(db.attr()))\n",
+            "some.attr(db.doc(\"an attr\") db.schema(db.attr()))\n",
+            "some.view(db.doc(\"a view\") ui.view.param(some.attr()))\n",
+        );
+        let errs = validate(&entries(text)).unwrap_err();
+        assert!(
+            errs.contains("must be a ui.view.param(attr) / ui.view.param(attr, default) box"),
+            "{errs}"
+        );
+
+        // fault: wrong arity on the declaration box (three items)
+        let text = concat!(
+            "ui.view.param(db.doc(\"p\") db.schema(db.attr()))\n",
+            "some.attr(db.doc(\"an attr\") db.schema(db.attr()))\n",
+            "some.view(db.doc(\"a view\") ui.view.param(ui.view.param(some.attr(), 1, 2)))\n",
+        );
+        let errs = validate(&entries(text)).unwrap_err();
+        assert!(errs.contains("got ui.view.param() with 3 items"), "{errs}");
+
+        // fault: the attr slot is not a 0-item box
+        let text = concat!(
+            "ui.view.param(db.doc(\"p\") db.schema(db.attr()))\n",
+            "some.attr(db.doc(\"an attr\") db.schema(db.attr()))\n",
+            "some.view(db.doc(\"a view\") ui.view.param(ui.view.param(some.attr(1))))\n",
+        );
+        let errs = validate(&entries(text)).unwrap_err();
+        assert!(errs.contains("with arguments"), "{errs}");
+
+        // fault: the attr slot is not a box at all
+        let text = concat!(
+            "ui.view.param(db.doc(\"p\") db.schema(db.attr()))\n",
+            "some.view(db.doc(\"a view\") ui.view.param(ui.view.param(42)))\n",
+        );
+        let errs = validate(&entries(text)).unwrap_err();
+        assert!(errs.contains("attr slot must be a 0-item box"), "{errs}");
     }
 
     /// Minimal self-contained entry set: infrastructure + every TYPE_CAPABLE
