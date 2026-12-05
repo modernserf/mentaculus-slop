@@ -59,6 +59,7 @@
 //! machinery (ADR-0020) enforces the five attrs on members at commit, and
 //! tightening the enumeration to membership lands with it.
 
+use crate::db::Datom;
 use crate::interp::ir::Predicate;
 use crate::interp::machine::{Machine, ParkedQuery, Solutions};
 use crate::interp::{builtins, printer};
@@ -4834,9 +4835,33 @@ mod tests {
         );
     }
 
+    fn editor_size(d: &Driver, e: uuid::Uuid) -> (f64, f64) {
+        let attr = id(&d.machine, "ui.morph.size").expect("ident");
+        let v = d
+            .machine
+            .checkout
+            .attr_values(e, attr)
+            .into_iter()
+            .next()
+            .expect("the morph carries its size");
+        let ValueData::Box { items, .. } = &*v.0 else {
+            panic!("the size is a box")
+        };
+        let ValueData::Float(w) = &*items[0].0 else {
+            panic!("the width")
+        };
+        let ValueData::Float(h) = &*items[1].0 else {
+            panic!("the height")
+        };
+        (*w, *h)
+    }
+
     impl Delivery {
         fn delivered_or_panic(&self) {
-            assert!(matches!(self, Delivery::Delivered(_)), "{self:?}");
+            assert!(
+                matches!(self, Delivery::Delivered(_)),
+                "delivery dropped or failed: {self:?}"
+            );
         }
     }
     #[test]
@@ -5137,14 +5162,100 @@ mod tests {
         assert_eq!(subject, editor_morph);
         assert!(!mode_is(&mut d), "the second handoff");
 
-        // The derived buffer spells the subject's datoms; replace it with
-        // the workflow's edit -- the view re-point and the label -- and
-        // enter commits per-attr set-replace.
+        // The derived rows spell the subject's datoms; re-point the view by
+        // editing the ui.morph.view row -- select-all within the band (the
+        // press past the text clamps the caret, the drag takes it to the
+        // start), type the replacement -- then commit through the bar's
+        // save button, the row model's save gesture.
         let ed_frame = d.frame_of[&ed];
-        replace_buffer(
-            &mut d,
-            ed_frame,
-            "[ui.morph.view(db.command.view()), db.command.view.label(\"Home\")]",
+        let size_attr = id(&d.machine, "ui.morph.size").expect("ident");
+        let (_, h_ed) = {
+            let v = d
+                .machine
+                .checkout
+                .attr_values(ed, size_attr)
+                .into_iter()
+                .next()
+                .expect("the editor carries its size");
+            let ValueData::Box { items, .. } = &*v.0 else {
+                panic!("the size is a box")
+            };
+            let ValueData::Float(w) = &*items[0].0 else {
+                panic!("the width")
+            };
+            let ValueData::Float(h) = &*items[1].0 else {
+                panic!("the height")
+            };
+            (*w, *h)
+        };
+        // the view row's band: the derivation walks the subject's datoms in
+        // EAVT order -- the same walk, driver-side
+        let view_band = {
+            let datoms: Vec<Datom> = d.machine.view.datoms(Some(subject), None, None).collect();
+            datoms
+                .iter()
+                .position(|dt| dt.attribute == view_attr)
+                .expect("the subject carries its view datom")
+        };
+        let row_y = 20.0 + (view_band as f64) * 20.0 + 10.0;
+        eprintln!("DBG view_band={} row_y={} h_ed={}", view_band, row_y, h_ed);
+        d.deliver(&Event {
+            section: ed_frame,
+            kind: EventKind::PointerDown(render::Point::new(9999.0, row_y)),
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
+        d.deliver(&Event {
+            section: ed_frame,
+            kind: EventKind::PointerMove(render::Point::new(0.0, row_y)),
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
+        for c in "ui.morph.view(db.command.view())".chars() {
+            let key = c.to_string();
+            d.deliver(&Event {
+                section: ed_frame,
+                kind: EventKind::Key {
+                    text: key,
+                    mods: Vec::new(),
+                },
+            })
+            .expect("delivery runs")
+            .delivered_or_panic();
+        }
+
+        // the label: the bar's ADD appends a blank row and focuses it; type
+        // the attr, then the bar's SAVE commits -- one third over per button
+        let third = (320.0 - 16.0) / 3.0;
+        let click_bar = |d: &mut Driver, x: f64| {
+            let (_, hh) = editor_size(d, ed);
+            d.deliver(&Event {
+                section: ed_frame,
+                kind: EventKind::Click(render::Point::new(x, hh - 24.0 + 12.0)),
+            })
+            .expect("delivery runs")
+            .delivered_or_panic();
+            d.render().expect("render");
+        };
+        click_bar(&mut d, 8.0 + third / 2.0);
+        for c in "db.command.view.label(\"Home\")".chars() {
+            let key = c.to_string();
+            d.deliver(&Event {
+                section: ed_frame,
+                kind: EventKind::Key {
+                    text: key,
+                    mods: Vec::new(),
+                },
+            })
+            .expect("delivery runs")
+            .delivered_or_panic();
+        }
+        // the bar's SAVE commits the set-replace
+        click_bar(&mut d, 8.0 + third + 4.0 + third / 2.0);
+        assert_eq!(
+            view_of(&d, editor_morph),
+            command_view,
+            "the entity editor re-pointed the subject's view",
         );
         assert_eq!(
             view_of(&d, editor_morph),

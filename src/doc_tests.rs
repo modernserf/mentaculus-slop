@@ -415,7 +415,7 @@ fn text_editing_gesture_end_to_end() {
                    events: &[crate::render::Event]| {
         for ev in events {
             let src = format!(
-                "{STATE}, provide(evt:: demo.editor.deliver(e, evt, 8.0) end, [{}])",
+                "{STATE}, provide(evt:: demo.editor.deliver(e, evt) end, [{}])",
                 event_use_source(ev)
             );
             let sols = run(machine, &src);
@@ -527,17 +527,19 @@ fn text_editing_gesture_end_to_end() {
     assert_eq!(bound(&sols[0], "c").resolve_int().unwrap(), 2);
     assert_eq!(bound(&sols[0], "a").resolve_int().unwrap(), 2);
 
-    // 5. The repaint: the caret bar sits at cell 2 (focused), the text
-    //    reads hX, the selection rect collapsed away.
+    // 5. The repaint: the caret bar sits after "hX" (focused) -- the field's
+    //    4px gutter plus the measured "hX" advance in the field's face
+    //    (harness 8px: 4 + 16 = 20) -- the text reads hX, the selection
+    //    rect collapsed away.
     emit(&mut reconciler, &mut comp, &mut machine);
     let fb = comp.paint(crate::render::Size::new(240.0, 8.0), 2);
-    // the caret bar: device column 32..34 (logical x 16), full height
+    // the caret bar: device column 40..42 (logical x 20), full height
     for j in [2, 7, 13] {
-        let px = fb.pixel(32, j).unwrap();
-        assert_eq!(px, [0, 0, 0, 255], "the caret bar paints at cell 2");
+        let px = fb.pixel(40, j).unwrap();
+        assert_eq!(px, [0, 0, 0, 255], "the caret bar paints after hX");
     }
     // the text draws: the cell of 'h' has ink (the bundled face's h)
-    let ink = (0..16).any(|j| fb.pixel(0, j).unwrap()[0] < 255);
+    let ink = (0..16).any(|j| fb.pixel(8, j).unwrap()[0] < 255);
     assert!(ink, "the buffer text paints");
 
     // 6. The reproducible-cache invariant holds for the delta path: a
@@ -1590,9 +1592,14 @@ fn glossary_entry_count() {
     // per-keystroke edit command, and the submit command --
     // value.editor.submit; db.entity.editor.submit plus the reject record
     // and the two spec reads db.entity.editor.named / .spelled
+    // the review's table form: db.entity.editor's buffer/caret/anchor/text
+    // entries retire into db.entity.editor.rows/focus (rows.of, height,
+    // press/key/drag/bar the row-model walks) -- net +5 with ui.style.field
+    // retired (the field text is ui.doc.style.body) and uuid.parse /
+    // uuid.format landing native (the id-row displays' pair)
     assert_eq!(
         entries.len(),
-        509,
+        514,
         "glossary entry count changed; update this test deliberately"
     );
 }

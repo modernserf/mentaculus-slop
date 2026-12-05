@@ -2004,8 +2004,12 @@ db.entity.view(
         db.datom(morph, ui.morph.value(), val)
         try box(val, e, _)
         then
-            list.collect(rows, [row]:: db.datom(e, a, v) row = [a, v] end)
-            db.entity.view.row_sections(sections, rows, w)
+            list.collect(rows, [row]:: db.datom(e, a, v) string.render(at, a) row = [at, v] end)
+            // the identity row: the entity's id displayed as if it were the
+            // db.id attr -- the uuid in source form through uuid.format
+            uuid.format(id_text, e)
+            list.append(with_id, [["db.id", id_text]], rows)
+            db.entity.view.row_sections(sections, with_id, w)
             ui.layout(stacked, {ui.section.size() => ui.size(w, h)}, sections)
             wrapped = [stacked]
         else wrapped = []
@@ -2065,14 +2069,31 @@ db.entity.view(
         // values stream in value order, one 14-pixel row each, flat in its band
         font.measure(a_w, "db.doc()", ui.doc.style.body())
         v_x = 4.0 + a_w + 4.0
-        stacked = ui.section(sp, [row0, row1, row2])
+        stacked = ui.section(sp, [row_id, row0, row1, row2])
         map.get(ok(sp_at), sp, ui.section.position())
         test.eq(ui.position(0.0, 0.0), sp_at)
         map.get(ok(sp_sz), sp, ui.section.size())
         test.eq(ui.size(240.0, 64.0), sp_sz)
+        // the identity row first: db.id + the uuid in source form
+        row_id = ui.section(pid, kid)
+        map.get(ok(pid_at), pid, ui.section.position())
+        test.eq(ui.position(0.0, 0.0), pid_at)
+        kid = [a_id, stack_id]
+        a_id = ui.text(ap_id, "db.id")
+        map.get(ok(ap_id_at), ap_id, ui.text.position())
+        test.eq(ui.position(4.0, 2.0), ap_id_at)
+        stack_id = ui.section(_, kids_id)
+        list.first(band_id, kids_id)
+        band_id = ui.section(_, [vid])
+        // the data cell renders the uuid in source form -- quoted, the
+        // string convention (a wrapped uuid keeps its first band's text)
+        uuid.format(idd, subject)
+        string.concat(q1, "\"", idd)
+        string.concat(expected_id, q1, "\"")
+        vid = ui.text(vidp, expected_id)
         row0 = ui.section(p0, k0)
         map.get(ok(p0_at), p0, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), p0_at)
+        test.eq(ui.position(0.0, 14.0), p0_at)
         map.get(ok(p0_sz), p0, ui.section.size())
         test.eq(ui.size(240.0, 14.0), p0_sz)
         k0 = [a0, stack0]
@@ -2086,7 +2107,7 @@ db.entity.view(
         test.eq(ui.position(v_x, 2.0), vp0_at)
         row1 = ui.section(p1, k1)
         map.get(ok(p1_at), p1, ui.section.position())
-        test.eq(ui.position(0.0, 14.0), p1_at)
+        test.eq(ui.position(0.0, 28.0), p1_at)
         k1 = [_, stack1]
         stack1 = ui.section(_, [band1])
         band1 = ui.section(_, [v1])
@@ -2096,13 +2117,25 @@ db.entity.view(
         stack2 = ui.section(_, [band2])
         band2 = ui.section(_, [v2])
         v2 = ui.text(_, "\"gamma\"")
-        // an entity with no datoms renders the empty card -- the layout
-        // stack empty, the background alone
+        // an entity with no datoms renders the identity row alone -- the
+        // db.id row is every entity's, the layout stack otherwise empty
         apply([tree2, m2], rclause)
         ui.section(_, kids2) = tree2
         kids2 = [bg2, stacked2]
         bg2 = ui.rect(_)
-        stacked2 = ui.section(_, [])
+        stacked2 = ui.section(_, [id_row2])
+        id_row2 = ui.section(pid2, kid2)
+        map.get(ok(pid2_sz), pid2, ui.section.size())
+        test.eq(ui.size(240.0, 14.0), pid2_sz)
+        kid2 = [a_id2, stack_id2]
+        a_id2 = ui.text(_, "db.id")
+        stack_id2 = ui.section(_, kids_id2)
+        list.first(band_empty, kids_id2)
+        band_empty = ui.section(_, [vid_empty])
+        uuid.format(idd2, empty)
+        string.concat(q2, "\"", idd2)
+        string.concat(expected_id2, q2, "\"")
+        vid_empty = ui.text(_, expected_id2)
         // a completed box names its head entity -- the vocabulary the value
         // invokes (the toggle-demo reading: a query box tables the query's
         // definition) -- string.concat's datoms in attr-uuid order: db.doc,
@@ -2118,7 +2151,12 @@ db.entity.view(
         apply([tree3, m3], rclause)
         ui.section(_, kids3) = tree3
         kids3 = [_, stacked3]
-        stacked3 = ui.section(_, [r0, r1, r2, r3])
+        // the identity row precedes the four datom rows (db.doc, test,
+        // the builtin marker, the ident registration)
+        stacked3 = ui.section(_, [id_row3, r0, r1, r2, r3])
+        id_row3 = ui.section(_, kid_id3)
+        kid_id3 = [da_id3, _]
+        da_id3 = ui.text(_, "db.id")
         r0 = ui.section(_, [da0, _])
         da0 = ui.text(_, "db.doc()")
         r1 = ui.section(_, [da1, _])
@@ -2160,24 +2198,30 @@ db.entity.view(
         apply([tree5, m5], rclause)
         ui.section(_, kids5) = tree5
         kids5 = [_, stacked5]
-        stacked5 = ui.section(_, [row5])
+        // the identity row precedes the wrapped flag row
+        stacked5 = ui.section(_, [id_row5, row5])
+        id_row5 = ui.section(_, kid5)
+        kid5 = [a_id5, _]
+        a_id5 = ui.text(_, "db.id")
         row5 = ui.section(p5, k5)
+        probe_m5a = 91
         map.get(ok(p5_sz), p5, ui.section.size())
+        probe_m5b = 92
         test.eq(ui.size(120.0, 56.0), p5_sz)
         k5 = [_, stack5]
         stack5 = ui.section(_, [b1, b2, b3, b4])
-        b1 = ui.section(q1, [t1])
-        map.get(ok(q1_at), q1, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), q1_at)
-        t1 = ui.text(_, "string.concat(")
-        b2 = ui.section(q2, [t2])
-        map.get(ok(q2_at), q2, ui.section.position())
-        test.eq(ui.position(0.0, 14.0), q2_at)
-        t2 = ui.text(_, "  \"a\",")
-        b3 = ui.section(_, [t3])
-        t3 = ui.text(_, "  \"b\",")
-        b4 = ui.section(_, [t4])
-        t4 = ui.text(_, ")")
+        b1 = ui.section(q5, [t5])
+        map.get(ok(q5_at), q5, ui.section.position())
+        test.eq(ui.position(0.0, 0.0), q5_at)
+        t5 = ui.text(_, "string.concat(")
+        b2 = ui.section(q6, [t6])
+        map.get(ok(q6_at), q6, ui.section.position())
+        test.eq(ui.position(0.0, 14.0), q6_at)
+        t6 = ui.text(_, "  \"a\",")
+        b3 = ui.section(_, [t7])
+        t7 = ui.text(_, "  \"b\",")
+        b4 = ui.section(_, [t8])
+        t8 = ui.text(_, ")")
         // the view captures nothing -- event-transparent, read-only
         map.get(no_capture, props, ui.section.capture())
         test.eq(no_capture, fail())
@@ -2224,8 +2268,7 @@ db.entity.view.row_sections(
             [best, rest] = st
             list.first(r, rest)
             list.rest(rest2, rest)
-            [a, _] = r
-            string.render(a_text, a)
+            [a_text, _] = r
             font.measure(aw, a_text, ui.doc.style.body())
             ord.max(best2, best, aw)
             st2 = [best2, rest2]
@@ -2238,8 +2281,7 @@ db.entity.view.row_sections(
             [rest] = st
             list.first(r, rest)
             list.rest(rest2, rest)
-            [a, v] = r
-            string.render(a_text, a)
+            [a_text, v] = r
             string.render.pretty(pretty, v, v_w, ui.doc.style.body())
             string.split(v_lines, pretty, "\n")
             list.length(n, v_lines)
@@ -2263,7 +2305,7 @@ db.entity.view.row_sections(
     test()::
         db.entity.view.row_sections(
             secs,
-            [[db.doc(), "alpha"], [db.schema(), predicate()]],
+            [["db.doc()", "alpha"], ["db.schema()", predicate()]],
             200.0
         )
         list.length(2, secs)
@@ -2288,7 +2330,7 @@ db.entity.view.row_sections(
         t3 = ui.text(_, "db.schema()")
         // the remaining-width branch: 300 wide leaves the flat 99px call
         // form plenty of column -- one line, one band
-        db.entity.view.row_sections(flat, [[db.doc(), string.concat("a", "b")]], 300.0)
+        db.entity.view.row_sections(flat, [["db.doc()", string.concat("a", "b")]], 300.0)
         flat = [row_f]
         row_f = ui.section(pf, _)
         map.get(ok(sz_f), pf, ui.section.size())
@@ -2298,7 +2340,7 @@ db.entity.view.row_sections(
         // band per pretty line
         db.entity.view.row_sections(
             broke,
-            [[db.doc(), string.concat("a", "b")]],
+            [["db.doc()", string.concat("a", "b")]],
             96.0
         )
         broke = [row_b]
@@ -2380,52 +2422,48 @@ db.entity.view.data_lines(
     end
 )
 
-// The standard entity editor (ADR-0082 decision 4): a view of any entity --
-// the morph's ui.morph.value names the subject (db.entity.view's rule; a
-// fresh UUID an unnamed one) -- rendering the subject's datoms as ONE
-// editable line: the attr-box list, the glossary entry-body notation as one
-// expression. Submit is per-attr set-replace; a database rejection is
-// caught and recorded, the buffer standing uncommitted.
+// The standard entity editor (ADR-0082 decision 4, the review's table
+// form): a view of any entity -- the morph's ui.morph.value names the
+// subject (db.entity.view's rule; a fresh UUID an unnamed one) -- displayed
+// as a TABLE like the source view: a read-only db.id row (the identity, as
+// if it were the db.id attr), one one-line text input per datom (the row's
+// text the attr(value) source form), and a button bar -- add a blank row,
+// save, reset. Save parses each non-blank row (blank rows are deleted),
+// commits the per-attr set-replace, and disposes of the edit state; reset
+// disposes without committing. A database rejection is caught and
+// recorded, the edit state standing.
 
-db.entity.editor.buffer(
-    db.id("01a247df-a3d7-72fe-83dd-599afd0f4997")
+db.entity.editor.rows(
+    db.id("01a24882-9b92-77be-90bb-311636bcdc3d")
     db.doc([
         text.para([
-            "The entity editor's edit buffer: the attr-box list in source form -- ",
-            text.code("[ui.morph.view(db.command.view()), db.command.view.label(\"Home\")]"),
-            " -- the subject's datoms as one expression (",
+            "The entity editor's edit state: one row state per displayed input -- a list of [buffer, caret, anchor] triples, the buffer the row's ",
+            text.code("attr(value)"),
+            " source text (",
             text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
-            " decision 4). Declared no-default (",
+            "). Declared no-default (",
             text.link(ui.view.param()),
-            "): absence derives at render -- ",
-            text.link(db.entity.editor.text()),
-            " spells every datom, so the never-typed editor shows its subject and submits a no-op."
+            "): absence derives at render -- one row per subject datom in ",
+            text.code("db.datom"),
+            " EAVT order (",
+            text.link(db.entity.editor.rows.of()),
+            "), so the untouched editor shows its subject. The keystroke writes are whole-rows writes through ",
+            text.link(db.entity.editor.edit()),
+            "; save and reset dispose of the state."
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(string())
+    db.attr.type(list.of(list.of(value())))
     db.constraint(db.constraint.one())
 )
 
-db.entity.editor.caret(
-    db.id("01a247df-a3d7-72fe-83dd-599b47411fef")
+db.entity.editor.focus(
+    db.id("01a24882-9b92-77be-90bb-311711a003bc")
     db.doc([
         text.para([
-            "The entity editor's caret: the grapheme index typing happens at (0-based, ",
-            text.code("string.length"),
-            "'s unit) -- the ADR-0053 selection model, editor-scoped. Declared with the constant default 0."
-        ])
-    ])
-    db.schema(db.attr())
-    db.attr.type(int())
-    db.constraint(db.constraint.one())
-)
-
-db.entity.editor.anchor(
-    db.id("01a247df-a3d7-72fe-83dd-599c854aea2e")
-    db.doc([
-        text.para([
-            "The entity editor's selection anchor: the grapheme index the selection was placed at; the selection is the span between anchor and caret, equal indices the collapsed case. Declared with the constant default 0."
+            "The entity editor's focused row: the index (0-based over the edit-state rows) whose field takes the keyboard -- the press sets it, the key dispatch reads it. Declared with the constant default 0 (",
+            text.link(ui.view.param()),
+            ")."
         ])
     ])
     db.schema(db.attr())
@@ -2434,18 +2472,18 @@ db.entity.editor.anchor(
 )
 
 db.entity.editor.error(
-    db.id("01a247df-a3d7-72fe-83dd-599d809a6c8a")
+    db.id("01a24882-9b92-77be-90bb-31183a0e6d8b")
     db.doc([
         text.para([
-            "The entity editor's last submit failure: the error VALUE -- a structured ",
+            "The entity editor's last save failure: the error VALUE -- a structured ",
             text.link(db.error.parse.invalid()),
             " / ",
             text.link(db.error.parse.incomplete()),
-            " from the parse, or the ",
+            " from a row's parse, or the ",
             text.link(db.error.constraint()),
             " the base handler threw at commit -- rendered through ",
             text.code("string.display"),
-            "'s message walk in the band under the field. Declared no-default: absence means the last submit committed clean (or none ran)."
+            "'s message walk in the band under the button bar. Declared no-default: absence means the last save committed clean (or none ran). A save failure keeps the edit state standing -- the user fixes the row and saves again."
         ])
     ])
     db.schema(db.attr())
@@ -2453,68 +2491,113 @@ db.entity.editor.error(
     db.constraint(db.constraint.one())
 )
 
-db.entity.editor.text(
-    db.id("01a247df-a3d7-72fe-83dd-599e86e09c60")
+db.entity.editor.rows.of(
+    db.id("01a24882-9b92-77be-90bb-3119da735e46")
     db.doc([
         text.para([
-            "The entity editor's buffer read: ",
-            text.code("db.entity.editor.text(text, morph)"),
-            " binds the buffer param when present, else derives -- the subject's datoms (",
+            "The entity editor's rows read: ",
+            text.code("db.entity.editor.rows.of(rows, morph)"),
+            " binds the rows param when present, else derives -- one [buffer, caret, anchor] triple per subject datom in ",
             text.code("db.datom"),
-            " EAVT order, deterministic) as attr boxes, rendered canonically. One clause for render, handle, and submit alike: the never-typed editor submits a no-op canonicalization, which is the correct reading (",
+            " EAVT order (deterministic), the buffer the datom's ",
+            text.code("attr(value)"),
+            " source form. One clause for render, handle, and the commands alike: the untouched editor's save derives the subject's own rows -- a no-op commit (",
             text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
-            " decision 2). A datom whose value renders as the ",
-            text.code("<box:id>"),
-            " placeholder (an unnamed entity, the ADR-0030 round-trip exemption) makes the derivation unparseable -- the workflow edits around it by deleting that line: unnamed attrs are untouched, so deletion is safe."
+            ")."
         ])
     ])
     db.schema(predicate())
 
-    [text, morph]::
-        try db.datom(morph, db.entity.editor.buffer(), text)
+    [out, morph]::
+        try db.datom(morph, db.entity.editor.rows(), out)
         then ok()
         else
             db.datom(morph, ui.morph.value(), subject)
-            boxes = [b for db.datom(subject, attr, v), box(b, attr, [v])]
-            string.render(text, boxes)
+            out = [
+                [t, 0, 0]
+                for db.datom(subject, a, v)
+                , box(b, a, [v])
+                , string.render(t, b)
+            ]
         end
     end
 
     test()::
-        uuid.now(m)
+        uuid.now(subject)
         uuid.now(e)
         db.transact(_, [
-            [m, db.ident(), "subject"]
-            [m, ui.morph.value(), "alpha"]
-            [m, ui.morph.view(), db.entity.view()]
+            [subject, db.ident(), "subject"]
+            [subject, ui.morph.value(), "alpha"]
+            [subject, ui.morph.view(), db.entity.view()]
         ])
         db.transact(_, [
-            [e, ui.morph.value(), m]
+            [e, ui.morph.value(), subject]
             [e, ui.morph.view(), db.entity.editor()]
         ])
-        // absent buffer: the derivation -- every datom, EAVT order, as attr
-        // boxes; the pieces assert through the spec reads, not string order
-        db.entity.editor.text(derived, e)
-        string.parse.value(rd, derived)
-        ok(spec) = rd
-        test.ok(db.entity.editor.spelled("alpha", ui.morph.value(), spec))
-        test.ok(db.entity.editor.spelled(db.entity.view(), ui.morph.view(), spec))
-        test.fail(db.entity.editor.named(ui.morph.size(), spec))
-        db.command.execute(_, db.entity.editor.edit(e, "ui.morph.value(\"beta\")", 0, 0))
-        db.entity.editor.text(buffered, e)
-        test.eq("ui.morph.value(\"beta\")", buffered)
+        // absent rows: the derivation -- one triple per datom, EAVT order,
+        // each buffer the attr(value) source form; count the value row's
+        // occurrences through the spelled read on the parsed spec
+        db.entity.editor.rows.of(derived, e)
+        list.length(dn, derived)
+        test.eq(3, dn)
+        parsed = [
+            sp
+            for list.member(row, derived)
+            , [b, _, _] = row
+            , string.parse.value(sr, b)
+            , ok(sp) = sr
+        ]
+        list.length(pn, parsed)
+        test.eq(3, pn)
+        test.ok(db.entity.editor.spelled("alpha", ui.morph.value(), parsed))
+        test.ok(db.entity.editor.spelled(db.entity.view(), ui.morph.view(), parsed))
+        db.command.execute(_, db.entity.editor.edit(e, [["ui.morph.value(\"beta\")", 0, 0]], 0))
+        db.entity.editor.rows.of(buffered, e)
+        list.length(bn, buffered)
+        test.eq(1, bn)
+    end
+)
+
+db.entity.editor.height(
+    db.id("01a24882-9b92-77be-90bb-311a63683d62")
+    db.doc([
+        text.para([
+            "The entity editor's frame height: ",
+            text.code("db.entity.editor.height(h, n, err)"),
+            " -- the db.id row band (20) plus n input bands (20 each) plus the button bar (24), plus the error band (18) when err is ",
+            text.code("ok()"),
+            " (an error stands). Pure; the commands and the render share it so the frame and the layout agree."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, n, err]::
+        base = n * 20.0 + 44.0
+        try err = ok()
+        then out = base + 18.0
+        else out = base
+        end
+    end
+
+    test()::
+        db.entity.editor.height(h0, 4, fail())
+        test.eq(124.0, h0)
+        db.entity.editor.height(h1, 4, ok())
+        test.eq(142.0, h1)
+        db.entity.editor.height(h2, 0, fail())
+        test.eq(44.0, h2)
     end
 )
 
 db.entity.editor.named(
-    db.id("01a247df-a3d7-72fe-83dd-599fce0e388d")
+    db.id("01a24882-9b92-77be-90bb-311b594c9947")
     db.doc([
         text.para([
             "The set-replace spec read: ",
             text.code("db.entity.editor.named(attr, spec)"),
             " succeeds iff the spec -- the parsed attr-box list -- has an element headed by attr. The retracts' gate: a current datom of a named attr survives only when spelled (",
             text.link(db.entity.editor.spelled()),
-            "); an unnamed attr's datoms are untouched -- omission can never silently destroy."
+            "); an unnamed attr's datoms are untouched -- omission can never silently destroy. A blanked row deletes its datom at save (the blank row is skipped, its attr unspelled)."
         ])
     ])
     db.schema(predicate())
@@ -2533,7 +2616,7 @@ db.entity.editor.named(
 )
 
 db.entity.editor.spelled(
-    db.id("01a247df-a3d7-72fe-83dd-59a07388ae1a")
+    db.id("01a24882-9b92-77be-90bb-311ccce2c2a4")
     db.doc([
         text.para([
             "The set-replace spec read: ",
@@ -2561,153 +2644,358 @@ db.entity.editor.spelled(
 )
 
 db.entity.editor.edit(
-    db.id("01a247df-a3d7-72fe-83dd-59a1604233f3")
+    db.id("01a24882-9b92-77be-90bb-311d180c2000")
     db.doc([
         text.para([
-            "One keystroke's state update: ",
-            text.code("db.entity.editor.edit(morph, buffer, caret, anchor)"),
-            " retracts whatever buffer/caret/anchor the editor morph carries and asserts the given values -- the ",
-            text.link(repl.session.edit()),
-            " shape verbatim, the ADR-0009 discipline and the no-op suppression both free."
+            "One gesture's edit-state update: ",
+            text.code("db.entity.editor.edit(morph, rows, focus)"),
+            " retracts whatever rows/focus the editor morph carries and asserts the given values -- the retract-carried update (ADR-0009), the no-op suppression free. The keystroke and press walks compute the new rows and execute this; the transaction stamps the intent like every command."
         ])
     ])
     db.schema(db.command())
-    db.shape([ui.morph(), string(), int(), int()])
+    db.shape([ui.morph(), list.of(list.of(value())), int()])
 
-    db.command.batch(batch, morph, buffer, caret, anchor)::
-        try db.datom(morph, db.entity.editor.buffer(), old_buffer)
-        then try old_buffer = buffer
-             then buffer_moves = []
-             else buffer_moves = [
-                 [db.op.retract(), morph, db.entity.editor.buffer(), old_buffer]
-                 [db.op.assert(), morph, db.entity.editor.buffer(), buffer]
+    db.command.batch(batch, morph, rows, focus)::
+        try db.datom(morph, db.entity.editor.rows(), old_rows)
+        then try old_rows = rows
+             then rows_moves = []
+             else rows_moves = [
+                 [db.op.retract(), morph, db.entity.editor.rows(), old_rows]
+                 [db.op.assert(), morph, db.entity.editor.rows(), rows]
              ]
              end
-        else buffer_moves = [[db.op.assert(), morph, db.entity.editor.buffer(), buffer]]
+        else rows_moves = [[db.op.assert(), morph, db.entity.editor.rows(), rows]]
         end
-        try db.datom(morph, db.entity.editor.caret(), old_caret)
-        then try old_caret = caret
-             then caret_moves = []
-             else caret_moves = [
-                 [db.op.retract(), morph, db.entity.editor.caret(), old_caret]
-                 [db.op.assert(), morph, db.entity.editor.caret(), caret]
+        try db.datom(morph, db.entity.editor.focus(), old_focus)
+        then try old_focus = focus
+             then focus_moves = []
+             else focus_moves = [
+                 [db.op.retract(), morph, db.entity.editor.focus(), old_focus]
+                 [db.op.assert(), morph, db.entity.editor.focus(), focus]
              ]
              end
-        else caret_moves = [[db.op.assert(), morph, db.entity.editor.caret(), caret]]
+        else focus_moves = [[db.op.assert(), morph, db.entity.editor.focus(), focus]]
         end
-        try db.datom(morph, db.entity.editor.anchor(), old_anchor)
-        then try old_anchor = anchor
-             then anchor_moves = []
-             else anchor_moves = [
-                 [db.op.retract(), morph, db.entity.editor.anchor(), old_anchor]
-                 [db.op.assert(), morph, db.entity.editor.anchor(), anchor]
-             ]
-             end
-        else anchor_moves = [[db.op.assert(), morph, db.entity.editor.anchor(), anchor]]
-        end
-        list.append(a, buffer_moves, caret_moves)
-        list.append(batch, a, anchor_moves)
+        list.append(batch, rows_moves, focus_moves)
     end
 
     test()::
         uuid.now(e)
-        db.command.execute(_, db.entity.editor.edit(e, "hello", 3, 1))
-        test.ok(db.datom(e, db.entity.editor.buffer(), "hello"))
-        db.datom(e, db.entity.editor.caret(), c)
-        test.eq(3, c)
-        db.datom(e, db.entity.editor.anchor(), a)
-        test.eq(1, a)
-        // the no-op suppression: unchanged attrs write nothing
+        db.command.execute(_, db.entity.editor.edit(e, [["hello", 3, 1]], 0))
+        test.ok(db.datom(e, db.entity.editor.rows(), [["hello", 3, 1]]))
+        db.datom(e, db.entity.editor.focus(), f)
+        test.eq(0, f)
         db.datom(db.entity.editor.edit(), db.command.batch(), clause)
-        apply([batch, e, "hello", 3, 1], clause)
+        apply([batch, e, [["hello", 3, 1]], 0], clause)
         test.eq([], batch)
     end
 )
 
-db.entity.editor.submit(
-    db.id("01a247df-a3d7-72fe-83dd-59a24c372323")
+db.entity.editor.add(
+    db.id("01a24882-9b92-77be-90bb-311e31a8d53f")
     db.doc([
         text.para([
-            "The entity editor's submit: ",
-            text.code("db.entity.editor.submit(morph)"),
-            " -- the pure batch branches on ",
-            text.link(string.parse.value()),
-            " over the buffer read (",
-            text.link(db.entity.editor.text()),
-            "). Parse fail: the error recorded, nothing else written -- the no-veto rule (the ",
-            text.code("repl.session.submit"),
-            " shape); the transaction commits either way. Parse ok: the buffer must be a list of attr boxes (anything else throws type_mismatch -- the decline the handle catches and records); the batch expands per-attr set-replace against the subject -- a named attr's unspelled values retracted, its spelled values asserted, ",
-            text.code("attr()"),
-            " retracting the attr's whole set, unnamed attrs untouched, same-value writes unspelled (",
+            "The bar's add button: ",
+            text.code("db.entity.editor.add(morph)"),
+            " appends one blank row -- the empty buffer, collapsed caret and anchor -- to the edit state, focuses it, and grows the frame one band (the ",
+            text.link(db.entity.editor.height()),
+            " arithmetic). Blank rows are deleted at save: an added-and-abandoned row commits nothing (",
             text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
-            " decision 4)."
-        ])
-        text.para([
-            "This submit CAN be database-rejected: the batch writes arbitrary attrs on an arbitrary entity, and constraint enforcement is integrity at commit -- the base handler throws ",
-            text.link(db.error.constraint()),
-            " (requiredness mapped to ",
-            text.code("db.schema.attr_required()"),
-            "), the handle clause catches it and records through ",
-            text.link(db.entity.editor.reject()),
-            " in a second transaction; the rejected transaction committed nothing, so the buffer stands uncommitted and all-or-nothing holds. Attr types are not commit-enforced (ADR-0003's conformity-not-integrity stance): v1 rejections are exactly one/unique/required."
+            ")."
         ])
     ])
     db.schema(db.command())
     db.shape([ui.morph()])
 
     db.command.batch(batch, morph)::
-        db.entity.editor.text(buffer, morph)
-        string.parse.value(r, buffer)
-        try ok(spec) = r
+        db.entity.editor.rows.of(rows, morph)
+        list.append(rows2, rows, [["", 0, 0]])
+        list.length(n, rows2)
+        db.entity.editor.height(h, n, fail())
+        focus2 = n - 1
+        try db.datom(morph, db.entity.editor.rows(), old_rows)
         then
-            db.datom(morph, ui.morph.value(), subject)
-            try box(spec, spec_head, _), list() = spec_head
-            then ok()
-            else throw(db.error.type_mismatch("a list of attr boxes", "the buffer's value"))
-            end
-            retracts = [
-                [db.op.retract(), subject, a, v]
-                for db.datom(subject, a, v)
-                , db.entity.editor.named(a, spec)
-                , try db.entity.editor.spelled(v, a, spec)
-                  then fail()
-                  else ok()
-                  end
-            ]
-            asserts = [
-                [db.op.assert(), subject, a, v]
-                for list.member(item, spec)
-                , box(item, a, vals)
-                , list.member(v, vals)
-                , try db.datom(subject, a, v)
-                  then fail()
-                  else ok()
-                  end
-            ]
-            // the recovery: a clean submit retracts any standing error and
-            // shrinks the error band's size write (the write pair stays
-            // paired -- every error write grows, every clean submit shrinks)
-            try db.datom(morph, db.entity.editor.error(), old_error)
-            then
-                error_moves = [[db.op.retract(), morph, db.entity.editor.error(), old_error]]
-                try db.datom(morph, ui.morph.size(), size(w, hh))
-                then
-                    shrunk = hh - 16.0
-                    size_moves = [
-                        [db.op.retract(), morph, ui.morph.size(), size(w, hh)]
-                        [db.op.assert(), morph, ui.morph.size(), size(w, shrunk)]
-                    ]
-                else size_moves = []
-                end
-            else
-                error_moves = []
-                size_moves = []
-            end
-            list.append(x, retracts, asserts)
-            list.append(y, x, error_moves)
-            list.append(batch, y, size_moves)
+            list.append(
+                rows_moves,
+                [
+                    [db.op.retract(), morph, db.entity.editor.rows(), old_rows]
+                    [db.op.assert(), morph, db.entity.editor.rows(), rows2]
+                ],
+                []
+            )
         else
-            fail(err) = r
+            list.append(
+                rows_moves,
+                [[db.op.assert(), morph, db.entity.editor.rows(), rows2]],
+                []
+            )
+        end
+        try db.datom(morph, db.entity.editor.focus(), old_focus)
+        then
+            list.append(
+                moves,
+                rows_moves,
+                [
+                    [db.op.retract(), morph, db.entity.editor.focus(), old_focus]
+                    [db.op.assert(), morph, db.entity.editor.focus(), focus2]
+                ]
+            )
+        else list.append(moves, rows_moves, [[db.op.assert(), morph, db.entity.editor.focus(), focus2]])
+        end
+        try db.datom(morph, ui.morph.size(), size(w, hh))
+        then try hh = h
+             then size_moves = []
+             else size_moves = [
+                 [db.op.retract(), morph, ui.morph.size(), size(w, hh)]
+                 [db.op.assert(), morph, ui.morph.size(), size(w, h)]
+             ]
+             end
+        else size_moves = []
+        end
+        list.append(batch, moves, size_moves)
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(e)
+        db.transact(_, [
+            [subject, ui.morph.value(), "alpha"]
+            [subject, ui.morph.view(), db.entity.view()]
+        ])
+        db.transact(_, [
+            [e, ui.morph.value(), subject]
+            [e, ui.morph.view(), db.entity.editor()]
+            [e, ui.morph.size(), size(320.0, 84.0)]
+        ])
+        db.command.execute(_, db.entity.editor.add(e))
+        db.entity.editor.rows.of(rows, e)
+        list.length(n, rows)
+        test.eq(3, n)
+        db.datom(e, db.entity.editor.focus(), f)
+        test.eq(2, f)
+        db.datom(e, ui.morph.size(), size(w, h))
+        test.eq(104.0, h)
+    end
+)
+
+db.entity.editor.reset(
+    db.id("01a24882-9b92-77be-90bb-311fa3c142b8")
+    db.doc([
+        text.para([
+            "The bar's reset button: ",
+            text.code("db.entity.editor.reset(morph)"),
+            " disposes of the edit state -- rows and focus retracted, the error retracted, the frame resized to the subject's own row count -- so the view re-derives from the subject. Nothing commits to the subject: reset is the throw-it-away gesture (",
+            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
+            ")."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph()])
+
+    db.command.batch(batch, morph)::
+        db.datom(morph, ui.morph.value(), subject)
+        keeps = [1 for db.datom(subject, a, v)]
+        list.length(n, keeps)
+        db.entity.editor.height(h, n, fail())
+        try db.datom(morph, db.entity.editor.rows(), old_rows)
+        then moves = [[db.op.retract(), morph, db.entity.editor.rows(), old_rows]]
+        else moves = []
+        end
+        try db.datom(morph, db.entity.editor.focus(), old_focus)
+        then list.append(moves2, moves, [[db.op.retract(), morph, db.entity.editor.focus(), old_focus]])
+        else moves2 = moves
+        end
+        try db.datom(morph, db.entity.editor.error(), old_error)
+        then list.append(moves3, moves2, [[db.op.retract(), morph, db.entity.editor.error(), old_error]])
+        else moves3 = moves2
+        end
+        try db.datom(morph, ui.morph.size(), size(w, hh))
+        then try hh = h
+             then batch = moves3
+             else list.append(batch, moves3, [
+                 [db.op.retract(), morph, ui.morph.size(), size(w, hh)]
+                 [db.op.assert(), morph, ui.morph.size(), size(w, h)]
+             ])
+             end
+        else batch = moves3
+        end
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(e)
+        db.transact(_, [
+            [subject, ui.morph.value(), "alpha"]
+            [subject, ui.morph.view(), db.entity.view()]
+        ])
+        db.transact(_, [
+            [e, ui.morph.value(), subject]
+            [e, ui.morph.view(), db.entity.editor()]
+            [e, ui.morph.size(), size(320.0, 124.0)]
+            [e, db.entity.editor.rows(), [["", 0, 0], ["", 0, 0], ["", 0, 0]]]
+            [e, db.entity.editor.focus(), 2]
+        ])
+        db.command.execute(_, db.entity.editor.reset(e))
+        test.fail(db.datom(e, db.entity.editor.rows(), _))
+        test.fail(db.datom(e, db.entity.editor.focus(), _))
+        db.datom(e, ui.morph.size(), size(w, h))
+        test.eq(84.0, h)
+        // the subject untouched: reset commits nothing
+        test.ok(db.datom(subject, ui.morph.value(), "alpha"))
+    end
+)
+
+db.entity.editor.submit(
+    db.id("01a24882-9b92-77be-90bb-312015a8fe66")
+    db.doc([
+        text.para([
+            "The bar's save button: ",
+            text.code("db.entity.editor.submit(morph)"),
+            " -- the pure batch parses each non-blank row (",
+            text.link(string.parse.value()),
+            "; blank rows are deleted -- skipped here, dropped from the edit state below) and commits the per-attr set-replace over the collected spec: a named attr's unspelled values retracted, its spelled values asserted, ",
+            text.code("attr()"),
+            " retracting the attr's whole set, unnamed attrs untouched (",
+            text.link(db.entity.editor.named()),
+            " / ",
+            text.link(db.entity.editor.spelled()),
+            "). A row that parses to a non-box throws type_mismatch -- the decline the handle catches and records. Success disposes of the edit state (rows and focus retracted -- the view re-derives from the committed subject), retracts any standing error, and resizes the frame to the committed row count; the no-op suppression makes an unchanged save's datom list empty while the disposal still commits.",
+        ])
+        text.para([
+            "This save CAN be database-rejected: the batch writes arbitrary attrs on an arbitrary entity, and constraint enforcement is integrity at commit -- the base handler throws ",
+            text.link(db.error.constraint()),
+            " (requiredness mapped to ",
+            text.code("db.schema.attr_required()"),
+            "), the handle clause catches it and records through ",
+            text.link(db.entity.editor.reject()),
+            " in a second transaction; the rejected transaction committed nothing, so the edit state stands and all-or-nothing holds. A PARSE failure is the no-veto branch instead: the error recorded, the edit state kept, nothing committed to the subject -- the user fixes the row and saves again (",
+            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
+            ")."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph()])
+
+    db.command.batch(batch, morph)::
+        db.datom(morph, ui.morph.value(), subject)
+        db.entity.editor.rows.of(rows, morph)
+        oks = [
+            v
+            for list.member(row, rows)
+            , [buf, _, _] = row
+            , try buf = ""
+              then fail()
+              else ok()
+              end
+            , string.parse.value(r, buf)
+            , ok(v) = r
+        ]
+        bads = [
+            e
+            for list.member(row, rows)
+            , [buf, _, _] = row
+            , try buf = ""
+              then fail()
+              else ok()
+              end
+            , string.parse.value(r, buf)
+            , fail(e) = r
+        ]
+        list.length(nb, bads)
+        try nb = 0
+        then
+            boxes = [
+                b
+                for list.member(v, oks)
+                , try box(v, _, _)
+                  then b = v
+                  else fail()
+                  end
+            ]
+            list.length(nok, oks)
+            list.length(nbox, boxes)
+            try nok = nbox
+            then
+                retracts = [
+                    [db.op.retract(), subject, a, v]
+                    for db.datom(subject, a, v)
+                    , db.entity.editor.named(a, boxes)
+                    , try db.entity.editor.spelled(v, a, boxes)
+                      then fail()
+                      else ok()
+                      end
+                ]
+                asserts = [
+                    [db.op.assert(), subject, a, v]
+                    for list.member(item, boxes)
+                    , box(item, a, vals)
+                    , list.member(v, vals)
+                    , try db.datom(subject, a, v)
+                      then fail()
+                      else ok()
+                      end
+                ]
+                spelled = [
+                    1
+                    for list.member(item, boxes)
+                    , box(item, a, vals)
+                    , list.member(v, vals)
+                ]
+                list.length(nspelled, spelled)
+                keeps = [
+                    1
+                    for db.datom(subject, a, v)
+                    , try db.entity.editor.named(a, boxes)
+                      then fail()
+                      else ok()
+                      end
+                ]
+                list.length(nkeep, keeps)
+                n_after = nkeep + nspelled
+                db.entity.editor.height(h_after, n_after, fail())
+                list.append(datom_moves, retracts, asserts)
+                try db.datom(morph, db.entity.editor.rows(), old_rows)
+                then moves = [[db.op.retract(), morph, db.entity.editor.rows(), old_rows]]
+                else moves = []
+                end
+                list.append(moves_f, datom_moves, moves)
+                try db.datom(morph, db.entity.editor.focus(), old_focus)
+                then
+                    list.append(
+                        moves2,
+                        moves_f,
+                        [[db.op.retract(), morph, db.entity.editor.focus(), old_focus]]
+                    )
+                else moves2 = moves_f
+                end
+                try db.datom(morph, db.entity.editor.error(), old_error)
+                then
+                    list.append(
+                        moves3,
+                        moves2,
+                        [[db.op.retract(), morph, db.entity.editor.error(), old_error]]
+                    )
+                else moves3 = moves2
+                end
+                try db.datom(morph, ui.morph.size(), size(w, hh))
+                then try hh = h_after
+                     then batch = moves3
+                     else
+                         list.append(
+                             batch,
+                             moves3,
+                             [
+                                 [db.op.retract(), morph, ui.morph.size(), size(w, hh)]
+                                 [db.op.assert(), morph, ui.morph.size(), size(w, h_after)]
+                             ]
+                         )
+                     end
+                else batch = moves3
+                end
+            else throw(db.error.type_mismatch("attr(value) boxes", "a row's value"))
+            end
+        else
+            list.first(err, bads)
             try db.datom(morph, db.entity.editor.error(), old_error)
             then try old_error = err
                  then error_moves = []
@@ -2720,7 +3008,7 @@ db.entity.editor.submit(
             end
             try db.datom(morph, ui.morph.size(), size(w, hh))
             then
-                grown = hh + 16.0
+                grown = hh + 18.0
                 try hh = grown
                 then size_moves = []
                 else size_moves = [
@@ -2748,17 +3036,22 @@ db.entity.editor.submit(
         db.transact(_, [
             [editor, ui.morph.value(), subject]
             [editor, ui.morph.view(), db.entity.editor()]
-            [editor, ui.morph.size(), size(320.0, 40.0)]
+            [editor, ui.morph.size(), size(320.0, 164.0)]
         ])
-        // the never-typed submit: the derived buffer parses to the subject's
-        // own datoms -- the empty batch, the no-op (every datom named AND
-        // spelled, every spelled value already present)
-        db.datom(db.entity.editor.submit(), db.command.batch(), clause)
-        apply([noop, editor], clause)
-        test.eq([], noop)
-        // the workflow's edit: re-point the view, add a label attr -- the
+        // the untouched save: the derived rows parse to the subject's own
+        // datoms -- the datom moves empty; the disposal still commits, and
+        // the frame resizes to the committed row count (6 datoms: db.id row
+        // + 6*20 + bar)
+        db.command.execute(_, db.entity.editor.submit(editor))
+        test.fail(db.datom(editor, db.entity.editor.rows(), _))
+        db.datom(editor, ui.morph.size(), size(we, he))
+        test.eq(164.0, he)
+        // the workflow's edit: re-point the view row, add a label row -- the
         // unnamed attrs (value, position, size, parent) untouched
-        db.command.execute(_, db.entity.editor.edit(editor, "[ui.morph.view(db.command.view()), db.command.view.label(\"Home\")]", 0, 0))
+        db.command.execute(_, db.entity.editor.edit(editor, [
+            ["ui.morph.view(db.command.view())", 0, 0]
+            ["db.command.view.label(\"Home\")", 0, 0]
+        ], 1))
         db.command.execute(_, db.entity.editor.submit(editor))
         test.ok(db.datom(subject, ui.morph.view(), db.command.view()))
         test.ok(db.datom(subject, db.command.view.label(), "Home"))
@@ -2766,42 +3059,60 @@ db.entity.editor.submit(
         test.ok(db.datom(subject, ui.morph.position(), point(12.0, 34.0)))
         // set-replace: card-many -- ui.screen.hidden (one datom per hidden
         // layer, card-many, no schema membership): spell two members, then
-        // one -- the unspelled member retracts, the survivor stands
-        db.command.execute(_, db.entity.editor.edit(editor, "[ui.screen.hidden(ui.screen.layer.board()), ui.screen.hidden(ui.screen.layer.chrome())]", 0, 0))
+        // one -- the unspelled member retracts, the survivor stands; blank
+        // rows are deleted (skipped, then dropped with the edit state)
+        db.command.execute(_, db.entity.editor.edit(editor, [
+            ["ui.screen.hidden(ui.screen.layer.board())", 0, 0]
+            ["ui.screen.hidden(ui.screen.layer.chrome())", 0, 0]
+            ["", 0, 0]
+        ], 0))
         db.command.execute(_, db.entity.editor.submit(editor))
         test.ok(db.datom(subject, ui.screen.hidden(), ui.screen.layer.board()))
         test.ok(db.datom(subject, ui.screen.hidden(), ui.screen.layer.chrome()))
-        db.command.execute(_, db.entity.editor.edit(editor, "[ui.screen.hidden(ui.screen.layer.chrome())]", 0, 0))
+        db.command.execute(_, db.entity.editor.edit(editor, [
+            ["ui.screen.hidden(ui.screen.layer.chrome())", 0, 0]
+            ["", 0, 0]
+        ], 0))
         db.command.execute(_, db.entity.editor.submit(editor))
         test.ok(db.datom(subject, ui.screen.hidden(), ui.screen.layer.chrome()))
         test.fail(db.datom(subject, ui.screen.hidden(), ui.screen.layer.board()))
-        // the untouched rule: the first edit's label and view survive the
-        // schema edits (unnamed attrs are never touched)
+        // the untouched rule: the first save's label and view survive
         test.ok(db.datom(subject, db.command.view.label(), "Home"))
         test.ok(db.datom(subject, ui.morph.view(), db.command.view()))
-        // parse fail: the error recorded, the transaction commits anyway --
-        // the no-veto rule -- and the frame grows the error band
-        db.command.execute(_, db.entity.editor.edit(editor, "foo(", 0, 0))
+        // a parse failure: the error recorded, the edit state KEPT, nothing
+        // committed -- the frame grows the error band
+        db.command.execute(_, db.entity.editor.edit(editor, [
+            ["ui.morph.view(db.entity.view())", 0, 0]
+            ["foo(", 0, 0]
+        ], 1))
         db.command.execute(_, db.entity.editor.submit(editor))
         test.ok(db.datom(editor, db.entity.editor.error(), _))
-        db.datom(editor, ui.morph.size(), size(we, grown))
-        test.eq(56.0, grown)
-        // recovery: a clean submit retracts the error and shrinks the band
-        db.command.execute(_, db.entity.editor.edit(editor, "[ui.morph.view(db.entity.view())]", 0, 0))
-        db.command.execute(_, db.entity.editor.submit(editor))
-        test.fail(db.datom(editor, db.entity.editor.error(), _))
-        db.datom(editor, ui.morph.size(), size(w2, shrunk))
-        test.eq(40.0, shrunk)
-        // the malformed spec declines: the execute throws, the catch records
-        db.command.execute(_, db.entity.editor.edit(editor, "42", 0, 0))
+        test.ok(db.datom(editor, db.entity.editor.rows(), _))
+        test.fail(db.datom(subject, ui.morph.view(), db.entity.view()))
+        db.datom(editor, ui.morph.size(), size(w5, h5))
+        test.eq(222.0, h5)
+        // a non-box row declines: the execute throws, the catch records
+        db.command.execute(_, db.entity.editor.edit(editor, [["42", 0, 0]], 0))
         catch(db.error(err)::
             db.command.execute(_, db.entity.editor.reject(editor, err))
         end, [
             db.command.execute(_, db.entity.editor.submit(editor))
         ])
         test.ok(db.datom(editor, db.entity.editor.error(), _))
+        // recovery: a clean save retracts the error, disposes the edit
+        // state, and resizes to the committed row count -- the subject
+        // carries 8 datoms here (ident, value, view, position, size,
+        // parent, label, the surviving hidden layer)
+        db.command.execute(_, db.entity.editor.edit(editor, [["ui.morph.view(db.entity.view())", 0, 0]], 0))
+        db.command.execute(_, db.entity.editor.submit(editor))
+        test.fail(db.datom(editor, db.entity.editor.error(), _))
+        test.fail(db.datom(editor, db.entity.editor.rows(), _))
+        test.ok(db.datom(subject, ui.morph.view(), db.entity.view()))
+        db.datom(editor, ui.morph.size(), size(w6, h6))
+        test.eq(204.0, h6)
         // the requiredness rejection: retracting a required attr of a real
-        // schema member throws db.error.constraint from the base handler
+        // schema member throws db.error.constraint from the base handler;
+        // the transaction commits nothing, the edit state stands
         uuid.now(board)
         uuid.now(real)
         db.transact(_, [
@@ -2812,8 +3123,11 @@ db.entity.editor.submit(
             [real, ui.morph.size(), size(96.0, 16.0)]
             [real, ui.morph.parent(), board]
         ])
+        db.command.execute(_, db.entity.editor.edit(editor, [
+            ["ui.morph.size()", 0, 0]
+            ["ui.morph.value(real)", 0, 0]
+        ], 0))
         db.retract(_, [[editor, ui.morph.value(), subject]])
-        db.command.execute(_, db.entity.editor.edit(editor, "[ui.morph.size()]", 0, 0))
         db.transact(_, [[editor, ui.morph.value(), real]])
         catch(db.error(constraint_err)::
             db.command.execute(_, db.entity.editor.reject(editor, constraint_err))
@@ -2827,14 +3141,14 @@ db.entity.editor.submit(
 )
 
 db.entity.editor.reject(
-    db.id("01a247df-a3d7-72fe-83dd-59a3a23896bd")
+    db.id("01a24882-9b92-77be-90bb-31218aea7d92")
     db.doc([
         text.para([
             "The entity editor's rejection record: ",
             text.code("db.entity.editor.reject(morph, error)"),
-            " -- the second transaction the handle clause executes when the submit's commit throws. The rejected transaction committed nothing (constraints gate transactions, not reads), so the buffer stands uncommitted and all-or-nothing holds; this command records the error value and grows the frame one error band (",
+            " -- the second transaction the handle clause executes when the save's commit throws. The rejected transaction committed nothing (constraints gate transactions, not reads), so the edit state stands and all-or-nothing holds; this command records the error value and grows the frame the error band (",
             text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
-            " decision 3)."
+            ")."
         ])
     ])
     db.schema(db.command())
@@ -2853,7 +3167,7 @@ db.entity.editor.reject(
         end
         try db.datom(morph, ui.morph.size(), size(w, hh))
         then
-            grown = hh + 16.0
+            grown = hh + 18.0
             try hh = grown
             then size_moves = []
             else size_moves = [
@@ -2868,134 +3182,420 @@ db.entity.editor.reject(
 
     test()::
         uuid.now(e)
-        db.transact(_, [[e, ui.morph.size(), size(320.0, 16.0)]])
+        db.transact(_, [[e, ui.morph.size(), size(320.0, 124.0)]])
         db.command.execute(_, db.entity.editor.reject(e, db.error.parse.invalid("no", [0, 3])))
         test.ok(db.datom(e, db.entity.editor.error(), _))
         db.datom(e, ui.morph.size(), size(w, grown))
-        test.eq(32.0, grown)
+        test.eq(142.0, grown)
     end
 )
 
-db.entity.editor(
-    db.id("01a247df-a3d7-72fe-83dd-59a4ca3ac8e7")
+db.entity.editor.press(
+    db.id("01a24882-9b92-77be-90bb-3122db52708d")
     db.doc([
         text.para([
-            "The standard entity editor: a view of any entity -- the morph's ",
-            text.code("ui.morph.value"),
-            " names the subject per ",
-            text.link(db.entity.view()),
-            "'s rule (a 0-item box the entity itself; a fresh UUID an unnamed one). One editable line: the subject's datoms as the attr-box list (",
-            text.link(db.entity.editor.text()),
-            "'s derivation) in ",
-            text.link(ui.field.view()),
-            "'s field over ",
-            text.link(ui.style.field()),
-            ", the ",
-            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            " selection model and caret prop, and an error band under the field when a validation error stands. Keys and moves commit one ",
+            "The rows-area press, computed: ",
+            text.code("db.entity.editor.press([rows, focus], rows0, y, x)"),
+            " -- the row index from the band the point lands in (the db.id row at 0-20 ignores; past the rows is the bar's), the caret placed at the measured index within that row's buffer (",
+            text.link(ui.field.index.at()),
+            " over ",
+            text.link(ui.doc.style.body()),
+            "), the anchor collapsed, the row focused. Pure -- the caller executes ",
             text.link(db.entity.editor.edit()),
-            " per keystroke; enter commits ",
-            text.link(db.entity.editor.submit()),
-            " -- parse validation through ",
-            text.link(string.parse.value()),
-            ", per-attr set-replace, and the caught-and-recorded database rejection (",
-            text.link(db.entity.editor.reject()),
-            "; ",
-            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
-            "). The view declares its param interface (",
-            text.link(ui.view.param()),
-            "): buffer, caret, anchor, error."
+            " with the pair."
         ])
     ])
-    db.schema(ui.view())
-    ui.view.param(ui.view.param(db.entity.editor.buffer()))
-    ui.view.param(ui.view.param(db.entity.editor.caret(), 0))
-    ui.view.param(ui.view.param(db.entity.editor.anchor(), 0))
-    ui.view.param(ui.view.param(db.entity.editor.error()))
+    db.schema(predicate())
 
-    ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(w, h))
-        db.entity.editor.text(s, morph)
-        ui.view.param.of(c, morph, db.entity.editor.caret())
-        ui.view.param.of(a, morph, db.entity.editor.anchor())
-        try db.datom(morph, db.entity.editor.error(), err)
-        then
-            string.display(msg, err)
-            fh = h - 16.0
-            ui.field.view(field, s, c, a, 8.0, w, fh, ui.style.field(), ui.style.field.select())
-            band = ui.section(
-                {
-                    ui.section.position() => ui.position(0.0, fh)
-                    ui.section.size() => ui.size(w, 16.0)
-                },
-                [
-                    ui.text({
-                        ui.text.position() => ui.position(4.0, 4.0)
-                        ui.text.style() => ui.style.field()
-                    }, msg)
+    [[rows2, focus2], rows0, ui.position(px, py), x]::
+        dy = py - 20.0
+        try dy < 0.0
+        then fail()
+        else
+            float.floor(i0, dy / 20.0)
+            list.length(n, rows0)
+            try i0 < n
+            then
+                list.at(row, rows0, i0)
+                [buf, _, _] = row
+                ui.field.index.at(ci, x - 4.0, ui.doc.style.body(), buf)
+                out_rows = [
+                    nrow
+                    for range.to(k, 0, n)
+                    , list.at(r1, rows0, k)
+                    , try k = i0
+                      then nrow = [buf, ci, ci]
+                      else nrow = r1
+                      end
                 ]
-            )
-            tree = ui.section(
-                {
-                    ui.section.position() => ui.position(0.0, 0.0)
-                    ui.section.size() => ui.size(w, h)
-                },
-                [field, band]
-            )
-        else
-            ui.field.view(tree, s, c, a, 8.0, w, h, ui.style.field(), ui.style.field.select())
-        end
-    end
-
-    ui.view.handle(morph, event)::
-        try event = ui.event.key("enter", {})
-        then
-            catch(db.error(err)::
-                db.command.execute(_, db.entity.editor.reject(morph, err))
-            end, [db.command.execute(_, db.entity.editor.submit(morph))])
-        else
-            try event = ui.event.pointer.down(_)
-            then ui.focus(morph)
-            else ok()
+                rows2 = out_rows
+                focus2 = i0
+            else fail()
             end
-            db.entity.editor.text(s, morph)
-            ui.view.param.of(c, morph, db.entity.editor.caret())
-            ui.view.param.of(a, morph, db.entity.editor.anchor())
-            ui.field.edit([nb, nc, na], s, c, a, event, 8.0)
-            db.command.execute(_, db.entity.editor.edit(morph, nb, nc, na))
         end
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(e)
-        db.transact(_, [
-            [subject, ui.morph.value(), "alpha"]
-            [subject, ui.morph.view(), value.view()]
-        ])
-        db.transact(_, [
-            [e, ui.morph.value(), subject]
-            [e, ui.morph.view(), db.entity.editor()]
-            [e, ui.morph.size(), size(320.0, 16.0)]
-            [e, db.entity.editor.buffer(), "[ui.morph.value(\"beta\")]"]
-            [e, db.entity.editor.caret(), 9]
-        ])
-        // render: the field IS the tree (no error band)
-        db.datom(db.entity.editor(), ui.view.render(), rclause)
-        apply([tree, e], rclause)
-        ui.section(props, kids) = tree
-        map.get(ok(ui.size(320.0, 16.0)), props, ui.section.size())
-        kids = [sel, txt]
-        ui.text(_, s) = txt
-        test.eq("[ui.morph.value(\"beta\")]", s)
-        // the keyboard flow through the handle clause: the press places the
-        // caret (x 40 = grapheme 5), the arrow moves it, the key inserts
-        test.deliver(e, ui.event.pointer.down(ui.position(40.0, 4.0)))
-        test.deliver(e, ui.event.key("arrow_left", _))
-        test.deliver(e, ui.event.key("x", {}))
-        test.ok(db.datom(e, db.entity.editor.buffer(), "[ui.xmorph.value(\"beta\")]"))
+        rows0 = [["ui.morph.value(\"alpha\")", 9, 9], ["ui.morph.view(value.view())", 0, 0]]
+        db.entity.editor.press([rows1, f1], rows0, ui.position(60.0, 30.0), 60.0)
+        test.eq(f1, 0)
+        list.at(r1, rows1, 0)
+        [b1, c1, a1] = r1
+        test.eq(b1, "ui.morph.value(\"alpha\")")
+        test.ok(c1 > 0)
+        test.eq(c1, a1)
+        // the db.id band ignores
+        test.fail(db.entity.editor.press(_, rows0, ui.position(60.0, 10.0), 60.0))
+        // past the rows is the bar's
+        test.fail(db.entity.editor.press(_, rows0, ui.position(60.0, 200.0), 60.0))
     end
 )
+
+db.entity.editor.key(
+    db.id("01a24882-9b92-77be-90bb-312332c32241")
+    db.doc([
+        text.para([
+            "The keyboard on the focused row, computed: ",
+            text.code("db.entity.editor.key([rows2, focus2], rows0, focus0, text, mods)"),
+            " -- ",
+            text.link(ui.field.edit()),
+            " on the focused row's buffer with the shared body style, the other rows carried. Pure -- the caller executes ",
+            text.link(db.entity.editor.edit()),
+            " with the pair."
+        ])
+    ])
+    db.schema(predicate())
+
+    [[rows2, focus2], rows0, focus0, text, mods]::
+        list.at(row, rows0, focus0)
+        [buf, c, a] = row
+        ui.field.edit([nb, nc, na], buf, c, a, ui.event.key(text, mods), ui.doc.style.body())
+        list.length(n, rows0)
+        out_rows = [
+            nrow
+            for range.to(k, 0, n)
+            , list.at(r1, rows0, k)
+            , try k = focus0
+              then nrow = [nb, nc, na]
+              else nrow = r1
+              end
+        ]
+        rows2 = out_rows
+        focus2 = focus0
+    end
+
+    test()::
+        rows0 = [["ab", 2, 2], ["cd", 0, 0]]
+        db.entity.editor.key([rows1, f1], rows0, 0, "x", {})
+        list.at(r1, rows1, 0)
+        [b1, c1, _] = r1
+        test.eq("abx", b1)
+        test.eq(3, c1)
+        list.at(r2, rows1, 1)
+        [b2, _, _] = r2
+        test.eq("cd", b2)
+        test.eq(f1, 0)
+    end
+)
+
+db.entity.editor.drag(
+    db.id("01a24882-9b92-77be-90bb-31242d27a404")
+    db.doc([
+        text.para([
+            "The rows-area drag, computed: ",
+            text.code("db.entity.editor.drag([rows2, focus2], rows0, y, x)"),
+            " -- the press's row re-derived from the band, the caret extended to the measured index, the anchor staying where the press put it. Pure -- the caller executes ",
+            text.link(db.entity.editor.edit()),
+            " with the pair."
+        ])
+    ])
+    db.schema(predicate())
+
+    [[rows2, focus2], rows0, ui.position(px, py), x]::
+        dy = py - 20.0
+        try dy < 0.0
+        then fail()
+        else
+            float.floor(i0, dy / 20.0)
+            list.length(n, rows0)
+            try i0 < n
+            then
+                list.at(row, rows0, i0)
+                [buf, _, anchor] = row
+                ui.field.index.at(ci, x - 4.0, ui.doc.style.body(), buf)
+                out_rows = [
+                    nrow
+                    for range.to(k, 0, n)
+                    , list.at(r1, rows0, k)
+                    , try k = i0
+                      then nrow = [buf, ci, anchor]
+                      else nrow = r1
+                      end
+                ]
+                rows2 = out_rows
+                focus2 = i0
+            else fail()
+            end
+        end
+    end
+
+    test()::
+        rows0 = [["hello", 5, 0]]
+        db.entity.editor.drag([rows1, f1], rows0, ui.position(20.0, 30.0), 20.0)
+        list.at(r1, rows1, 0)
+        [b1, c1, a1] = r1
+        test.eq("hello", b1)
+        font.measure(mh, "h", ui.doc.style.body())
+        test.ok(c1 >= 1)
+        test.eq(a1, 0)
+        test.eq(f1, 0)
+    end
+)
+
+db.entity.editor.bar(
+    db.id("01a24882-9b92-77be-90bb-31253577cdd6")
+    db.doc([
+        text.para([
+            "The bar's dispatch, computed: ",
+            text.code("db.entity.editor.bar(out, morph, pt)"),
+            " -- out the button the click lands on: ",
+            text.code("\"add\""),
+            " / ",
+            text.code("\"save\""),
+            " / ",
+            text.code("\"reset\""),
+            " -- three equal-width buttons across the bar band (the frame's bottom 24 pixels, 8-pixel gutters, 4-pixel gaps), the region test the render's layout formula. Pure."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, morph, ui.position(px, py)]::
+        db.datom(morph, ui.morph.size(), size(w, hh))
+        bar_y = hh - 24.0
+        try py < bar_y
+        then fail()
+        else
+            dw = w - 16.0
+        third = dw / 3.0
+            try px < 8.0 + third
+            then out = "add"
+            else try px < 8.0 + third * 2.0 + 4.0
+                 then out = "save"
+                 else out = "reset"
+                 end
+            end
+        end
+    end
+
+    test()::
+        uuid.now(e)
+        db.transact(_, [[e, ui.morph.size(), size(320.0, 124.0)]])
+        db.entity.editor.bar(b1, e, ui.position(30.0, 112.0))
+        test.eq(b1, "add")
+        db.entity.editor.bar(b2, e, ui.position(150.0, 112.0))
+        test.eq(b2, "save")
+        db.entity.editor.bar(b3, e, ui.position(280.0, 112.0))
+        test.eq(b3, "reset")
+        // above the bar: no button
+        test.fail(db.entity.editor.bar(_, e, ui.position(150.0, 60.0)))
+    end
+)
+
+db.entity.editor(
+    db.id("01a24882-9b92-77be-90bb-312611c95c53")
+    db.doc([
+        text.para([
+            "The standard entity editor: a view of any entity displayed as a TABLE like ",
+            text.link(db.entity.view()),
+            " -- a read-only ",
+            text.code("db.id"),
+            " row (the identity, as if it were the db.id attr, the uuid in source form through ",
+            text.code("uuid.format"),
+            "), one one-line text input per datom (the row's text the ",
+            text.code("attr(value)"),
+            " source form, the body font's field over ",
+            text.link(ui.doc.style.body()),
+            "), and a button bar -- add a blank row, save, reset -- instead of a save-on-enter key (",
+            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
+            "). The edit state is ",
+            text.link(db.entity.editor.rows()),
+            " (per-row [buffer, caret, anchor] triples, deriving from the subject when absent) plus ",
+            text.link(db.entity.editor.focus()),
+            "; the presses route rows by band, the keys edit the focused row, the bar's save parses each non-blank row into ",
+            text.link(db.entity.editor.submit()),
+            "'s per-attr set-replace (blank rows deleted, the edit state disposed on success, the caught-and-recorded rejection keeping it on failure through ",
+            text.link(db.entity.editor.reject()),
+            "), reset disposes without committing. The view declares its param interface (",
+            text.link(ui.view.param()),
+            "): rows, focus, error."
+        ])
+    ])
+    db.schema(ui.view())
+    ui.view.param(ui.view.param(db.entity.editor.rows()))
+    ui.view.param(ui.view.param(db.entity.editor.focus(), 0))
+    ui.view.param(ui.view.param(db.entity.editor.error()))
+
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.size(), size(w, h))
+        db.datom(morph, ui.morph.value(), subject)
+        uuid.format(id_text, subject)
+        db.entity.editor.rows.of(rows, morph)
+        list.length(n, rows)
+        id_row = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, 20.0)
+            },
+            [
+                ui.text({
+                    ui.text.position() => ui.position(4.0, 3.0)
+                    ui.text.style() => ui.doc.style.body()
+                }, id_text)
+            ]
+        )
+        row_secs = [
+            wrapped
+            for range.to(i, 0, n)
+            , list.at(row, rows, i)
+            , [buf, c, a] = row
+            , ui.field.view(f, buf, c, a, w, 20.0, 14.0, ui.doc.style.body(), ui.style.field.select())
+            , py = 20.0 + i * 20.0
+            , wrapped = ui.section(
+                {
+                    ui.section.position() => ui.position(0.0, py)
+                    ui.section.size() => ui.size(w, 20.0)
+                },
+                [f]
+            )
+        ]
+        bar_y = 20.0 + n * 20.0
+        dw = w - 16.0
+        third = dw / 3.0
+        bar = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, bar_y)
+                ui.section.size() => ui.size(w, 24.0)
+                ui.section.capture() => ui.capture({ui.event.click()})
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(8.0, 4.0)
+                    ui.rect.size() => ui.size(third, 16.0)
+                    ui.rect.style() => ui.style.button()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(12.0, 4.0)
+                    ui.text.style() => ui.style.button.label()
+                }, "add")
+                ui.rect({
+                    ui.rect.position() => ui.position(8.0 + third + 4.0, 4.0)
+                    ui.rect.size() => ui.size(third, 16.0)
+                    ui.rect.style() => ui.style.button()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(12.0 + third + 4.0, 4.0)
+                    ui.text.style() => ui.style.button.label()
+                }, "save")
+                ui.rect({
+                    ui.rect.position() => ui.position(8.0 + third * 2.0 + 8.0, 4.0)
+                    ui.rect.size() => ui.size(third, 16.0)
+                    ui.rect.style() => ui.style.button()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(12.0 + third * 2.0 + 8.0, 4.0)
+                    ui.text.style() => ui.style.button.label()
+                }, "reset")
+            ]
+        )
+        try db.datom(morph, db.entity.editor.error(), err)
+        then
+            string.display(msg, err)
+            band = ui.section(
+                {
+                    ui.section.position() => ui.position(0.0, bar_y + 24.0)
+                    ui.section.size() => ui.size(w, 18.0)
+                },
+                [
+                    ui.text({
+                        ui.text.position() => ui.position(4.0, 2.0)
+                        ui.text.style() => ui.doc.style.body()
+                    }, msg)
+                ]
+            )
+            list.append(kids1, [id_row], row_secs)
+            list.append(kids, kids1, [bar, band])
+        else
+            list.append(kids1, [id_row], row_secs)
+            list.append(kids, kids1, [bar])
+        end
+        bg = ui.rect(
+            {
+                ui.rect.position() => ui.position(0.0, 0.0)
+                ui.rect.size() => ui.size(w, h)
+                ui.rect.style() => ui.style.card()
+            }
+        )
+        list.append(topped, [bg], kids)
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key(), ui.event.click()}
+                )
+            },
+            topped
+        )
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.click(pt)
+        then
+            try db.entity.editor.bar(btn, morph, pt)
+            then
+                try btn = "add"
+                then db.command.execute(_, db.entity.editor.add(morph))
+                else try btn = "save"
+                     then
+                         catch(db.error(err)::
+                             db.command.execute(_, db.entity.editor.reject(morph, err))
+                         end, [db.command.execute(_, db.entity.editor.submit(morph))])
+                     else db.command.execute(_, db.entity.editor.reset(morph))
+                     end
+                end
+            else ok()
+            end
+        else try event = ui.event.pointer.down(pt)
+             then
+                 ui.focus(morph)
+                 db.entity.editor.rows.of(rows0, morph)
+                 ui.position(px, _) = pt
+                 try db.entity.editor.press([rows, focus], rows0, pt, px)
+                 then db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
+                 else ok()
+                 end
+             else try event = ui.event.pointer.move(pt)
+                  then
+                      db.entity.editor.rows.of(rows0, morph)
+                      ui.position(px2, _) = pt
+                      try db.entity.editor.drag([rows, focus], rows0, pt, px2)
+                      then db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
+                      else ok()
+                      end
+                  else try event = ui.event.key(text, mods)
+                       then
+                           ui.view.param.of(f0, morph, db.entity.editor.focus())
+                           db.entity.editor.rows.of(rows0, morph)
+                           db.entity.editor.key([rows, focus], rows0, f0, text, mods)
+                           db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
+                       else ok()
+                       end
+                  end
+             end
+        end
+    end
+)
+
 
 db.error(
     db.id("01a1f02b-1fe5-7088-a294-e2cc5a075c06")
@@ -14902,29 +15502,14 @@ ui.view.param.of(
 // firing, the two standard editors arriving with the field. The helpers
 // are pure: the edit-state walks COMPUTE, never commit -- the caller's
 // handle clause executes its own edit command with the triple (the
-// repl.session.edit shape). The cell width is an explicit argument
-// throughout; the bundled face's uniform advance is the monospace cell
-// the geometry arithmetic runs at (ADR-0053), the wrap-aware general
-// helpers waiting for the measurement primitives (8.7).
-
-ui.style.field(
-    db.id("01a247d6-ce79-7454-919a-53766f4ae6ca")
-    db.doc([
-        text.para([
-            "The standard field's buffer style: the metric-trivial harness cell at 8px, foreground -- the field's caret, selection, and cell geometry are monospace-cell arithmetic over this face's uniform advance, so the buffer rides the same cell (",
-            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
-            "; the ",
-            text.code("demo.style.field"),
-            " precedent, promoted beside the ",
-            text.code("ui.field.*"),
-            " helpers). Proportional editing waits for the in-language measurement primitives (8.7)."
-        ])
-    ])
-    db.schema(ui.text.style())
-    ui.style.font_face(font.harness.regular())
-    ui.style.font_size(8.0)
-    ui.style.text_color(color.foreground())
-)
+// repl.session.edit shape). The field rides the caller's text style --
+// the standard editors set ui.doc.style.body (the body font) -- and the
+// caret/index geometry is measurement arithmetic over the published face
+// table (font.measure), the monospace-cell stopgap retired with the
+// bundled-face assumption (ADR-0056's proportional world; ADR-0053's
+// gesture unchanged). The line height is the caller's too (the face's
+// native band -- 14 for the body face, the doc view's band), passed so
+// the same walk serves any face at any zoom.
 
 ui.style.field.select(
     db.id("01a247d6-ce79-7454-919a-537775804844")
@@ -14936,7 +15521,9 @@ ui.style.field.select(
             text.code("ui.field.*"),
             " helpers). The theme resolves at draw time, so a theme switch recolors every selection (",
             text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
-            ")."
+            "). The buffer text style is the caller's -- the standard editors set ",
+            text.link(ui.doc.style.body()),
+            " (the body font)."
         ])
     ])
     db.schema(ui.rect.style())
@@ -14944,7 +15531,7 @@ ui.style.field.select(
 )
 
 ui.field.splice(
-    db.id("01a247d6-ce79-7454-919a-537839cabbca")
+    db.id("01a2487f-be16-7597-b6f0-cde515131f9a")
     db.doc([
         text.para([
             "The buffer edit primitive: ",
@@ -14959,7 +15546,9 @@ ui.field.splice(
             text.code("demo.editor.splice"),
             " spelling promoted (",
             text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
-            ")."
+            "); the grapheme-indexed prefix read ",
+            text.code("ui.field.splice(out, s, 0, k, \"\")"),
+            " is the field's measure walks' slice."
         ])
     ])
     db.schema(predicate())
@@ -14990,43 +15579,55 @@ ui.field.splice(
 )
 
 ui.field.index.at(
-    db.id("01a247d6-ce79-7454-919a-537910a19190")
+    db.id("01a2487f-be16-7597-b6f0-cde6b2ca50d7")
     db.doc([
         text.para([
-            "The monospace caret math: ",
-            text.code("ui.field.index.at(out, x, cell, s)"),
-            " binds out to the grapheme index whose cell x lands nearest -- the count of cell boundaries b in 0..",
+            "The caret's index math, measured: ",
+            text.code("ui.field.index.at(out, x, style, s)"),
+            " binds out to the grapheme index whose boundary x lands nearest -- the count of boundaries b in 1..",
             text.code("string.length(s)"),
-            " with b*cell at-or-left of x plus half a cell (round-to-nearest), so it clamps to [0, length] by construction. The stopgap over the bundled face's fixed cell; the wrap-aware general helpers wait for the measurement primitives (8.7) (",
+            " with the b-th grapheme's midpoint at-or-left of x (",
+            text.code("font.measure"),
+            " of the b-1 grapheme prefix plus half the b-th grapheme's advance), so it clamps to [0, length] by construction. The measurement walk over the caller's style face -- the monospace-cell stopgap retired with the bundled-face assumption (",
+            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
+            "; ",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
             ")."
         ])
     ])
     db.schema(predicate())
 
-    [out, x, cell, s]::
+    [out, x, style, s]::
+        string.graphemes(gs, s)
         string.length(n, s)
-        limit = x + cell / 2
         list.count(out, [b]::
             range.to(b, 1, n + 1)
-            b * cell <= limit
+            ui.field.splice(pre, s, b - 1, n, "")
+            font.measure(w0, pre, style)
+            list.at(g, gs, b - 1)
+            font.measure(gw, g, style)
+            w0 + gw / 2.0 <= x
         end)
     end
 
     test()::
-        ui.field.index.at(i, 0.0, 8.0, "hello")
-        test.eq(i, 0)
-        ui.field.index.at(mid, 12.0, 8.0, "hello")
-        test.eq(mid, 2)
-        ui.field.index.at(left, 9.0, 8.0, "hello")
-        test.eq(left, 1)
-        ui.field.index.at(past, 999.0, 8.0, "hello")
-        test.eq(past, 5)
+        // the body face's measured midpoints: "hello world" at x 0 is the
+        // start, past the h puts the caret at 1, past the text clamps to
+        // the length
+        ui.field.index.at(i0, 0.0, ui.doc.style.body(), "hello world")
+        test.eq(i0, 0)
+        font.measure(hw, "h", ui.doc.style.body())
+        ui.field.index.at(i1, hw + 1.0, ui.doc.style.body(), "hello world")
+        test.eq(i1, 1)
+        ui.field.index.at(ipast, 9999.0, ui.doc.style.body(), "hello world")
+        test.eq(ipast, 11)
+        ui.field.index.at(iempty, 50.0, ui.doc.style.body(), "")
+        test.eq(iempty, 0)
     end
 )
 
 ui.field.mods.plain(
-    db.id("01a247d6-ce79-7454-919a-537a855ab588")
+    db.id("01a2487f-be16-7597-b6f0-cde7253523af")
     db.doc([
         text.para([
             "The field's chord test: succeeds iff the mods set carries no command modifier (",
@@ -15060,7 +15661,7 @@ ui.field.mods.plain(
 )
 
 ui.field.insertable(
-    db.id("01a247d6-ce79-7454-919a-537bacac8958")
+    db.id("01a2487f-be16-7597-b6f0-cde8c079d3db")
     db.doc([
         text.para([
             "The insert guard: the key text is one grapheme and the mods set carries no chord modifier (",
@@ -15085,7 +15686,7 @@ ui.field.insertable(
 )
 
 ui.field.insert(
-    db.id("01a247d6-ce79-7454-919a-537c3ef499f7")
+    db.id("01a2487f-be16-7597-b6f0-cde963f4be14")
     db.doc([
         text.para([
             "One keystroke's insertion, computed: ",
@@ -15117,7 +15718,7 @@ ui.field.insert(
 )
 
 ui.field.backspace(
-    db.id("01a247d6-ce79-7454-919a-537d9dac1749")
+    db.id("01a2487f-be16-7597-b6f0-cdea9db85890")
     db.doc([
         text.para([
             "The backspace key, computed: deletes the selection when one exists, else the grapheme before the caret (a no-op at the buffer start); caret and anchor collapse to the join. Pure -- the caller's handler executes its edit command with the triple."
@@ -15156,7 +15757,7 @@ ui.field.backspace(
 )
 
 ui.field.delete(
-    db.id("01a247d6-ce79-7454-919a-537ef7d2eab8")
+    db.id("01a2487f-be16-7597-b6f0-cdebb6799698")
     db.doc([
         text.para([
             "The forward-delete key, computed: deletes the selection when one exists, else the grapheme at the caret (a no-op at the buffer end); caret and anchor stay at the join. Pure -- the caller's handler executes its edit command with the triple."
@@ -15192,7 +15793,7 @@ ui.field.delete(
 )
 
 ui.field.move(
-    db.id("01a247d6-ce79-7454-919a-537f06fa3182")
+    db.id("01a2487f-be16-7597-b6f0-cdecf440e36a")
     db.doc([
         text.para([
             "One caret move by delta, computed -- the plain arrow keys' reading, clamped to the buffer bounds; the anchor collapses onto the caret, so plain arrows clear the selection. Pure -- the caller's handler executes its edit command with the triple."
@@ -15226,18 +15827,18 @@ ui.field.move(
 )
 
 ui.field.edit(
-    db.id("01a247d6-ce79-7454-919a-5380740706a6")
+    db.id("01a2487f-be16-7597-b6f0-cded0935a32b")
     db.doc([
         text.para([
             "The field's whole dispatch, computed: ",
-            text.code("ui.field.edit([buffer, caret, anchor], s, c, a, event, cell)"),
+            text.code("ui.field.edit([buffer, caret, anchor], s, c, a, event, style)"),
             " unifies the event against each shape the field handles -- ",
             text.code("ui.event.key"),
             " (the editing keys through the ",
             text.code("ui.field.*"),
             " walks, an insertable grapheme, anything else a no-op), ",
             text.code("ui.event.pointer.down"),
-            " (the caret placed at the point, the anchor collapsed -- the press starts a fresh selection), ",
+            " (the caret placed at the measured index, the anchor collapsed -- the press starts a fresh selection), ",
             text.code("ui.event.pointer.move"),
             " (the selection extended, the anchor staying where the press put it) -- with the catch-all no-op as the final else (the release inside the grab, the click it commits, the focus pairs). Pure: the triple is the caller's edit command's payload -- one handler run, one command, the no-op suppression deciding whether anything commits. The press's ",
             text.code("ui.focus"),
@@ -15255,7 +15856,7 @@ ui.field.edit(
     ])
     db.schema(predicate())
 
-    [out, s, c, a, ev, cell]::
+    [out, s, c, a, ev, style]::
         try ev = ui.event.key(text, mods)
         then
             try text = "backspace"
@@ -15276,11 +15877,11 @@ ui.field.edit(
             end
         else try ev = ui.event.pointer.down(ui.position(px, _))
              then
-                 ui.field.index.at(i, px, cell, s)
+                 ui.field.index.at(i, px, style, s)
                  out = [s, i, i]
              else try ev = ui.event.pointer.move(ui.position(mx, _))
                   then
-                      ui.field.index.at(j, mx, cell, s)
+                      ui.field.index.at(j, mx, style, s)
                       out = [s, j, a]
                   else out = [s, c, a]
                   end
@@ -15289,24 +15890,26 @@ ui.field.edit(
     end
 
     test()::
-        ui.field.edit([b, c, a], "he", 2, 2, ui.event.key("l", {}), 8.0)
+        ui.field.edit([b, c, a], "he", 2, 2, ui.event.key("l", {}), ui.doc.style.body())
         test.eq("hel", b)
         test.eq(3, c)
-        ui.field.edit([b2, c2, a2], "hel", 3, 3, ui.event.key("backspace", _), 8.0)
+        ui.field.edit([b2, c2, a2], "hel", 3, 3, ui.event.key("backspace", _), ui.doc.style.body())
         test.eq("he", b2)
         test.eq(2, c2)
-        ui.field.edit([b3, c3, a3], "he", 2, 2, ui.event.key("c", {ui.event.mod.control()}), 8.0)
+        ui.field.edit([b3, c3, a3], "he", 2, 2, ui.event.key("c", {ui.event.mod.control()}), ui.doc.style.body())
         test.eq("he", b3)
         test.eq(2, c3)
-        ui.field.edit([b4, c4, a4], "he", 1, 1, ui.event.pointer.down(ui.position(10.0, 0.0)), 8.0)
+        // the press places the caret at the measured index: past the text
+        // clamps to the length
+        ui.field.edit([b4, c4, a4], "he", 1, 1, ui.event.pointer.down(ui.position(9999.0, 4.0)), ui.doc.style.body())
         test.eq("he", b4)
-        test.eq(1, c4)
-        test.eq(1, a4)
-        ui.field.edit([b5, c5, a5], "hello world", 1, 1, ui.event.pointer.move(ui.position(36.0, 0.0)), 8.0)
+        test.eq(2, c4)
+        test.eq(2, a4)
+        ui.field.edit([b5, c5, a5], "hello world", 2, 2, ui.event.pointer.move(ui.position(0.0, 4.0)), ui.doc.style.body())
         test.eq("hello world", b5)
-        test.eq(5, c5)
-        test.eq(1, a5)
-        ui.field.edit([b6, c6, a6], "he", 2, 2, ui.event.focus.gained(), 8.0)
+        test.eq(0, c5)
+        test.eq(2, a5)
+        ui.field.edit([b6, c6, a6], "he", 2, 2, ui.event.focus.gained(), ui.doc.style.body())
         test.eq("he", b6)
         test.eq(2, c6)
         test.eq(2, a6)
@@ -15314,38 +15917,42 @@ ui.field.edit(
 )
 
 ui.field.view(
-    db.id("01a247d6-ce79-7454-919a-538117536c24")
+    db.id("01a2487f-be16-7597-b6f0-cdee78a5846c")
     db.doc([
         text.para([
             "The field's element tree, computed: one editing section -- the capture set naming what it handles, the ",
             text.code("ui.section.caret"),
-            " prop placing the compositor's caret bar at the caret index's cell, vertically centered in the band -- with the selection rect (anchor != caret) drawn under the buffer text. All geometry is monospace-cell arithmetic over the given ",
-            text.code("cell"),
-            " width; the prop rides unconditionally, the focus gate deciding visibility (",
-            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            "). Pure. The caller paints its own frame background (the chrome-paints-its-frame-background convention, ",
+            " prop placing the compositor's caret bar at the caret index's measured x, vertically centered on the caller's line height -- with the selection rect (anchor != caret) drawn under the buffer text. All geometry is measurement arithmetic over the caller's style face (",
+            text.link(font.measure()),
+            "); the line height is the caller's too -- the face's native band (14 for the body face, the doc view's band). Pure. The caller paints its own frame background (the chrome-paints-its-frame-background convention, ",
             text.link("adr/0057-screen-chrome-drop-shadow.md", ["ADR-0057"]),
-            ") and supplies the styles: the buffer text through ",
-            text.link(ui.style.field()),
-            ", the selection through ",
+            ") and supplies the styles: the standard editors set the buffer text in ",
+            text.link(ui.doc.style.body()),
+            " (the body font) and the selection through ",
             text.link(ui.style.field.select()),
-            " by default -- the two standard editors' spelling (",
+            " (",
             text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
             "); ",
             text.code("demo.editor.view"),
-            " keeps its legacy tree until it migrates."
+            " passes its harness-cell styles."
         ])
     ])
     db.schema(predicate())
 
-    [out, s, c, a, cell, w, h, text_style, sel_style]::
+    [out, s, c, a, w, h, lh, text_style, sel_style]::
         ord.min(lo, a, c)
         ord.max(hi, a, c)
-        cx = c * cell
-        sx = lo * cell
-        span = hi - lo
-        sw = span * cell
-        dy = h - cell
+        string.length(n2, s)
+        ui.field.splice(cpre, s, c, n2, "")
+        font.measure(cw, cpre, text_style)
+        cx = 4.0 + cw
+        ui.field.splice(lpre, s, lo, n2, "")
+        font.measure(lw, lpre, text_style)
+        ui.field.splice(hpre, s, hi, n2, "")
+        font.measure(hw2, hpre, text_style)
+        sx = 4.0 + lw
+        sw = hw2 - lw
+        dy = h - lh
         ty = dy / 2
         out = ui.section(
             {
@@ -15354,12 +15961,12 @@ ui.field.view(
                 ui.section.capture() => ui.capture(
                     {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
                 )
-                ui.section.caret() => ui.caret(ui.position(cx, ty), cell)
+                ui.section.caret() => ui.caret(ui.position(cx, ty), lh)
             },
             [
                 ui.rect({
                     ui.rect.position() => ui.position(sx, ty)
-                    ui.rect.size() => ui.size(sw, cell)
+                    ui.rect.size() => ui.size(sw, lh)
                     ui.rect.style() => sel_style
                 })
                 ui.text({
@@ -15371,9 +15978,13 @@ ui.field.view(
     end
 
     test()::
+        // the measured geometry: the caret at the h boundary (4 gutter +
+        // the "h" advance), the selection over "el" hugging its measures,
+        // the band centered on the caller's line height
+        w1 = 240.0
         ui.field.view(
-            tree, "hello", 1, 3, 8.0, 240.0, 16.0,
-            ui.style.field(), ui.style.field.select()
+            tree, "hello", 1, 3, w1, 20.0, 14.0,
+            ui.doc.style.body(), ui.style.field.select()
         )
         ui.section(props, children) = tree
         map.get(ok(ui.capture(kinds)), props, ui.section.capture())
@@ -15382,14 +15993,19 @@ ui.field.view(
             kinds
         )
         map.get(ok(ui.caret(cp, ch)), props, ui.section.caret())
-        test.eq(cp, ui.position(8.0, 4.0))
-        test.eq(ch, 8.0)
+        font.measure(mh, "h", ui.doc.style.body())
+        cx1 = 4.0 + mh
+        test.eq(cp, ui.position(cx1, 3.0))
+        test.eq(ch, 14.0)
         children = [sel, txt]
         ui.rect(rprops) = sel
-        map.get(ok(ui.size(16.0, 8.0)), rprops, ui.rect.size())
+        font.measure(mhel, "hel", ui.doc.style.body())
+        sx1 = 4.0 + mh
+        map.get(ok(ui.position(sx1, 3.0)), rprops, ui.rect.position())
+        map.get(ok(ui.size(mhel - mh, 14.0)), rprops, ui.rect.size())
         ui.text(tprops, ts) = txt
         test.eq("hello", ts)
-        map.get(ok(ui.position(4.0, 4.0)), tprops, ui.text.position())
+        map.get(ok(ui.position(4.0, 3.0)), tprops, ui.text.position())
     end
 )
 
@@ -15486,17 +16102,74 @@ uuid.derive(
 )
 
 uuid.format(
-    db.id("01a1f02b-1fe5-7088-a294-e2d181e8017e")
     db.doc([
         text.para([
-            "Uuid to text: ", text.code("uuid.format(out, u)"), " binds out to the canonical 8-4-4-4-12 RFC 9562 string form of u. Always succeeds. See ",
-            text.link("stdlib.md § Uuids", ["Uuids in stdlib.md"]),
-            " and ",
+            "The uuid's canonical string form: ",
+            text.code("uuid.format(out, u)"),
+            " binds out to the lowercase 8-4-4-4-12 hyphenated RFC 9562 spelling of the 0-item uuid box -- the write half of the checked uuid↔text pair, ",
+            text.code("uuid.parse"),
+            "'s mirror (",
             text.link("adr/0019-uuid-values.md", ["ADR-0019"]),
+            "). Pure, deterministic, exactly one solution for a uuid box; a non-uuid input throws db.error.type_mismatch. Feeds the id-row displays: ",
+            text.link(db.entity.view()),
+            " and ",
+            text.link(db.entity.editor()),
+            " render the identity as if it were the db.id attr through this (",
+            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
+            "). See ",
+            text.link("stdlib.md § Uuids", ["Uuids in stdlib.md"]),
             "."
         ])
     ])
-    db.schema(predicate())
+    db.schema(predicate.builtin())
+
+    test()::
+        uuid.now(u)
+        uuid.format(t, u)
+        uuid.parse(rd, t)
+        ok(u) = rd
+        catch(db.error.type_mismatch(exp, got):: test.eq(got, "int") end, [uuid.format(t2, 7)])
+    end
+)
+
+uuid.parse(
+    db.doc([
+        text.para([
+            "The uuid's checked read: ",
+            text.code("uuid.parse(out, s)"),
+            " binds out to ",
+            text.code("ok(uuid)"),
+            " when s is the canonical 8-4-4-4-12 hyphenated RFC 9562 form (case-insensitive; the value normalizes to lowercase), ",
+            text.code("fail()"),
+            " on malformed input -- the outcome a value, so callers branch on it without losing the solution (the ",
+            text.code("string.utf8.decode"),
+            " reading; ",
+            text.link("adr/0019-uuid-values.md", ["ADR-0019"]),
+            "). A non-string input throws db.error.type_mismatch. The read half of the pair -- ",
+            text.code("uuid.format"),
+            " round-trips it."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        uuid.parse(rd, "019736d3-5781-76ba-abcd-ef123456789a")
+        ok(u) = rd
+        uuid.format(t, u)
+        test.eq(t, "019736d3-5781-76ba-abcd-ef123456789a")
+        // case-insensitive: the value normalizes
+        uuid.parse(ru, "019736D3-5781-76BA-ABCD-EF123456789A")
+        ok(u2) = ru
+        test.eq(u2, u)
+        // malformed shapes fail -- never throw
+        uuid.parse(r1, "019736d3578176baabcdef123456789a")
+        test.fail(r1)
+        uuid.parse(r2, "019736d3-5781-76ba-abcd-ef123456789")
+        test.fail(r2)
+        uuid.parse(r3, "")
+        test.fail(r3)
+        catch(db.error.type_mismatch(exp, got):: test.eq(got, "int") end, [uuid.parse(r4, 7)])
+    end
 )
 
 uuid.now(
@@ -15521,20 +16194,6 @@ uuid.of(
     db.doc([
         text.para([
             "Checked conversion, bytes to uuid: ", text.code("uuid.of(out, bytes)"), " binds out to ", text.code("ok(uuid)"), " when bytes is exactly 16 bytes, ", text.code("fail()"), " otherwise (the ok/fail value reading, like string.utf8.decode). A uuid value is a 0-item box whose tag is the uuid -- there is no uuid primitive type. See ",
-            text.link("stdlib.md § Uuids", ["Uuids in stdlib.md"]),
-            " and ",
-            text.link("adr/0019-uuid-values.md", ["ADR-0019"]),
-            "."
-        ])
-    ])
-    db.schema(predicate())
-)
-
-uuid.parse(
-    db.id("01a1f02b-1fe5-7088-a294-e2d0b329bc6a")
-    db.doc([
-        text.para([
-            "Checked conversion, text to uuid: ", text.code("uuid.parse(out, s)"), " binds out to ", text.code("ok(uuid)"), " when s is the canonical 8-4-4-4-12 RFC 9562 string form, ", text.code("fail()"), " on malformed input (the ok/fail value reading, like string.utf8.decode). See ",
             text.link("stdlib.md § Uuids", ["Uuids in stdlib.md"]),
             " and ",
             text.link("adr/0019-uuid-values.md", ["ADR-0019"]),
@@ -16052,7 +16711,7 @@ value.editor.submit(
                 error_moves = [[db.op.retract(), morph, value.editor.error(), old_error]]
                 try db.datom(morph, ui.morph.size(), size(w, hh))
                 then
-                    shrunk = hh - 16.0
+                    shrunk = hh - 18.0
                     size_moves = [
                         [db.op.retract(), morph, ui.morph.size(), size(w, hh)]
                         [db.op.assert(), morph, ui.morph.size(), size(w, shrunk)]
@@ -16080,7 +16739,7 @@ value.editor.submit(
             end
             try db.datom(morph, ui.morph.size(), size(w, hh))
             then
-                grown = hh + 16.0
+                grown = hh + 18.0
                 try hh = grown
                 then size_moves = []
                 else size_moves = [
@@ -16099,7 +16758,7 @@ value.editor.submit(
         db.transact(_, [
             [e, ui.morph.value(), []]
             [e, ui.morph.view(), value.editor()]
-            [e, ui.morph.size(), size(260.0, 16.0)]
+            [e, ui.morph.size(), size(260.0, 18.0)]
         ])
         // the save: the buffer parses, the value writes, the buffer
         // canonicalizes
@@ -16115,7 +16774,7 @@ value.editor.submit(
         test.ok(db.datom(e, value.editor.error(), _))
         test.ok(db.datom(e, ui.morph.value(), [1, [2], "x"]))
         db.datom(e, ui.morph.size(), size(w, grown))
-        test.eq(32.0, grown)
+        test.eq(36.0, grown)
         // recovery: a clean submit retracts the error and shrinks the band
         db.command.execute(_, value.editor.edit(e, "42", 0, 0))
         db.command.execute(_, value.editor.submit(e))
@@ -16123,7 +16782,7 @@ value.editor.submit(
         test.ok(db.datom(e, value.editor.buffer(), "42"))
         test.fail(db.datom(e, value.editor.error(), _))
         db.datom(e, ui.morph.size(), size(w2, shrunk))
-        test.eq(16.0, shrunk)
+        test.eq(18.0, shrunk)
     end
 )
 
@@ -16138,8 +16797,8 @@ value.editor(
             "'s derivation) in ",
             text.link(ui.field.view()),
             "'s field over ",
-            text.link(ui.style.field()),
-            ", the ",
+            text.link(ui.doc.style.body()),
+            " (the body font), the ",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
             " selection model and caret prop, and an error band under the field when the last submit's parse failed. Keys and moves commit one ",
             text.link(value.editor.edit()),
@@ -16168,17 +16827,17 @@ value.editor(
         try db.datom(morph, value.editor.error(), err)
         then
             string.display(msg, err)
-            fh = h - 16.0
-            ui.field.view(field, s, c, a, 8.0, w, fh, ui.style.field(), ui.style.field.select())
+            fh = h - 18.0
+            ui.field.view(field, s, c, a, w, fh, 14.0, ui.doc.style.body(), ui.style.field.select())
             band = ui.section(
                 {
                     ui.section.position() => ui.position(0.0, fh)
-                    ui.section.size() => ui.size(w, 16.0)
+                    ui.section.size() => ui.size(w, 18.0)
                 },
                 [
                     ui.text({
-                        ui.text.position() => ui.position(4.0, 4.0)
-                        ui.text.style() => ui.style.field()
+                        ui.text.position() => ui.position(4.0, 2.0)
+                        ui.text.style() => ui.doc.style.body()
                     }, msg)
                 ]
             )
@@ -16190,7 +16849,7 @@ value.editor(
                 [field, band]
             )
         else
-            ui.field.view(tree, s, c, a, 8.0, w, h, ui.style.field(), ui.style.field.select())
+            ui.field.view(tree, s, c, a, w, h, 14.0, ui.doc.style.body(), ui.style.field.select())
         end
     end
 
@@ -16205,7 +16864,7 @@ value.editor(
             value.editor.text(s, morph)
             ui.view.param.of(c, morph, value.editor.caret())
             ui.view.param.of(a, morph, value.editor.anchor())
-            ui.field.edit([nb, nc, na], s, c, a, event, 8.0)
+            ui.field.edit([nb, nc, na], s, c, a, event, ui.doc.style.body())
             db.command.execute(_, value.editor.edit(morph, nb, nc, na))
         end
     end
@@ -16215,13 +16874,13 @@ value.editor(
         db.transact(_, [
             [e, ui.morph.value(), 42]
             [e, ui.morph.view(), value.editor()]
-            [e, ui.morph.size(), size(260.0, 16.0)]
+            [e, ui.morph.size(), size(260.0, 18.0)]
         ])
         // render: the field IS the tree; the derived buffer shows the value
         db.datom(value.editor(), ui.view.render(), rclause)
         apply([tree, e], rclause)
         ui.section(props, kids) = tree
-        map.get(ok(ui.size(260.0, 16.0)), props, ui.section.size())
+        map.get(ok(ui.size(260.0, 18.0)), props, ui.section.size())
         kids = [sel, txt]
         ui.text(_, s) = txt
         test.eq("42", s)

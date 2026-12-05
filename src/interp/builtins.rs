@@ -304,6 +304,13 @@ pub const HEAD_NAMES: &[&str] = &[
     // validation, the round-trip contract's value direction closed
     // in-language.
     "string.parse.value",
+    // The checked uuid↔text pair (ADR-0019): the canonical RFC 9562
+    // hyphenated form both directions — format the write half (the id-row
+    // displays render the identity through it), parse the checked read
+    // (ok/fail, the string.utf8.decode reading). Pure; the pair feeds the
+    // lowering collision check and seeds the printer like its siblings.
+    "uuid.parse",
+    "uuid.format",
     // The language surface of ADR-0023(b)'s derivation: uuid.derive(out,
     // name) binds out to the name's UUIDv5 derivation — the id every
     // unrecorded name resolves to (create-by-writing formalized; the
@@ -3411,6 +3418,63 @@ pub fn uuid_derive(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
         &args[0],
         Value::box_(crate::idents::id(name), Vec::new()),
     )
+}
+
+/// `uuid.format/2` — `uuid.format(out, u)` (ADR-0019): the uuid's canonical
+/// RFC 9562 string form — lowercase 8-4-4-4-12 hyphenated — the write half
+/// of the checked uuid↔text pair (`uuid.parse`'s mirror). Pure,
+/// deterministic, exactly one solution for a uuid box; a non-uuid input
+/// throws `type_mismatch("a 0-item uuid box", received)`. Feeds the
+/// id-row displays (the db.entity.view/editor identity rows render the id
+/// as if it were the db.id attr, ADR-0082).
+pub fn uuid_format(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let sv = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::Box { id, items } = &*sv.0 else {
+        return Flow::Throw(type_mismatch("a 0-item uuid box", sv.type_name()));
+    };
+    if !items.is_empty() {
+        return Flow::Throw(type_mismatch("a 0-item uuid box", sv.type_name()));
+    }
+    unify_out(m, &args[0], Value::string(id.to_string()))
+}
+
+/// `uuid.parse/2` — `uuid.parse(out, s)` (ADR-0019): the checked read half
+/// of the uuid↔text pair — `out` is `ok(uuid)` when `s` is the canonical
+/// 8-4-4-4-12 hyphenated form (case-insensitive; the value normalizes),
+/// `fail()` otherwise; always exactly one solution for string input, the
+/// outcome a value so callers branch without losing the solution (the
+/// `string.utf8.decode` reading). A non-string input throws
+/// `type_mismatch("string", received)`.
+pub fn uuid_parse(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let sv = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::String(src) = &*sv.0 else {
+        return Flow::Throw(type_mismatch("string", sv.type_name()));
+    };
+    let lower = src.to_lowercase();
+    let shaped = lower.len() == 36
+        && (0..36).all(|i| match i {
+            8 | 13 | 18 | 23 => lower.as_bytes()[i] == b'-',
+            _ => lower.as_bytes()[i].is_ascii_hexdigit(),
+        });
+    let parsed = if shaped {
+        uuid::Uuid::parse_str(&lower).ok()
+    } else {
+        None
+    };
+    match parsed {
+        Some(u) => unify_out(m, &args[0], ok_value(Value::box_(u, Vec::new()))),
+        None => unify_out(
+            m,
+            &args[0],
+            Value::box_(crate::idents::id("fail"), Vec::new()),
+        ),
+    }
 }
 
 /// `string.utf8.encode/2` — `string.utf8.encode(out, s)`: the UTF-8 bytes

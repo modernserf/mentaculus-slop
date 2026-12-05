@@ -153,6 +153,15 @@ No in-palette editable fields (the select half stays read-only; row #62's remain
 - **Demo**: the three commands and the second action row; the driver test walking the workflow end to end (create → type → enter → edit morph → flip → button); the e2e probe row; goldens re-blessed where the select half paints.
 - **Docs**: glossary entries for the new vocabulary (the DESIGN.md summary table grows when they land); browser.md's Views section and the DESIGN.md row #62 amended with this record (done with it).
 
+## Amendment (2026-12-05, first live use): the entity editor is a table
+
+The review's first pass on the landed editors reshaped the entity editor and the field's face - recorded here so the record stays the owner:
+
+- **`db.entity.editor` is a table, not one line** - the buffer-as-one-expression gives way to one **one-line text input per datom** (the row's text still the `attr(value)` source form, `string.parse.value` the per-row validation), laid out like `db.entity.view`: a read-only identity row first - **the entity's id displayed as if it were the `db.id` attr**, the uuid in source form through `uuid.format` (the builtin this drove native; `uuid.parse` its decided pair) - and the button bar. The edit state is `db.entity.editor.rows` (per-row [buffer, caret, anchor] triples, deriving from the subject when absent) plus `db.entity.editor.focus`; save parses each non-blank row into the same per-attr set-replace (blank rows are deleted), commits, and disposes of the edit state; **reset disposes without committing**. Save-on-enter is gone - **the bar's add/save/reset buttons are the editor's controls**.
+- **The fields ride the body font** - `ui.style.field` (the harness-cell stopgap) retires; the field text is `ui.doc.style.body` and the caret/index geometry is `font.measure` arithmetic over the caller's face (the monospace-cell stopgap retired; the line height the caller's, the face's native band). The shared walks live in `ui.field.*` (`ui.field.view`/`edit`/`index.at`/`splice`/...).
+- **`value.editor` is unchanged** in gesture (one line, save on enter, the canonical buffer) - just the body font and the measured caret.
+- **The editors gallery** (`demo.board.gallery.editors`) depicts the same example entity (`demo.editors.specimen`) in all four presentations - the read-only views beside the editors that edit the same state.
+
 ## Doc sync landed with this record
 
 DESIGN.md's ADR index and row #62 (the first slice decided; the in-palette fields and multi-selection remain); browser.md's Views section (the two standard editors) and Interaction modes (the mode handoff); WORKPLAN's T7 row (7.27) and the unsequenced checklist.

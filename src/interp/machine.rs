@@ -1982,6 +1982,11 @@ impl Machine {
             // values. Pure, beside its string.parse siblings.
             ("string.parse.value", 2) => builtins::string_parse_value(self, args, cont),
             ("uuid.derive", 2) => builtins::uuid_derive(self, args, cont),
+            // The checked uuid↔text pair (ADR-0019): the canonical hyphenated
+            // form both directions — format the write half, parse the checked
+            // ok/fail read. Both pure.
+            ("uuid.parse", 2) => builtins::uuid_parse(self, args, cont),
+            ("uuid.format", 2) => builtins::uuid_format(self, args, cont),
             // The bytes operation family (stdlib.md "Bytes", ADR-0028):
             // byte-indexed accessors plus the hex/base64 interchange
             // encoding pairs. Failure convention inherited: strict input

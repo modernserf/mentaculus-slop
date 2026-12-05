@@ -417,7 +417,7 @@ demo.editor.key(
         db.datom(state, ui.morph.value(), s)
         db.datom(state, demo.editor.caret(), c)
         db.datom(state, demo.editor.anchor(), a)
-        ui.field.edit([nb, nc, na], s, c, a, ui.event.key(text, mods), 8.0)
+        ui.field.edit([nb, nc, na], s, c, a, ui.event.key(text, mods), demo.style.field())
         demo.editor.write(state, nb, nc, na)
     end
 
@@ -458,19 +458,19 @@ demo.editor.down(
             "'s down arm; this entry writes the morph's state."
         ])
     ])
-    [state, ui.position(px, _), cell]::
+    [state, ui.position(px, _)]::
         ui.focus(state)
         db.datom(state, ui.morph.value(), s)
         db.datom(state, demo.editor.caret(), c)
         db.datom(state, demo.editor.anchor(), a)
-        ui.field.edit([nb, nc, na], s, c, a, ui.event.pointer.down(ui.position(px, 0.0)), cell)
+        ui.field.edit([nb, nc, na], s, c, a, ui.event.pointer.down(ui.position(px, 0.0)), demo.style.field())
         demo.editor.write(state, nb, nc, na)
     end
 
     test()::
         uuid.now(e)
         demo.editor.write(e, "hello world", 0, 0)
-        demo.editor.down(e, ui.position(10.0, 0.0), 8.0)
+        demo.editor.down(e, ui.position(10.0, 0.0))
         db.datom(e, demo.editor.caret(), c)
         db.datom(e, demo.editor.anchor(), a)
         test.eq(c, 1)
@@ -488,19 +488,19 @@ demo.editor.drag(
             "'s move arm; this entry writes the morph's state."
         ])
     ])
-    [state, ui.position(px, _), cell]::
+    [state, ui.position(px, _)]::
         db.datom(state, ui.morph.value(), s)
         db.datom(state, demo.editor.caret(), c)
         db.datom(state, demo.editor.anchor(), a)
-        ui.field.edit([nb, nc, na], s, c, a, ui.event.pointer.move(ui.position(px, 0.0)), cell)
+        ui.field.edit([nb, nc, na], s, c, a, ui.event.pointer.move(ui.position(px, 0.0)), demo.style.field())
         demo.editor.write(state, nb, nc, na)
     end
 
     test()::
         uuid.now(e)
         demo.editor.write(e, "hello world", 0, 0)
-        demo.editor.down(e, ui.position(4.0, 0.0), 8.0)
-        demo.editor.drag(e, ui.position(36.0, 0.0), 8.0)
+        demo.editor.down(e, ui.position(4.0, 0.0))
+        demo.editor.drag(e, ui.position(36.0, 0.0))
         db.datom(e, demo.editor.caret(), c)
         db.datom(e, demo.editor.anchor(), a)
         test.eq(c, 5)
@@ -522,11 +522,11 @@ demo.editor.deliver(
             " decision 5); until the interactive-morphs wiring lands, the prototype delivers against explicitly established provides -- which is what the test attr scripts."
         ])
     ])
-    [state, ev, cell]::
+    [state, ev]::
         try ev = ui.event.pointer.down(pt)
-        then demo.editor.down(state, pt, cell)
+        then demo.editor.down(state, pt)
         else try ev = ui.event.pointer.move(pt)
-             then demo.editor.drag(state, pt, cell)
+             then demo.editor.drag(state, pt)
              else try ev = ui.event.key(text, mods)
                   then demo.editor.key(state, text, mods)
                   else ok()
@@ -540,31 +540,31 @@ demo.editor.deliver(
         demo.editor.write(e, "", 0, 0)
         provide(
             evt1::
-                demo.editor.deliver(e, evt1, 8.0)
+                demo.editor.deliver(e, evt1)
             end,
             [use(ui.event.key("h", {}))]
         )
         provide(
             evt2::
-                demo.editor.deliver(e, evt2, 8.0)
+                demo.editor.deliver(e, evt2)
             end,
             [use(ui.event.key("i", {}))]
         )
         provide(
             evt3::
-                demo.editor.deliver(e, evt3, 8.0)
+                demo.editor.deliver(e, evt3)
             end,
             [use(ui.event.key("backspace", _))]
         )
         provide(
             evt4::
-                demo.editor.deliver(e, evt4, 8.0)
+                demo.editor.deliver(e, evt4)
             end,
             [use(ui.event.key("!", {ui.event.mod.shift()}))]
         )
         provide(
             evt5::
-                demo.editor.deliver(e, evt5, 8.0)
+                demo.editor.deliver(e, evt5)
             end,
             [use(ui.event.focus.gained())]
         )
@@ -609,40 +609,19 @@ demo.editor.view(
     end
 
     ui.view.handle(morph, event)::
-        db.datom(morph, demo.editor.cell(), cell)
-        demo.editor.deliver(morph, event, cell)
+        demo.editor.deliver(morph, event)
     end
     [out, state, cell]::
         db.datom(state, ui.morph.value(), s)
         db.datom(state, demo.editor.caret(), c)
         db.datom(state, demo.editor.anchor(), a)
-        ord.min(lo, a, c)
-        ord.max(hi, a, c)
-        cx = c * cell
-        sx = lo * cell
-        span = hi - lo
-        sw = span * cell
-        out = ui.section(
-            {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(240.0, 8.0)
-                ui.section.capture() => ui.capture(
-                    {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
-                )
-                ui.section.caret() => ui.caret(ui.position(cx, 0.0), 8.0)
-            },
-            [
-                ui.rect({
-                    ui.rect.position() => ui.position(sx, 0.0)
-                    ui.rect.size() => ui.size(sw, 8.0)
-                    ui.rect.style() => demo.style.select()
-                })
-                ui.text({
-                    ui.text.position() => ui.position(0.0, 0.0)
-                    ui.text.style() => demo.style.field()
-                }, s)
-            ]
-        )
+        // the shared field walk over the harness cell's own styles: the
+        // cell doubles as the band height and the line height, and the
+        // measure arithmetic agrees cell-for-cell with the old monospace
+        // math (the harness face's uniform advance), so the field's look
+        // and its geometry pins survive the migration unchanged but the
+        // gutter
+        ui.field.view(out, s, c, a, 240.0, cell, cell, demo.style.field(), demo.style.select())
     end
 
     test()::
@@ -656,12 +635,14 @@ demo.editor.view(
             kinds
         )
         map.get(ok(ui.caret(cp, ch)), props, ui.section.caret())
-        test.eq(cp, ui.position(8.0, 0.0))
+        test.eq(cp, ui.position(12.0, 0.0))
         test.eq(ch, 8.0)
         children = [sel, txt]
         ui.rect(rprops) = sel
+        map.get(ok(ui.position(12.0, 0.0)), rprops, ui.rect.position())
         map.get(ok(ui.size(16.0, 8.0)), rprops, ui.rect.size())
-        ui.text(_, s) = txt
+        ui.text(tprops2, s) = txt
+        map.get(ok(ui.position(4.0, 0.0)), tprops2, ui.text.position())
         test.eq("hello", s)
     end
 )
@@ -1282,7 +1263,7 @@ demo.morph.new.value(
             [db.op.assert(), new, ui.morph.view(), value.editor()]
             [db.op.assert(), new, ui.morph.parent(), screen]
             [db.op.assert(), new, ui.morph.position(), point(px, py)]
-            [db.op.assert(), new, ui.morph.size(), size(260.0, 16.0)]
+            [db.op.assert(), new, ui.morph.size(), size(260.0, 18.0)]
         ]
         try db.datom(screen, ui.screen.selected(), old)
         then
@@ -1310,7 +1291,7 @@ demo.morph.new.value(
         test.ok(db.datom(n, ui.morph.value(), []))
         test.ok(db.datom(n, ui.morph.view(), value.editor()))
         test.ok(db.datom(n, ui.morph.parent(), s))
-        test.ok(db.datom(n, ui.morph.size(), size(260.0, 16.0)))
+        test.ok(db.datom(n, ui.morph.size(), size(260.0, 18.0)))
         test.ok(db.datom(s, ui.screen.selected(), n))
         // the mode handoff: the create retracts select mode
         test.fail(db.datom(s, ui.screen.mode(), _))
@@ -1356,7 +1337,7 @@ demo.morph.new.entity(
             [db.op.assert(), new, ui.morph.view(), db.entity.editor()]
             [db.op.assert(), new, ui.morph.parent(), screen]
             [db.op.assert(), new, ui.morph.position(), point(px, py)]
-            [db.op.assert(), new, ui.morph.size(), size(320.0, 16.0)]
+            [db.op.assert(), new, ui.morph.size(), size(320.0, 44.0)]
         ]
         try db.datom(screen, ui.screen.selected(), old)
         then
@@ -1420,12 +1401,16 @@ demo.morph.edit(
         db.datom(screen, ui.screen.origin(), point(ox, oy))
         px = ox + 12.0 + 20.0 * n
         py = oy + 12.0 + 20.0 * n
+        keeps = [1 for db.datom(target, a, v)]
+        list.length(n_keeps, keeps)
+        base0 = n_keeps * 20.0 + 44.0
+        h0 = base0
         datoms = [
             [db.op.assert(), editor, ui.morph.value(), target]
             [db.op.assert(), editor, ui.morph.view(), db.entity.editor()]
             [db.op.assert(), editor, ui.morph.parent(), screen]
             [db.op.assert(), editor, ui.morph.position(), point(px, py)]
-            [db.op.assert(), editor, ui.morph.size(), size(320.0, 16.0)]
+            [db.op.assert(), editor, ui.morph.size(), size(320.0, h0)]
         ]
         try db.datom(screen, ui.screen.selected(), old)
         then
@@ -2351,7 +2336,7 @@ demo.inspector(
         test.ok(db.datom(fresh, ui.morph.view(), value.editor()))
         test.ok(db.datom(fresh, ui.morph.parent(), screen))
         db.datom(fresh, ui.morph.size(), size(fw, fh))
-        test.eq(size(260.0, 16.0), size(fw, fh))
+        test.eq(size(260.0, 18.0), size(fw, fh))
         test.deliver(insp, ui.event.click(ui.position(30.0, 32.0)))
         test.ok(db.datom(screen, ui.screen.mode(), ui.screen.mode.browse()))
         test.fail(test.deliver(insp, ui.event.click(ui.position(17.0, 234.0))))
@@ -3809,6 +3794,112 @@ demo.morph.gallery.test.specimen(
     ui.morph.size(size(200.0, 96.0))
     ui.morph.parent(demo.board.gallery.test())
     ui.morph.value(demo.test.specimen())
+)
+
+// The editors gallery: the same example entity walked through its four
+// presentations -- the value's source text (value.view), the editable
+// value line (value.editor), the datom table (db.entity.view, its db.id
+// identity row first), and the editable row table with the add/save/reset
+// bar (db.entity.editor) -- the ADR-0082 editors' living documentation
+// (ADR-0065's catalog-page discipline).
+demo.board.gallery.editors(
+    db.id("01a2400a-0000-7000-8000-0000000000f0")
+    db.doc([
+        text.para([
+            "The editors gallery (",
+            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
+            "): one example entity -- ",
+            text.code("demo.editors.specimen()"),
+            " -- in its four presentations, the read-only views above the editors that edit the same state."
+        ])
+    ])
+    ui.board.theme(demo.theme.classic())
+    demo.board.label("editors")
+    test.screenshot("docs/screenshots/gallery/editors.png")
+)
+
+demo.editors.specimen(
+    db.id("01a2400a-0000-7000-8000-0000000000f1")
+    db.doc([
+        text.para([
+            "The editors gallery's example entity: three datoms -- the display label, the shape view, and the frame -- walked through the four presentations beside this board. The ",
+            text.code("db.doc"),
+            " you are reading is one of them."
+        ])
+    ])
+    demo.board.label("specimen")
+    ui.morph.view(demo.shape())
+)
+
+demo.morph.gallery.editors.caption(
+    db.id("01a2400a-0000-7000-8000-0000000000f2")
+    db.doc([
+        text.para([
+            "One entity, four presentations: ",
+            text.link(value.view()),
+            " and ",
+            text.link(db.entity.view()),
+            " read it; ",
+            text.link(value.editor()),
+            " and ",
+            text.link(db.entity.editor()),
+            " edit it -- the value line saves on enter, the table commits through the bar's save (",
+            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
+            ")."
+        ])
+    ])
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 176.0))
+    ui.morph.parent(demo.board.gallery.editors())
+    ui.morph.value([
+        text.heading(["the editors"])
+        text.para([
+            "The gallery's example entity is ",
+            text.code("demo.editors.specimen()"),
+            " -- three datoms, shown read-only and editable."
+        ])
+    ])
+)
+
+demo.morph.gallery.editors.value.view(
+    db.id("01a2400a-0000-7000-8000-0000000000f3")
+    db.doc("value.view: the entity ref's source form")
+    ui.morph.view(value.view())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(200.0, 18.0))
+    ui.morph.parent(demo.board.gallery.editors())
+    ui.morph.value(demo.editors.specimen())
+)
+
+demo.morph.gallery.editors.value.editor(
+    db.id("01a2400a-0000-7000-8000-0000000000f4")
+    db.doc("value.editor: the same ref, editable")
+    ui.morph.view(value.editor())
+    ui.morph.position(point(280.0, 60.0))
+    ui.morph.size(size(200.0, 18.0))
+    ui.morph.parent(demo.board.gallery.editors())
+    ui.morph.value(demo.editors.specimen())
+)
+
+demo.morph.gallery.editors.entity.view(
+    db.id("01a2400a-0000-7000-8000-0000000000f5")
+    db.doc("db.entity.view: the datom table")
+    ui.morph.view(db.entity.view())
+    ui.morph.position(point(280.0, 96.0))
+    ui.morph.size(size(240.0, 92.0))
+    ui.morph.parent(demo.board.gallery.editors())
+    ui.morph.value(demo.editors.specimen())
+)
+
+demo.morph.gallery.editors.entity.editor(
+    db.id("01a2400a-0000-7000-8000-0000000000f6")
+    db.doc("db.entity.editor: the rows, the bar")
+    ui.morph.view(db.entity.editor())
+    ui.morph.position(point(280.0, 206.0))
+    ui.morph.size(size(320.0, 124.0))
+    ui.morph.parent(demo.board.gallery.editors())
+    ui.morph.value(demo.editors.specimen())
 )
 
 demo.morph.home.link.tests(
