@@ -234,6 +234,7 @@ Implementation debt from landed ADRs, tracked as rows in their tracks but not as
 - [x] 8.6 glossary `db.doc` migration to structured text (ADR-0035)
 - [ ] 7.11 confirm the ADR-0051 gate on real Safari (macOS-only; the Playwright WebKit row in `opfs-smoke/README.md` is the engine proxy)
 - [ ] 7.9 interleaved section children (primitives after child sections in paint order) — lifts the doc-view authoring constraint
+- [ ] 7.26 faces as database content (ADR-0078): the `ui.font` glossary entries (family/instance/character schemas and attrs, `ui.font.default`, the lookup/measurement vocabulary, the three views, the set commands), `ui.style.font_face`'s retarget to instance refs with the style-entity migrations, the boot-seed path over the compiled faces, the engine-side face table with its invalidation suite, the resource uploads through emit/reconcile/wire, and the goldens re-blessed byte-identical
 - [ ] 7.10 font-metrics resource upload (ADR-0010's fourth resource category)
 - [ ] 7.16 off-viewport culling (ADR-0055 follow-up: unrendered morphs cost invocation + deltas and paint nothing; on the ADR-0040 measured-need stance)
 - [ ] 8.7 measurement/wrap primitives + doc-view self-host in language
