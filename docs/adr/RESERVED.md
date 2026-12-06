@@ -7,3 +7,4 @@ DESIGN.md; rows here only reserve numbers.
 | Range     | Workstream       | Date       |
 | --------- | ---------------- | ---------- |
 | 0087-0088 | test-performance | 2026-12-06 |
+| 0089-0089 | home-board | 2026-12-06 |
