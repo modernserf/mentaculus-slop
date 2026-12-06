@@ -681,17 +681,13 @@ demo.inspector.click(
     db.id("01a23397-1f7b-77a0-85d9-2e0ad5338285")
     db.doc([
         text.para([
-            "The click dispatch: the machine only ever delivers clicks addressed to the chrome's frame (the frame's subtree union carries the press; the rows capture only the click), so the point is frame-local and the dispatch region-tests it -- the 18-pixel grip band is a title-bar click (the band captures no ",
+            "The click dispatch: the machine only ever delivers clicks addressed to the chrome's frame (the frame's subtree union carries the press; the buttons capture only the click), so the point is frame-local and the dispatch region-tests it against the fixed ladder (",
+            text.link("adr/0083-inspector-ladder-pane.md", ["ADR-0083"]),
+            ") -- the 18-pixel grip band is a title-bar click (the band captures no ",
             text.code("ui.event.click"),
-            ", so the real machine never delivers one there; the guard keeps the synthetic deliveries honest), the two 20-pixel mode rows under it execute ",
+            ", so the real machine never delivers one there; the guard keeps the synthetic deliveries honest), the 20-pixel toggle row executes ",
             text.code("ui.screen.mode.set"),
-            " (", 
-            text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
-            "), and the content zone below the rule dispatches by mode: browse runs ",
-            text.code("demo.inspector.browse.click"),
-            " (home at 196-220, back at y 224-248 x 12-48, forward x 50-82), select runs ",
-            text.code("demo.inspector.select.click"),
-            " (pick, copy, close sharing y 224-248: pick x 12-44, copy x 46-82, close x 84-124). A disabled button's region no-ops -- its read fails, the branch produces nothing (ADR-0068); the stale-button race (the render showed enabled, history moved on) resolves the same way."
+            " (browse at x 8-64, select at x 66-122), the nav row runs home/back/forward (y 66-90: home x 12-52, back x 54-90, forward x 92-124), the create row mints (y 94-118: value x 12-50, entity x 52-94), the edit row acts on the selection (y 204-228), and the actions row closes it (y 232-256: pick x 12-44, copy x 46-82, close x 84-124). The nav and create tiers are mode-independent (ADR-0083 decision 3); the morph tier's buttons render captureless-disabled outside select mode or without a selection, so the machine never delivers there -- and the dispatcher carries the same guards (mode and selection reads conjoined in the branch), so a synthetic delivery fails honestly too. A disabled nav button's region no-ops the same way -- its read fails, the branch produces nothing (ADR-0068); the stale-button race (the render showed enabled, history moved on) resolves the same way."
         ])
     ])
     db.schema(predicate())
@@ -702,170 +698,85 @@ demo.inspector.click(
         try cy < 22.0
         then ok()
         else try cy < 42.0
-             then db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.browse()))
-             else try cy < 64.0
-                  then db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
-                  else try db.datom(s, ui.screen.mode(), ui.screen.mode.select())
-                       then demo.inspector.select.click(s, cx, cy)
-                       else demo.inspector.browse.click(morph, s, cx, cy)
-                       end
+             then try cx < 65.0
+                  then db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.browse()))
+                  else db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
                   end
-             end
-        end
-    end
-)
-
-demo.inspector.browse.click(
-    db.id("01a2400a-0000-7000-8000-0000000000d6")
-    db.doc([
-        text.para([
-            "The browse half's dispatch: ",
-            text.code("demo.inspector.browse.click(morph, s, cx, cy)"),
-            " -- the frame-local point region-tested against the bottom rows: home at y 196-220 executes the ",
-            text.code("demo.inspector.home"),
-            " target as always; back/forward at y 224-248 execute the history heads riding the ",
-            text.code("demo.nav"),
-            " derivation (",
-            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
-            "), back at x 12-48, forward at x 50-82. Everything else -- the board label line, the slack -- is nothing."
-        ])
-    ])
-    db.schema(predicate())
-
-    [morph, s, cx, cy]::
-        try cy < 196.0
-        then ok()
-        else try cy < 220.0
-             then
-                 db.datom(morph, demo.inspector.home(), home)
-                 db.command.execute(_, ui.screen.navigate(s, home, {}))
-             else try cy < 248.0
-                  then
-                      try cx < 48.0
-                      then
-                          demo.nav.back(bt, s)
-                          db.command.execute(_, ui.screen.back(s, bt, {}))
-                      else try cx < 82.0
-                           then
-                               demo.nav.forward(ft, s)
-                               db.command.execute(_, ui.screen.forward(s, ft, {}))
-                           else ok()
-                           end
-                      end
-                  else ok()
-                  end
-             end
-        end
-    end
-)
-
-demo.inspector.select.click(
-    db.id("01a2400a-0000-7000-8000-0000000000d7")
-    db.doc([
-        text.para([
-            "The select half's dispatch: ",
-            text.code("demo.inspector.select.click(s, cx, cy)"),
-            " -- the create row (y 196-220) mints at the call site and executes ",
-            text.code("demo.morph.new.value"),
-            " / ",
-            text.code("demo.morph.new.entity"),
-            " / ",
-            text.code("demo.morph.edit"),
-            " (edit on the selection; the create gestures need nothing); pick (y 224-248, x 12-44) executes ",
-            text.code("demo.morph.pickup"),
-            " on the selection; copy (x 46-82) mints the fresh entity at the call site -- ",
-            text.code("uuid.now"),
-            " is an effect and the batch clause is pure (ADR-0059), so the click dispatch generates and passes the payload -- and executes ",
-            text.code("demo.morph.copy(sel, new)"),
-            "; close (x 84-124) executes ",
-            text.code("demo.morph.close"),
-            ". Nothing selected: the action buttons render captureless-disabled (ADR-0068), so the machine never delivers here -- the guard keeps synthetic deliveries honest by failing."
-        ])
-    ])
-    db.schema(predicate())
-
-    [s, cx, cy]::
-        try cy < 196.0
-        then ok()
-        else try cy < 220.0
-             then
-                 // the create row: the gestures mint at the call site and
-                 // hand off to browse (the commands retract the mode)
-                 try cx < 50.0
-                 then
-                     uuid.now(n)
-                     db.command.execute(_, demo.morph.new.value(s, n))
-                 else try cx < 94.0
-                      then
-                          uuid.now(n)
-                          db.command.execute(_, demo.morph.new.entity(s, n))
-                      else try db.datom(s, ui.screen.selected(), sel)
-                           then
-                               uuid.now(n)
-                               db.command.execute(_, demo.morph.edit(sel, n))
-                           else fail()
-                           end
-                      end
-                 end
-             else try cy < 248.0
-                  then try db.datom(s, ui.screen.selected(), sel)
-                       then try cx < 44.0
-                            then db.command.execute(_, demo.morph.pickup(sel))
-                            else try cx < 82.0
+             else try cy < 66.0
+                  then ok()
+                  else try cy < 90.0
+                       then try cx < 53.0
+                            then
+                                db.datom(morph, demo.inspector.home(), home)
+                                db.command.execute(_, ui.screen.navigate(s, home, {}))
+                            else try cx < 91.0
                                  then
-                                     uuid.now(n)
-                                     db.command.execute(_, demo.morph.copy(sel, n))
-                                 else db.command.execute(_, demo.morph.close(sel))
+                                     demo.nav.back(bt, s)
+                                     db.command.execute(_, ui.screen.back(s, bt, {}))
+                                 else try cx < 123.0
+                                      then
+                                          demo.nav.forward(ft, s)
+                                          db.command.execute(_, ui.screen.forward(s, ft, {}))
+                                      else ok()
+                                      end
                                  end
                             end
-                       else fail()
+                       else try cy < 118.0
+                            then try cx < 50.0
+                                 then
+                                     uuid.now(n)
+                                     db.command.execute(_, demo.morph.new.value(s, n))
+                                 else try cx < 94.0
+                                      then
+                                          uuid.now(n)
+                                          db.command.execute(_, demo.morph.new.entity(s, n))
+                                      else ok()
+                                      end
+                                 end
+                            else try cy < 232.0
+                                 then try cy < 204.0
+                                      then ok()
+                                      else try db.datom(s, ui.screen.mode(), ui.screen.mode.select()), db.datom(s, ui.screen.selected(), sel)
+                                           then
+                                               uuid.now(n)
+                                               db.command.execute(_, demo.morph.edit(sel, n))
+                                           else fail()
+                                           end
+                                      end
+                                 else try db.datom(s, ui.screen.mode(), ui.screen.mode.select()), db.datom(s, ui.screen.selected(), sel)
+                                      then try cx < 45.0
+                                           then db.command.execute(_, demo.morph.pickup(sel))
+                                           else try cx < 83.0
+                                                then
+                                                    uuid.now(n)
+                                                    db.command.execute(_, demo.morph.copy(sel, n))
+                                                else db.command.execute(_, demo.morph.close(sel))
+                                                end
+                                           end
+                                      else fail()
+                                      end
+                                 end
+                            end
                        end
-                  else ok()
                   end
              end
         end
     end
 )
 
-demo.inspector.mode_rows(
-    db.id("01a2400a-0000-7000-8000-0000000000d8")
-    db.doc([
-        text.para([
-            "The palette's mode rows: ",
-            text.code("demo.inspector.mode_rows(rows, mode, w)"),
-            " renders the two 20-pixel selector rows under the grip band -- browse at y 22, select at y 44 -- both always enabled (switching away is the click), the active one marked by the filled tab beside its label (",
-            text.code("demo.inspector.mode_row"),
-            ")."
-        ])
-    ])
-    db.schema(predicate())
-
-    [rows, mode, w]::
-        try mode = ui.screen.mode.select()
-        then browse_mark = fail()
-        else browse_mark = ok()
-        end
-        demo.inspector.mode_row(browse_sec, "browse", 8.0, 22.0, w - 16.0, browse_mark)
-        try mode = ui.screen.mode.select()
-        then select_mark = ok()
-        else select_mark = fail()
-        end
-        demo.inspector.mode_row(select_sec, "select", 8.0, 44.0, w - 16.0, select_mark)
-        rows = [browse_sec, select_sec]
-    end
-)
-
-demo.inspector.mode_row(
+demo.inspector.toggle(
     db.id("01a2400a-0000-7000-8000-0000000000d9")
     db.doc([
         text.para([
-            "One mode row: ",
-            text.code("demo.inspector.mode_row(sec, label, x, y, w, marked)"),
+            "One toggle state (",
+            text.link("adr/0083-inspector-ladder-pane.md", ["ADR-0083"]),
+            "): ",
+            text.code("demo.inspector.toggle(sec, label, x, y, w, marked)"),
             " -- a 20-pixel card carrying the label at ",
             text.code("ui.style.button.label"),
-            " and capturing the click whether marked or not (both rows switch the mode; the captureless-disabled convention is for actions, not for this selector). The active row's mark is a 4x8 filled tab in ",
+            " and capturing the click whether marked or not (both states switch the mode; the captureless-disabled convention is for actions, not for the mode toggle). The active state's mark is a 4x8 filled tab in ",
             text.code("demo.style.mark"),
-            " -- the ASCII-art asterisk, a paint decision computed from the mode like every chrome state."
+            " beside the label -- the ASCII-art asterisk, a paint decision computed from the mode like every chrome state."
         ])
     ])
     db.schema(predicate())
@@ -875,29 +786,29 @@ demo.inspector.mode_row(
         then
             kids = [
                 ui.rect({
-                    ui.rect.position() => ui.position(3.0, 2.0)
-                    ui.rect.size() => ui.size(w - 6.0, 16.0)
+                    ui.rect.position() => ui.position(2.0, 2.0)
+                    ui.rect.size() => ui.size(w - 4.0, 16.0)
                     ui.rect.style() => demo.style.card()
                 })
                 ui.rect({
-                    ui.rect.position() => ui.position(8.0, 6.0)
+                    ui.rect.position() => ui.position(4.0, 6.0)
                     ui.rect.size() => ui.size(4.0, 8.0)
                     ui.rect.style() => demo.style.mark()
                 })
                 ui.text({
-                    ui.text.position() => ui.position(16.0, 2.0)
+                    ui.text.position() => ui.position(12.0, 2.0)
                     ui.text.style() => ui.style.button.label()
                 }, label)
             ]
         else
             kids = [
                 ui.rect({
-                    ui.rect.position() => ui.position(3.0, 2.0)
-                    ui.rect.size() => ui.size(w - 6.0, 16.0)
+                    ui.rect.position() => ui.position(2.0, 2.0)
+                    ui.rect.size() => ui.size(w - 4.0, 16.0)
                     ui.rect.style() => demo.style.card()
                 })
                 ui.text({
-                    ui.text.position() => ui.position(8.0, 2.0)
+                    ui.text.position() => ui.position(4.0, 2.0)
                     ui.text.style() => ui.style.button.label()
                 }, label)
             ]
@@ -913,25 +824,28 @@ demo.inspector.mode_row(
     end
 )
 
-demo.inspector.browse_half(
+demo.inspector.nav_half(
     db.id("01a2400a-0000-7000-8000-0000000000da")
     db.doc([
         text.para([
-            "The browse half's content: ",
-            text.code("demo.inspector.browse_half(texts, secs, morph, s, boardline, back_on, fwd_on)"),
-            " -- the presented board's label line at y 76 and the navigation controls on the two bottom rows: home full-width at y 196, back/forward at y 224 (the same band the actions occupy in select mode, so the palette's silhouette never changes). The texts and sections split because the palette's children keep the primitives-precede-sections authoring order."
+            "The nav tier's content (",
+            text.link("adr/0083-inspector-ladder-pane.md", ["ADR-0083"]),
+            "): ",
+            text.code("demo.inspector.nav_half(texts, secs, morph, s, boardline, back_on, fwd_on)"),
+            " -- the presented board's label line at y 50 (",
+            text.code("demo.board.label"),
+            ", the who-line the chrome carries in every mode) and the navigation controls on one row at y 66: home x 12-52, back x 54-90, forward x 92-124 -- the 7.21 per-label widths, mode-independent (the activeness is history-derived, not mode-derived). The texts and sections split because the palette's children keep the primitives-precede-sections authoring order."
         ])
     ])
     db.schema(predicate())
 
     [texts, secs, morph, s, boardline, back_on, fwd_on]::
-        y = 196.0
-        demo.inspector.button(home_sec, "home", 12.0, y, 112.0, ok())
-        demo.inspector.button(back_sec, "back", 12.0, y + 28.0, 36.0, back_on)
-        demo.inspector.button(fwd_sec, "fwd", 50.0, y + 28.0, 32.0, fwd_on)
+        demo.inspector.button(home_sec, "home", 12.0, 66.0, 40.0, ok())
+        demo.inspector.button(back_sec, "back", 54.0, 66.0, 36.0, back_on)
+        demo.inspector.button(fwd_sec, "fwd", 92.0, 66.0, 32.0, fwd_on)
         texts = [
             ui.text({
-                ui.text.position() => ui.position(12.0, 76.0)
+                ui.text.position() => ui.position(12.0, 50.0)
                 ui.text.style() => demo.style.body()
             }, boardline)
         ]
@@ -939,25 +853,50 @@ demo.inspector.browse_half(
     end
 )
 
-demo.inspector.select_half(
-    db.id("01a2400a-0000-7000-8000-0000000000db")
+demo.inspector.create_row(
+    db.id("01a2400a-0000-7000-8000-0000000000de")
     db.doc([
         text.para([
-            "The select half's content: ",
-            text.code("demo.inspector.select_half(texts, secs, morph, s)"),
-            " -- the selected morph's read-only presentation and the actions. The create row (y 196-220: value x 12-50, entity x 52-94, edit x 96-124) mounts the ADR-0082 editors -- value/entity always enabled in select mode (the create gestures start from nothing), edit enabled on a selection. Presented: the value in ",
-            text.code("string.render"),
-            " canonical form (the source view's cell convention), the view by ",
-            text.code("db.ident"),
-            " name, the extra-data attrs as names over ids (the five required attrs, db.doc, and db.ident skipped), and the geometry as x/y/w/h text -- all v1 read-only, the fields the morph-view editor (DESIGN.md row #62) edits into. Absent selection: the ",
-            text.code("\"nothing selected\""),
-            " line and the captureless-disabled actions. The actions share one bottom row -- the band the browse nav row occupies: pick at x 12-44, copy at x 46-82, close at x 84-124 (widths following the labels; the full pick up/put down wording cannot fit beside two siblings). Pick's label reads the parent -- put from the screen, pick from the board."
+            "The create tier's row (",
+            text.link("adr/0083-inspector-ladder-pane.md", ["ADR-0083"]),
+            "; ",
+            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
+            "): ",
+            text.code("demo.inspector.create_row(secs)"),
+            " -- new value (x 12-50) and new entity (x 52-94) at y 94, always enabled: the create gestures start from nothing, in either mode (the mode handoff fires only when a create happens in select mode, where it is load-bearing -- select masks view-bound events, so the fresh editor is untypeable until browse returns)."
         ])
     ])
     db.schema(predicate())
 
-    [texts, secs, morph, s]::
-        y = 196.0
+    [secs]::
+        demo.inspector.button(value_sec, "value", 12.0, 94.0, 38.0, ok())
+        demo.inspector.button(entity_sec, "entity", 52.0, 94.0, 42.0, ok())
+        secs = [value_sec, entity_sec]
+    end
+)
+
+demo.inspector.morph_half(
+    db.id("01a2400a-0000-7000-8000-0000000000db")
+    db.doc([
+        text.para([
+            "The morph tier's content (",
+            text.link("adr/0083-inspector-ladder-pane.md", ["ADR-0083"]),
+            "): ",
+            text.code("demo.inspector.morph_half(texts, secs, s, select_on)"),
+            " -- the selected morph's read-only presentation, mode-independent (the stale selection stays visible in browse: disarmed, not hidden -- the palette the only browse-mode selection indicator, no ring in browse), and the actions, live only in select mode. Presented at y 122 in 16-pixel bands: the value in ",
+            text.code("string.render"),
+            " canonical form (the source view's cell convention), the view by ",
+            text.code("db.ident"),
+            " name, the extra-data attrs as names over ids (the five required attrs, db.doc, and db.ident skipped), and the geometry as x/y/w/h text -- all v1 read-only, the fields the morph-view editor (DESIGN.md row #62) edits into. The actions: edit at y 204 (x 12-52), then pick/copy/close at y 232 (pick x 12-44, copy x 46-82, close x 84-124) -- each captureless-disabled unless ",
+            text.code("select_on"),
+            " and a selection (the two-zone design hid the stale selection while leaving it armed; the destructive-action hazard lived in the mode flip). Absent selection: the ",
+            text.code("\"nothing selected\""),
+            " line and the captureless-disabled actions. Pick's label reads the parent -- put from the screen, pick from the board."
+        ])
+    ])
+    db.schema(predicate())
+
+    [texts, secs, s, select_on]::
         try db.datom(s, ui.screen.selected(), sel)
         then
             // the presentation degrades, it does not fail: a selection with
@@ -1001,51 +940,47 @@ demo.inspector.select_half(
             then plabel = "put"
             else plabel = "pick"
             end
-            demo.inspector.button(value_sec, "value", 12.0, y, 38.0, ok())
-            demo.inspector.button(entity_sec, "entity", 52.0, y, 42.0, ok())
-            demo.inspector.button(edit_sec, "edit", 96.0, y, 28.0, ok())
-            demo.inspector.button(pick_sec, plabel, 12.0, y + 28.0, 32.0, ok())
-            demo.inspector.button(copy_sec, "copy", 46.0, y + 28.0, 36.0, ok())
-            demo.inspector.button(close_sec, "close", 84.0, y + 28.0, 40.0, ok())
+            demo.inspector.button(edit_sec, "edit", 12.0, 204.0, 40.0, select_on)
+            demo.inspector.button(pick_sec, plabel, 12.0, 232.0, 32.0, select_on)
+            demo.inspector.button(copy_sec, "copy", 46.0, 232.0, 36.0, select_on)
+            demo.inspector.button(close_sec, "close", 84.0, 232.0, 40.0, select_on)
             texts = [
                 ui.text({
-                    ui.text.position() => ui.position(12.0, 76.0)
+                    ui.text.position() => ui.position(12.0, 122.0)
                     ui.text.style() => demo.style.body()
                 }, dataline)
                 ui.text({
-                    ui.text.position() => ui.position(12.0, 92.0)
+                    ui.text.position() => ui.position(12.0, 138.0)
                     ui.text.style() => demo.style.body()
                 }, viewline)
                 ui.text({
-                    ui.text.position() => ui.position(12.0, 108.0)
+                    ui.text.position() => ui.position(12.0, 154.0)
                     ui.text.style() => demo.style.body()
                 }, paramline)
                 ui.text({
-                    ui.text.position() => ui.position(12.0, 124.0)
+                    ui.text.position() => ui.position(12.0, 170.0)
                     ui.text.style() => demo.style.body()
                 }, geo1)
                 ui.text({
-                    ui.text.position() => ui.position(12.0, 140.0)
+                    ui.text.position() => ui.position(12.0, 186.0)
                     ui.text.style() => demo.style.body()
                 }, geo2)
             ]
-            secs = [value_sec, entity_sec, edit_sec, pick_sec, copy_sec, close_sec]
+            secs = [edit_sec, pick_sec, copy_sec, close_sec]
         else
-            // the create row stays enabled with nothing selected -- the
-            // create gestures start from nothing; only edit needs a selection
-            demo.inspector.button(value_sec, "value", 12.0, y, 38.0, ok())
-            demo.inspector.button(entity_sec, "entity", 52.0, y, 42.0, ok())
-            demo.inspector.button(edit_sec, "edit", 96.0, y, 28.0, fail())
-            demo.inspector.button(pick_sec, "pick", 12.0, y + 28.0, 32.0, fail())
-            demo.inspector.button(copy_sec, "copy", 46.0, y + 28.0, 36.0, fail())
-            demo.inspector.button(close_sec, "close", 84.0, y + 28.0, 40.0, fail())
+            // the presentation collapses to the who-line's empty state; the
+            // actions render captureless-disabled -- nothing to act on
+            demo.inspector.button(edit_sec, "edit", 12.0, 204.0, 40.0, fail())
+            demo.inspector.button(pick_sec, "pick", 12.0, 232.0, 32.0, fail())
+            demo.inspector.button(copy_sec, "copy", 46.0, 232.0, 36.0, fail())
+            demo.inspector.button(close_sec, "close", 84.0, 232.0, 40.0, fail())
             texts = [
                 ui.text({
-                    ui.text.position() => ui.position(12.0, 76.0)
+                    ui.text.position() => ui.position(12.0, 122.0)
                     ui.text.style() => demo.style.body()
                 }, "nothing selected")
             ]
-            secs = [value_sec, entity_sec, edit_sec, pick_sec, copy_sec, close_sec]
+            secs = [edit_sec, pick_sec, copy_sec, close_sec]
         end
     end
 )
@@ -1370,7 +1305,7 @@ demo.morph.new.entity(
 )
 
 demo.morph.edit(
-    db.id("01a2400a-0000-7000-8000-0000000000e3")
+    db.id("01a2400a-0000-7000-8000-0000000000fc")
     db.doc([
         text.para([
             "Edit the selection: ",
@@ -2001,29 +1936,37 @@ demo.inspector(
     db.id("01a20a17-7f8c-7667-8b7c-b58511e1d67b")
     db.doc([
         text.para([
-            "The inspector: the demo's viewport-fixed chrome, restyled as the modal palette (",
+            "The inspector: the demo's viewport-fixed chrome, restyled as the modal palette's single ladder pane (",
             text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
-            ") -- a screen-parented morph whose top zone picks the interaction mode and whose bottom zone renders the mode's controls. The two mode rows execute ",
+            "; ",
+            text.link("adr/0083-inspector-ladder-pane.md", ["ADR-0083"]),
+            ") -- a screen-parented morph rendering every tier of the containment ladder at a fixed position, world to board to morph top to bottom, the interaction mode gating which rows are live, never what is painted. The toggle row executes ",
             text.code("ui.screen.mode.set"),
             " (browse marked when ",
             text.code("ui.screen.mode"),
-            " is absent or browse, select when select); the rule divides the zones; the half below renders by mode. Browse: the presented board's ",
+            " is absent or browse, select when select); below it the nav tier -- the presented board's ",
             text.code("demo.board.label"),
-            " line and the navigation controls -- home the ",
+            " line and the home/back/forward controls (home the ",
             text.code("demo.inspector.home"),
             " target, back/forward the history heads riding the ",
             text.code("demo.nav.*"),
-            " derivation (",
+            " derivation, ",
             text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
-            "). Select: the selected morph's read-only presentation -- value in ",
+            ") -- and the create tier (",
+            text.code("demo.morph.new.value"),
+            " / ",
+            text.code("demo.morph.new.entity"),
+            ", ADR-0082), both mode-independent. The morph tier is where the mode gates: the selected morph's read-only presentation renders in every mode -- value in ",
             text.code("string.render"),
-            " canonical form, view by name, extra-data attrs, geometry -- and the actions ",
+            " canonical form, view by name, extra-data attrs, geometry -- while the actions ",
+            text.code("demo.morph.edit"),
+            " / ",
             text.code("demo.morph.pickup"),
-            "/",
+            " / ",
             text.code("demo.morph.copy"),
-            "/",
+            " / ",
             text.code("demo.morph.close"),
-            "; the old picked line retires (the selection is the select half's whole subject now). The screen is found through the chrome's own ",
+            " render captureless-disabled unless select mode holds a selection. The screen is found through the chrome's own ",
             text.code("ui.morph.parent"),
             " -- the handle single-solution by construction (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
@@ -2035,7 +1978,7 @@ demo.inspector(
             text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
             "). Chrome re-renders with every batch, so pan, board switches, and mode switches repaint it in place -- and the back/forward buttons' disabled state re-derives with it, the render reading ",
             text.code("demo.nav.back"),
-            "/",
+            " / ",
             text.code("demo.nav.forward"),
             " (pure clauses over the stamped log) for the captureless-disabled convention (",
             text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
@@ -2052,7 +1995,7 @@ demo.inspector(
             text.code("ui.morph.place"),
             " writes as ",
             text.code("ui.morph.position"),
-            " (ADR-0061; the pan gesture's shape, ADR-0055; ADR-0070 decision 5). A press-release on the band moves nothing and navigates nowhere -- a title-bar click. The rows and buttons capture only the click, the frame's subtree union carrying the press, so the dispatch region-tests frame-local points: browse row at y 22-42, select row at y 44-64, then by mode -- home at y 196-220, back at y 224-248 x 12-48, forward x 50-82 in browse; the create row at y 196-220 (value x 12-50, entity x 52-94, edit x 96-124 -- the ADR-0082 editors, the mode handoff riding each create), pick x 12-44, copy x 46-82, close x 84-124, all at y 224-248, in select; a disabled button's region no-ops (its read fails -- nothing behind or ahead, or no selection)."
+            " (ADR-0061; the pan gesture's shape, ADR-0055; ADR-0070 decision 5). A press-release on the band moves nothing and navigates nowhere -- a title-bar click. The buttons capture only the click, the frame's subtree union carrying the press, so the dispatch region-tests frame-local points: toggle row at y 22-42 (browse x 8-64, select x 66-122), nav at y 66-90, create at y 94-118, the presentation bands at y 122-200, edit at y 204-228, actions at y 232-256; a disabled button's region no-ops (its read fails -- nothing behind or ahead, or no selection)."
         ])
     ])
     db.schema(ui.view())
@@ -2079,11 +2022,21 @@ demo.inspector(
         then fwd_on = ok()
         else fwd_on = fail()
         end
-        demo.inspector.mode_rows(rows, mode, w)
         try mode = ui.screen.mode.select()
-        then demo.inspector.select_half(texts, secs, morph, s)
-        else demo.inspector.browse_half(texts, secs, morph, s, boardline, back_on, fwd_on)
+        then
+            browse_mark = fail()
+            select_mark = ok()
+            select_on = ok()
+        else
+            browse_mark = ok()
+            select_mark = fail()
+            select_on = fail()
         end
+        demo.inspector.toggle(browse_sec, "browse", 8.0, 22.0, 56.0, browse_mark)
+        demo.inspector.toggle(select_sec, "select", 66.0, 22.0, 56.0, select_mark)
+        demo.inspector.nav_half(texts1, secs1, morph, s, boardline, back_on, fwd_on)
+        demo.inspector.create_row(secs2)
+        demo.inspector.morph_half(texts3, secs3, s, select_on)
         bg = ui.rect({
             ui.rect.position() => ui.position(0.0, 0.0)
             ui.rect.size() => ui.size(w, h)
@@ -2091,7 +2044,7 @@ demo.inspector(
         })
         rule = ui.line({
             ui.line.style() => demo.style.rule()
-        }, ui.position(8.0, 68.0), ui.position(w - 12.0, 68.0))
+        }, ui.position(8.0, 46.0), ui.position(w - 12.0, 46.0))
         grip = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -2108,10 +2061,13 @@ demo.inspector(
                 })
             ]
         )
-        list.append(prims, [bg, rule], texts)
+        list.append(all_texts, texts1, texts3)
+        list.append(prims, [bg, rule], all_texts)
         list.append(topped, prims, [grip])
-        list.append(section_kids, rows, secs)
-        list.append(kids, topped, section_kids)
+        list.append(tier_secs, [browse_sec, select_sec], secs1)
+        list.append(more_secs, tier_secs, secs2)
+        list.append(all_secs, more_secs, secs3)
+        list.append(kids, topped, all_secs)
         tree = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -2146,7 +2102,7 @@ demo.inspector(
             [home, demo.board.label(), "home"]
             [insp, ui.morph.view(), demo.inspector()]
             [insp, ui.morph.position(), point(336.0, 8.0)]
-            [insp, ui.morph.size(), size(136.0, 256.0)]
+            [insp, ui.morph.size(), size(136.0, 262.0)]
             [insp, ui.morph.parent(), screen]
             [insp, demo.inspector.home(), home]
             [shape, ui.morph.view(), demo.shape()]
@@ -2159,30 +2115,50 @@ demo.inspector(
         test.ok(demo.inspector.extra(demo.inspector.home()))
         apply([tree, insp], rclause)
         ui.section(_, kids) = tree
-        kids = [bg, rule, bline, grip, browse_row, select_row, home_btn, back, fwd]
+        kids = [
+            _
+            _
+            bline
+            nothing_line
+            grip1
+            browse_row1
+            select_row1
+            home_btn1
+            back1
+            fwd1
+            value_b1
+            entity_b1
+            edit_b1
+            pick1
+            copy1
+            close1
+        ]
         ui.text(_, "board: away") = bline
-        ui.section(_, browse_kids) = browse_row
+        ui.text(_, "nothing selected") = nothing_line
+        ui.section(_, browse_kids) = browse_row1
         list.length(3, browse_kids)
-        ui.section(_, select_kids) = select_row
+        ui.section(_, select_kids) = select_row1
         list.length(2, select_kids)
-        ui.section(gprops, _) = grip
+        ui.section(gprops, _) = grip1
         map.get(ok(ui.capture(gkinds)), gprops, ui.section.capture())
         test.eq({ui.event.pointer.down(), ui.event.moved()}, gkinds)
-        ui.section(hprops, _) = home_btn
+        ui.section(hprops, _) = home_btn1
         map.get(ok(ui.capture(hkinds)), hprops, ui.section.capture())
         test.eq({ui.event.click()}, hkinds)
-        ui.section(backprops, backkids) = back
+        ui.section(backprops, backkids) = back1
         test.fail(map.get(ok(anycap), backprops, ui.section.capture()))
         backkids = [brect, _]
         ui.rect(brprops) = brect
         map.get(ok(bstyle), brprops, ui.rect.style())
         test.eq(demo.style.disabled(), bstyle)
-        ui.section(fwdprops, fwdkids) = fwd
+        ui.section(fwdprops, fwdkids) = fwd1
         test.fail(map.get(ok(anycap2), fwdprops, ui.section.capture()))
         fwdkids = [frect, _]
         ui.rect(frprops) = frect
         map.get(ok(fstyle), frprops, ui.rect.style())
         test.eq(demo.style.disabled(), fstyle)
+        ui.section(pickprops0, _) = pick1
+        test.fail(map.get(ok(anycap0), pickprops0, ui.section.capture()))
         test.deliver(insp, ui.event.moved(ui.position(360.0, 20.0)))
         db.datom(insp, ui.morph.position(), here)
         test.eq(here, point(360.0, 20.0))
@@ -2191,17 +2167,21 @@ demo.inspector(
         test.eq(unmoved, point(360.0, 20.0))
         test.deliver(insp, ui.event.click(ui.position(10.0, 4.0)))
         test.fail(db.datom(screen, ui.screen.mode(), _))
-        test.deliver(insp, ui.event.click(ui.position(30.0, 54.0)))
+        test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
         test.ok(db.datom(screen, ui.screen.mode(), ui.screen.mode.select()))
         apply([tree2, insp], rclause)
         ui.section(_, kids2) = tree2
         kids2 = [
             _
             _
-            nothing_line
+            _
+            nothing_line2
             _
             browse_row2
             select_row2
+            _
+            _
+            _
             value_b
             entity_b
             edit_b
@@ -2209,23 +2189,25 @@ demo.inspector(
             copy
             close
         ]
-        ui.text(_, "nothing selected") = nothing_line
-        // the create row survives the empty selection: value and entity stay
-        // enabled (the gestures start from nothing), edit is captureless
+        ui.text(_, "nothing selected") = nothing_line2
+        // the create tier survives the empty selection and either mode:
+        // value and entity stay enabled (the gestures start from nothing),
+        // edit and the actions are captureless; the toggle marks have moved
         ui.section(vprops2, _) = value_b
         test.ok(map.get(ok(vcap2), vprops2, ui.section.capture()))
+        ui.section(_, bkids2) = browse_row2
+        list.length(2, bkids2)
+        ui.section(_, skids2) = select_row2
+        list.length(3, skids2)
         ui.section(editprops2, _) = edit_b
         test.fail(map.get(ok(anycap3), editprops2, ui.section.capture()))
         ui.section(pickprops, _) = pick
         test.fail(map.get(ok(anycap4), pickprops, ui.section.capture()))
-        ui.section(_, browse_kids2) = browse_row2
-        list.length(2, browse_kids2)
-        ui.section(_, select_kids2) = select_row2
-        list.length(3, select_kids2)
         db.command.execute(_, ui.screen.select(screen, shape))
         apply([tree3, insp], rclause)
         ui.section(_, kids3) = tree3
         kids3 = [
+            _
             _
             _
             dline
@@ -2239,6 +2221,9 @@ demo.inspector(
             _
             _
             _
+            _
+            _
+            edit3
             pick2
             _
             _
@@ -2256,32 +2241,32 @@ demo.inspector(
         ui.section(_, pick_kids) = pick2
         pick_kids = [_, ptext]
         ui.text(_, "pick") = ptext
-        test.deliver(insp, ui.event.click(ui.position(28.0, 236.0)))
+        test.deliver(insp, ui.event.click(ui.position(28.0, 246.0)))
         db.datom(shape, ui.morph.parent(), mounted_on)
         test.eq(mounted_on, screen)
         db.datom(shape, ui.morph.position(), mounted_at)
         test.eq(mounted_at, point(100.0, 100.0))
         apply([tree4, insp], rclause)
         ui.section(_, kids4) = tree4
-        kids4 = [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
+        kids4 = [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, pick3, _, _]
         ui.section(_, pick_kids3) = pick3
         pick_kids3 = [_, ptext3]
         ui.text(_, "put") = ptext3
-        test.deliver(insp, ui.event.click(ui.position(28.0, 236.0)))
+        test.deliver(insp, ui.event.click(ui.position(28.0, 246.0)))
         db.datom(shape, ui.morph.parent(), grounded_on)
         test.eq(grounded_on, elsewhere)
         db.datom(shape, ui.morph.position(), grounded_at)
         test.eq(grounded_at, point(112.0, 134.0))
         // the copy mounts on the screen: converted across the flip
         // (112-12, 134-34) then offset (+12, +12), and selected
-        test.deliver(insp, ui.event.click(ui.position(60.0, 234.0)))
+        test.deliver(insp, ui.event.click(ui.position(60.0, 246.0)))
         db.datom(screen, ui.screen.selected(), the_copy)
         test.fail(the_copy = shape)
         db.datom(the_copy, ui.morph.value(), "alpha")
         db.datom(the_copy, ui.morph.parent(), screen)
         db.datom(the_copy, ui.morph.position(), copy_at)
         test.eq(copy_at, point(112.0, 112.0))
-        test.deliver(insp, ui.event.click(ui.position(100.0, 234.0)))
+        test.deliver(insp, ui.event.click(ui.position(100.0, 246.0)))
         test.fail(db.datom(the_copy, ui.morph.value(), _))
         test.fail(db.datom(screen, ui.screen.selected(), _))
         test.deliver(insp, ui.event.click(ui.position(30.0, 32.0)))
@@ -2289,8 +2274,10 @@ demo.inspector(
         // A damaged selection degrades, it does not kill the palette: a
         // morph with a value but no position/size/view renders "?" lines
         // and keeps the actions enabled -- the fallback convention the old
-        // pick line carried, now per-line (ADR-0070 decision 9).
-        test.deliver(insp, ui.event.click(ui.position(30.0, 54.0)))
+        // pick line carried, now per-line (ADR-0070 decision 9). The
+        // selection also stays visible in browse: disarmed, not hidden
+        // (ADR-0083 decision 3).
+        test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
         uuid.now(ghost)
         db.transact(_, [
             [ghost, ui.morph.parent(), elsewhere]
@@ -2302,11 +2289,15 @@ demo.inspector(
         kids5 = [
             _
             _
+            _
             dline5
             vline5
             pline5
             g15
             g25
+            _
+            _
+            _
             _
             _
             _
@@ -2325,12 +2316,51 @@ demo.inspector(
         test.eq("x ?", txt_x5)
         ui.text(_, txt_w5) = g25
         test.eq("w ?", txt_w5)
+        // browse disarms but does not hide: the ghost's presentation still
+        // renders, the actions go captureless, and a synthetic close click
+        // fails honestly at the dispatcher's mode-and-selection guard --
+        // then the real close still works, the way out being the mode or a
+        // command (ADR-0083 decision 3)
+        test.deliver(insp, ui.event.click(ui.position(30.0, 32.0)))
+        apply([tree6, insp], rclause)
+        ui.section(_, kids6) = tree6
+        kids6 = [
+            _
+            _
+            _
+            dline6
+            _
+            _
+            _
+            _
+            _
+            _
+            _
+            _
+            _
+            _
+            _
+            _
+            edit6
+            _
+            _
+            _
+        ]
+        ui.text(_, txt_d6) = dline6
+        test.eq("data: \"ghost\"", txt_d6)
+        ui.section(editprops6, _) = edit6
+        test.fail(map.get(ok(anycap6), editprops6, ui.section.capture()))
+        test.fail(test.deliver(insp, ui.event.click(ui.position(100.0, 246.0))))
+        test.ok(db.datom(screen, ui.screen.selected(), ghost))
+        test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
         db.command.execute(_, demo.morph.close(ghost))
         test.fail(db.datom(screen, ui.screen.selected(), _))
         // the create walkthrough: the value gesture mounts a fresh editor
-        // morph on the screen, selects it, and hands off to browse -- select
-        // mode masks view-bound events, so the handoff IS the gesture
-        test.deliver(insp, ui.event.click(ui.position(30.0, 208.0)))
+        // morph on the screen, selects it, and hands off to browse -- in
+        // select mode the handoff IS the gesture (select masks view-bound
+        // events); the create tier is mode-independent now, and the handoff
+        // retracts whatever mode holds (ADR-0083 decision 3)
+        test.deliver(insp, ui.event.click(ui.position(30.0, 106.0)))
         test.fail(db.datom(screen, ui.screen.mode(), _))
         db.datom(screen, ui.screen.selected(), fresh)
         test.ok(db.datom(fresh, ui.morph.view(), value.editor()))
@@ -2339,27 +2369,34 @@ demo.inspector(
         test.eq(size(260.0, 18.0), size(fw, fh))
         test.deliver(insp, ui.event.click(ui.position(30.0, 32.0)))
         test.ok(db.datom(screen, ui.screen.mode(), ui.screen.mode.browse()))
-        test.fail(test.deliver(insp, ui.event.click(ui.position(17.0, 234.0))))
+        test.fail(test.deliver(insp, ui.event.click(ui.position(70.0, 78.0))))
         db.datom(screen, ui.screen.board(), noback)
         test.eq(noback, elsewhere)
-        test.fail(test.deliver(insp, ui.event.click(ui.position(55.0, 234.0))))
+        test.fail(test.deliver(insp, ui.event.click(ui.position(108.0, 78.0))))
         db.datom(screen, ui.screen.board(), nofwd)
         test.eq(nofwd, elsewhere)
         uuid.now(away2)
         db.command.execute(_, ui.screen.navigate(screen, away2, {}))
-        test.deliver(insp, ui.event.click(ui.position(17.0, 234.0)))
+        test.deliver(insp, ui.event.click(ui.position(70.0, 78.0)))
         db.datom(screen, ui.screen.board(), went_back)
         test.eq(went_back, home)
-        test.deliver(insp, ui.event.click(ui.position(55.0, 234.0)))
+        test.deliver(insp, ui.event.click(ui.position(108.0, 78.0)))
         db.datom(screen, ui.screen.board(), went_fwd)
         test.eq(went_fwd, away2)
-        test.deliver(insp, ui.event.click(ui.position(104.0, 210.0)))
+        test.deliver(insp, ui.event.click(ui.position(30.0, 78.0)))
         db.datom(screen, ui.screen.board(), presented)
         test.eq(home, presented)
         db.datom(screen, ui.screen.origin(), at)
         test.eq(point(0.0, 0.0), at)
     end
 )
+
+
+
+
+
+
+
 
 demo.gallery(
     db.id("01a20a17-7f8c-7667-8b7c-b586d864c1dd")
@@ -2891,7 +2928,7 @@ demo.morph.chrome(
     db.id("01a22e1e-620a-71c2-9aed-13594b5eb956")
     ui.morph.view(demo.inspector())
     ui.morph.position(point(336.0, 8.0))
-    ui.morph.size(size(136.0, 256.0))
+    ui.morph.size(size(136.0, 262.0))
     ui.morph.parent(ui.screen.root())
     ui.morph.value("inspector")
     demo.inspector.home(demo.board())

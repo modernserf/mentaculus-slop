@@ -2312,18 +2312,25 @@ mod tests {
         d.render().expect("render")
     }
 
-    /// The chrome's button bands in frame-local coordinates: back 12–48,
-    /// forward 50–86, home 88–124 across the 24px band at the bottom.
+    /// The chrome's ladder bands in frame-local coordinates (ADR-0083):
+    /// the toggle row at y 22-42 (browse 8-64, select 66-122), the nav row
+    /// at y 66-90 (home 12-52, back 54-90, forward 92-124), create at
+    /// y 94-118 (value 12-50, entity 52-94), edit at y 204-228, the
+    /// actions at y 232-256 (pick 12-44, copy 46-82, close 84-124).
     fn click_chrome_back(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        click_chrome(d, seed, 17.0, 234.0)
+        click_chrome(d, seed, 70.0, 78.0)
     }
 
     fn click_chrome_forward(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        click_chrome(d, seed, 55.0, 234.0)
+        click_chrome(d, seed, 108.0, 78.0)
     }
 
     fn click_chrome_home(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        click_chrome(d, seed, 104.0, 208.0)
+        click_chrome(d, seed, 30.0, 78.0)
+    }
+
+    fn click_chrome_select_mode(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
+        click_chrome(d, seed, 80.0, 32.0)
     }
 
     fn navigate_to_text(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
@@ -2340,8 +2347,9 @@ mod tests {
     /// its size attr, the chrome by parent, the render clause applied, the
     /// pick text bound.
     /// The screen's selection, read as ordinary database state — the modal
-    /// palette's select half presents it, and the driver tests read it
-    /// directly (the old pick line retired with ADR-0070's palette).
+    /// palette's morph tier presents it (the ladder pane, ADR-0083), and
+    /// the driver tests read it directly (the old pick line retired with
+    /// ADR-0070's palette).
     fn selected_of(d: &mut Driver) -> Option<uuid::Uuid> {
         let sel_attr = id(&d.machine, "ui.screen.selected").expect("ident");
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
@@ -3141,7 +3149,7 @@ mod tests {
         );
         assert_eq!(
             shadow_sec.size,
-            render::Size::new(136.0, 256.0),
+            render::Size::new(136.0, 262.0),
             "ui.morph.size"
         );
         assert!(shadow_sec.capture.is_empty(), "the shadow captures nothing");
@@ -3388,13 +3396,13 @@ mod tests {
         // frame's subtree union (the buttons capture only the click), the
         // release-inside click routes to the chrome, and the dispatch
         // region-tests the frame-local point.
-        let hit = comp.pointer_down(render::Point::new(440.0, 216.0));
+        let hit = comp.pointer_down(render::Point::new(366.0, 86.0));
         let section = hit.expect("the button captures the press");
         assert_eq!(
             d.owners[&section], seed.inspector,
             "the press routed to the chrome"
         );
-        comp.pointer_up(render::Point::new(440.0, 216.0));
+        comp.pointer_up(render::Point::new(366.0, 86.0));
         let evs = comp.take_events();
         let click = evs
             .iter()
@@ -3446,8 +3454,8 @@ mod tests {
         // the dispatch's demo.nav read fails, the branch produces nothing).
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(353.0, 244.0));
-        comp.pointer_up(render::Point::new(353.0, 244.0));
+        comp.pointer_down(render::Point::new(406.0, 86.0));
+        comp.pointer_up(render::Point::new(406.0, 86.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -3464,8 +3472,8 @@ mod tests {
         pan_screen(&mut d.machine, 20.0, 30.0).expect("pan commits");
         d.render().expect("render");
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(353.0, 244.0));
-        comp.pointer_up(render::Point::new(353.0, 244.0));
+        comp.pointer_down(render::Point::new(406.0, 86.0));
+        comp.pointer_up(render::Point::new(406.0, 86.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -3480,8 +3488,8 @@ mod tests {
 
         // Forward spends the pending future: text again, then nothing.
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(391.0, 244.0));
-        comp.pointer_up(render::Point::new(391.0, 244.0));
+        comp.pointer_down(render::Point::new(444.0, 86.0));
+        comp.pointer_up(render::Point::new(444.0, 86.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -3493,8 +3501,8 @@ mod tests {
         d.render().expect("render");
         assert_eq!(presented(&d), seed.text_board, "forward redid it");
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(391.0, 244.0));
-        comp.pointer_up(render::Point::new(391.0, 244.0));
+        comp.pointer_down(render::Point::new(444.0, 86.0));
+        comp.pointer_up(render::Point::new(444.0, 86.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -3509,8 +3517,8 @@ mod tests {
         // future — forward finds nothing (and the graphics link is only
         // presented on home, the page-and-viewport rule).
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(353.0, 244.0));
-        comp.pointer_up(render::Point::new(353.0, 244.0));
+        comp.pointer_down(render::Point::new(406.0, 86.0));
+        comp.pointer_up(render::Point::new(406.0, 86.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -3524,8 +3532,8 @@ mod tests {
         navigate_to_graphics(&mut d, &seed);
         assert_eq!(presented(&d), seed.graphics_board);
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(391.0, 244.0));
-        comp.pointer_up(render::Point::new(391.0, 244.0));
+        comp.pointer_down(render::Point::new(444.0, 86.0));
+        comp.pointer_up(render::Point::new(444.0, 86.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -4328,18 +4336,18 @@ mod tests {
         d.render().expect("render");
         assert_eq!(shape_pos(&d, seed.shape_a), (240.0, 24.0), "unmoved");
 
-        // The palette's select row: the press routes to the chrome frame
+        // The palette's select toggle: the press routes to the chrome frame
         // (the subtree union carries it), the release-inside click commits,
         // and the dispatch executes ui.screen.mode.set — the mode is a
         // transaction like everything else.
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(366.0, 62.0));
-        comp.pointer_up(render::Point::new(366.0, 62.0));
+        comp.pointer_down(render::Point::new(416.0, 40.0));
+        comp.pointer_up(render::Point::new(416.0, 40.0));
         let click = comp
             .take_events()
             .into_iter()
             .find(|e| matches!(e.kind, EventKind::Click(_)))
-            .expect("the mode-row click commits");
+            .expect("the toggle click commits");
         d.deliver(&click)
             .expect("delivery runs")
             .delivered_or_panic();
@@ -4524,11 +4532,11 @@ mod tests {
         // selectable at the press, draggable by the move commit, ringed.
         // The parent flips (origin 0 on this board: the position is
         // identity, the suppression carrying it), the selection survives.
-        // The press is frame-local (28, 236): the pick button at x 12–44
-        // on the shared actions row y 224–248.
+        // The press is frame-local (28, 246): the pick button at x 12-44
+        // on the actions row y 232-256.
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(364.0, 244.0));
-        comp.pointer_up(render::Point::new(364.0, 244.0));
+        comp.pointer_down(render::Point::new(364.0, 254.0));
+        comp.pointer_up(render::Point::new(364.0, 254.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -4590,12 +4598,14 @@ mod tests {
             "the screen morph dragged (screen coordinates)"
         );
 
-        // The palette is exempt (its view carries ui.view.palette): a press on
-        // it stays view-bound — never a machinery selection — and its
-        // dispatch still runs in select mode.
+        // The palette is exempt (its view carries ui.view.palette): a press
+        // on it stays view-bound — never a machinery selection — and its
+        // dispatch still runs in select mode. The press lands on the
+        // presentation bands (y 122-200 frame-local: dead space in the
+        // dispatch, the ADR-0083 ladder).
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(404.0, 108.0));
-        comp.pointer_up(render::Point::new(404.0, 108.0));
+        comp.pointer_down(render::Point::new(404.0, 168.0));
+        comp.pointer_up(render::Point::new(404.0, 168.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -4662,12 +4672,12 @@ mod tests {
         );
         d.render().expect("render");
 
-        // Back to browse through the palette's own dispatch: the mode row's
+        // Back to browse through the palette's own dispatch: the toggle's
         // click still routes to the chrome (exempt), the assembly reverts
         // (frames lose the opt-in, the ring drops).
         comp.apply_log(d.log());
-        // the chrome moved with its grip drag (356, 20): the browse row's
-        // screen point moves with it — frame-local (30, 32)
+        // the chrome moved with its grip drag (356, 20): the browse
+        // toggle's screen point moves with it — frame-local (30, 32)
         comp.pointer_down(render::Point::new(386.0, 52.0));
         comp.pointer_up(render::Point::new(386.0, 52.0));
         let click = comp
@@ -5106,12 +5116,12 @@ mod tests {
             d.render().expect("render");
         };
 
-        // Select mode, then the create row's value button (y 196-220,
+        // Select mode, then the create tier's value button (y 94-118,
         // x 12-50): the fresh editor mounts on the screen, is selected, and
         // the mode handoff returns to browse.
-        click_chrome(&mut d, &seed, 30.0, 54.0);
+        click_chrome_select_mode(&mut d, &seed);
         assert!(mode_is(&mut d), "select mode on");
-        click_chrome(&mut d, &seed, 30.0, 208.0);
+        click_chrome(&mut d, &seed, 30.0, 106.0);
         let editor_morph = selected_of(&mut d).expect("the fresh editor is selected");
         assert_eq!(
             view_of(&d, editor_morph),
@@ -5145,10 +5155,10 @@ mod tests {
             "the buffer canonicalized"
         );
 
-        // Back to select; "edit" (x 96-124) mounts db.entity.editor on the
-        // still-selected morph and hands off again.
-        click_chrome(&mut d, &seed, 30.0, 54.0);
-        click_chrome(&mut d, &seed, 110.0, 208.0);
+        // Back to select; "edit" (x 12-52, y 204-228) mounts
+        // db.entity.editor on the still-selected morph and hands off again.
+        click_chrome_select_mode(&mut d, &seed);
+        click_chrome(&mut d, &seed, 30.0, 218.0);
         let ed = selected_of(&mut d).expect("the entity editor is selected");
         assert_eq!(view_of(&d, ed), entity_editor);
         let subject = d

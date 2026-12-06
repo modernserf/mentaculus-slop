@@ -801,12 +801,20 @@ fn doc_drift_terms() {
     // and the retired database-wide retention phrasing (ADR-0008 replaced
     // it with the per-basis invariant and per-branch reachability), plus
     // the retired auto-retraction phrasing for `db.constraint.one`
-    // (ADR-0009 replaced it with explicit retraction, verified at commit)
+    // (ADR-0009 replaced it with explicit retraction, verified at commit),
+    // plus the retired two-zone palette vocabulary (ADR-0083 replaced the
+    // mode-conditional halves with the single ladder pane)
     let forbidden = [
         "db.index.unique",
         "db.index.single",
         "index membership and log retention",
         "retract-on-write",
+        "demo.inspector.mode_rows",
+        "demo.inspector.mode_row",
+        "demo.inspector.browse_half",
+        "demo.inspector.select_half",
+        "demo.inspector.browse.click",
+        "demo.inspector.select.click",
     ];
     for (path, text) in &sources {
         for banned in forbidden {
