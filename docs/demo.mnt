@@ -3346,9 +3346,10 @@ demo.morph.chrome(
 )
 
 // The web REPL (ADR-0062): the session -- the state entity the boundary
-// answers commands against -- and the home board's morph presenting it
-// through the standard view. Seeded once like every demo entry; the
-// transcript grows from here as transactions.
+// answers commands against -- presented through the standard view; the
+// repl gallery board's cell-8 variant is the shell's live surface.
+// Seeded once like every demo entry; the transcript grows from here as
+// transactions.
 demo.repl.session(
     db.id("01a2378d-a5ae-74f8-8f3a-03614d55d4f7")
     db.doc([
@@ -3364,23 +3365,6 @@ demo.repl.session(
     repl.session.anchor(0)
     repl.session.env({})
     repl.session.seq(0)
-)
-
-demo.morph.repl(
-    db.id("01a2378d-a5ae-74f8-8f3a-03620e6a0af8")
-    db.doc([
-        text.para([
-            "The home board's REPL morph: its value is the demo session, its view the standard REPL view (",
-            text.link("adr/0062-repl-session.md", ["ADR-0062"]),
-            "). Nothing here evaluates -- keystrokes commit typed commands, enter commits the submit or next intent, and the driver answers the stamps at the boundary."
-        ])
-    ])
-    ui.morph.view(repl.session.view())
-    ui.morph.position(point(280.0, 200.0))
-    ui.morph.size(size(288.0, 224.0))
-    ui.morph.parent(demo.board())
-    ui.morph.value(demo.repl.session())
-    repl.session.view.cell(8.0)
 )
 
 demo.board.gallery.button(
@@ -3809,7 +3793,7 @@ demo.morph.gallery.repl.cell8(
     db.id("01a2378f-0000-7000-8000-0000000000c8")
     db.doc([
         text.para([
-            "The cell-8 variant: the home morph's own width."
+            "The cell-8 variant: the shell's live REPL surface."
         ])
     ])
     ui.morph.view(repl.session.view())
@@ -3842,7 +3826,7 @@ demo.morph.home.link.repl(
     db.id("01a2378f-0000-7000-8000-0000000000d2")
     db.doc([
         text.para([
-            "The repl gallery's way in from home: the interactive surface's catalog, beside the live REPL morph it catalogs."
+            "The repl gallery's way in from home: the interactive surface's catalog."
         ])
     ])
     ui.morph.view(db.command.view())

@@ -42,8 +42,11 @@ const {
 
     // Reset: the worker clears the substrate and re-boots; every window
     // catches up on the fresh timeline — the original boot's canvas back.
+    // The fresh boot's catch-up is heavy (faces upload per glyph, ADR-0078)
+    // and can outlast the default poll on a cold run, so this leg waits
+    // longer.
     await page.click('#reset');
-    await waitForCanvasMatch(page, data1);
+    await waitForCanvasMatch(page, data1, 20000);
     check(state, 'reset boots a fresh timeline (the original canvas, fresh log)', true);
   } finally {
     await stop(state);

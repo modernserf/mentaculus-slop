@@ -9,6 +9,7 @@ const {
   start,
   stop,
   check,
+  sleep,
   waitForReady,
   waitForDeltasGE,
   waitForCanvasChange,
@@ -26,17 +27,27 @@ const {
   try {
     await page1.goto(state.url);
     await waitForReady(page1);
+    await waitForSettled(page1); // the boot's catch-up before the first gesture
     const peer = await state.context.newPage();
     peer.on('pageerror', (e) => console.log('  [peer pageerror]', e.message));
     await peer.goto(state.url);
     await waitForReady(peer);
+    await waitForSettled(peer);
 
-    // The REPL morph's input line: offset (40, 210) — the field at the
-    // morph's bottom edge, the "> " prompt always drawn.
+    // The home board's repl link (offset 48,20: mid-button) navigates to
+    // the repl gallery — the live REPL surface is the gallery board's
+    // cell-8 variant now, the home board's own morph retired. The input
+    // line: offset (40, 130) — the field at the variant's bottom edge (the
+    // 28px input band of a 144-tall morph), the "> " prompt always drawn.
     const clickField = async (page) => {
       const before = await deltas(page);
-      await clickMorph(page, 'demo.morph.repl', 40, 210);
-      await waitForDeltasGE(page, before + 1); // the focus round-trip
+      await clickMorph(page, 'demo.morph.home.link.repl', 48, 20);
+      await waitForDeltasGE(page, before + 1); // the navigation round-trip
+      await sleep(400); // the presented board's repaint (the boot-input posture)
+      const nav = await deltas(page);
+      await clickMorph(page, 'demo.morph.gallery.repl.cell8', 40, 130);
+      await waitForDeltasGE(page, nav + 1); // the focus round-trip
+      await sleep(400); // the SetFocus lands client-side before the first key
       return deltas(page);
     };
 

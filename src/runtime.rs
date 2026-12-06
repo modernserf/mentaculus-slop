@@ -96,8 +96,9 @@ pub struct DemoSeed {
     pub shape_a: uuid::Uuid,
     pub shape_b: uuid::Uuid,
     pub inspector: uuid::Uuid,
-    /// The web REPL (ADR-0062): the session entity and the home board's
-    /// morph presenting it through `repl.session.view`.
+    /// The web REPL (ADR-0062): the session entity and the morph presenting
+    /// it through `repl.session.view` — the repl gallery board's cell-8
+    /// variant, the shell's live REPL surface.
     pub repl_session: uuid::Uuid,
     pub repl: uuid::Uuid,
     /// The bitmap editor (ADR-0075): the specimen and the editor morph.
@@ -1762,7 +1763,7 @@ pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
         shape_b: id(m, "demo.morph.graphics.shape.b")?,
         inspector: id(m, "demo.morph.chrome")?,
         repl_session: id(m, "demo.repl.session")?,
-        repl: id(m, "demo.morph.repl")?,
+        repl: id(m, "demo.morph.gallery.repl.cell8")?,
         icon: id(m, "demo.icon")?,
         bitmap_editor: id(m, "demo.morph.graphics.bitmap.editor")?,
         font_board: id(m, "demo.board.gallery.font")?,
@@ -2358,6 +2359,11 @@ mod tests {
         click_frame(d, frame)
     }
 
+    fn navigate_to_repl(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
+        let frame = d.frame_of[&seed.link_repl];
+        click_frame(d, frame)
+    }
+
     fn navigate_to_graphics(d: &mut Driver, seed: &DemoSeed) {
         let frame = d.frame_of[&seed.link_graphics];
         click_frame(d, frame);
@@ -2466,13 +2472,9 @@ mod tests {
         }
         assert!(!first.is_empty(), "the first emission is the full log");
 
-        // The frames: the home board's seven morphs (welcome doc, the five
-        // links, the REPL) plus the inspector — the screen's own chrome.
-        assert_eq!(
-            d.board_morphs.len(),
-            7,
-            "the welcome doc, the five links, the REPL"
-        );
+        // The frames: the home board's six morphs (the welcome doc and the
+        // five links) plus the inspector — the screen's own chrome.
+        assert_eq!(d.board_morphs.len(), 6, "the welcome doc, the five links");
         assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome");
         assert!(d.frame_of.contains_key(&seed.home_doc));
         assert!(d.frame_of.contains_key(&seed.link_text));
@@ -2931,7 +2933,7 @@ mod tests {
         assert_eq!(origin_of(&d), (0.0, 0.0), "the return reset the pan");
 
         // And the presented plane now enumerates the home board's morphs
-        // (uuid order: the welcome doc, the five links, the REPL).
+        // (uuid order: the welcome doc, the five links).
         let mut home_morphs = vec![
             seed.home_doc,
             seed.link_text,
@@ -2939,7 +2941,6 @@ mod tests {
             seed.link_buttons,
             seed.link_repl,
             seed.link_tests,
-            seed.repl,
         ];
         home_morphs.sort_unstable();
         assert_eq!(d.board_morphs, home_morphs);
@@ -3049,12 +3050,12 @@ mod tests {
             )
             .expect("the broken morph commits");
         let msgs = d.render().expect("the plane still renders");
-        assert_eq!(d.board_morphs.len(), 8, "eight morphs presented");
+        assert_eq!(d.board_morphs.len(), 7, "seven morphs presented");
         let frames: Vec<_> = d.frame_of.values().copied().collect();
         assert_eq!(
             frames.len(),
-            8,
-            "the seven healthy board frames plus the chrome rendered"
+            7,
+            "the six healthy board frames plus the chrome rendered"
         );
         for f in frames {
             assert!(d.owners.contains_key(&f));
@@ -3187,7 +3188,7 @@ mod tests {
 
         // Board frames keep plain plane children — no interleaved shadows.
         let plane_kids = comp.section(plane).expect("plane").children.clone();
-        assert_eq!(plane_kids.len(), 8, "eight board frames");
+        assert_eq!(plane_kids.len(), 7, "seven board frames");
         for kid in &plane_kids {
             assert!(
                 d.owners.contains_key(kid),
@@ -3197,17 +3198,17 @@ mod tests {
 
         // Routing (the compositor's half): the exposed bottom margin is
         // click-through — the press falls through the shadow to the plane —
-        // while the frame itself routes to the chrome.
-        let (fx, fy, fw, _) = {
+        // while the frame itself routes to the chrome. The palette grew
+        // taller for the mode-specific half (ADR-0070), so the frame probe
+        // rides the RIGHT shadow strip; the fall-through probe rides the
+        // bottom strip over the plane's interior.
+        let (fx, fy, fw, fh) = {
             let f = comp.section(frame).expect("frame");
             (f.position.x, f.position.y, f.size.w, f.size.h)
         };
-        // The palette grew taller for the mode-specific half (ADR-0070), so
-        // the exposed-margin probe rides the RIGHT shadow strip — the bottom
-        // strip now overlaps the REPL morph below.
-        let hit = comp.pointer_down(render::Point::new(fx + fw + 1.0, fy + 52.0));
+        let hit = comp.pointer_down(render::Point::new(fx + 64.0, fy + fh + 1.0));
         assert_eq!(hit, Some(plane), "the margin falls through to the plane");
-        comp.pointer_up(render::Point::new(fx + fw + 1.0, fy + 52.0));
+        comp.pointer_up(render::Point::new(fx + 64.0, fy + fh + 1.0));
         let hit = comp.pointer_down(render::Point::new(fx + fw - 8.0, fy + 52.0));
         assert_eq!(hit, Some(frame), "the frame routes to the chrome");
         comp.pointer_up(render::Point::new(fx + fw - 8.0, fy + 52.0));
@@ -3299,8 +3300,8 @@ mod tests {
         let frames: Vec<_> = d.frame_of.values().copied().collect();
         assert_eq!(
             frames.len(),
-            8,
-            "the seven board frames plus the inspector — nothing for the broken chrome"
+            7,
+            "the six board frames plus the inspector — nothing for the broken chrome"
         );
         assert!(
             !d.frame_of.contains_key(&broken),
@@ -4977,7 +4978,7 @@ mod tests {
             !d.frame_of.contains_key(&seed.inspector),
             "the envelope table loses the frame"
         );
-        assert_eq!(d.board_morphs.len(), 7, "the board layer stands");
+        assert_eq!(d.board_morphs.len(), 6, "the board layer stands");
         assert_eq!(
             d.board_plane_id(),
             Some(plane_before),
@@ -5056,7 +5057,7 @@ mod tests {
                 .into_iter()
                 .any(|v| ref_of(&v) == board)
         );
-        assert_eq!(d.board_morphs.len(), 7, "the board returns");
+        assert_eq!(d.board_morphs.len(), 6, "the board returns");
         assert_eq!(
             d.board_plane_id(),
             Some(plane_before),
@@ -5750,6 +5751,7 @@ mod tests {
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("render");
+        navigate_to_repl(&mut d, &seed);
         let frame = d.frame_of[&seed.repl];
         let session = seed.repl_session;
 
@@ -5812,6 +5814,7 @@ mod tests {
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("render");
+        navigate_to_repl(&mut d, &seed);
         let frame = d.frame_of[&seed.repl];
         let session = seed.repl_session;
 
@@ -5849,6 +5852,7 @@ mod tests {
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("render");
+        navigate_to_repl(&mut d, &seed);
         let frame = d.frame_of[&seed.repl];
         let session = seed.repl_session;
 
@@ -5891,6 +5895,7 @@ mod tests {
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("render");
+        navigate_to_repl(&mut d, &seed);
         let frame = d.frame_of[&seed.repl];
         let session = seed.repl_session;
 
@@ -5934,6 +5939,7 @@ mod tests {
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("render");
+        navigate_to_repl(&mut d, &seed);
         let frame = d.frame_of[&seed.repl];
         let session = seed.repl_session;
 
