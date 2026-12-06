@@ -1605,9 +1605,11 @@ fn glossary_entry_count() {
     // press/key/drag/bar the row-model walks) -- net +5 with ui.style.field
     // retired (the field text is ui.doc.style.body) and uuid.parse /
     // uuid.format landing native (the id-row displays' pair)
+    // three more for the spring-select (ADR-0084): ui.screen.spring (the
+    // spring-open marker) and its two commands, hold / release
     assert_eq!(
         entries.len(),
-        514,
+        517,
         "glossary entry count changed; update this test deliberately"
     );
 }

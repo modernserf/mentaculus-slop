@@ -150,6 +150,7 @@ pub fn load_bundled_glossary(m: &mut Machine, force: bool) -> Result<bool, Strin
         && id(m, "ui.screen.mode").is_ok()
         && id(m, "ui.morph.place").is_ok()
         && id(m, "ui.view.palette").is_ok()
+        && id(m, "ui.screen.spring.hold").is_ok()
         // ADR-0078's vocabulary is the freshness probe's newest requirement:
         // a log predating the face-content migration replays with everything
         // above resolving but styles carrying string-era faces — the re-land
@@ -1873,6 +1874,30 @@ pub fn toggle_layer(m: &mut Machine, layer: u32) -> Result<usize, String> {
             Value::box_(id(m, "ui.screen.root")?, Vec::new()),
             Value::box_(id(m, layer)?, Vec::new()),
         ],
+    );
+    machinery_execute(m, cmd)
+}
+
+/// The spring-loaded select (ADR-0084): the shell's held-Control chord --
+/// hold the modifier and select mode stands for the gesture's duration,
+/// release and browse returns. The ADR-0076 chord posture: the same typed
+/// commands in-language execute ([`machinery_execute`], the
+/// [`toggle_layer`] precedent), so the transaction stamps the command box,
+/// undoable like every toggle, and every window converges through the
+/// ordinary delta broadcast. `on` is the ABI encoding: true the hold, false
+/// the release. Ownership is the vocabulary's, not this function's -- the
+/// marker (`ui.screen.spring`, the `ui.view.palette` self-spelling) says
+/// whether the mode instance standing when the chord lands is the spring's
+/// to close -- so the release of a hand-set select mode is a no-op here too.
+pub fn spring_select(m: &mut Machine, on: bool) -> Result<usize, String> {
+    let head = if on {
+        "ui.screen.spring.hold"
+    } else {
+        "ui.screen.spring.release"
+    };
+    let cmd = Value::box_(
+        id(m, head)?,
+        vec![Value::box_(id(m, "ui.screen.root")?, Vec::new())],
     );
     machinery_execute(m, cmd)
 }
@@ -4709,6 +4734,168 @@ mod tests {
             comp.section(frame_a).expect("frame a").children.len(),
             1,
             "the ring drops with the mode"
+        );
+    }
+
+    #[test]
+    fn spring_select_round_trips_through_the_vocabulary() {
+        // ADR-0084: the shell's held-Control chord. Hold executes
+        // ui.screen.spring.hold — select mode stands (the mode attr plus
+        // the spring marker), the assembly arms, a press selects exactly
+        // as in the palette-armed mode (the machinery never knows which
+        // hand opened it); hold again is a no-op; release executes
+        // ui.screen.spring.release — browse returns as absence, the marker
+        // goes with the mode it opened, the selection persists (the
+        // stale-selection posture).
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        navigate_to_graphics(&mut d, &seed);
+        d.render().expect("render");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
+        let spring_attr = id(&d.machine, "ui.screen.spring").expect("ident");
+        let select = id(&d.machine, "ui.screen.mode.select").expect("ident");
+        let browse = id(&d.machine, "ui.screen.mode.browse").expect("ident");
+        let datum = |d: &Driver, attr: uuid::Uuid| {
+            d.machine
+                .checkout
+                .attr_values(screen, attr)
+                .into_iter()
+                .next()
+        };
+
+        // Browse boots: no mode, no marker.
+        assert!(datum(&d, mode_attr).is_none(), "boots browse");
+        assert!(datum(&d, spring_attr).is_none(), "boots unmarked");
+
+        // Hold: select mode stands, marked. The assembly arms — the frame
+        // opts into the move gesture.
+        spring_select(&mut d.machine, true).expect("the spring opens");
+        assert_eq!(ref_of(&datum(&d, mode_attr).expect("the mode")), select);
+        assert!(datum(&d, spring_attr).is_some(), "marked spring-open");
+        d.render().expect("render");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let frame_a = d.frame_of[&seed.shape_a];
+        assert!(
+            comp.captures(frame_a, "ui.event.moved"),
+            "the spring arms the frame"
+        );
+
+        // The chord's point: a press on a board morph selects — the same
+        // machinery path the palette-armed mode runs. shape_a sits at
+        // (240, 24) sized 96×40; the press is inside its body (the ring's
+        // bands route resizes, the interior falls through).
+        comp.pointer_down(render::Point::new(260.0, 40.0));
+        comp.pointer_up(render::Point::new(260.0, 40.0));
+        d.deliver(&comp.take_events()[0])
+            .expect("delivery runs")
+            .delivered_or_panic();
+        assert_eq!(
+            selected_of(&mut d),
+            Some(seed.shape_a),
+            "the spring press selects"
+        );
+
+        // Hold while held: idempotent — the marker is the only ownership
+        // record and it already stands.
+        spring_select(&mut d.machine, true).expect("the spring re-holds");
+
+        // Release: browse returns (absent reads browse — no browse datom is
+        // minted), the marker goes with the mode it opened, the selection
+        // persists, and the assembly disarms.
+        spring_select(&mut d.machine, false).expect("the spring closes");
+        assert!(datum(&d, mode_attr).is_none(), "browse reads absent");
+        assert!(datum(&d, spring_attr).is_none(), "unmarked");
+        assert_eq!(
+            selected_of(&mut d),
+            Some(seed.shape_a),
+            "selection persists past the release"
+        );
+        d.render().expect("render");
+        comp.apply_log(d.log());
+        let frame_a = d.frame_of[&seed.shape_a];
+        assert!(
+            !comp.captures(frame_a, "ui.event.moved"),
+            "browse disarms the frame"
+        );
+
+        // An explicit browse datom (the palette's browse row's write) is
+        // replaced by the hold, not doubled — the retract-carried shape.
+        let mode_set = id(&d.machine, "ui.screen.mode.set").expect("ident");
+        machinery_execute(
+            &mut d.machine,
+            Value::box_(
+                mode_set,
+                vec![
+                    Value::box_(screen, Vec::new()),
+                    Value::box_(browse, Vec::new()),
+                ],
+            ),
+        )
+        .expect("explicit browse");
+        assert_eq!(ref_of(&datum(&d, mode_attr).expect("browse datom")), browse);
+        spring_select(&mut d.machine, true).expect("hold replaces browse");
+        assert_eq!(ref_of(&datum(&d, mode_attr).expect("the mode")), select);
+
+        // Release at rest with no marker under the mode: the vocabulary's
+        // suppression — the hold that replaced browse owned it, so this
+        // release closes it; a second release is the no-op.
+        spring_select(&mut d.machine, false).expect("the second close");
+        assert!(datum(&d, mode_attr).is_none());
+        spring_select(&mut d.machine, false).expect("the release idempotent");
+    }
+
+    #[test]
+    fn spring_does_not_own_a_mode_set_by_hand() {
+        // The ownership rule (ADR-0084): a select mode standing when the
+        // chord lands was set another way — hold changes nothing (no
+        // marker lands), and the release leaves the mode alone. The
+        // palette toggle's select survives a stray Control tap.
+        let mut d = driver();
+        let _seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
+        let spring_attr = id(&d.machine, "ui.screen.spring").expect("ident");
+        let select = id(&d.machine, "ui.screen.mode.select").expect("ident");
+        // The hand-set mode: the same transact the palette's dispatch
+        // executes (the policy test owns the click path; the datum is what
+        // matters here).
+        d.machine
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    screen,
+                    mode_attr,
+                    Value::box_(select, Vec::new()),
+                )],
+                Value::string("test: hand-set select".into()),
+            )
+            .expect("the mode set");
+
+        spring_select(&mut d.machine, true).expect("hold at an armed mode");
+        let marker = d
+            .machine
+            .checkout
+            .attr_values(screen, spring_attr)
+            .into_iter()
+            .next();
+        assert!(marker.is_none(), "a hand-set mode is not the spring's");
+
+        spring_select(&mut d.machine, false).expect("release at an armed mode");
+        let mode = d
+            .machine
+            .checkout
+            .attr_values(screen, mode_attr)
+            .into_iter()
+            .next()
+            .expect("the mode stands");
+        assert_eq!(
+            ref_of(&mode),
+            select,
+            "the hand-set mode survives the chord"
         );
     }
 

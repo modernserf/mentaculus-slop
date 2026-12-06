@@ -144,6 +144,11 @@
         // layer 0 = board, 1 = chrome. Returns the delta batch JSON (the
         // worker broadcasts it to every window).
         layerToggle: (layer) => this.takeStagedStr(x.ment_layer_toggle(sptr, layer)),
+        // The spring-loaded select (ADR-0084): the shell's held-Control
+        // chord. on = 1 opens select mode for the gesture's duration, 0
+        // closes it. Returns the delta batch JSON (the worker broadcasts it
+        // to every window).
+        springSelect: (on) => this.takeStagedStr(x.ment_spring_select(sptr, on)),
         // The morph frames' rects, canvas-relative JSON — the test driver's
         // locator hook (testing.md). Re-read after every applied batch; the
         // worker ships it alongside the deltas it belongs to.

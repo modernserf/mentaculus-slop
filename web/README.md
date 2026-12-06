@@ -88,7 +88,7 @@ one browser context (a fresh substrate per probe), and locates morphs by
 ident through the rects hook (`window.__mentaculusRects`, shipped with every
 batch) — a single probe's rows:
 
-- `boot-input.cjs`: boot + catch-up + paint · input loop: click → type → deltas → repaint · layer chord: chrome hides · layer chord: chrome returns
+- `boot-input.cjs`: boot + catch-up + paint · input loop: click → type → deltas → repaint · layer chord: chrome hides · layer chord: chrome returns · spring chord: hold arms select · spring chord: release restores browse
 - `inspector.cjs`: mode toggle arms select · select-mode press selects and rings · mode and selection converge by log replay · toggle back to browse; window 2 converges by replay
 - `windows.cjs`: window 2 catches up by log replay · window 2 input; window 1 converges · wheel pan commits as database state; window 2 converges · drag-pan commits as database state; window 2 converges
 - `persistence.cjs`: wheel pans the board · reload replays the stored log — pan included · reset boots a fresh timeline (the original canvas, fresh log)

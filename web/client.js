@@ -80,6 +80,19 @@ const drag = {
   commitPending: false,
 };
 
+// The spring-loaded select's browser-local state (ADR-0084): whether the
+// Control chord is currently held. Held-modifier state is input state — the
+// ADR-0076 chord posture still owns the semantics (the browser posts the
+// chord's message, the typed commands hold/release execute machinery-side,
+// every window converges) — the flag only dedupes auto-repeat and guards
+// the release, and window blur drops a stuck modifier.
+let springHeld = false;
+function setSpring(on) {
+  if (springHeld === on) return;
+  springHeld = on;
+  worker.port.postMessage({ type: 'spring', on: on ? 1 : 0 });
+}
+
 // The select-mode ring's stroke and the commit's floor (ADR-0074): the
 // same machinery constants the compositor's commit and the runtime's
 // inset run — the preview must land where the release will (the pan
@@ -333,6 +346,7 @@ function flushEvents() {
   }
 }
 
+canvas.addEventListener('contextmenu', (e) => e.preventDefault()); // ctrl+click selects, macOS's menu stays down
 canvas.addEventListener('pointerdown', (e) => {
   if (!comp) return;
   const [x, y] = toLogical(e);
@@ -489,6 +503,19 @@ const KEY_NAMES = {
 
 document.addEventListener('keydown', (e) => {
   if (!comp) return;
+  // The spring-select chord (ADR-0084): hold Control and select mode
+  // stands for the gesture's duration — the rings, the press-select, and
+  // the move/resize gestures all follow the mode attr the chord's commands
+  // wrote; release restores browse. Intercepted before the key forwarding
+  // like the layer chords (a bare Control press is not text); auto-repeat
+  // dedupes through the held flag. The layer chords below still work
+  // while held — their Control keydown springs open for their duration,
+  // which is harmless: nothing selects without a pointer press.
+  if (e.key === 'Control' && !e.altKey && !e.metaKey) {
+    e.preventDefault();
+    setSpring(true);
+    return;
+  }
   // The layer chords (ADR-0076): the shell's external toggle — the way
   // back when chrome (the inspector) is hidden, which by definition cannot
   // be an in-scene affordance. Browser-local input routing, the resize
@@ -516,6 +543,15 @@ document.addEventListener('keydown', (e) => {
   comp.key(text, mask);
   flushEvents();
 });
+
+// The chord's release half: Control up closes the spring (a no-op when the
+// mode instance standing was set by hand — the marker decides). Window
+// blur releases too: a modifier swallowed by an alt-tab never sees its
+// keyup, and a stuck spring would pin select mode.
+document.addEventListener('keyup', (e) => {
+  if (e.key === 'Control') setSpring(false);
+});
+window.addEventListener('blur', () => setSpring(false));
 
 // The viewport: the screen's size is database state (ui.screen.size), updated
 // by the resize command — the environment's boundary-internal write — so the

@@ -622,6 +622,44 @@ pub unsafe extern "C" fn ment_layer_toggle(s: *mut Session, layer: u32) -> u32 {
     batch_json(&mut session.driver, msgs)
 }
 
+/// The spring-loaded select (ADR-0084): the shell's held-Control chord —
+/// `on` 1 opens select mode for the gesture's duration, 0 closes it. The
+/// same typed commands in-language execute (`crate::runtime::spring_select`
+/// — `ment_layer_toggle`'s shape: the transaction stamps the completed
+/// command box, undoable like every chord), then one render batch — the
+/// rings, the capture opt-ins, and the delivery mask all follow the mode
+/// attr the commands wrote. A failure reports through the log channel and
+/// returns an empty batch.
+///
+/// # Safety
+/// `s` must be a session pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_spring_select(s: *mut Session, on: u32) -> u32 {
+    let session = unsafe { &mut *s };
+    let outcome = crate::runtime::spring_select(&mut session.driver.machine, on != 0);
+    let msgs = match outcome {
+        Ok(_) => match session.driver.render() {
+            Ok(msgs) => msgs,
+            Err(e) => {
+                session
+                    .driver
+                    .machine
+                    .emit(format!("view runtime: render failed: {e}\n"));
+                Vec::new()
+            }
+        },
+        Err(e) => {
+            session
+                .driver
+                .machine
+                .emit(format!("view runtime: spring select failed: {e}\n"));
+            Vec::new()
+        }
+    };
+    sync_shadow(session, &msgs);
+    batch_json(&mut session.driver, msgs)
+}
+
 /// The window-side compositor plus its last paint (staged for [`ment_out_ptr`]).
 pub struct WebCompositor {
     comp: Compositor,

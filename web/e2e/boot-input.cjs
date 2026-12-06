@@ -79,6 +79,31 @@ const {
       shown.join(','),
     );
     await waitForCanvasChange(page, dataHidden);
+    // The chords' Control keydown/up springs open and closed as a side
+    // effect (the spring chord below intercepts the same modifier), so
+    // straggler batches are still repainting the scene — let it stabilize
+    // before the baseline capture, or the hold's repaint can byte-match
+    // the transient mid-chord frame and "never change".
+    await waitForSettled(page);
+    const dataShown = await canvasData(page);
+
+    // The spring chord (ADR-0084): hold Control — select mode stands for
+    // the gesture's duration (the rings assemble into the scene, the
+    // canvas repaints), release restores browse (they drop). The delta
+    // gates are the authoritative record — the machinery-side mode datum
+    // is pinned by the driver tests and the smoke; here the chord drives
+    // the real key events end to end. (The editor's caret is still
+    // blinking from the input loop, so the canvas waits are the same
+    // best-effort repaint evidence the layer legs run.)
+    const beforeSpring = await deltas(page);
+    await page.keyboard.down('Control');
+    await waitForDeltasGE(page, beforeSpring + 1);
+    const dataSpring = await waitForCanvasChange(page, dataShown);
+    check(state, 'spring chord: hold arms select', true, 'rings assemble');
+    await page.keyboard.up('Control');
+    await waitForDeltasGE(page, beforeSpring + 2);
+    await waitForCanvasChange(page, dataSpring);
+    check(state, 'spring chord: release restores browse', true, 'rings drop');
   } finally {
     await stop(state);
   }

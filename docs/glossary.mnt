@@ -13999,6 +13999,128 @@ ui.screen.mode.set(
     end
 )
 
+ui.screen.spring(
+    db.id("01a2400a-0000-7000-8000-0000000000a5")
+    db.doc([
+        text.para([
+            "The screen's spring-open marker: the current select-mode instance was opened by the shell's spring -- the browser shell's held-Control chord (",
+            text.link("adr/0084-spring-select.md", ["ADR-0084"]),
+            ") -- so releasing the modifier closes it. The value is the attr's own 0-item box; present is the signal. Absent = the mode was set another way (the palette's toggle row, a typed command) -- the spring owns nothing, and release is a no-op. The rule in one line: the spring owns the mode instance it opens, and only that one."
+        ])
+        text.para([
+            "Written only by the spring's two commands, ",
+            text.code("ui.screen.spring.hold"),
+            " / ",
+            text.code("ui.screen.spring.release"),
+            " -- the ADR-0076 chord posture: the browser holds no state, the stamped transaction is the state, and every window converges through the ordinary delta broadcast. The select-mode machinery never reads this attr -- it reads ",
+            text.link(ui.screen.mode()),
+            " -- so the spring is pure vocabulary over the existing mode half; the assembly, the delivery mask, and the rings are untouched."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+
+    test()::
+        uuid.now(v)
+        db.transact(_, [[v, ui.screen.spring(), ui.screen.spring()]])
+        test.ok(db.datom(v, ui.screen.spring(), ui.screen.spring()))
+        test.fail(db.datom(ui.screen.mode(), ui.screen.spring(), _))
+    end
+)
+
+ui.screen.spring.hold(
+    db.id("01a2400a-0000-7000-8000-0000000000a6")
+    db.doc([
+        text.para([
+            "Open the spring: ",
+            text.code("ui.screen.spring.hold(screen)"),
+            " enters select mode -- the same write ",
+            text.code("ui.screen.mode.set"),
+            " makes -- and marks the instance with ",
+            text.link(ui.screen.spring()),
+            ", one command, one transaction, the command box stamped. No-op when select mode already stands: a mode the spring did not open is a mode it does not own -- no marker lands, and the matching release will leave the mode alone."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen()])
+
+    db.command.batch(batch, scr)::
+        try db.datom(scr, ui.screen.mode(), ui.screen.mode.select())
+        then batch = []
+        else
+            try db.datom(scr, ui.screen.mode(), old)
+            then batch = [
+                [db.op.assert(), scr, ui.screen.spring(), ui.screen.spring()]
+                [db.op.retract(), scr, ui.screen.mode(), old]
+                [db.op.assert(), scr, ui.screen.mode(), ui.screen.mode.select()]
+            ]
+            else batch = [
+                [db.op.assert(), scr, ui.screen.spring(), ui.screen.spring()]
+                [db.op.assert(), scr, ui.screen.mode(), ui.screen.mode.select()]
+            ]
+            end
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        db.command.execute(_, ui.screen.spring.hold(s))
+        test.ok(db.datom(s, ui.screen.mode(), ui.screen.mode.select()))
+        test.ok(db.datom(s, ui.screen.spring(), ui.screen.spring()))
+        db.command.execute(_, ui.screen.spring.hold(s))
+        test.ok(db.datom(s, ui.screen.spring(), ui.screen.spring()))
+        db.datom(ui.screen.spring.hold(), db.command.batch(), clause)
+        apply([batch, s], clause)
+        test.eq([], batch)
+    end
+)
+
+ui.screen.spring.release(
+    db.id("01a2400a-0000-7000-8000-0000000000a7")
+    db.doc([
+        text.para([
+            "Close the spring: ",
+            text.code("ui.screen.spring.release(screen)"),
+            " retracts ",
+            text.link(ui.screen.spring()),
+            " and, because the marker's presence is exactly the spring's ownership, retracts the select datom with it -- absent reads browse. No-op when no marker stands: a hand-set select mode (the palette's toggle row) survives the chord untouched. One command, one transaction, the command box stamped."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen()])
+
+    db.command.batch(batch, scr)::
+        try db.datom(scr, ui.screen.spring(), ui.screen.spring())
+        then
+            try db.datom(scr, ui.screen.mode(), ui.screen.mode.select())
+            then batch = [
+                [db.op.retract(), scr, ui.screen.spring(), ui.screen.spring()]
+                [db.op.retract(), scr, ui.screen.mode(), ui.screen.mode.select()]
+            ]
+            else batch = [[db.op.retract(), scr, ui.screen.spring(), ui.screen.spring()]]
+            end
+        else batch = []
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        db.command.execute(_, ui.screen.spring.release(s))
+        test.fail(db.datom(s, ui.screen.spring(), ui.screen.spring()))
+        db.command.execute(_, ui.screen.spring.hold(s))
+        db.command.execute(_, ui.screen.spring.release(s))
+        test.fail(db.datom(s, ui.screen.spring(), ui.screen.spring()))
+        test.fail(db.datom(s, ui.screen.mode(), ui.screen.mode.select()))
+        db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
+        db.command.execute(_, ui.screen.spring.release(s))
+        test.ok(db.datom(s, ui.screen.mode(), ui.screen.mode.select()))
+        db.datom(ui.screen.spring.release(), db.command.batch(), clause)
+        apply([batch, s], clause)
+        test.eq([], batch)
+    end
+)
+
 ui.screen.hidden(
     db.id("01a2430e-ad9f-74a9-a88c-879d002e5f69")
     db.doc([

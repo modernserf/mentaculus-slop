@@ -284,6 +284,11 @@ function handleInner(port, m) {
     // The typed command executes machinery-side and the deltas fan out to
     // every window — the state is the transaction, never the browser.
     broadcast(session.layerToggle(m.layer | 0));
+  } else if (m.type === 'spring') {
+    // The spring-loaded select (ADR-0084): the shell's held-Control chord.
+    // The same posture — the typed commands execute machinery-side, the
+    // deltas fan out, every window's rings come and go together.
+    broadcast(session.springSelect(m.on ? 1 : 0));
   } else if (m.type === 'reset') {
     resetSession();
   } else {

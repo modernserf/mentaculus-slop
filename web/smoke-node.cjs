@@ -83,6 +83,24 @@ const MAGIC = Buffer.from([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]);
   if (chromeCount() !== 1) throw new Error('chrome missing after the toggle back');
   console.log('layer toggle: chrome hid and returned through the stamped command');
 
+  // The spring-loaded select (ADR-0084): the held-Control chord's commands
+  // open and close select mode — the rings assemble into the scene and
+  // drop again — and the ownership rule holds: a release at rest is the
+  // no-op suppression, zero deltas.
+  const springOpen = JSON.parse(session.springSelect(1));
+  if (!springOpen.msgs || !springOpen.msgs.length) {
+    throw new Error('spring open emitted no deltas');
+  }
+  const springClose = JSON.parse(session.springSelect(0));
+  if (!springClose.msgs || !springClose.msgs.length) {
+    throw new Error('spring close emitted no deltas');
+  }
+  const springIdle = JSON.parse(session.springSelect(0));
+  if (springIdle.msgs && springIdle.msgs.length) {
+    throw new Error('the release at rest emitted deltas');
+  }
+  console.log('spring select: opened and closed through the stamped commands, idempotent at rest');
+
   // The session must be restartable from the substrate's bytes.
   const session2 = bound.session(log, false);
   const msgs2 = JSON.parse(session2.messages());
