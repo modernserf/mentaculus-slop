@@ -35,7 +35,9 @@ fi
 last=$(
   {
     ls docs/adr 2>/dev/null || true
-    [[ -f docs/adr/RESERVED.md ]] && cut -d'|' -f2 docs/adr/RESERVED.md
+    if [[ -f docs/adr/RESERVED.md ]]; then
+      cut -d'|' -f2 docs/adr/RESERVED.md
+    fi
   } | grep -Eo '[0-9]{4}' | sort -n | tail -1
 )
 next=$((10#${last:-0} + 1))
@@ -62,14 +64,24 @@ jj describe -m "workstream $name: triage + reserve ADRs $range"
 jj new
 
 # Create the workspace seeded from the triage commit.
+mkdir -p "$(dirname "$ws_dir")"
 jj workspace add "$ws_dir" -r @-
 
 echo
 echo "workstream '$name' ready at $ws_dir (ADRs $range reserved)"
 echo
-echo "Next, on the host:"
-echo "  sbx create $name ~/src/mentaculus-slop"
-echo "then inside the sandbox, cd ws/$name before starting the pi session."
+echo "Next, on the host (repo root: $PWD):"
+echo "  sbx run --name $name \\"
+echo "    docker.io/sbx/pi-kit:latest \\"
+echo "    --kit $PWD/sbx/mentaculus-toolchain \\"
+echo "    $PWD \\"
+echo "    -w $PWD/$ws_dir \\"
+echo "    -e PI_CLIPBOARD_OSC52=1"
+echo
+echo "The mixin preinstalls the pinned nightly Rust toolchain + prettier;"
+echo "bin/setup-env is only the fallback for sandboxes created without it."
+echo "A kit launch always creates a fresh sandbox; re-attach later with:"
+echo "  sbx run --name $name"
 echo
 echo "To integrate later (in the primary workspace):"
 echo "  jj log -r 'all()'              # find the workstream head"

@@ -1,0 +1,81 @@
+# Mentaculus toolchain mixin (v2 — matches the pi-kit base, which is a v2 kit).
+#
+# Installs what the build gates need but the base image lacks:
+#   - rustup + a pinned nightly toolchain (cargo +nightly fmt, cargo test)
+#   - prettier, globally via npm (npx prettier --check)
+#
+# Toolchain env vars are exported in /etc/sandbox-persistent.sh so both
+# interactive and non-interactive bash commands see them (see AGENTS.md
+# "Environment Persistence"); cargo binaries are symlinked into
+# /usr/local/bin, which is already on PATH.
+#
+# Use: sbx run --name <sandbox> docker.io/sbx/pi-kit:latest --kit <path-to-this-dir> ...
+schemaVersion: "2"
+kind: mixin
+name: mentaculus-toolchain
+version: "0.2.1"
+displayName: Mentaculus toolchain
+description: Pinned nightly Rust toolchain and prettier for the mentaculus-slop build gates
+requires:
+  agent: pi
+
+permissions:
+  network:
+    allow:
+      # Toolchain install (setup.install)
+      - sh.rustup.rs
+      - static.rust-lang.org
+      - registry.npmjs.org
+      # Cargo builds (crates.io sparse index + crate downloads)
+      - index.crates.io
+      - static.crates.io
+      # jj binary download (release assets redirect to objects.githubusercontent.com)
+      - github.com
+      - objects.githubusercontent.com
+
+agentInstructions:
+  content: |
+    ## Mentaculus toolchain (kit)
+
+    This sandbox has the Mentaculus toolchain preinstalled: a pinned
+    nightly Rust toolchain (RUSTUP_HOME=/usr/local/rustup,
+    CARGO_HOME=/usr/local/cargo, binaries on PATH) and a pinned global
+    prettier. Do not run `bin/setup-env` — it is the fallback for
+    sandboxes created without this mixin, and it is a no-op here.
+
+setup:
+  install:
+    - description: Install rustup and the pinned nightly toolchain
+      command: |
+        set -eu
+        export RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+          | sh -s -- -y --default-toolchain nightly-2026-10-27 --profile minimal --no-modify-path
+        ln -sf "$CARGO_HOME/bin"/* /usr/local/bin/
+        # Cargo/rustup caches must be writable by the agent user (uid 1000),
+        # or cargo fails with "failed to write cache: permission denied".
+        chown -R 1000:1000 /usr/local/rustup /usr/local/cargo
+    - description: Install pinned jj (jujutsu) binary
+      command: |
+        set -eu
+        case "$(uname -m)" in
+          x86_64) triple=x86_64-unknown-linux-musl ;;
+          aarch64|arm64) triple=aarch64-unknown-linux-musl ;;
+          *) echo "unsupported arch: $(uname -m)" >&2; exit 1 ;;
+        esac
+        ver=0.46.0
+        url="https://github.com/jj-vcs/jj/releases/download/v${ver}/jj-v${ver}-${triple}.tar.gz"
+        rm -rf /tmp/jj-install && mkdir -p /tmp/jj-install
+        curl -fsSL "$url" | tar -xz -C /tmp/jj-install
+        install -m 0755 /tmp/jj-install/jj /usr/local/bin/jj
+    - description: Install pinned prettier
+      command: npm install -g prettier@3.10.1
+    - description: Register toolchain environment in persistent shell init
+      command: |
+        set -eu
+        f=/etc/sandbox-persistent.sh
+        touch "$f"
+        grep -qxF 'export RUSTUP_HOME=/usr/local/rustup' "$f" || \
+          printf '%s\n' 'export RUSTUP_HOME=/usr/local/rustup' >> "$f"
+        grep -qxF 'export CARGO_HOME=/usr/local/cargo' "$f" || \
+          printf '%s\n' 'export CARGO_HOME=/usr/local/cargo' >> "$f"

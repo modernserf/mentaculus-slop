@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Idempotent environment bootstrap for sandboxes started from a stock kit.
+#
+# NOTE: when the sandbox is created via the mentaculus-toolchain mixin
+# (sbx/mentaculus-toolchain), the toolchain is preinstalled and this script
+# is a no-op — it remains as the fallback for stock-kit sandboxes.
+#
+# Installs what the build gates need but the official pi-kit image lacks:
+#   - rustup + the nightly Rust toolchain (cargo +nightly fmt, cargo test)
+#   - prettier, globally via npm (npx prettier --check)
+#
+# Run once per sandbox, ideally as the first action of the first session:
+#   bin/setup-env
+#
+# Toolchain env vars are persisted via /etc/sandbox-persistent.sh so login
+# shells pick them up (see AGENTS.md "Environment Persistence").
+set -euo pipefail
+
+persist() {
+  local line=$1
+  if ! grep -qxF "$line" /etc/sandbox-persistent.sh 2>/dev/null; then
+    echo "$line" >> /etc/sandbox-persistent.sh
+  fi
+}
+
+# --- Rust (nightly) -------------------------------------------------------
+if ! command -v cargo >/dev/null 2>&1; then
+  export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+  export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+    | sh -s -- -y --default-toolchain nightly --profile minimal
+  persist "export RUSTUP_HOME=\"$HOME/.rustup\""
+  persist "export CARGO_HOME=\"$HOME/.cargo\""
+  persist 'export PATH="$HOME/.cargo/bin:$PATH"'
+  echo "installed rustup + nightly"
+else
+  echo "cargo already present: $(cargo --version)"
+fi
+
+# --- Prettier --------------------------------------------------------------
+if ! npx --no-install prettier --version >/dev/null 2>&1; then
+  npm install -g prettier
+  echo "installed prettier"
+else
+  echo "prettier already present: $(npx --no-install prettier --version)"
+fi
+
+echo "setup complete — gates should now run:"
+echo "  cargo +nightly fmt && cargo test && npx prettier --check \"**/*.md\""
