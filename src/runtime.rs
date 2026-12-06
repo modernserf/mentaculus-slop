@@ -4730,10 +4730,46 @@ mod tests {
             !comp.captures(frame_a, "ui.event.moved"),
             "browse mode reverts the frame opt-in"
         );
+        comp.apply_log(d.log());
+        let frame_a = d.frame_of[&seed.shape_a];
+        assert!(
+            !comp.captures(frame_a, "ui.event.moved"),
+            "browse disarms the frame"
+        );
         assert_eq!(
             comp.section(frame_a).expect("frame a").children.len(),
             1,
             "the ring drops with the mode"
+        );
+
+        // The actions are live in browse (ADR-0085): the palette reads the
+        // selection, never the mode -- the stale gallery selection the
+        // toggle left standing acts from the palette's own dispatch, the
+        // delivery the browser really sends. The pick button (frame-local
+        // 28, 246 -- the chrome sits at (356, 20)) mounts the gallery on
+        // the screen, exactly as the select-mode pickup did above.
+        comp.apply_log(d.log());
+        comp.pointer_down(render::Point::new(384.0, 266.0));
+        comp.pointer_up(render::Point::new(384.0, 266.0));
+        let click = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("the browse pickup click commits");
+        d.deliver(&click)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        let parent = d
+            .machine
+            .checkout
+            .attr_values(gallery, ids.morph_parent)
+            .into_iter()
+            .next()
+            .expect("parent");
+        assert_eq!(
+            ref_of(&parent),
+            screen,
+            "browse acts on the stale selection"
         );
     }
 

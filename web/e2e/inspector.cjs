@@ -78,6 +78,25 @@ const {
       (await waitForCanvasMatch(page2, dataBrowse)) === dataBrowse,
     );
     await sleep(200);
+
+    // The actions are live in browse (ADR-0085): the palette reads the
+    // selection, never the mode. The close button (frame-local 100, 246 —
+    // the actions row x 84-124, y 232-256) closes the welcome doc the
+    // select-mode press left selected; the commit broadcasts and the peer
+    // converges by replay. No deltas at all means the old mode guard is
+    // still gating — the delta gate is the assertion.
+    const beforeClose = await deltas(page1);
+    await clickMorph(page1, 'demo.morph.chrome', 100, 246);
+    await waitForDeltasGE(page1, beforeClose + 1);
+    const dataClosed = await waitForCanvasChange(page1, dataBrowse);
+    check(state, 'browse acts on the selection: close commits', true);
+    await waitForSettled(page1);
+    check(
+      state,
+      'the browse close converges by replay',
+      (await waitForCanvasMatch(page2, dataClosed)) === dataClosed,
+    );
+    await sleep(200);
   } finally {
     await stop(state);
   }

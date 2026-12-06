@@ -2405,11 +2405,6 @@ impl Machine {
                         }
                     }
                     Predicate::Witness { owner } => {
-                        // Internal marker (never in stored IR): one
-                        // try-segment candidate reached the try/then
-                        // boundary of the IfElse execution that allocated
-                        // `owner`. Deterministic — no dispatch, no
-                        // choicepoint.
                         self.witness_seen.insert(owner);
                     }
                     Predicate::Yield => {
@@ -2976,6 +2971,9 @@ impl Machine {
         let saved_servicing = std::mem::take(&mut self.servicing);
         let saved_receivers = self.receivers.clone();
         let saved_cancel = self.cancel;
+        let saved_witness_seen = std::mem::take(&mut self.witness_seen);
+        let saved_guard_decided = std::mem::take(&mut self.guard_decided);
+        let saved_next_witness = self.next_witness;
         // The running task's IDENTITY fields ride the checkpoint too: the
         // drive loads parked tasks (mutating id/branch/virgin/sink/view),
         // and the caller must resume as exactly the task it was.
@@ -3015,6 +3013,9 @@ impl Machine {
         self.servicing = saved_servicing;
         self.receivers = saved_receivers;
         self.cancel = saved_cancel;
+        self.witness_seen = saved_witness_seen;
+        self.guard_decided = saved_guard_decided;
+        self.next_witness = saved_next_witness;
         self.task_id = saved_id;
         self.task_branch = saved_branch;
         self.task_virgin = saved_virgin;

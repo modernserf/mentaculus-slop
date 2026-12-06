@@ -6187,6 +6187,7 @@ fn unify_slots(subst: &mut Subst, slots: [&Term; 3], row: &Datom) -> bool {
 /// to unify is skipped (continue advancing), not the whole predicate. The final
 /// candidate proceeds without a choicepoint (the `range_yield` resume
 /// contract: `Proceed` ⇔ a candidate was just bound, no further candidate).
+
 pub fn db_datom(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
     let (rows, next, e, a, v) = match cont {
         None => {
