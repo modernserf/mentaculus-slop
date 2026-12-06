@@ -1711,6 +1711,24 @@ pub(crate) fn load_disk_machine() -> crate::interp::machine::Machine {
     load_machine_with(&[&glossary, &demo])
 }
 
+/// The run-shared template fixture (ADR-0087): the disk machine loaded once
+/// per run and cloned per test/scene (~0.2ms) instead of re-derived
+/// (~2.16s of interpreter work). A clone of the just-loaded template is
+/// semantically indistinguishable from a fresh load — [`load_disk_machine`]
+/// is a pure function of the two disk files — and every caller receives a
+/// private machine it may mutate freely. The template is never handed out
+/// by reference (the lock guards it); dev-loop freshness is unchanged, as
+/// the one disk read happens per run.
+pub(crate) fn template_machine() -> crate::interp::machine::Machine {
+    static TEMPLATE: std::sync::OnceLock<std::sync::Mutex<crate::interp::machine::Machine>> =
+        std::sync::OnceLock::new();
+    TEMPLATE
+        .get_or_init(|| std::sync::Mutex::new(load_disk_machine()))
+        .lock()
+        .expect("template machine lock poisoned")
+        .clone()
+}
+
 #[cfg(test)]
 pub(crate) mod test_runner {
     use super::load_machine_with;

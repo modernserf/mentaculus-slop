@@ -2705,7 +2705,7 @@ mod tests {
 mod route_publication {
     use super::scene::{Event, EventKind, Message};
     use super::{Compositor, Id, Point};
-    use crate::glossary::load_disk_machine;
+    use crate::glossary::template_machine;
     use crate::interp::machine::Machine;
     use crate::runtime::{Applied, apply_first, demo_entities, id, one_attr, render_isolated};
     use crate::value::Value;
@@ -2950,7 +2950,7 @@ mod route_publication {
     /// The stress trees: one per rule facet, over synthetic geometry.
     #[test]
     fn synthetic_trees_conform() {
-        let mut m = load_disk_machine();
+        let mut m = template_machine();
         let clause = route_clause(&m);
 
         // the rule facets in one tree: a capturing root over a transparent
@@ -3062,7 +3062,7 @@ mod route_publication {
     /// the same sweep.
     #[test]
     fn demo_view_trees_conform() {
-        let mut m = load_disk_machine();
+        let mut m = template_machine();
         let seed = demo_entities(&m).expect("demo entities");
         let clause = route_clause(&m);
         for (name, morph) in [
@@ -3482,7 +3482,7 @@ mod route_publication {
     /// driver's frames carry (ADR-0054 decision 6).
     #[test]
     fn wave2_assembled_conforms() {
-        let mut m = load_disk_machine();
+        let mut m = template_machine();
         let board = section(
             &m,
             (0.0, 0.0),
@@ -3537,7 +3537,7 @@ mod route_publication {
     /// machinery-built frame arithmetic behind it.
     #[test]
     fn wave2_demo_trees_conform() {
-        let mut m = load_disk_machine();
+        let mut m = template_machine();
         let seed = demo_entities(&m).expect("demo entities");
         for (name, morph) in [
             ("inspector", seed.inspector),

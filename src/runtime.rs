@@ -2204,7 +2204,9 @@ pub(crate) fn present_board(
 }
 
 /// The screenshot manifest's board-carrier path (ADR-0065): the carrier
-/// board presented on a fresh disk-machine session, one full driver render
+/// board presented on a fresh machine session (the caller supplies it — a
+/// disk load on the CLI path, a [`crate::glossary::template_machine`]
+/// clone on the golden path, ADR-0087), one full driver render
 /// with the chrome suppressed ([`Driver::set_chrome`]) — the board page
 /// alone, the floating viewport chrome out of the frame. Returns the
 /// message log, the board plane's protocol id — the golden paints at the
@@ -2212,8 +2214,11 @@ pub(crate) fn present_board(
 /// whole board page is visible regardless of `ui.screen.size` — and the
 /// containment diagnostics the render surfaced (a failed view invocation
 /// paints the error box by design; the words ride the report).
-pub(crate) fn render_board(board: uuid::Uuid) -> Result<(Vec<Message>, u64, Vec<String>), String> {
-    let mut driver = Driver::new(crate::glossary::load_disk_machine());
+pub(crate) fn render_board(
+    machine: crate::interp::machine::Machine,
+    board: uuid::Uuid,
+) -> Result<(Vec<Message>, u64, Vec<String>), String> {
+    let mut driver = Driver::new(machine);
     driver.set_chrome(false);
     let ids = Ids::resolve(&driver.machine)?;
     let screen = id(&driver.machine, "ui.screen.root")?;
@@ -2253,16 +2258,18 @@ pub(crate) fn render_board(board: uuid::Uuid) -> Result<(Vec<Message>, u64, Vec<
 }
 
 /// The screenshot manifest's screen-carrier path (ADR-0065): the whole
-/// presented screen on a fresh disk-machine session, one full driver render
+/// presented screen on a fresh machine session (the caller supplies it,
+/// per [`render_board`]), one full driver render
 /// with the chrome up — chrome and presented board both, the golden's
 /// canvas the root section at the stored `ui.screen.size` viewport (no fit
 /// transaction, no presentation: a screen golden is the screen as stored).
 /// The carrier must be the screen the driver presents — the `ui.screen.root`
 /// singleton; anything else is a manifest authoring bug.
 pub(crate) fn render_screen(
+    machine: crate::interp::machine::Machine,
     screen: uuid::Uuid,
 ) -> Result<(Vec<Message>, u64, Vec<String>), String> {
-    let mut driver = Driver::new(crate::glossary::load_disk_machine());
+    let mut driver = Driver::new(machine);
     let root_entity = id(&driver.machine, "ui.screen.root")?;
     if screen != root_entity {
         return Err(
@@ -2285,7 +2292,7 @@ mod tests {
     use crate::render::{Compositor, Event, EventKind};
 
     fn driver() -> Driver {
-        Driver::new(crate::glossary::load_disk_machine())
+        Driver::new(crate::glossary::template_machine())
     }
 
     fn run(m: &mut Machine, src: &str) -> Vec<Result<Solution, Value>> {
@@ -2779,7 +2786,7 @@ mod tests {
         // Correctness-mode boot replays it; the freshness probe (naming the
         // newest vocabulary) fails; the bundled source re-lands; boot repair
         // defaults the stored screen's missing attr; the driver renders.
-        let mut machine = crate::glossary::load_disk_machine();
+        let mut machine = crate::glossary::template_machine();
 
         // Age the log: retract the ui.screen.origin entry's ident record and
         // the screen's origin datom — exactly what a pre-ADR-0055 log lacks.
@@ -5998,7 +6005,7 @@ mod wire_integration_tests {
     /// a corrupted Message (garbage Vec headers) traps there.
     #[test]
     fn demo_boot_log_serializes() {
-        let mut driver = Driver::new(crate::glossary::load_disk_machine());
+        let mut driver = Driver::new(crate::glossary::template_machine());
         let msgs = driver.render().expect("first render");
         let json = messages_json(&msgs);
         assert!(json.len() > 1000);

@@ -406,8 +406,12 @@ fn golden_scene(g: &Golden, m: &mut Machine) -> Result<(Vec<Message>, u64, Vec<S
             let root = root_section(&msgs)?;
             Ok((msgs, root, Vec::new()))
         }
-        Carrier::Board => crate::runtime::render_board(g.scene),
-        Carrier::Screen => crate::runtime::render_screen(g.scene),
+        Carrier::Board => {
+            crate::runtime::render_board(crate::glossary::template_machine(), g.scene)
+        }
+        Carrier::Screen => {
+            crate::runtime::render_screen(crate::glossary::template_machine(), g.scene)
+        }
     }
 }
 
@@ -522,7 +526,7 @@ mod tests {
     use super::*;
 
     fn demo_machine() -> Machine {
-        crate::glossary::load_disk_machine()
+        crate::glossary::template_machine()
     }
 
     #[test]

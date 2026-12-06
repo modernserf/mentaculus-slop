@@ -318,7 +318,7 @@ pub fn parse_log(bytes: &[u8]) -> Result<LogParse, ParseError> {
 /// the point ADR-0051 decision 2 binds): append one committed frame. The
 /// file log is the native binding (6.2); the browser shell binds a
 /// JS-substrate implementation over it.
-pub trait LogSink: std::fmt::Debug {
+pub trait LogSink: std::fmt::Debug + Send {
     fn append(&mut self, frame: &Frame) -> Result<(), StorageError>;
     /// The `Db: Clone` seam (ADR-0064's snapshot): the boxed sink cloned as
     /// a fresh handle to the same substrate. The snapshot mechanism's only

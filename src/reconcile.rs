@@ -1415,7 +1415,7 @@ mod tests {
     use builders::*;
 
     fn demo_machine() -> Machine {
-        crate::glossary::load_disk_machine()
+        crate::glossary::template_machine()
     }
 
     /// Solves one goal, returning the named output's first binding.

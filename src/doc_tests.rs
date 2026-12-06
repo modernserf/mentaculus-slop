@@ -293,8 +293,6 @@ fn provide_and_catch_examples_execute() {
 // message the environment emits).
 #[test]
 fn text_editing_gesture_end_to_end() {
-    let text = read_doc(crate::validator::GLOSSARY_PATH);
-    let demo = read_doc(crate::validator::DEMO_PATH);
     let run = |machine: &mut crate::interp::machine::Machine, src: &str| -> Vec<Solution> {
         let items = parse_top(src).expect("editor source parses");
         let (p, named) =
@@ -312,7 +310,7 @@ fn text_editing_gesture_end_to_end() {
             .map(|(_, v)| v.clone())
             .unwrap_or_else(|| panic!("solution binds no {name}"))
     };
-    let mut machine = crate::glossary::load_machine_with(&[&text, &demo]);
+    let mut machine = crate::glossary::template_machine();
 
     // The state entity: one write of the boundary-internal path (test
     // setup, ADR-0049 decision 5's boundary-internal arm). ADR-0054's
@@ -2183,9 +2181,7 @@ fn adr_0017_recorded() {
 
 #[test]
 fn dbg_dump_insert_attrs() {
-    let text = read_doc(crate::validator::GLOSSARY_PATH);
-    let demo = read_doc(crate::validator::DEMO_PATH);
-    let mut machine = crate::glossary::load_machine_with(&[&text, &demo]);
+    let mut machine = crate::glossary::template_machine();
     let src = r#"
 uuid.now(subject)
 uuid.now(e)
