@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Create a triage-seeded jj workspace for a parallel workstream.
+#
+# Usage: bin/new-workstream NAME [ADR_COUNT]
+#
+# Run from the primary workspace, AFTER triage content (notes, DESIGN.md
+# updates, doc stubs) is in the working copy (@). The script:
+#   1. Reserves the next ADR range in docs/adr/RESERVED.md (append-only).
+#   2. Describes @ as the workstream's triage/seed commit.
+#   3. Creates ws/NAME as a child of that commit.
+#   4. Prints the host-side sbx command to create the workstream's sandbox.
+#
+# All ADR allocation happens here, in the primary workspace, so it is
+# serialized by construction and can never conflict across workstreams.
+set -euo pipefail
+
+if [[ $# -lt 1 || $# -gt 2 ]]; then
+  echo "usage: bin/new-workstream NAME [ADR_COUNT]" >&2
+  exit 2
+fi
+
+name=$1
+adr_count=${2:-5}
+ws_dir="ws/$name"
+
+[[ -e $ws_dir ]] && { echo "error: $ws_dir already exists" >&2; exit 1; }
+jj workspace list | grep -q "^$name:" && { echo "error: workspace '$name' already exists" >&2; exit 1; }
+
+# Ensure ws/ is ignored so outer workspaces never snapshot inner ones.
+if ! grep -qx 'ws/' .gitignore 2>/dev/null; then
+  echo 'ws/' >> .gitignore
+fi
+
+# Next free ADR number, considering both existing ADRs and prior reservations.
+last=$(
+  {
+    ls docs/adr 2>/dev/null || true
+    [[ -f docs/adr/RESERVED.md ]] && cut -d'|' -f2 docs/adr/RESERVED.md
+  } | grep -Eo '[0-9]{4}' | sort -n | tail -1
+)
+next=$((10#${last:-0} + 1))
+end=$((next + adr_count - 1))
+range=$(printf '%04d-%04d' "$next" "$end")
+
+# Append-only reservation table.
+if [[ ! -f docs/adr/RESERVED.md ]]; then
+  cat > docs/adr/RESERVED.md <<'EOF'
+# Reserved ADR ranges
+
+Ranges are allocated at workstream creation (in the primary workspace, which
+serializes allocation) and are burned even if unused. The ADR index lives in
+DESIGN.md; rows here only reserve numbers.
+
+| Range   | Workstream | Date       |
+|---------|------------|------------|
+EOF
+fi
+printf '| %s | %s | %s |\n' "$range" "$name" "$(date +%F)" >> docs/adr/RESERVED.md
+
+# Seed commit: everything currently in @ (triage content + reservation).
+jj describe -m "workstream $name: triage + reserve ADRs $range"
+jj new
+
+# Create the workspace seeded from the triage commit.
+jj workspace add "$ws_dir" -r @-
+
+echo
+echo "workstream '$name' ready at $ws_dir (ADRs $range reserved)"
+echo
+echo "Next, on the host:"
+echo "  sbx create $name ~/src/mentaculus-slop"
+echo "then inside the sandbox, cd ws/$name before starting the pi session."
+echo
+echo "To integrate later (in the primary workspace):"
+echo "  jj log -r 'all()'              # find the workstream head"
+echo "  jj rebase -d main $name        # only if main moved past the seed"
+echo "  jj bookmark set main -r $name"
+echo "  jj git push"
+echo "  jj workspace remove $ws_dir    # when the workstream is done"
