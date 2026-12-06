@@ -1607,9 +1607,17 @@ fn glossary_entry_count() {
     // uuid.format landing native (the id-row displays' pair)
     // three more for the spring-select (ADR-0084): ui.screen.spring (the
     // spring-open marker) and its two commands, hold / release
+    // nine more for the conformity walker (WORKPLAN 8.8): type.check grows
+    // its clause, and the walk's helpers join -- type.check.expr (the
+    // expression-head dispatch), .list / .list_of / .map_of / .union /
+    // .schema (the grammar cases), .items (the positional walk), .reaches
+    // plus .reaches.walk (the cycle-guarded membership walk)
+    // two more for the view registry (ADR-0086, WORKPLAN 8.8/7.31):
+    // ui.view.of (the cardinality-many declaration attr) and ui.view.fits
+    // (the compatibility predicate riding type.check)
     assert_eq!(
         entries.len(),
-        517,
+        528,
         "glossary entry count changed; update this test deliberately"
     );
 }

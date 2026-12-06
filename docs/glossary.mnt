@@ -699,6 +699,7 @@ bitmap.view(
         ])
     ])
     db.schema(ui.view())
+    ui.view.of(value())
     ui.view.param(ui.view.param(bitmap.view.scale(), 1))
 
     ui.view.render(tree, morph)::
@@ -1750,6 +1751,7 @@ db.command.view(
         ])
     ])
     db.schema(ui.view())
+    ui.view.of(db.command())
     ui.view.param(ui.view.param(db.command.view.label()))
 
     ui.view.render(tree, morph)::
@@ -1998,6 +2000,7 @@ db.entity.view(
         ])
     ])
     db.schema(ui.view())
+    ui.view.of(value())
 
     ui.view.render(tree, morph)::
         db.datom(morph, ui.morph.size(), size(w, h))
@@ -3431,6 +3434,7 @@ db.entity.editor(
         ])
     ])
     db.schema(ui.view())
+    ui.view.of(value())
     ui.view.param(ui.view.param(db.entity.editor.rows()))
     ui.view.param(ui.view.param(db.entity.editor.focus(), 0))
     ui.view.param(ui.view.param(db.entity.editor.error()))
@@ -4292,6 +4296,7 @@ db.query.view(
         ])
     ])
     db.schema(ui.view())
+    ui.view.of(db.query())
     ui.view.param(ui.view.param(db.query.view.filter()))
     ui.view.param(ui.view.param(db.query.view.limit()))
     ui.view.param(ui.view.param(db.query.view.select()))
@@ -7698,6 +7703,7 @@ repl.session.view(
         ])
     ])
     db.schema(ui.view())
+    ui.view.of(repl.session())
 
     ui.view.render(tree, morph)::
         db.datom(morph, ui.morph.value(), session)
@@ -9888,6 +9894,7 @@ test.view(
         ])
     ])
     db.schema(ui.view())
+    ui.view.of(value())
 
     ui.view.render(tree, morph)::
         db.datom(morph, ui.morph.size(), size(w, h))
@@ -10451,8 +10458,301 @@ type.check(
         text.para([
             "Predicate that checks value conformity: ", text.code("type.check(expr, value)"), " succeeds when value conforms to the type expression expr. Conformity is implemented by walking the declarative type-expression grammar -- checking is an ordinary predicate callable in-language, while the expression itself stays data that static analysis can compare."
         ])
+        text.para([
+            "The walk (database.md § Conformity): ", text.code("value()"), " conforms every resolved value (an unresolved argument fails, the check family's order sensitivity); the primitive refs ride the unary predicates' semantics -- ", text.code("int(x)"), ", ", text.code("float(x)"), ", ", text.code("string(x)"), ", ", text.code("bytes(x)"), " -- so a wrong-type value fails and an unresolved value fails (order-sensitive, never throws); ", text.code("box()"), ", ", text.code("list()"), ", ", text.code("map()"), " are the structural refs (a list is a box; a map is not); a fixed-length expression ", text.code("[T1, ..., Tn]"), " matches a list of that arity positionally; ", text.code("list.of(t)"), ", ", text.code("map.of(k, v)"), ", and ", text.code("union(...)") , " walk their members; a schema ref matches an entity value by the transitive membership walk (", text.code("type.check.reaches"), " -- the ", text.code("db.schema"), " and ", text.code("db.schema.extends"), " edges composed) and a box value by membership plus the head's ", text.code("db.shape"), " for the box's arity, the shape's expressions walked positionally (", text.code("type.check.items"), "). The walk may succeed more than once when several membership paths reach the schema (an enum case joins its enum twice) -- every solution is success; consumers wanting one take any."
+        ])
+        text.para([
+            "Expressions are read as data: the walker never binds a slot of the expression, so an unresolved slot in type position matches any item -- the wildcard reading of a type variable (type-level unification is the static pass's business, database.md § Conformity vs. static analysis). A ground non-box expression is no type expression at all and fails. A malformed constructor arity fails by missing its case and falling through to the schema-ref case, which fails the membership walk."
+        ])
     ])
     db.schema(predicate())
+
+    [expr, v]::
+        try box(expr)
+        then
+            box(expr, head, parts)
+            type.check.expr(head, parts, v)
+        else
+            try int(expr) then fail() else try float(expr) then fail() else try string(expr) then fail() else try bytes(expr) then fail() else try map(expr) then fail() else ok() end end end end end
+        end
+    end
+
+    test()::
+        // the top type -- every RESOLVED value conforms; the unresolved
+        // argument fails like every check in the family (order sensitivity)
+        test.ok(type.check(value(), 1))
+        test.ok(type.check(value(), "s"))
+        test.ok(type.check(value(), {1 => 2}))
+        test.fail(type.check(value(), uv))
+        // the primitive refs -- the unary predicates' semantics
+        test.ok(type.check(int(), 3))
+        test.fail(type.check(int(), 3.0))
+        test.fail(type.check(int(), "3"))
+        test.ok(type.check(float(), 1.5))
+        test.fail(type.check(float(), 1))
+        test.ok(type.check(string(), "s"))
+        test.fail(type.check(string(), 4))
+        test.ok(type.check(bytes(), $68_69))
+        // the structural refs -- a list is a box, a map is not
+        test.ok(type.check(box(), [1, 2]))
+        test.ok(type.check(box(), color.rgba(0, 0, 0, 1.0)))
+        test.fail(type.check(box(), 5))
+        test.ok(type.check(list(), [1, "a"]))
+        test.fail(type.check(list(), {1}))
+        test.ok(type.check(map(), {1 => 2}))
+        test.ok(type.check(map(), {1}))
+        test.fail(type.check(map(), [1]))
+        // parameterized constructors
+        test.ok(type.check(list.of(int()), [1, 2, 3]))
+        test.fail(type.check(list.of(int()), [1, "a"]))
+        test.ok(type.check(list.of(value()), [1, "a", {2}]))
+        test.fail(type.check(list.of(int()), "not a list"))
+        test.ok(type.check(map.of(string(), int()), {"a" => 1, "b" => 2}))
+        test.fail(type.check(map.of(string(), int()), {"a" => 1, 2 => 3}))
+        // fixed-length list types
+        test.ok(type.check([int(), string()], [1, "a"]))
+        test.fail(type.check([int(), string()], [1, "a", 2]))
+        test.fail(type.check([int(), string()], [1, 2]))
+        test.fail(type.check([int(), string()], 5))
+        // unions
+        test.ok(type.check(union(int(), string()), 7))
+        test.ok(type.check(union(int(), string()), "x"))
+        test.fail(type.check(union(int(), string()), 1.5))
+        test.ok(type.check(union(int(), string(), float()), 2.5))
+        // schema refs -- box values match by membership and the head's shape
+        test.ok(type.check(color(), color.rgba(0, 0, 0, 1.0)))
+        test.ok(type.check(color(), color.transparent()))
+        test.fail(type.check(color(), color.rgba("hello", 0, 0, 1.0)))
+        test.fail(type.check(color(), 5))
+        // the enum path -- transitive through the membership and extends edges
+        test.ok(type.check(ord.ordering(), ord.lt()))
+        test.ok(type.check(db.type(), ord.lt()))
+        test.ok(type.check(db.error(), db.error.type_mismatch("int", "string")))
+        test.ok(type.check(db.type(), db.error.type_mismatch("int", "string")))
+        test.fail(type.check(ord.ordering(), 5))
+        // db.type membership -- a type expression is itself a db.type value
+        test.ok(type.check(db.type(), int()))
+        test.fail(type.check(db.type(), 5))
+        // the wildcard reading: unresolved slots in type position match anything
+        test.ok(type.check(list.of(exprvar), [1, "a", {2}]))
+        test.ok(type.check([ivar, svar], [1, "a"]))
+        test.ok(type.check(exprvar, 7))
+        // order sensitivity mirrors the unary predicates
+        test.fail(type.check(int(), nv))
+    end
+)
+
+type.check.expr(
+    db.id("01a24c23-38fc-7700-b7c6-1692199ce34f")
+    db.doc([
+        text.para([
+            "The expression-head dispatch behind ", text.code("type.check(expr, v)"), ": the head ident picks the case -- the closed grammar (", text.code("value()"), ", the primitive and structural refs, the constructors) first in clause-index order, the schema-ref catch-all last -- so a malformed constructor arity falls through to the membership walk and fails there. Head patterns are box literals (patterns are expressions); the ", text.code("_"), " slot skips the expression's own parts where the case ignores them."
+        ])
+    ])
+    [value(), _, v]::
+        try box(v)
+        then ok()
+        else
+            try int(v) then ok() else try float(v) then ok() else try string(v) then ok() else try bytes(v) then ok() else try map(v) then ok() else fail() end end end end end end
+    end
+    [int(), _, v]::
+        int(v)
+    end
+    [float(), _, v]::
+        float(v)
+    end
+    [string(), _, v]::
+        string(v)
+    end
+    [bytes(), _, v]::
+        bytes(v)
+    end
+    [box(), _, v]::
+        box(v)
+    end
+    [map(), _, v]::
+        map(v)
+    end
+    [list(), parts, v]::
+        type.check.list(parts, v)
+    end
+    [list.of(), parts, v]::
+        type.check.list_of(parts, v)
+    end
+    [map.of(), parts, v]::
+        type.check.map_of(parts, v)
+    end
+    [union(), parts, v]::
+        type.check.union(parts, v)
+    end
+    [head, _, v]::
+        type.check.schema(head, v)
+    end
+)
+
+type.check.list(
+    db.id("01a24c23-38fc-7ee7-a895-cb4a43296469")
+    db.doc([
+        text.para([
+            "The ", text.code("list()"), " ref and the fixed-length list expressions, one case: a 0-item expression matches any list; an n-item expression matches a list of the same arity, the items walked positionally (", text.code("type.check.items"), ")."
+        ])
+    ])
+    [parts, v]::
+        try parts = []
+        then
+            box(v)
+            box(v, vid, _)
+            vid = list()
+        else
+            list.length(n, parts)
+            box(v)
+            box(v, vid, vitems)
+            vid = list()
+            list.length(n, vitems)
+            type.check.items(vitems, parts)
+        end
+    end
+)
+
+type.check.list_of(
+    db.id("01a24c23-38fc-74fc-8ca3-dc8f2949c686")
+    db.doc([
+        text.para([
+            "The ", text.code("list.of(t)"), " constructor: v is a list whose every element conforms to t."
+        ])
+    ])
+    [parts, v]::
+        parts = [t]
+        box(v)
+        box(v, vid, vitems)
+        vid = list()
+        hits = [1 for list.member(el, vitems), type.check(t, el)]
+        list.length(nh, hits)
+        list.length(nv, vitems)
+        nh = nv
+    end
+)
+
+type.check.map_of(
+    db.id("01a24c23-38fc-7f7b-ac74-042cf5819d12")
+    db.doc([
+        text.para([
+            "The ", text.code("map.of(k, v)"), " constructor: v is a map whose every pair's key conforms to k and value conforms to v. Key-only set members have no value to check and fail the case -- the pair count the enumeration nets must equal the map's whole entry count."
+        ])
+    ])
+    [parts, v]::
+        parts = [kt, vt]
+        map(v)
+        hits = [1 for map.item(k, val, v), type.check(kt, k), type.check(vt, val)]
+        all = [1 for map.item(k, val, v)]
+        list.length(nh, hits)
+        list.length(na, all)
+        nh = na
+    end
+)
+
+type.check.union(
+    db.id("01a24c23-38fc-7a39-b6fd-4aaad82f8eda")
+    db.doc([
+        text.para([
+            "The ", text.code("union(...)"), " constructor: v conforms when any member expression conforms."
+        ])
+    ])
+    [parts, v]::
+        hits = [1 for list.member(p, parts), type.check(p, v)]
+        list.length(nh, hits)
+        nh > 0
+    end
+)
+
+type.check.schema(
+    db.id("01a24c23-38fc-79ba-b4bf-5ccd82b9ea23")
+    db.doc([
+        text.para([
+            "The schema-ref case: head is an entity, so v matches by membership -- an entity value (a 0-item box) by the transitive walk alone (", text.code("type.check.reaches"), "), a box value by the walk plus the head's ", text.code("db.shape"), " for the box's arity, the shape's expressions walked positionally. A non-box value fails: only entities and box values can be schema members."
+        ])
+    ])
+    [head, v]::
+        try box(v)
+        then
+            box(v, vid, vitems)
+            type.check.reaches(vid, head)
+            try vitems = []
+            then ok()
+            else
+                db.datom(vid, db.shape(), sh)
+                list.length(ns, sh)
+                list.length(nv, vitems)
+                ns = nv
+                type.check.items(vitems, sh)
+            end
+        else fail()
+        end
+    end
+)
+
+type.check.items(
+    db.id("01a24c23-38fc-706b-88f2-1d6082b33d80")
+    db.doc([
+        text.para([
+            "Positional conformity: items conforms to types item for item -- the shape walk and the fixed-length list expressions' inner loop. Lengths are the caller's to have agreed; the walk stops at whichever list empties first, so a length mismatch fails the tail unification upstream (the shape's arity check)."
+        ])
+    ])
+    [items, types]::
+        try items = []
+        then types = []
+        else
+            list.first(x, items)
+            list.first(t, types)
+            type.check(t, x)
+            list.rest(rest_i, items)
+            list.rest(rest_t, types)
+            type.check.items(rest_i, rest_t)
+        end
+    end
+)
+
+type.check.reaches(
+    db.id("01a24c23-38fc-7232-8033-934d429820e9")
+    db.doc([
+        text.para([
+            "The transitive membership walk behind the schema-ref case: ", text.code("type.check.reaches(e, t)"), " holds when the entity e reaches the schema t through ", text.code("db.schema"), " and ", text.code("db.schema.extends"), " edges composed -- the identity base case plus the two edge types. The walk threads a visited set so self- and short-cycle edges cannot chase themselves (the ", text.code("db.schema"), " metaschema is a member of itself -- the pruning is ancestor-only, so reachability is preserved: a node already on the current path is never re-expanded). Several paths may reach one schema (an enum case joins its enum twice), so the walk can succeed more than once; every solution is membership."
+        ])
+    ])
+    [e, t]::
+        seed = {e => ok()}
+        type.check.reaches.walk(e, t, seed)
+    end
+)
+
+type.check.reaches.walk(
+    db.id("01a24c25-063e-7d30-ad93-f926468f0b42")
+    db.doc([
+        text.para([
+            "The guarded leg of ", text.code("type.check.reaches"), ": the identity base, then one clause per edge type -- each expanding an unvisited neighbor (a visited one prunes the branch) and recursing with it added to the set."
+        ])
+    ])
+    [e, t, _]::
+        e = t
+    end
+    [e, t, seen]::
+        db.datom(e, db.schema(), m),
+        try map.member(m, seen)
+        then fail()
+        else
+            map.put(seen1, seen, m, ok()),
+            type.check.reaches.walk(m, t, seen1)
+        end
+    end
+    [e, t, seen]::
+        db.datom(e, db.schema.extends(), m),
+        try map.member(m, seen)
+        then fail()
+        else
+            map.put(seen1, seen, m, ok()),
+            type.check.reaches.walk(m, t, seen1)
+        end
+    end
 )
 
 ui.board(
@@ -11356,6 +11656,7 @@ ui.font.instance.view(
         ])
     ])
     db.schema(ui.view())
+    ui.view.of(ui.font.instance())
 
     ui.view.render(tree, morph)::
         db.datom(morph, ui.morph.size(), size(w, h))
@@ -15453,6 +15754,46 @@ ui.view.complete(
     end
 )
 
+ui.view.fits(
+    db.id("01a24c2a-b6b4-7db1-87ac-5b4060ef70c3")
+    db.doc([
+        text.para([
+            "Registry compatibility (",
+            text.link("adr/0086-view-registry-view-as.md", ["ADR-0086"]),
+            "): ",
+            text.code("ui.view.fits(view, v)"),
+            " succeeds iff any of the view's ",
+            text.code("ui.view.of"),
+            " declarations conforms to v through ",
+            text.code("type.check"),
+            " -- the view-as picker's row filter and the transform command's batch guard, the ADR-0054 type-compatibility invariant made checkable at edit time. A view with no ",
+            text.code("ui.view.of"),
+            " datom fits nothing: absence is unlisted, the registry's honesty-by-default rule."
+        ])
+    ])
+    db.schema(predicate())
+
+    [view, v]::
+        hits = [1 for db.datom(view, ui.view.of(), e), type.check(e, v)]
+        list.length(n, hits)
+        n > 0
+    end
+
+    test()::
+        uuid.now(any_view)
+        db.transact(_, [[any_view, ui.view.of(), value()]])
+        test.ok(ui.view.fits(any_view, 1))
+        test.ok(ui.view.fits(any_view, "s"))
+        uuid.now(type_view)
+        db.transact(_, [[type_view, ui.view.of(), db.type()]])
+        test.ok(ui.view.fits(type_view, int()))
+        test.fail(ui.view.fits(type_view, "s"))
+        uuid.now(undeclared)
+        test.fail(ui.view.fits(undeclared, 1))
+        test.fail(ui.view.fits(any_view, nv))
+    end
+)
+
 ui.view.handle(
     db.id("01a1fb3b-569b-719d-a96c-5c0d9bdc8961")
     db.doc([
@@ -15476,6 +15817,40 @@ ui.view.handle(
     db.schema(db.attr())
     db.attr.type(predicate())
     db.constraint(db.constraint.one())
+)
+
+ui.view.of(
+    db.id("01a24c2a-b6b4-76f7-a031-6039d5b1f9d5")
+    db.doc([
+        text.para([
+            "The registry declaration (",
+            text.link("adr/0086-view-registry-view-as.md", ["ADR-0086"]),
+            "): ",
+            text.code("ui.view.of(expr)"),
+            " -- one datom per type expression the view's render accepts, drawn from the same set ",
+            text.code("db.attr.type"),
+            " draws (",
+            text.code("value()"),
+            " the top type). Cardinality many: a view may serve several. Absence = unlisted: the registry's consumers (",
+            text.code("ui.view.fits"),
+            ", the view-as picker) skip undeclared views -- honesty by default, no assumed ",
+            text.code("value()"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+
+    test()::
+        uuid.now(v)
+        db.transact(_, [
+            [v, ui.view.of(), db.command()]
+            [v, ui.view.of(), value()]
+        ])
+        test.ok(db.datom(v, ui.view.of(), db.command()))
+        test.ok(db.datom(v, ui.view.of(), value()))
+        test.fail(db.datom(v, ui.view.of(), int()))
+    end
 )
 
 ui.view.palette(
@@ -16410,6 +16785,7 @@ value.view(
         ])
     ])
     db.schema(ui.view())
+    ui.view.of(value())
 
     ui.view.render(tree, morph)::
         db.datom(morph, ui.morph.size(), size(w, h))
@@ -16936,6 +17312,7 @@ value.editor(
         ])
     ])
     db.schema(ui.view())
+    ui.view.of(value())
     ui.view.param(ui.view.param(value.editor.buffer()))
     ui.view.param(ui.view.param(value.editor.caret(), 0))
     ui.view.param(ui.view.param(value.editor.anchor(), 0))

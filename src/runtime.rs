@@ -5257,6 +5257,143 @@ mod tests {
     }
 
     #[test]
+    fn view_as_mounts_the_picker_and_the_row_click_transforms() {
+        // ADR-0086's spawn-a-presentation at the driver: the chrome's view-as
+        // button mounts a picker for the selection (the mode handoff riding),
+        // and a row click executes the transform through the real delivery
+        // path — the picker becomes the target's value under the clicked
+        // view, the target untouched, selection staying on the picker so view
+        // as iterates. (The glossary test carries the render, enumeration,
+        // and row-hit half; the click's EXECUTION pins here — executes inside
+        // the long headless ask decline silently, the WORKPLAN 7.30
+        // instability, the driver's delivery path the honest probe.)
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        navigate_to_graphics(&mut d, &seed);
+
+        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
+        let value_attr = id(&d.machine, "ui.morph.value").expect("ident");
+        let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let picker_view = id(&d.machine, "demo.view.picker").expect("ident");
+        let shape_view = id(&d.machine, "demo.shape").expect("ident");
+        let value_view = id(&d.machine, "value.view").expect("ident");
+        let select = id(&d.machine, "ui.screen.select").expect("ident");
+        let schema_attr = id(&d.machine, "db.schema").expect("ident");
+        let view_schema = id(&d.machine, "ui.view").expect("ident");
+        let of_attr = id(&d.machine, "ui.view.of").expect("ident");
+        let value_schema = id(&d.machine, "value").expect("ident");
+
+        let view_of = |d: &Driver, e: uuid::Uuid| -> uuid::Uuid {
+            d.machine
+                .checkout
+                .attr_values(e, view_attr)
+                .into_iter()
+                .next()
+                .map(|v| ref_of(&v))
+                .expect("the morph carries its view")
+        };
+        let value_raw = |d: &Driver, e: uuid::Uuid| -> Value {
+            d.machine
+                .checkout
+                .attr_values(e, value_attr)
+                .into_iter()
+                .next()
+                .expect("the morph carries a value")
+        };
+        let mode_is = |d: &mut Driver| -> bool {
+            !d.machine.checkout.attr_values(screen, mode_attr).is_empty()
+        };
+
+        // The target: the graphics board's string-valued shape morph, select
+        // mode on (the spring flow's arm — the palette acts on the selection
+        // in either mode, but the click needs the ring's band only in select).
+        let target = seed.shape_a;
+        machinery_execute(
+            &mut d.machine,
+            Value::box_(
+                select,
+                vec![
+                    Value::box_(screen, Vec::new()),
+                    Value::box_(target, Vec::new()),
+                ],
+            ),
+        )
+        .expect("the select commits");
+        d.render().expect("render");
+        assert_eq!(selected_of(&mut d), Some(target), "the target selected");
+
+        // View as: the chrome button at x 54-124, y 204-228. The picker
+        // mounts on the presenting screen, selected, browse returned (the
+        // handoff — the rows must receive clicks), the target untouched.
+        click_chrome(&mut d, &seed, 90.0, 216.0);
+        let picker_morph = selected_of(&mut d).expect("the picker is selected");
+        assert_ne!(picker_morph, target, "a fresh picker morph");
+        assert_eq!(view_of(&d, picker_morph), picker_view, "the picker view");
+        assert!(!mode_is(&mut d), "the handoff returned to browse");
+        assert_eq!(view_of(&d, target), shape_view, "the target untouched");
+
+        // The row click: for a string value the fitting rows are exactly the
+        // value() declarers in EAVT entity order; value.view's band is the
+        // count of fitting views ordered before it, past the 4-pixel pad.
+        let view_ref = Value::box_(view_schema, Vec::new());
+        let value_ref = Value::box_(value_schema, Vec::new());
+        let mut rows: Vec<uuid::Uuid> = d
+            .machine
+            .checkout
+            .entities_by_value(schema_attr, &view_ref)
+            .into_iter()
+            .filter(|v| {
+                d.machine
+                    .checkout
+                    .attr_values(*v, of_attr)
+                    .iter()
+                    .any(|d| ref_of(d) == value_schema)
+            })
+            .collect();
+        rows.sort();
+        let idx = rows
+            .iter()
+            .position(|v| *v == value_view)
+            .expect("value.view fits the string");
+        let y = 4.0 + 14.0 * idx as f64 + 7.0;
+        let frame = d.frame_of[&picker_morph];
+        let delivered = d
+            .deliver(&Event {
+                section: frame,
+                kind: EventKind::Click(render::Point::new(100.0, y)),
+            })
+            .expect("delivery runs");
+        delivered.delivered_or_panic();
+        d.render().expect("render");
+
+        // The transform: the picker became the target's value under
+        // value.view; the target keeps its own presentation; selection
+        // stayed (view as iterates).
+        assert_eq!(
+            view_of(&d, picker_morph),
+            value_view,
+            "the row click transformed the picker"
+        );
+        assert_eq!(
+            value_raw(&d, picker_morph),
+            value_raw(&d, target),
+            "the picker carries the target's value"
+        );
+        assert_eq!(
+            view_of(&d, target),
+            shape_view,
+            "the target never re-pointed"
+        );
+        assert_eq!(
+            selected_of(&mut d),
+            Some(picker_morph),
+            "selection stays through the transform"
+        );
+    }
+
+    #[test]
     fn the_basic_editors_walk_the_workflow() {
         // ADR-0082's walkthrough at the driver: select mode's create row
         // mounts a value editor and hands off to browse; the field types the

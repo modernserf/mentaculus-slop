@@ -301,6 +301,7 @@ demo.card(
         ])
     ])
     db.schema(ui.view())
+    ui.view.of(value())
 
     ui.view.render(tree, morph)::
         db.datom(morph, ui.morph.value(), s)
@@ -687,7 +688,7 @@ demo.inspector.click(
             text.code("ui.event.click"),
             ", so the real machine never delivers one there; the guard keeps the synthetic deliveries honest), the 20-pixel toggle row executes ",
             text.code("ui.screen.mode.set"),
-            " (browse at x 8-64, select at x 66-122), the nav row runs home/back/forward (y 66-90: home x 12-52, back x 54-90, forward x 92-124), the create row mints (y 94-118: value x 12-50, entity x 52-94), the edit row acts on the selection (y 204-228), and the actions row closes it (y 232-256: pick x 12-44, copy x 46-82, close x 84-124). The nav and create tiers are mode-independent (ADR-0083 decision 3); the morph tier's buttons render captureless-disabled without a selection, whatever the mode (ADR-0085 amended ADR-0083 decision 3 -- the mode is the machinery's contract, the palette reads selection), so the machine never delivers there -- and the dispatcher carries the same guard (the selection read headlining the branch), so a synthetic delivery fails honestly too. A disabled nav button's region no-ops the same way -- its read fails, the branch produces nothing (ADR-0068); the stale-button race (the render showed enabled, history moved on) resolves the same way."
+            " (browse at x 8-64, select at x 66-122), the nav row runs home/back/forward (y 66-90: home x 12-52, back x 54-90, forward x 92-124), the create row mints (y 94-118: value x 12-50, entity x 52-94), the edit row acts on the selection (y 204-228: edit x 12-52, view as x 54-124), and the actions row closes it (y 232-256: pick x 12-44, copy x 46-82, close x 84-124). The nav and create tiers are mode-independent (ADR-0083 decision 3); the morph tier's buttons render captureless-disabled without a selection, whatever the mode (ADR-0085 amended ADR-0083 decision 3 -- the mode is the machinery's contract, the palette reads selection), so the machine never delivers there -- and the dispatcher carries the same guard (the selection read headlining the branch), so a synthetic delivery fails honestly too. A disabled nav button's region no-ops the same way -- its read fails, the branch produces nothing (ADR-0068); the stale-button race (the render showed enabled, history moved on) resolves the same way."
         ])
     ])
     db.schema(predicate())
@@ -737,9 +738,14 @@ demo.inspector.click(
                                  then try cy < 204.0
                                       then ok()
                                       else try db.datom(s, ui.screen.selected(), sel)
-                                           then
-                                               uuid.now(n)
-                                               db.command.execute(_, demo.morph.edit(sel, n))
+                                           then try cx < 52.0
+                                                then
+                                                    uuid.now(n)
+                                                    db.command.execute(_, demo.morph.edit(sel, n))
+                                                else
+                                                    uuid.now(n)
+                                                    db.command.execute(_, demo.morph.view.as(sel, n))
+                                                end
                                            else fail()
                                            end
                                       end
@@ -887,7 +893,7 @@ demo.inspector.morph_half(
             text.code("string.render"),
             " canonical form (the source view's cell convention), the view by ",
             text.code("db.ident"),
-            " name, the extra-data attrs as names over ids (the five required attrs, db.doc, and db.ident skipped), and the geometry as x/y/w/h text -- all v1 read-only, the fields the morph-view editor (DESIGN.md row #62) edits into. The actions: edit at y 204 (x 12-52), then pick/copy/close at y 232 (pick x 12-44, copy x 46-82, close x 84-124) -- each captureless-disabled without a selection, enabled with one. Absent selection: the ",,
+            " name, the extra-data attrs as names over ids (the five required attrs, db.doc, and db.ident skipped), and the geometry as x/y/w/h text -- all v1 read-only, the fields the morph-view editor (DESIGN.md row #62) edits into. The actions: edit (x 12-52) and view as (x 54-124) at y 204 -- view as mounts the ADR-0086 picker for the selection (demo.morph.view.as, the spawn-a-presentation slice: the picker transforms in place on a row click, the target untouched), then pick/copy/close at y 232 (pick x 12-44, copy x 46-82, close x 84-124) -- each captureless-disabled without a selection, enabled with one. Absent selection: the ",,
             text.code("\"nothing selected\""),
             " line and the captureless-disabled actions. Pick's label reads the parent -- put from the screen, pick from the board."
         ])
@@ -939,6 +945,7 @@ demo.inspector.morph_half(
             else plabel = "pick"
             end
             demo.inspector.button(edit_sec, "edit", 12.0, 204.0, 40.0, ok())
+            demo.inspector.button(vas_sec, "view as", 54.0, 204.0, 70.0, ok())
             demo.inspector.button(pick_sec, plabel, 12.0, 232.0, 32.0, ok())
             demo.inspector.button(copy_sec, "copy", 46.0, 232.0, 36.0, ok())
             demo.inspector.button(close_sec, "close", 84.0, 232.0, 40.0, ok())
@@ -964,11 +971,12 @@ demo.inspector.morph_half(
                     ui.text.style() => demo.style.body()
                 }, geo2)
             ]
-            secs = [edit_sec, pick_sec, copy_sec, close_sec]
+            secs = [edit_sec, vas_sec, pick_sec, copy_sec, close_sec]
         else
             // the presentation collapses to the who-line's empty state; the
             // actions render captureless-disabled -- nothing to act on
             demo.inspector.button(edit_sec, "edit", 12.0, 204.0, 40.0, fail())
+            demo.inspector.button(vas_sec, "view as", 54.0, 204.0, 70.0, fail())
             demo.inspector.button(pick_sec, "pick", 12.0, 232.0, 32.0, fail())
             demo.inspector.button(copy_sec, "copy", 46.0, 232.0, 36.0, fail())
             demo.inspector.button(close_sec, "close", 84.0, 232.0, 40.0, fail())
@@ -978,7 +986,7 @@ demo.inspector.morph_half(
                     ui.text.style() => demo.style.body()
                 }, "nothing selected")
             ]
-            secs = [edit_sec, pick_sec, copy_sec, close_sec]
+            secs = [edit_sec, vas_sec, pick_sec, copy_sec, close_sec]
         end
     end
 )
@@ -1603,6 +1611,98 @@ demo.morph.pickup(
     end
 )
 
+// The view-as mount: the inspector's morph-tier action -- mounts a fresh
+// picker morph for the selection (the demo.morph.edit shape: the presenting
+// screen, a cascading position, the picker selected, the ADR-0082 mode
+// handoff riding so the picker's rows receive clicks -- select mode masks
+// view-bound events, and the create gesture is the enter-editing gesture).
+demo.morph.view.as(
+    db.id("01a24c2a-b6b4-7c2b-8638-a70b2542a15e")
+    db.doc([
+        text.para([
+            "View as the selection (",
+            text.link("adr/0086-view-registry-view-as.md", ["ADR-0086"]),
+            "): ",
+            text.code("demo.morph.view.as(target, picker)"),
+            " mounts a ",
+            text.code("demo.view.picker()"),
+            " morph for the target -- the editor mount's shape (",
+            text.code("demo.morph.edit"),
+            "): the morph's value the target, view ",
+            text.code("demo.view.picker()"),
+            ", parent the screen found through ",
+            text.code("ui.screen.of"),
+            " (the presenting screen -- the button acts where it is), a cascading position sized to the registry's fitting-row count, and the picker selected with the mode handoff riding (",
+            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
+            "). Enabled whenever a selection exists -- it shops whatever is selected, morph or not. The picker transforms in place on a row click (",
+            text.code("demo.view.as.apply"),
+            "), selection staying on it so view as iterates."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), ui.morph()])
+
+    db.command.batch(batch, target, picker)::
+        ui.screen.of(screen, target)
+        db.datom(target, ui.morph.value(), v)
+        cands = [view for db.datom(view, db.schema(), ui.view()), db.datom(view, ui.view.of(), _), ui.view.fits(view, v)]
+        list.length(n, cands)
+        h = 8.0 + 14.0 * n
+        ns = [1 for db.datom(em, ui.morph.parent(), screen), db.datom(em, ui.morph.view(), demo.view.picker())]
+        list.length(np, ns)
+        db.datom(screen, ui.screen.origin(), point(ox, oy))
+        px = ox + 12.0 + 20.0 * np
+        py = oy + 12.0 + 20.0 * np
+        datoms = [
+            [db.op.assert(), picker, ui.morph.value(), target]
+            [db.op.assert(), picker, ui.morph.view(), demo.view.picker()]
+            [db.op.assert(), picker, ui.morph.parent(), screen]
+            [db.op.assert(), picker, ui.morph.position(), point(px, py)]
+            [db.op.assert(), picker, ui.morph.size(), size(200.0, h)]
+        ]
+        try db.datom(screen, ui.screen.selected(), old)
+        then
+            list.append(
+                sel_moves,
+                datoms,
+                [
+                    [db.op.retract(), screen, ui.screen.selected(), old]
+                    [db.op.assert(), screen, ui.screen.selected(), picker]
+                ]
+            )
+        else list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), picker]])
+        end
+        try db.datom(screen, ui.screen.mode(), old_mode)
+        then list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
+        else batch = sel_moves
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(target)
+        uuid.now(pk)
+        db.transact(_, [
+            [target, ui.morph.value(), "hi"]
+            [target, ui.morph.view(), value.view()]
+            [target, ui.morph.parent(), s]
+        ])
+        db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
+        db.command.execute(_, demo.morph.view.as(target, pk))
+        test.ok(db.datom(pk, ui.morph.value(), target))
+        test.ok(db.datom(pk, ui.morph.view(), demo.view.picker()))
+        test.ok(db.datom(pk, ui.morph.parent(), s))
+        test.ok(db.datom(s, ui.screen.selected(), pk))
+        test.fail(db.datom(s, ui.screen.mode(), _))
+        // the size fits the registry: the card's 8-pixel pad over one
+        // 14-pixel band per fitting view
+        db.datom(pk, ui.morph.size(), size(w, h))
+        cands = [view for db.datom(view, db.schema(), ui.view()), db.datom(view, ui.view.of(), _), ui.view.fits(view, "hi")]
+        list.length(nc, cands)
+        h = 8.0 + 14.0 * nc
+    end
+)
+
 demo.doc(
     db.id("01a20a17-7f8c-7667-8b7c-b5835017d5f7")
     db.doc([
@@ -2125,6 +2225,7 @@ demo.inspector(
             value_b1
             entity_b1
             edit_b1
+            vas_b1
             pick1
             copy1
             close1
@@ -2181,6 +2282,7 @@ demo.inspector(
             value_b
             entity_b
             edit_b
+            vas
             pick
             copy
             close
@@ -2220,6 +2322,7 @@ demo.inspector(
             _
             _
             edit3
+            _
             pick2
             _
             _
@@ -2244,7 +2347,7 @@ demo.inspector(
         test.eq(mounted_at, point(100.0, 100.0))
         apply([tree4, insp], rclause)
         ui.section(_, kids4) = tree4
-        kids4 = [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, pick3, _, _]
+        kids4 = [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, pick3, _, _]
         ui.section(_, pick_kids3) = pick3
         pick_kids3 = [_, ptext3]
         ui.text(_, "put") = ptext3
@@ -2303,6 +2406,7 @@ demo.inspector(
             _
             _
             _
+            _
         ]
         ui.text(_, txt_d5) = dline5
         test.eq("data: \"ghost\"", txt_d5)
@@ -2339,6 +2443,7 @@ demo.inspector(
             _
             _
             edit6
+            _
             _
             _
             _
@@ -2681,6 +2786,311 @@ demo.query.labeled(
     [row]::
         db.datom(row, ui.morph.value(), v)
         string(v)
+    end
+)
+
+// The view registry and view-as (ADR-0086): the picker -- a purpose-built
+// view of a morph (the target; the demo.morph.edit convention) whose render
+// enumerates the fitting views from the ui.view.of registry and whose row
+// click transforms the picker itself into the target's value under the
+// chosen view. Spawn-a-presentation, never re-pointing: the target is
+// untouched, selection stays on the picker through the transform, and view
+// as iterates -- one value walked through its registry, each stop a stamped,
+// undoable transaction.
+demo.view.picker(
+    db.id("01a24c2a-b6b4-7424-a5e3-95e32635b2cc")
+    db.doc([
+        text.para([
+            "The view-as picker: a view of a ",
+            text.code("ui.morph()"),
+            " (the target -- the ",
+            text.code("demo.morph.edit"),
+            " convention). The render reads the target's value, enumerates the registry (",
+            text.code("db.schema(ui.view())"),
+            " members carrying ",
+            text.code("ui.view.of"),
+            " -- the EAVT scan, deterministic rows), keeps the ones that fit through ",
+            text.code("ui.view.fits"),
+            ", and lays one row per survivor at the 14-logical-pixel body band, labeled by the view head's ",
+            text.code("db.ident"),
+            " name (every view is referenced as a box head, so the ident exists by construction; an unnamed view degrades to its ",
+            text.code("string.render"),
+            " form), the target's current view's row marked with the inspector toggle's mark style. One card-spanning section captures ",
+            text.code("{pointer.down, click}"),
+            " (the authoring rule -- a click-only section loses its press to the plane's pan capture) and the handler hit-tests rows through ",
+            text.code("db.query.view.row_at"),
+            " offset by the 4-pixel top pad -- the ",
+            text.code("db.query.view"),
+            " authoring pattern wholesale (delivery is section-local; the handler re-runs the read pipeline, pure and repeatable). A row click executes ",
+            text.code("demo.view.as.apply(picker, chosen)"),
+            ": the transform."
+        ])
+    ])
+    db.schema(ui.view())
+    ui.view.of(ui.morph())
+
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.size(), size(w, h))
+        db.datom(morph, ui.morph.value(), target)
+        db.datom(target, ui.morph.value(), v)
+        db.datom(target, ui.morph.view(), current)
+        cands = [view for db.datom(view, db.schema(), ui.view()), db.datom(view, ui.view.of(), _), ui.view.fits(view, v)]
+        demo.view.picker.row_sections(rows, cands, current, w, 4.0)
+        list.append(
+            kids,
+            [
+                ui.rect(
+                    {
+                        ui.rect.position() => ui.position(0.0, 0.0)
+                        ui.rect.size() => ui.size(w, h)
+                        ui.rect.style() => ui.style.card()
+                    }
+                )
+            ],
+            rows
+        )
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
+            },
+            kids
+        )
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.click(p)
+        then
+            ui.position(_, y) = p
+            db.datom(morph, ui.morph.value(), target)
+            db.datom(target, ui.morph.value(), v)
+            cands = [view for db.datom(view, db.schema(), ui.view()), db.datom(view, ui.view.of(), _), ui.view.fits(view, v)]
+            try y < 4.0
+            then ok()
+            else
+                db.query.view.row_at(chosen, cands, y - 4.0)
+                db.command.execute(_, demo.view.as.apply(morph, chosen))
+            end
+        else ok()
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(target)
+        uuid.now(morph)
+        db.transact(_, [
+            [target, ui.morph.value(), "hello"]
+            [target, ui.morph.view(), value.view()]
+            [target, ui.morph.parent(), b]
+            [morph, ui.morph.value(), target]
+            [morph, ui.morph.view(), demo.view.picker()]
+            [morph, ui.morph.position(), point(10.0, 10.0)]
+            [morph, ui.morph.size(), size(200.0, 78.0)]
+            [morph, ui.morph.parent(), b]
+        ])
+        db.datom(demo.view.picker(), ui.view.render(), rclause)
+        apply([tree, morph], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(capture), props, ui.section.capture())
+        ui.capture(kinds) = capture
+        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
+        // the card plus one row per fitting view -- every value() view plus
+        // demo.card ("hello" fits no schema-ref declaration)
+        cands = [view for db.datom(view, db.schema(), ui.view()), db.datom(view, ui.view.of(), _), ui.view.fits(view, "hello")]
+        list.length(nk, kids)
+        list.length(nc, cands)
+        nk = nc + 1
+        test.eq(nc + 1, nk)
+        // the rows stream in the enumeration's order; the first row's text
+        // names the first candidate through db.ident (the text is the row
+        // section's last kid -- the current view's mark swatch would precede it)
+        list.first(first_cand, cands)
+        try db.datom(first_cand, db.ident(), fname)
+        then ok()
+        else string.render(fname, first_cand())
+        end
+        // the card rect paints first (the authoring constraint: within a
+        // section, primitives precede child sections), so the row sections
+        // start at the second kid
+        list.rest(after_card, kids)
+        list.first(first_sec, after_card)
+        ui.section(_, row_kids) = first_sec
+        list.length(nrk, row_kids)
+        try nrk = 2
+        then
+            list.rest(texts_tail, row_kids)
+            list.first(text_el, texts_tail)
+        else list.first(text_el, row_kids)
+        end
+        ui.text(_, tstr) = text_el
+        test.eq(fname, tstr)
+        // the row click transforms the picker into the target's value under
+        // the clicked view -- value.view's band found through the same
+        // enumeration order the render ran
+        before = [1 for list.member(view, cands), ord.cmp(o, view, value.view()), o = ord.lt()]
+        list.length(nbefore, before)
+        yclick = 4.0 + 14.0 * nbefore + 7.0
+        // the handler's read pipeline replays to the same row: the pure
+        // enumeration the render ran, hit-tested through row_at (the click's
+        // EXECUTION pins through the driver's delivery path -- the runtime
+        // test view_as_mounts_the_picker_and_the_row_click_transforms -- the
+        // WORKPLAN 7.30 instability: executes inside the long headless ask
+        // decline silently)
+        cands2 = [view for db.datom(view, db.schema(), ui.view()), db.datom(view, ui.view.of(), _), ui.view.fits(view, "hello")]
+        db.query.view.row_at(chosen2, cands2, yclick - 4.0)
+        test.eq(value.view(), chosen2)
+        test.ok(db.datom(target, ui.morph.view(), value.view()))
+        test.ok(db.datom(target, ui.morph.value(), "hello"))
+        // the target untouched -- spawn-a-presentation, never re-pointing
+        test.ok(db.datom(target, ui.morph.view(), value.view()))
+        test.ok(db.datom(target, ui.morph.value(), "hello"))
+    end
+)
+
+demo.view.picker.row_sections(
+    db.id("01a24c2a-b6b4-7838-8b10-0c6b0ab0445b")
+    db.doc([
+        text.para([
+            "The picker's row walk: ",
+            text.code("demo.view.picker.row_sections(secs, views, current, w, y)"),
+            " -- one 14-logical-pixel band section per view at the running y, the label the view head's ",
+            text.code("db.ident"),
+            " name at the body band's x 10 (past the marker gutter), the current view's row carrying the 4x10 ",
+            text.code("demo.style.mark"),
+            " swatch (the inspector toggle's active-state mark -- drawn, not typeset). Row sections capture nothing; the card's spanning capture routes and the handler hit-tests."
+        ])
+    ])
+    db.schema(predicate())
+
+    [secs, views, current, w, y]::
+        try views = []
+        then secs = []
+        else
+            list.first(view, views)
+            list.rest(rest, views)
+            try view = current
+            then
+                kids = [
+                    ui.rect(
+                        {
+                            ui.rect.position() => ui.position(2.0, 2.0)
+                            ui.rect.size() => ui.size(4.0, 10.0)
+                            ui.rect.style() => demo.style.mark()
+                        }
+                    )
+                ]
+            else kids = []
+            end
+            try db.datom(view, db.ident(), name)
+            then ok()
+            else string.render(name, view())
+            end
+            list.append(
+                kids1,
+                kids,
+                [
+                    ui.text(
+                        {
+                            ui.text.position() => ui.position(10.0, 0.0)
+                            ui.text.style() => ui.doc.style.body()
+                        },
+                        name
+                    )
+                ]
+            )
+            sec = ui.section(
+                {
+                    ui.section.position() => ui.position(0.0, y)
+                    ui.section.size() => ui.size(w, 14.0)
+                },
+                kids1
+            )
+            demo.view.picker.row_sections(rest_secs, rest, current, w, y + 14.0)
+            list.append(secs, [sec], rest_secs)
+        end
+    end
+)
+
+// The transform: the row click's command -- one fits-guarded transaction
+// turning the picker into the target's value under the chosen view. The
+// ADR-0054 type-compatibility invariant checkable at edit time: an unfitting
+// chosen vetoes (failure -- the silent decline). The target is untouched;
+// selection needs no write (the mount's selection stands through the
+// transform, so view as iterates).
+demo.view.as.apply(
+    db.id("01a24c2a-b6b4-7496-b703-53a7cdb2a7a9")
+    db.doc([
+        text.para([
+            "The view-as transform (",
+            text.link("adr/0086-view-registry-view-as.md", ["ADR-0086"]),
+            "): ",
+            text.code("demo.view.as.apply(picker, chosen)"),
+            " -- one transaction retract/asserting the picker's ",
+            text.code("ui.morph.value"),
+            " from the target to the target's value and its ",
+            text.code("ui.morph.view"),
+            " from ",
+            text.code("demo.view.picker()"),
+            " to the chosen view, ",
+            text.code("ui.view.fits(chosen, v)"),
+            " guarding the batch (failure the silent decline -- the invariant checkable at edit time). Spawn-a-presentation, never re-pointing: the target keeps its value and view; the picker becomes a fresh presentation of the same value under the chosen view, selection staying on it (no write -- the mount's selection stands), so view as iterates: one value walked through its registry, each stop a stamped, undoable transaction. The transform carries value + view only -- the new view's params start absent and derive at render (",
+            text.link("adr/0080-declared-morph-params.md", ["ADR-0080"]),
+            "), and the transformed morph keeps the picker's geometry (standard views lay out to frame width, ",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            "; the ring resizes after)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), ui.view()])
+
+    db.command.batch(batch, picker, chosen)::
+        db.datom(picker, ui.morph.value(), target)
+        db.datom(target, ui.morph.value(), v)
+        ui.view.fits(chosen, v)
+        batch = [
+            [db.op.retract(), picker, ui.morph.value(), target]
+            [db.op.assert(), picker, ui.morph.value(), v]
+            [db.op.retract(), picker, ui.morph.view(), demo.view.picker()]
+            [db.op.assert(), picker, ui.morph.view(), chosen]
+        ]
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(target)
+        uuid.now(picker)
+        db.transact(_, [
+            [target, ui.morph.value(), "hello"]
+            [target, ui.morph.view(), value.view()]
+            [target, ui.morph.parent(), s]
+            [picker, ui.morph.value(), target]
+            [picker, ui.morph.view(), demo.view.picker()]
+            [picker, ui.morph.parent(), s]
+        ])
+        db.datom(demo.view.as.apply(), db.command.batch(), clause)
+        apply([batch, picker, value.view()], clause)
+        test.eq(
+            [
+                [db.op.retract(), picker, ui.morph.value(), target]
+                [db.op.assert(), picker, ui.morph.value(), "hello"]
+                [db.op.retract(), picker, ui.morph.view(), demo.view.picker()]
+                [db.op.assert(), picker, ui.morph.view(), value.view()]
+            ],
+            batch
+        )
+        db.command.execute(_, demo.view.as.apply(picker, value.view()))
+        test.ok(db.datom(picker, ui.morph.value(), "hello"))
+        test.ok(db.datom(picker, ui.morph.view(), value.view()))
+        // the fits guard: an unfitting chosen declines (a db.command()
+        // declaration cannot render a string)
+        test.fail(db.command.execute(_, demo.view.as.apply(picker, db.command.view())))
+        // the target untouched
+        test.ok(db.datom(target, ui.morph.view(), value.view()))
+        test.ok(db.datom(target, ui.morph.value(), "hello"))
     end
 )
 
