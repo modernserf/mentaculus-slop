@@ -1950,7 +1950,7 @@ db.entity(
             ") through the shared predicates: the rows wrap-and-build in ",
             text.code("db.entity.row_sections"),
             " -- this view's own, the ",
-            text.link(value.view.lines()),
+            text.link(value.lines()),
             " shape -- and ",
             text.code("ui.layout"),
             " stacks them at gap 0 under the declared frame extent (",
@@ -2338,7 +2338,7 @@ db.entity.data_lines(
             " packs them into the row at gap 0 (",
             text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
             "), the frame clipping whatever grows past it. The empty list wraps nothing -- the ",
-            text.link(value.view.lines()),
+            text.link(value.lines()),
             " mirror with the data column its x."
         ])
     ])
@@ -2995,7 +2995,7 @@ db.entity.editor.submit(
             [subject, ui.morph.view(), db.entity()]
             [subject, ui.morph.position(), point(12.0, 34.0)]
             [subject, ui.morph.size(), size(96.0, 40.0)]
-            [subject, ui.morph.parent(), value.view()]
+            [subject, ui.morph.parent(), value()]
         ])
         db.transact(_, [
             [editor, ui.morph.value(), subject]
@@ -3082,7 +3082,7 @@ db.entity.editor.submit(
         db.transact(_, [
             [real, db.schema(), ui.morph()]
             [real, ui.morph.value(), []]
-            [real, ui.morph.view(), value.view()]
+            [real, ui.morph.view(), value()]
             [real, ui.morph.position(), point(0.0, 0.0)]
             [real, ui.morph.size(), size(96.0, 16.0)]
             [real, ui.morph.parent(), board]
@@ -3200,7 +3200,7 @@ db.entity.editor.press(
     end
 
     test()::
-        rows0 = [["ui.morph.value(\"alpha\")", 9, 9], ["ui.morph.view(value.view())", 0, 0]]
+        rows0 = [["ui.morph.value(\"alpha\")", 9, 9], ["ui.morph.view(value())", 0, 0]]
         db.entity.editor.press([rows1, f1], rows0, ui.position(60.0, 30.0), 60.0)
         test.eq(f1, 0)
         list.at(r1, rows1, 0)
@@ -9093,7 +9093,7 @@ string.parse.value(
     db.schema(predicate.builtin())
 
     test()::
-        string.parse.value(r, "ui.screen.navigate(value.view(), {})")
+        string.parse.value(r, "ui.screen.navigate(value(), {})")
         ok(v) = r
         box(v)
         string.render(src, v)
@@ -12679,7 +12679,7 @@ ui.layout(
     end
 
     test()::
-        // the plain vertical stack: pack extent, gap 0 -- the value.view shape
+        // the plain vertical stack: pack extent, gap 0 -- the value shape
         ui.layout(out, {}, [
             ui.section({ui.section.size() => ui.size(40.0, 10.0)}, [])
             ui.section({ui.section.size() => ui.size(40.0, 20.0)}, [])
@@ -16812,20 +16812,7 @@ value(
             "."
         ])
         text.para([
-            "The top type expression: every value conforms to ",
-            text.link(value()),
-            "."
-        ])
-    ])
-    db.schema(db.schema())
-    db.schema.extends(db.type())
-)
-
-value.view(
-    db.id("01a2416c-141a-71ff-9984-750aa210f684")
-    db.doc([
-        text.para([
-            "The standard value view: a view of any value -- the universal sibling of ",
+            "The standard value: a view of any value -- the universal sibling of ",
             text.link(db.entity()),
             " and the schema-specific views (",
             text.link(db.query()),
@@ -16869,14 +16856,22 @@ value.view(
             " in its band's local frame (",
             text.code("ui.doc.style.body"),
             ", the wrapper ",
-            text.link(value.view.lines()),
+            text.link(value.lines()),
             ") -- and ",
             text.code("ui.layout"),
             " stacks the bands at gap 0 (",
             text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
             "), growing downward under the unchanged full-bleed card -- no auto-resize, the frame clips."
         ])
+        text.para([
+            "The top type expression: every value conforms to ",
+            text.link(value()),
+            "."
+        ])
     ])
+    db.schema(db.schema())
+    db.schema.extends(db.type())
+
     db.schema(ui.view())
     ui.view.of(value())
 
@@ -16885,7 +16880,7 @@ value.view(
         db.datom(morph, ui.morph.value(), val)
         string.render.pretty(pretty, val, w - 8.0, ui.doc.style.body())
         string.split(lines, pretty, "\n")
-        value.view.lines(line_secs, lines, w)
+        value.lines(line_secs, lines, w)
         ui.layout(stacked, {ui.section.size() => ui.size(w, h)}, line_secs)
         list.append(
             kids,
@@ -16913,13 +16908,13 @@ value.view(
         test.screen(screen, board, 280.0, 140.0)
         uuid.now(morph)
         db.transact(_, [
-            [morph, ui.morph.view(), value.view()]
+            [morph, ui.morph.view(), value()]
             [morph, ui.morph.position(), point(10.0, 10.0)]
             [morph, ui.morph.size(), size(240.0, 40.0)]
             [morph, ui.morph.parent(), board]
             [morph, ui.morph.value(), "just a string"]
         ])
-        db.datom(value.view(), ui.view.render(), rclause)
+        db.datom(value(), ui.view.render(), rclause)
         apply([tree, morph], rclause)
         ui.section(props, kids) = tree
         kids = [bg, stacked]
@@ -16945,7 +16940,7 @@ value.view(
         // not the source order the literal wrote
         uuid.now(m2)
         db.transact(_, [
-            [m2, ui.morph.view(), value.view()]
+            [m2, ui.morph.view(), value()]
             [m2, ui.morph.position(), point(10.0, 60.0)]
             [m2, ui.morph.size(), size(240.0, 40.0)]
             [m2, ui.morph.parent(), board]
@@ -16961,7 +16956,7 @@ value.view(
         // subject: the same box a schema-specific view presents
         uuid.now(m3)
         db.transact(_, [
-            [m3, ui.morph.view(), value.view()]
+            [m3, ui.morph.view(), value()]
             [m3, ui.morph.position(), point(10.0, 110.0)]
             [m3, ui.morph.size(), size(240.0, 40.0)]
             [m3, ui.morph.parent(), board]
@@ -16979,7 +16974,7 @@ value.view(
         // multi-line machinery here
         uuid.now(m4)
         db.transact(_, [
-            [m4, ui.morph.view(), value.view()]
+            [m4, ui.morph.view(), value()]
             [m4, ui.morph.position(), point(10.0, 160.0)]
             [m4, ui.morph.size(), size(96.0, 80.0)]
             [m4, ui.morph.parent(), board]
@@ -17011,12 +17006,12 @@ value.view(
     end
 )
 
-value.view.lines(
+value.lines(
     db.id("01a243db-41ca-70ed-857c-415150d1c2d3")
     db.doc([
         text.para([
             "The line-band wrapper: ",
-            text.code("value.view.lines(out, lines, w)"),
+            text.code("value.lines(out, lines, w)"),
             " wraps ",
             text.link(string.render.pretty()),
             "'s output lines, one per list item, in a 14-logical-pixel band section (",
@@ -17055,7 +17050,7 @@ value.view.lines(
     end
 
     test()::
-        value.view.lines(bands, ["string.concat(", "  \"a\",", "  \"b\",", ")"], 96.0)
+        value.lines(bands, ["string.concat(", "  \"a\",", "  \"b\",", ")"], 96.0)
         list.length(4, bands)
         bands = [b1, b2, _, _]
         b1 = ui.section(p1, [t1])
@@ -17068,7 +17063,7 @@ value.view.lines(
         test.eq(tp1_style, ui.doc.style.body())
         b2 = ui.section(_, [t2])
         t2 = ui.text(_, "  \"a\",")
-        value.view.lines(none, [], 96.0)
+        value.lines(none, [], 96.0)
         test.eq(none, [])
     end
 )
@@ -17173,11 +17168,11 @@ value.editor.text(
     test()::
         uuid.now(e)
         db.transact(_, [
-            [e, ui.morph.value(), ui.screen.navigate(value.view(), {})]
+            [e, ui.morph.value(), ui.screen.navigate(value(), {})]
             [e, ui.morph.view(), value.editor()]
         ])
         value.editor.text(derived, e)
-        test.eq("ui.screen.navigate(value.view(), {})", derived)
+        test.eq("ui.screen.navigate(value(), {})", derived)
         db.transact(_, [[e, value.editor.buffer(), "[1, 2]"]])
         value.editor.text(buffered, e)
         test.eq("[1, 2]", buffered)
@@ -17382,7 +17377,7 @@ value.editor(
     db.doc([
         text.para([
             "The standard value editor: a view of any value -- the universal editor sibling of ",
-            text.link(value.view()),
+            text.link(value()),
             "'s read-only presentation. One editable line: the value's source form (",
             text.link(value.editor.text()),
             "'s derivation) in ",

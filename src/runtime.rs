@@ -5149,7 +5149,7 @@ mod tests {
         let value_btn = id(&d.machine, "demo.morph.gallery.value.select.value").expect("ident");
         let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
         let entity_view = id(&d.machine, "db.entity").expect("ident");
-        let value_view = id(&d.machine, "value.view").expect("ident");
+        let value_view = id(&d.machine, "value").expect("ident");
         let view_of = |d: &Driver| -> uuid::Uuid {
             d.machine
                 .checkout
@@ -5250,7 +5250,7 @@ mod tests {
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
         let picker_view = id(&d.machine, "demo.view.picker").expect("ident");
         let shape_view = id(&d.machine, "demo.shape").expect("ident");
-        let value_view = id(&d.machine, "value.view").expect("ident");
+        let value_view = id(&d.machine, "value").expect("ident");
         let select = id(&d.machine, "ui.screen.select").expect("ident");
         let schema_attr = id(&d.machine, "db.schema").expect("ident");
         let view_schema = id(&d.machine, "ui.view").expect("ident");
@@ -5307,7 +5307,7 @@ mod tests {
         assert_eq!(view_of(&d, target), shape_view, "the target untouched");
 
         // The row click: for a string value the fitting rows are exactly the
-        // value() declarers in EAVT entity order; value.view's band is the
+        // value() declarers in EAVT entity order; value's band is the
         // count of fitting views ordered before it, past the 4-pixel pad.
         let view_ref = Value::box_(view_schema, Vec::new());
         let value_ref = Value::box_(value_schema, Vec::new());
@@ -5328,7 +5328,7 @@ mod tests {
         let idx = rows
             .iter()
             .position(|v| *v == value_view)
-            .expect("value.view fits the string");
+            .expect("value fits the string");
         let y = 4.0 + 14.0 * idx as f64 + 7.0;
         let frame = d.frame_of[&picker_morph];
         let delivered = d
@@ -5341,7 +5341,7 @@ mod tests {
         d.render().expect("render");
 
         // The transform: the picker became the target's value under
-        // value.view; the target keeps its own presentation; selection
+        // value; the target keeps its own presentation; selection
         // stayed (view as iterates).
         assert_eq!(
             view_of(&d, picker_morph),

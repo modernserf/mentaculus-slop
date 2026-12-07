@@ -1505,7 +1505,7 @@ fn glossary_entry_count() {
     // attrs) and test.view.row_sections (its row walk, the fail rows'
     // second band), and the two marker styles ui.style.pass/ui.style.fail
     // (drawn swatches — the bundled face has no check/cross glyphs)
-    // 1 more for the standard value view: value.view (any value as one
+    // 1 more for the standard value view: value (any value as one
     // string.render line — the universal fallback the more specific views
     // refine; the values gallery board's flip common denominator)
     // 9 more for ADR-0075, the bitmap values: bitmap (the attrs-only schema,
@@ -1538,7 +1538,7 @@ fn glossary_entry_count() {
     // 2 more for ADR-0077, the multi-line pretty-printing: string.render.pretty
     // (the layout sibling of string.render breaking the canonical form at
     // composite delimiters against a pixel width measured in a caller-chosen
-    // style's face) and value.view.lines (the line-band walk its value.view
+    // style's face) and value.lines (the line-band walk its value
     // consumer stacks the bands with)
     // 19 more for ADR-0078, faces as database content: the ui.font family
     // schema (and its instance-reference attr pun) with ui.font.default,
@@ -1568,7 +1568,7 @@ fn glossary_entry_count() {
     // gap), its three params attrs (ui.layout.direction/gap/justify), the
     // ui.direction and ui.justify enum case families (two schema + four
     // case entries), and ui.element.size (the child-size extractor throwing
-    // on sizeless children); value.view.lines and test.view.row_sections
+    // on sizeless children); value.lines and test.view.row_sections
     // reshape in place -- wrap-and-build, not position -- so the count
     // carries no refactor line for them
     // 1 more for ADR-0081, the source view's measured columns and pretty
@@ -1619,7 +1619,7 @@ fn glossary_entry_count() {
     // count carries no refactor line for them
     assert_eq!(
         entries.len(),
-        523,
+        522,
         "glossary entry count changed; update this test deliberately"
     );
 }
@@ -2191,7 +2191,7 @@ uuid.now(subject)
 uuid.now(e)
 db.transact(_, [
     [subject, ui.morph.value(), "alpha"]
-    [subject, ui.morph.view(), value.view()]
+    [subject, ui.morph.view(), value()]
 ])
 db.transact(_, [
     [e, ui.morph.value(), subject]

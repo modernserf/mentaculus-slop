@@ -1684,7 +1684,7 @@ demo.morph.view.as(
         uuid.now(pk)
         db.transact(_, [
             [target, ui.morph.value(), "hi"]
-            [target, ui.morph.view(), value.view()]
+            [target, ui.morph.view(), value()]
             [target, ui.morph.parent(), s]
         ])
         db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
@@ -3055,7 +3055,7 @@ demo.view.picker(
         uuid.now(morph)
         db.transact(_, [
             [target, ui.morph.value(), "hello"]
-            [target, ui.morph.view(), value.view()]
+            [target, ui.morph.view(), value()]
             [target, ui.morph.parent(), b]
             [morph, ui.morph.value(), target]
             [morph, ui.morph.view(), demo.view.picker()]
@@ -3100,9 +3100,9 @@ demo.view.picker(
         ui.text(_, tstr) = text_el
         test.eq(fname, tstr)
         // the row click transforms the picker into the target's value under
-        // the clicked view -- value.view's band found through the same
+        // the clicked view -- value's band found through the same
         // enumeration order the render ran
-        before = [1 for list.member(view, cands), ord.cmp(o, view, value.view()), o = ord.lt()]
+        before = [1 for list.member(view, cands), ord.cmp(o, view, value()), o = ord.lt()]
         list.length(nbefore, before)
         yclick = 4.0 + 14.0 * nbefore + 7.0
         // the handler's read pipeline replays to the same row: the pure
@@ -3113,11 +3113,11 @@ demo.view.picker(
         // decline silently)
         cands2 = [view for db.datom(view, db.schema(), ui.view()), db.datom(view, ui.view.of(), _), ui.view.fits(view, "hello")]
         db.query.row_at(chosen2, cands2, yclick - 4.0)
-        test.eq(value.view(), chosen2)
-        test.ok(db.datom(target, ui.morph.view(), value.view()))
+        test.eq(value(), chosen2)
+        test.ok(db.datom(target, ui.morph.view(), value()))
         test.ok(db.datom(target, ui.morph.value(), "hello"))
         // the target untouched -- spawn-a-presentation, never re-pointing
-        test.ok(db.datom(target, ui.morph.view(), value.view()))
+        test.ok(db.datom(target, ui.morph.view(), value()))
         test.ok(db.datom(target, ui.morph.value(), "hello"))
     end
 )
@@ -3236,31 +3236,31 @@ demo.view.as.apply(
         uuid.now(picker)
         db.transact(_, [
             [target, ui.morph.value(), "hello"]
-            [target, ui.morph.view(), value.view()]
+            [target, ui.morph.view(), value()]
             [target, ui.morph.parent(), s]
             [picker, ui.morph.value(), target]
             [picker, ui.morph.view(), demo.view.picker()]
             [picker, ui.morph.parent(), s]
         ])
         db.datom(demo.view.as.apply(), db.command.batch(), clause)
-        apply([batch, picker, value.view()], clause)
+        apply([batch, picker, value()], clause)
         test.eq(
             [
                 [db.op.retract(), picker, ui.morph.value(), target]
                 [db.op.assert(), picker, ui.morph.value(), "hello"]
                 [db.op.retract(), picker, ui.morph.view(), demo.view.picker()]
-                [db.op.assert(), picker, ui.morph.view(), value.view()]
+                [db.op.assert(), picker, ui.morph.view(), value()]
             ],
             batch
         )
-        db.command.execute(_, demo.view.as.apply(picker, value.view()))
+        db.command.execute(_, demo.view.as.apply(picker, value()))
         test.ok(db.datom(picker, ui.morph.value(), "hello"))
-        test.ok(db.datom(picker, ui.morph.view(), value.view()))
+        test.ok(db.datom(picker, ui.morph.view(), value()))
         // the fits guard: an unfitting chosen declines (a db.command()
         // declaration cannot render a string)
         test.fail(db.command.execute(_, demo.view.as.apply(picker, db.command())))
         // the target untouched
-        test.ok(db.datom(target, ui.morph.view(), value.view()))
+        test.ok(db.datom(target, ui.morph.view(), value()))
         test.ok(db.datom(target, ui.morph.value(), "hello"))
     end
 )
@@ -3348,7 +3348,7 @@ demo.view.set(
             "). The values gallery's three-way select is three standard ",
             text.code("db.command"),
             " buttons, each carrying the command complete -- the specimen named, the presentation chosen -- walking one value through its source text (",
-            text.link(value.view()),
+            text.link(value()),
             "), its datoms (",
             text.link(db.entity()),
             "), and its vocabulary's own presentation (",
@@ -3381,28 +3381,28 @@ demo.view.set(
     test()::
         uuid.now(m)
         uuid.now(bare)
-        db.transact(_, [[m, ui.morph.view(), value.view()]])
+        db.transact(_, [[m, ui.morph.view(), value()]])
         db.datom(demo.view.set(), db.command.batch(), clause)
         apply([batch, m, db.entity()], clause)
         test.eq(
             [
-                [db.op.retract(), m, ui.morph.view(), value.view()]
+                [db.op.retract(), m, ui.morph.view(), value()]
                 [db.op.assert(), m, ui.morph.view(), db.entity()]
             ],
             batch
         )
         db.command.execute(_, demo.view.set(m, db.query()))
         test.ok(db.datom(m, ui.morph.view(), db.query()))
-        db.command.execute(_, demo.view.set(m, value.view()))
-        test.ok(db.datom(m, ui.morph.view(), value.view()))
-        test.fail(db.command.execute(_, demo.view.set(bare, value.view())))
+        db.command.execute(_, demo.view.set(m, value()))
+        test.ok(db.datom(m, ui.morph.view(), value()))
+        test.fail(db.command.execute(_, demo.view.set(bare, value())))
         // the no-op suppression: setting the view the morph already has
         // expands to the empty batch -- the same-EAV retract/assert pair
         // nets to absence, so the no-op must not be spelled (ADR-0059)
-        apply([noop, m, value.view()], clause)
+        apply([noop, m, value()], clause)
         test.eq([], noop)
-        db.command.execute(_, demo.view.set(m, value.view()))
-        test.ok(db.datom(m, ui.morph.view(), value.view()))
+        db.command.execute(_, demo.view.set(m, value()))
+        test.ok(db.datom(m, ui.morph.view(), value()))
     end
 )
 
@@ -4397,7 +4397,7 @@ demo.morph.gallery.test.specimen(
 )
 
 // The editors gallery: the same example entity walked through its four
-// presentations -- the value's source text (value.view), the editable
+// presentations -- the value's source text (value), the editable
 // value line (value.editor), the datom table (db.entity, its db.id
 // identity row first), and the editable row table with the add/save/reset
 // bar (db.entity.editor) -- the ADR-0082 editors' living documentation
@@ -4436,7 +4436,7 @@ demo.morph.gallery.editors.caption(
     db.doc([
         text.para([
             "One entity, four presentations: ",
-            text.link(value.view()),
+            text.link(value()),
             " and ",
             text.link(db.entity()),
             " read it; ",
@@ -4462,10 +4462,10 @@ demo.morph.gallery.editors.caption(
     ])
 )
 
-demo.morph.gallery.editors.value.view(
+demo.morph.gallery.editors.value(
     db.id("01a2400a-0000-7000-8000-0000000000f3")
-    db.doc("value.view: the entity ref's source form")
-    ui.morph.view(value.view())
+    db.doc("value: the entity ref's source form")
+    ui.morph.view(value())
     ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(200.0, 18.0))
     ui.morph.parent(demo.board.gallery.editors())
@@ -4505,7 +4505,7 @@ demo.morph.gallery.editors.entity.editor(
 // The values gallery: the universal value view's catalog page -- the value
 // kinds as static variants, and the live specimen (the board's own stored
 // query) walked through its three presentations by the select buttons:
-// source text (value.view), datom table (db.entity), listing
+// source text (value), datom table (db.entity), listing
 // (db.query). Each morph's bare-string db.doc is its row label, so
 // the listing presentation reads as the page's index (ADR-0060's fallback;
 // ADR-0065's stored-state discipline: the flip is command-driven, one
@@ -4517,7 +4517,7 @@ demo.board.gallery.value(
             "The values gallery (",
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
             "): the universal value view's catalog page -- the value kinds as static variants, and the live specimen walked through its three presentations by the select buttons: source text (",
-            text.link(value.view()),
+            text.link(value()),
             "), datom table (",
             text.link(db.entity()),
             "), listing (",
@@ -4538,7 +4538,7 @@ demo.morph.gallery.value.caption(
     ui.morph.size(size(232.0, 136.0))
     ui.morph.parent(demo.board.gallery.value())
     ui.morph.value([
-        text.heading(["value.view"])
+        text.heading(["value"])
         text.para([
             "The universal value view: any value as one line of canonical source text -- the fallback every value carries. The kinds at the right; below, the live specimen and the select that walks it through its three presentations."
         ])
@@ -4548,7 +4548,7 @@ demo.morph.gallery.value.caption(
 demo.morph.gallery.value.string(
     db.id("01a2416c-8708-76d5-9224-139a484a491a")
     db.doc("string")
-    ui.morph.view(value.view())
+    ui.morph.view(value())
     ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(240.0, 40.0))
     ui.morph.parent(demo.board.gallery.value())
@@ -4558,7 +4558,7 @@ demo.morph.gallery.value.string(
 demo.morph.gallery.value.list(
     db.id("01a2416c-8708-76d5-9224-139bb7bd4b41")
     db.doc("list")
-    ui.morph.view(value.view())
+    ui.morph.view(value())
     ui.morph.position(point(280.0, 80.0))
     ui.morph.size(size(240.0, 40.0))
     ui.morph.parent(demo.board.gallery.value())
@@ -4568,7 +4568,7 @@ demo.morph.gallery.value.list(
 demo.morph.gallery.value.map(
     db.id("01a2416c-8708-76d5-9224-139c05579179")
     db.doc("map")
-    ui.morph.view(value.view())
+    ui.morph.view(value())
     ui.morph.position(point(280.0, 136.0))
     ui.morph.size(size(240.0, 40.0))
     ui.morph.parent(demo.board.gallery.value())
@@ -4578,7 +4578,7 @@ demo.morph.gallery.value.map(
 demo.morph.gallery.value.specimen(
     db.id("01a2416c-8708-76d5-9224-139d633aa836")
     db.doc("the specimen")
-    ui.morph.view(value.view())
+    ui.morph.view(value())
     ui.morph.position(point(24.0, 184.0))
     ui.morph.size(size(240.0, 96.0))
     ui.morph.parent(demo.board.gallery.value())
@@ -4592,7 +4592,7 @@ demo.morph.gallery.value.select.value(
     ui.morph.position(point(24.0, 296.0))
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.gallery.value())
-    ui.morph.value(demo.view.set(demo.morph.gallery.value.specimen(), value.view()))
+    ui.morph.value(demo.view.set(demo.morph.gallery.value.specimen(), value()))
     db.command.label("value")
 )
 
@@ -5368,7 +5368,7 @@ demo.board.gallery.pretty(
             "): ",
             text.link(string.render.pretty()),
             "'s break thresholds at graduated widths -- one specimen per kind (a nested list, a map, a long string) presented in ",
-            text.link(value.view()),
+            text.link(value()),
             " morphs that narrow down the rows, so the width where flat turns to broken is visible side by side: minimal per node (an item that fits its reduced width stays flat), tokens atomic (the long string overflows and clips, never splits)."
         ])
     ])
@@ -5393,7 +5393,7 @@ demo.morph.gallery.pretty.caption(
     ui.morph.value([
         text.heading(["string.render.pretty"])
         text.para([
-            "The layout sibling of string.render: the canonical form, flat when it fits the caller-chosen style's measured width, one item per line at two-space indents otherwise. value.view consumes it at the frame's text width (w - 8.0)."
+            "The layout sibling of string.render: the canonical form, flat when it fits the caller-chosen style's measured width, one item per line at two-space indents otherwise. value consumes it at the frame's text width (w - 8.0)."
         ])
     ])
 )
@@ -5401,7 +5401,7 @@ demo.morph.gallery.pretty.caption(
 demo.morph.gallery.pretty.list.flat(
     db.id("01a243de-bed2-73ee-845e-564e03225713")
     db.doc("nested list, 280 wide -- flat")
-    ui.morph.view(value.view())
+    ui.morph.view(value())
     ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(280.0, 40.0))
     ui.morph.parent(demo.board.gallery.pretty())
@@ -5411,7 +5411,7 @@ demo.morph.gallery.pretty.list.flat(
 demo.morph.gallery.pretty.list.three(
     db.id("01a243de-bed2-73ee-845e-564ff2b8863b")
     db.doc("nested list, 164 wide -- the outer list breaks, its item fits")
-    ui.morph.view(value.view())
+    ui.morph.view(value())
     ui.morph.position(point(280.0, 80.0))
     ui.morph.size(size(164.0, 56.0))
     ui.morph.parent(demo.board.gallery.pretty())
@@ -5421,7 +5421,7 @@ demo.morph.gallery.pretty.list.three(
 demo.morph.gallery.pretty.list.seven(
     db.id("01a243de-bed2-73ee-845e-56501d2125bf")
     db.doc("nested list, 140 wide -- the item breaks in turn")
-    ui.morph.view(value.view())
+    ui.morph.view(value())
     ui.morph.position(point(280.0, 152.0))
     ui.morph.size(size(140.0, 112.0))
     ui.morph.parent(demo.board.gallery.pretty())
@@ -5431,7 +5431,7 @@ demo.morph.gallery.pretty.list.seven(
 demo.morph.gallery.pretty.map.flat(
     db.id("01a243de-bed2-73ee-845e-5651f5a5119d")
     db.doc("map, 240 wide -- flat")
-    ui.morph.view(value.view())
+    ui.morph.view(value())
     ui.morph.position(point(280.0, 280.0))
     ui.morph.size(size(240.0, 40.0))
     ui.morph.parent(demo.board.gallery.pretty())
@@ -5441,7 +5441,7 @@ demo.morph.gallery.pretty.map.flat(
 demo.morph.gallery.pretty.map.pairs(
     db.id("01a243de-bed2-73ee-845e-5652726a3938")
     db.doc("map, 184 wide -- one pair per line, the pairs stay flat")
-    ui.morph.view(value.view())
+    ui.morph.view(value())
     ui.morph.position(point(280.0, 336.0))
     ui.morph.size(size(184.0, 72.0))
     ui.morph.parent(demo.board.gallery.pretty())
@@ -5451,7 +5451,7 @@ demo.morph.gallery.pretty.map.pairs(
 demo.morph.gallery.pretty.map.hang(
     db.id("01a243de-bed2-73ee-845e-565399d69d3c")
     db.doc("map, 164 wide -- the wide pair's value hangs from the arrow")
-    ui.morph.view(value.view())
+    ui.morph.view(value())
     ui.morph.position(point(280.0, 424.0))
     ui.morph.size(size(164.0, 112.0))
     ui.morph.parent(demo.board.gallery.pretty())
@@ -5461,7 +5461,7 @@ demo.morph.gallery.pretty.map.hang(
 demo.morph.gallery.pretty.string.flat(
     db.id("01a243de-bed2-73ee-845e-56547d5539f6")
     db.doc("long string, 240 wide -- flat")
-    ui.morph.view(value.view())
+    ui.morph.view(value())
     ui.morph.position(point(24.0, 208.0))
     ui.morph.size(size(240.0, 40.0))
     ui.morph.parent(demo.board.gallery.pretty())
@@ -5471,7 +5471,7 @@ demo.morph.gallery.pretty.string.flat(
 demo.morph.gallery.pretty.string.clip(
     db.id("01a243de-bed2-73ee-845e-5655cc1e943f")
     db.doc("long string, 160 wide -- tokens are atomic: overflow, the frame clips")
-    ui.morph.view(value.view())
+    ui.morph.view(value())
     ui.morph.position(point(24.0, 264.0))
     ui.morph.size(size(160.0, 40.0))
     ui.morph.parent(demo.board.gallery.pretty())

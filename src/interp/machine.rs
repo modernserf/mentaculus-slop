@@ -1943,7 +1943,7 @@ impl Machine {
             ("string.render", 2) => builtins::string_render(self, args, cont),
             // The pretty sibling (ADR-0077): the layout walk over the
             // canonical form against a pixel width measured in the
-            // caller-chosen style's face — value.view's stacked-line
+            // caller-chosen style's face — value's stacked-line
             // presentation, presentation only.
             ("string.render.pretty", 4) => builtins::string_render_pretty(self, args, cont),
             // The font vocabulary (glossary font.*, ADR-0078 decision 3):
