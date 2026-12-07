@@ -1779,7 +1779,7 @@ db.command.view(
                     ui.rect.style() => ui.style.button()
                 })
                 ui.text({
-                    ui.text.position() => ui.position(8.0, 8.0)
+                    ui.text.position() => ui.position(9.0, 7.0)
                     ui.text.style() => ui.style.button.label()
                 }, s)
             ]
@@ -15298,7 +15298,7 @@ ui.style.button(
     ui.style.stroke_color(color.foreground())
     ui.style.stroke_width(1.0)
     ui.style.fill_color(color.background())
-    ui.style.corner_radius([4.0, 4.0])
+    ui.style.corner_radius([9.0, 9.0])
 )
 
 ui.style.button.label(

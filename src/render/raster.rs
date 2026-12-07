@@ -10,6 +10,14 @@
 //!   shape's logical region. Half-open intervals (`[x0, x1)`) throughout, so
 //!   abutting shapes never double-paint a seam. No antialiasing — the
 //!   aesthetic is chunky logical pixels (`ui.position`'s gloss).
+//! - **Quantized corners.** Rounded-rect corners stair-step on the *logical*
+//!   pixel grid: the ellipse is sampled at the center of the enclosing
+//!   logical cell (lattice anchored at the shape's own corner apex), so the
+//!   staircase is a property of the shape, not of the device scale — the
+//!   same corner profile at 1:1 and 4:1, each step exactly k× device
+//!   pixels. (The retrofantastical corner as a chunky glyph; the analytic
+//!   curve refines with zoom and reads anti-aliased-adjacent, against the
+//!   aesthetic.)
 //! - **Line stroke = swept pen (outset).** The stroke of width `w` is the
 //!   union of `w × w` squares whose top-left corners travel from `from` to
 //!   `to` — the classic pen that hangs below-and-right of its point, and the
@@ -672,8 +680,17 @@ fn sanitize_radius(radius: Option<(f64, f64)>, size: Size) -> Option<(f64, f64)>
     Some((rx.min(size.w / 2.0), ry.min(size.h / 2.0)))
 }
 
-/// Rounded-rect membership for a logical point: core box, else the elliptical
-/// corner test (`dx² + dy² ≤ 1` in normalized corner coordinates).
+/// Rounded-rect membership for a logical point: core box, else the
+/// *quantized* elliptical corner test — the ellipse (`dx² + dy² ≤ 1` in
+/// normalized corner coordinates) sampled at the center of the sample's
+/// enclosing logical cell, the cell lattice anchored at the shape's own
+/// corner apex. The staircase therefore depends only on the shape's corner
+/// region, never on the device scale: an integer-aligned shape paints the
+/// same corner profile at every zoom (scale k is the exact k× expansion of
+/// scale 1 — the golden suite's covariance contract), and a fractional
+/// origin drags its whole lattice with it rather than re-sampling the curve
+/// finer. Edges and the core box stay continuous; only the corner
+/// quadrants quantize.
 fn inside_rounded(x: f64, y: f64, r: &PlaneRect, radius: Option<(f64, f64)>) -> bool {
     if !r.contains(x, y) {
         return false;
@@ -688,10 +705,29 @@ fn inside_rounded(x: f64, y: f64, r: &PlaneRect, radius: Option<(f64, f64)>) -> 
     if (x >= core_x0 && x < core_x1) || (y >= core_y0 && y < core_y1) {
         return true;
     }
-    let qx = if x < core_x0 { core_x0 } else { core_x1 };
-    let qy = if y < core_y0 { core_y0 } else { core_y1 };
-    let dx = (x - qx) / rx;
-    let dy = (y - qy) / ry;
+    // One corner quadrant (the bands don't overlap — `sanitize_radius`
+    // clamps to half-size): snap the sample to its logical cell's center,
+    // measured inward from the apex edges, then the usual ellipse test.
+    let left = x < core_x0;
+    let top = y < core_y0;
+    let (ax, ay) = (
+        if left { r.x0 } else { r.x1 },
+        if top { r.y0 } else { r.y1 },
+    );
+    let sx = if left {
+        ax + (x - ax).floor() + 0.5
+    } else {
+        ax - (ax - x).floor() - 0.5
+    };
+    let sy = if top {
+        ay + (y - ay).floor() + 0.5
+    } else {
+        ay - (ay - y).floor() - 0.5
+    };
+    let qx = if left { core_x0 } else { core_x1 };
+    let qy = if top { core_y0 } else { core_y1 };
+    let dx = (sx - qx) / rx;
+    let dy = (sy - qy) / ry;
     dx * dx + dy * dy <= 1.0
 }
 
@@ -882,6 +918,171 @@ mod tests {
         assert!(!hits.contains(&(7, 0)));
         // the ellipse profile leaves mid-edge pixels in
         assert!(hits.contains(&(0, 3)) || hits.contains(&(0, 4)));
+    }
+
+    #[test]
+    fn rounded_corner_profile_pins_the_staircase() {
+        // The quantized ellipse is a per-row inset profile on the logical
+        // grid. Radius (4,4) on an 8×8 rect samples to insets [2,1,0,0] per
+        // corner quadrant — cell-center sampling, not curve rounding.
+        let mut fb = Framebuffer::new(8, 8);
+        let mut warns = Vec::new();
+        painter(&mut fb, 1, &mut warns).fill_rect(
+            Point::new(0.0, 0.0),
+            Size::new(8.0, 8.0),
+            Color::Rgba(BLACK),
+            None,
+            Some((4.0, 4.0)),
+        );
+        let hits = mask(&fb, BLACK);
+        let row = |j: u32, x0: u32, x1: u32| {
+            (x0..x1).all(|i| hits.contains(&(i, j)))
+                && !(0..8u32).any(|i| (i < x0 || i >= x1) && hits.contains(&(i, j)))
+        };
+        assert!(row(0, 2, 6));
+        assert!(row(1, 1, 7));
+        for j in 2..6u32 {
+            assert!(row(j, 0, 8));
+        }
+        assert!(row(6, 1, 7));
+        assert!(row(7, 2, 6));
+        assert_eq!(hits.len(), 4 + 6 + 8 * 4 + 6 + 4);
+
+        // Radius 6 (the demo card's): insets [4,2,1,1,0,0] — the top row
+        // cuts deepest, the profile tails off gently. Pinned because this is
+        // the corner the whole UI actually shows.
+        let mut fb = Framebuffer::new(20, 20);
+        let mut warns = Vec::new();
+        painter(&mut fb, 1, &mut warns).fill_rect(
+            Point::new(0.0, 0.0),
+            Size::new(20.0, 20.0),
+            Color::Rgba(BLACK),
+            None,
+            Some((6.0, 6.0)),
+        );
+        let hits = mask(&fb, BLACK);
+        let insets = [4u32, 2, 1, 1, 0, 0];
+        for (j, inset) in insets.iter().enumerate() {
+            let (j, inset) = (j as u32, *inset);
+            assert!(hits.contains(&(inset, j)), "row {j} starts at {inset}");
+            if inset > 0 {
+                assert!(!hits.contains(&(inset - 1, j)), "row {j} cut at {inset}");
+            } else {
+                assert!(hits.contains(&(0, j)), "row {j} reaches the edge");
+            }
+            // mirror symmetry across both axes
+            assert!(hits.contains(&(20 - 1 - inset, j)));
+            assert!(!hits.contains(&(20 - inset, j)));
+            assert!(hits.contains(&(inset, 20 - 1 - j)));
+            if inset > 0 {
+                assert!(!hits.contains(&(inset - 1, 20 - 1 - j)));
+            } else {
+                assert!(hits.contains(&(0, 20 - 1 - j)));
+            }
+        }
+    }
+
+    #[test]
+    fn rounded_rects_paint_as_the_kx_expansion_of_scale_1() {
+        // The corner staircase is defined on the logical grid, so zooming
+        // replays the same profile at k× device size — the covariance the
+        // golden suite asserts for text, now for corners too (fill and
+        // stroke, the stroke's inner lattice riding the outer's because the
+        // stroke width is a whole number of logical pixels here).
+        let cases: [(&str, u32, f64, f64, Option<(f64, f64)>); 3] = [
+            ("fill r4", 0, 8.0, 0.0, Some((4.0, 4.0))),
+            ("fill r6", 1, 20.0, 0.0, Some((6.0, 6.0))),
+            ("fill sharp", 2, 9.0, 0.0, None),
+        ];
+        for (name, id, w, _y, radius) in cases {
+            let mut base = Framebuffer::new(24, 24);
+            let mut warns = Vec::new();
+            painter(&mut base, 1, &mut warns).fill_rect(
+                Point::new(2.0, 2.0 + 24.0 * id as f64),
+                Size::new(w, w),
+                Color::Rgba(BLACK),
+                None,
+                radius,
+            );
+            for k in [2u32, 3, 4] {
+                let mut fb = Framebuffer::new(24 * k, 24 * k);
+                let mut warns = Vec::new();
+                painter(&mut fb, k, &mut warns).fill_rect(
+                    Point::new(2.0, 2.0 + 24.0 * id as f64),
+                    Size::new(w, w),
+                    Color::Rgba(BLACK),
+                    None,
+                    radius,
+                );
+                for j in 0..fb.height {
+                    for i in 0..fb.width {
+                        assert_eq!(
+                            fb.pixel(i, j),
+                            base.pixel(i / k, j / k),
+                            "{name} at ({i},{j}) scale {k}"
+                        );
+                    }
+                }
+            }
+        }
+
+        let mut base = Framebuffer::new(24, 24);
+        let mut warns = Vec::new();
+        painter(&mut base, 1, &mut warns).stroke_rect(
+            Point::new(2.0, 2.0),
+            Size::new(20.0, 20.0),
+            2.0,
+            Color::Rgba(BLACK),
+            None,
+            Some((6.0, 6.0)),
+        );
+        for k in [2u32, 3, 4] {
+            let mut fb = Framebuffer::new(24 * k, 24 * k);
+            let mut warns = Vec::new();
+            painter(&mut fb, k, &mut warns).stroke_rect(
+                Point::new(2.0, 2.0),
+                Size::new(20.0, 20.0),
+                2.0,
+                Color::Rgba(BLACK),
+                None,
+                Some((6.0, 6.0)),
+            );
+            for j in 0..fb.height {
+                for i in 0..fb.width {
+                    assert_eq!(
+                        fb.pixel(i, j),
+                        base.pixel(i / k, j / k),
+                        "stroke at ({i},{j}) scale {k}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fractional_origin_anchors_the_corner_lattice_to_the_shape() {
+        // The staircase's lattice hangs off the shape's own corner apex, so
+        // a fractional origin translates the whole corner glyph instead of
+        // re-sampling the curve: at x0 = 0.75 the top row's cells shift one
+        // lattice step right (device columns [3,7), not [2,6)).
+        let mut fb = Framebuffer::new(10, 2);
+        let mut warns = Vec::new();
+        painter(&mut fb, 1, &mut warns).fill_rect(
+            Point::new(0.75, 0.0),
+            Size::new(8.0, 8.0),
+            Color::Rgba(BLACK),
+            None,
+            Some((4.0, 4.0)),
+        );
+        let hits = mask(&fb, BLACK);
+        assert!(!hits.contains(&(2, 0)) && !hits.contains(&(7, 0)));
+        assert!(hits.contains(&(3, 0)) && hits.contains(&(6, 0)));
+        // ...while the shape-relative profile is unchanged: 4 cells wide.
+        assert_eq!(
+            hits.iter().filter(|(_, j)| *j == 0).count(),
+            4,
+            "top row stays the r=4 profile"
+        );
     }
 
     #[test]
