@@ -1920,7 +1920,7 @@ db.entity(
         ])
         text.para([
             "Renders the standard source view: a view of any entity -- the listing sibling of ",
-            text.link(db.query.view()),
+            text.link(db.query()),
             " whose subject is the entity itself. The morph's ",
             text.code("ui.morph.value"),
             " names the entity whose datoms the render tabulates -- a 0-item box is the entity itself; a box with items names its head entity, the vocabulary the value invokes (a query box: the query's definition; a command box: the command's -- a completed value's source view answers \"what am I looking at\", the ",
@@ -2224,7 +2224,7 @@ db.entity.row_sections(
             "; ",
             text.link("adr/0081-source-view-measured-columns.md", ["ADR-0081"]),
             ") -- the structural sibling of ",
-            text.link(db.query.view.row_sections()),
+            text.link(db.query.row_sections()),
             " minus selection and capture: the source view is read-only."
         ])
     ])
@@ -4071,10 +4071,246 @@ db.query(
             text.code("ui.event"),
             " convention): the two-item call form is the planned unit, the 0-item box the entity ref, the membership datom the schema reading -- the builtin table dispatches the call while the schema machinery reads the datoms, both off the one reserved id."
         ])
+                text.para([
+            "The standard query view: a view of a ",
+            text.link(db.query()),
+            " value -- the morph's ",
+            text.code("ui.morph.value"),
+            " is the stored query a render runs (",
+            text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
+            "). The render completes a subject-open query with ",
+            text.code("ui.screen.of"),
+            "'s screen (",
+            text.link(ui.view.complete()),
+            "), runs it with ",
+            text.code("db.query.run"),
+            ", applies the morph's ",
+            text.link(db.query.filter()),
+            " clauses conjunctively (",
+            text.code("list.filter"),
+            ", order-preserving), truncates to ",
+            text.link(db.query.limit()),
+            " (",
+            text.code("collect.take"),
+            " over a list producer), and renders one row section per survivor at the 14-logical-pixel body band (",
+            text.code("ui.doc.style.body"),
+            "'s line height), labeled by ",
+            text.link(db.query.label()),
+            " -- falling back to the row's bare-string ",
+            text.code("db.doc"),
+            ", else the empty string; the card paints its full-bleed ",
+            text.code("ui.style.card"),
+            " background under them (primitives precede child sections). Zero rows render the empty card; the limit truncates silently."
+        ])
+        text.para([
+            "One capturing card section spans the morph (",
+            text.code("{pointer.down, click}"),
+            ", the ADR-0055 authoring rule); the row sections capture nothing -- delivery is section-local and the section envelope stays compositor-side (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "), so the handler re-runs the read pipeline (pure reads, repeatable) and computes the row from the click's y over the half-open 16-pixel bands (",
+            text.code("db.query.row_at"),
+            "). The selected row -- the screen's ",
+            text.link(ui.screen.selected()),
+            " equaling it -- draws the ",
+            text.link(ui.style.selected()),
+            " highlight under its label; a morph on no presented plane renders unhighlighted (",
+            text.code("ui.screen.of"),
+            " fails -- absence, the ordinary signal). A morph carrying ",
+            text.link(db.query.select()),
+            " -- a ",
+            text.link(db.command()),
+            " member -- gets its clicked row executed: the handler builds ",
+            text.code("head(screen, row)"),
+            " (the subject-plus-payload shape; the batch clause takes screen then row after the batch slot) and hands it to ",
+            text.code("db.command.execute"),
+            ". Without the attr the click falls to the default, ",
+            text.link(ui.screen.select()),
+            " -- a bare query morph selects into the standard vocabulary, the bare button reading as its intent (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "). The query value names what to ask; the morph's params decide how this presentation narrows and displays it -- the CQRS division of labor."
+        ])
+        text.para([
+            "The declared param interface (",
+            text.link("adr/0080-declared-morph-params.md", ["ADR-0080"]),
+            "): ",
+            text.link(db.query.filter()),
+            ", ",
+            text.link(db.query.limit()),
+            ", and ",
+            text.link(db.query.select()),
+            " in the no-default form -- their absence is behavioral (unfiltered, unbounded, the ui.screen.select fallback), logic the clauses keep; ",
+            text.link(db.query.label()),
+            " stays undeclared -- per-row computed, not a morph param."
+        ])
     ])
     db.schema(predicate.builtin())
     db.schema(db.schema())
     db.schema.attr_required(db.query.rows())
+
+    db.schema(ui.view())
+    ui.view.of(db.query())
+    ui.view.param(ui.view.param(db.query.filter()))
+    ui.view.param(ui.view.param(db.query.limit()))
+    ui.view.param(ui.view.param(db.query.select()))
+
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.size(), size(w, h))
+        db.datom(morph, ui.morph.value(), q)
+        ui.view.complete(rq, q, db.query.rows(), morph)
+        db.query.run(all_rows, rq)
+        list.collect(filters, [f]:: db.datom(morph, db.query.filter(), f) end)
+        list.filter(filtered, all_rows, [r]:: db.query.passes(r, filters) end)
+        try db.datom(morph, db.query.limit(), n)
+        then
+            collect.take(
+                limited,
+                _,
+                filtered,
+                n,
+                [l, item, rest]::
+                    list.first(item, l)
+                    list.rest(rest, l)
+                end
+            )
+        else limited = filtered
+        end
+        try ui.screen.of(scr, morph)
+        then option(picked, [v]:: db.datom(scr, ui.screen.selected(), v) end)
+        else picked = fail()
+        end
+        db.query.row_sections(sections, limited, w, 0.0, morph, picked)
+        list.append(
+            kids,
+            [
+                ui.rect(
+                    {
+                        ui.rect.position() => ui.position(0.0, 0.0)
+                        ui.rect.size() => ui.size(w, h)
+                        ui.rect.style() => ui.style.card()
+                    }
+                )
+            ],
+            sections
+        )
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
+            },
+            kids
+        )
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.click(p)
+        then
+            try db.datom(morph, db.query.select(), head)
+            then ok()
+            else head = ui.screen.select()
+            end
+            db.datom(morph, ui.morph.value(), q)
+            ui.view.complete(rq, q, db.query.rows(), morph)
+            db.query.run(all_rows, rq)
+            list.collect(filters, [f]:: db.datom(morph, db.query.filter(), f) end)
+            list.filter(rows, all_rows, [r]:: db.query.passes(r, filters) end)
+            ui.position(_, y) = p
+            db.query.row_at(r, rows, y)
+            ui.screen.of(s, morph)
+            box(cmd, head, [s, r])
+            db.command.execute(_, cmd)
+        else ok()
+        end
+    end
+
+    test()::
+        test.screen(screen, board, 280.0, 140.0)
+        uuid.now(morph)
+        uuid.now(m2)
+        uuid.now(a)
+        uuid.now(b)
+        uuid.now(c)
+        uuid.now(chrome)
+        uuid.now(morph_so)
+        db.transact(_, [
+            [morph, ui.morph.view(), db.query()]
+            [morph, ui.morph.position(), point(10.0, 10.0)]
+            [morph, ui.morph.size(), size(96.0, 48.0)]
+            [morph, ui.morph.parent(), board]
+            [morph, ui.morph.value(), example.query(m2)]
+            [m2, ui.morph.parent(), board]
+            [a, ui.morph.parent(), m2]
+            [a, db.doc(), "aye"]
+            [b, ui.morph.parent(), m2]
+            [b, db.doc(), "bee"]
+            [c, ui.morph.parent(), m2]
+            [chrome, ui.morph.parent(), screen]
+            [chrome, db.doc(), "chrome"]
+            [morph_so, ui.morph.view(), db.query()]
+            [morph_so, ui.morph.position(), point(10.0, 70.0)]
+            [morph_so, ui.morph.size(), size(96.0, 48.0)]
+            [morph_so, ui.morph.parent(), board]
+            [morph_so, ui.morph.value(), example.query()]
+        ])
+        db.datom(db.query(), ui.view.render(), rclause)
+        apply([tree, morph], rclause)
+        ui.section(props, children) = tree
+        map.get(ok(ui.capture(kinds)), props, ui.section.capture())
+        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
+        // the card paints its background first; the rows stream in mint
+        // order -- [a, b, c] (consecutive uuid.now mints are monotonic
+        // in-process).
+        list.length(4, children)
+        children = [bg, s1, s2, s3]
+        bg = ui.rect(bp)
+        map.get(ok(bp_style), bp, ui.rect.style())
+        test.eq(ui.style.card(), bp_style)
+        s1 = ui.section(p1, [t1])
+        map.get(ok(pos1), p1, ui.section.position())
+        test.eq(ui.position(0.0, 0.0), pos1)
+        t1 = ui.text(_, "aye")
+        s2 = ui.section(_, [t2])
+        t2 = ui.text(_, "bee")
+        s3 = ui.section(_, [t3])
+        t3 = ui.text(_, "")
+        // subject-open: the value completes with the presenting screen, so
+        // the rows are the screen's chrome morphs.
+        apply([tree_so, morph_so], rclause)
+        ui.section(_, children_so) = tree_so
+        list.length(2, children_so)
+        db.transact(_, [[morph, db.query.limit(), 2]])
+        apply([tree_lim, morph], rclause)
+        ui.section(_, children_lim) = tree_lim
+        list.length(3, children_lim)
+        children_lim = [_, sl1, sl2]
+        sl1 = ui.section(_, [tl1])
+        tl1 = ui.text(_, "aye")
+        sl2 = ui.section(_, [tl2])
+        tl2 = ui.text(_, "bee")
+        // the selected row draws the highlight rect under its label
+        db.transact(_, [[screen, ui.screen.selected(), b]])
+        apply([tree_sel, morph], rclause)
+        ui.section(_, children_sel) = tree_sel
+        list.length(3, children_sel)
+        children_sel = [_, qs1, qs2]
+        qs1 = ui.section(_, [qt1])
+        qt1 = ui.text(_, "aye")
+        qs2 = ui.section(_, [qrect, qt2])
+        qrect = ui.rect(_)
+        qt2 = ui.text(_, "bee")
+        // a click with no select attr falls to the default, ui.screen.select --
+        // the limited rows are [a, b], y 0.0 is the first band; with one, the
+        // clicked row's band executes it -- example.select writes the row as
+        // the screen's doc.
+        test.deliver(morph, ui.event.click(ui.position(10.0, 0.0)))
+        test.ok(db.datom(screen, ui.screen.selected(), a))
+        test.fail(db.datom(screen, db.doc(), a))
+        db.transact(_, [[morph, db.query.select(), example.select()]])
+        test.deliver(morph, ui.event.click(ui.position(10.0, 0.0)))
+        test.ok(db.datom(screen, db.doc(), a))
+    end
 )
 
 db.query.rows(
@@ -4186,253 +4422,12 @@ db.query.run(
     end
 )
 
-db.query.view(
-    db.id("01a23309-f93a-76ee-898c-3c6a1e4b6789")
-    db.doc([
-        text.para([
-            "The standard query view: a view of a ",
-            text.link(db.query()),
-            " value -- the morph's ",
-            text.code("ui.morph.value"),
-            " is the stored query a render runs (",
-            text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
-            "). The render completes a subject-open query with ",
-            text.code("ui.screen.of"),
-            "'s screen (",
-            text.link(ui.view.complete()),
-            "), runs it with ",
-            text.code("db.query.run"),
-            ", applies the morph's ",
-            text.link(db.query.view.filter()),
-            " clauses conjunctively (",
-            text.code("list.filter"),
-            ", order-preserving), truncates to ",
-            text.link(db.query.view.limit()),
-            " (",
-            text.code("collect.take"),
-            " over a list producer), and renders one row section per survivor at the 14-logical-pixel body band (",
-            text.code("ui.doc.style.body"),
-            "'s line height), labeled by ",
-            text.link(db.query.view.label()),
-            " -- falling back to the row's bare-string ",
-            text.code("db.doc"),
-            ", else the empty string; the card paints its full-bleed ",
-            text.code("ui.style.card"),
-            " background under them (primitives precede child sections). Zero rows render the empty card; the limit truncates silently."
-        ])
-        text.para([
-            "One capturing card section spans the morph (",
-            text.code("{pointer.down, click}"),
-            ", the ADR-0055 authoring rule); the row sections capture nothing -- delivery is section-local and the section envelope stays compositor-side (",
-            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            "), so the handler re-runs the read pipeline (pure reads, repeatable) and computes the row from the click's y over the half-open 16-pixel bands (",
-            text.code("db.query.view.row_at"),
-            "). The selected row -- the screen's ",
-            text.link(ui.screen.selected()),
-            " equaling it -- draws the ",
-            text.link(ui.style.selected()),
-            " highlight under its label; a morph on no presented plane renders unhighlighted (",
-            text.code("ui.screen.of"),
-            " fails -- absence, the ordinary signal). A morph carrying ",
-            text.link(db.query.view.select()),
-            " -- a ",
-            text.link(db.command()),
-            " member -- gets its clicked row executed: the handler builds ",
-            text.code("head(screen, row)"),
-            " (the subject-plus-payload shape; the batch clause takes screen then row after the batch slot) and hands it to ",
-            text.code("db.command.execute"),
-            ". Without the attr the click falls to the default, ",
-            text.link(ui.screen.select()),
-            " -- a bare query morph selects into the standard vocabulary, the bare button reading as its intent (",
-            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
-            "). The query value names what to ask; the morph's params decide how this presentation narrows and displays it -- the CQRS division of labor."
-        ])
-        text.para([
-            "The declared param interface (",
-            text.link("adr/0080-declared-morph-params.md", ["ADR-0080"]),
-            "): ",
-            text.link(db.query.view.filter()),
-            ", ",
-            text.link(db.query.view.limit()),
-            ", and ",
-            text.link(db.query.view.select()),
-            " in the no-default form -- their absence is behavioral (unfiltered, unbounded, the ui.screen.select fallback), logic the clauses keep; ",
-            text.link(db.query.view.label()),
-            " stays undeclared -- per-row computed, not a morph param."
-        ])
-    ])
-    db.schema(ui.view())
-    ui.view.of(db.query())
-    ui.view.param(ui.view.param(db.query.view.filter()))
-    ui.view.param(ui.view.param(db.query.view.limit()))
-    ui.view.param(ui.view.param(db.query.view.select()))
-
-    ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(w, h))
-        db.datom(morph, ui.morph.value(), q)
-        ui.view.complete(rq, q, db.query.rows(), morph)
-        db.query.run(all_rows, rq)
-        list.collect(filters, [f]:: db.datom(morph, db.query.view.filter(), f) end)
-        list.filter(filtered, all_rows, [r]:: db.query.view.passes(r, filters) end)
-        try db.datom(morph, db.query.view.limit(), n)
-        then
-            collect.take(
-                limited,
-                _,
-                filtered,
-                n,
-                [l, item, rest]::
-                    list.first(item, l)
-                    list.rest(rest, l)
-                end
-            )
-        else limited = filtered
-        end
-        try ui.screen.of(scr, morph)
-        then option(picked, [v]:: db.datom(scr, ui.screen.selected(), v) end)
-        else picked = fail()
-        end
-        db.query.view.row_sections(sections, limited, w, 0.0, morph, picked)
-        list.append(
-            kids,
-            [
-                ui.rect(
-                    {
-                        ui.rect.position() => ui.position(0.0, 0.0)
-                        ui.rect.size() => ui.size(w, h)
-                        ui.rect.style() => ui.style.card()
-                    }
-                )
-            ],
-            sections
-        )
-        tree = ui.section(
-            {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, h)
-                ui.section.capture() => ui.capture(
-                    {ui.event.pointer.down(), ui.event.click()}
-                )
-            },
-            kids
-        )
-    end
-
-    ui.view.handle(morph, event)::
-        try event = ui.event.click(p)
-        then
-            try db.datom(morph, db.query.view.select(), head)
-            then ok()
-            else head = ui.screen.select()
-            end
-            db.datom(morph, ui.morph.value(), q)
-            ui.view.complete(rq, q, db.query.rows(), morph)
-            db.query.run(all_rows, rq)
-            list.collect(filters, [f]:: db.datom(morph, db.query.view.filter(), f) end)
-            list.filter(rows, all_rows, [r]:: db.query.view.passes(r, filters) end)
-            ui.position(_, y) = p
-            db.query.view.row_at(r, rows, y)
-            ui.screen.of(s, morph)
-            box(cmd, head, [s, r])
-            db.command.execute(_, cmd)
-        else ok()
-        end
-    end
-
-    test()::
-        test.screen(screen, board, 280.0, 140.0)
-        uuid.now(morph)
-        uuid.now(m2)
-        uuid.now(a)
-        uuid.now(b)
-        uuid.now(c)
-        uuid.now(chrome)
-        uuid.now(morph_so)
-        db.transact(_, [
-            [morph, ui.morph.view(), db.query.view()]
-            [morph, ui.morph.position(), point(10.0, 10.0)]
-            [morph, ui.morph.size(), size(96.0, 48.0)]
-            [morph, ui.morph.parent(), board]
-            [morph, ui.morph.value(), example.query(m2)]
-            [m2, ui.morph.parent(), board]
-            [a, ui.morph.parent(), m2]
-            [a, db.doc(), "aye"]
-            [b, ui.morph.parent(), m2]
-            [b, db.doc(), "bee"]
-            [c, ui.morph.parent(), m2]
-            [chrome, ui.morph.parent(), screen]
-            [chrome, db.doc(), "chrome"]
-            [morph_so, ui.morph.view(), db.query.view()]
-            [morph_so, ui.morph.position(), point(10.0, 70.0)]
-            [morph_so, ui.morph.size(), size(96.0, 48.0)]
-            [morph_so, ui.morph.parent(), board]
-            [morph_so, ui.morph.value(), example.query()]
-        ])
-        db.datom(db.query.view(), ui.view.render(), rclause)
-        apply([tree, morph], rclause)
-        ui.section(props, children) = tree
-        map.get(ok(ui.capture(kinds)), props, ui.section.capture())
-        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
-        // the card paints its background first; the rows stream in mint
-        // order -- [a, b, c] (consecutive uuid.now mints are monotonic
-        // in-process).
-        list.length(4, children)
-        children = [bg, s1, s2, s3]
-        bg = ui.rect(bp)
-        map.get(ok(bp_style), bp, ui.rect.style())
-        test.eq(ui.style.card(), bp_style)
-        s1 = ui.section(p1, [t1])
-        map.get(ok(pos1), p1, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), pos1)
-        t1 = ui.text(_, "aye")
-        s2 = ui.section(_, [t2])
-        t2 = ui.text(_, "bee")
-        s3 = ui.section(_, [t3])
-        t3 = ui.text(_, "")
-        // subject-open: the value completes with the presenting screen, so
-        // the rows are the screen's chrome morphs.
-        apply([tree_so, morph_so], rclause)
-        ui.section(_, children_so) = tree_so
-        list.length(2, children_so)
-        db.transact(_, [[morph, db.query.view.limit(), 2]])
-        apply([tree_lim, morph], rclause)
-        ui.section(_, children_lim) = tree_lim
-        list.length(3, children_lim)
-        children_lim = [_, sl1, sl2]
-        sl1 = ui.section(_, [tl1])
-        tl1 = ui.text(_, "aye")
-        sl2 = ui.section(_, [tl2])
-        tl2 = ui.text(_, "bee")
-        // the selected row draws the highlight rect under its label
-        db.transact(_, [[screen, ui.screen.selected(), b]])
-        apply([tree_sel, morph], rclause)
-        ui.section(_, children_sel) = tree_sel
-        list.length(3, children_sel)
-        children_sel = [_, qs1, qs2]
-        qs1 = ui.section(_, [qt1])
-        qt1 = ui.text(_, "aye")
-        qs2 = ui.section(_, [qrect, qt2])
-        qrect = ui.rect(_)
-        qt2 = ui.text(_, "bee")
-        // a click with no select attr falls to the default, ui.screen.select --
-        // the limited rows are [a, b], y 0.0 is the first band; with one, the
-        // clicked row's band executes it -- example.select writes the row as
-        // the screen's doc.
-        test.deliver(morph, ui.event.click(ui.position(10.0, 0.0)))
-        test.ok(db.datom(screen, ui.screen.selected(), a))
-        test.fail(db.datom(screen, db.doc(), a))
-        db.transact(_, [[morph, db.query.view.select(), example.select()]])
-        test.deliver(morph, ui.event.click(ui.position(10.0, 0.0)))
-        test.ok(db.datom(screen, db.doc(), a))
-    end
-)
-
-db.query.view.filter(
+db.query.filter(
     db.id("01a23309-f93a-76ee-898c-3c6b7810606c")
     db.doc([
         text.para([
             "A filter the ",
-            text.link(db.query.view()),
+            text.link(db.query()),
             " morph applies to its query's rows: a one-parameter predicate clause ",
             text.code("[row]::"),
             " -- the row is kept iff the clause succeeds for it. Cardinality-many; the filters apply conjunctively, after the query runs (no pushdown -- narrowing is the presentation's decision, ",
@@ -4446,12 +4441,12 @@ db.query.view.filter(
     db.attr.type(predicate())
 )
 
-db.query.view.label(
+db.query.label(
     db.id("01a23309-f93a-76ee-898c-3c6dac355b54")
     db.doc([
         text.para([
             "How the ",
-            text.link(db.query.view()),
+            text.link(db.query()),
             " morph labels a row: a two-parameter clause ",
             text.code("[s, row]::"),
             " binding the display text. Absent: the label falls back to the row's bare-string ",
@@ -4464,14 +4459,14 @@ db.query.view.label(
     db.constraint(db.constraint.one())
 )
 
-db.query.view.label_of(
+db.query.label_of(
     db.id("01a23309-f93a-76ee-898c-3c707a8a3943")
     db.doc([
         text.para([
             "The label walk: ",
-            text.code("db.query.view.label_of(s, morph, row)"),
+            text.code("db.query.label_of(s, morph, row)"),
             " binds s to the row's display text -- the morph's ",
-            text.link(db.query.view.label()),
+            text.link(db.query.label()),
             " clause when present, else the row's bare-string ",
             text.code("db.doc"),
             " (a bare row reads as its doc), else the empty string (",
@@ -4482,7 +4477,7 @@ db.query.view.label_of(
     db.schema(predicate())
 
     [s, morph, row]::
-        try db.datom(morph, db.query.view.label(), lf)
+        try db.datom(morph, db.query.label(), lf)
         then apply([s, row], lf)
         else try db.datom(row, db.doc(), d)
              then
@@ -4503,26 +4498,26 @@ db.query.view.label_of(
         ])
         // no label attr on m: the fallbacks -- the row's bare-string doc,
         // else the empty string (a structured doc renders empty too).
-        db.query.view.label_of(s2, m, row)
+        db.query.label_of(s2, m, row)
         test.eq("the doc", s2)
         uuid.now(row2)
-        db.query.view.label_of(s3, m, row2)
+        db.query.label_of(s3, m, row2)
         test.eq("", s3)
         uuid.now(row3)
         db.transact(_, [
             [row3, db.doc(), [text.para(["rich"])] ]
         ])
-        db.query.view.label_of(s4, m, row3)
+        db.query.label_of(s4, m, row3)
         test.eq("", s4)
     end
 )
 
-db.query.view.limit(
+db.query.limit(
     db.id("01a23309-f93a-76ee-898c-3c6ca7166a98")
     db.doc([
         text.para([
             "How many rows the ",
-            text.link(db.query.view()),
+            text.link(db.query()),
             " morph renders: the first ",
             text.code("n"),
             " survivors after filtering (",
@@ -4535,14 +4530,14 @@ db.query.view.limit(
     db.constraint(db.constraint.one())
 )
 
-db.query.view.passes(
+db.query.passes(
     db.id("01a23309-f93a-76ee-898c-3c6fef6417db")
     db.doc([
         text.para([
             "A row passes a filter list: ",
-            text.code("db.query.view.passes(row, filters)"),
+            text.code("db.query.passes(row, filters)"),
             " succeeds iff every filter clause succeeds for the row -- the conjunctive walk ",
-            text.link(db.query.view()),
+            text.link(db.query()),
             " composes with ",
             text.code("list.filter"),
             ". Empty filters pass everything."
@@ -4555,7 +4550,7 @@ db.query.view.passes(
         then
             list.rest(rest, filters)
             apply([row], f)
-            db.query.view.passes(row, rest)
+            db.query.passes(row, rest)
         else ok()
         end
     end
@@ -4563,19 +4558,19 @@ db.query.view.passes(
     test()::
         f1 = [x]:: x > 1 end
         f2 = [x]:: x < 3 end
-        test.ok(db.query.view.passes(2, [f1, f2]))
-        test.fail(db.query.view.passes(1, [f1, f2]))
-        test.fail(db.query.view.passes(3, [f1, f2]))
-        test.ok(db.query.view.passes(9, []))
+        test.ok(db.query.passes(2, [f1, f2]))
+        test.fail(db.query.passes(1, [f1, f2]))
+        test.fail(db.query.passes(3, [f1, f2]))
+        test.ok(db.query.passes(9, []))
     end
 )
 
-db.query.view.row_at(
+db.query.row_at(
     db.id("01a23309-f93a-76ee-898c-3c7115d1a59b")
     db.doc([
         text.para([
             "The in-view hit test: ",
-            text.code("db.query.view.row_at(row, rows, y)"),
+            text.code("db.query.row_at(row, rows, y)"),
             " binds row to the row whose half-open 14-logical-pixel band contains y -- the walk the handler computes because delivery is section-local and the section envelope stays compositor-side (",,
             text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
             "). Beyond the last band: fail (zero solutions, the ordinary signal)."
@@ -4588,32 +4583,32 @@ db.query.view.row_at(
         list.rest(rest, rows)
         try y < 14.0
         then row = r
-        else db.query.view.row_at(row, rest, y - 14.0)
+        else db.query.row_at(row, rest, y - 14.0)
         end
     end
 
     test()::
-        db.query.view.row_at(r, ["a", "b", "c"], 0.0)
+        db.query.row_at(r, ["a", "b", "c"], 0.0)
         test.eq("a", r)
-        db.query.view.row_at(r2, ["a", "b", "c"], 20.0)
+        db.query.row_at(r2, ["a", "b", "c"], 20.0)
         test.eq("b", r2)
-        db.query.view.row_at(r3, ["a", "b", "c"], 40.0)
+        db.query.row_at(r3, ["a", "b", "c"], 40.0)
         test.eq("c", r3)
-        test.fail(db.query.view.row_at(_, ["a"], 42.0))
-        test.fail(db.query.view.row_at(_, [], 0.0))
+        test.fail(db.query.row_at(_, ["a"], 42.0))
+        test.fail(db.query.row_at(_, [], 0.0))
     end
 )
 
-db.query.view.row_sections(
+db.query.row_sections(
     db.id("01a23309-f93a-76ee-898c-3c72db84a9e3")
     db.doc([
         text.para([
             "The row layout walk: ",
-            text.code("db.query.view.row_sections(secs, rows, w, y, morph, picked)"),
+            text.code("db.query.row_sections(secs, rows, w, y, morph, picked)"),
             " lays the rows out as one section per row, stacked at the 14-logical-pixel band (",
             text.code("ui.doc.style.body"),
             "'s line height), each labeled by ",
-            text.code("db.query.view.label_of"),
+            text.code("db.query.label_of"),
             " -- the row equaling the selection (picked is the ",
             text.code("ok"),
             " reading of the screen's ",
@@ -4633,8 +4628,8 @@ db.query.view.row_sections(
         try list.first(r, rows)
         then
             list.rest(rest, rows)
-            db.query.view.label_of(s, morph, r)
-            db.query.view.row_sections(more, rest, w, y + 14.0, morph, picked)
+            db.query.label_of(s, morph, r)
+            db.query.row_sections(more, rest, w, y + 14.0, morph, picked)
             text = ui.text(
                 {
                     ui.text.position() => ui.position(4.0, 2.0)
@@ -4680,8 +4675,8 @@ db.query.view.row_sections(
         uuid.now(m)
         // rows without a label attr render empty labels -- the section
         // structure and band positions are the assertion here (labeled text
-        // rides db.query.view's own test, through the doc fallback).
-        db.query.view.row_sections(secs, ["x", "y"], 100.0, 0.0, m, fail())
+        // rides db.query's own test, through the doc fallback).
+        db.query.row_sections(secs, ["x", "y"], 100.0, 0.0, m, fail())
         list.length(2, secs)
         secs = [first, second]
         first = ui.section(p1, kids1)
@@ -4692,10 +4687,10 @@ db.query.view.row_sections(
         second = ui.section(p2, kids2)
         map.get(ok(pos2), p2, ui.section.position())
         test.eq(ui.position(0.0, 14.0), pos2)
-        db.query.view.row_sections(none, [], 100.0, 0.0, m, fail())
+        db.query.row_sections(none, [], 100.0, 0.0, m, fail())
         test.eq([], none)
         // the selected row draws the highlight rect under its label
-        db.query.view.row_sections(hl, ["x", "y"], 100.0, 0.0, m, ok("y"))
+        db.query.row_sections(hl, ["x", "y"], 100.0, 0.0, m, ok("y"))
         hl = [h1, h2]
         h1 = ui.section(_, [t3])
         t3 = ui.text(_, "")
@@ -4706,12 +4701,12 @@ db.query.view.row_sections(
     end
 )
 
-db.query.view.select(
+db.query.select(
     db.id("01a23309-f93a-76ee-898c-3c6eb7b86b0b")
     db.doc([
         text.para([
             "The command head the ",
-            text.link(db.query.view()),
+            text.link(db.query()),
             " morph executes on a row click: a ",
             text.link(db.command()),
             " member whose ",
@@ -4999,7 +4994,7 @@ example.query(
             " collects the children of parent, subject-open ",
             text.code("example.query()"),
             " takes the presenting screen as the missing parameter (the chrome morphs), and ",
-            text.code("db.query.view"),
+            text.code("db.query"),
             " renders the rows."
         ])
     ])
@@ -5032,7 +5027,7 @@ example.select(
             " writes the row as the screen's ",
             text.code("db.doc"),
             " -- the subject-plus-payload shape ",
-            text.link(db.query.view.select()),
+            text.link(db.query.select()),
             "'s handler builds (",
             text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
             "), the load-and-dispatch specimen for the ",
@@ -9775,7 +9770,7 @@ test.screen(
         text.para([
             "The interaction-test fixture: ", text.code("test.screen(screen, board, width, height)"), " mints a screen and its presented board and transacts the screen's required attrs -- ", text.code("ui.screen.size"), ", ", text.code("ui.screen.board"), ", ", text.code("ui.screen.origin"), " at the origin. The mints target the head slots directly (",
             text.link("adr/0066-effect-binding-derefs.md", ["ADR-0066"]),
-            ": an effect's binding lands on the unification root, and the store's reads deref through the trail link the clause's own slot carries). The test mints its own morphs against the returned board; the ", text.link(db.command()), " and ", text.link(db.query.view()), " tests are the consumers, and the runner's per-test rollback (", text.link("adr/0064-test-runner-rollback.md", ["ADR-0064"]), ") makes the minted fixture free to share. A fixture wanting a different presented board or a panned origin retracts the defaults first -- cardinality-one writes ride ", text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]), "'s explicit retraction (the ", text.code("demo.inspector"), " test shows the override)."
+            ": an effect's binding lands on the unification root, and the store's reads deref through the trail link the clause's own slot carries). The test mints its own morphs against the returned board; the ", text.link(db.command()), " and ", text.link(db.query()), " tests are the consumers, and the runner's per-test rollback (", text.link("adr/0064-test-runner-rollback.md", ["ADR-0064"]), ") makes the minted fixture free to share. A fixture wanting a different presented board or a panned origin retracts the defaults first -- cardinality-one writes ride ", text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]), "'s explicit retraction (the ", text.code("demo.inspector"), " test shows the override)."
         ])
     ])
     db.schema(predicate())
@@ -12586,7 +12581,7 @@ ui.layout(
             " -- a logical-pixel float, absent = 0.0. No align, no wrap, no stretch, no grow/shrink: v1 is exactly the fold the stacked views perform, richer distribution waiting on demonstrated need (the ADR-0077 minimal-walk stance). A declared extent does not constrain children -- an over-wide child overflows and the frame clips, the standing clip contract. Deterministic in (params, children, child sizes), so the re-render/diff discipline holds without churn; because the output children carry their computed ",
             text.code("ui.section.position()"),
             ", a hit-test consumer recovers the geometry by reading the children back (",
-            text.code("db.query.view.row_at"),
+            text.code("db.query.row_at"),
             "'s shape) -- one predicate serves the give-me-a-section and give-me-row-bands consumers. The name ",
             text.code("ui.layout.view"),
             " is reserved for the deferred morph-level sibling (ADR-0055's embed follow-up)."
@@ -15174,7 +15169,7 @@ ui.screen.select(
             "). The subject-plus-payload shape: the subject is the presenting screen (the slot ",
             text.code("ui.view.complete"),
             " completes for subject-open spellings), the payload the picked value -- a ",
-            text.code("db.query.view"),
+            text.code("db.query"),
             " row, a shape card, whatever the selecting view's gesture named. The cardinality-one discipline rides the batch: the retract carried, unchanged values writing nothing (the ",
             text.code("ui.screen.navigate"),
             " no-op suppression), one command, one transaction."
@@ -15440,7 +15435,7 @@ ui.style.card(
     db.doc([
         text.para([
             "The query view's card chrome: background fill, no stroke -- the full-bleed rect the card paints under its rows (",
-            text.link(db.query.view()),
+            text.link(db.query()),
             "; the frame-background authoring convention, ",
             text.link("adr/0057-screen-chrome-drop-shadow.md", ["ADR-0057"]),
             " -- an unpainted frame area reads as black, so a view that wants a visible card paints one). Resolved against the presented board's theme at draw time like every style (",
@@ -15570,7 +15565,7 @@ ui.style.selected(
     db.doc([
         text.para([
             "The selection highlight: tint fill, no stroke -- the rect a view draws under the selected row or item (",
-            text.link(db.query.view()),
+            text.link(db.query()),
             "'s highlighted row; ",
             text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
             "). Resolved against the presented board's theme at draw time like every style (",
@@ -16035,14 +16030,14 @@ ui.view.param(
     test()::
         uuid.now(v)
         db.transact(_, [
-            [v, ui.view.param(), ui.view.param(db.query.view.filter())]
+            [v, ui.view.param(), ui.view.param(db.query.filter())]
             [v, ui.view.param(), ui.view.param(bitmap.view.scale(), 1)]
         ])
-        test.ok(db.datom(v, ui.view.param(), ui.view.param(db.query.view.filter())))
+        test.ok(db.datom(v, ui.view.param(), ui.view.param(db.query.filter())))
         test.ok(db.datom(v, ui.view.param(), ui.view.param(bitmap.view.scale(), 1)))
         // arity separates the shapes: the no-default declaration is not a
         // defaulted one
-        test.fail(db.datom(v, ui.view.param(), ui.view.param(db.query.view.filter(), _)))
+        test.fail(db.datom(v, ui.view.param(), ui.view.param(db.query.filter(), _)))
     end
 )
 
@@ -16061,11 +16056,11 @@ ui.view.param.of(
             "/",
             text.code("else"),
             " where the view's contract says absence is meaningful -- the behavioral-absence sites (",
-            text.code("db.query.view.limit"),
+            text.code("db.query.limit"),
             ", ",
-            text.code("db.query.view.filter"),
+            text.code("db.query.filter"),
             ", ",
-            text.code("db.query.view.select"),
+            text.code("db.query.select"),
             ") keep their explicit try, their absence-handling logic, not a value. The defaulted views' scattered default-",
             text.code("try"),
             "s collapse into this call (",
@@ -16093,8 +16088,8 @@ ui.view.param.of(
         uuid.now(bare)
         db.transact(_, [
             [v, ui.view.param(), ui.view.param(bitmap.view.scale(), 1)]
-            [v, ui.view.param(), ui.view.param(db.query.view.limit(), 10)]
-            [v, ui.view.param(), ui.view.param(db.query.view.filter())]
+            [v, ui.view.param(), ui.view.param(db.query.limit(), 10)]
+            [v, ui.view.param(), ui.view.param(db.query.filter())]
             [m, ui.morph.view(), v]
             [m, bitmap.view.scale(), 4]
         ])
@@ -16102,10 +16097,10 @@ ui.view.param.of(
         ui.view.param.of(z, m, bitmap.view.scale())
         test.eq(4, z)
         // absent: the view's declared default
-        ui.view.param.of(n, m, db.query.view.limit())
+        ui.view.param.of(n, m, db.query.limit())
         test.eq(10, n)
         // no-default declaration and no declaration at all: ordinary failure
-        test.fail(ui.view.param.of(_, m, db.query.view.filter()))
+        test.fail(ui.view.param.of(_, m, db.query.filter()))
         test.fail(ui.view.param.of(_, m, db.ident()))
         // a morph on no view: failure (the walk has nowhere to land)
         test.fail(ui.view.param.of(_, bare, bitmap.view.scale()))
@@ -16853,7 +16848,7 @@ value.view(
             "The standard value view: a view of any value -- the universal sibling of ",
             text.link(db.entity()),
             " and the schema-specific views (",
-            text.link(db.query.view()),
+            text.link(db.query()),
             ", ",
             text.link(db.command()),
             "). The morph's ",

@@ -2929,7 +2929,7 @@ demo.query.label_value(
         text.para([
             "The graphics query morph's row label: the row's ",
             text.code("ui.morph.value()"),
-            " string -- the db.query.view.label clause as a named predicate, the apply-dispatch reading (a 0-item ref on the morph calls this clause; ",
+            " string -- the db.query.label clause as a named predicate, the apply-dispatch reading (a 0-item ref on the morph calls this clause; ",
             text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
             "). Clause literals are not loader-writable attr values, so demo filter/label vocabulary rides named predicates."
         ])
@@ -2948,7 +2948,7 @@ demo.query.labeled(
             "The graphics query morph's filter: keep the rows whose ",
             text.code("ui.morph.value()"),
             " is a string -- the listing shows the board's labeled morphs, the query morph itself (a query-box value) filtering out. The named-predicate form of a ",
-            text.code("db.query.view.filter"),
+            text.code("db.query.filter"),
             " clause."
         ])
     ])
@@ -2989,9 +2989,9 @@ demo.view.picker(
             " form), the target's current view's row marked with the inspector toggle's mark style. One card-spanning section captures ",
             text.code("{pointer.down, click}"),
             " (the authoring rule -- a click-only section loses its press to the plane's pan capture) and the handler hit-tests rows through ",
-            text.code("db.query.view.row_at"),
+            text.code("db.query.row_at"),
             " offset by the 4-pixel top pad -- the ",
-            text.code("db.query.view"),
+            text.code("db.query"),
             " authoring pattern wholesale (delivery is section-local; the handler re-runs the read pipeline, pure and repeatable). A row click executes ",
             text.code("demo.view.as.apply(picker, chosen)"),
             ": the transform."
@@ -3042,7 +3042,7 @@ demo.view.picker(
             try y < 4.0
             then ok()
             else
-                db.query.view.row_at(chosen, cands, y - 4.0)
+                db.query.row_at(chosen, cands, y - 4.0)
                 db.command.execute(_, demo.view.as.apply(morph, chosen))
             end
         else ok()
@@ -3112,7 +3112,7 @@ demo.view.picker(
         // WORKPLAN 7.30 instability: executes inside the long headless ask
         // decline silently)
         cands2 = [view for db.datom(view, db.schema(), ui.view()), db.datom(view, ui.view.of(), _), ui.view.fits(view, "hello")]
-        db.query.view.row_at(chosen2, cands2, yclick - 4.0)
+        db.query.row_at(chosen2, cands2, yclick - 4.0)
         test.eq(value.view(), chosen2)
         test.ok(db.datom(target, ui.morph.view(), value.view()))
         test.ok(db.datom(target, ui.morph.value(), "hello"))
@@ -3282,7 +3282,7 @@ demo.view.toggle(
             "). The special case of the general morph-view editor to come: the graphics board's toggle button (a standard ",
             text.code("db.command"),
             " morph) carries the command complete -- no subject slot, the target is named -- flipping the query morph between its listing (",
-            text.code("db.query.view()"),
+            text.code("db.query()"),
             ") and its source table (",
             text.code("db.entity()"),
             "). The batch clause reads the checkout (",
@@ -3310,21 +3310,21 @@ demo.view.toggle(
     test()::
         uuid.now(m)
         uuid.now(bare)
-        db.transact(_, [[m, ui.morph.view(), db.query.view()]])
+        db.transact(_, [[m, ui.morph.view(), db.query()]])
         db.datom(demo.view.toggle(), db.command.batch(), clause)
-        apply([batch, m, db.query.view(), db.entity()], clause)
+        apply([batch, m, db.query(), db.entity()], clause)
         test.eq(
             [
-                [db.op.retract(), m, ui.morph.view(), db.query.view()]
+                [db.op.retract(), m, ui.morph.view(), db.query()]
                 [db.op.assert(), m, ui.morph.view(), db.entity()]
             ],
             batch
         )
-        db.command.execute(_, demo.view.toggle(m, db.query.view(), db.entity()))
+        db.command.execute(_, demo.view.toggle(m, db.query(), db.entity()))
         test.ok(db.datom(m, ui.morph.view(), db.entity()))
-        db.command.execute(_, demo.view.toggle(m, db.query.view(), db.entity()))
-        test.ok(db.datom(m, ui.morph.view(), db.query.view()))
-        test.fail(db.command.execute(_, demo.view.toggle(bare, db.query.view(), db.entity())))
+        db.command.execute(_, demo.view.toggle(m, db.query(), db.entity()))
+        test.ok(db.datom(m, ui.morph.view(), db.query()))
+        test.fail(db.command.execute(_, demo.view.toggle(bare, db.query(), db.entity())))
     end
 )
 
@@ -3352,7 +3352,7 @@ demo.view.set(
             "), its datoms (",
             text.link(db.entity()),
             "), and its vocabulary's own presentation (",
-            text.link(db.query.view()),
+            text.link(db.query()),
             "). The batch clause reads the checkout (",
             text.code("db.command.batch"),
             "'s purity contract): the retract/assert pair carries the cardinality-one update (",
@@ -3391,8 +3391,8 @@ demo.view.set(
             ],
             batch
         )
-        db.command.execute(_, demo.view.set(m, db.query.view()))
-        test.ok(db.datom(m, ui.morph.view(), db.query.view()))
+        db.command.execute(_, demo.view.set(m, db.query()))
+        test.ok(db.datom(m, ui.morph.view(), db.query()))
         db.command.execute(_, demo.view.set(m, value.view()))
         test.ok(db.datom(m, ui.morph.view(), value.view()))
         test.fail(db.command.execute(_, demo.view.set(bare, value.view())))
@@ -3459,13 +3459,13 @@ demo.morph.graphics.shape.b(
 
 demo.morph.graphics.query(
     db.id("01a23330-5a60-72c6-bdea-c6fd6fe0fd28")
-    ui.morph.view(db.query.view())
+    ui.morph.view(db.query())
     ui.morph.position(point(240.0, 136.0))
     ui.morph.size(size(240.0, 80.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(demo.board_morphs.query(demo.board.graphics()))
-    db.query.view.label(demo.query.label_value())
-    db.query.view.filter(demo.query.labeled())
+    db.query.label(demo.query.label_value())
+    db.query.filter(demo.query.labeled())
 )
 
 // The db.entity specimen: a small data entity the standard source view
@@ -3499,7 +3499,7 @@ demo.morph.graphics.toggle(
     ui.morph.value(
         demo.view.toggle(
             demo.morph.graphics.query()
-            db.query.view()
+            db.query()
             db.entity()
         )
     )
@@ -3786,7 +3786,7 @@ demo.morph.gallery.query.caption(
     ui.morph.size(size(232.0, 152.0))
     ui.morph.parent(demo.board.gallery.query())
     ui.morph.value([
-        text.heading(["db.query.view"])
+        text.heading(["db.query"])
         text.para([
             "The standard listing control (",
             text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
@@ -3824,7 +3824,7 @@ demo.morph.gallery.query.default(
             " (a bare row reads as its doc), else the empty string, so the two specimen cards label themselves and every doc-less morph renders an empty band."
         ])
     ])
-    ui.morph.view(db.query.view())
+    ui.morph.view(db.query())
     ui.morph.position(point(24.0, 248.0))
     ui.morph.size(size(240.0, 96.0))
     ui.morph.parent(demo.board.gallery.query())
@@ -3844,13 +3844,13 @@ demo.morph.gallery.query.filtered(
             " keeps the string-valued rows -- the listing shows the two specimen cards, the query morphs themselves filtering out."
         ])
     ])
-    ui.morph.view(db.query.view())
+    ui.morph.view(db.query())
     ui.morph.position(point(280.0, 248.0))
     ui.morph.size(size(240.0, 96.0))
     ui.morph.parent(demo.board.gallery.query())
     ui.morph.value(demo.board_morphs.query(demo.board.gallery.query()))
-    db.query.view.label(demo.query.label_value())
-    db.query.view.filter(demo.query.labeled())
+    db.query.label(demo.query.label_value())
+    db.query.filter(demo.query.labeled())
 )
 
 demo.morph.gallery.query.limited(
@@ -3858,18 +3858,18 @@ demo.morph.gallery.query.limited(
     db.doc([
         text.para([
             "The limit variant: the same filter, truncated to ",
-            text.code("db.query.view.limit(1)"),
+            text.code("db.query.limit(1)"),
             " -- the limit truncates silently."
         ])
     ])
-    ui.morph.view(db.query.view())
+    ui.morph.view(db.query())
     ui.morph.position(point(24.0, 360.0))
     ui.morph.size(size(240.0, 96.0))
     ui.morph.parent(demo.board.gallery.query())
     ui.morph.value(demo.board_morphs.query(demo.board.gallery.query()))
-    db.query.view.label(demo.query.label_value())
-    db.query.view.filter(demo.query.labeled())
-    db.query.view.limit(1)
+    db.query.label(demo.query.label_value())
+    db.query.filter(demo.query.labeled())
+    db.query.limit(1)
 )
 
 demo.board.gallery.source(
@@ -4506,7 +4506,7 @@ demo.morph.gallery.editors.entity.editor(
 // kinds as static variants, and the live specimen (the board's own stored
 // query) walked through its three presentations by the select buttons:
 // source text (value.view), datom table (db.entity), listing
-// (db.query.view). Each morph's bare-string db.doc is its row label, so
+// (db.query). Each morph's bare-string db.doc is its row label, so
 // the listing presentation reads as the page's index (ADR-0060's fallback;
 // ADR-0065's stored-state discipline: the flip is command-driven, one
 // morph per variant).
@@ -4521,7 +4521,7 @@ demo.board.gallery.value(
             "), datom table (",
             text.link(db.entity()),
             "), listing (",
-            text.link(db.query.view()),
+            text.link(db.query()),
             "). Reached from the graphics board's values button."
         ])
     ])
@@ -4617,7 +4617,7 @@ demo.morph.gallery.value.select.query(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.gallery.value())
     ui.morph.value(
-        demo.view.set(demo.morph.gallery.value.specimen(), db.query.view())
+        demo.view.set(demo.morph.gallery.value.specimen(), db.query())
     )
     db.command.label("query")
 )

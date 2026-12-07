@@ -1556,7 +1556,7 @@ fn glossary_entry_count() {
     // 9 more for ADR-0078 stage 3's views: the specimen view ui.font.view
     // and the character table ui.font.instance.view, each with its
     // view-local walk helpers (spec/metrics/place/specs and
-    // pitch/row/rows) as top-level entries -- the db.query.view helper
+    // pitch/row/rows) as top-level entries -- the db.query helper
     // family's precedent
     // 2 more for ADR-0080, the declared morph params: ui.view.param (the
     // declaration attr -- one datom per param attr, two per-arity shapes,
