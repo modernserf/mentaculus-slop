@@ -73,8 +73,8 @@ use crate::render::scene::{
     Bitmap, BitmapEncoding, Caret, Color, DrawOp, FaceGlyph, FaceRes, Id, LineStyle, Message,
     Pattern, Point, RectStyle, Section, Size, Style, TextStyle, Theme,
 };
-use crate::value::{Value, ValueData};
-use std::collections::{BTreeMap, HashMap};
+use crate::value::Value;
+use std::collections::HashMap;
 
 // ---------------------------------------------------------------------------
 // the shadow: the element tree resolved to protocol shapes, entity refs
@@ -356,99 +356,20 @@ fn is_reorder(prev_secs: &[&ShadowSection], new_secs: &[&ShadowSection]) -> bool
 // resolution: element value → shadow (the decode half of the old emitter;
 // every decode error lands here, before any emission state changes)
 
-fn resolve_tree(m: &Machine, tree: &Value) -> Result<ShadowSection, String> {
-    let (head, items) = box_parts(tree)?;
-    if ident_of(m, "ui.section")? != head {
-        return Err("the scene root must be a ui.section".into());
-    }
-    if items.is_empty() {
-        return Err("the scene root carries no props".into());
-    }
-    let mut root = resolve_section(m, tree, true)?;
-    // the root names the theme, up front
-    {
-        let props = items[0]
-            .resolve_map()
-            .map_err(|_| "the scene root's props must be a map".to_string())?;
-        root.theme = match prop(m, &props, "ui.section.theme")? {
-            Some(t) => Some(resolve_theme(m, ref_id(&t, "ui.section.theme")?)?),
-            None => None,
-        };
-    }
-    Ok(root)
-}
-
-fn resolve_section(m: &Machine, tree: &Value, is_root: bool) -> Result<ShadowSection, String> {
-    let (head, items) = box_parts(tree)?;
-    if ident_of(m, "ui.section")? != head {
-        return Err("the scene root must be a ui.section".into());
-    }
-    if items.len() != 2 {
-        return Err("ui.section takes (props, children)".into());
-    }
-    let props = items[0].resolve_map().map_err(|_| {
-        if is_root {
-            "the scene root's props must be a map".to_string()
-        } else {
-            "ui.section props must be a map".to_string()
-        }
-    })?;
-    let position = point_of(
-        m,
-        &props_key(&props, m, "ui.section.position")?,
-        "ui.section.position",
-    )?;
-    let size = size_of(
-        m,
-        &props_key(&props, m, "ui.section.size")?,
-        "ui.section.size",
-    )?;
-    if !is_root && prop(m, &props, "ui.section.theme")?.is_some() {
-        return Err("ui.section.theme is only honored on the scene root".into());
-    }
-    // ADR-0052: the capture set rides the props as ui.section.capture —
-    // decoded to kind-ident names, the routing predicate the compositor
-    // scans. Absent = captures nothing (event-transparent), the default.
-    let capture = match prop(m, &props, "ui.section.capture")? {
-        Some(v) => capture_of(m, &v, "ui.section.capture")?,
-        None => Vec::new(),
-    };
-    // ADR-0053: the text caret rides the props as ui.section.caret — the
-    // compositor paints it iff the section holds keyboard focus. Absent =
-    // no caret, the default.
-    let caret = match prop(m, &props, "ui.section.caret")? {
-        Some(v) => Some(caret_of(m, &v, "ui.section.caret")?),
-        None => None,
-    };
-    let children = list_of(&items[1], "ui.section children")?;
-    let mut out = ShadowSection {
-        id: 0,
-        position,
-        size,
-        capture,
-        caret,
-        theme: None,
-        children: Vec::with_capacity(children.len()),
-    };
-    let mut saw_section = false;
-    for c in &children {
-        if is_section(m, c)? {
-            saw_section = true;
-            out.children
-                .push(ShadowNode::Section(resolve_section(m, c, false)?));
-        } else {
-            if saw_section {
-                return Err(
-                    "a primitive follows a child section in the children list — within one \
-                     section, primitives must precede child sections (the harness paints a \
-                     section's draws before its child sections)"
-                        .into(),
-                );
-            }
-            out.children.push(ShadowNode::Op(resolve_op(m, c)?));
-        }
-    }
-    Ok(out)
+/// The per-emission resolve context (ADR-0094): the machine read through —
+/// immutable for the whole walk, so resolution is a pure function of it —
+/// plus the within-emission memo. Every op's style resolution re-decodes
+/// the style entity and the face shadow behind it; on a gallery board that
+/// repeated ~190 distinct resources ~12.4k times per emission (~180 ms
+/// native). One emission resolves each distinct style/pattern/bitmap/theme
+/// entity — and each face shadow — exactly once; the memo dies with the
+/// walk, so there is no invalidation question and the walk's resource
+/// refresh semantics are untouched (every referenced entity is still
+/// compared against the last upload, now via shared clones).
+struct Resolver<'m> {
+    m: &'m Machine,
+    res: HashMap<uuid::Uuid, ShadowRes>,
+    faces: HashMap<uuid::Uuid, FaceShadow>,
 }
 
 /// A props map entry by property-attr name, erroring with the emitter's
@@ -466,323 +387,494 @@ fn is_section(m: &Machine, v: &Value) -> Result<bool, String> {
     Ok(ident_of(m, "ui.section")? == head)
 }
 
-fn resolve_op(m: &Machine, v: &Value) -> Result<ShadowOp, String> {
-    let (head, items) = box_parts(v)?;
-    let is = |name: &str| ident_of(m, name) == Ok(head);
-    let props = |items: &[Value]| -> Result<im::OrdMap<Value, Option<Value>>, String> {
-        items[0]
-            .resolve_map()
-            .map_err(|_| "the props slot must be a map".into())
-    };
-    if is("ui.text") {
+impl<'m> Resolver<'m> {
+    fn new(m: &'m Machine) -> Self {
+        Self {
+            m,
+            res: HashMap::new(),
+            faces: HashMap::new(),
+        }
+    }
+
+    fn tree(&mut self, tree: &Value) -> Result<ShadowSection, String> {
+        let m = self.m;
+        let (head, items) = box_parts(tree)?;
+        if ident_of(m, "ui.section")? != head {
+            return Err("the scene root must be a ui.section".into());
+        }
+        if items.is_empty() {
+            return Err("the scene root carries no props".into());
+        }
+        let mut root = self.section(tree, true)?;
+        // the root names the theme, up front
+        {
+            let props = items[0]
+                .resolve_map()
+                .map_err(|_| "the scene root's props must be a map".to_string())?;
+            root.theme = match prop(m, &props, "ui.section.theme")? {
+                Some(t) => Some(self.theme(ref_id(&t, "ui.section.theme")?)?),
+                None => None,
+            };
+        }
+        Ok(root)
+    }
+
+    fn section(&mut self, tree: &Value, is_root: bool) -> Result<ShadowSection, String> {
+        let m = self.m;
+        let (head, items) = box_parts(tree)?;
+        if ident_of(m, "ui.section")? != head {
+            return Err("the scene root must be a ui.section".into());
+        }
         if items.len() != 2 {
-            return Err("ui.text takes (props, string)".into());
+            return Err("ui.section takes (props, children)".into());
         }
-        let props = props(&items)?;
+        let props = items[0].resolve_map().map_err(|_| {
+            if is_root {
+                "the scene root's props must be a map".to_string()
+            } else {
+                "ui.section props must be a map".to_string()
+            }
+        })?;
         let position = point_of(
             m,
-            &props_key(&props, m, "ui.text.position")?,
-            "ui.text.position",
+            &props_key(&props, m, "ui.section.position")?,
+            "ui.section.position",
         )?;
-        let style = resolve_style(
+        let size = size_of(
             m,
-            ref_id(&props_key(&props, m, "ui.text.style")?, "ui.text.style")?,
+            &props_key(&props, m, "ui.section.size")?,
+            "ui.section.size",
         )?;
-        let text = string_of(&items[1], "ui.text string")?;
-        Ok(ShadowOp::Text {
-            position,
-            style,
-            text,
-        })
-    } else if is("ui.line") {
-        if items.len() != 3 {
-            return Err("ui.line takes (props, from, to)".into());
+        if !is_root && prop(m, &props, "ui.section.theme")?.is_some() {
+            return Err("ui.section.theme is only honored on the scene root".into());
         }
-        let props = props(&items)?;
-        let from = point_of(m, &items[1], "ui.line from")?;
-        let to = point_of(m, &items[2], "ui.line to")?;
-        let style = resolve_style(
-            m,
-            ref_id(&props_key(&props, m, "ui.line.style")?, "ui.line.style")?,
-        )?;
-        Ok(ShadowOp::Line { from, to, style })
-    } else if is("ui.rect") {
-        if items.len() != 1 {
-            return Err("ui.rect takes (props)".into());
-        }
-        let props = props(&items)?;
-        let position = point_of(
-            m,
-            &props_key(&props, m, "ui.rect.position")?,
-            "ui.rect.position",
-        )?;
-        let size = size_of(m, &props_key(&props, m, "ui.rect.size")?, "ui.rect.size")?;
-        let style = resolve_style(
-            m,
-            ref_id(&props_key(&props, m, "ui.rect.style")?, "ui.rect.style")?,
-        )?;
-        Ok(ShadowOp::Rect {
+        // ADR-0052: the capture set rides the props as ui.section.capture —
+        // decoded to kind-ident names, the routing predicate the compositor
+        // scans. Absent = captures nothing (event-transparent), the default.
+        let capture = match prop(m, &props, "ui.section.capture")? {
+            Some(v) => capture_of(m, &v, "ui.section.capture")?,
+            None => Vec::new(),
+        };
+        // ADR-0053: the text caret rides the props as ui.section.caret — the
+        // compositor paints it iff the section holds keyboard focus. Absent =
+        // no caret, the default.
+        let caret = match prop(m, &props, "ui.section.caret")? {
+            Some(v) => Some(caret_of(m, &v, "ui.section.caret")?),
+            None => None,
+        };
+        let children = list_of(&items[1], "ui.section children")?;
+        let mut out = ShadowSection {
+            id: 0,
             position,
             size,
-            style,
-        })
-    } else if is("ui.image") {
-        if items.len() != 1 {
-            return Err("ui.image takes (props)".into());
-        }
-        let props = props(&items)?;
-        let position = point_of(
-            m,
-            &props_key(&props, m, "ui.image.position")?,
-            "ui.image.position",
-        )?;
-        let image = resolve_bitmap(
-            m,
-            ref_id(&props_key(&props, m, "ui.image.image")?, "ui.image.image")?,
-        )?;
-        // The zoom is optional: absent = 1 (ADR-0075 decision 6).
-        let scale = match prop(m, &props, "ui.image.scale")? {
-            Some(v) => {
-                let s = int_of(&v, "ui.image.scale")?;
-                if s < 1 {
-                    return Err(format!("ui.image.scale must be ≥ 1, got {s}"));
-                }
-                s as u32
-            }
-            None => 1,
+            capture,
+            caret,
+            theme: None,
+            children: Vec::with_capacity(children.len()),
         };
-        Ok(ShadowOp::Image {
-            position,
-            image,
-            scale,
-        })
-    } else {
-        Err(format!(
-            "children must be ui.section or ui.primitive members; unknown element head {head}"
-        ))
-    }
-}
-
-fn resolve_pattern(m: &Machine, entity: uuid::Uuid) -> Result<ShadowRes, String> {
-    let [w, h] = ints2(
-        &require(m, entity, "pattern.size", "pattern")?,
-        "pattern size",
-    )?;
-    if w != h || w <= 0 {
-        return Err(format!(
-            "pattern grid must be square and positive, got {w}×{h}"
-        ));
-    }
-    let data = require(m, entity, "pattern.data", "pattern")?
-        .resolve_bytes()
-        .map_err(|_| "pattern data must be bytes")?
-        .to_vec();
-    Ok(ShadowRes {
-        entity,
-        content: Resource::Pattern(Pattern {
-            size: w as u32,
-            data,
-        }),
-    })
-}
-
-/// One `ui.font.instance`'s shadow (ADR-0078's paint half): the summary
-/// metrics and codepoint table from the face table (the same derived state
-/// layout reads — the coherence point), each glyph's ink resolved as a
-/// bitmap resource keyed by its character entity. Glyph order is ascending
-/// codepoint; the space never appears (the blank rule).
-fn resolve_face(m: &Machine, instance: uuid::Uuid) -> Result<FaceShadow, String> {
-    let table = crate::faces::face_table(m, instance)?;
-    // codepoint → character entity, first entity per codepoint (the same
-    // or_insert discipline the table's build rides)
-    let link = Value::box_(instance, Vec::new());
-    let mut by_cp: BTreeMap<u32, uuid::Uuid> = BTreeMap::new();
-    for e in m
-        .view
-        .entities_by_value(crate::faces::UI_FONT_INSTANCE, &link)
-    {
-        if let Some(v) = m
-            .view
-            .attr_values(e, crate::faces::UI_FONT_CHARACTER_CODEPOINT)
-            .first()
-        {
-            if let ValueData::Int(cp) = &*v.0 {
-                by_cp.entry(*cp as u32).or_insert(e);
-            }
-        }
-    }
-    let mut glyphs = Vec::with_capacity(table.glyphs.len());
-    for (c, g) in &table.glyphs {
-        let Some(entity) = by_cp.get(&(*c as u32)) else {
-            continue; // unreachable for a coherent table; skip, not err
-        };
-        glyphs.push(FaceGlyphShadow {
-            codepoint: *c as u32,
-            advance: g.advance,
-            offset: (g.x, g.y),
-            bitmap: resolve_bitmap(m, *entity)?,
-        });
-    }
-    Ok(FaceShadow {
-        entity: instance,
-        ascent: table.ascent,
-        descent: table.descent,
-        line_gap: table.line_gap,
-        blank_advance: table.blank_advance,
-        glyphs,
-    })
-}
-
-fn resolve_bitmap(m: &Machine, entity: uuid::Uuid) -> Result<ShadowRes, String> {
-    let [width, height] = ints2(
-        &require(m, entity, "bitmap.size", "bitmap size")?,
-        "bitmap size",
-    )?;
-    let width = width as u32;
-    let height = height as u32;
-    let (head, items) = box_parts(&require(m, entity, "bitmap.encoding", "bitmap encoding")?)?;
-    if !items.is_empty() {
-        return Err("bitmap encoding: expected a 0-item bitmap.encoding case box".into());
-    }
-    let encoding = match m.idents.name(&head) {
-        Some("bitmap.encoding.mono1") => BitmapEncoding::Mono1,
-        Some("bitmap.encoding.rgba8") => BitmapEncoding::Rgba8,
-        _ => {
-            return Err(
-                "bitmap encoding: the case is not a debuting bitmap.encoding member".into(),
-            );
-        }
-    };
-    let data = require(m, entity, "bitmap.data", "bitmap")?
-        .resolve_bytes()
-        .map_err(|_| "bitmap data must be bytes")?
-        .to_vec();
-    let need = match encoding {
-        BitmapEncoding::Mono1 => (width as usize).div_ceil(8) * height as usize,
-        BitmapEncoding::Rgba8 => width as usize * height as usize * 4,
-    };
-    if data.len() != need {
-        return Err(format!(
-            "bitmap data is {} bytes, expected {need} ({width}×{height}, {encoding:?})",
-            data.len()
-        ));
-    }
-    Ok(ShadowRes {
-        entity,
-        content: Resource::Bitmap(Bitmap {
-            width,
-            height,
-            encoding,
-            data,
-        }),
-    })
-}
-
-fn opt_color(m: &Machine, db: uuid::Uuid, attr: &str) -> Result<Option<Color>, String> {
-    match one(m, db, ident_of(m, attr)?, attr)? {
-        Some(v) => Ok(Some(color_of(m, &v)?)),
-        None => Ok(None),
-    }
-}
-
-fn opt_width(m: &Machine, db: uuid::Uuid, attr: &str) -> Result<Option<f64>, String> {
-    match one(m, db, ident_of(m, attr)?, attr)? {
-        Some(v) => Ok(Some(float_of(&v, attr)?)),
-        None => Ok(None),
-    }
-}
-
-fn opt_pattern(m: &Machine, db: uuid::Uuid, attr: &str) -> Result<Option<Box<ShadowRes>>, String> {
-    match one(m, db, ident_of(m, attr)?, attr)? {
-        Some(v) => Ok(Some(Box::new(resolve_pattern(m, ref_id(&v, attr)?)?))),
-        None => Ok(None),
-    }
-}
-
-fn resolve_style(m: &Machine, entity: uuid::Uuid) -> Result<ShadowRes, String> {
-    let schema_kind = |wanted: &[&str]| -> Result<Option<String>, String> {
-        for d in m
-            .checkout
-            .datoms(Some(entity), Some(crate::idents::DB_SCHEMA), None)
-        {
-            let (head, _) = box_parts(&d.value)?;
-            for w in wanted {
-                if ident_of(m, w)? == head {
-                    return Ok(Some((*w).to_string()));
+        let mut saw_section = false;
+        for c in &children {
+            if is_section(m, c)? {
+                saw_section = true;
+                out.children
+                    .push(ShadowNode::Section(self.section(c, false)?));
+            } else {
+                if saw_section {
+                    return Err(
+                        "a primitive follows a child section in the children list — within one \
+                         section, primitives must precede child sections (the harness paints a \
+                         section's draws before its child sections)"
+                            .into(),
+                    );
                 }
+                out.children.push(ShadowNode::Op(self.op(c)?));
             }
         }
-        Ok(None)
-    };
-    let kind = schema_kind(&["ui.text.style", "ui.line.style", "ui.rect.style"])?
-        .ok_or_else(|| format!("style entity {entity} declares no ui.*.style schema"))?;
-    let content = match kind.as_str() {
-        "ui.text.style" => Resource::Style(ShadowStyle::Text(TextShadow {
-            // the face resolves through the face table (ADR-0078): the attr
-            // names an ui.font.instance entity, and the resource half
-            // uploads from the same table layout reads — omitted, the app
-            // face's instance (decision 4)
-            face: {
-                let instance =
-                    match one(m, entity, ident_of(m, "ui.style.font_face")?, "font face")? {
-                        Some(v) => ref_id(&v, "ui.style.font_face")?,
-                        None => crate::faces::app_instance(m)?,
-                    };
-                resolve_face(m, instance)?
-            },
-            font_size: opt_width(m, entity, "ui.style.font_size")?.unwrap_or(16.0),
-            // the flags' representation is open (DESIGN.md #23); the bitmap
-            // faces ignore them anyway
-            font_style: Vec::new(),
-            text_color: opt_color(m, entity, "ui.style.text_color")?.unwrap_or(Color::Foreground),
-        })),
-        "ui.line.style" => Resource::Style(ShadowStyle::Line {
-            stroke_color: opt_color(m, entity, "ui.style.stroke_color")?,
-            stroke_width: opt_width(m, entity, "ui.style.stroke_width")?,
-            stroke_pattern: opt_pattern(m, entity, "ui.style.stroke_pattern")?,
-        }),
-        _ => Resource::Style(ShadowStyle::Rect {
-            stroke_color: opt_color(m, entity, "ui.style.stroke_color")?,
-            stroke_width: opt_width(m, entity, "ui.style.stroke_width")?,
-            stroke_pattern: opt_pattern(m, entity, "ui.style.stroke_pattern")?,
-            fill_color: opt_color(m, entity, "ui.style.fill_color")?,
-            fill_pattern: opt_pattern(m, entity, "ui.style.fill_pattern")?,
-            corner_radius: match one(
+        Ok(out)
+    }
+
+    fn op(&mut self, v: &Value) -> Result<ShadowOp, String> {
+        let m = self.m;
+        let (head, items) = box_parts(v)?;
+        let is = |name: &str| ident_of(m, name) == Ok(head);
+        let props = |items: &[Value]| -> Result<im::OrdMap<Value, Option<Value>>, String> {
+            items[0]
+                .resolve_map()
+                .map_err(|_| "the props slot must be a map".into())
+        };
+        if is("ui.text") {
+            if items.len() != 2 {
+                return Err("ui.text takes (props, string)".into());
+            }
+            let props = props(&items)?;
+            let position = point_of(
                 m,
-                entity,
-                ident_of(m, "ui.style.corner_radius")?,
-                "corner radius",
-            )? {
+                &props_key(&props, m, "ui.text.position")?,
+                "ui.text.position",
+            )?;
+            let style = self.style(ref_id(
+                &props_key(&props, m, "ui.text.style")?,
+                "ui.text.style",
+            )?)?;
+            let text = string_of(&items[1], "ui.text string")?;
+            Ok(ShadowOp::Text {
+                position,
+                style,
+                text,
+            })
+        } else if is("ui.line") {
+            if items.len() != 3 {
+                return Err("ui.line takes (props, from, to)".into());
+            }
+            let props = props(&items)?;
+            let from = point_of(m, &items[1], "ui.line from")?;
+            let to = point_of(m, &items[2], "ui.line to")?;
+            let style = self.style(ref_id(
+                &props_key(&props, m, "ui.line.style")?,
+                "ui.line.style",
+            )?)?;
+            Ok(ShadowOp::Line { from, to, style })
+        } else if is("ui.rect") {
+            if items.len() != 1 {
+                return Err("ui.rect takes (props)".into());
+            }
+            let props = props(&items)?;
+            let position = point_of(
+                m,
+                &props_key(&props, m, "ui.rect.position")?,
+                "ui.rect.position",
+            )?;
+            let size = size_of(m, &props_key(&props, m, "ui.rect.size")?, "ui.rect.size")?;
+            let style = self.style(ref_id(
+                &props_key(&props, m, "ui.rect.style")?,
+                "ui.rect.style",
+            )?)?;
+            Ok(ShadowOp::Rect {
+                position,
+                size,
+                style,
+            })
+        } else if is("ui.image") {
+            if items.len() != 1 {
+                return Err("ui.image takes (props)".into());
+            }
+            let props = props(&items)?;
+            let position = point_of(
+                m,
+                &props_key(&props, m, "ui.image.position")?,
+                "ui.image.position",
+            )?;
+            let image = self.bitmap(ref_id(
+                &props_key(&props, m, "ui.image.image")?,
+                "ui.image.image",
+            )?)?;
+            // The zoom is optional: absent = 1 (ADR-0075 decision 6).
+            let scale = match prop(m, &props, "ui.image.scale")? {
                 Some(v) => {
-                    let [rx, ry] = floats2(&v, "corner radius")?;
-                    Some((rx, ry))
+                    let s = int_of(&v, "ui.image.scale")?;
+                    if s < 1 {
+                        return Err(format!("ui.image.scale must be ≥ 1, got {s}"));
+                    }
+                    s as u32
                 }
-                None => None,
-            },
-        }),
-    };
-    Ok(ShadowRes { entity, content })
-}
-
-fn resolve_theme(m: &Machine, entity: uuid::Uuid) -> Result<ShadowRes, String> {
-    let slot = |name: &str| -> Result<crate::render::scene::Rgba, String> {
-        let v = require(m, entity, name, "theme")?;
-        match color_of(m, &v)? {
-            Color::Rgba(c) => Ok(c),
-            _ => Err(format!(
-                "{name}: theme slots must be color.rgba values (ADR-0002: no slot→slot nesting)"
-            )),
+                None => 1,
+            };
+            Ok(ShadowOp::Image {
+                position,
+                image,
+                scale,
+            })
+        } else {
+            Err(format!(
+                "children must be ui.section or ui.primitive members; unknown element head {head}"
+            ))
         }
-    };
-    Ok(ShadowRes {
-        entity,
-        content: Resource::Theme(Theme {
-            background: slot("color.background")?,
-            tint: slot("color.tint")?,
-            tone: slot("color.tone")?,
-            foreground: slot("color.foreground")?,
-        }),
-    })
+    }
+
+    fn pattern(&mut self, entity: uuid::Uuid) -> Result<ShadowRes, String> {
+        if let Some(hit) = self.res.get(&entity) {
+            return Ok(hit.clone());
+        }
+        let r = self.pattern_uncached(entity)?;
+        self.res.insert(entity, r.clone());
+        Ok(r)
+    }
+
+    fn pattern_uncached(&self, entity: uuid::Uuid) -> Result<ShadowRes, String> {
+        let m = self.m;
+        let [w, h] = ints2(
+            &require(m, entity, "pattern.size", "pattern")?,
+            "pattern size",
+        )?;
+        if w != h || w <= 0 {
+            return Err(format!(
+                "pattern grid must be square and positive, got {w}×{h}"
+            ));
+        }
+        let data = require(m, entity, "pattern.data", "pattern")?
+            .resolve_bytes()
+            .map_err(|_| "pattern data must be bytes")?
+            .to_vec();
+        Ok(ShadowRes {
+            entity,
+            content: Resource::Pattern(Pattern {
+                size: w as u32,
+                data,
+            }),
+        })
+    }
+
+    /// One `ui.font.instance`'s shadow (ADR-0078's paint half): the summary
+    /// metrics and codepoint table from the face table (the same derived state
+    /// layout reads — the coherence point), each glyph's ink resolved as a
+    /// bitmap resource keyed by its character entity. Glyph order is ascending
+    /// codepoint; the space never appears (the blank rule). Memoized per
+    /// emission (ADR-0094): every text style naming the instance shares one
+    /// build.
+    fn face(&mut self, instance: uuid::Uuid) -> Result<FaceShadow, String> {
+        if let Some(hit) = self.faces.get(&instance) {
+            return Ok(hit.clone());
+        }
+        let f = self.face_uncached(instance)?;
+        self.faces.insert(instance, f.clone());
+        Ok(f)
+    }
+
+    fn face_uncached(&mut self, instance: uuid::Uuid) -> Result<FaceShadow, String> {
+        let m = self.m;
+        if crate::perf::phases_enabled() {
+            crate::perf::resolves::FACE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        let table = crate::faces::face_table(m, instance)?;
+        // codepoint → character entity, first entity per codepoint (the same
+        // or_insert discipline the table's build rides) — the engine-side
+        // character table (ADR-0095), one projection shared with font.glyph
+        let by_cp = crate::faces::character_table(m, instance)?;
+        let mut glyphs = Vec::with_capacity(table.glyphs.len());
+        for (c, g) in &table.glyphs {
+            let Some(entity) = by_cp.get(&(*c as u32)) else {
+                continue; // unreachable for a coherent table; skip, not err
+            };
+            glyphs.push(FaceGlyphShadow {
+                codepoint: *c as u32,
+                advance: g.advance,
+                offset: (g.x, g.y),
+                bitmap: self.bitmap(*entity)?,
+            });
+        }
+        Ok(FaceShadow {
+            entity: instance,
+            ascent: table.ascent,
+            descent: table.descent,
+            line_gap: table.line_gap,
+            blank_advance: table.blank_advance,
+            glyphs,
+        })
+    }
+
+    /// Memoized per emission (ADR-0094): glyph swatches, image ops, and every
+    /// face build share one decode per bitmap entity.
+    fn bitmap(&mut self, entity: uuid::Uuid) -> Result<ShadowRes, String> {
+        if let Some(hit) = self.res.get(&entity) {
+            return Ok(hit.clone());
+        }
+        let r = self.bitmap_uncached(entity)?;
+        self.res.insert(entity, r.clone());
+        Ok(r)
+    }
+
+    fn bitmap_uncached(&self, entity: uuid::Uuid) -> Result<ShadowRes, String> {
+        let m = self.m;
+        if crate::perf::phases_enabled() {
+            crate::perf::resolves::BITMAP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        let [width, height] = ints2(
+            &require(m, entity, "bitmap.size", "bitmap size")?,
+            "bitmap size",
+        )?;
+        let width = width as u32;
+        let height = height as u32;
+        let (head, items) = box_parts(&require(m, entity, "bitmap.encoding", "bitmap encoding")?)?;
+        if !items.is_empty() {
+            return Err("bitmap encoding: expected a 0-item bitmap.encoding case box".into());
+        }
+        let encoding = match m.idents.name(&head) {
+            Some("bitmap.encoding.mono1") => BitmapEncoding::Mono1,
+            Some("bitmap.encoding.rgba8") => BitmapEncoding::Rgba8,
+            _ => {
+                return Err(
+                    "bitmap encoding: the case is not a debuting bitmap.encoding member".into(),
+                );
+            }
+        };
+        let data = require(m, entity, "bitmap.data", "bitmap")?
+            .resolve_bytes()
+            .map_err(|_| "bitmap data must be bytes")?
+            .to_vec();
+        let need = match encoding {
+            BitmapEncoding::Mono1 => (width as usize).div_ceil(8) * height as usize,
+            BitmapEncoding::Rgba8 => width as usize * height as usize * 4,
+        };
+        if data.len() != need {
+            return Err(format!(
+                "bitmap data is {} bytes, expected {need} ({width}×{height}, {encoding:?})",
+                data.len()
+            ));
+        }
+        Ok(ShadowRes {
+            entity,
+            content: Resource::Bitmap(Bitmap {
+                width,
+                height,
+                encoding,
+                data,
+            }),
+        })
+    }
+
+    fn opt_color(&self, db: uuid::Uuid, attr: &str) -> Result<Option<Color>, String> {
+        let m = self.m;
+        match one(m, db, ident_of(m, attr)?, attr)? {
+            Some(v) => Ok(Some(color_of(m, &v)?)),
+            None => Ok(None),
+        }
+    }
+
+    fn opt_width(&self, db: uuid::Uuid, attr: &str) -> Result<Option<f64>, String> {
+        let m = self.m;
+        match one(m, db, ident_of(m, attr)?, attr)? {
+            Some(v) => Ok(Some(float_of(&v, attr)?)),
+            None => Ok(None),
+        }
+    }
+
+    fn opt_pattern(
+        &mut self,
+        db: uuid::Uuid,
+        attr: &str,
+    ) -> Result<Option<Box<ShadowRes>>, String> {
+        let m = self.m;
+        match one(m, db, ident_of(m, attr)?, attr)? {
+            Some(v) => Ok(Some(Box::new(self.pattern(ref_id(&v, attr)?)?))),
+            None => Ok(None),
+        }
+    }
+
+    /// Memoized per emission (ADR-0094): the board's ops name a handful of
+    /// style entities hundreds of times.
+    fn style(&mut self, entity: uuid::Uuid) -> Result<ShadowRes, String> {
+        if let Some(hit) = self.res.get(&entity) {
+            return Ok(hit.clone());
+        }
+        let r = self.style_uncached(entity)?;
+        self.res.insert(entity, r.clone());
+        Ok(r)
+    }
+
+    fn style_uncached(&mut self, entity: uuid::Uuid) -> Result<ShadowRes, String> {
+        let m = self.m;
+        if crate::perf::phases_enabled() {
+            crate::perf::resolves::STYLE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        let schema_kind = |wanted: &[&str]| -> Result<Option<String>, String> {
+            for d in m
+                .checkout
+                .datoms(Some(entity), Some(crate::idents::DB_SCHEMA), None)
+            {
+                let (head, _) = box_parts(&d.value)?;
+                for w in wanted {
+                    if ident_of(m, w)? == head {
+                        return Ok(Some((*w).to_string()));
+                    }
+                }
+            }
+            Ok(None)
+        };
+        let kind = schema_kind(&["ui.text.style", "ui.line.style", "ui.rect.style"])?
+            .ok_or_else(|| format!("style entity {entity} declares no ui.*.style schema"))?;
+        let content = match kind.as_str() {
+            "ui.text.style" => Resource::Style(ShadowStyle::Text(TextShadow {
+                // the face resolves through the face table (ADR-0078): the attr
+                // names an ui.font.instance entity, and the resource half
+                // uploads from the same table layout reads — omitted, the app
+                // face's instance (decision 4)
+                face: {
+                    let instance =
+                        match one(m, entity, ident_of(m, "ui.style.font_face")?, "font face")? {
+                            Some(v) => ref_id(&v, "ui.style.font_face")?,
+                            None => crate::faces::app_instance(m)?,
+                        };
+                    self.face(instance)?
+                },
+                font_size: self
+                    .opt_width(entity, "ui.style.font_size")?
+                    .unwrap_or(16.0),
+                // the flags' representation is open (DESIGN.md #23); the bitmap
+                // faces ignore them anyway
+                font_style: Vec::new(),
+                text_color: self
+                    .opt_color(entity, "ui.style.text_color")?
+                    .unwrap_or(Color::Foreground),
+            })),
+            "ui.line.style" => Resource::Style(ShadowStyle::Line {
+                stroke_color: self.opt_color(entity, "ui.style.stroke_color")?,
+                stroke_width: self.opt_width(entity, "ui.style.stroke_width")?,
+                stroke_pattern: self.opt_pattern(entity, "ui.style.stroke_pattern")?,
+            }),
+            _ => Resource::Style(ShadowStyle::Rect {
+                stroke_color: self.opt_color(entity, "ui.style.stroke_color")?,
+                stroke_width: self.opt_width(entity, "ui.style.stroke_width")?,
+                stroke_pattern: self.opt_pattern(entity, "ui.style.stroke_pattern")?,
+                fill_color: self.opt_color(entity, "ui.style.fill_color")?,
+                fill_pattern: self.opt_pattern(entity, "ui.style.fill_pattern")?,
+                corner_radius: match one(
+                    m,
+                    entity,
+                    ident_of(m, "ui.style.corner_radius")?,
+                    "corner radius",
+                )? {
+                    Some(v) => {
+                        let [rx, ry] = floats2(&v, "corner radius")?;
+                        Some((rx, ry))
+                    }
+                    None => None,
+                },
+            }),
+        };
+        Ok(ShadowRes { entity, content })
+    }
+
+    /// Memoized per emission (ADR-0094): the root theme, once.
+    fn theme(&mut self, entity: uuid::Uuid) -> Result<ShadowRes, String> {
+        if let Some(hit) = self.res.get(&entity) {
+            return Ok(hit.clone());
+        }
+        let r = self.theme_uncached(entity)?;
+        self.res.insert(entity, r.clone());
+        Ok(r)
+    }
+
+    fn theme_uncached(&self, entity: uuid::Uuid) -> Result<ShadowRes, String> {
+        let m = self.m;
+        let slot = |name: &str| -> Result<crate::render::scene::Rgba, String> {
+            let v = require(m, entity, name, "theme")?;
+            match color_of(m, &v)? {
+                Color::Rgba(c) => Ok(c),
+                _ => Err(format!(
+                    "{name}: theme slots must be color.rgba values (ADR-0002: no slot→slot nesting)"
+                )),
+            }
+        };
+        Ok(ShadowRes {
+            entity,
+            content: Resource::Theme(Theme {
+                background: slot("color.background")?,
+                tint: slot("color.tint")?,
+                tone: slot("color.tone")?,
+                foreground: slot("color.foreground")?,
+            }),
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1173,7 +1265,14 @@ impl Reconciler {
     /// Resolution fully decodes the tree first, so a rejected emission
     /// leaves the reconciler untouched.
     pub fn reconcile(&mut self, m: &Machine, tree: &Value) -> Result<Vec<Message>, String> {
-        let mut root = resolve_tree(m, tree)?;
+        // Phase timers are fully gated: on wasm32-unknown-unknown an
+        // ungated `Instant::now()` has no platform backing and traps, so
+        // every clock read sits behind the enabled check.
+        let enabled = crate::perf::phases_enabled();
+        let resolve_t0 = enabled.then(std::time::Instant::now);
+        let mut root = Resolver::new(m).tree(tree)?;
+        let resolve_t = resolve_t0.map(|t| t.elapsed());
+        let walk_t0 = enabled.then(std::time::Instant::now);
         let start = self.log.len();
         let prev = self.prev.take();
         let mut walk = Walk {
@@ -1203,7 +1302,25 @@ impl Reconciler {
             _ => {}
         }
         walk.section(prev.as_ref(), &mut root);
+        let walk_t = walk_t0.map(|t| t.elapsed()).unwrap_or_default();
         self.prev = Some(root);
+        if let Some(res) = resolve_t {
+            let (style, face, bitmap) = crate::perf::resolves::take();
+            let (scanned, lookups) = crate::perf::resolves::take_glyphs();
+            crate::perf::phase_line(
+                "reconcile",
+                &[
+                    ("total", crate::perf::us(res + walk_t)),
+                    ("resolve_tree", crate::perf::us(res)),
+                    ("diff_walk", crate::perf::us(walk_t)),
+                    ("style_resolves", style.to_string()),
+                    ("face_resolves", face.to_string()),
+                    ("bitmap_resolves", bitmap.to_string()),
+                    ("glyph_scanned", scanned.to_string()),
+                    ("glyph_lookups", lookups.to_string()),
+                ],
+            );
+        }
         Ok(self.log[start..].to_vec())
     }
 

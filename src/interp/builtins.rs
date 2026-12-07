@@ -2842,21 +2842,20 @@ pub fn font_glyph(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
     }
     // the table has the glyph — its character entity exists (the table
     // enumerated these very links); first entity per codepoint, the
-    // table build's or_insert discipline
-    let link = Value::box_(entity, Vec::new());
-    let character = m
-        .view
-        .entities_by_value(crate::faces::UI_FONT_INSTANCE, &link)
-        .into_iter()
-        .find(|e| {
-            m.view
-                .attr_values(*e, crate::faces::UI_FONT_CHARACTER_CODEPOINT)
-                .first()
-                .is_some_and(|v| matches!(&*v.0, ValueData::Int(i) if *i == cp as i64))
-        });
+    // table build's or_insert discipline. The entity projection is the
+    // engine-side character table (ADR-0095): built lazily per invalidation,
+    // not scanned per lookup.
+    if crate::perf::phases_enabled() {
+        crate::perf::resolves::GLYPH_LOOKUPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    let characters = match crate::faces::character_table(m, entity) {
+        Ok(t) => t,
+        Err(e) => return Flow::Throw(type_mismatch("ui.font.instance", &e)),
+    };
+    let character = characters.get(&cp);
     match character {
         Some(e) => {
-            let boxv = Value::box_(e, Vec::new());
+            let boxv = Value::box_(*e, Vec::new());
             if unify_term_value(&mut m.subst, &args[0], &boxv) {
                 Flow::Proceed
             } else {

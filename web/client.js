@@ -21,6 +21,16 @@ const statusEl = document.getElementById('status');
 
 const worker = new SharedWorker('worker.js');
 
+// The repaint-perf workstream's timeline (the window side of the browser
+// reproduction): `pmarks` are this realm's paint spans (paint() per call,
+// its putImageData sub-span, the drag-ghost frames); `wmarks` merge in the
+// worker's spliced queue from every deltas message (separate performance
+// realms, one table). Probes read the table; nothing else does.
+window.__perf = { pmarks: [], wmarks: [] };
+function pmark(name, ms, extra) {
+  window.__perf.pmarks.push({ name, ms, ...(extra || {}) });
+}
+
 let mod = null;
 let comp = null;
 let root = 0;
@@ -165,6 +175,13 @@ function clearGhost() {
     cancelAnimationFrame(drag.repaint);
     drag.repaint = 0;
   }
+  // A late batch's clear must not touch a live gesture: a previous drag's
+  // commit can land after the next press has begun (the machine render is
+  // slow), and wiping the fields here kills the new ghost mid-drag — and
+  // with it, every later frame (the ghost seam's id crosses the wasm ABI
+  // as u64/BigInt; the cleared 0 throws, uncaught in the rAF). A spurious
+  // clear (both ids already zero) likewise has nothing to un-paint.
+  if (drag.active || (!drag.ring && !drag.frame)) return;
   if (drag.ring) comp.setGestureRect(drag.ring, 0, 0, 0, 0);
   else comp.paintOutline(drag.frame, 0, 0);
   drag.frame = 0;
@@ -244,12 +261,15 @@ function applyBatch(json) {
 
 function paint() {
   if (!comp) return;
+  const t0 = performance.now();
   const w = comp.sectionW(root);
   const h = comp.sectionH(root);
   if (!w || !h) return;
   canvas.width = Math.round(w * PAINT_SCALE);
   canvas.height = Math.round(h * PAINT_SCALE);
+  const rasterT0 = performance.now();
   const pixels = comp.paint(w, h, PAINT_SCALE);
+  const rasterMs = performance.now() - rasterT0;
   if (!pixels.length) return;
   canvas.style.width = `${w * PAINT_SCALE}px`;
   canvas.style.height = `${h * PAINT_SCALE}px`;
@@ -258,7 +278,16 @@ function paint() {
     canvas.width,
     canvas.height,
   );
+  const blitT0 = performance.now();
   ctx.putImageData(img, 0, 0);
+  const blitMs = performance.now() - blitT0;
+  pmark('paint', performance.now() - t0, {
+    rasterMs,
+    blitMs,
+    w: canvas.width,
+    h: canvas.height,
+    ghost: drag.active, // a pure-local gesture's per-rAF feedback paint
+  });
   if (!painted) {
     painted = true;
     statusEl.textContent = 'live';
@@ -268,6 +297,7 @@ function paint() {
 
 worker.port.onmessage = async (ev) => {
   const m = ev.data;
+  if (m.marks) window.__perf.wmarks.push(...m.marks);
   if (m.type === 'reset') {
     // The worker re-booted over a cleared substrate: this window's cache
     // is the old log's state, so drop the compositor (the reconciler ids

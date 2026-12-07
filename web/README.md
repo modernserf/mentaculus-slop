@@ -100,6 +100,7 @@ batch) — a single probe's rows:
 - `windows.cjs`: window 2 catches up by log replay · window 2 input; window 1 converges · wheel pan commits as database state; window 2 converges · drag-pan commits as database state; window 2 converges
 - `persistence.cjs`: wheel pans the board · reload replays the stored log — pan included · reset boots a fresh timeline (the original canvas, fresh log)
 - `repl.cjs`: repl: click → type → enter → the transcript commits · repl entries commit as database state; window 2 converges · repl: enter-again walks the parked stream to fail() · repl fail() converges across windows · repl: a definition buffer defines through the command flow · repl: the defined predicate dispatches and prints · repl define + call converge across windows
+- `repaint.cjs`: boot paints · gallery present: deliver + paint · drag commits land · probe threw
 
 The SharedWorker's console messages do not surface in every headless harness
 — delivery outcomes ride the batch logs into the page console instead (the

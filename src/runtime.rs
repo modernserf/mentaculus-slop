@@ -367,6 +367,7 @@ impl Driver {
     /// the display sends. Returns the batch's delta messages (empty when
     /// nothing changed).
     pub fn render(&mut self) -> Result<Vec<Message>, String> {
+        let render_t0 = crate::perf::phases_enabled().then(std::time::Instant::now);
         let m = &mut self.machine;
         let ids = Ids::resolve(m)?;
 
@@ -610,11 +611,15 @@ impl Driver {
             m.emit(format!("{line}\n"));
         }
 
+        let assembly_t = render_t0.map(|t0| t0.elapsed());
+        let asm_glyphs = crate::perf::phases_enabled().then(crate::perf::resolves::take_glyphs);
+        let reconcile_t0 = crate::perf::phases_enabled().then(std::time::Instant::now);
         let root = Value::box_(
             ids.ui_section,
             vec![root_props.into_map(), Value::list(children)],
         );
         let mut msgs = self.reconciler.reconcile(m, &root)?;
+        let reconcile_t = reconcile_t0.map(|t| t.elapsed());
 
         // The envelope table: the driver built the frames, so the
         // section-id → morph mapping is its own assembly walked through the
@@ -669,6 +674,24 @@ impl Driver {
                     }
                 }
             }
+        }
+        if let (Some(t0), Some(recon)) = (render_t0, reconcile_t) {
+            let total = t0.elapsed();
+            let envelope = total - recon - assembly_t.unwrap_or_default();
+            let mut parts = vec![
+                ("total", crate::perf::us(total)),
+                (
+                    "assembly(views+ids)",
+                    crate::perf::us(assembly_t.unwrap_or_default()),
+                ),
+                ("reconcile", crate::perf::us(recon)),
+                ("envelope+sends", crate::perf::us(envelope)),
+            ];
+            if let Some((scanned, lookups)) = asm_glyphs {
+                parts.push(("view_glyph_scanned", scanned.to_string()));
+                parts.push(("view_glyph_lookups", lookups.to_string()));
+            }
+            crate::perf::phase_line("render", &parts);
         }
         Ok(msgs)
     }
@@ -6115,4 +6138,229 @@ fn bench_move_render_font_gallery() {
         let ok = view_tree(&mut driver.machine, &ids, e).is_ok();
         println!("  view {:?} {} : {:?}", e, ok, t.elapsed());
     }
+}
+
+/// The log-length scaling probe (the repaint-perf workstream's plan step
+/// 2): does the move-commit render cost grow with accumulated
+/// transactions? Appends invisible no-op frames — a scratch entity's
+/// position flip-flop, no presented attr touched, so the deltas stay at
+/// one message — and times the same one-morph move-commit render at each
+/// checkpoint, alternating the caption between two positions so every
+/// measurement is the same-sized commit. Also reports per-frame and
+/// cumulative encoded bytes: the browser substrate's per-commit re-put
+/// volume (the IndexedDB binding re-puts the whole log each append, so
+/// bytes × frames is the per-commit persistence cost there).
+#[test]
+fn bench_move_render_log_scaling() {
+    let mut driver = Driver::new(crate::glossary::load_disk_machine());
+    let ids = Ids::resolve(&driver.machine).unwrap();
+    let screen = id(&driver.machine, "ui.screen.root").unwrap();
+    let gallery = id(&driver.machine, "demo.board.gallery.font").unwrap();
+    present_board(&mut driver, &ids, screen, gallery, "perf probe").unwrap();
+    driver.render().unwrap();
+
+    // The drag subject: the caption morph, flipped between two positions —
+    // every measured commit is the same two datoms.
+    let morph = id(&driver.machine, "demo.morph.gallery.font.caption").unwrap();
+    let original = driver
+        .machine
+        .checkout
+        .attr_values(morph, ids.morph_position)
+        .into_iter()
+        .next()
+        .unwrap();
+    let moved = geometry(ids.point, 30.0, 30.0);
+    let mut at_original = true;
+    let move_commit =
+        |driver: &mut Driver, ids: &Ids, to_original: bool| -> (std::time::Duration, usize) {
+            let (old, new) = if to_original {
+                (geometry(ids.point, 30.0, 30.0), original.clone())
+            } else {
+                (original.clone(), geometry(ids.point, 30.0, 30.0))
+            };
+            let batch = vec![
+                (crate::db::Op::Retract, morph, ids.morph_position, old),
+                (crate::db::Op::Assert, morph, ids.morph_position, new),
+            ];
+            driver
+                .machine
+                .transact(batch, Value::string("perf probe move".into()))
+                .unwrap();
+            let t = std::time::Instant::now();
+            let n = driver.render().unwrap().len();
+            (t.elapsed(), n)
+        };
+    // Warm both directions once (the first move in each direction pays the
+    // reconciler's one-time id assignment... no — ids are assigned on the
+    // first emission; the warm-up is the steady-state baseline).
+    let (d, n) = move_commit(&mut driver, &ids, false);
+    at_original = false;
+    println!("warm-up move render: {:?} ({} delta msgs)", d, n);
+    let (d, n) = move_commit(&mut driver, &ids, true);
+    at_original = true;
+    println!("warm-up move-back render: {:?} ({} delta msgs)", d, n);
+
+    // The invisible churn: a scratch entity's position flip-flop — two
+    // datoms per frame, nothing presented reads it. Seeded first: the
+    // constraint engine rejects a retract of a never-asserted value, so
+    // frame one asserts the flip-flop's second position outright.
+    let scratch = uuid::Uuid::now_v7();
+    driver
+        .machine
+        .transact(
+            vec![(
+                crate::db::Op::Assert,
+                scratch,
+                ids.morph_position,
+                geometry(ids.point, 0.0, 0.0),
+            )],
+            Value::string("perf probe noop seed".into()),
+        )
+        .unwrap();
+    let mut frame_bytes = 0usize;
+    let mut seq = 10_000u32;
+    let mut noops = 0usize;
+    let noop_frame = |driver: &mut Driver, ids: &Ids, scratch, flip: bool, seq: u32| -> usize {
+        let (old, new) = if flip {
+            (geometry(ids.point, 0.0, 0.0), geometry(ids.point, 1.0, 1.0))
+        } else {
+            (geometry(ids.point, 1.0, 1.0), geometry(ids.point, 0.0, 0.0))
+        };
+        let batch = vec![
+            (crate::db::Op::Retract, scratch, ids.morph_position, old),
+            (crate::db::Op::Assert, scratch, ids.morph_position, new),
+        ];
+        let tx = driver
+            .machine
+            .transact(batch.clone(), Value::string("perf probe noop".into()))
+            .unwrap()
+            .0;
+        let datoms: Vec<crate::db::Datom> = batch
+            .into_iter()
+            .map(|(op, e, a, v)| crate::db::Datom {
+                tx,
+                entity: e,
+                attribute: a,
+                op,
+                value: v,
+            })
+            .collect();
+        let frame = crate::storage::Frame { tx, datoms };
+        crate::storage::encode_frame(seq, &frame).len()
+    };
+
+    let mut done = 0usize;
+    for target in [100usize, 200, 400, 800, 1600] {
+        while done < target {
+            frame_bytes += noop_frame(&mut driver, &ids, scratch, done % 2 == 0, seq);
+            seq += 1;
+            done += 1;
+        }
+        let (d, n) = move_commit(&mut driver, &ids, !at_original);
+        at_original = !at_original;
+        println!(
+            "noop frames: {done:>5}  log bytes: {:>8}  move render: {:>9.1?}  ({} delta msgs)",
+            frame_bytes,
+            d.as_secs_f64() * 1000.0,
+            n
+        );
+    }
+    let _ = noops;
+}
+
+/// The character-table view's per-goal anatomy (the repaint-perf workstream's
+/// plan step 4): the table morph's ~52 ms view invocation decomposed by
+/// timing its in-language pieces in isolation — `font.characters`, the
+/// `pitch` lookup, one `row`, the full `rows` walk, and the whole view
+/// invocation. Verdict recorded in NOTES.md.
+#[test]
+fn bench_char_table_row_anatomy() {
+    let mut driver = Driver::new(crate::glossary::load_disk_machine());
+    let ids = Ids::resolve(&driver.machine).unwrap();
+    let table = id(&driver.machine, "demo.morph.gallery.font.table").unwrap();
+    let inst = {
+        let m = &driver.machine;
+        let inst_attr = id(m, "ui.morph.value").unwrap();
+        m.checkout
+            .attr_values(table, inst_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .unwrap()
+    };
+    let clause_of = |m: &crate::interp::machine::Machine, name: &str| -> Value {
+        let ent = id(m, name).unwrap();
+        m.checkout
+            .attr_values(ent, crate::idents::PREDICATE)
+            .into_iter()
+            .next()
+            .unwrap()
+    };
+    let chars_clause = (); // font.characters is an engine builtin — codepoints come from the face table
+    let _ = chars_clause;
+    let pitch_clause = clause_of(&driver.machine, "ui.font.instance.pitch");
+    let row_clause = clause_of(&driver.machine, "ui.font.instance.row");
+    let rows_clause = clause_of(&driver.machine, "ui.font.instance.rows");
+
+    fn time_goals(name: &str, mut call: impl FnMut()) {
+        call(); // warm: first-touch caches (idents, face table) stay out
+        let n = 5;
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            call();
+        }
+        println!("{name}: {:?} / call", t.elapsed() / n);
+    }
+
+    time_goals("ui.font.instance.pitch", || {
+        let _ = apply_first(
+            &mut driver.machine,
+            &pitch_clause,
+            vec![Value::box_(inst, Vec::new())],
+            "pitch",
+        );
+    });
+    time_goals("ui.font.instance.row (cp 33)", || {
+        let _ = apply_first(
+            &mut driver.machine,
+            &row_clause,
+            vec![Value::box_(inst, Vec::new()), Value::int(33)],
+            "kids",
+        );
+    });
+    let cps = {
+        let m = &driver.machine;
+        let face = crate::faces::face_table(m, inst).unwrap();
+        Value::list(
+            face.glyphs
+                .keys()
+                .map(|c| Value::int(*c as u32 as i64))
+                .collect::<im::Vector<Value>>(),
+        )
+    };
+    let pitch = match apply_first(
+        &mut driver.machine,
+        &pitch_clause,
+        vec![Value::box_(inst, Vec::new())],
+        "pitch",
+    ) {
+        Ok(Applied::Tree(v)) => v,
+        _ => panic!("pitch failed"),
+    };
+    time_goals("ui.font.instance.rows (all)", || {
+        let _ = apply_first(
+            &mut driver.machine,
+            &rows_clause,
+            vec![
+                Value::box_(inst, Vec::new()),
+                cps.clone(),
+                pitch.clone(),
+                Value::float(4.0),
+            ],
+            "rows",
+        );
+    });
+    time_goals("view_tree (the table morph)", || {
+        let _ = view_tree(&mut driver.machine, &ids, table);
+    });
 }

@@ -204,5 +204,6 @@ module.exports = {
   rectOf,
   clickMorph,
   moveToLogical,
+  pxPerLogical,
   waitForRects,
 };

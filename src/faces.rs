@@ -311,6 +311,13 @@ fn seed_count() -> usize {
 #[derive(Default)]
 pub struct FaceCache {
     entries: HashMap<uuid::Uuid, Arc<DerivedFace>>,
+    /// The character table (ADR-0095): instance → codepoint → the first
+    /// character entity per codepoint (the build's or_insert discipline).
+    /// Same lifecycle as the face entries: built lazily, dropped with the
+    /// instance's entry by the same subtree rule — the members list names
+    /// every character entity, so a losing duplicate's codepoint edit
+    /// invalidates too (its new codepoint can change the projection).
+    characters: HashMap<uuid::Uuid, Arc<std::collections::BTreeMap<u32, uuid::Uuid>>>,
     /// Character entity → instance, for the built entries only — the
     /// invalidation rule's subtree membership.
     members: HashMap<uuid::Uuid, uuid::Uuid>,
@@ -332,6 +339,25 @@ impl std::fmt::Debug for FaceCache {
 impl FaceCache {
     fn get(&self, instance: uuid::Uuid) -> Option<Arc<DerivedFace>> {
         self.entries.get(&instance).cloned()
+    }
+
+    fn get_characters(
+        &self,
+        instance: uuid::Uuid,
+    ) -> Option<Arc<std::collections::BTreeMap<u32, uuid::Uuid>>> {
+        self.characters.get(&instance).cloned()
+    }
+
+    fn insert_characters(
+        &mut self,
+        instance: uuid::Uuid,
+        table: Arc<std::collections::BTreeMap<u32, uuid::Uuid>>,
+        members: &[uuid::Uuid],
+    ) {
+        for m in members {
+            self.members.insert(*m, instance);
+        }
+        self.characters.insert(instance, table);
     }
 
     fn insert(&mut self, instance: uuid::Uuid, face: Arc<DerivedFace>, members: &[uuid::Uuid]) {
@@ -360,6 +386,7 @@ impl FaceCache {
         }
         if let Some(instance) = drop_instance {
             self.entries.remove(&instance);
+            self.characters.remove(&instance);
             self.members.retain(|_, v| *v != instance);
         }
     }
@@ -369,7 +396,7 @@ impl FaceCache {
     /// vocabulary → nothing cached → nothing to do).
     pub fn invalidate(co: &Checkout, faces: &std::cell::RefCell<FaceCache>, batch: &[Datom]) {
         let mut cache = faces.borrow_mut();
-        if cache.entries.is_empty() {
+        if cache.entries.is_empty() && cache.characters.is_empty() {
             return;
         }
         let link = ident_entity(co, "ui.font.instance");
@@ -408,6 +435,46 @@ pub fn face_table(
     m.db.faces
         .borrow_mut()
         .insert(instance, arc.clone(), &members);
+    Ok(arc)
+}
+
+/// The character table (ADR-0095): the instance's codepoint → first
+/// character entity map, built lazily from the machine's read checkout and
+/// cached until a commit touches its subtree — the same posture as
+/// [`face_table`], one projection shared by `font.glyph`'s lookup and the
+/// reconciler's face-shadow build. A malformed instance throws through the
+/// face table (the render-side posture); the map is the or_insert build —
+/// first entity per codepoint in entity order, the face shadow's own
+/// discipline.
+pub fn character_table(
+    m: &crate::interp::machine::Machine,
+    instance: uuid::Uuid,
+) -> Result<Arc<std::collections::BTreeMap<u32, uuid::Uuid>>, String> {
+    if let Some(hit) = m.db.faces.borrow().get_characters(instance) {
+        return Ok(hit);
+    }
+    // The face table validates the instance (a malformed one throws) and
+    // pins the coherence point: geometry and entity projection derive from
+    // the same subtree.
+    face_table(m, instance)?;
+    let link = Value::box_(instance, Vec::new());
+    let mut table = std::collections::BTreeMap::new();
+    let mut members = Vec::new();
+    for e in m.view.entities_by_value(UI_FONT_INSTANCE, &link) {
+        members.push(e);
+        if crate::perf::phases_enabled() {
+            crate::perf::resolves::GLYPH_SCANNED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        if let Some(v) = m.view.attr_values(e, UI_FONT_CHARACTER_CODEPOINT).first() {
+            if let ValueData::Int(cp) = &*v.0 {
+                table.entry(*cp as u32).or_insert(e);
+            }
+        }
+    }
+    let arc = Arc::new(table);
+    m.db.faces
+        .borrow_mut()
+        .insert_characters(instance, arc.clone(), &members);
     Ok(arc)
 }
 

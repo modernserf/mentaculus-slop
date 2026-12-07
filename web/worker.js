@@ -25,6 +25,36 @@
 const MACHINE_NAME = 'default';
 const MAGIC = new Uint8Array([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]); // "MNTLOG\x01\x00"
 
+// The repaint-perf workstream's timeline marks: the worker side of the
+// browser reproduction (WORKSTREAM.md plan step 1). Every timed span —
+// a deliverBatch, a substrate append, an idb re-put — lands here as
+// {name, ms, bytes?}; each deltas broadcast splices the queue onto the
+// message so the window's `window.__perf` table has the whole timeline
+// (worker and window realms have separate performance timelines). The
+// overhead is two Date.now()-class reads per span — noise against the
+// 100 ms+ spans it measures.
+const wmarks = [];
+function markSync(name, bytes, fn) {
+  const t0 = performance.now();
+  try {
+    return fn();
+  } finally {
+    const ms = performance.now() - t0;
+    wmarks.push({ name, ms, ...(bytes !== undefined ? { bytes } : {}) });
+    // Long spans surface immediately — a blocked worker means the queued
+    // broadcasts (with their marks) are stuck behind it.
+    if (ms > 1000) console.warn(`[perf] ${name}: ${(ms / 1000).toFixed(1)} s`);
+  }
+}
+async function markAsync(name, bytes, fn) {
+  const t0 = performance.now();
+  try {
+    return await fn();
+  } finally {
+    wmarks.push({ name, ms: performance.now() - t0, ...(bytes !== undefined ? { bytes } : {}) });
+  }
+}
+
 importScripts('mentaculus-wasm.js');
 
 // ---------------------------------------------------------------------------
@@ -114,7 +144,11 @@ async function openIdb(name) {
       next.set(base);
       next.set(bytes, base.length);
       mem = next;
-      put(name, mem.slice().buffer).catch((e) =>
+      const total = next.length;
+      // The durable echo is the idb binding's whole-log re-put — the O(log)
+      // per-commit cost the workstream's substrate suspect names. Measured
+      // separately from the copy above.
+      markAsync('idb.put', total, () => put(name, mem.slice().buffer)).catch((e) =>
         console.error('[mentaculus] log persist failed:', e),
       );
     },
@@ -258,7 +292,10 @@ function broadcast(json) {
   // applied this batch before it shipped), so the client's locator hook
   // always describes the paint the deltas produce.
   const rects = session ? session.rects() : '[]';
-  for (const port of ports) port.postMessage({ type: 'deltas', json, rects });
+  // The timeline marks splice onto every fan-out: the window merges them
+  // into window.__perf.wmarks (separate performance realms).
+  const marks = wmarks.splice(0);
+  for (const port of ports) port.postMessage({ type: 'deltas', json, rects, marks });
 }
 
 onconnect = (e) => {
@@ -296,10 +333,10 @@ function handleInner(port, m) {
     // Deliver to quiescence, render once (ADR-0054 decision 4) — the batch
     // contract lives in ment_deliver_batch. The returned deltas fan out to
     // every window, so all displays converge.
-    const batch = session.deliverBatch(m.json);
+    const batch = markSync('deliverBatch', undefined, () => session.deliverBatch(m.json));
     broadcast(batch);
   } else if (m.type === 'resize') {
-    broadcast(session.resize(m.w, m.h));
+    broadcast(markSync('resize', undefined, () => session.resize(m.w, m.h)));
   } else if (m.type === 'toggle') {
     // The external layer toggle (ADR-0076): the shell's inspector chord.
     // The typed command executes machinery-side and the deltas fan out to

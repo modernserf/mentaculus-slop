@@ -7,7 +7,7 @@
 const { spawnSync } = require('child_process');
 const path = require('path');
 
-const PROBES = ['boot-input.cjs', 'windows.cjs', 'persistence.cjs', 'repl.cjs', 'inspector.cjs'];
+const PROBES = ['boot-input.cjs', 'windows.cjs', 'persistence.cjs', 'repl.cjs', 'inspector.cjs', 'repaint.cjs'];
 
 let failed = 0;
 for (const probe of PROBES) {

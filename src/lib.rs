@@ -19,6 +19,7 @@ pub mod ids; // id minting: UUIDv7 with a per-target randomness source (ADR-0007
 pub mod interp;
 pub mod lexer;
 pub mod parser;
+pub mod perf; // the repaint-perf workstream's env-gated phase timers (MENT_PERF_PHASES)
 pub mod reconcile; // the view runtime's diff half: the reconciler (wave 4 item 7.3)
 pub mod render; // the reference compositor (ADR-0010 harness, wave 4 item 7.2)
 pub mod runtime; // the display driver: the view runtime loop (ADR-0054, wave 4 item 7.12)
