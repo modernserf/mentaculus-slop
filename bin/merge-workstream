@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# Merge a finished workstream into main and clean it up.
+#
+# Usage: bin/merge-workstream NAME [--no-gates] [--remove-workspace] [--force]
+#
+# Run from the primary workspace. The script:
+#   1. Resolves the workstream head (walking past empty, undescribed
+#      working-copy commits) and refuses if the chain holds undescribed work.
+#   2. Fast-forwards main when the workstream descends from it; otherwise
+#      rebases the workstream chain onto main — refusing if another
+#      workstream descends from the chain (merge in seed order, or --force).
+#   3. Archives the charter: a root WORKSTREAM.md (old convention) moves to
+#      docs/workstreams/NAME.md, and the workstream's row is dropped from
+#      docs/workstreams/README.md. New-convention seeds already carry the
+#      charter at docs/workstreams/NAME.md, so this is usually a no-op.
+#   4. Runs the gates on merged main (fmt --check, test, prettier) and rolls
+#      the merge back if they fail, unless --no-gates.
+#   5. With --remove-workspace, removes the jj workspace and its directory
+#      (stop the workstream's sandbox on the host first).
+#
+# RESERVED.md rows are never touched: ADR ranges are burned, not freed.
+set -euo pipefail
+
+if [[ $# -lt 1 ]]; then
+  echo "usage: bin/merge-workstream NAME [--no-gates] [--remove-workspace] [--force]" >&2
+  exit 2
+fi
+name=$1
+shift
+gates=1
+rm_ws=0
+force=0
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --no-gates) gates=0 ;;
+    --remove-workspace) rm_ws=1 ;;
+    --force) force=1 ;;
+    *) echo "error: unknown option '$1'" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+[[ $name == default ]] && { echo "error: 'default' is the primary workspace" >&2; exit 1; }
+wslist=$(jj workspace list)
+grep -q "^$name:" <<<"$wslist" || { echo "error: no workspace '$name'" >&2; exit 1; }
+[[ -d ws/$name ]] || echo "warn: ws/$name is missing (already partially removed?)"
+
+# Guard: this script rewrites main and the primary working copy — refuse to
+# run from inside a workstream workspace.
+if [[ -z $(jj log -r '@ & default@' --no-graph -T 'change_id' 2>/dev/null) ]]; then
+  echo "error: run bin/merge-workstream from the primary (default) workspace" >&2
+  exit 1
+fi
+
+wsrev="\"$name\"@"
+chain="main..$wsrev"
+
+# Resolve the head: walk down past empty, undescribed working-copy commits.
+head=""
+rev=$wsrev
+while true; do
+  info=$(jj log -r "$rev" --no-graph -T 'if(empty,"e","n") ++ if(description,"d","u")')
+  if [[ ${info:0:1} == n || ${info:1:1} == d ]]; then
+    head=$rev
+    break
+  fi
+  # Empty and undescribed: keep walking unless the parent is already in main.
+  if [[ -n $(jj log -r "($rev)- & main" --no-graph -T 'change_id' 2>/dev/null) ]]; then
+    break
+  fi
+  rev="($rev)-"
+done
+
+if [[ -z $head ]]; then
+  echo "nothing to merge: '$name' has no described or non-empty commits beyond main"
+  exit 0
+fi
+
+hdesc=$(jj log -r "$head" --no-graph -T 'description')
+if [[ $hdesc == "workstream $name: triage"* ]]; then
+  echo "error: '$name' has no work commits yet (head is the seed)." >&2
+  echo "continue the workstream, or abandon it with bin/drop-workstream $name" >&2
+  exit 1
+fi
+
+if [[ -z $(jj log -r "$chain" --no-graph -T 'change_id' 2>/dev/null) ]]; then
+  echo "nothing to merge: '$name' is already merged (or empty); use --remove-workspace to clean up"
+  exit 0
+fi
+
+bad=$(jj log -r "$chain" --no-graph \
+  -T 'if(description,"","D") ++ if(empty,"","N") ++ change_id.short(8) ++ " " ++ description.first_line() ++ "\n"' \
+  | grep '^DN' || true)
+if [[ -n $bad ]]; then
+  echo "error: undescribed, non-empty commits in the '$name' chain:" >&2
+  echo "$bad" >&2
+  echo "describe them first (jj describe -r <change>), then re-run." >&2
+  exit 1
+fi
+
+old_main=$(jj log -r main --no-graph -T 'change_id.short(32)')
+old_at=$(jj log -r @ --no-graph -T 'change_id.short(32)')
+old_at_kind=$(jj log -r @ --no-graph -T 'if(empty,"e","n") ++ if(description,"d","u")')
+
+# restore_parking — put the primary working copy back where the user left it.
+# (In the rollback path main has already been reverted, so 'jj new main'
+# parks on the pre-merge main there too.)
+restore_parking() {
+  if [[ $old_at_kind == eu ]]; then
+    jj new main >/dev/null
+  else
+    jj edit "$old_at" >/dev/null || jj new main >/dev/null
+  fi
+}
+
+ff=0
+if [[ -n $(jj log -r "main::$wsrev" --no-graph -T 'change_id' 2>/dev/null) ]]; then
+  ff=1
+  echo "fast-forwarding main to the '$name' head"
+  jj bookmark set main -r "$head" >/dev/null
+else
+  if [[ $force != 1 ]]; then
+    strict_desc=$(jj log -r "($chain):: ~ ($chain)" --no-graph -T 'change_id.short(32)' 2>/dev/null || true)
+    while IFS= read -r w; do
+      [[ $w == default || $w == "$name" ]] && continue
+      wchange=$(jj log -r "\"$w\"@" --no-graph -T 'change_id.short(32)' 2>/dev/null || true)
+      if [[ -n $wchange ]] && grep -qx "$wchange" <<<"$strict_desc"; then
+        echo "error: workspace '$w' descends from the '$name' chain; rebasing now would" >&2
+        echo "duplicate shared history. Merge in seed order, or pass --force to rebase anyway." >&2
+        exit 1
+      fi
+    done < <(jj workspace list | cut -d: -f1)
+  fi
+  echo "rebasing the '$name' chain onto main"
+  jj rebase -d main -s "roots($chain)" >/dev/null
+  conflicted=$(jj log -r "$chain" --no-graph -T 'if(conflict,"C",".")' | grep -c C || true)
+  if [[ ${conflicted:-0} != 0 ]]; then
+    echo "error: the rebase produced conflicts in the '$name' chain." >&2
+    echo "Resolve them in ws/$name (jj workspace update-stale if stale), then re-run" >&2
+    echo "bin/merge-workstream $name. main has not been moved." >&2
+    exit 1
+  fi
+  jj bookmark set main -r "$head" >/dev/null
+fi
+
+# Park the primary working copy on main; the cleanup edits land in this commit.
+jj new main -m "merge workstream $name: archive charter, drop index row" >/dev/null
+
+archive=0
+if [[ -f WORKSTREAM.md ]]; then
+  mkdir -p docs/workstreams
+  if [[ -f docs/workstreams/$name.md ]]; then
+    rm WORKSTREAM.md
+  else
+    mv WORKSTREAM.md docs/workstreams/$name.md
+  fi
+  archive=1
+fi
+if [[ -f docs/workstreams/README.md ]]; then
+  grep -v "^| \[$name\]" docs/workstreams/README.md > docs/workstreams/README.md.tmp || true
+  mv docs/workstreams/README.md.tmp docs/workstreams/README.md
+fi
+
+if [[ -z $(jj diff --stat) ]]; then
+  # Nothing to record: drop the empty cleanup commit, leave main at the head.
+  jj abandon @ >/dev/null
+else
+  jj bookmark set main -r @ >/dev/null
+fi
+
+gate_fail=0
+if [[ $gates == 1 ]]; then
+  echo "running gates on merged main (fmt --check, cargo test, prettier)…"
+  if ! out=$(cargo +nightly fmt --check 2>&1); then
+    gate_fail=1
+    echo "gate failed: cargo +nightly fmt --check"; [[ -n $out ]] && sed 's/^/  /' <<<"$out"
+  fi
+  if [[ $gate_fail == 0 ]] && ! out=$(cargo test --quiet 2>&1); then
+    gate_fail=1
+    echo "gate failed: cargo test"; [[ -n $out ]] && sed 's/^/  /' <<<"$out" | tail -30
+  fi
+  if [[ $gate_fail == 0 ]] && ! out=$(npx prettier --check "**/*.md" 2>&1); then
+    gate_fail=1
+    echo "gate failed: npx prettier --check \"**/*.md\""; [[ -n $out ]] && sed 's/^/  /' <<<"$out"
+  fi
+  if [[ $gate_fail == 1 ]]; then
+    echo "rolling back: main returns to $old_main; the '$name' chain is untouched."
+    if [[ -n $(jj diff --stat) ]]; then
+      jj abandon @ >/dev/null
+    fi
+    jj bookmark set main -r "$old_main" >/dev/null
+    if [[ $ff != 1 ]]; then
+      jj rebase -d "$old_main" -s "roots($old_main..$wsrev)" >/dev/null
+    fi
+    restore_parking
+    echo "Fix the failures in the workstream (or on main), then re-run bin/merge-workstream $name."
+    exit 1
+  fi
+fi
+
+restore_parking
+
+echo
+echo "workstream '$name' merged into main."
+if [[ $archive == 1 ]]; then
+  echo "charter archived at docs/workstreams/$name.md"
+fi
+echo "ADR reservations in docs/adr/RESERVED.md stay (ranges are burned, not freed)."
+echo "review, then push with: jj git push"
+
+if [[ $rm_ws == 1 ]]; then
+  echo
+  echo "removing workspace '$name' (stop the host sandbox first if it is still running)…"
+  (cd ws/$name && jj workspace update-stale) >/dev/null 2>&1 ||
+    echo "note: could not refresh ws/$name (sandbox still attached?) — removing anyway"
+  jj workspace remove "$name" >/dev/null
+  echo "workspace removed."
+else
+  echo
+  echo "when the host sandbox is stopped, remove the workspace with:"
+  echo "  bin/merge-workstream $name --remove-workspace"
+fi

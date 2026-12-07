@@ -17,6 +17,14 @@ Mentaculus is a retrofantastical virtual computing environment: a Prolog-inspire
 
 When a design fork is decided, record it as an architecture decision record at `docs/adr/NNNN-slug.md` (zero-padded, sequential), using `docs/adr/0000-adr-template.md` as the template: status/date, context, decision, consequences. Keep the ADR index in `DESIGN.md` current.
 
+## Workstreams
+
+Parallel lines of work run in jj workspaces under `ws/NAME`, created with `bin/new-workstream NAME` from the primary workspace after triage. Each workstream's charter is `docs/workstreams/NAME.md` (authored during triage); its ADR range is reserved in `docs/adr/RESERVED.md` at creation and burned even if unused. Active workstreams are indexed in `docs/workstreams/README.md`.
+
+- Work happens in the workstream's sandbox (`ws/NAME`); the primary workspace's `@` stays parked on an empty commit on `main`.
+- Workstreams must not edit shared files — `bin/`, `docs/workstreams/README.md`, `docs/adr/RESERVED.md`, or another workstream's charter — so rebases at merge time stay conflict-free.
+- Finished workstreams merge with `bin/merge-workstream NAME` (run in the primary workspace: fast-forwards or rebases onto main, runs the gates, archives the charter); abandon dead ones with `bin/drop-workstream NAME`. Merge in seed order: a workstream seeded from another's triage shares its history, and merging out of order forces a rebase that duplicates shared seed commits.
+
 ## Build & Test
 
 - `cargo +nightly fmt`

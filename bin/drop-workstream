@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Abandon a dead workstream: drop its commits beyond main, remove its index
+# row, and optionally remove the workspace.
+#
+# Usage: bin/drop-workstream NAME [--force] [--remove-workspace]
+#
+# Run from the primary workspace. The script:
+#   1. Refuses if another workstream descends from the chain (abandoning
+#      shared seed history would break it) unless --force.
+#   2. Abandons main..NAME@ — the workstream's commits beyond main.
+#   3. Drops the workstream's row from docs/workstreams/README.md.
+#
+# RESERVED.md rows are never touched: ADR ranges are burned, not freed.
+set -euo pipefail
+
+if [[ $# -lt 1 ]]; then
+  echo "usage: bin/drop-workstream NAME [--force] [--remove-workspace]" >&2
+  exit 2
+fi
+name=$1
+shift
+rm_ws=0
+force=0
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --remove-workspace) rm_ws=1 ;;
+    --force) force=1 ;;
+    *) echo "error: unknown option '$1'" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+[[ $name == default ]] && { echo "error: 'default' is the primary workspace" >&2; exit 1; }
+wslist=$(jj workspace list)
+grep -q "^$name:" <<<"$wslist" || { echo "error: no workspace '$name'" >&2; exit 1; }
+
+if [[ -z $(jj log -r '@ & default@' --no-graph -T 'change_id' 2>/dev/null) ]]; then
+  echo "error: run bin/drop-workstream from the primary (default) workspace" >&2
+  exit 1
+fi
+
+wsrev="\"$name\"@"
+chain="main..$wsrev"
+
+if [[ -z $(jj log -r "$chain" --no-graph -T 'change_id' 2>/dev/null) ]]; then
+  echo "nothing to drop: '$name' has no commits beyond main"
+else
+  strict_desc=$(jj log -r "($chain):: ~ ($chain)" --no-graph -T 'change_id.short(32)' 2>/dev/null || true)
+  while IFS= read -r w; do
+    [[ $w == default || $w == "$name" ]] && continue
+    wchange=$(jj log -r "\"$w\"@" --no-graph -T 'change_id.short(32)' 2>/dev/null || true)
+    if [[ -n $wchange ]] && grep -qx "$wchange" <<<"$strict_desc"; then
+      echo "error: workspace '$w' descends from the '$name' chain; abandoning it would" >&2
+      echo "drop shared history. Drop the descendant first, or pass --force." >&2
+      exit 1
+    fi
+  done < <(jj workspace list | cut -d: -f1)
+
+  echo "abandoning the '$name' chain (commits beyond main)"
+  jj abandon "$chain" >/dev/null
+fi
+
+if [[ -f docs/workstreams/README.md ]]; then
+  grep -v "^| \[$name\]" docs/workstreams/README.md > docs/workstreams/README.md.tmp || true
+  mv docs/workstreams/README.md.tmp docs/workstreams/README.md
+fi
+
+echo
+echo "workstream '$name' dropped. Its charter stays at docs/workstreams/$name.md —"
+echo "delete it by hand if the workstream never produced anything worth keeping."
+echo "ADR reservations in docs/adr/RESERVED.md stay (ranges are burned, not freed)."
+
+if [[ $rm_ws == 1 ]]; then
+  echo
+  echo "removing workspace '$name' (stop the host sandbox first if it is still running)…"
+  (cd ws/$name && jj workspace update-stale) >/dev/null 2>&1 ||
+    echo "note: could not refresh ws/$name (sandbox still attached?) — removing anyway"
+  jj workspace remove "$name" >/dev/null
+  echo "workspace removed."
+else
+  echo
+  echo "when the host sandbox is stopped, remove the workspace with:"
+  echo "  bin/drop-workstream $name --remove-workspace"
+fi

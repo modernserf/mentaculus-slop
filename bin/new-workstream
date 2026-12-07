@@ -59,6 +59,44 @@ EOF
 fi
 printf '| %s | %s | %s |\n' "$range" "$name" "$(date +%F)" >> docs/adr/RESERVED.md
 
+# Charter: authored during triage at docs/workstreams/NAME.md. Rewriting the
+# root WORKSTREAM.md is the old convention — it is moved here for
+# compatibility, since seeds must never touch shared paths (root
+# WORKSTREAM.md is retired; merges delete it).
+mkdir -p docs/workstreams
+if [[ -f docs/workstreams/$name.md ]]; then
+  :
+elif [[ -f WORKSTREAM.md ]]; then
+  if jj file show -r main WORKSTREAM.md >/dev/null 2>&1 &&
+     diff -q <(jj file show -r main WORKSTREAM.md) WORKSTREAM.md >/dev/null; then
+    echo "error: charter not authored — write docs/workstreams/$name.md during triage" >&2
+    exit 1
+  fi
+  mv WORKSTREAM.md docs/workstreams/$name.md
+else
+  echo "error: no charter found — write docs/workstreams/$name.md during triage, then re-run" >&2
+  exit 1
+fi
+
+# Active-workstreams index (only the primary workspace's scripts edit this).
+if [[ ! -f docs/workstreams/README.md ]]; then
+  cat > docs/workstreams/README.md <<'EOF'
+# Active workstreams
+
+Parallel workstreams created with `bin/new-workstream`. Each charter lives at
+`docs/workstreams/NAME.md` and stays there after merge — the archive is the
+record. ADR number ranges are reserved in `docs/adr/RESERVED.md` at creation
+and are burned even if unused. Merge finished workstreams with
+`bin/merge-workstream NAME`; abandon dead ones with `bin/drop-workstream NAME`
+(both run in the primary workspace).
+
+| Workstream | Charter | ADRs | Seeded |
+| ---------- | ------- | ---- | ------ |
+EOF
+fi
+grep -q "^| \[$name\]" docs/workstreams/README.md ||
+  printf '| [%s](%s.md) | in progress | %s | %s |\n' "$name" "$name" "$range" "$(date +%F)" >> docs/workstreams/README.md
+
 # Seed commit: everything currently in @ (triage content + reservation).
 jj describe -m "workstream $name: triage + reserve ADRs $range"
 jj new
@@ -84,8 +122,7 @@ echo "A kit launch always creates a fresh sandbox; re-attach later with:"
 echo "  sbx run --name $name"
 echo
 echo "To integrate later (in the primary workspace):"
-echo "  jj log -r 'all()'              # find the workstream head"
-echo "  jj rebase -d main $name        # only if main moved past the seed"
-echo "  jj bookmark set main -r $name"
-echo "  jj git push"
-echo "  jj workspace remove $ws_dir    # when the workstream is done"
+echo "  bin/merge-workstream $name                    # merge into main + archive the charter"
+echo "  bin/merge-workstream $name --remove-workspace # …and remove ws/$name (stop the sandbox first)"
+echo "  bin/drop-workstream $name                     # or abandon it instead"
+echo "  jj git push                                   # after merging"
