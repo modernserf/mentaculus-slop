@@ -5260,7 +5260,7 @@ font.body.regular(
     ui.font.instance.line_gap(0)
     ui.font.instance.cap_height(8)
     ui.font.instance.x_height(6)
-    ui.font.instance.blank_advance(5)
+    ui.font.instance.blank_advance(4)
 )
 
 font.characters(
@@ -9247,23 +9247,22 @@ string.render.pretty(
     test()::
         string.render.pretty(s, [1, 2], 232.0, ui.doc.style.body())
         test.eq(s, "[1, 2]")
-        // the break: flat is 99px in the body face, the width 90 -- one
+        // the break: flat is 98px in the body face, the width 90 -- one
         // item per line, two-space indents, trailing commas, the dangling
         // close
         string.render.pretty(b, string.concat("a", "b"), 90.0, ui.doc.style.body())
         test.eq(b, "string.concat(\n  \"a\",\n  \"b\",\n)")
         // minimal per node: the outer list breaks, its item -- fitting its
-        // reduced width (16 + 131 <= 150) -- stays flat
+        // reduced width (8 + 129 <= 150) -- stays flat
         string.render.pretty(n, [string.concat("alpha", "beta"), 42], 150.0, ui.doc.style.body())
         test.eq(n, "[\n  string.concat(\"alpha\", \"beta\"),\n  42,\n]")
         // the item that no longer fits its reduced width breaks in turn
         string.render.pretty(nb, [string.concat("alpha", "beta"), 42], 130.0, ui.doc.style.body())
         test.eq(nb, "[\n  string.concat(\n    \"alpha\",\n    \"beta\",\n  ),\n  42,\n]")
-        // maps break one pair per line; the pair's value hangs from the
-        // arrow, its continuation lines at the whole-space floor of the
-        // arrow's end column
+        // maps break one pair per line; each pair fits its own line
+        // (8 + 148 <= 160) and stays flat
         string.render.pretty(mp, {1 => string.concat("alpha", "beta"), 2 => 20}, 160.0, ui.doc.style.body())
-        test.eq(mp, "{\n  1 => string.concat(\n        \"alpha\",\n        \"beta\",\n      ),\n  2 => 20,\n}")
+        test.eq(mp, "{\n  1 => string.concat(\"alpha\", \"beta\"),\n  2 => 20,\n}")
         // tokens are atomic: a too-wide string overflows, never splits
         string.render.pretty(o, "a very long string literal that cannot fit", 40.0, ui.doc.style.body())
         test.eq(o, "\"a very long string literal that cannot fit\"")
