@@ -2653,18 +2653,11 @@ demo.morph.home.doc(
     ])
 )
 
-// The home board's launch buttons: one per other board, in the boards'
-// definition order in this file -- the showcase boards first, the gallery
-// boards after. The column rides the grid pitch (52px, one 40px button and
-// its 12px gutter); the boot viewport's chrome overlaps it, and the board
-// pans right to reach it. A button's value is a subject-open
-// ui.screen.navigate command (ADR-0059) with the label as extra data
-// (db.command.view.label).
 demo.morph.home.link.text(
     db.id("01a246a5-0000-7000-8000-0000000000d1")
     ui.morph.view(db.command.view())
     ui.morph.position(point(368.0, 24.0))
-    ui.morph.size(size(148.0, 40.0))
+    ui.morph.size(size(148.0, 32.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.text(), {}))
     db.command.view.label("text")
@@ -2673,8 +2666,8 @@ demo.morph.home.link.text(
 demo.morph.home.link.graphics(
     db.id("01a246a5-0000-7000-8000-0000000000d2")
     ui.morph.view(db.command.view())
-    ui.morph.position(point(368.0, 76.0))
-    ui.morph.size(size(148.0, 40.0))
+    ui.morph.position(point(368.0, 68.0))
+    ui.morph.size(size(148.0, 32.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.graphics(), {}))
     db.command.view.label("graphics")
@@ -2683,8 +2676,8 @@ demo.morph.home.link.graphics(
 demo.morph.home.link.buttons(
     db.id("01a246a5-0000-7000-8000-0000000000d3")
     ui.morph.view(db.command.view())
-    ui.morph.position(point(368.0, 128.0))
-    ui.morph.size(size(148.0, 40.0))
+    ui.morph.position(point(368.0, 112.0))
+    ui.morph.size(size(148.0, 32.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
     db.command.view.label("buttons")
@@ -2693,8 +2686,8 @@ demo.morph.home.link.buttons(
 demo.morph.home.link.docs(
     db.id("01a246a5-0000-7000-8000-0000000000d4")
     ui.morph.view(db.command.view())
-    ui.morph.position(point(368.0, 180.0))
-    ui.morph.size(size(148.0, 40.0))
+    ui.morph.position(point(368.0, 156.0))
+    ui.morph.size(size(148.0, 32.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.doc(), {}))
     db.command.view.label("docs")
@@ -2703,8 +2696,8 @@ demo.morph.home.link.docs(
 demo.morph.home.link.queries(
     db.id("01a246a5-0000-7000-8000-0000000000d5")
     ui.morph.view(db.command.view())
-    ui.morph.position(point(368.0, 232.0))
-    ui.morph.size(size(148.0, 40.0))
+    ui.morph.position(point(368.0, 200.0))
+    ui.morph.size(size(148.0, 32.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.query(), {}))
     db.command.view.label("queries")
@@ -2713,8 +2706,8 @@ demo.morph.home.link.queries(
 demo.morph.home.link.sources(
     db.id("01a246a5-0000-7000-8000-0000000000d6")
     ui.morph.view(db.command.view())
-    ui.morph.position(point(368.0, 284.0))
-    ui.morph.size(size(148.0, 40.0))
+    ui.morph.position(point(368.0, 244.0))
+    ui.morph.size(size(148.0, 32.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.source(), {}))
     db.command.view.label("sources")
@@ -2723,8 +2716,8 @@ demo.morph.home.link.sources(
 demo.morph.home.link.repl(
     db.id("01a246a5-0000-7000-8000-0000000000d7")
     ui.morph.view(db.command.view())
-    ui.morph.position(point(368.0, 336.0))
-    ui.morph.size(size(148.0, 40.0))
+    ui.morph.position(point(368.0, 288.0))
+    ui.morph.size(size(148.0, 32.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.repl(), {}))
     db.command.view.label("repl")
@@ -2733,8 +2726,8 @@ demo.morph.home.link.repl(
 demo.morph.home.link.views(
     db.id("01a246a5-0000-7000-8000-0000000000d8")
     ui.morph.view(db.command.view())
-    ui.morph.position(point(368.0, 388.0))
-    ui.morph.size(size(148.0, 40.0))
+    ui.morph.position(point(368.0, 332.0))
+    ui.morph.size(size(148.0, 32.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.views(), {}))
     db.command.view.label("views")
@@ -2743,8 +2736,8 @@ demo.morph.home.link.views(
 demo.morph.home.link.tests(
     db.id("01a246a5-0000-7000-8000-0000000000d9")
     ui.morph.view(db.command.view())
-    ui.morph.position(point(368.0, 440.0))
-    ui.morph.size(size(148.0, 40.0))
+    ui.morph.position(point(368.0, 376.0))
+    ui.morph.size(size(148.0, 32.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.test(), {}))
     db.command.view.label("tests")
@@ -2753,18 +2746,19 @@ demo.morph.home.link.tests(
 demo.morph.home.link.editors(
     db.id("01a246a5-0000-7000-8000-0000000000da")
     ui.morph.view(db.command.view())
-    ui.morph.position(point(368.0, 492.0))
-    ui.morph.size(size(148.0, 40.0))
+    ui.morph.position(point(368.0, 420.0))
+    ui.morph.size(size(148.0, 32.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.editors(), {}))
     db.command.view.label("editors")
 )
 
+
 demo.morph.home.link.values(
     db.id("01a246a5-0000-7000-8000-0000000000db")
     ui.morph.view(db.command.view())
-    ui.morph.position(point(368.0, 544.0))
-    ui.morph.size(size(148.0, 40.0))
+    ui.morph.position(point(528.0, 24.0))
+    ui.morph.size(size(148.0, 32.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.value(), {}))
     db.command.view.label("values")
@@ -2773,8 +2767,8 @@ demo.morph.home.link.values(
 demo.morph.home.link.bitmaps(
     db.id("01a246a5-0000-7000-8000-0000000000dc")
     ui.morph.view(db.command.view())
-    ui.morph.position(point(368.0, 596.0))
-    ui.morph.size(size(148.0, 40.0))
+    ui.morph.position(point(528.0, 68.0))
+    ui.morph.size(size(148.0, 32.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.bitmap(), {}))
     db.command.view.label("bitmaps")
@@ -2783,8 +2777,8 @@ demo.morph.home.link.bitmaps(
 demo.morph.home.link.pretty(
     db.id("01a246a5-0000-7000-8000-0000000000dd")
     ui.morph.view(db.command.view())
-    ui.morph.position(point(368.0, 648.0))
-    ui.morph.size(size(148.0, 40.0))
+    ui.morph.position(point(528.0, 112.0))
+    ui.morph.size(size(148.0, 32.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.pretty(), {}))
     db.command.view.label("pretty")
@@ -2793,8 +2787,8 @@ demo.morph.home.link.pretty(
 demo.morph.home.link.fonts(
     db.id("01a246a5-0000-7000-8000-0000000000de")
     ui.morph.view(db.command.view())
-    ui.morph.position(point(368.0, 700.0))
-    ui.morph.size(size(148.0, 40.0))
+    ui.morph.position(point(528.0, 156.0))
+    ui.morph.size(size(148.0, 32.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.font(), {}))
     db.command.view.label("fonts")

@@ -1774,12 +1774,12 @@ db.command.view(
             },
             [
                 ui.rect({
-                    ui.rect.position() => ui.position(4.0, 4.0)
-                    ui.rect.size() => ui.size(w - 8.0, h - 8.0)
+                    ui.rect.position() => ui.position(0.0, 0.0)
+                    ui.rect.size() => ui.size(w, h)
                     ui.rect.style() => ui.style.button()
                 })
                 ui.text({
-                    ui.text.position() => ui.position(10.0, 12.0)
+                    ui.text.position() => ui.position(8.0, 8.0)
                     ui.text.style() => ui.style.button.label()
                 }, s)
             ]
