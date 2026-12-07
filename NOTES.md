@@ -138,6 +138,43 @@ workstream's domain, not this one. After ADR-0094 the move-commit render
 stands at ~82 ms native: ~53 ms this view's proportional interpretation,
 ~16 ms resolve, the rest assembly/envelope.
 
+## Verdict 5 — the idb echo after ADR-0096 (Chromium, idb substrate)
+
+ADR-0096 replaced the whole-blob echo — one record per machine re-`put` per
+append, O(log) per commit, O(n²) over a session — with **per-unit records**
+(key `[machine, seq]`: the magic at −1, one encoded frame per record ≥ 0), a
+chunk-list in-memory image (the per-append whole-log realloc and `slice()`
+clone leave the machine's span), and a **microtask-coalesced flush**: the
+queue drains in a readwrite transaction created before the turn ends, so a
+quiescent batch's frame still issues its own transaction while boot's seed
+burst coalesces into one. `web/e2e/repaint.cjs`, steady state per drag:
+
+| span (steady-state per drag)     | before 0096 | after 0096 |
+| -------------------------------- | ----------- | ---------- |
+| deliverBatch (move commit, wasm) | ~200 ms     | ~195 ms    |
+| idb.put (the echo)               | ~190–290 ms | **~1 ms**  |
+| commit paint (full-screen)       | ~39 ms      | unchanged  |
+| ghost paints (per rAF frame)     | 30–45 ms    | unchanged  |
+| drag wall                        | ~720 ms     | ~700 ms    |
+
+- The `idb.put` mark keeps its name for probe continuity; its `bytes` is the
+  flushed payload and its `log` the in-memory length — the probe's log(KB)
+  column reads the latter (~1.33 MB here) and stays meaningful as the session
+  grows.
+- The deliverBatch delta (~200 → ~195 ms) is the whole-log realloc/clone
+  leaving the span — within run noise at 1.3 MB, but the O(n²) term is gone
+  with it.
+- The per-turn flush keeps decision 7's durability posture in kind: the
+  transaction is created before the turn ends; a crash loses uncommitted tail
+  frames whole, recovered by the parse's torn-tail truncation.
+- Boot's echo — N frames × growing-blob puts under the old shape — collapsed
+  to one coalesced transaction; the boot wall is unchanged within noise
+  (wasm boot dominates).
+- The v1 → v2 migration rides the upgrade transaction (`web/e2e/migration.cjs`
+  exercises it end-to-end: a real boot's records reseeded as a v1 whole-blob
+  record must migrate and replay byte-identically; a damaged blob fails the
+  open loudly, preserving decision 7's torn-tail/loud split).
+
 ## Fix status, ranked by this evidence
 
 1. **Within-emission resource memo in `resolve_tree`** — **landed as
@@ -150,13 +187,13 @@ stands at ~82 ms native: ~53 ms this view's proportional interpretation,
    ~94-entry build per invalidation). Verdict 4 records what remains:
    proportional interpretation at the interpreter's per-goal floor — out of
    this workstream's scope, not a duplication defect.
-3. **Substrate incrementality** (the idb echo): per-frame keys or
-   coalesced puts — an ADR-0051 decision 7 amendment. Now the largest
-   browser per-commit cost (~200 ms machine half, ~190–290 ms echo, ~40 ms
-   paint); grows more valuable every frame of a session. Next up.
+3. **Substrate incrementality** (the idb echo) — **landed as ADR-0096**
+   (per-unit records, chunk-list image, microtask-coalesced flush): the echo
+   fell ~190–290 → ~1 ms per commit (verdict 5); reload still replays the
+   full log byte-identically (persistence + migration probes green).
 4. **Client paint reuse** (~40 ms commit paint, ~245 ms across a drag's six
-   ghost frames): backing-store/ImageData reuse + dirty-rect painting.
-   Smaller, browser only.
+   ghost frames) — the largest browser-side term left after the machine half.
+   Next up: backing-store/ImageData reuse + dirty-rect painting.
 5. NOT worth pursuing (measured away): reconcile diff-walk fast paths,
    render-skip-on-no-presented-touch, whole-plane re-invocation memo — the
    diff walk is 0.3 ms; any change there optimizes noise.

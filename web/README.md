@@ -99,6 +99,7 @@ batch) — a single probe's rows:
 - `inspector.cjs`: mode toggle arms select · select-mode press selects and rings · mode and selection converge by log replay · toggle back to browse; window 2 converges by replay · browse acts on the selection: close commits · the browse close converges by replay
 - `windows.cjs`: window 2 catches up by log replay · window 2 input; window 1 converges · wheel pan commits as database state; window 2 converges · drag-pan commits as database state; window 2 converges
 - `persistence.cjs`: wheel pans the board · reload replays the stored log — pan included · reset boots a fresh timeline (the original canvas, fresh log)
+- `migration.cjs`: fresh v2 boot stores per-unit records (magic first) · v1 shape seeded (one whole-blob record) · migrated replay matches the fresh boot canvas · post-migration shape: v2 records, the logs store gone · probe threw
 - `repl.cjs`: repl: click → type → enter → the transcript commits · repl entries commit as database state; window 2 converges · repl: enter-again walks the parked stream to fail() · repl fail() converges across windows · repl: a definition buffer defines through the command flow · repl: the defined predicate dispatches and prints · repl define + call converge across windows
 - `repaint.cjs`: boot paints · gallery present: deliver + paint · drag commits land · probe threw
 

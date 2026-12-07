@@ -16,9 +16,10 @@
 // SharedWorker realms). The frame codec lives in the Rust core
 // (src/storage.rs) — the substrate only stores and retrieves bytes, so both
 // bindings are byte-shuffling: append per frame (the OPFS path writes and
-// flushes synchronously; the IndexedDB path issues its transactional put —
-// decision 7's documented weakening to the substrate's semantics), truncate
-// for the torn-tail posture (the Rust parse dictates the valid length).
+// flushes synchronously; the IndexedDB binding stores per-frame records —
+// ADR-0096's amendment of decision 7 — and issues its transactional put per
+// turn), truncate for the torn-tail posture (the Rust parse dictates the
+// valid length).
 
 'use strict';
 
@@ -27,31 +28,42 @@ const MAGIC = new Uint8Array([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]); 
 
 // The repaint-perf workstream's timeline marks: the worker side of the
 // browser reproduction (WORKSTREAM.md plan step 1). Every timed span —
-// a deliverBatch, a substrate append, an idb re-put — lands here as
-// {name, ms, bytes?}; each deltas broadcast splices the queue onto the
-// message so the window's `window.__perf` table has the whole timeline
-// (worker and window realms have separate performance timelines). The
-// overhead is two Date.now()-class reads per span — noise against the
-// 100 ms+ spans it measures.
+// a deliverBatch, a resize, an idb frame-flush — lands here as
+// {name, ms, ...extra} (extra carries the byte counts the probe reads);
+// each deltas broadcast splices the queue onto the message so the window's
+// `window.__perf` table has the whole timeline (worker and window realms
+// have separate performance timelines). The overhead is two
+// Date.now()-class reads per span — noise against the 100 ms+ spans it
+// measures. Async spans land at completion — one batch behind the
+// deliverBatch that issued them (the probe reads steady state; fine).
 const wmarks = [];
-function markSync(name, bytes, fn) {
+// TEMP DEBUG: capture worker console for boot-error relay.
+const dbgLines = [];
+for (const m of ['log', 'warn', 'error']) {
+  const orig = console[m].bind(console);
+  console[m] = (...a) => {
+    orig(...a);
+    dbgLines.push(a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '));
+  };
+}
+function markSync(name, extra, fn) {
   const t0 = performance.now();
   try {
     return fn();
   } finally {
     const ms = performance.now() - t0;
-    wmarks.push({ name, ms, ...(bytes !== undefined ? { bytes } : {}) });
+    wmarks.push({ name, ms, ...(extra || {}) });
     // Long spans surface immediately — a blocked worker means the queued
     // broadcasts (with their marks) are stuck behind it.
     if (ms > 1000) console.warn(`[perf] ${name}: ${(ms / 1000).toFixed(1)} s`);
   }
 }
-async function markAsync(name, bytes, fn) {
+async function markAsync(name, extra, fn) {
   const t0 = performance.now();
   try {
     return await fn();
   } finally {
-    wmarks.push({ name, ms: performance.now() - t0, ...(bytes !== undefined ? { bytes } : {}) });
+    wmarks.push({ name, ms: performance.now() - t0, ...(extra || {}) });
   }
 }
 
@@ -91,78 +103,238 @@ async function openOpfs(name) {
   };
 }
 
+// --- the v1 → v2 migration (ADR-0096) -------------------------------------
+
+// The legacy binding kept one whole-blob record per machine ('logs' store,
+// IndexedDB v1). The upgrade splits it into frame records by the codec's
+// 12-byte header — a JS mirror of parse_log's walk (the opfs-smoke
+// discipline; smoke-format.js is the full mirror, this is the subset the
+// split needs): checksums verified, the resync scan classifying damage.
+// A torn tail migrates exactly the prefix boot would have replayed;
+// damage with a live frame after it — or bad magic — throws, aborting the
+// versionchange and failing the boot loudly: migration must not silently
+// turn the corrupt case into truncation. (A checksum-valid but undecodable
+// payload migrates as a record and fails the boot's parse instead — same
+// verdict, one step later; the payload walk is Rust's to run.)
+const FRAME_HEADER = 12;
+// src/storage.rs's resync-scan sanity floor: tx id (16) + a plausible
+// count field.
+const MIN_PAYLOAD = 16 + 1;
+const CRC_TABLE = new Uint32Array(256);
+for (let n = 0; n < 256; n++) {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  CRC_TABLE[n] = c >>> 0;
+}
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+const u32 = (b, at) => (b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (b[at + 3] << 24)) >>> 0;
+function checksumOk(bytes, at, end) {
+  const len = end - at - FRAME_HEADER;
+  if (len < MIN_PAYLOAD || end > bytes.length) return false;
+  const input = new Uint8Array(8 + len);
+  input.set(bytes.subarray(at, at + 8), 0);
+  input.set(bytes.subarray(at + FRAME_HEADER, end), 8);
+  return crc32(input) === u32(bytes, at + 8);
+}
+
+function migrateLegacy(tx, name) {
+  // A throw inside a success handler aborts the versionchange transaction —
+  // the open fails loudly and the v1 data stands. The generic AbortError
+  // swallows the detail, so each failure logs its verdict first.
+  tx.objectStore('logs').get(name).onsuccess = (e) => {
+    try {
+      migrateRecord(e.target.result, tx, name);
+    } catch (err) {
+      console.error('[mentaculus] log migration failed:', err.message);
+      throw err;
+    }
+  };
+}
+
+function migrateRecord(blob, tx, name) {
+  const bytes = blob == null ? null : new Uint8Array(blob);
+  const records = [];
+  if (bytes != null) {
+    if (bytes.length < MAGIC.length || !MAGIC.every((b, i) => bytes[i] === b)) {
+      throw new Error('legacy log is not a Mentaculus log (bad magic)');
+    }
+    let pos = MAGIC.length;
+    let expected = 0;
+    while (true) {
+      if (pos === bytes.length) break; // clean end
+      if (bytes.length - pos < FRAME_HEADER) break; // torn tail
+      const seq = u32(bytes, pos);
+      const end = pos + FRAME_HEADER + u32(bytes, pos + 4);
+      if (checksumOk(bytes, pos, end)) {
+        if (seq !== expected) {
+          throw new Error(`legacy log corrupt at byte ${pos}: sequence break`);
+        }
+        records.push(bytes.subarray(pos, end));
+        expected++;
+        pos = end;
+        continue;
+      }
+      // Damaged: the resync scan — a valid next-seq frame after the
+      // damage proves mid-file corruption (loud); none proves a torn
+      // tail.
+      for (let scan = pos + 1; scan + FRAME_HEADER <= bytes.length; scan++) {
+        const send = scan + FRAME_HEADER + u32(bytes, scan + 4);
+        if (u32(bytes, scan) === expected + 1 && checksumOk(bytes, scan, send)) {
+          throw new Error(
+            `legacy log corrupt at byte ${pos}: damaged frame with a valid frame after it`,
+          );
+        }
+      }
+      break; // torn tail — the valid prefix only
+    }
+  }
+  // The stored units: the magic rides at key −1, the frames at 0.. —
+  // the live substrate's numbering (a fresh boot's ment_host_init appends
+  // the magic through the same append path). The blob carries both; a
+  // machine with no legacy record migrates to nothing.
+  const os = tx.objectStore('frames');
+  if (bytes != null) {
+    os.put(bytes.subarray(0, MAGIC.length).slice().buffer, [name, -1]);
+    for (const [i, rec] of records.entries()) os.put(rec.slice().buffer, [name, i]);
+  }
+  tx.db.deleteObjectStore('logs');
+}
+
 async function openIdb(name) {
+  // ADR-0096 (decision 7's amendment): the log stored as per-unit records
+  // in the `frames` store — key [machine, seq], seq −1 the log magic,
+  // seq ≥ 0 one encoded frame exactly as ment_host_append passed it — not
+  // one whole-blob record re-put per append (the O(log) echo verdict 3
+  // measured at ~190–290 ms per commit, O(n²) over a session). A v1
+  // database migrates in the upgrade transaction.
   const db = await new Promise((resolve, reject) => {
-    const req = indexedDB.open('mentaculus', 1);
-    req.onupgradeneeded = () => req.result.createObjectStore('logs');
+    const req = indexedDB.open('mentaculus', 2);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      if (!d.objectStoreNames.contains('frames')) d.createObjectStore('frames');
+      if (d.objectStoreNames.contains('logs')) migrateLegacy(req.transaction, name);
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
+    req.onblocked = () =>
+      console.warn('[mentaculus] db upgrade blocked by another connection');
   });
-  const get = (key) =>
-    new Promise((resolve, reject) => {
-      const r = db.transaction('logs').objectStore('logs').get(key);
+  const range = () => IDBKeyRange.bound([name], [name, Number.MAX_SAFE_INTEGER]);
+
+  // The in-memory image (ADR-0096): the log as a chunk list — one record
+  // per entry, no whole-log reallocation or clone per append. load()
+  // concatenates once, at boot.
+  let chunks = [];
+  let memLen = 0;
+  let nextKey = -1; // the seq for the next record (the magic lands at −1)
+  let pending = []; // records queued for the durable echo
+  let flushQueued = false;
+
+  {
+    const stored = await new Promise((resolve, reject) => {
+      const r = db.transaction('frames').objectStore('frames').getAll(range());
       r.onsuccess = () => resolve(r.result);
       r.onerror = () => reject(r.error);
     });
-  const put = (key, value) =>
-    new Promise((resolve, reject) => {
-      const r = db
-        .transaction('logs', 'readwrite')
-        .objectStore('logs')
-        .put(value, key);
-      r.onsuccess = () => resolve();
-      r.onerror = () => reject(r.error);
-    });
-  const del = (key) =>
-    new Promise((resolve, reject) => {
-      const r = db
-        .transaction('logs', 'readwrite')
-        .objectStore('logs')
-        .delete(key);
-      r.onsuccess = () => resolve();
-      r.onerror = () => reject(r.error);
-    });
+    chunks = stored.map((b) => new Uint8Array(b));
+    memLen = chunks.reduce((a, c) => a + c.length, 0);
+    nextKey = chunks.length - 1;
+  }
 
-  // The in-memory image: the substrate's authoritative bytes (the WASM
-  // commit path appends synchronously; the IndexedDB put is the durable
-  // echo, transactional per append).
-  let mem = null;
-  const stored = await get(name);
-  if (stored) mem = new Uint8Array(stored);
+  // The durable echo: drain the queue into one readwrite transaction (per
+  // turn — the queue schedules on the microtask checkpoint, so a quiescent
+  // batch's frame gets its own transaction while the boot burst coalesces;
+  // decision 7's transactional-issued posture unchanged in kind).
+  function flush() {
+    flushQueued = false;
+    const batch = pending.splice(0);
+    if (!batch.length) return;
+    const bytes = batch.reduce((a, r) => a + r.rec.length, 0);
+    markAsync('idb.put', { bytes, log: memLen }, () =>
+      new Promise((resolve, reject) => {
+        const os = db.transaction('frames', 'readwrite').objectStore('frames');
+        for (const r of batch) os.put(r.rec.buffer, [name, r.key]);
+        os.transaction.oncomplete = () => resolve();
+        os.transaction.onerror = () => reject(os.transaction.error);
+        os.transaction.onabort = () => reject(os.transaction.error);
+      }),
+    ).catch((e) => console.error('[mentaculus] log persist failed:', e));
+  }
+  function scheduleFlush() {
+    if (flushQueued) return;
+    flushQueued = true;
+    queueMicrotask(flush);
+  }
 
   return {
     kind: 'idb-async',
     load() {
-      return mem || new Uint8Array(0);
+      const out = new Uint8Array(memLen);
+      let off = 0;
+      for (const rec of chunks) {
+        out.set(rec, off);
+        off += rec.length;
+      }
+      return out;
     },
     append(bytes) {
-      // The machine's ment_host_init owns the log magic — appends are plain
-      // (a frame appended without a prior init fails the next load loudly,
-      // BadMagic, which is the correct verdict for that machine state).
-      const base = mem || new Uint8Array(0);
-      const next = new Uint8Array(base.length + bytes.length);
-      next.set(base);
-      next.set(bytes, base.length);
-      mem = next;
-      const total = next.length;
-      // The durable echo is the idb binding's whole-log re-put — the O(log)
-      // per-commit cost the workstream's substrate suspect names. Measured
-      // separately from the copy above.
-      markAsync('idb.put', total, () => put(name, mem.slice().buffer)).catch((e) =>
-        console.error('[mentaculus] log persist failed:', e),
-      );
+      // A standalone per-frame copy — the record value must outlive the
+      // call, and the wasm-memory view readBytes returns must not be
+      // trusted to stay stable anyway. O(frame), not O(log).
+      const rec = new Uint8Array(bytes);
+      const key = nextKey++;
+      chunks.push(rec);
+      memLen += rec.length;
+      pending.push({ key, rec });
+      scheduleFlush();
     },
     truncate(len) {
-      if (mem && mem.length > len) {
-        mem = mem.slice(0, len);
-        put(name, mem.slice().buffer).catch((e) =>
-          console.error('[mentaculus] log truncate persist failed:', e),
-        );
+      if (memLen <= len) return;
+      // The crash posture (parse_log's valid_len): keep every record fully
+      // inside the valid prefix, drop the rest. Puts are atomic here, so
+      // valid_len lands on a record boundary; the byte walk is the
+      // conservative form. Queued records sit beyond the valid prefix by
+      // construction and drop with the rest (truncate runs at session
+      // start, before any append of the session — the drain is defensive).
+      let off = 0;
+      let cut = false;
+      const kept = [];
+      for (const rec of chunks) {
+        if (!cut && off + rec.length <= len) {
+          kept.push(rec);
+          off += rec.length;
+        } else {
+          cut = true;
+        }
       }
+      chunks = kept;
+      memLen = off;
+      nextKey = kept.length - 1;
+      pending.length = 0;
+      // Kept keys are contiguous −1..kept.length−2; delete from the first
+      // dropped key up.
+      new Promise((resolve, reject) => {
+        const os = db.transaction('frames', 'readwrite').objectStore('frames');
+        os.delete(IDBKeyRange.bound([name, kept.length - 1], [name, Number.MAX_SAFE_INTEGER]));
+        os.transaction.oncomplete = () => resolve();
+        os.transaction.onerror = () => reject(os.transaction.error);
+      }).catch((e) => console.error('[mentaculus] log truncate persist failed:', e));
     },
     clear() {
-      mem = null;
-      del(name).catch((e) => console.error('[mentaculus] log clear failed:', e));
+      chunks = [];
+      memLen = 0;
+      nextKey = -1;
+      pending.length = 0; // records of the dead timeline must not land
+      new Promise((resolve, reject) => {
+        const os = db.transaction('frames', 'readwrite').objectStore('frames');
+        os.delete(range());
+        os.transaction.oncomplete = () => resolve();
+        os.transaction.onerror = () => reject(os.transaction.error);
+      }).catch((e) => console.error('[mentaculus] log clear failed:', e));
     },
   };
 }
@@ -312,7 +484,7 @@ onconnect = (e) => {
   if (session) {
     sendCatchup(port);
   } else if (bootError) {
-    port.postMessage({ type: 'error', message: bootError });
+    port.postMessage({ type: 'error', message: bootError + ' || ' + dbgLines.join(' ;; ') }); // TEMP DEBUG
   } // else: still booting; ready() catches this port when the log is up
 };
 
@@ -355,7 +527,7 @@ function handleInner(port, m) {
 }
 
 boot().catch((e) => {
-  bootError = String(e && e.message ? e.message : e);
+  bootError = String(e && e.message ? e.message : e) + ' || ' + dbgLines.join(' ;; '); // TEMP DEBUG
   console.error('[mentaculus] boot failed:', e);
   for (const port of ports) port.postMessage({ type: 'error', message: bootError });
 });

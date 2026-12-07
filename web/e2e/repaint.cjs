@@ -133,7 +133,7 @@ async function dragMorph(page, ident, dxLogical, dyLogical, steps = 5) {
         deliverMs: sum(deliver),
         batches: deliver.length,
         putMs: sum(puts),
-        putBytes: puts.length ? puts[puts.length - 1].bytes : 0,
+        putBytes: puts.length ? (puts[puts.length - 1].log ?? puts[puts.length - 1].bytes) : 0,
         paintMs: sum(commitPaints),
         ghostFrames: ghosts.length,
         ghostMs: sum(ghosts),
