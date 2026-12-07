@@ -39,6 +39,12 @@ png = "0.18"
 # feature (the native builds keep their own sources).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 uuid = { version = "1.23.3", default-features = false, features = ["std", "v5", "v7", "serde"] }
+# The language server's stdio plumbing (ADR-0094): the sync `lsp-server`
+# scaffold (JSON-RPC framing, request/notification demux) — the typed
+# message shapes are the server binary's own serde structs, so no
+# lsp-types dependency. Native-only: the WASM core is a browser binding,
+# and the LSP is an editor binding; the two never share a build.
+lsp-server = "0.10"
 
 # Tests run hot interp/raster loops (load_disk_machine per test, golden
 # paints at scale 2) that are pathological in the default opt-level=0

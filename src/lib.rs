@@ -16,6 +16,7 @@ pub mod glossary;
 pub mod glossary_html; // the `render-glossary` CLI subcommand
 pub mod idents;
 pub mod ids; // id minting: UUIDv7 with a per-target randomness source (ADR-0007, the wasm seam)
+pub mod index; // the file-resident source index: heads + occurrences over the front end (ADR-0099)
 pub mod interp;
 pub mod lexer;
 pub mod parser;

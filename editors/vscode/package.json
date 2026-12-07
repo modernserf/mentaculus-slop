@@ -1,7 +1,7 @@
 {
   "name": "mentaculus",
   "displayName": "Mentaculus",
-  "description": "Token-level syntax highlighting for Mentaculus (.mnt) files — TextMate grammar, no language server.",
+  "description": "Mentaculus (.mnt) support: TextMate grammar plus a language server — go to definition, hover docs, parse diagnostics (ADR-0099).",
   "version": "0.0.1",
   "publisher": "mentaculus",
   "private": true,
@@ -9,10 +9,24 @@
   "engines": {
     "vscode": "^1.70.0"
   },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:mentaculus"
+  ],
   "categories": [
     "Programming Languages"
   ],
   "contributes": {
+    "configuration": {
+      "title": "Mentaculus",
+      "properties": {
+        "mentaculus.serverPath": {
+          "type": "string",
+          "default": "mentaculus-ls",
+          "description": "Path to the mentaculus-ls binary (built from this repo with `cargo build`; absolute path or on PATH)."
+        }
+      }
+    },
     "languages": [
       {
         "id": "mentaculus",
@@ -40,6 +54,9 @@
     "test:snapshots": "vscode-tmgrammar-snap -g syntaxes/mentaculus.tmLanguage.json \"tests/snap/*.mnt\"",
     "test:snapshots:update": "vscode-tmgrammar-snap --updateSnapshot -g syntaxes/mentaculus.tmLanguage.json \"tests/snap/*.mnt\"",
     "package": "vsce package"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^8.1.0"
   },
   "devDependencies": {
     "vscode-tmgrammar-test": "^0.1.3"
