@@ -6024,3 +6024,95 @@ mod wire_integration_tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 }
+
+/// The drag-commit render cost probe (the repaint-perf workstream's triage
+/// evidence): boots the disk machine, presents the font gallery board, and
+/// times (1) the initial whole-plane render, (2) one full compositor paint
+/// at the client's 3×, (3) a one-morph move commit's quiescent re-render —
+/// the cost a user waits on after dropping a dragged morph — and (4) each
+/// gallery morph's view invocation in isolation. Numbers as of the triage
+/// (native, release profile): initial render ≈ 240 ms, move-commit render
+/// ≈ 240 ms for ONE delta message, compositor paint ≈ 10 ms; view
+/// invocations ≈ 68 ms of it (the `ui.font.instance` character table
+/// morph ≈ 52 ms), the reconciler's whole-tree walk ≈ 145 ms. The render
+/// cost is per-batch fixed, independent of delta size.
+#[test]
+fn bench_move_render_font_gallery() {
+    let mut driver = Driver::new(crate::glossary::load_disk_machine());
+    let ids = Ids::resolve(&driver.machine).unwrap();
+    let screen = id(&driver.machine, "ui.screen.root").unwrap();
+    let gallery = id(&driver.machine, "demo.board.gallery.font").unwrap();
+    present_board(&mut driver, &ids, screen, gallery, "perf probe").unwrap();
+
+    let t0 = std::time::Instant::now();
+    let full = driver.render().unwrap();
+    println!(
+        "initial render (fresh reconciler): {:?} ({} msgs)",
+        t0.elapsed(),
+        full.len()
+    );
+
+    // Compositor catch-up + one full paint, the client's baseline cost.
+    let mut comp = crate::render::Compositor::new();
+    comp.apply_log(&full);
+    let root = driver.root_id().unwrap();
+    let size = comp.section(root).unwrap().size;
+    let t1 = std::time::Instant::now();
+    let fb = comp.paint(size, 3);
+    println!(
+        "compositor paint {}x{} @3x: {:?}",
+        size.w,
+        size.h,
+        t1.elapsed()
+    );
+    drop(fb);
+
+    // A drag commit: move one morph, then the quiescent re-render — the
+    // cost a user waits on after dropping the font editor morph.
+    let morph = id(&driver.machine, "demo.morph.gallery.font.caption").unwrap();
+    let old = driver
+        .machine
+        .checkout
+        .attr_values(morph, ids.morph_position)
+        .into_iter()
+        .next()
+        .unwrap();
+    let batch = vec![
+        (crate::db::Op::Retract, morph, ids.morph_position, old),
+        (
+            crate::db::Op::Assert,
+            morph,
+            ids.morph_position,
+            geometry(ids.point, 30.0, 30.0),
+        ),
+    ];
+    driver
+        .machine
+        .transact(batch, Value::string("perf probe move".into()))
+        .unwrap();
+    let t2 = std::time::Instant::now();
+    let deltas = driver.render().unwrap();
+    println!(
+        "move-commit render: {:?} ({} delta msgs)",
+        t2.elapsed(),
+        deltas.len()
+    );
+
+    // Per-morph view invocation cost on the gallery board: re-invoke each
+    // morph's view in isolation (the driver's own walk, one at a time).
+    for e in driver.machine.checkout.entities_with(ids.morph_parent) {
+        let parent = driver
+            .machine
+            .checkout
+            .attr_values(e, ids.morph_parent)
+            .into_iter()
+            .next()
+            .map(|p| ref_of(&p));
+        if parent != Some(gallery) {
+            continue;
+        }
+        let t = std::time::Instant::now();
+        let ok = view_tree(&mut driver.machine, &ids, e).is_ok();
+        println!("  view {:?} {} : {:?}", e, ok, t.elapsed());
+    }
+}
