@@ -109,26 +109,18 @@ pub struct DemoSeed {
     pub font_editor: uuid::Uuid,
 }
 
-/// The glossary source, bundled into the binary. The browser shell's
-/// vocabulary ships with the core — there is no filesystem to `:load` from
-/// (ADR-0051); the native harness reads the same file from disk, and the
-/// drift tests keep the bundle honest by construction (it IS the file).
-pub const GLOSSARY_SOURCE: &str = include_str!("../docs/glossary.mnt");
-
-/// The demo data file, bundled into the binary. The browser shell's demo
-/// content ships with the core — there is no filesystem to read from
-/// (ADR-0051); the native harness reads the same file from disk, and the
-/// drift tests keep the bundle honest by construction (it IS the file).
-pub const DEMO_SOURCE: &str = include_str!("../docs/demo.mnt");
-
-/// Load the bundled glossary as one transaction plus the ident sync — the
+/// Load the glossary source as one transaction plus the ident sync — the
 /// REPL's `:load` mechanics minus the file IO, the web session's vocabulary
-/// boot. Returns whether it loaded: a correctness-mode reload over a log
+/// boot. The web host fetches the text from the serving origin at session
+/// creation (ADR-0088: the browser boots from the served repo's live files,
+/// failing loudly when a fetch fails — there is no bundled fallback); the
+/// test harness reads the same file from disk and passes it here.
+/// Returns whether it loaded: a correctness-mode reload over a log
 /// whose replayed frames already carry the vocabulary skips (no churn — one
 /// probe, no transaction); `force` re-lands definitions regardless (the
-/// dev-mode edit-and-keep-state loop: rebuild the core, boot with force,
-/// the carried retracts re-land the edited source over the old frames).
-pub fn load_bundled_glossary(m: &mut Machine, force: bool) -> Result<bool, String> {
+/// dev-mode edit-and-keep-state loop: boot with force, the carried
+/// retracts re-land the edited source over the old frames).
+pub fn load_glossary_text(m: &mut Machine, text: &str, force: bool) -> Result<bool, String> {
     // The freshness probe names the current vocabulary's newest requirement,
     // not just any glossary presence: a log recorded by an older core
     // replays with "ui.section" resolving, so probing it alone would strand
@@ -159,18 +151,18 @@ pub fn load_bundled_glossary(m: &mut Machine, force: bool) -> Result<bool, Strin
     {
         return Ok(false);
     }
-    let provenance = crate::value::Value::string("the bundled glossary".to_string());
+    let provenance = crate::value::Value::string("the fetched glossary".to_string());
     let summary = crate::glossary::load_glossary_into(
         &mut m.db,
         &mut m.checkout,
-        GLOSSARY_SOURCE,
+        text,
         Some(provenance),
         crate::db::TxStamp::Fresh,
     )
     .map_err(|e| match e {
         crate::glossary::LoadError::Parse(errors) => {
             let first = &errors[0];
-            format!("bundled glossary failed to parse: {}", first.message)
+            format!("the fetched glossary failed to parse: {}", first.message)
         }
         e => e.message(),
     })?;
@@ -196,7 +188,7 @@ pub fn load_demo_text(m: &mut Machine, text: &str, force: bool) -> Result<bool, 
     if !force && id(m, "demo.theme.classic").is_ok() {
         return Ok(false);
     }
-    let provenance = crate::value::Value::string("the bundled demo seed".to_string());
+    let provenance = crate::value::Value::string("the fetched demo seed".to_string());
     match crate::glossary::load_glossary_into(
         &mut m.db,
         &mut m.checkout,
@@ -218,25 +210,21 @@ pub fn load_demo_text(m: &mut Machine, text: &str, force: bool) -> Result<bool, 
         ) => {
             let _ = e.message();
             m.emit(
-                "view runtime: the stored session's demo data predates the bundled demo file (ident fork) — hard reset to re-seed\n"
+                "view runtime: the stored session's demo data predates the fetched demo file (ident fork) — hard reset to re-seed\n"
                     .to_string(),
             );
             Ok(false)
         }
         Err(e) => Err(match e {
             crate::glossary::LoadError::Parse(errors) => {
-                format!("bundled demo data failed to parse: {}", errors[0].message)
+                format!(
+                    "the fetched demo data failed to parse: {}",
+                    errors[0].message
+                )
             }
             e => e.message(),
         }),
     }
-}
-
-/// Load the bundled demo data — the web session's demo boot (the native
-/// harness reads the same file from disk and calls [`load_demo_text`]).
-/// Returns whether it loaded (see [`load_demo_text`] for the semantics).
-pub fn load_bundled_demo(m: &mut Machine, force: bool) -> Result<bool, String> {
-    load_demo_text(m, DEMO_SOURCE, force)
 }
 
 /// Load the bundled faces (ADR-0078 decision 2, the seed-once posture):
@@ -2818,8 +2806,9 @@ mod tests {
             "the ident is gone"
         );
 
-        // The freshness probe now fails: the bundled source re-lands.
-        let loaded = load_bundled_glossary(&mut machine, false).expect("load");
+        // The freshness probe now fails: the fetched source re-lands.
+        let source = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let loaded = load_glossary_text(&mut machine, &source, false).expect("load");
         assert!(loaded, "a stale vocabulary re-lands");
         assert!(
             id(&machine, "ui.screen.origin").is_ok(),
@@ -6028,9 +6017,11 @@ mod wire_integration_tests {
         let (frames, log) = crate::storage::FrameLog::open(&path).unwrap();
         assert!(frames.is_empty());
         let mut machine = Machine::open_bytes(&[], false, log, "reload test").unwrap();
-        crate::runtime::load_bundled_glossary(&mut machine, false).unwrap();
+        let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).unwrap();
+        crate::runtime::load_glossary_text(&mut machine, &glossary, false).unwrap();
         crate::runtime::load_bundled_faces(&mut machine, false).unwrap();
-        crate::runtime::load_bundled_demo(&mut machine, false).unwrap();
+        crate::runtime::load_demo_text(&mut machine, &demo, false).unwrap();
         let mut driver = Driver::new(machine);
         let first = driver.render().unwrap();
         let first_json = messages_json(&first);

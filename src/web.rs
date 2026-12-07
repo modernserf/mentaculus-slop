@@ -217,7 +217,11 @@ pub struct Session {
 
 /// Boot a session over the stored log bytes (empty = fresh machine: the
 /// substrate is initialized with the log magic, the machine boots from
-/// source, and the demo is seeded — the first frames in a new log). A torn
+/// source, and the demo is seeded — the first frames in a new log). The
+/// boot sources come in as UTF-8 text (ADR-0088): the web host fetches
+/// `docs/glossary.mnt` and `docs/demo.mnt` from the serving origin at
+/// session creation and passes them here — a missing or non-UTF-8 source
+/// fails the boot loudly (there is no bundled fallback). A torn
 /// tail in the stored bytes is truncated through [`ment_host_truncate`]
 /// before replay; mid-log corruption fails the boot loudly. `dev` selects
 /// the boot-skip dev mode (ADR-0050 decision 6) over an existing log.
@@ -225,11 +229,34 @@ pub struct Session {
 /// Returns the session pointer, or null with the error staged
 /// ([`ment_error_len`]).
 #[unsafe(no_mangle)]
-pub extern "C" fn ment_session_new(log_ptr: *const u8, log_len: u32, dev: u32) -> *mut Session {
+pub extern "C" fn ment_session_new(
+    log_ptr: *const u8,
+    log_len: u32,
+    glossary_ptr: *const u8,
+    glossary_len: u32,
+    demo_ptr: *const u8,
+    demo_len: u32,
+    dev: u32,
+) -> *mut Session {
     let log_bytes: &[u8] = if log_ptr.is_null() || log_len == 0 {
         &[]
     } else {
         unsafe { std::slice::from_raw_parts(log_ptr, log_len as usize) }
+    };
+    let boot_source = |ptr: *const u8, len: u32, what: &str| -> Result<String, String> {
+        if ptr.is_null() || len == 0 {
+            return Err(format!("boot source missing: {what} was not supplied"));
+        }
+        let bytes = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
+        String::from_utf8(bytes.to_vec()).map_err(|_| format!("boot source {what} is not UTF-8"))
+    };
+    let glossary = match boot_source(glossary_ptr, glossary_len, "glossary.mnt") {
+        Ok(s) => s,
+        Err(e) => return fail(e),
+    };
+    let demo = match boot_source(demo_ptr, demo_len, "demo.mnt") {
+        Ok(s) => s,
+        Err(e) => return fail(e),
     };
 
     // Parse once here for the crash posture + the sink's sequence base;
@@ -267,11 +294,11 @@ pub extern "C" fn ment_session_new(log_ptr: *const u8, log_len: u32, dev: u32) -
             Err(e) => return fail(e),
         };
     let mut driver = Driver::new(machine);
-    // The vocabulary: bundled with the core, loaded as a transaction (the
-    // REPL's :load mechanics). Correctness-mode reloads over a log whose
-    // replay already carries it skip via the probe; dev mode (force)
-    // re-lands the source over the old frames.
-    if let Err(e) = crate::runtime::load_bundled_glossary(&mut driver.machine, dev != 0) {
+    // The vocabulary: fetched from the serving origin (ADR-0088), loaded
+    // as a transaction (the REPL's :load mechanics). Correctness-mode
+    // reloads over a log whose replay already carries it skip via the
+    // probe; dev mode (force) re-lands the source over the old frames.
+    if let Err(e) = crate::runtime::load_glossary_text(&mut driver.machine, &glossary, dev != 0) {
         return fail(e);
     }
     // The bundled faces seed as database content (ADR-0078 decision 2):
@@ -282,11 +309,11 @@ pub extern "C" fn ment_session_new(log_ptr: *const u8, log_len: u32, dev: u32) -
         return fail(e);
     }
     if log_bytes.is_empty() {
-        // Fresh machine: the demo data file (bundled; seed-once — though on
-        // a fresh log it always lands) — screen, boards, morphs, all
+        // Fresh machine: the demo data (fetched; seed-once — though on a
+        // fresh log it always lands) — screen, boards, morphs, all
         // entries (ADR-0054). The load's commits are the log's first user
         // frames.
-        if let Err(e) = crate::runtime::load_bundled_demo(&mut driver.machine, dev != 0) {
+        if let Err(e) = crate::runtime::load_demo_text(&mut driver.machine, &demo, dev != 0) {
             return fail(e);
         }
     } else if let Err(e) = crate::runtime::repair_screen(&mut driver.machine) {

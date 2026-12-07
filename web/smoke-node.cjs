@@ -48,7 +48,11 @@ const MAGIC = Buffer.from([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]);
   boundRef = bound;
 
   console.log('abi version:', bound.exports.ment_abi_version());
-  const session = bound.session(log, false);
+  // The boot sources (ADR-0088): the browser fetches these from the serving
+  // origin; the smoke tool reads the same files from disk.
+  const glossary = fs.readFileSync(__dirname + '/../docs/glossary.mnt', 'utf8');
+  const demo = fs.readFileSync(__dirname + '/../docs/demo.mnt', 'utf8');
+  const session = bound.session(log, glossary, demo, false);
   const msgs = JSON.parse(session.messages());
   console.log('booted: messages =', msgs.length, 'root =', session.root());
   if (!msgs.length || !session.root()) throw new Error('empty boot emission');
@@ -102,7 +106,7 @@ const MAGIC = Buffer.from([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]);
   console.log('spring select: opened and closed through the stamped commands, idempotent at rest');
 
   // The session must be restartable from the substrate's bytes.
-  const session2 = bound.session(log, false);
+  const session2 = bound.session(log, glossary, demo, false);
   const msgs2 = JSON.parse(session2.messages());
   if (JSON.stringify(msgs2) !== JSON.stringify(msgs)) {
     throw new Error('reload diverged from the first emission');

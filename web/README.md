@@ -26,7 +26,7 @@ converged (decision 1). Reload: the IndexedDB/OPFS log replays (decision 2).
 | `worker.js`          | The SharedWorker host: substrate bindings, machine session, ports, catch-up, broadcast                                                                                                                                                                 |
 | `client.js`          | The window: canvas paint, pointer/keyboard capture → wire events                                                                                                                                                                                       |
 | `index.html`         | The page                                                                                                                                                                                                                                               |
-| `serve.py`           | Static server with the right MIME + no-cache headers                                                                                                                                                                                                   |
+| `serve.py`           | Static server with the right MIME + no-cache headers; maps `/docs/*.mnt` onto the repo's docs (the boot sources, ADR-0088)                                                                                                                             |
 | `build.sh`           | Builds `mentaculus_core.wasm` from the Rust lib                                                                                                                                                                                                        |
 | `smoke-node.cjs`     | The wasm build's first gate: boot/deliver/replay in node, no browser                                                                                                                                                                                   |
 | `e2e/`               | The end-to-end probes (Playwright): isolated runs — one server, one browser context (a fresh substrate) each — covering the editor input loop, multi-window, scroll gestures, reload/reset, and the web REPL loop including its define flow (ADR-0063) |
@@ -55,15 +55,22 @@ converged (decision 1). Reload: the IndexedDB/OPFS log replays (decision 2).
 - **The wasm stack** (`.cargo/config.toml`): the machine's view invocation
   recurses, and the linker default (1 MB) overflows in the browser — the
   config raises the wasm stack to 32 MB. Load-bearing; do not remove.
-- **Vocabulary evolution (dev-phase posture)**: the bundled glossary's
-  freshness probe names the current vocabulary's newest requirement
+- **Vocabulary evolution (dev-phase posture)**: the glossary's freshness
+  probe names the current vocabulary's newest requirement
   (`ui.screen.origin` today), so a log recorded by an older core re-lands the
-  bundled source on boot; `repair_screen` then defaults newly required
+  source on boot; `repair_screen` then defaults newly required
   screen attrs (a recorded frame — it runs once and replays
   deterministically). Repaired sessions keep their data but predate the
   current demo seed; the page's **reset session** button clears the
   substrate and re-boots every window onto a fresh timeline. Real schema
   migration over logs is unsolved (the retention/GC future, DESIGN.md #7).
+- **Boot sources (ADR-0088)**: the worker fetches `docs/glossary.mnt` and
+  `docs/demo.mnt` from the serving origin at every session creation — boot
+  and reset alike — so an edited `.mnt` file lands on the next reset with no
+  wasm rebuild. A failed fetch fails the boot loudly (no bundled fallback):
+  `serve.py` (or any static server mapping the two docs paths) is required
+  at the boot moment. Load semantics are unchanged — the glossary's
+  freshness probe, the demo's seed-once posture, dev mode's force re-land.
 - **Frame captures** (an ADR-0054 decision-3 correction found by this
   shell): focus targets morph _frames_ (decision 6), and keys route through
   the focused section's capture set (ADR-0052) — so the driver gives each

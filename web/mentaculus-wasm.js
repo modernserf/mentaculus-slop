@@ -109,12 +109,19 @@
     // ---- the machine session (worker side) --------------------------------
 
     /// Boot a session over the stored log bytes (empty = fresh machine).
+    /// The boot sources come in as text (ADR-0088): the caller fetches
+    /// docs/glossary.mnt and docs/demo.mnt from the serving origin and
+    /// passes them here — the wasm core refuses a missing source loudly.
     /// Throws with the staged error when the boot fails.
-    session(logBytes, dev) {
+    session(logBytes, glossaryText, demoText, dev) {
       const x = this.exports;
       const [ptr, len] = this.writeBytes(logBytes);
-      const sptr = x.ment_session_new(ptr, len, dev ? 1 : 0);
+      const [gptr, glen] = this.writeStr(glossaryText);
+      const [dptr, dlen] = this.writeStr(demoText);
+      const sptr = x.ment_session_new(ptr, len, gptr, glen, dptr, dlen, dev ? 1 : 0);
       x.ment_free(ptr, len);
+      x.ment_free(gptr, glen);
+      x.ment_free(dptr, dlen);
       if (!sptr) throw new Error(this.readError() || 'session boot failed');
       // Every closure below must close over **sptr** — the session pointer —
       // NOT the outer `ptr` (the freed input buffer): dereferencing that as a

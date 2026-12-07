@@ -155,10 +155,30 @@ let rootId = 0;
 let bootError = null;
 const ports = new Set();
 
+/// The boot sources (ADR-0088): docs/glossary.mnt and docs/demo.mnt are
+/// fetched from the serving origin at every session creation — boot and
+/// reset alike — so an edited file lands on the next reset with no
+/// rebuild. A failed fetch fails the boot loudly (no bundled fallback):
+/// the sources are the served repo's live files, and booting over a stale
+/// copy would be exactly the drift ADR-0088 refuses.
+async function fetchBootSources() {
+  const fetchSource = async (path) => {
+    const r = await fetch(path);
+    if (!r.ok) throw new Error(`fetching ${path}: HTTP ${r.status}`);
+    return r.text();
+  };
+  const [glossary, demo] = await Promise.all([
+    fetchSource('/docs/glossary.mnt'),
+    fetchSource('/docs/demo.mnt'),
+  ]);
+  return { glossary, demo };
+}
+
 async function resetSession() {
   try {
+    const sources = await fetchBootSources();
     await store.clear();
-    session = wasmMod.session(new Uint8Array(0), /* dev */ false);
+    session = wasmMod.session(new Uint8Array(0), sources.glossary, sources.demo, /* dev */ false);
     catchupJson = session.messages();
     rootId = session.root();
     console.log(`[mentaculus] session reset (${store.kind})`);
@@ -207,8 +227,9 @@ async function boot() {
     ment_host_now: () => Date.now(),
   });
   wasmMod = mod;
+  const sources = await fetchBootSources();
   const logBytes = store.load();
-  session = mod.session(logBytes, /* dev */ false);
+  session = mod.session(logBytes, sources.glossary, sources.demo, /* dev */ false);
   catchupJson = session.messages();
   rootId = session.root();
   console.log(

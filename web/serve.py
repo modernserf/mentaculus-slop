@@ -4,6 +4,7 @@
 reloads assets per ADR-0051's dev-mode posture)."""
 
 import http.server
+import os
 import sys
 from functools import partial
 
@@ -20,6 +21,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         ".js": "text/javascript",
         ".mjs": "text/javascript",
     }
+
+    # The boot sources (ADR-0088): the worker fetches docs/glossary.mnt and
+    # docs/demo.mnt from the serving origin at every session creation, so
+    # this server maps them onto the repo's docs/ directory — the live
+    # files, never a build-time copy.
+    BOOT_SOURCES = {
+        "/docs/glossary.mnt": "docs/glossary.mnt",
+        "/docs/demo.mnt": "docs/demo.mnt",
+    }
+
+    def translate_path(self, path):
+        clean = path.split("?", 1)[0].split("#", 1)[0]
+        source = self.BOOT_SOURCES.get(clean)
+        if source:
+            return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", source))
+        return super().translate_path(path)
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
