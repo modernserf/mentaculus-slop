@@ -372,26 +372,46 @@ impl Driver {
         let ids = Ids::resolve(m)?;
 
         // The screen: the root section — position (0,0), viewport from
-        // ui.screen.size, theme from the presented board (absent board: an
-        // empty scene; absent theme: the compositor's default, #28 open).
+        // ui.screen.size, theme from the screen singleton (ADR-0100: a user
+        // preference, navigation never touches it — absent theme: the
+        // compositor's default, the existing fallback posture).
         let screen = id(m, "ui.screen.root")?;
         let size = one_attr(m, screen, ids.screen_size, "ui.screen.size")?;
+        let viewport = convert(&ids, ids.ui_size, size)?;
         let mut root_props = PropBuilder::new();
         root_props.set(ids.sec_position, geometry(ids.ui_position, 0.0, 0.0));
-        root_props.set(ids.sec_size, convert(&ids, ids.ui_size, size)?);
+        root_props.set(ids.sec_size, viewport.clone());
         let mut children = Vec::new();
+        if let Some(theme) = m
+            .checkout
+            .attr_values(screen, ids.screen_theme)
+            .into_iter()
+            .next()
+        {
+            root_props.set(ids.sec_theme, theme);
+        }
+        // The backdrop (ADR-0100): a full-viewport rect in the background
+        // style — the first draw under the root, so every later child (the
+        // plane, the chrome) paints over it and the plane's derived extent
+        // never has to cover the viewport. Theme-resolved at draw time (the
+        // style's fill is the background slot): a set_theme re-render
+        // recolors it. A primitive, so the envelope table's section paths
+        // are unchanged — primitives carry no protocol ids, and the
+        // reconciler matches children by index among their kind.
+        let mut background = PropBuilder::new();
+        background.set(ids.rect_position, geometry(ids.ui_position, 0.0, 0.0));
+        background.set(ids.rect_size, viewport);
+        background.set(
+            ids.rect_style,
+            Value::box_(ids.background_style, Vec::new()),
+        );
+        children.push(Value::box_(ids.ui_rect, vec![background.into_map()]));
 
         let board = m
             .checkout
             .attr_values(screen, ids.screen_board)
             .into_iter()
             .next();
-        if let Some(board) = &board {
-            let theme = m.checkout.attr_values(ref_of(board), ids.board_theme);
-            if let Some(theme) = theme.into_iter().next() {
-                root_props.set(ids.sec_theme, theme);
-            }
-        }
         let board_id = board.as_ref().map(|b| ref_of(b));
         // The interaction mode (ADR-0070): select is database state the
         // assembly reads — plane-child frames opt into the editing captures
@@ -1274,7 +1294,8 @@ pub(crate) struct Ids {
     event_pointer_down: uuid::Uuid,
     event_resized: uuid::Uuid,
     event_scrolled: uuid::Uuid,
-    board_theme: uuid::Uuid,
+    screen_theme: uuid::Uuid,
+    background_style: uuid::Uuid,
     morph_position: uuid::Uuid,
     morph_size: uuid::Uuid,
     morph_view: uuid::Uuid,
@@ -1319,7 +1340,8 @@ impl Ids {
             event_pointer_down: id(m, "ui.event.pointer.down")?,
             event_resized: id(m, "ui.event.resized")?,
             event_scrolled: id(m, "ui.event.scrolled")?,
-            board_theme: id(m, "ui.board.theme")?,
+            screen_theme: id(m, "ui.screen.theme")?,
+            background_style: id(m, "ui.style.background")?,
             morph_position: id(m, "ui.morph.position")?,
             morph_size: id(m, "ui.morph.size")?,
             morph_view: id(m, "ui.morph.view")?,
@@ -1611,9 +1633,11 @@ fn ring_section(m: &Machine, ids: &Ids, morph: uuid::Uuid, tone: bool) -> Result
 
 /// The screenshot runner's morph-carrier path: one morph rendered in
 /// isolation — the view invocation's tree in a root section at the morph's
-/// size, positioned at the origin, themed from the parent board (the same
-/// theme rule the driver applies to the scene root). The frameless frame
-/// content: what the driver would splice inside the morph's frame, alone.
+/// size, positioned at the origin, themed from the screen singleton (the
+/// same theme rule the driver applies to the scene root, ADR-0100). The
+/// frameless frame content: what the driver would splice inside the morph's
+/// frame, alone — no background rect (the backdrop is the driver's, not the
+/// frame's).
 pub(crate) fn render_isolated(m: &mut Machine, morph: uuid::Uuid) -> Result<Value, String> {
     let ids = Ids::resolve(m)?;
     let size = one_attr(m, morph, ids.morph_size, "ui.morph.size")?;
@@ -1621,10 +1645,10 @@ pub(crate) fn render_isolated(m: &mut Machine, morph: uuid::Uuid) -> Result<Valu
     let mut props = PropBuilder::new();
     props.set(ids.sec_position, geometry(ids.ui_position, 0.0, 0.0));
     props.set(ids.sec_size, convert(&ids, ids.ui_size, size)?);
-    let parent = one_attr(m, morph, ids.morph_parent, "ui.morph.parent")?;
+    let screen = id(m, "ui.screen.root")?;
     if let Some(theme) = m
         .checkout
-        .attr_values(ref_of(&parent), ids.board_theme)
+        .attr_values(screen, ids.screen_theme)
         .into_iter()
         .next()
     {
@@ -2536,6 +2560,107 @@ mod tests {
         // A quiet batch: nothing changed, no deltas.
         let second = d.render().expect("the second render");
         assert!(second.is_empty(), "no changes → no deltas");
+    }
+
+    #[test]
+    fn theme_rides_the_screen_across_navigation() {
+        // ADR-0100's ownership move: the theme is the screen singleton's
+        // preference — the seed puts ui.screen.theme on the screen, and a
+        // navigation re-points the presented board without touching it, so
+        // the palette is consistent across board switches by construction.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let theme_attr = id(&d.machine, "ui.screen.theme").expect("attr");
+        let classic = id(&d.machine, "demo.theme.classic").expect("classic");
+        let themed = d
+            .machine
+            .checkout
+            .attr_values(screen, theme_attr)
+            .into_iter()
+            .next()
+            .expect("the seed themes the screen");
+        assert_eq!(ref_of(&themed), classic);
+        let _ = d.render().expect("warm render");
+
+        navigate_to_text(&mut d, &seed);
+        let board_attr = id(&d.machine, "ui.screen.board").expect("attr");
+        let presented = d
+            .machine
+            .checkout
+            .attr_values(screen, board_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("a board is presented");
+        assert_ne!(
+            presented,
+            id(&d.machine, "demo.board").expect("the home board"),
+            "the navigation moved"
+        );
+        let still = d
+            .machine
+            .checkout
+            .attr_values(screen, theme_attr)
+            .into_iter()
+            .next()
+            .expect("the theme survives");
+        assert_eq!(
+            ref_of(&still),
+            classic,
+            "navigation never touches the theme"
+        );
+    }
+
+    #[test]
+    fn the_backdrop_paints_and_recolors() {
+        // ADR-0100's machinery half: the driver splices a full-viewport
+        // background rect as the first draw under the root — the exposed
+        // plane reads as the theme's background slot, not the compositor's
+        // transparent clear — and ui.screen.set_theme recolors it on the
+        // next render, through the ordinary command flow.
+        let mut d = driver();
+        let _seed = demo_entities(&d.machine).expect("demo entities");
+        let mut comp = Compositor::new();
+        comp.apply_log(&d.render().expect("first render"));
+        let canvas = comp
+            .section(d.root_id().expect("root"))
+            .expect("root section")
+            .size;
+        let fb = comp.paint(canvas, 2);
+        assert_eq!(
+            fb.pixel(2, 2),
+            Some([255, 255, 255, 255]),
+            "the classic theme's background slot is the exposed plane"
+        );
+
+        // The recolor: execute the command in-language (the screen minted a
+        // test ident; `test.screen` is a recorded prefix, so the namespace
+        // constraint holds) and re-render.
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let ident = (
+            crate::db::Op::Assert,
+            screen,
+            crate::idents::DB_IDENT,
+            Value::string("test.screen.under.theme".to_string()),
+        );
+        d.machine
+            .transact(vec![ident], Value::string("the theme-test ident".into()))
+            .expect("the ident commits");
+        d.machine.sync_ident_datoms();
+        let results = run(
+            &mut d.machine,
+            "db.command.execute(_, ui.screen.set_theme(test.screen.under.theme(), demo.theme.dark()))",
+        );
+        assert_eq!(results.len(), 1);
+        assert!(results[0].is_ok(), "the command executes: {:?}", results[0]);
+        comp.apply_log(&d.render().expect("re-render"));
+        let fb = comp.paint(canvas, 2);
+        assert_eq!(
+            fb.pixel(2, 2),
+            Some([0, 0, 0, 255]),
+            "the dark theme's background slot takes over at draw time"
+        );
     }
 
     #[test]

@@ -10712,26 +10712,6 @@ ui.board(
     db.schema(db.schema())
 )
 
-ui.board.theme(
-    db.id("01a1fb3b-569b-719d-a96c-5c10ad8ab31e")
-    db.doc([
-        text.para([
-            "The board's color theme: a ref to a ",
-            text.link(color.theme()),
-            " entity -- the driver sets the scene root's ",
-            text.code("ui.section.theme"),
-            " prop from it, so symbolic color slots resolve at draw time (",
-            text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
-            "). The global selection policy stays open (DESIGN.md row #28); the board-carried prop is the v1 mechanic (",
-            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
-            ")."
-        ])
-    ])
-    db.schema(db.attr())
-    db.attr.type(color.theme())
-    db.constraint(db.constraint.one())
-)
-
 ui.button(
     db.id("01a23309-f93a-76ee-898c-3c683e9eeb38")
     db.doc([
@@ -15208,6 +15188,63 @@ ui.screen.selected(
     db.constraint(db.constraint.one())
 )
 
+ui.screen.set_theme(
+    db.id("01a252c8-d896-78e0-257a-2102049cc680")
+    db.doc([
+        text.para([
+            "Set the screen's color theme: ",
+            text.code("ui.screen.set_theme(screen, theme)"),
+            " writes the ",
+            text.link(color.theme()),
+            " ref to the screen's ",
+            text.link(ui.screen.theme()),
+            " (",
+            text.link("adr/0100-screen-theme.md", ["ADR-0100"]),
+            "). The standard command shape: the retract carried, unchanged values writing nothing (the ",
+            text.code("ui.screen.mode.set"),
+            " no-op suppression), one command, one transaction. The theme resolves at draw time, so the next render recolors the whole presentation -- the backdrop's ",
+            text.code("ui.style.background"),
+            " fill included. Nothing executes it yet: the palette row and the screenshot suite's setup clauses (",
+            text.link("adr/0101-screenshot-setup.md", ["ADR-0101"]),
+            ") are the first consumers."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), color.theme()])
+
+    db.command.batch(batch, scr, theme)::
+        try db.datom(scr, ui.screen.theme(), theme)
+        then batch = []
+        else
+            try db.datom(scr, ui.screen.theme(), old)
+            then batch = [
+                [db.op.retract(), scr, ui.screen.theme(), old]
+                [db.op.assert(), scr, ui.screen.theme(), theme]
+            ]
+            else batch = [[db.op.assert(), scr, ui.screen.theme(), theme]]
+            end
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(t)
+        db.transact(_, [
+            [t, color.background(), color.rgba(255, 255, 255, 1.0)]
+            [t, color.tint(), color.rgba(255, 255, 0, 1.0)]
+            [t, color.tone(), color.rgba(75, 75, 130, 1.0)]
+            [t, color.foreground(), color.rgba(0, 0, 0, 1.0)]
+        ])
+        db.command.execute(_, ui.screen.set_theme(s, t))
+        test.ok(db.datom(s, ui.screen.theme(), t))
+        db.command.execute(_, ui.screen.set_theme(s, t))
+        test.ok(db.datom(s, ui.screen.theme(), t))
+        db.datom(ui.screen.set_theme(), db.command.batch(), clause)
+        apply([batch, s, t], clause)
+        test.eq([], batch)
+    end
+)
+
 ui.screen.size(
     db.id("01a1fb3b-569b-719d-a96c-5c0e2bbaa682")
     db.doc([
@@ -15221,6 +15258,30 @@ ui.screen.size(
     ])
     db.schema(db.attr())
     db.attr.type(size())
+    db.constraint(db.constraint.one())
+)
+
+ui.screen.theme(
+    db.id("01a252c8-d896-7adf-3c13-5c9d18b66207")
+    db.doc([
+        text.para([
+            "The screen's color theme: the user's current preference, a ref to a ",
+            text.link(color.theme()),
+            " entity -- consistent across navigation, because ",
+            text.code("ui.screen.navigate"),
+            " never touches the attr (",
+            text.link("adr/0100-screen-theme.md", ["ADR-0100"]),
+            "). The display driver sets the scene root's ",
+            text.code("ui.section.theme"),
+            " prop from it, so symbolic color slots resolve at draw time (",
+            text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
+            "). Written by ",
+            text.code("ui.screen.set_theme"),
+            "; absent reads as the compositor's default -- the ordinary-signal convention, so a session predating the attr boots unchanged."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(color.theme())
     db.constraint(db.constraint.one())
 )
 
@@ -15337,7 +15398,13 @@ ui.section.theme(
         text.para([
             "The ",
             text.code("color.theme"),
-            " entity a scene resolves its theme-slot colors against. Provisional: how the active theme is chosen globally is open (DESIGN.md question #28) -- a per-scene attr is one of that question's own options; the reference compositor reads it off the scene's root section."
+            " entity a scene resolves its theme-slot colors against (",
+            text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
+            "). The active theme is the screen's ",
+            text.code("ui.screen.theme"),
+            " -- a screen-level user preference, decided in ",
+            text.link("adr/0100-screen-theme.md", ["ADR-0100"]),
+            " (DESIGN.md row #28) -- which the driver splices into the scene root; the reference compositor reads the prop off the scene's root section, the only place the protocol honors it."
         ])
     ])
     db.schema(db.attr())
@@ -15365,6 +15432,23 @@ ui.size.of(
         ])
     ])
     db.schema(predicate())
+)
+
+ui.style.background(
+    db.id("01a252c8-d896-7ff2-4dff-0f739197b571")
+    db.doc([
+        text.para([
+            "The backdrop style: a fill-only style -- the theme's ",
+            text.code("color.background()"),
+            " slot, no stroke, square corners -- the display driver's full-viewport background rect, the first draw under the scene root (",
+            text.link("adr/0100-screen-theme.md", ["ADR-0100"]),
+            "). A ",
+            text.code("ui.rect.style"),
+            " instance the driver's background rect references; the theme resolves at draw time, so a theme switch recolors the backdrop. The rect is unconditional -- present with no presented board, with the board layer hidden, and with chrome suppressed -- the backdrop is the screen's, not the board plane's."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.background())
 )
 
 ui.style.button(

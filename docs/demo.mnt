@@ -30,7 +30,15 @@ demo.theme.classic(
 
 demo.theme.dark(
     db.id("01a25292-f5b8-76cc-9ff8-a2ebdd6771df")
-    db.doc(["A dark-mode theme"])
+    db.doc([
+        text.para([
+            "A dark-mode ",
+            text.code("color.theme"),
+            " -- the inverted palette: background black, tint indigo, tone yellow, foreground white. The screenshot suite's setup clauses flip the demo screen to it (",
+            text.link("adr/0101-screenshot-setup.md", ["ADR-0101"]),
+            ")."
+        ])
+    ])
     db.schema(color.theme())
     color.background(color.rgba(0, 0, 0, 1.0))
     color.tint(color.rgba(75, 75, 130, 1.0))
@@ -2685,25 +2693,23 @@ ui.screen.root(
     db.id("01a22e1e-620a-71c2-9aed-134a76e0143a")
     ui.screen.size(size(480.0, 280.0))
     ui.screen.origin(point(0.0, 0.0))
+    ui.screen.theme(demo.theme.classic())
     ui.screen.board(demo.board())
     ui.screen.history([[demo.board()], 0])
 )
 
 demo.board(
     db.id("01a22e1e-620a-71c2-9aed-134bd913c5d2")
-    ui.board.theme(demo.theme.classic())
     demo.board.label("home")
 )
 
 demo.board.text(
     db.id("01a22e1e-620a-71c2-9aed-134c419dbb07")
-    ui.board.theme(demo.theme.classic())
     demo.board.label("text")
 )
 
 demo.board.graphics(
     db.id("01a22e1e-620a-71c2-9aed-134de5f44f62")
-    ui.board.theme(demo.theme.classic())
     demo.board.label("graphics")
 )
 
@@ -3559,7 +3565,6 @@ demo.board.gallery.button(
             ", the board itself the screenshot manifest's first board carrier (the golden renders the board page alone, its canvas the board's derived extent, the viewport chrome out of the frame). Reached from home's buttons link; the gallery's own first button presents the way back."
         ])
     ])
-    ui.board.theme(demo.theme.classic())
     demo.board.label("buttons")
     test.screenshot("docs/screenshots/gallery/button.png")
 )
@@ -3654,7 +3659,6 @@ demo.board.gallery.doc(
             "). Reached from the text board's docs button; its own first button presents the way back."
         ])
     ])
-    ui.board.theme(demo.theme.classic())
     demo.board.label("docs")
     test.screenshot("docs/screenshots/gallery/doc.png")
 )
@@ -3779,7 +3783,6 @@ demo.board.gallery.query(
             "): the standard listing control's catalog page -- the default row rendering, the filter, the limit. Reached from the graphics board's queries button; the listing's rows are this very board's morphs."
         ])
     ])
-    ui.board.theme(demo.theme.classic())
     demo.board.label("queries")
     test.screenshot("docs/screenshots/gallery/query.png")
 )
@@ -3891,7 +3894,6 @@ demo.board.gallery.source(
             "): the per-datom table view's catalog page -- the entity form, and the completed-box form that names the vocabulary which produced it. Reached from the graphics board's sources button."
         ])
     ])
-    ui.board.theme(demo.theme.classic())
     demo.board.label("sources")
     test.screenshot("docs/screenshots/gallery/source.png")
 )
@@ -3954,7 +3956,6 @@ demo.board.gallery.repl(
             "): the interactive surface's catalog page -- the fresh session at two input-cell widths, and a session mid-conversation. Reached from home's repl button."
         ])
     ])
-    ui.board.theme(demo.theme.classic())
     demo.board.label("repl")
     test.screenshot("docs/screenshots/gallery/repl.png")
 )
@@ -4160,7 +4161,6 @@ demo.board.gallery.views(
             "). One page for the family rather than one per component: the views are small, and they share the graphics board this page is reached from. The primitives card keeps its isolated morph golden (the suite's reserved view-contract pin -- the pattern-fill and chrome pixel probes)."
         ])
     ])
-    ui.board.theme(demo.theme.classic())
     demo.board.label("views")
     test.screenshot("docs/screenshots/gallery/views.png")
 )
@@ -4356,7 +4356,6 @@ demo.board.gallery.test(
             " attr, the pass/fail swatch the verdict. Reached from home's tests button."
         ])
     ])
-    ui.board.theme(demo.theme.classic())
     demo.board.label("tests")
     test.screenshot("docs/screenshots/gallery/test.png")
 )
@@ -4423,7 +4422,6 @@ demo.board.gallery.editors(
             " -- in its four presentations, the read-only views above the editors that edit the same state."
         ])
     ])
-    ui.board.theme(demo.theme.classic())
     demo.board.label("editors")
     test.screenshot("docs/screenshots/gallery/editors.png")
 )
@@ -4535,7 +4533,6 @@ demo.board.gallery.value(
             "). Reached from the graphics board's values button."
         ])
     ])
-    ui.board.theme(demo.theme.classic())
     demo.board.label("values")
     test.screenshot("docs/screenshots/gallery/value.png")
 )
@@ -5260,7 +5257,6 @@ demo.board.gallery.bitmap(
             " at its zoom variants (absent = 1, then 2 and 4 -- the integer zoom, the exact k× replication), and the pixel editor as the live editing surface. Reached from the graphics board's bitmaps button."
         ])
     ])
-    ui.board.theme(demo.theme.classic())
     demo.board.label("bitmaps")
     test.screenshot("docs/screenshots/gallery/bitmap.png")
 )
@@ -5382,7 +5378,6 @@ demo.board.gallery.pretty(
             " morphs that narrow down the rows, so the width where flat turns to broken is visible side by side: minimal per node (an item that fits its reduced width stays flat), tokens atomic (the long string overflows and clips, never splits)."
         ])
     ])
-    ui.board.theme(demo.theme.classic())
     demo.board.label("pretty")
     test.screenshot("docs/screenshots/gallery/pretty.png")
 )
@@ -5513,7 +5508,6 @@ demo.board.gallery.font(
             " (the character table: one glyph swatch per codepoint, the face table's order); the right column, the character editor -- margin carets for advance and placement, the pencil for the pixels, every commit a typed command."
         ])
     ])
-    ui.board.theme(demo.theme.classic())
     demo.board.label("fonts")
     test.screenshot("docs/screenshots/gallery/font.png")
 )

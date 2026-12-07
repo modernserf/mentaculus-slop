@@ -1617,9 +1617,14 @@ fn glossary_entry_count() {
     // specimen's native-zoom test beside the spec/metrics/place/specs walk
     // family) -- ui.font, .spec, and .place reshape in place, so the
     // count carries no refactor line for them
+    // +3 net for the screen-theme workstream (ADR-0100): ui.screen.theme
+    // (the screen's color.theme attr), ui.screen.set_theme (the typed
+    // command, the mode.set shape), and ui.style.background (the backdrop
+    // style) join; ui.board.theme retires outright with the ownership
+    // move -- the driver reads the root prop off the screen singleton
     assert_eq!(
         entries.len(),
-        522,
+        524,
         "glossary entry count changed; update this test deliberately"
     );
 }

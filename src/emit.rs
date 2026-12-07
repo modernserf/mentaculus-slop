@@ -19,7 +19,7 @@
 //! attr is one golden screenshot — the value is the repository-relative
 //! path its rendered bytes are blessed at. Three carriers: a demo morph
 //! whose view renders in isolation (the view invocation's tree in a root
-//! section at the morph's size, themed from the parent board — the
+//! section at the morph's size, themed from the screen singleton — the
 //! frameless frame content), a gallery board presented and rendered
 //! through the driver assembly path with the chrome suppressed (the board
 //! page alone — ADR-0065), or the screen singleton rendered whole (chrome
@@ -66,9 +66,9 @@ pub const EYEBALL_SCALE: u32 = 4;
 /// assembly path with the chrome suppressed — the golden canvas is the
 /// board plane's derived extent, the board page alone (ADR-0065); a
 /// **screen** carrier renders the whole presented screen — chrome and
-/// board both — at the stored viewport. The discriminator is stored
-/// schema: screens carry `ui.screen.size`, boards `ui.board.theme`, morphs
-/// neither.
+/// board both — at the stored viewport. The discriminator is structural
+/// schema (ADR-0100): screens carry `ui.screen.size`, morphs carry
+/// `ui.morph.parent`, boards neither.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Carrier {
     Morph,
@@ -93,7 +93,7 @@ pub struct Golden {
 /// entity-id order.
 pub fn manifest(m: &mut Machine) -> Result<Vec<Golden>, String> {
     let attr = ident_of(m, "test.screenshot")?;
-    let board_theme = ident_of(m, "ui.board.theme")?;
+    let morph_parent = ident_of(m, "ui.morph.parent")?;
     let screen_size = ident_of(m, "ui.screen.size")?;
     let mut goldens = Vec::new();
     for scene in m.checkout.entities_with(attr) {
@@ -113,10 +113,10 @@ pub fn manifest(m: &mut Machine) -> Result<Vec<Golden>, String> {
             .to_string();
         let carrier = if !m.checkout.attr_values(scene, screen_size).is_empty() {
             Carrier::Screen
-        } else if !m.checkout.attr_values(scene, board_theme).is_empty() {
-            Carrier::Board
-        } else {
+        } else if !m.checkout.attr_values(scene, morph_parent).is_empty() {
             Carrier::Morph
+        } else {
+            Carrier::Board
         };
         goldens.push(Golden {
             scene,
@@ -356,7 +356,7 @@ pub(crate) fn prop(
 
 /// Emits the element tree of the manifest's golden carrier — a morph
 /// rendered in isolation (its view invocation, wrapped at the morph's size
-/// and themed from its parent board) — as the ADR-0010 message log: theme
+/// and themed from the screen singleton) — as the ADR-0010 message log: theme
 /// first (draw-time slot resolution reads it at paint, but the log reads
 /// better with the theme up front), then sections pre-order with their
 /// draws.
