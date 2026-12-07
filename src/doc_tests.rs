@@ -1518,8 +1518,8 @@ fn glossary_entry_count() {
     // (image, image.data, image.size — question #26's placeholders) retire
     // onto the bitmap vocabulary, and ui.image.scale joins (the integer
     // zoom); ui.image.image retargets to bitmap()
-    // 3 more for ADR-0075's views: bitmap.view (the standard read-only view)
-    // and bitmap.view.scale (its zoom extra data), plus float.floor (the
+    // 3 more for ADR-0075's views: bitmap (the standard read-only view)
+    // and bitmap.scale (its zoom extra data), plus float.floor (the
     // float→int conversion the pixel editor's coordinate math rides)
     // 1 more for ADR-0075's performance pass: bitmap.put (the pure
     // value-level paint — the fold the segment-stroke command rides, so a
@@ -1619,7 +1619,7 @@ fn glossary_entry_count() {
     // count carries no refactor line for them
     assert_eq!(
         entries.len(),
-        526,
+        525,
         "glossary entry count changed; update this test deliberately"
     );
 }

@@ -371,11 +371,108 @@ bitmap(
             text.code("ui.image"),
             " the renderer."
         ])
+            text.para([
+            "The standard read-only view of a ",
+            text.code("bitmap"),
+            " value: the morph's ",
+            text.code("ui.morph.value"),
+            " renders as one ",
+            text.code("ui.image"),
+            " at the frame's origin, integer-zoomed by the morph's ",
+            text.code("bitmap.scale"),
+            " param -- declared default 1, the render reading it through ",
+            text.link(ui.view.param.of()),
+            " -- the compositor decodes the bitmap and resolves theme slots and palettes at paint time (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            " decision 7)."
+        ])
+        text.para([
+            "Captures nothing -- no capture set, no ",
+            text.code("ui.view.handle"),
+            " -- read-only and event-transparent (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "), the standard-view posture. The pixel-editing view is the demo's ",
+            text.code("demo.editor.bitmap"),
+            " (the demo.editor reference-field precedent), promoting to a standard editor view when a second consumer appears."
+        ])
+        text.para([
+            "The declared param interface (",
+            text.link("adr/0080-declared-morph-params.md", ["ADR-0080"]),
+            "): ",
+            text.link(bitmap.scale()),
+            " with constant default 1 -- the default stays live: editing the declaration re-defaults every absent-param morph."
+        ])
     ])
     db.schema(db.schema())
     db.schema.attr_required(bitmap.size())
     db.schema.attr_required(bitmap.encoding())
     db.schema.attr_required(bitmap.data())
+
+    db.schema(ui.view())
+    ui.view.of(value())
+    ui.view.param(ui.view.param(bitmap.scale(), 1))
+
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.size(), size(fw, fh))
+        db.datom(morph, ui.morph.value(), bmp)
+        db.datom(bmp, bitmap.size(), [w, h])
+        ui.view.param.of(s, morph, bitmap.scale())
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(fw, fh)
+            },
+            [
+                ui.image(
+                    {
+                        ui.image.position() => ui.position(0.0, 0.0)
+                        ui.image.image() => bmp
+                        ui.image.scale() => s
+                    }
+                )
+            ]
+        )
+    end
+
+    test()::
+        uuid.now(bmp)
+        db.transact(_, [
+            [bmp, bitmap.size(), [3, 2]]
+            [bmp, bitmap.encoding(), bitmap.encoding.mono1()]
+            [bmp, bitmap.data(), $A0_80]
+        ])
+        uuid.now(morph)
+        db.transact(_, [
+            [morph, ui.morph.view(), bitmap()]
+            [morph, ui.morph.value(), bmp]
+            [morph, ui.morph.size(), size(300.0, 200.0)]
+            [morph, bitmap.scale(), 4]
+        ])
+        db.datom(bitmap(), ui.view.render(), clause)
+        apply([tree, morph], clause)
+        ui.section(props, kids) = tree
+        map.get(ok(nil), props, ui.section.size())
+        test.eq(nil, ui.size(300.0, 200.0))
+        list.first(img, kids)
+        ui.image(img_props) = img
+        map.get(ok(img_ref), img_props, ui.image.image())
+        test.eq(img_ref, bmp)
+        map.get(ok(zoom), img_props, ui.image.scale())
+        test.eq(zoom, 4)
+        // absent param: the declared default 1 (ui.view.param.of's walk)
+        uuid.now(bare)
+        db.transact(_, [
+            [bare, ui.morph.view(), bitmap()]
+            [bare, ui.morph.value(), bmp]
+            [bare, ui.morph.size(), size(300.0, 200.0)]
+        ])
+        apply([tree_default, bare], clause)
+        ui.section(_, kids_default) = tree_default
+        list.first(img_default, kids_default)
+        ui.image(default_props) = img_default
+        map.get(ok(default_zoom), default_props, ui.image.scale())
+        test.eq(default_zoom, 1)
+    end
 )
 
 bitmap.size(
@@ -663,114 +760,12 @@ bitmap.set(
     end
 )
 
-bitmap.view(
-    db.id("01a242b8-878a-775b-8ac7-5fe5fb6fb647")
-    db.doc([
-        text.para([
-            "The standard read-only view of a ",
-            text.code("bitmap"),
-            " value: the morph's ",
-            text.code("ui.morph.value"),
-            " renders as one ",
-            text.code("ui.image"),
-            " at the frame's origin, integer-zoomed by the morph's ",
-            text.code("bitmap.view.scale"),
-            " param -- declared default 1, the render reading it through ",
-            text.link(ui.view.param.of()),
-            " -- the compositor decodes the bitmap and resolves theme slots and palettes at paint time (",
-            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
-            " decision 7)."
-        ])
-        text.para([
-            "Captures nothing -- no capture set, no ",
-            text.code("ui.view.handle"),
-            " -- read-only and event-transparent (",
-            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            "), the standard-view posture. The pixel-editing view is the demo's ",
-            text.code("demo.editor.bitmap"),
-            " (the demo.editor reference-field precedent), promoting to a standard editor view when a second consumer appears."
-        ])
-        text.para([
-            "The declared param interface (",
-            text.link("adr/0080-declared-morph-params.md", ["ADR-0080"]),
-            "): ",
-            text.link(bitmap.view.scale()),
-            " with constant default 1 -- the default stays live: editing the declaration re-defaults every absent-param morph."
-        ])
-    ])
-    db.schema(ui.view())
-    ui.view.of(value())
-    ui.view.param(ui.view.param(bitmap.view.scale(), 1))
-
-    ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(fw, fh))
-        db.datom(morph, ui.morph.value(), bmp)
-        db.datom(bmp, bitmap.size(), [w, h])
-        ui.view.param.of(s, morph, bitmap.view.scale())
-        tree = ui.section(
-            {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(fw, fh)
-            },
-            [
-                ui.image(
-                    {
-                        ui.image.position() => ui.position(0.0, 0.0)
-                        ui.image.image() => bmp
-                        ui.image.scale() => s
-                    }
-                )
-            ]
-        )
-    end
-
-    test()::
-        uuid.now(bmp)
-        db.transact(_, [
-            [bmp, bitmap.size(), [3, 2]]
-            [bmp, bitmap.encoding(), bitmap.encoding.mono1()]
-            [bmp, bitmap.data(), $A0_80]
-        ])
-        uuid.now(morph)
-        db.transact(_, [
-            [morph, ui.morph.view(), bitmap.view()]
-            [morph, ui.morph.value(), bmp]
-            [morph, ui.morph.size(), size(300.0, 200.0)]
-            [morph, bitmap.view.scale(), 4]
-        ])
-        db.datom(bitmap.view(), ui.view.render(), clause)
-        apply([tree, morph], clause)
-        ui.section(props, kids) = tree
-        map.get(ok(nil), props, ui.section.size())
-        test.eq(nil, ui.size(300.0, 200.0))
-        list.first(img, kids)
-        ui.image(img_props) = img
-        map.get(ok(img_ref), img_props, ui.image.image())
-        test.eq(img_ref, bmp)
-        map.get(ok(zoom), img_props, ui.image.scale())
-        test.eq(zoom, 4)
-        // absent param: the declared default 1 (ui.view.param.of's walk)
-        uuid.now(bare)
-        db.transact(_, [
-            [bare, ui.morph.view(), bitmap.view()]
-            [bare, ui.morph.value(), bmp]
-            [bare, ui.morph.size(), size(300.0, 200.0)]
-        ])
-        apply([tree_default, bare], clause)
-        ui.section(_, kids_default) = tree_default
-        list.first(img_default, kids_default)
-        ui.image(default_props) = img_default
-        map.get(ok(default_zoom), default_props, ui.image.scale())
-        test.eq(default_zoom, 1)
-    end
-)
-
-bitmap.view.scale(
+bitmap.scale(
     db.id("01a242b8-878a-775b-8ac7-5fe6f0f768e5")
     db.doc([
         text.para([
             "A ",
-            text.code("bitmap.view"),
+            text.code("bitmap"),
             " morph's integer zoom extra data: each bitmap pixel draws scale × scale logical pixels; absent = 1 -- the ",
             text.code("ui.image.scale"),
             " prop the render clause supplies from it (",
@@ -11855,7 +11850,7 @@ ui.font.character(
             " and ",
             text.link(bitmap.set()),
             " the per-pixel vocabulary, ",
-            text.link(bitmap.view()),
+            text.link(bitmap()),
             " the editor. Lookup is the compound (instance, codepoint) -- nothing names a glyph; the bundled seed's characters are anonymous entities (thousands of glyph ident records would be datom volume without a consumer). The space is never a character: its advance is the instance's blank advance."
         ])
     ])
@@ -16026,10 +16021,10 @@ ui.view.param(
         uuid.now(v)
         db.transact(_, [
             [v, ui.view.param(), ui.view.param(db.query.filter())]
-            [v, ui.view.param(), ui.view.param(bitmap.view.scale(), 1)]
+            [v, ui.view.param(), ui.view.param(bitmap.scale(), 1)]
         ])
         test.ok(db.datom(v, ui.view.param(), ui.view.param(db.query.filter())))
-        test.ok(db.datom(v, ui.view.param(), ui.view.param(bitmap.view.scale(), 1)))
+        test.ok(db.datom(v, ui.view.param(), ui.view.param(bitmap.scale(), 1)))
         // arity separates the shapes: the no-default declaration is not a
         // defaulted one
         test.fail(db.datom(v, ui.view.param(), ui.view.param(db.query.filter(), _)))
@@ -16082,14 +16077,14 @@ ui.view.param.of(
         uuid.now(m)
         uuid.now(bare)
         db.transact(_, [
-            [v, ui.view.param(), ui.view.param(bitmap.view.scale(), 1)]
+            [v, ui.view.param(), ui.view.param(bitmap.scale(), 1)]
             [v, ui.view.param(), ui.view.param(db.query.limit(), 10)]
             [v, ui.view.param(), ui.view.param(db.query.filter())]
             [m, ui.morph.view(), v]
-            [m, bitmap.view.scale(), 4]
+            [m, bitmap.scale(), 4]
         ])
         // present on the morph: the attr value wins over the default
-        ui.view.param.of(z, m, bitmap.view.scale())
+        ui.view.param.of(z, m, bitmap.scale())
         test.eq(4, z)
         // absent: the view's declared default
         ui.view.param.of(n, m, db.query.limit())
@@ -16098,7 +16093,7 @@ ui.view.param.of(
         test.fail(ui.view.param.of(_, m, db.query.filter()))
         test.fail(ui.view.param.of(_, m, db.ident()))
         // a morph on no view: failure (the walk has nowhere to land)
-        test.fail(ui.view.param.of(_, bare, bitmap.view.scale()))
+        test.fail(ui.view.param.of(_, bare, bitmap.scale()))
     end
 )
 

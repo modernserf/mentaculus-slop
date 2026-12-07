@@ -4642,7 +4642,7 @@ demo.morph.graphics.gallery.values(
 // A 32×32 mono1 specimen, the pencil view painting through the log (one
 // demo.bitmap.paint command per newly-inked pixel, Bresenham-connected
 // across coalesced moves), the ink/eraser toggle, and a read-only
-// bitmap.view morph beside it.
+// bitmap morph beside it.
 
 demo.icon(
     db.id("01a242ba-0fa9-7197-b59b-61b24b9aa05e")
@@ -5079,35 +5079,26 @@ demo.editor.bitmap(
             "A ",
             text.code("ui.view()"),
             " entity: its render clause wraps ",
-            text.code("demo.editor.bitmap.view(tree, morph)"),
+            text.code("demo.editor.bitmap(tree, morph)"),
             ", its handle clause the deliver -- the ",
             text.code("demo.editor"),
             " field's shape, the state folded into the morph (the buffer as ",
             text.code("ui.morph.value"),
             ", the scale/tool/cursor as extra data)."
         ])
-    ])
-    db.schema(ui.view())
-
-    ui.view.render(tree, morph)::
-        demo.editor.bitmap.view(tree, morph)
-    end
-
-    ui.view.handle(morph, event)::
-        demo.editor.bitmap.deliver(morph, event)
-    end
-)
-
-demo.editor.bitmap.view(
-    db.id("01a242ba-f2c9-710f-ac58-eae618524c08")
-    db.doc([
         text.para([
             "The editor's element-tree walk beside its dispatch -- the reference field's split: the render clause wraps this spelling, the handle clause the deliver (",
             text.code("demo.editor.view"),
             "'s shape)."
         ])
     ])
-    [out, morph]::
+    db.schema(ui.view())
+
+    ui.view.handle(morph, event)::
+        demo.editor.bitmap.deliver(morph, event)
+    end
+
+    ui.view.render(tree, morph)::
         db.datom(morph, ui.morph.size(), size(fw, fh))
         db.datom(morph, ui.morph.value(), bmp)
         db.datom(morph, demo.bitmap.editor.scale(), s)
@@ -5143,7 +5134,7 @@ demo.editor.bitmap.view(
             ui.image.image() => bmp
             ui.image.scale() => s
         })], grid)
-        out = ui.section(
+        tree = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
                 ui.section.size() => ui.size(fw, fh)
@@ -5222,27 +5213,27 @@ demo.morph.graphics.bitmap.toggle(
     db.command.label("tool")
 )
 
-demo.morph.graphics.bitmap.view(
+demo.morph.graphics.bitmap(
     db.id("01a242ba-0fa9-7197-b59b-61c5d153442f")
     db.doc([
         text.para([
             "The read-only sibling: the same specimen through ",
-            text.code("bitmap.view"),
+            text.code("bitmap"),
             " at 2× -- the standard view's presentation beside the editor's editing one (",
             text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
             " decision 7)."
         ])
     ])
-    ui.morph.view(bitmap.view())
+    ui.morph.view(bitmap())
     ui.morph.position(point(640.0, 24.0))
     ui.morph.size(size(72.0, 72.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(demo.icon())
-    bitmap.view.scale(2)
+    bitmap.scale(2)
 )
 
 // The bitmap gallery: the bitmap views' catalog page -- the specimen through
-// bitmap.view at its zoom variants (absent = 1, then 2 and 4), and the pixel
+// bitmap at its zoom variants (absent = 1, then 2 and 4), and the pixel
 // editor as the live editing surface beside it (ADR-0065's stored-state
 // discipline, ADR-0075 decision 7). Reached from the graphics board's
 // bitmaps button.
@@ -5253,7 +5244,7 @@ demo.board.gallery.bitmap(
             "The bitmap gallery (",
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
             "): the bitmap views' catalog page -- ",
-            text.link(bitmap.view()),
+            text.link(bitmap()),
             " over ",
             text.code("demo.icon()"),
             " at its zoom variants (absent = 1, then 2 and 4 -- the integer zoom, the exact k× replication), and the pixel editor as the live editing surface. Reached from the graphics board's bitmaps button."
@@ -5276,10 +5267,10 @@ demo.morph.gallery.bitmap.caption(
     ui.morph.size(size(232.0, 128.0))
     ui.morph.parent(demo.board.gallery.bitmap())
     ui.morph.value([
-        text.heading(["bitmap.view"])
+        text.heading(["bitmap"])
         text.para([
             "The standard read-only view renders the morph's bitmap at the integer zoom of its ",
-            text.code("bitmap.view.scale"),
+            text.code("bitmap.scale"),
             " extra data -- absent = 1. The pixel editor (",
             text.code("demo.editor.bitmap"),
             ") is the editing surface: pencil strokes paint through the log, one command per newly-inked pixel."
@@ -5292,11 +5283,11 @@ demo.morph.gallery.bitmap.zoom1(
     db.doc([
         text.para([
             "The default variant: no ",
-            text.code("bitmap.view.scale"),
+            text.code("bitmap.scale"),
             " extra data -- each bitmap pixel draws one logical pixel."
         ])
     ])
-    ui.morph.view(bitmap.view())
+    ui.morph.view(bitmap())
     ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(32.0, 32.0))
     ui.morph.parent(demo.board.gallery.bitmap())
@@ -5312,12 +5303,12 @@ demo.morph.gallery.bitmap.zoom2(
             " decision 6)."
         ])
     ])
-    ui.morph.view(bitmap.view())
+    ui.morph.view(bitmap())
     ui.morph.position(point(328.0, 24.0))
     ui.morph.size(size(64.0, 64.0))
     ui.morph.parent(demo.board.gallery.bitmap())
     ui.morph.value(demo.icon())
-    bitmap.view.scale(2)
+    bitmap.scale(2)
 )
 
 demo.morph.gallery.bitmap.zoom4(
@@ -5327,12 +5318,12 @@ demo.morph.gallery.bitmap.zoom4(
             "The 4× variant: ink reads as ink at any zoom -- the theme slots resolve at draw time, so no zoom stores or bakes colors."
         ])
     ])
-    ui.morph.view(bitmap.view())
+    ui.morph.view(bitmap())
     ui.morph.position(point(408.0, 24.0))
     ui.morph.size(size(128.0, 128.0))
     ui.morph.parent(demo.board.gallery.bitmap())
     ui.morph.value(demo.icon())
-    bitmap.view.scale(4)
+    bitmap.scale(4)
 )
 
 demo.morph.gallery.bitmap.editor(
@@ -6214,7 +6205,7 @@ demo.editor.character(
     db.doc([
         text.para([
             "The character editor: ",
-            text.code("bitmap.view"),
+            text.code("bitmap"),
             "'s editing machinery plus margin carets -- the glyph at the zoom over a pixel grid and its baseline, the three carets at advance, left bearing, and bitmap top, and the pencil painting through the ADR-0075 command pair (",
             text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
             " decision 5). A caret drag commits its attribute through the typed commands per delivered move, snapped to whole font pixels, no-op-suppressed; pixel drawing rides ",
