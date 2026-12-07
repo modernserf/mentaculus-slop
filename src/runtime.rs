@@ -6121,6 +6121,40 @@ fn bench_move_render_font_gallery() {
         deltas.len()
     );
 
+    // The compositor's paint halves, natively: the full repaint a full
+    // screen costs every time, versus paint_delta after the move-commit's
+    // deltas land — the ADR-0097 incremental path the browser now uses.
+    // The browser's posture at a commit: the backing store already holds
+    // the scene (boot painted it — the catch-up dirt consumed), the commit
+    // lands as a delta batch, and the incremental paint runs. The paint
+    // halves measured around that: full repaint vs paint_delta of the
+    // commit's own dirt.
+    comp.paint_delta(size, 3);
+    comp.apply_log(&deltas);
+    let full_ms = {
+        let t = std::time::Instant::now();
+        let fb = comp.paint(size, 3);
+        let ms = t.elapsed();
+        drop(fb);
+        ms
+    };
+    let t3 = std::time::Instant::now();
+    let delta = comp.paint_delta(size, 3);
+    let delta_ms = t3.elapsed();
+    let px: u64 = delta
+        .rects
+        .iter()
+        .map(|r| ((r.x1 - r.x0).max(0) as u64) * ((r.y1 - r.y0).max(0) as u64))
+        .sum();
+    let total_px = (size.w * 3.0) as u64 * (size.h * 3.0) as u64;
+    println!(
+        "compositor paint after move: full {:?} vs delta {:?} ({} rects, {:.1}% of canvas)",
+        full_ms,
+        delta_ms,
+        delta.rects.len(),
+        100.0 * px as f64 / total_px as f64
+    );
+
     // Per-morph view invocation cost on the gallery board: re-invoke each
     // morph's view in isolation (the driver's own walk, one at a time).
     for e in driver.machine.checkout.entities_with(ids.morph_parent) {

@@ -96,6 +96,68 @@ defect below which **silently dropped the commit batch's repaint
 entirely**, so the display caught up only on the _next_ interaction's
 batches. A slow machine multiplies every term.
 
+## Verdict 6 — the client paint's anatomy (Chromium, idb substrate): wasm raster, not blit
+
+`web/e2e/repaint.cjs` extended to print the paint spans' `rasterMs`/`blitMs`
+extras (the marks carried them; the probe never printed them). Steady state
+per drag, pre-ADR-0097:
+
+| span (steady state per drag)   | total   | raster  | blit    |
+| ------------------------------ | ------- | ------- | ------- |
+| commit paint (full-screen)     | ~39 ms  | ~39 ms  | ~0–1 ms |
+| ghost paints (6 per rAF frame) | ~240 ms | ~237 ms | ~2–3 ms |
+
+**The paint cost is ~97% wasm rasterization** — `comp.paint` writing all
+2136×1326 device pixels into a fresh framebuffer per call — not the blit
+path: the canvas re-`width` assignment, the `ImageData` wrap, and
+`putImageData` are 0–3 ms noise. The lever is rasterizing less, not blitting
+smarter. And the raster is grossly larger than what changes: paints are
+bounds-clipped (every fill's device pixels pass the clip test, the section
+walk intersects each section's bounds into the clip on the way down), so a
+section whose bounds miss a changed region paints nothing there; the move
+commit's delta is one morph-scoped message (`UpsertSection` on the moved
+frame), and the ghost forms move known rects.
+
+## Verdict 7 — the client paint after ADR-0097 (Chromium, idb substrate)
+
+ADR-0097 gave the compositor a persistent backing store and a dirty
+accumulator fed at the mutation ingresses (morph-scoped bounds for
+upsert/draw/delete/reorder/focus — canvas-plane coordinates through the
+parent chain — whole-canvas for reads-unknown uploads, the theme, and the
+provisional pan; the overlay ghosts note old ∪ new bands, and the ring's
+ghosting also notes the ring section's suppressed bounds). `paint_delta`
+clears the dirty union's exact floor/ceil device cover and repaints every
+intersecting subtree clipped to it; the client blits only the reported rects
+(one `putImageData` each, into a persistent scratch `ImageData`, canvas
+`width`/`height` reassigned only on a real dimension change). A native
+equivalence test pins every message/gesture step to byte-identical-to-full
+(`render::tests::incremental_paint_equals_full_paint` — it caught two real
+defects en route: nested sections' dirty rects needed the parent chain's
+translation, and the clear's inflated ring had to shrink to the exact
+rasterizer cover).
+
+`web/e2e/repaint.cjs`, steady state per drag:
+
+| span (steady state per drag)          | before 0097 | after 0097 |
+| ------------------------------------- | ----------- | ---------- |
+| deliverBatch (move commit, wasm)      | ~195–200 ms | unchanged  |
+| commit paint                          | ~39 ms      | **~28 ms** |
+| ghost paints (per drag, 6 rAF frames) | ~240 ms     | **~75 ms** |
+| idb.put (the echo)                    | ~1 ms       | unchanged  |
+| drag wall                             | ~695 ms     | ~575 ms    |
+
+- The commit paint's dirty union is the caption morph's old ∪ new bounds —
+  the probe's morph is a 320×160 frame (~77% of the 480×280 canvas), so the
+  commit paint lands at ~28 ms; the native bench measures the same shape
+  (full 7.8 ms vs delta 3.4 ms, 2 rects). A smaller morph's commit paints
+  proportionally less; the ghost frames (the dominant per-drag paint term)
+  fell 3.2× because a ghost only repaints its old ∪ new band.
+- The machine half is untouched — the remaining per-commit term is the
+  ~200 ms wasm `deliverBatch` (verdict 4's proportional interpretation, the
+  language workstream's domain).
+- Native: `bench_move_render_font_gallery` now prints the compositor's
+  paint halves (full vs delta) as the regression meter for this half.
+
 ## Defects found en route
 
 1. **Ghost-clear race (fixed here, `web/client.js` `clearGhost`)**: a
@@ -192,8 +254,14 @@ burst coalesces into one. `web/e2e/repaint.cjs`, steady state per drag:
    fell ~190–290 → ~1 ms per commit (verdict 5); reload still replays the
    full log byte-identically (persistence + migration probes green).
 4. **Client paint reuse** (~40 ms commit paint, ~245 ms across a drag's six
-   ghost frames) — the largest browser-side term left after the machine half.
-   Next up: backing-store/ImageData reuse + dirty-rect painting.
+   ghost frames) — **landed as ADR-0097**: the compositor's backing store +
+   dirty-rect rasterization, the client blitting per-rect (verdicts 6–7).
+   The commit paint fell ~39 → ~28 ms (the probe morph's own bounds are
+   77% of the canvas — proportionality, not overhead), the ghost frames
+   ~240 → ~75 ms per drag, drag wall ~695 → ~575 ms. Goldens untouched;
+   incremental output pinned byte-identical to full by test.
 5. NOT worth pursuing (measured away): reconcile diff-walk fast paths,
    render-skip-on-no-presented-touch, whole-plane re-invocation memo — the
-   diff walk is 0.3 ms; any change there optimizes noise.
+   diff walk is 0.3 ms; any change there optimizes noise. Also measured
+   away by verdict 6: blit-path tuning (persistent ImageData, canvas-width
+   skip) — the blit is 0–3 ms of a 39 ms span.

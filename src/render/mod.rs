@@ -88,6 +88,26 @@ impl Resources {
     }
 }
 
+/// A dirty region in device pixels, half-open (`x1`/`y1` exclusive) —
+/// `paint_delta`'s report to the client, the blit's unit (ADR-0097).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceRect {
+    pub x0: i32,
+    pub y0: i32,
+    pub x1: i32,
+    pub y1: i32,
+}
+
+/// `paint_delta`'s result: the dirty rects (device pixels, clamped to the
+/// framebuffer, one pixel inflated on every side — over-cover blits pixels
+/// whose backing and canvas content already agree; under-cover would
+/// drift). The pixels live in [`Compositor::backing`], rect-major
+/// row-packed in the same order.
+#[derive(Clone, Debug, Default)]
+pub struct PaintDelta {
+    pub rects: Vec<DeviceRect>,
+}
+
 /// The browser's display state: a reproducible cache of the message log
 /// (ADR-0010 decision 1) — uploaded resources, the current theme, the
 /// section tree, and each section's draw-op list. `apply` mutates it one
@@ -152,6 +172,27 @@ pub struct Compositor {
     /// [`Compositor::take_events`] — routing produced them, the environment
     /// runtime delivers them in-language as `use` sends (ADR-0052 decision 5).
     events: Vec<Event>,
+    /// The incremental paint's dirty state (ADR-0097): logical rects mutated
+    /// since the last `paint_delta` — message ingresses note their bounds
+    /// (morph-scoped where the message names them: upsert old ∪ new, draw,
+    /// delete, reorder, focus; whole-canvas for reads-unknown uploads, the
+    /// theme, and the provisional pan). `dirty_all` collapses the list; the
+    /// last paint's overlay forms ride in via `painted_*` so a form erased
+    /// or moved under a dirty region repaints exactly.
+    dirty: Vec<raster::PlaneRect>,
+    dirty_all: bool,
+    /// The overlay forms' painted rects (logical, pan-aware) as of the last
+    /// `paint_delta` — the regions the backing store may still carry form
+    /// pixels in. A scene mutation under them must repaint the band (the
+    /// form may no longer cover it); a form move must erase its old band.
+    /// `paint` (the full path) never touches these: it does not write the
+    /// backing store.
+    painted_outline: Option<raster::PlaneRect>,
+    painted_ring: Option<raster::PlaneRect>,
+    /// The last `paint_delta`'s framebuffer — the client-visible backing
+    /// store. Absent until the first incremental paint; a canvas dimension
+    /// change rebuilds it (whole-canvas dirty).
+    backing: Option<Framebuffer>,
 }
 
 impl Compositor {
@@ -164,17 +205,26 @@ impl Compositor {
         match msg {
             Message::UploadStyle(id, style) => {
                 self.resources.styles.insert(*id, style.clone());
+                // Readership is unknown without read tracking (ADR-0097):
+                // a resource or theme upload repaints the whole canvas.
+                self.note_dirty_all();
             }
             Message::UploadPattern(id, pattern) => {
                 self.resources.patterns.insert(*id, pattern.clone());
+                self.note_dirty_all();
             }
             Message::UploadBitmap(id, bitmap) => {
                 self.resources.bitmaps.insert(*id, bitmap.clone());
+                self.note_dirty_all();
             }
             Message::UploadFace(id, face) => {
                 self.resources.faces.insert(*id, face.clone());
+                self.note_dirty_all();
             }
-            Message::SetTheme(theme) => self.theme = Some(*theme),
+            Message::SetTheme(theme) => {
+                self.theme = Some(*theme);
+                self.note_dirty_all();
+            }
             Message::SetFocus(focus) => {
                 // ADR-0052 decision 4: applying a focus change delivers
                 // lost/gained to the affected sections, capture-gated — the
@@ -189,6 +239,11 @@ impl Compositor {
                     }
                 }
                 if *focus != self.focus {
+                    // The caret is the visible change (ADR-0097): both
+                    // focus bounds note dirty, the old before the swap.
+                    if let Some(old) = self.focus.and_then(|id| self.absolute_bounds(id)) {
+                        self.note_dirty(old);
+                    }
                     if let Some(old_id) = self.focus {
                         if let Some(old_section) = self.sections.get(&old_id) {
                             if old_section.captures(EventKind::FocusLost.ident()) {
@@ -201,6 +256,9 @@ impl Compositor {
                     }
                     self.focus = *focus;
                     if let Some(new_id) = self.focus {
+                        if let Some(bounds) = self.absolute_bounds(new_id) {
+                            self.note_dirty(bounds);
+                        }
                         if let Some(new_section) = self.sections.get(&new_id) {
                             if new_section.captures(EventKind::FocusGained.ident()) {
                                 self.events.push(Event {
@@ -213,11 +271,24 @@ impl Compositor {
                 }
             }
             Message::UpsertSection(section) => {
+                // ADR-0097: a move exposes the old rect and covers the new;
+                // both in canvas-plane coordinates (the parent chain
+                // translates), noted before and after the insert so a
+                // re-parent in the same batch is covered from both chains.
+                if let Some(bounds) = self.absolute_bounds(section.id) {
+                    self.note_dirty(bounds);
+                }
                 if self.sections.insert(section.id, section.clone()).is_none() {
                     self.order.push(section.id);
                 }
+                if let Some(bounds) = self.absolute_bounds(section.id) {
+                    self.note_dirty(bounds);
+                }
             }
             Message::DeleteSection(id) => {
+                if let Some(bounds) = self.absolute_bounds(*id) {
+                    self.note_dirty(bounds);
+                }
                 let mut subtree = vec![*id];
                 let mut i = 0;
                 while i < subtree.len() {
@@ -249,6 +320,10 @@ impl Compositor {
                 }
             }
             Message::ReorderChildren { parent, order } => {
+                // Paint order changed underneath the parent's bounds.
+                if let Some(bounds) = self.absolute_bounds(*parent) {
+                    self.note_dirty(bounds);
+                }
                 let Some(section) = self.sections.get_mut(parent) else {
                     self.warnings
                         .push(format!("reorder targets missing section {parent}; skipped"));
@@ -277,6 +352,9 @@ impl Compositor {
                 section.children = kept;
             }
             Message::Draw { section, ops } => {
+                if let Some(bounds) = self.absolute_bounds(*section) {
+                    self.note_dirty(bounds);
+                }
                 if self.sections.contains_key(section) {
                     self.ops.insert(*section, ops.clone());
                 } else {
@@ -304,6 +382,116 @@ impl Compositor {
     /// panic).
     pub fn take_warnings(&mut self) -> Vec<String> {
         std::mem::take(&mut self.warnings)
+    }
+
+    /// The backing store the incremental paint wrote — the pixels behind
+    /// [`PaintDelta`]'s rects (ADR-0097). `None` until the first
+    /// `paint_delta`.
+    pub fn backing(&self) -> Option<&Framebuffer> {
+        self.backing.as_ref()
+    }
+
+    /// The section's bounds in canvas-plane coordinates: the parent chain's
+    /// positions accumulated — the same translation the paint walk applies
+    /// (ADR-0097). The provisional pans are not included: a pan change
+    /// dirties the whole canvas anyway.
+    fn absolute_bounds(&self, id: Id) -> Option<raster::PlaneRect> {
+        let s = self.sections.get(&id)?;
+        let mut x = s.position.x;
+        let mut y = s.position.y;
+        let mut cur = Some(id);
+        let mut hops = 0usize;
+        while let Some(cid) = cur {
+            hops += 1;
+            if hops > 64 {
+                // A cycle the paint walk would warn about; give up on the
+                // chain (the bounds stay the section's own, a superset of
+                // nothing painted under a cycle anyway).
+                break;
+            }
+            cur = self
+                .sections
+                .values()
+                .find_map(|p| p.children.contains(&cid).then_some(p.id));
+            if let Some(pid) = cur {
+                if let Some(ps) = self.sections.get(&pid) {
+                    x += ps.position.x;
+                    y += ps.position.y;
+                }
+            }
+        }
+        Some(raster::PlaneRect {
+            x0: x,
+            y0: y,
+            x1: x + s.size.w,
+            y1: y + s.size.h,
+        })
+    }
+
+    /// Notes a mutated logical rect. Degenerate or non-finite rects are
+    /// dropped (nothing to repaint); a pathological spread collapses to
+    /// whole-canvas — the cap keeps a never-painting native caller's
+    /// accumulator bounded.
+    fn note_dirty(&mut self, rect: raster::PlaneRect) {
+        if self.dirty_all
+            || !rect.x0.is_finite()
+            || !rect.y0.is_finite()
+            || !rect.x1.is_finite()
+            || !rect.y1.is_finite()
+            || rect.x0 >= rect.x1
+            || rect.y0 >= rect.y1
+        {
+            return;
+        }
+        self.dirty.push(rect);
+        if self.dirty.len() > 64 {
+            self.note_dirty_all();
+        }
+    }
+
+    fn note_dirty_all(&mut self) {
+        self.dirty_all = true;
+        self.dirty.clear();
+    }
+
+    /// The drag outline's band: the section's bounds translated by the
+    /// rounded offset — the same geometry [`paint_scene`]'s overlay paints
+    /// (the origin rounds, the 1-pixel edges stay inside the bounds).
+    fn outline_band(&self, id: Id, off: Point) -> Option<raster::PlaneRect> {
+        let s = self.sections.get(&id)?;
+        let x = (s.position.x + off.x).round();
+        let y = (s.position.y + off.y).round();
+        Some(raster::PlaneRect {
+            x0: x,
+            y0: y,
+            x1: x + s.size.w,
+            y1: y + s.size.h,
+        })
+    }
+
+    /// The ring ghost's band: the overriding rect translated by the
+    /// ancestors' provisional pan sum — the same geometry [`paint_scene`]'s
+    /// overlay paints (the pan rides along).
+    fn ring_band(&mut self, id: Id, rect: Rect) -> Option<raster::PlaneRect> {
+        if !self.sections.contains_key(&id) {
+            return None;
+        }
+        let flats = self.flatten();
+        let mut pan = Point::default();
+        let mut cur = Some(id);
+        while let Some(cid) = cur {
+            if let Some((_, off)) = self.gesture_pans.iter().find(|(pid, _)| *pid == cid) {
+                pan.x += off.x;
+                pan.y += off.y;
+            }
+            cur = flats.iter().find(|f| f.id == cid).and_then(|f| f.parent);
+        }
+        Some(raster::PlaneRect {
+            x0: rect.x + pan.x,
+            y0: rect.y + pan.y,
+            x1: rect.x + pan.x + rect.w,
+            y1: rect.y + pan.y + rect.h,
+        })
     }
 
     // -----------------------------------------------------------------------
@@ -752,6 +940,9 @@ impl Compositor {
     /// in JSON) and the worker would drop the batch.
     #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
     pub fn set_gesture_pan(&mut self, id: Id, offset: Point) {
+        // Everything under the translated subtree moves (and siblings are
+        // exposed or covered): the whole canvas repaints (ADR-0097).
+        self.note_dirty_all();
         self.gesture_pans.retain(|(pid, _)| *pid != id);
         if offset != Point::default() && offset.x.is_finite() && offset.y.is_finite() {
             self.gesture_pans.push((id, offset));
@@ -775,12 +966,25 @@ impl Compositor {
     /// finite).
     #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
     pub fn set_gesture_outline(&mut self, id: Id, offset: Point) {
+        // Old band erases, new band paints — both note dirty (ADR-0097);
+        // the last paint's recorded form rect joins at `paint_delta` so a
+        // section move under a live outline erases from where it painted.
+        if let Some((_, old)) = self.gesture_outline {
+            if let Some(band) = self.outline_band(id, old) {
+                self.note_dirty(band);
+            }
+        }
         self.gesture_outline =
             if offset == Point::default() || !offset.x.is_finite() || !offset.y.is_finite() {
                 None
             } else {
                 Some((id, offset))
             };
+        if let Some((_, off)) = self.gesture_outline {
+            if let Some(band) = self.outline_band(id, off) {
+                self.note_dirty(band);
+            }
+        }
     }
 
     #[cfg(test)]
@@ -800,6 +1004,18 @@ impl Compositor {
     /// batch).
     #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
     pub fn set_gesture_rect(&mut self, id: Id, rect: Rect) {
+        // The ring's section is suppressed while ghosted (ADR-0074): its
+        // own paint vanishes from the scene across its bounds, old subject
+        // and new — those bounds note dirty beside the two bands (the old
+        // band erases, the new band paints — ADR-0097, as the outline).
+        if let Some(bounds) = self.absolute_bounds(id) {
+            self.note_dirty(bounds);
+        }
+        if let Some((rid, old)) = self.gesture_rect {
+            if let Some(band) = self.ring_band(rid, old) {
+                self.note_dirty(band);
+            }
+        }
         self.gesture_rect = Some((id, rect)).filter(|(_, r)| {
             r.x.is_finite()
                 && r.y.is_finite()
@@ -808,6 +1024,14 @@ impl Compositor {
                 && r.w > 0.0
                 && r.h > 0.0
         });
+        if let Some((rid, rr)) = self.gesture_rect {
+            if let Some(bounds) = self.absolute_bounds(rid) {
+                self.note_dirty(bounds);
+            }
+            if let Some(band) = self.ring_band(rid, rr) {
+                self.note_dirty(band);
+            }
+        }
     }
 
     #[cfg(test)]
@@ -979,7 +1203,10 @@ impl Compositor {
     /// device pixels per logical pixel. Roots paint in insertion order;
     /// children in list order, each on top of the last (the painter's
     /// algorithm), translated by their section chain and clipped to every
-    /// section bound on the way down (ADR-0010 decision 2).
+    /// section bound on the way down (ADR-0010 decision 2). The full-repaint
+    /// path — goldens, tests, the native demo renderer; the browser paints
+    /// incrementally through [`Compositor::paint_delta`]. Does not touch
+    /// the dirty accumulator or the backing store.
     pub fn paint(&mut self, canvas: Size, scale: u32) -> Framebuffer {
         let mut fb = Framebuffer::new(
             (canvas.w * scale as f64).round() as u32,
@@ -991,6 +1218,136 @@ impl Compositor {
             x1: canvas.w,
             y1: canvas.h,
         };
+        let mut visited = HashSet::new();
+        self.paint_scene(&mut fb, clip, scale, None, &mut visited);
+        fb
+    }
+
+    /// The incremental paint (ADR-0097): repaints the dirty union in the
+    /// persistent backing store and reports the changed rects in device
+    /// pixels. The restrict is the dirty rects joined with the overlay
+    /// forms' painted rects (erase) and current rects (repaint): the walk
+    /// skips every subtree whose bounds miss it — exact, because paints are
+    /// bounds-clipped — and the painter clips to it, so the result equals a
+    /// full repaint byte for byte (pinned by test). Zero dirty rects costs
+    /// nothing: no raster walk, no report, the caller skips the blit.
+    pub fn paint_delta(&mut self, canvas: Size, scale: u32) -> PaintDelta {
+        let fw = (canvas.w * scale as f64).round() as u32;
+        let fh = (canvas.h * scale as f64).round() as u32;
+        let rebuild = !self
+            .backing
+            .as_ref()
+            .is_some_and(|fb| fb.width == fw && fb.height == fh);
+        if rebuild {
+            self.backing = Some(Framebuffer::new(fw, fh));
+            self.dirty_all = true;
+            self.dirty.clear();
+            self.painted_outline = None;
+            self.painted_ring = None;
+        }
+        if self.dirty.is_empty() && !self.dirty_all {
+            return PaintDelta::default();
+        }
+        let clip = raster::PlaneRect {
+            x0: 0.0,
+            y0: 0.0,
+            x1: canvas.w,
+            y1: canvas.h,
+        };
+        // The report covers everything that may have changed: the scene's
+        // dirty rects, the forms' painted rects (a moved or cleared form's
+        // old band), and the forms' current rects. Gaps between them were
+        // repainted but not dirty — their content is unchanged, so skipping
+        // the blit there is exact.
+        let mut regions = self.dirty.clone();
+        regions.extend(self.painted_outline);
+        regions.extend(self.painted_ring);
+        if let Some((id, off)) = self.gesture_outline {
+            if let Some(band) = self.outline_band(id, off) {
+                regions.push(band);
+            }
+        }
+        if let Some((id, rect)) = self.gesture_rect {
+            if let Some(band) = self.ring_band(id, rect) {
+                regions.push(band);
+            }
+        }
+        let restrict = if self.dirty_all {
+            clip
+        } else {
+            union_rects(&regions).unwrap_or(clip)
+        };
+        // Clear the restrict, then repaint every intersecting section into
+        // it — the fresh-framebuffer posture, region-scoped. The clear is
+        // the exact floor/ceil cover (the rasterizer paints exactly the
+        // device pixels whose plane-center passes the clip test): clearing
+        // beyond it would erase a ring no repaint restores — the repaints
+        // clip to the restrict itself. Only the *reported* rects inflate.
+        {
+            let fb = self
+                .backing
+                .as_mut()
+                .expect("rebuild materialized the backing");
+            let dev = device_rect_exact(restrict, scale, fw, fh);
+            fb.clear_rect(
+                dev.x0.max(0) as u32,
+                dev.y0.max(0) as u32,
+                dev.x1.max(0) as u32,
+                dev.y1.max(0) as u32,
+            );
+        }
+        let mut visited = HashSet::new();
+        let mut fb = self
+            .backing
+            .take()
+            .expect("rebuild materialized the backing");
+        self.paint_scene(&mut fb, clip, scale, Some(restrict), &mut visited);
+        self.backing = Some(fb);
+        // The forms as painted this pass — the next delta's erase regions.
+        self.painted_outline = self
+            .gesture_outline
+            .and_then(|(id, off)| self.outline_band(id, off));
+        self.painted_ring = self
+            .gesture_rect
+            .and_then(|(id, rect)| self.ring_band(id, rect));
+        let rects = if self.dirty_all {
+            vec![DeviceRect {
+                x0: 0,
+                y0: 0,
+                x1: fw as i32,
+                y1: fh as i32,
+            }]
+        } else {
+            let mut rects: Vec<DeviceRect> = regions
+                .iter()
+                .map(|r| device_rect(*r, scale, fw, fh))
+                .collect();
+            rects.sort_by_key(|r| (r.y0, r.x0));
+            rects.dedup();
+            if rects.len() > 32 {
+                // Pathological dirty spread: collapse to the bounding box.
+                let dev = device_rect(restrict, scale, fw, fh);
+                vec![dev]
+            } else {
+                rects
+            }
+        };
+        self.dirty.clear();
+        self.dirty_all = false;
+        PaintDelta { rects }
+    }
+
+    /// The paint walk shared by [`Compositor::paint`] and
+    /// [`Compositor::paint_delta`]: roots in insertion order, then the
+    /// overlay ghosts. `restrict` scopes the walk (None = full canvas).
+    fn paint_scene(
+        &mut self,
+        fb: &mut Framebuffer,
+        clip: raster::PlaneRect,
+        scale: u32,
+        restrict: Option<raster::PlaneRect>,
+        visited: &mut HashSet<Id>,
+    ) {
         let children: HashSet<Id> = self
             .sections
             .values()
@@ -1002,9 +1359,16 @@ impl Compositor {
             .copied()
             .filter(|id| !children.contains(id))
             .collect();
-        let mut visited = HashSet::new();
         for id in roots {
-            self.paint_section(&mut fb, id, Point::default(), clip, scale, &mut visited);
+            self.paint_section(
+                &mut *fb,
+                id,
+                Point::default(),
+                clip,
+                scale,
+                visited,
+                restrict,
+            );
         }
         // The ring ghost (ADR-0074) paints after the scene: the overridden
         // section's own paint suppressed in the walk, the ghost re-emits
@@ -1027,11 +1391,12 @@ impl Compositor {
                 }
                 let ops = self.ops.get(&id).cloned().unwrap_or_default();
                 let resources = &self.resources;
+                let painter_clip = intersect(clip, restrict);
                 let mut painter = Painter {
-                    fb: &mut fb,
+                    fb: &mut *fb,
                     scale,
                     origin: Point::new(rect.x + pan.x, rect.y + pan.y),
-                    clip,
+                    clip: painter_clip,
                     theme: self.theme,
                     warnings: &mut self.warnings,
                 };
@@ -1066,13 +1431,13 @@ impl Compositor {
                 // position the drag will write (and the 1-pixel edges stay
                 // on the pixel grid).
                 let mut painter = Painter {
-                    fb: &mut fb,
+                    fb: &mut *fb,
                     scale,
                     origin: Point::new(
                         (section.position.x + off.x).round(),
                         (section.position.y + off.y).round(),
                     ),
-                    clip,
+                    clip: intersect(clip, restrict),
                     theme: self.theme,
                     warnings: &mut self.warnings,
                 };
@@ -1088,7 +1453,6 @@ impl Compositor {
                 }
             }
         }
-        fb
     }
 
     fn paint_section(
@@ -1099,6 +1463,7 @@ impl Compositor {
         clip: raster::PlaneRect,
         scale: u32,
         visited: &mut HashSet<Id>,
+        restrict: Option<raster::PlaneRect>,
     ) {
         let Some(section) = self.sections.get(&id).cloned() else {
             self.warnings.push(format!(
@@ -1133,12 +1498,25 @@ impl Compositor {
             x1: pos.x + section.size.w,
             y1: pos.y + section.size.h,
         };
-        let clip = raster::PlaneRect {
+        // The incremental walk's skip (ADR-0097): paints are bounds-clipped
+        // (every fill's device pixels must pass the clip test), so a section
+        // whose bounds miss the dirty union paints nothing inside it — its
+        // whole subtree goes with it. Exact, not conservative.
+        if restrict.is_some_and(|r| !intersects(bounds, r)) {
+            return;
+        }
+        let mut clip = raster::PlaneRect {
             x0: clip.x0.max(bounds.x0),
             y0: clip.y0.max(bounds.y0),
             x1: clip.x1.min(bounds.x1),
             y1: clip.y1.min(bounds.y1),
         };
+        if let Some(r) = restrict {
+            clip.x0 = clip.x0.max(r.x0);
+            clip.y0 = clip.y0.max(r.y0);
+            clip.x1 = clip.x1.min(r.x1);
+            clip.y1 = clip.y1.min(r.y1);
+        }
         let focused = self.focus == Some(id);
         {
             let ops = self.ops.get(&id).cloned().unwrap_or_default();
@@ -1175,7 +1553,7 @@ impl Compositor {
             }
         }
         for child in &section.children {
-            self.paint_section(fb, *child, pos, clip, scale, visited);
+            self.paint_section(fb, *child, pos, clip, scale, visited, restrict);
         }
     }
 }
@@ -1191,6 +1569,67 @@ pub(crate) struct FlatSection {
     /// The accumulated ancestor clip, *before* this section's own bounds
     /// intersect it (the clip the section's own draws paint under).
     ancestor_clip: raster::PlaneRect,
+}
+
+/// Whether two logical rects overlap at all (half-open, the same
+/// convention as [`raster::PlaneRect`]'s `contains`) — the incremental
+/// walk's skip test (ADR-0097).
+fn intersects(a: raster::PlaneRect, b: raster::PlaneRect) -> bool {
+    a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
+}
+
+/// The intersection clip: both rects' bounds joined — the painter only
+/// writes where a section's own clip and the dirty union agree.
+fn intersect(a: raster::PlaneRect, b: Option<raster::PlaneRect>) -> raster::PlaneRect {
+    match b {
+        None => a,
+        Some(b) => raster::PlaneRect {
+            x0: a.x0.max(b.x0),
+            y0: a.y0.max(b.y0),
+            x1: a.x1.min(b.x1),
+            y1: a.y1.min(b.y1),
+        },
+    }
+}
+
+/// The bounding box of a non-empty rect list (the incremental paint's
+/// raster restrict — one walk clip instead of many).
+fn union_rects(rects: &[raster::PlaneRect]) -> Option<raster::PlaneRect> {
+    let mut iter = rects.iter().copied();
+    let first = iter.next()?;
+    Some(iter.fold(first, |acc, r| raster::PlaneRect {
+        x0: acc.x0.min(r.x0),
+        y0: acc.y0.min(r.y0),
+        x1: acc.x1.max(r.x1),
+        y1: acc.y1.max(r.y1),
+    }))
+}
+
+/// Maps a logical rect to the device pixels the rasterizer can paint in
+/// it — `[floor(x0·s), ceil(x1·s))`, the exact cover of the plane-center
+/// clip rule. The clear step's mapping (ADR-0097).
+fn device_rect_exact(r: raster::PlaneRect, scale: u32, fw: u32, fh: u32) -> DeviceRect {
+    let s = scale as f64;
+    DeviceRect {
+        x0: ((r.x0 * s).floor() as i32).max(0),
+        y0: ((r.y0 * s).floor() as i32).max(0),
+        x1: ((r.x1 * s).ceil() as i32).min(fw as i32),
+        y1: ((r.y1 * s).ceil() as i32).min(fh as i32),
+    }
+}
+
+/// Maps a logical rect to device pixels for the client's blit, inflated
+/// one pixel on every side and clamped to the framebuffer (ADR-0097):
+/// over-cover blits pixels whose backing and canvas content already agree;
+/// under-cover would drift.
+fn device_rect(r: raster::PlaneRect, scale: u32, fw: u32, fh: u32) -> DeviceRect {
+    let s = scale as f64;
+    DeviceRect {
+        x0: ((r.x0 * s).floor() as i32 - 1).max(0),
+        y0: ((r.y0 * s).floor() as i32 - 1).max(0),
+        x1: (((r.x1 * s).ceil() as i32) + 1).min(fw as i32),
+        y1: (((r.y1 * s).ceil() as i32) + 1).min(fh as i32),
+    }
 }
 
 /// Which of the resize ring's bands a press landed in (ADR-0074): the ring
@@ -2685,8 +3124,235 @@ mod tests {
         comp.pointer_up(Point::new(15.0, 15.0));
         assert!(comp.take_events().is_empty());
     }
-}
+    // the incremental paint (ADR-0097)
 
+    /// Applies one `paint_delta` and requires the backing store to equal a
+    /// fresh full `paint` byte for byte — the restricted walk is exact, not
+    /// approximately exact.
+    fn check_delta(comp: &mut Compositor, canvas: Size, step: &str) -> PaintDelta {
+        let delta = comp.paint_delta(canvas, 3);
+        let full = comp.paint(canvas, 3);
+        let backing = comp
+            .backing()
+            .unwrap_or_else(|| panic!("{step}: paint_delta materialized the backing"));
+        assert_eq!(backing.width, full.width, "{step}: width");
+        assert_eq!(backing.height, full.height, "{step}: height");
+        if let Some(i) = backing
+            .data
+            .iter()
+            .zip(full.data.iter())
+            .position(|(a, b)| a != b)
+        {
+            let px = i / 4;
+            panic!(
+                "{step}: backing diverged at device px ({}, {}) (byte {i}, channel {}): backing {:?} vs full {:?}",
+                px % backing.width as usize,
+                px / backing.width as usize,
+                i % 4,
+                &backing.data[i..i + 4],
+                &full.data[i..i + 4],
+            );
+        }
+        delta
+    }
+
+    #[test]
+    fn incremental_paint_equals_full_paint() {
+        let canvas = Size::new(40.0, 40.0);
+        let (mut comp, _) = setup(40.0);
+        comp.apply(&Message::UpsertSection(Section {
+            id: BADGE,
+            position: Point::new(20.0, 20.0),
+            size: Size::new(10.0, 10.0),
+            capture: vec![],
+            children: vec![],
+            caret: None,
+        }));
+        comp.apply(&Message::Draw {
+            section: BADGE,
+            ops: vec![rect_op(11, 0.0, 0.0, 10.0, 10.0)],
+        });
+        let first = check_delta(&mut comp, canvas, "initial");
+        assert_eq!(first.rects.len(), 1, "the first paint is the full canvas");
+        assert_eq!(
+            first.rects[0],
+            DeviceRect {
+                x0: 0,
+                y0: 0,
+                x1: 120,
+                y1: 120
+            }
+        );
+        // A no-op paint: nothing dirty, nothing reported.
+        let again = comp.paint_delta(canvas, 3);
+        assert!(again.rects.is_empty(), "a clean paint reports nothing");
+
+        // A one-morph move (the drag commit's shape).
+        comp.apply(&Message::UpsertSection(Section {
+            id: CARD,
+            position: Point::new(10.0, 10.0),
+            size: Size::new(20.0, 20.0),
+            capture: vec![],
+            children: vec![],
+            caret: None,
+        }));
+        check_delta(&mut comp, canvas, "morph move");
+
+        // Replaced draw ops on two sections.
+        comp.apply(&Message::Draw {
+            section: CARD,
+            ops: vec![rect_op(10, 2.0, 2.0, 8.0, 8.0)],
+        });
+        comp.apply(&Message::Draw {
+            section: BADGE,
+            ops: vec![rect_op(10, 1.0, 1.0, 5.0, 5.0)],
+        });
+        check_delta(&mut comp, canvas, "draw replaces");
+
+        // The screen section itself moves (a pan commit's authoritative
+        // render).
+        comp.apply(&Message::UpsertSection(Section {
+            id: SCREEN,
+            position: Point::new(2.0, 3.0),
+            size: Size::new(40.0, 40.0),
+            capture: vec![],
+            children: vec![CARD, BADGE],
+            caret: None,
+        }));
+        check_delta(&mut comp, canvas, "screen move");
+
+        // A child reorder, a delete, and a re-add.
+        comp.apply(&Message::ReorderChildren {
+            parent: SCREEN,
+            order: vec![BADGE, CARD],
+        });
+        check_delta(&mut comp, canvas, "reorder");
+        comp.apply(&Message::DeleteSection(BADGE));
+        check_delta(&mut comp, canvas, "delete");
+        comp.apply(&Message::UpsertSection(Section {
+            id: BADGE,
+            position: Point::new(22.0, 22.0),
+            size: Size::new(10.0, 10.0),
+            capture: vec![],
+            children: vec![],
+            caret: None,
+        }));
+        comp.apply(&Message::Draw {
+            section: BADGE,
+            ops: vec![rect_op(11, 0.0, 0.0, 10.0, 10.0)],
+        });
+        check_delta(&mut comp, canvas, "re-add");
+
+        // Reads-unknown uploads and the theme: whole-canvas, still exact.
+        comp.apply(&solid_rect_style(12, Color::Rgba(BLUE)));
+        check_delta(&mut comp, canvas, "style upload");
+        comp.apply(&Message::SetTheme(Theme {
+            background: Rgba::new(240, 240, 240, 1.0),
+            tint: Rgba::new(255, 255, 0, 1.0),
+            tone: Rgba::new(0, 0, 139, 1.0),
+            foreground: Rgba::new(20, 20, 20, 1.0),
+        }));
+        check_delta(&mut comp, canvas, "theme change");
+
+        // Focus and the caret.
+        comp.apply(&Message::UpsertSection(Section {
+            id: CARD,
+            position: Point::new(10.0, 10.0),
+            size: Size::new(20.0, 20.0),
+            capture: vec![],
+            children: vec![],
+            caret: Some(Caret {
+                position: Point::new(2.0, 2.0),
+                height: 8.0,
+            }),
+        }));
+        comp.apply(&Message::SetFocus(Some(CARD)));
+        check_delta(&mut comp, canvas, "focus + caret");
+        comp.apply(&Message::SetFocus(None));
+        check_delta(&mut comp, canvas, "focus lost");
+
+        // The drag outline: set, moved, cleared.
+        comp.set_gesture_outline(CARD, Point::new(5.0, 5.0));
+        check_delta(&mut comp, canvas, "outline set");
+        comp.set_gesture_outline(CARD, Point::new(12.0, 9.0));
+        check_delta(&mut comp, canvas, "outline moved");
+        comp.set_gesture_outline(CARD, Point::default());
+        check_delta(&mut comp, canvas, "outline cleared");
+
+        // The stale-band scenario: the section moves under a live outline
+        // (a commit lands mid-gesture), then the outline clears — the old
+        // band must erase from where it was painted, not where the section
+        // sits now.
+        comp.set_gesture_outline(CARD, Point::new(10.0, 10.0));
+        check_delta(&mut comp, canvas, "outline under move: set");
+        comp.apply(&Message::UpsertSection(Section {
+            id: CARD,
+            position: Point::new(4.0, 6.0),
+            size: Size::new(20.0, 20.0),
+            capture: vec![],
+            children: vec![],
+            caret: None,
+        }));
+        check_delta(&mut comp, canvas, "section moved under live outline");
+        comp.set_gesture_outline(CARD, Point::default());
+        check_delta(&mut comp, canvas, "outline cleared after move");
+
+        // The ring ghost: set, stretched, cleared.
+        comp.set_gesture_rect(BADGE, Rect::new(8.0, 8.0, 14.0, 14.0));
+        check_delta(&mut comp, canvas, "ring set");
+        comp.set_gesture_rect(BADGE, Rect::new(8.0, 8.0, 20.0, 18.0));
+        check_delta(&mut comp, canvas, "ring stretched");
+        comp.set_gesture_rect(BADGE, Rect::new(0.0, 0.0, 0.0, 0.0));
+        check_delta(&mut comp, canvas, "ring cleared");
+
+        // The provisional pan: everything moves (whole canvas).
+        comp.set_gesture_pan(SCREEN, Point::new(3.0, 4.0));
+        check_delta(&mut comp, canvas, "pan set");
+        comp.set_gesture_pan(SCREEN, Point::new(6.0, 2.0));
+        check_delta(&mut comp, canvas, "pan moved");
+        comp.set_gesture_pan(SCREEN, Point::default());
+        check_delta(&mut comp, canvas, "pan cleared");
+
+        // A canvas dimension change rebuilds the backing store.
+        let bigger = Size::new(50.0, 50.0);
+        let delta = comp.paint_delta(bigger, 3);
+        assert_eq!(delta.rects.len(), 1, "a rebuild is the full canvas");
+        let full = comp.paint(bigger, 3);
+        assert_eq!(comp.backing().unwrap().data, full.data);
+    }
+
+    #[test]
+    fn incremental_paint_reports_subcanvas_rects() {
+        // The whole point of ADR-0097: a one-morph move must not repaint
+        // the whole canvas — the reported area is a small fraction of it.
+        let canvas = Size::new(40.0, 40.0);
+        let (mut comp, _) = setup(40.0);
+        comp.paint_delta(canvas, 3); // materialize the backing (full)
+        comp.apply(&Message::UpsertSection(Section {
+            id: CARD,
+            position: Point::new(10.0, 10.0),
+            size: Size::new(10.0, 10.0),
+            capture: vec![],
+            children: vec![],
+            caret: None,
+        }));
+        let delta = comp.paint_delta(canvas, 3);
+        assert!(!delta.rects.is_empty());
+        let area: i64 = delta
+            .rects
+            .iter()
+            .map(|r| ((r.x1 - r.x0) as i64) * ((r.y1 - r.y0) as i64))
+            .sum();
+        assert!(
+            area * 4 < 120 * 120,
+            "a 10×10 move reported {area} dirty device px against a 120×120 canvas"
+        );
+        // And still exact.
+        let full = comp.paint(canvas, 3);
+        assert_eq!(comp.backing().unwrap().data, full.data);
+    }
+}
+// -------------------------------------------------------------------
 /// The ADR-0067 differential corpus: the published `ui.route.hit` clauses
 /// and the compositor's `hit_test` must agree on every (tree, point, kind)
 /// case — the winner the clauses solve must be the section the scan picks,

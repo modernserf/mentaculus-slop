@@ -186,8 +186,8 @@
           const n = x.ment_compositor_warnings(c);
           return this.takeStagedStr(n);
         },
-        paint: (w, h, scale) => {
-          const len = x.ment_compositor_paint(c, w, h, scale);
+        paintDelta: (w, h, scale) => {
+          const len = x.ment_compositor_paint_delta(c, w, h, scale);
           return this.takeStaged(len);
         },
         sectionW: (id) => x.ment_compositor_section_w(c, id),

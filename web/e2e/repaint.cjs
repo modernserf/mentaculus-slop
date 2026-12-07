@@ -62,7 +62,14 @@ async function dragMorph(page, ident, dxLogical, dyLogical, steps = 5) {
     }));
     const bootPaint = boot.pmarks.filter((m) => !m.ghost);
     const bootMs = bootPaint.reduce((a, m) => a + m.ms, 0);
-    check(state, 'boot paints', bootPaint.length >= 1, `${bootPaint.length} paints, ${bootMs.toFixed(0)} ms total`);
+    const bootRaster = bootPaint.reduce((a, m) => a + (m.rasterMs || 0), 0);
+    const bootBlit = bootPaint.reduce((a, m) => a + (m.blitMs || 0), 0);
+    check(
+      state,
+      'boot paints',
+      bootPaint.length >= 1,
+      `${bootPaint.length} paints, ${bootMs.toFixed(0)} ms total (raster ${bootRaster.toFixed(0)}, blit ${bootBlit.toFixed(0)})`,
+    );
 
     // Navigate to the font gallery (the home board's fonts link,
     // mid-button), then settle — the present is one whole-plane
@@ -135,8 +142,12 @@ async function dragMorph(page, ident, dxLogical, dyLogical, steps = 5) {
         putMs: sum(puts),
         putBytes: puts.length ? (puts[puts.length - 1].log ?? puts[puts.length - 1].bytes) : 0,
         paintMs: sum(commitPaints),
+        paintRaster: commitPaints.reduce((a, m) => a + (m.rasterMs || 0), 0),
+        paintBlit: commitPaints.reduce((a, m) => a + (m.blitMs || 0), 0),
         ghostFrames: ghosts.length,
         ghostMs: sum(ghosts),
+        ghostRaster: ghosts.reduce((a, m) => a + (m.rasterMs || 0), 0),
+        ghostBlit: ghosts.reduce((a, m) => a + (m.blitMs || 0), 0),
       });
       console.log(
         `  drag ${i + 1} (${dir > 0 ? '+' : '-'}40,${30 * Math.abs(dir)}): gesture ${gestureMs} ms, wall ${wall} ms, deltas ${d0}→${await page.evaluate(() => window.__mentaculusDeltas)}`,
@@ -144,14 +155,15 @@ async function dragMorph(page, ident, dxLogical, dyLogical, steps = 5) {
     }
     console.log('\n  drag-session timeline (Chromium, idb substrate):');
     console.log(
-      '  drag  wall(ms)  deliverBatch(ms)  batches  idb.put(ms)  log(KB)  paint(ms)  ghost(frames/ms)',
+      '  drag  wall(ms)  deliverBatch(ms)  batches  idb.put(ms)  log(KB)  paint(ms)=raster+blit  ghost(frames/ms)=raster+blit',
     );
     for (const r of rows) {
       console.log(
         `  ${String(r.drag).padStart(4)}  ${r.wallMs.toFixed(0).padStart(8)}  ` +
           `${r.deliverMs.toFixed(0).padStart(16)}  ${String(r.batches).padStart(7)}  ` +
           `${r.putMs.toFixed(0).padStart(11)}  ${(r.putBytes / 1024).toFixed(0).padStart(7)}  ` +
-          `${r.paintMs.toFixed(0).padStart(9)}  ${r.ghostFrames}/${r.ghostMs.toFixed(0)}`,
+          `${r.paintMs.toFixed(0).padStart(9)}=${r.paintRaster.toFixed(0)}+${r.paintBlit.toFixed(0)}  ` +
+          `${r.ghostFrames}/${r.ghostMs.toFixed(0)}=${r.ghostRaster.toFixed(0)}+${r.ghostBlit.toFixed(0)}`,
       );
     }
     check(state, 'drag commits land', rows.length === 6 && rows.every((r) => r.batches >= 1));

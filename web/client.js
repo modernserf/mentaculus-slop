@@ -37,6 +37,11 @@ let root = 0;
 let plane = 0n; // the board plane's section id — the pan gesture's anchor
 let painted = false;
 let deltaCount = 0;
+// The scratch ImageData behind the incremental blits (ADR-0097): full
+// framebuffer size, reallocated only when the canvas dimensions change —
+// each paint copies only the dirty rects' rows into it and putImageData's
+// those rects (the dirty-rectangle form) onto the canvas.
+let scratch = null;
 
 // The pure-local pan gesture's browser-local state (ADR-0055 decision 6):
 // provisional feedback while dragging or wheeling, one semantic commit
@@ -265,27 +270,68 @@ function paint() {
   const w = comp.sectionW(root);
   const h = comp.sectionH(root);
   if (!w || !h) return;
-  canvas.width = Math.round(w * PAINT_SCALE);
-  canvas.height = Math.round(h * PAINT_SCALE);
+  const fw = Math.round(w * PAINT_SCALE);
+  const fh = Math.round(h * PAINT_SCALE);
+  // Only reassign on an actual dimension change: the assignment clears
+  // (and reallocates) the canvas backing store, and the incremental paint
+  // below updates the rest in place (ADR-0097).
+  if (canvas.width !== fw || canvas.height !== fh) {
+    canvas.width = fw;
+    canvas.height = fh;
+  }
   const rasterT0 = performance.now();
-  const pixels = comp.paint(w, h, PAINT_SCALE);
+  const delta = comp.paintDelta(w, h, PAINT_SCALE);
   const rasterMs = performance.now() - rasterT0;
-  if (!pixels.length) return;
+  // Header: rect count, framebuffer dims, then the device rects, then the
+  // rect-major row-packed pixels (web.rs's ment_compositor_paint_delta).
+  const dv = new DataView(delta.buffer, delta.byteOffset, delta.byteLength);
+  const rects = dv.getUint32(0, true);
+  if (!rects) {
+    // Nothing changed: no blit at all. The display state is already on
+    // the canvas — the mark keeps the probe's timeline honest.
+    pmark('paint', performance.now() - t0, {
+      rasterMs,
+      blitMs: 0,
+      rects: 0,
+      px: 0,
+      w: canvas.width,
+      h: canvas.height,
+      ghost: drag.active,
+    });
+    return;
+  }
+  const fbw = dv.getUint32(4, true);
+  const fbh = dv.getUint32(8, true);
+  if (!scratch || scratch.width !== fbw || scratch.height !== fbh) {
+    scratch = new ImageData(fbw, fbh);
+  }
   canvas.style.width = `${w * PAINT_SCALE}px`;
   canvas.style.height = `${h * PAINT_SCALE}px`;
-  const img = new ImageData(
-    new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.length),
-    canvas.width,
-    canvas.height,
-  );
   const blitT0 = performance.now();
-  ctx.putImageData(img, 0, 0);
+  let off = 12 + 16 * rects;
+  let px = 0;
+  for (let i = 0; i < rects; i++) {
+    const x0 = dv.getInt32(12 + 16 * i, true);
+    const y0 = dv.getInt32(16 + 16 * i, true);
+    const x1 = dv.getInt32(20 + 16 * i, true);
+    const y1 = dv.getInt32(24 + 16 * i, true);
+    const rw = x1 - x0;
+    for (let row = y0; row < y1; row++) {
+      const src = delta.subarray(off, off + rw * 4);
+      off += rw * 4;
+      scratch.data.set(src, (row * fbw + x0) * 4);
+    }
+    px += rw * (y1 - y0);
+    ctx.putImageData(scratch, 0, 0, x0, y0, rw, y1 - y0);
+  }
   const blitMs = performance.now() - blitT0;
   pmark('paint', performance.now() - t0, {
     rasterMs,
     blitMs,
-    w: canvas.width,
-    h: canvas.height,
+    rects,
+    px,
+    w: fbw,
+    h: fbh,
     ghost: drag.active, // a pure-local gesture's per-rAF feedback paint
   });
   if (!painted) {

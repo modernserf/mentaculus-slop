@@ -687,10 +687,10 @@ pub unsafe extern "C" fn ment_spring_select(s: *mut Session, on: u32) -> u32 {
     batch_json(&mut session.driver, msgs)
 }
 
-/// The window-side compositor plus its last paint (staged for [`ment_out_ptr`]).
+/// The window-side compositor (the incremental paint's backing store lives
+/// in the compositor itself — [`Compositor::backing`], ADR-0097).
 pub struct WebCompositor {
     comp: Compositor,
-    last: Framebuffer,
 }
 
 /// # Safety
@@ -699,7 +699,6 @@ pub struct WebCompositor {
 pub unsafe extern "C" fn ment_compositor_new() -> *mut WebCompositor {
     Box::into_raw(Box::new(WebCompositor {
         comp: Compositor::new(),
-        last: Framebuffer::new(0, 0),
     }))
 }
 
@@ -788,25 +787,53 @@ pub unsafe extern "C" fn ment_compositor_warnings(c: *mut WebCompositor) -> u32 
     stage_str(serde_json::to_string(&warns).expect("warnings serialize"))
 }
 
-/// Paint the scene at `w`×`h` logical pixels, `scale` device pixels per
-/// logical pixel. Returns the RGBA byte length; the pixels are at
-/// [`ment_out_ptr`] (copy before the next call).
+/// Paint the scene incrementally (ADR-0097): repaint the dirty union in
+/// the compositor's persistent backing store and stage the dirty rects
+/// plus their pixels, read rect-major off the backing. Layout: `[u32
+/// rect_count][u32 fb_w][u32 fb_h]`, then `rect_count` half-open device
+/// rects `[i32 x0, y0, x1, y1]`, then per rect (same order) the rows
+/// `y0..y1` of `(x1−x0)·4` RGBA bytes. Zero rects = nothing changed — the
+/// client blits nothing. The pointer is [`ment_out_ptr`]; copy before the
+/// next call.
 ///
 /// # Safety
 /// `c` must be a compositor pointer this module returned.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ment_compositor_paint(
+pub unsafe extern "C" fn ment_compositor_paint_delta(
     c: *mut WebCompositor,
     w: f64,
     h: f64,
     scale: u32,
 ) -> u32 {
-    let data = with_comp(c, |wc| {
-        let fb = wc.comp.paint(crate::render::scene::Size::new(w, h), scale);
-        wc.last = fb;
-        std::mem::take(&mut wc.last.data)
+    let out = with_comp(c, |wc| {
+        let delta = wc
+            .comp
+            .paint_delta(crate::render::scene::Size::new(w, h), scale);
+        let Some(fb) = wc.comp.backing() else {
+            return Vec::new();
+        };
+        let mut out = Vec::with_capacity(12 + delta.rects.len() * (16 + 4));
+        out.extend_from_slice(&(delta.rects.len() as u32).to_le_bytes());
+        out.extend_from_slice(&fb.width.to_le_bytes());
+        out.extend_from_slice(&fb.height.to_le_bytes());
+        for r in &delta.rects {
+            out.extend_from_slice(&r.x0.to_le_bytes());
+            out.extend_from_slice(&r.y0.to_le_bytes());
+            out.extend_from_slice(&r.x1.to_le_bytes());
+            out.extend_from_slice(&r.y1.to_le_bytes());
+        }
+        for r in &delta.rects {
+            let x0 = r.x0.max(0) as usize;
+            let rw = (r.x1 - r.x0).max(0) as usize * 4;
+            for j in r.y0.max(0)..(r.y1.min(fb.height as i32)) {
+                let start = j as usize * fb.width as usize * 4 + x0 * 4;
+                let end = (start + rw).min(fb.data.len());
+                out.extend_from_slice(&fb.data[start..end]);
+            }
+        }
+        out
     });
-    stage_out(data)
+    stage_out(out)
 }
 
 /// The section's size (its width; [`ment_compositor_section_h`] the height)

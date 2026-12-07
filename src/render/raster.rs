@@ -64,6 +64,22 @@ impl Framebuffer {
         }
     }
 
+    /// Zeroes the half-open device-pixel rectangle, clamped to the
+    /// framebuffer — the incremental paint's clear step (ADR-0097): the
+    /// region then repaints from the scene walk, matching a fresh
+    /// framebuffer's zero fill exactly.
+    pub fn clear_rect(&mut self, x0: u32, y0: u32, x1: u32, y1: u32) {
+        let x0 = x0.min(self.width);
+        let x1 = x1.min(self.width).max(x0);
+        let y0 = y0.min(self.height);
+        let y1 = y1.min(self.height).max(y0);
+        let row = (x1 - x0) as usize * 4;
+        for j in y0..y1 {
+            let start = (j as usize * self.width as usize + x0 as usize) * 4;
+            self.data[start..start + row].fill(0);
+        }
+    }
+
     /// The RGBA8 value at device pixel `(i, j)`, or `None` out of bounds.
     pub fn pixel(&self, i: u32, j: u32) -> Option<[u8; 4]> {
         if i >= self.width || j >= self.height {
