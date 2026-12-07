@@ -159,6 +159,9 @@ fi
 if [[ -f docs/workstreams/README.md ]]; then
   grep -v "^| \[$name\]" docs/workstreams/README.md > docs/workstreams/README.md.tmp || true
   mv docs/workstreams/README.md.tmp docs/workstreams/README.md
+  # Dropping the last row leaves a header-only table at the data rows' column
+  # widths, which the prettier gate below would reject; reflow in place.
+  npx prettier --write docs/workstreams/README.md >/dev/null
 fi
 
 if [[ -z $(jj diff --stat) ]]; then
