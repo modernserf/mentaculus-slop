@@ -1445,7 +1445,7 @@ fn glossary_entry_count() {
     // attr) and db.command.commit (the reserved send-through commit) and
     // db.command.execute (the in-language executor), ui.screen.navigate (the
     // presentation command) and ui.screen.of (the structural screen walk),
-    // db.command.view and db.command.view.label (the standard button) and
+    // db.command and db.command.label (the standard button) and
     // ui.style.button (its chrome style); db.command gains the required
     // batch attr
     // −41 for the demo data split: the whole demo namespace moved to

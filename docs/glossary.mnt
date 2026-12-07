@@ -1562,9 +1562,92 @@ db.command(
             text.code("db.command.commit"),
             ", whose transaction stamps the box itself. The subject is the box's first item (ADR-0006's subject-first) -- the slot a context-supplying view leaves open and completes at gesture time."
         ])
+        text.para([
+            "The default view of a command is a button, which executes the command on click. The render draws the labeled card (",
+            text.link(ui.style.button()),
+            " chrome, the label at ",
+            text.link(ui.style.button.label()),
+            ") capturing {pointer.down, click} -- the press so the card wins the pointer stream from the board plane's pan capture, the release-inside click commit addressing the grabber (",
+            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
+            "; ",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            ")."
+        ])
+        text.para([
+            "The handle is the context binding (",
+            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
+            "): a click reads the command, completes a subject-open box -- one item short of its clause's arity, the subject slot (ADR-0006's subject-first) -- by prepending ",
+            text.link(ui.screen.of()),
+            "'s screen, and hands the whole command to ",
+            text.link(db.command.execute()),
+            ". The morph's data carries the partial command because the log, not the button, is truth: the transaction stamps the completed command, so undo and audit read what actually ran, while the stored value stays re-parentable -- the button navigates the screen it is presented on, wherever that is. The command itself stays pure: the command names its intent, the executing view plays the application service that binds the gesture's context (the CQRS division of labor)."
+        ])
+        text.para([
+            "The declared param interface (",
+            text.link("adr/0080-declared-morph-params.md", ["ADR-0080"]),
+            "): ",
+            text.link(db.command.label()),
+            " in the no-default form -- absence is meaningful, the ident fallback staying render code (computed from the command head, no initializer can stamp it)."
+        ])
     ])
     db.schema(db.schema())
     db.schema.attr_required(db.command.batch())
+
+    db.schema(ui.view())
+    ui.view.of(db.command())
+    ui.view.param(ui.view.param(db.command.label()))
+
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.size(), size)
+        try db.datom(morph, db.command.label(), s)
+        then ok()
+        else
+            db.datom(morph, ui.morph.value(), cmd)
+            box(cmd, head, _)
+            db.datom(head, db.ident(), name)
+            s = name
+        end
+        ui.button(tree, size, s)
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.click(_)
+        then
+            db.datom(morph, ui.morph.value(), cmd)
+            db.command(morph, cmd)
+        else ok()
+        end
+    end
+
+    [morph, cmd]::
+        ui.view.complete(full, cmd, db.command.batch(), morph)
+        db.command.execute(_, full)
+    end
+
+    test()::
+        test.screen(screen, board, 280.0, 140.0)
+        uuid.now(target)
+        uuid.now(morph)
+        db.transact(_, [
+            [morph, ui.morph.view(), db.command()]
+            [morph, ui.morph.position(), point(10.0, 10.0)]
+            [morph, ui.morph.size(), size(96.0, 40.0)]
+            [morph, ui.morph.parent(), board]
+            [morph, ui.morph.value(), ui.screen.navigate(target, {})]
+            [morph, db.command.label(), "go"]
+        ])
+        db.datom(db.command(), ui.view.render(), rclause)
+        apply([tree, morph], rclause)
+        ui.section(props, children) = tree
+        map.get(ok(ui.capture(kinds)), props, ui.section.capture())
+        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
+        children = [_, label]
+        ui.text(_, s) = label
+        test.eq("go", s)
+        test.deliver(morph, ui.event.click(ui.position(10.0, 10.0)))
+        test.ok(db.datom(screen, ui.screen.board(), target))
+        test.ok(db.datom(screen, ui.screen.origin(), point(0.0, 0.0)))
+    end
 )
 
 db.command.batch(
@@ -1715,123 +1798,12 @@ db.command.execute(
     end
 )
 
-db.command.view(
-    db.id("01a23309-f93a-76ee-898c-3c683e9eeb38")
-    db.doc([
-        text.para([
-            "The standard button: a view of a ",
-            text.link(db.command()),
-            " value -- the morph's ",
-            text.code("ui.morph.value"),
-            " is the command a click executes. The render draws the labeled card (",
-            text.link(ui.style.button()),
-            " chrome, the label at ",
-            text.link(ui.style.button.label()),
-            ") capturing {pointer.down, click} -- the press so the card wins the pointer stream from the board plane's pan capture, the release-inside click commit addressing the grabber (",
-            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            "; ",
-            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
-            ")."
-        ])
-        text.para([
-            "The handle is the context binding (",
-            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
-            "): a click reads the command, completes a subject-open box -- one item short of its clause's arity, the subject slot (ADR-0006's subject-first) -- by prepending ",
-            text.link(ui.screen.of()),
-            "'s screen, and hands the whole command to ",
-            text.link(db.command.execute()),
-            ". The morph's data carries the partial command because the log, not the button, is truth: the transaction stamps the completed command, so undo and audit read what actually ran, while the stored value stays re-parentable -- the button navigates the screen it is presented on, wherever that is. The command itself stays pure: the command names its intent, the executing view plays the application service that binds the gesture's context (the CQRS division of labor)."
-        ])
-        text.para([
-            "The declared param interface (",
-            text.link("adr/0080-declared-morph-params.md", ["ADR-0080"]),
-            "): ",
-            text.link(db.command.view.label()),
-            " in the no-default form -- absence is meaningful, the ident fallback staying render code (computed from the command head, no initializer can stamp it)."
-        ])
-    ])
-    db.schema(ui.view())
-    ui.view.of(db.command())
-    ui.view.param(ui.view.param(db.command.view.label()))
-
-    ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(w, h))
-        try db.datom(morph, db.command.view.label(), s)
-        then ok()
-        else
-            db.datom(morph, ui.morph.value(), cmd)
-            box(cmd, head, _)
-            db.datom(head, db.ident(), name)
-            s = name
-        end
-        tree = ui.section(
-            {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, h)
-                ui.section.capture() => ui.capture(
-                    {ui.event.pointer.down(), ui.event.click()}
-                )
-            },
-            [
-                ui.rect({
-                    ui.rect.position() => ui.position(0.0, 0.0)
-                    ui.rect.size() => ui.size(w, h)
-                    ui.rect.style() => ui.style.button()
-                })
-                ui.text({
-                    ui.text.position() => ui.position(9.0, 7.0)
-                    ui.text.style() => ui.style.button.label()
-                }, s)
-            ]
-        )
-    end
-
-    ui.view.handle(morph, event)::
-        try event = ui.event.click(_)
-        then
-            db.datom(morph, ui.morph.value(), cmd)
-            db.command.view(morph, cmd)
-        else ok()
-        end
-    end
-
-    [morph, cmd]::
-        ui.view.complete(full, cmd, db.command.batch(), morph)
-        db.command.execute(_, full)
-    end
-
-    test()::
-        test.screen(screen, board, 280.0, 140.0)
-        uuid.now(target)
-        uuid.now(morph)
-        db.transact(_, [
-            [morph, ui.morph.view(), db.command.view()]
-            [morph, ui.morph.position(), point(10.0, 10.0)]
-            [morph, ui.morph.size(), size(96.0, 40.0)]
-            [morph, ui.morph.parent(), board]
-            [morph, ui.morph.value(), ui.screen.navigate(target, {})]
-            [morph, db.command.view.label(), "go"]
-        ])
-        db.datom(db.command.view(), ui.view.render(), rclause)
-        apply([tree, morph], rclause)
-        ui.section(props, children) = tree
-        map.get(ok(ui.capture(kinds)), props, ui.section.capture())
-        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
-        children = [_, label]
-        ui.text(_, s) = label
-        test.eq("go", s)
-        test.deliver(morph, ui.event.click(ui.position(10.0, 10.0)))
-        test.ok(db.datom(screen, ui.screen.board(), target))
-        test.ok(db.datom(screen, ui.screen.origin(), point(0.0, 0.0)))
-    end
-)
-
-db.command.view.label(
+db.command.label(
     db.id("01a23309-f93a-76ee-898c-3c679fe5b70d")
     db.doc([
         text.para([
             "The button's label: the string ",
-            text.link(db.command.view()),
+            text.link(db.command()),
             " renders. Extra data on the morph -- the view's own vocabulary riding the morph entity (the editor cell's precedent; ",
             text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
             "). Absent: the label synthesizes from the command head's ",
@@ -2605,7 +2577,7 @@ db.entity.editor.named(
     end
 
     test()::
-        spec = [ui.morph.value([]), ui.morph.view(), db.command.view.label("Home")]
+        spec = [ui.morph.value([]), ui.morph.view(), db.command.label("Home")]
         test.ok(db.entity.editor.named(ui.morph.value(), spec))
         test.ok(db.entity.editor.named(ui.morph.view(), spec))
         test.fail(db.entity.editor.named(ui.morph.size(), spec))
@@ -3046,12 +3018,12 @@ db.entity.editor.submit(
         // the workflow's edit: re-point the view row, add a label row -- the
         // unnamed attrs (value, position, size, parent) untouched
         db.command.execute(_, db.entity.editor.edit(editor, [
-            ["ui.morph.view(db.command.view())", 0, 0]
-            ["db.command.view.label(\"Home\")", 0, 0]
+            ["ui.morph.view(db.command())", 0, 0]
+            ["db.command.label(\"Home\")", 0, 0]
         ], 1))
         db.command.execute(_, db.entity.editor.submit(editor))
-        test.ok(db.datom(subject, ui.morph.view(), db.command.view()))
-        test.ok(db.datom(subject, db.command.view.label(), "Home"))
+        test.ok(db.datom(subject, ui.morph.view(), db.command()))
+        test.ok(db.datom(subject, db.command.label(), "Home"))
         test.ok(db.datom(subject, ui.morph.value(), "alpha"))
         test.ok(db.datom(subject, ui.morph.position(), point(12.0, 34.0)))
         // set-replace: card-many -- ui.screen.hidden (one datom per hidden
@@ -3074,8 +3046,8 @@ db.entity.editor.submit(
         test.ok(db.datom(subject, ui.screen.hidden(), ui.screen.layer.chrome()))
         test.fail(db.datom(subject, ui.screen.hidden(), ui.screen.layer.board()))
         // the untouched rule: the first save's label and view survive
-        test.ok(db.datom(subject, db.command.view.label(), "Home"))
-        test.ok(db.datom(subject, ui.morph.view(), db.command.view()))
+        test.ok(db.datom(subject, db.command.label(), "Home"))
+        test.ok(db.datom(subject, ui.morph.view(), db.command()))
         // a parse failure: the error recorded, the edit state KEPT, nothing
         // committed -- the frame grows the error band
         db.command.execute(_, db.entity.editor.edit(editor, [
@@ -4466,7 +4438,7 @@ db.query.view.filter(
             " -- the row is kept iff the clause succeeds for it. Cardinality-many; the filters apply conjunctively, after the query runs (no pushdown -- narrowing is the presentation's decision, ",
             text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
             "). Extra data on the morph (the ",
-            text.code("db.command.view.label"),
+            text.code("db.command.label"),
             " model): the query value names what to ask; the morph decides how this presentation narrows it."
         ])
     ])
@@ -9599,12 +9571,12 @@ test.deliver(
         uuid.now(target)
         uuid.now(morph)
         db.transact(_, [
-            [morph, ui.morph.view(), db.command.view()]
+            [morph, ui.morph.view(), db.command()]
             [morph, ui.morph.position(), point(10.0, 10.0)]
             [morph, ui.morph.size(), size(96.0, 40.0)]
             [morph, ui.morph.parent(), b]
             [morph, ui.morph.value(), ui.screen.navigate(target, {})]
-            [morph, db.command.view.label(), "go"]
+            [morph, db.command.label(), "go"]
         ])
         test.deliver(morph, ui.event.click(ui.position(10.0, 10.0)))
         test.ok(db.datom(s, ui.screen.board(), target))
@@ -9803,7 +9775,7 @@ test.screen(
         text.para([
             "The interaction-test fixture: ", text.code("test.screen(screen, board, width, height)"), " mints a screen and its presented board and transacts the screen's required attrs -- ", text.code("ui.screen.size"), ", ", text.code("ui.screen.board"), ", ", text.code("ui.screen.origin"), " at the origin. The mints target the head slots directly (",
             text.link("adr/0066-effect-binding-derefs.md", ["ADR-0066"]),
-            ": an effect's binding lands on the unification root, and the store's reads deref through the trail link the clause's own slot carries). The test mints its own morphs against the returned board; the ", text.link(db.command.view()), " and ", text.link(db.query.view()), " tests are the consumers, and the runner's per-test rollback (", text.link("adr/0064-test-runner-rollback.md", ["ADR-0064"]), ") makes the minted fixture free to share. A fixture wanting a different presented board or a panned origin retracts the defaults first -- cardinality-one writes ride ", text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]), "'s explicit retraction (the ", text.code("demo.inspector"), " test shows the override)."
+            ": an effect's binding lands on the unification root, and the store's reads deref through the trail link the clause's own slot carries). The test mints its own morphs against the returned board; the ", text.link(db.command()), " and ", text.link(db.query.view()), " tests are the consumers, and the runner's per-test rollback (", text.link("adr/0064-test-runner-rollback.md", ["ADR-0064"]), ") makes the minted fixture free to share. A fixture wanting a different presented board or a panned origin retracts the defaults first -- cardinality-one writes ride ", text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]), "'s explicit retraction (the ", text.code("demo.inspector"), " test shows the override)."
         ])
     ])
     db.schema(predicate())
@@ -10781,6 +10753,35 @@ ui.board.theme(
     db.schema(db.attr())
     db.attr.type(color.theme())
     db.constraint(db.constraint.one())
+)
+
+ui.button(
+    db.id("01a23309-f93a-76ee-898c-3c683e9eeb38")
+    db.doc([
+        text.para(["Renders a standard button shape."])
+    ])
+    [tree, size(w, h), label]::
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(0.0, 0.0)
+                    ui.rect.size() => ui.size(w, h)
+                    ui.rect.style() => ui.style.button()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(9.0, 7.0)
+                    ui.text.style() => ui.style.button.label()
+                }, label)
+            ]
+        )
+    end
 )
 
 ui.capture(
@@ -15053,7 +15054,7 @@ ui.screen.navigate(
             "): three commands, one move. The subject is the box's first item (ADR-0006's subject-first) -- exactly the slot a context-supplying view leaves open: ",
             text.code("ui.screen.navigate(board, {})"),
             " with the screen prepended by ",
-            text.link(db.command.view()),
+            text.link(db.command()),
             "'s handler at gesture time."
         ])
     ])
@@ -15404,7 +15405,7 @@ ui.style.button(
     db.doc([
         text.para([
             "The standard button's chrome: background fill, 1px foreground stroke, 4px rounded corners -- ",
-            text.link(db.command.view()),
+            text.link(db.command()),
             "'s default card, resolved against the presented board's theme at draw time like every style (",
             text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
             "). Restyling the button means editing this entity, not the view (",
@@ -15994,7 +15995,7 @@ ui.view.palette(
         uuid.now(v)
         db.transact(_, [[v, ui.view.palette(), ui.view.palette()]])
         test.ok(db.datom(v, ui.view.palette(), ui.view.palette()))
-        test.fail(db.datom(db.command.view(), ui.view.palette(), _))
+        test.fail(db.datom(db.command(), ui.view.palette(), _))
     end
 )
 
@@ -16854,7 +16855,7 @@ value.view(
             " and the schema-specific views (",
             text.link(db.query.view()),
             ", ",
-            text.link(db.command.view()),
+            text.link(db.command()),
             "). The morph's ",
             text.code("ui.morph.value"),
             " renders through ",

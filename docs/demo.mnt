@@ -652,7 +652,7 @@ demo.board.label(
     db.doc([
         text.para([
             "The board's display name: the string the inspector's render shows for the presented board. Extra data on the board entity -- the button label's precedent (",
-            text.code("db.command.view.label"),
+            text.code("db.command.label"),
             "), the board-title convention for labels synthesized from the board itself still waiting for the vocabulary decision. Absent label: the inspector renders ",
             text.code("\"?\""),
             "."
@@ -2723,143 +2723,143 @@ demo.morph.home.doc(
 
 demo.morph.home.link.text(
     db.id("01a246a5-0000-7000-8000-0000000000d1")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(368.0, 24.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.text(), {}))
-    db.command.view.label("text")
+    db.command.label("text")
 )
 
 demo.morph.home.link.graphics(
     db.id("01a246a5-0000-7000-8000-0000000000d2")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(368.0, 68.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.graphics(), {}))
-    db.command.view.label("graphics")
+    db.command.label("graphics")
 )
 
 demo.morph.home.link.buttons(
     db.id("01a246a5-0000-7000-8000-0000000000d3")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(368.0, 112.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
-    db.command.view.label("buttons")
+    db.command.label("buttons")
 )
 
 demo.morph.home.link.docs(
     db.id("01a246a5-0000-7000-8000-0000000000d4")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(368.0, 156.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.doc(), {}))
-    db.command.view.label("docs")
+    db.command.label("docs")
 )
 
 demo.morph.home.link.queries(
     db.id("01a246a5-0000-7000-8000-0000000000d5")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(368.0, 200.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.query(), {}))
-    db.command.view.label("queries")
+    db.command.label("queries")
 )
 
 demo.morph.home.link.sources(
     db.id("01a246a5-0000-7000-8000-0000000000d6")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(368.0, 244.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.source(), {}))
-    db.command.view.label("sources")
+    db.command.label("sources")
 )
 
 demo.morph.home.link.repl(
     db.id("01a246a5-0000-7000-8000-0000000000d7")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(368.0, 288.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.repl(), {}))
-    db.command.view.label("repl")
+    db.command.label("repl")
 )
 
 demo.morph.home.link.views(
     db.id("01a246a5-0000-7000-8000-0000000000d8")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(368.0, 332.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.views(), {}))
-    db.command.view.label("views")
+    db.command.label("views")
 )
 
 demo.morph.home.link.tests(
     db.id("01a246a5-0000-7000-8000-0000000000d9")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(368.0, 376.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.test(), {}))
-    db.command.view.label("tests")
+    db.command.label("tests")
 )
 
 demo.morph.home.link.editors(
     db.id("01a246a5-0000-7000-8000-0000000000da")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(368.0, 420.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.editors(), {}))
-    db.command.view.label("editors")
+    db.command.label("editors")
 )
 
 
 demo.morph.home.link.values(
     db.id("01a246a5-0000-7000-8000-0000000000db")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(528.0, 24.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.value(), {}))
-    db.command.view.label("values")
+    db.command.label("values")
 )
 
 demo.morph.home.link.bitmaps(
     db.id("01a246a5-0000-7000-8000-0000000000dc")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(528.0, 68.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.bitmap(), {}))
-    db.command.view.label("bitmaps")
+    db.command.label("bitmaps")
 )
 
 demo.morph.home.link.pretty(
     db.id("01a246a5-0000-7000-8000-0000000000dd")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(528.0, 112.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.pretty(), {}))
-    db.command.view.label("pretty")
+    db.command.label("pretty")
 )
 
 demo.morph.home.link.fonts(
     db.id("01a246a5-0000-7000-8000-0000000000de")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(528.0, 156.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.font(), {}))
-    db.command.view.label("fonts")
+    db.command.label("fonts")
 )
 
 demo.morph.text.showcase(
@@ -3258,7 +3258,7 @@ demo.view.as.apply(
         test.ok(db.datom(picker, ui.morph.view(), value.view()))
         // the fits guard: an unfitting chosen declines (a db.command()
         // declaration cannot render a string)
-        test.fail(db.command.execute(_, demo.view.as.apply(picker, db.command.view())))
+        test.fail(db.command.execute(_, demo.view.as.apply(picker, db.command())))
         // the target untouched
         test.ok(db.datom(target, ui.morph.view(), value.view()))
         test.ok(db.datom(target, ui.morph.value(), "hello"))
@@ -3280,7 +3280,7 @@ demo.view.toggle(
             " -- a to b, anything else to a -- one command, one transaction (",
             text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
             "). The special case of the general morph-view editor to come: the graphics board's toggle button (a standard ",
-            text.code("db.command.view"),
+            text.code("db.command"),
             " morph) carries the command complete -- no subject slot, the target is named -- flipping the query morph between its listing (",
             text.code("db.query.view()"),
             ") and its source table (",
@@ -3346,7 +3346,7 @@ demo.view.set(
             "'s flip with one named target instead of a pair (",
             text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
             "). The values gallery's three-way select is three standard ",
-            text.code("db.command.view"),
+            text.code("db.command"),
             " buttons, each carrying the command complete -- the specimen named, the presentation chosen -- walking one value through its source text (",
             text.link(value.view()),
             "), its datoms (",
@@ -3492,7 +3492,7 @@ demo.morph.graphics.source(
 // transaction, so the flip is undoable and auditable like any command.
 demo.morph.graphics.toggle(
     db.id("01a2336d-b912-72f5-8d2e-01e6d0084e5b")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(280.0, 228.0))
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.graphics())
@@ -3503,7 +3503,7 @@ demo.morph.graphics.toggle(
             db.entity()
         )
     )
-    db.command.view.label("toggle")
+    db.command.label("toggle")
 )
 
 demo.morph.chrome(
@@ -3545,7 +3545,7 @@ demo.board.gallery.button(
             "The button gallery (",
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
             "): the components catalog's first board -- one morph per parameter variant of ",
-            text.link(db.command.view()),
+            text.link(db.command()),
             ", the board itself the screenshot manifest's first board carrier (the golden renders the board page alone, its canvas the board's derived extent, the viewport chrome out of the frame). Reached from home's buttons link; the gallery's own first button presents the way back."
         ])
     ])
@@ -3568,7 +3568,7 @@ demo.morph.gallery.button.caption(
     ui.morph.size(size(232.0, 208.0))
     ui.morph.parent(demo.board.gallery.button())
     ui.morph.value([
-        text.heading(["db.command.view"])
+        text.heading(["db.command"])
         text.para([
             "The standard button: chrome, a label, and a command (",
             text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
@@ -3582,18 +3582,18 @@ demo.morph.gallery.button.labeled(
     db.doc([
         text.para([
             "The explicit-label variant: ",
-            text.code("db.command.view.label"),
+            text.code("db.command.label"),
             " carries the caption, so the button need not borrow the command head's ident. Its command presents ",
             text.code("demo.board.text()"),
             " -- any board would do; the label is the exhibit (the way back lives on the inspector's chrome, the derived history, ADR-0068)."
         ])
     ])
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(24.0, 232.0))
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.gallery.button())
     ui.morph.value(ui.screen.navigate(demo.board.text(), {}))
-    db.command.view.label("text")
+    db.command.label("text")
 )
 
 demo.morph.gallery.button.fallback(
@@ -3601,13 +3601,13 @@ demo.morph.gallery.button.fallback(
     db.doc([
         text.para([
             "The fallback-label variant: no ",
-            text.code("db.command.view.label"),
+            text.code("db.command.label"),
             " attr, so the button labels itself from the command head's ident -- ",
             text.code("ui.screen.navigate"),
             ". A wider frame gives the borrowed label room."
         ])
     ])
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(136.0, 232.0))
     ui.morph.size(size(160.0, 40.0))
     ui.morph.parent(demo.board.gallery.button())
@@ -3623,12 +3623,12 @@ demo.morph.gallery.button.wide(
             " gives a longer caption room at the same view, chrome, and command. Its command re-presents this board (the no-op presentation, the resize precedent)."
         ])
     ])
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(312.0, 232.0))
     ui.morph.size(size(208.0, 40.0))
     ui.morph.parent(demo.board.gallery.button())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
-    db.command.view.label("a wider button")
+    db.command.label("a wider button")
 )
 
 demo.board.gallery.doc(
@@ -4012,12 +4012,12 @@ demo.morph.text.gallery(
             "The doc gallery's way in from the text board: the document view's catalog, beside the showcase doc it catalogs."
         ])
     ])
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(168.0, 424.0))
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.text())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.doc(), {}))
-    db.command.view.label("docs")
+    db.command.label("docs")
 )
 
 demo.morph.graphics.gallery.queries(
@@ -4027,12 +4027,12 @@ demo.morph.graphics.gallery.queries(
             "The query gallery's way in from the graphics board: the listing control's catalog, below the live query morph it catalogs."
         ])
     ])
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(24.0, 344.0))
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.query(), {}))
-    db.command.view.label("queries")
+    db.command.label("queries")
 )
 
 demo.morph.graphics.gallery.sources(
@@ -4042,12 +4042,12 @@ demo.morph.graphics.gallery.sources(
             "The source gallery's way in from the graphics board: the table view's catalog, below the live source morph it catalogs."
         ])
     ])
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(136.0, 344.0))
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.source(), {}))
-    db.command.view.label("sources")
+    db.command.label("sources")
 )
 
 // The repl gallery's in-progress session: a second session entity whose
@@ -4291,12 +4291,12 @@ demo.morph.graphics.gallery.views(
             "The demo views gallery's way in from the graphics board: the view family's catalog, below the live views it catalogs."
         ])
     ])
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(248.0, 344.0))
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.views(), {}))
-    db.command.view.label("views")
+    db.command.label("views")
 )
 
 // ---- The test gallery (ADR-0071): the standard test view's catalog page --
@@ -4588,38 +4588,38 @@ demo.morph.gallery.value.specimen(
 demo.morph.gallery.value.select.value(
     db.id("01a2416c-8708-76d5-9224-139e38ef7c93")
     db.doc("value button")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(24.0, 296.0))
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.gallery.value())
     ui.morph.value(demo.view.set(demo.morph.gallery.value.specimen(), value.view()))
-    db.command.view.label("value")
+    db.command.label("value")
 )
 
 demo.morph.gallery.value.select.entity(
     db.id("01a2416c-8708-76d5-9224-139fd31d456c")
     db.doc("entity button")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(136.0, 296.0))
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.gallery.value())
     ui.morph.value(
         demo.view.set(demo.morph.gallery.value.specimen(), db.entity())
     )
-    db.command.view.label("entity")
+    db.command.label("entity")
 )
 
 demo.morph.gallery.value.select.query(
     db.id("01a2416c-8708-76d5-9224-13a01988ef95")
     db.doc("query button")
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(248.0, 296.0))
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.gallery.value())
     ui.morph.value(
         demo.view.set(demo.morph.gallery.value.specimen(), db.query.view())
     )
-    db.command.view.label("query")
+    db.command.label("query")
 )
 
 demo.morph.graphics.gallery.values(
@@ -4629,12 +4629,12 @@ demo.morph.graphics.gallery.values(
             "The values gallery's way in from the graphics board: the universal view's catalog -- the flip story's third stop, beside the toggle that started it."
         ])
     ])
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(360.0, 344.0))
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.value(), {}))
-    db.command.view.label("values")
+    db.command.label("values")
 )
 
 // -- The bitmap editor (ADR-0075): the demo's drawing surface. -------------
@@ -5210,16 +5210,16 @@ demo.morph.graphics.bitmap.toggle(
     db.doc([
         text.para([
             "The editor's tool button: a standard ",
-            text.code("db.command.view"),
+            text.code("db.command"),
             " morph carrying the toggle complete -- the subject the editor morph by name -- so a press flips ink and eraser wherever the editor sits."
         ])
     ])
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(360.0, 316.0))
     ui.morph.size(size(96.0, 24.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(demo.bitmap.editor.toggle(demo.morph.graphics.bitmap.editor()))
-    db.command.view.label("tool")
+    db.command.label("tool")
 )
 
 demo.morph.graphics.bitmap.view(
@@ -5360,12 +5360,12 @@ demo.morph.graphics.bitmap.gallery(
             "The bitmap gallery's way in from the graphics board: the views' catalog page, beside the editor's own toggle."
         ])
     ])
-    ui.morph.view(db.command.view())
+    ui.morph.view(db.command())
     ui.morph.position(point(640.0, 104.0))
     ui.morph.size(size(96.0, 24.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.bitmap(), {}))
-    db.command.view.label("bitmaps")
+    db.command.label("bitmaps")
 )
 
 demo.board.gallery.pretty(

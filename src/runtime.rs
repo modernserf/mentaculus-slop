@@ -136,7 +136,7 @@ pub fn load_glossary_text(m: &mut Machine, text: &str, force: bool) -> Result<bo
         && id(m, "ui.screen.origin").is_ok()
         && id(m, "ui.style.shadow").is_ok()
         && id(m, "ui.screen.navigate").is_ok()
-        && id(m, "db.command.view").is_ok()
+        && id(m, "db.command").is_ok()
         && id(m, "ui.screen.mode").is_ok()
         && id(m, "ui.morph.place").is_ok()
         && id(m, "ui.view.palette").is_ok()
@@ -5134,7 +5134,7 @@ mod tests {
     #[test]
     fn values_gallery_select_flips_the_specimen() {
         // The three-way select (the values gallery, ADR-0065's stored-state
-        // discipline): standard db.command.view buttons carrying complete
+        // discipline): standard db.command buttons carrying complete
         // demo.view.set commands — a click re-points the specimen's
         // ui.morph.view, the flip stamped like any command, the re-render
         // walking the same value through its presentations.
@@ -5378,12 +5378,12 @@ mod tests {
 
         let value_editor = id(&d.machine, "value.editor").expect("ident");
         let entity_editor = id(&d.machine, "db.entity.editor").expect("ident");
-        let command_view = id(&d.machine, "db.command.view").expect("ident");
+        let command_view = id(&d.machine, "db.command").expect("ident");
         let navigate = id(&d.machine, "ui.screen.navigate").expect("ident");
         let board = id(&d.machine, "demo.board").expect("ident");
         let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
         let value_attr = id(&d.machine, "ui.morph.value").expect("ident");
-        let label_attr = id(&d.machine, "db.command.view.label").expect("ident");
+        let label_attr = id(&d.machine, "db.command.label").expect("ident");
         let buffer_attr = id(&d.machine, "value.editor.buffer").expect("ident");
         let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
@@ -5553,7 +5553,7 @@ mod tests {
         })
         .expect("delivery runs")
         .delivered_or_panic();
-        for c in "ui.morph.view(db.command.view())".chars() {
+        for c in "ui.morph.view(db.command())".chars() {
             let key = c.to_string();
             d.deliver(&Event {
                 section: ed_frame,
@@ -5580,7 +5580,7 @@ mod tests {
             d.render().expect("render");
         };
         click_bar(&mut d, 8.0 + third / 2.0);
-        for c in "db.command.view.label(\"Home\")".chars() {
+        for c in "db.command.label(\"Home\")".chars() {
             let key = c.to_string();
             d.deliver(&Event {
                 section: ed_frame,
