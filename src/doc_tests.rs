@@ -1613,9 +1613,13 @@ fn glossary_entry_count() {
     // two more for the view registry (ADR-0086, WORKPLAN 8.8/7.31):
     // ui.view.of (the cardinality-many declaration attr) and ui.view.fits
     // (the compatibility predicate riding type.check)
+    // 1 more for the font-gallery workstream: ui.font.view.zoom1 (the
+    // specimen's native-zoom test beside the spec/metrics/place/specs walk
+    // family) -- ui.font.view, .spec, and .place reshape in place, so the
+    // count carries no refactor line for them
     assert_eq!(
         entries.len(),
-        528,
+        529,
         "glossary entry count changed; update this test deliberately"
     );
 }
