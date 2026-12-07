@@ -11509,12 +11509,117 @@ ui.font(
             text.code("ui.font.default"),
             " names a canonical cut where one exists)."
         ])
+        text.para([
+            "The default view is a specimen: a view of one ",
+            text.link(ui.font()),
+            " family -- the face set's own self-presentation (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            " decision 5). The morph's ",
+            text.code("ui.morph.value"),
+            " names the family; one row per instance. The row's label line carries the instance's ",
+            text.code("db.ident"),
+            " name, its own metrics -- native line height and blank advance, the zoom rule's inputs -- and the ",
+            text.link(font.measure()),
+            " readout of the full sample string unwrapped in the picked style. The sample itself -- \"sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890\", uppercase, digits, and punctuation included -- wraps through ",
+            text.link(ui.doc.view()),
+            "'s body-style parameter at the row's width, in the style the row picked: a ",
+            text.link(ui.style.font_face()),
+            " style whose size sits at the instance's native 1x zoom (",
+            text.link(ui.font.zoom1()),
+            ") over the first referencing style outright -- lookup, not convention: the data drives the presentation, and a face's specimen reads at its own size. An instance no style names renders its label line only. Captures nothing -- read-only and event-transparent. ",
+            text.link(ui.font.default()),
+            " marks a family's canonical cut for consumers that want one; the specimen presents every cut alike."
+        ])
     ])
     db.schema(db.schema())
     db.schema(db.attr())
     db.schema.attr(ui.font.default())
     db.attr.type(ui.font())
     db.constraint(db.constraint.one())
+
+    db.schema(ui.view())
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.size(), size(w, h))
+        db.datom(morph, ui.morph.value(), family)
+        list.collect(specs, [row]:: db.datom(inst, ui.font(), family) ui.font.spec(row, inst) end)
+        ui.font.specs(sections, specs, w, 4.0)
+        list.append(
+            kids,
+            [
+                ui.rect(
+                    {
+                        ui.rect.position() => ui.position(0.0, 0.0)
+                        ui.rect.size() => ui.size(w, h)
+                        ui.rect.style() => ui.style.card()
+                    }
+                )
+            ],
+            sections
+        )
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            kids
+        )
+    end
+
+    test()::
+        uuid.now(board)
+        uuid.now(morph)
+        db.transact(_, [
+            [board, ui.screen.size(), size(280.0, 140.0)]
+            [morph, ui.morph.view(), ui.font()]
+            [morph, ui.morph.position(), point(10.0, 10.0)]
+            [morph, ui.morph.size(), size(240.0, 96.0)]
+            [morph, ui.morph.parent(), board]
+            [morph, ui.morph.value(), font.body()]
+        ])
+        db.datom(ui.font(), ui.view.render(), rclause)
+        apply([tree, morph], rclause)
+        ui.section(_, kids) = tree
+        list.first(bg, kids)
+        bg = ui.rect(_)
+        list.rest(rest_kids, kids)
+        list.first(row_section, rest_kids)
+        ui.section(rp, row_kids) = row_section
+        map.get(ok(rp_at), rp, ui.section.position())
+        test.eq(ui.position(0.0, 4.0), rp_at)
+        // the row's height rides the doc view's measured extent, not a
+        // fixed guess: label line 18 + two wrapped body lines at 12 pitch
+        map.get(ok(rp_size), rp, ui.section.size())
+        test.eq(ui.size(240.0, 42.0), rp_size)
+        list.first(label_text, row_kids)
+        ui.text(_, line) = label_text
+        list.rest(row_rest, row_kids)
+        list.first(sample_section, row_rest)
+        ui.section(sprops, s_kids) = sample_section
+        map.get(ok(sp_at), sprops, ui.section.position())
+        test.eq(ui.position(4.0, 18.0), sp_at)
+        list.first(doc_el, s_kids)
+        ui.section(_, blocks) = doc_el
+        list.first(para_sec, blocks)
+        ui.section(_, frags) = para_sec
+        // the wrap: 360.0 of pangram in a 240.0 column rides two fragment
+        // lines, each in the picked style -- body's first native-zoom
+        // referencing style in entity order (the demo scene's body style;
+        // the same face and size as the doc view's body style, so the row
+        // renders identically either way)
+        frags = [f1, f2]
+        ui.text(fp1, _) = f1
+        map.get(ok(st1), fp1, ui.text.style())
+        test.ok(db.datom(st1, ui.style.font_face(), font.body.regular()))
+        db.datom(st1, ui.style.font_size(), sz1)
+        test.eq(14.0, sz1)
+        // the readout measures the whole pangram unwrapped in the picked
+        // style
+        sample = "sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890"
+        font.measure(px, sample, st1)
+        string.render(px_text, px)
+        string.concat(l1, "font.body.regular  --  native 12  blank 4  --  ", px_text)
+        test.eq(l1, line)
+    end
 )
 
 ui.font.default(
@@ -11558,6 +11663,27 @@ ui.font.instance(
             text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
             " decision 3)."
         ])
+        text.para([
+            "The default view is a character table: a view of one ",
+            text.link(ui.font.instance()),
+            " -- the glyph-aware shape of ",
+            text.link(db.entity()),
+            " (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            " decision 5). The morph's ",
+            text.code("ui.morph.value"),
+            " names the instance; one row per character in codepoint order -- the face table's order, enumerated by ",
+            text.link(font.characters()),
+            " and resolved by ",
+            text.link(font.glyph()),
+            " -- each row a glyph swatch (the drawn-swatch precedent: the character's own bitmap through ",
+            text.code("ui.image"),
+            ", the whole ADR-0075 pipeline) beside the codepoint, advance, and offset in source form. Rows stack at the instance's own line height (read from its metrics, the zoom rule's sum), the view-local walk ",
+            text.code("ui.font.instance.rows"),
+            " the ",
+            text.code("db.entity.row_sections"),
+            " precedent. Captures nothing -- read-only and event-transparent."
+        ])
     ])
     db.schema(db.schema())
     db.schema(db.attr())
@@ -11570,6 +11696,65 @@ ui.font.instance(
     db.schema.attr_required(ui.font.instance.blank_advance())
     db.attr.type(ui.font.instance())
     db.constraint(db.constraint.one())
+
+    db.schema(ui.view())
+    ui.view.of(ui.font.instance())
+
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.size(), size(w, h))
+        db.datom(morph, ui.morph.value(), inst)
+        ui.font.instance.pitch(pitch, inst)
+        font.characters(cps, inst)
+        ui.font.instance.rows(rows, inst, cps, pitch, 4.0)
+        list.append(
+            kids,
+            [
+                ui.rect(
+                    {
+                        ui.rect.position() => ui.position(0.0, 0.0)
+                        ui.rect.size() => ui.size(w, h)
+                        ui.rect.style() => ui.style.card()
+                    }
+                )
+            ],
+            rows
+        )
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            kids
+        )
+    end
+
+    test()::
+        uuid.now(board)
+        uuid.now(morph)
+        db.transact(_, [
+            [board, ui.screen.size(), size(280.0, 140.0)]
+            [morph, ui.morph.view(), ui.font.instance()]
+            [morph, ui.morph.position(), point(10.0, 10.0)]
+            [morph, ui.morph.size(), size(240.0, 96.0)]
+            [morph, ui.morph.parent(), board]
+            [morph, ui.morph.value(), font.harness.regular()]
+        ])
+        db.datom(ui.font.instance(), ui.view.render(), rclause)
+        apply([tree, morph], rclause)
+        ui.section(_, kids) = tree
+        list.first(bg, kids)
+        list.rest(rest_kids, kids)
+        list.first(row0, rest_kids)
+        bg = ui.rect(_)
+        ui.section(p0, k0) = row0
+        map.get(ok(p0_at), p0, ui.section.position())
+        test.eq(ui.position(0.0, 4.0), p0_at)
+        k0 = [swatch, label]
+        swatch = ui.image(sp)
+        map.get(ok(sp_img), sp, ui.image.image())
+        test.ok(db.datom(sp_img, ui.font.character.codepoint(), 33))
+        label = ui.text(_, "33 x 8 @ [0, 7]")
+    end
 )
 
 ui.font.instance.ascent(
@@ -11630,92 +11815,8 @@ ui.font.instance.cap_height(
     db.constraint(db.constraint.one())
 )
 
-ui.font.instance.view(
-    db.id("01a2464f-048c-7257-b9f1-dee74016dbb4")
-    db.doc([
-        text.para([
-            "The character table: a view of one ",
-            text.link(ui.font.instance()),
-            " -- the glyph-aware shape of ",
-            text.link(db.entity()),
-            " (",
-            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
-            " decision 5). The morph's ",
-            text.code("ui.morph.value"),
-            " names the instance; one row per character in codepoint order -- the face table's order, enumerated by ",
-            text.link(font.characters()),
-            " and resolved by ",
-            text.link(font.glyph()),
-            " -- each row a glyph swatch (the drawn-swatch precedent: the character's own bitmap through ",
-            text.code("ui.image"),
-            ", the whole ADR-0075 pipeline) beside the codepoint, advance, and offset in source form. Rows stack at the instance's own line height (read from its metrics, the zoom rule's sum), the view-local walk ",
-            text.code("ui.font.instance.view.rows"),
-            " the ",
-            text.code("db.entity.row_sections"),
-            " precedent. Captures nothing -- read-only and event-transparent."
-        ])
-    ])
-    db.schema(ui.view())
-    ui.view.of(ui.font.instance())
 
-    ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(w, h))
-        db.datom(morph, ui.morph.value(), inst)
-        ui.font.instance.view.pitch(pitch, inst)
-        font.characters(cps, inst)
-        ui.font.instance.view.rows(rows, inst, cps, pitch, 4.0)
-        list.append(
-            kids,
-            [
-                ui.rect(
-                    {
-                        ui.rect.position() => ui.position(0.0, 0.0)
-                        ui.rect.size() => ui.size(w, h)
-                        ui.rect.style() => ui.style.card()
-                    }
-                )
-            ],
-            rows
-        )
-        tree = ui.section(
-            {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, h)
-            },
-            kids
-        )
-    end
-
-    test()::
-        uuid.now(board)
-        uuid.now(morph)
-        db.transact(_, [
-            [board, ui.screen.size(), size(280.0, 140.0)]
-            [morph, ui.morph.view(), ui.font.instance.view()]
-            [morph, ui.morph.position(), point(10.0, 10.0)]
-            [morph, ui.morph.size(), size(240.0, 96.0)]
-            [morph, ui.morph.parent(), board]
-            [morph, ui.morph.value(), font.harness.regular()]
-        ])
-        db.datom(ui.font.instance.view(), ui.view.render(), rclause)
-        apply([tree, morph], rclause)
-        ui.section(_, kids) = tree
-        list.first(bg, kids)
-        list.rest(rest_kids, kids)
-        list.first(row0, rest_kids)
-        bg = ui.rect(_)
-        ui.section(p0, k0) = row0
-        map.get(ok(p0_at), p0, ui.section.position())
-        test.eq(ui.position(0.0, 4.0), p0_at)
-        k0 = [swatch, label]
-        swatch = ui.image(sp)
-        map.get(ok(sp_img), sp, ui.image.image())
-        test.ok(db.datom(sp_img, ui.font.character.codepoint(), 33))
-        label = ui.text(_, "33 x 8 @ [0, 7]")
-    end
-)
-
-ui.font.instance.view.pitch(
+ui.font.instance.pitch(
     db.id("01a2464f-048c-7257-b9f1-dee840a05d8e")
     db.doc([
         text.para([
@@ -11732,7 +11833,7 @@ ui.font.instance.view.pitch(
     end
 )
 
-ui.font.instance.view.row(
+ui.font.instance.row(
     db.id("01a2464f-048c-7257-b9f1-dee99e782915")
     db.doc([
         text.para([
@@ -11770,7 +11871,7 @@ ui.font.instance.view.row(
     end
 )
 
-ui.font.instance.view.rows(
+ui.font.instance.rows(
     db.id("01a2464f-048c-7257-b9f1-deea2d503088")
     db.doc([
         text.para([
@@ -11783,8 +11884,8 @@ ui.font.instance.view.rows(
         try list.first(cp, cps)
         then
             list.rest(rest, cps)
-            ui.font.instance.view.row(row, inst, cp)
-            ui.font.instance.view.rows(rest_rows, inst, rest, pitch, y + pitch)
+            ui.font.instance.row(row, inst, cp)
+            ui.font.instance.rows(rest_rows, inst, rest, pitch, y + pitch)
             section = ui.section(
                 {
                     ui.section.position() => ui.position(0.0, y)
@@ -12017,123 +12118,12 @@ ui.font.character.offset(
     db.constraint(db.constraint.one())
 )
 
-ui.font.view(
-    db.id("01a2464f-048c-7257-b9f1-deebd26b260b")
-    db.doc([
-        text.para([
-            "The specimen view: a view of one ",
-            text.link(ui.font()),
-            " family -- the face set's own self-presentation (",
-            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
-            " decision 5). The morph's ",
-            text.code("ui.morph.value"),
-            " names the family; one row per instance. The row's label line carries the instance's ",
-            text.code("db.ident"),
-            " name, its own metrics -- native line height and blank advance, the zoom rule's inputs -- and the ",
-            text.link(font.measure()),
-            " readout of the full sample string unwrapped in the picked style. The sample itself -- \"sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890\", uppercase, digits, and punctuation included -- wraps through ",
-            text.link(ui.doc.view()),
-            "'s body-style parameter at the row's width, in the style the row picked: a ",
-            text.link(ui.style.font_face()),
-            " style whose size sits at the instance's native 1x zoom (",
-            text.link(ui.font.view.zoom1()),
-            ") over the first referencing style outright -- lookup, not convention: the data drives the presentation, and a face's specimen reads at its own size. An instance no style names renders its label line only. Captures nothing -- read-only and event-transparent. ",
-            text.link(ui.font.default()),
-            " marks a family's canonical cut for consumers that want one; the specimen presents every cut alike."
-        ])
-    ])
-    db.schema(ui.view())
-
-    ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(w, h))
-        db.datom(morph, ui.morph.value(), family)
-        list.collect(specs, [row]:: db.datom(inst, ui.font(), family) ui.font.view.spec(row, inst) end)
-        ui.font.view.specs(sections, specs, w, 4.0)
-        list.append(
-            kids,
-            [
-                ui.rect(
-                    {
-                        ui.rect.position() => ui.position(0.0, 0.0)
-                        ui.rect.size() => ui.size(w, h)
-                        ui.rect.style() => ui.style.card()
-                    }
-                )
-            ],
-            sections
-        )
-        tree = ui.section(
-            {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, h)
-            },
-            kids
-        )
-    end
-
-    test()::
-        uuid.now(board)
-        uuid.now(morph)
-        db.transact(_, [
-            [board, ui.screen.size(), size(280.0, 140.0)]
-            [morph, ui.morph.view(), ui.font.view()]
-            [morph, ui.morph.position(), point(10.0, 10.0)]
-            [morph, ui.morph.size(), size(240.0, 96.0)]
-            [morph, ui.morph.parent(), board]
-            [morph, ui.morph.value(), font.body()]
-        ])
-        db.datom(ui.font.view(), ui.view.render(), rclause)
-        apply([tree, morph], rclause)
-        ui.section(_, kids) = tree
-        list.first(bg, kids)
-        bg = ui.rect(_)
-        list.rest(rest_kids, kids)
-        list.first(row_section, rest_kids)
-        ui.section(rp, row_kids) = row_section
-        map.get(ok(rp_at), rp, ui.section.position())
-        test.eq(ui.position(0.0, 4.0), rp_at)
-        // the row's height rides the doc view's measured extent, not a
-        // fixed guess: label line 18 + two wrapped body lines at 12 pitch
-        map.get(ok(rp_size), rp, ui.section.size())
-        test.eq(ui.size(240.0, 42.0), rp_size)
-        list.first(label_text, row_kids)
-        ui.text(_, line) = label_text
-        list.rest(row_rest, row_kids)
-        list.first(sample_section, row_rest)
-        ui.section(sprops, s_kids) = sample_section
-        map.get(ok(sp_at), sprops, ui.section.position())
-        test.eq(ui.position(4.0, 18.0), sp_at)
-        list.first(doc_el, s_kids)
-        ui.section(_, blocks) = doc_el
-        list.first(para_sec, blocks)
-        ui.section(_, frags) = para_sec
-        // the wrap: 360.0 of pangram in a 240.0 column rides two fragment
-        // lines, each in the picked style -- body's first native-zoom
-        // referencing style in entity order (the demo scene's body style;
-        // the same face and size as the doc view's body style, so the row
-        // renders identically either way)
-        frags = [f1, f2]
-        ui.text(fp1, _) = f1
-        map.get(ok(st1), fp1, ui.text.style())
-        test.ok(db.datom(st1, ui.style.font_face(), font.body.regular()))
-        db.datom(st1, ui.style.font_size(), sz1)
-        test.eq(14.0, sz1)
-        // the readout measures the whole pangram unwrapped in the picked
-        // style
-        sample = "sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890"
-        font.measure(px, sample, st1)
-        string.render(px_text, px)
-        string.concat(l1, "font.body.regular  --  native 12  blank 4  --  ", px_text)
-        test.eq(l1, line)
-    end
-)
-
-ui.font.view.spec(
+ui.font.spec(
     db.id("01a2464f-048c-7257-b9f1-deec34fc6b6c")
     db.doc([
         text.para([
             "One specimen row's content: the instance's db.ident name, its own metrics (native line height, blank advance), and the sample slot -- ok(style) with the style the row sets the sample in, fail() when none does (the row renders its label only). The pick prefers a referencing style at the instance's native 1x zoom (",
-            text.link(ui.font.view.zoom1()),
+            text.link(ui.font.zoom1()),
             ", first match in entity order) over the first referencing style outright -- a face's specimen reads at its own size, not whatever size a 2x heading style carries; when no referencing style is native-zoom the first referencing style stands (the data-driven fallback), the lookup-not-convention posture of ",
             text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
             "."
@@ -12143,7 +12133,7 @@ ui.font.view.spec(
 
     [spec, inst]::
         db.datom(inst, db.ident(), name)
-        ui.font.view.metrics(meta, inst)
+        ui.font.metrics(meta, inst)
         string.concat(l1, name, "  --  ")
         string.concat(label, l1, meta)
         // the pick is single-solution by construction: collect the
@@ -12153,7 +12143,7 @@ ui.font.view.spec(
         list.collect(styles, [s]:: db.datom(s, ui.style.font_face(), inst) end)
         list.collect(native, [s]::
             db.datom(s, ui.style.font_face(), inst)
-            ui.font.view.zoom1(s, inst)
+            ui.font.zoom1(s, inst)
         end)
         try list.first(st, native)
         then spec = [label, ok(st)]
@@ -12168,12 +12158,12 @@ ui.font.view.spec(
     test()::
         // headline's referencing styles run heading (2x) then button label
         // (1x) in entity order -- the native-zoom preference skips the 2x
-        ui.font.view.spec(row, font.headline.regular())
+        ui.font.spec(row, font.headline.regular())
         row = [_, ok(ui.style.button.label())]
         // body's referencing styles are all 1x -- the first in entity order
         // stands (the demo scene's body style; pinned structurally, same
         // face and size as the doc view's body style)
-        ui.font.view.spec(row_b, font.body.regular())
+        ui.font.spec(row_b, font.body.regular())
         row_b = [_, ok(st_b)]
         test.ok(db.datom(st_b, ui.style.font_face(), font.body.regular()))
         db.datom(st_b, ui.style.font_size(), sz_b)
@@ -12181,12 +12171,12 @@ ui.font.view.spec(
     end
 )
 
-ui.font.view.zoom1(
+ui.font.zoom1(
     db.id("01a24ed3-1d8d-7491-a399-69d7b4b9dae5")
     db.doc([
         text.para([
             "The specimen's native-zoom test: ",
-            text.code("ui.font.view.zoom1(style, instance)"),
+            text.code("ui.font.zoom1(style, instance)"),
             " succeeds iff the style's ",
             text.code("ui.style.font_size"),
             " sits at the instance's native 1x -- the size divided by the instance's ascent + descent + line_gap rounding to 1, the zoom rule's own arithmetic (",
@@ -12194,7 +12184,7 @@ ui.font.view.zoom1(
             "), the half-up rounding stated through ",
             text.link(float.floor()),
             ". A test predicate: a style with no size attr or an instance with missing metrics fails the pick, nothing throws. The pick itself is ",
-            text.link(ui.font.view.spec()),
+            text.link(ui.font.spec()),
             "'s."
         ])
     ])
@@ -12211,14 +12201,14 @@ ui.font.view.zoom1(
     end
 
     test()::
-        test.ok(ui.font.view.zoom1(ui.style.button.label(), font.headline.regular()))
-        test.fail(ui.font.view.zoom1(ui.doc.style.heading(), font.headline.regular()))
-        test.ok(ui.font.view.zoom1(ui.doc.style.body(), font.body.regular()))
-        test.fail(ui.font.view.zoom1(ui.style.card(), font.body.regular()))
+        test.ok(ui.font.zoom1(ui.style.button.label(), font.headline.regular()))
+        test.fail(ui.font.zoom1(ui.doc.style.heading(), font.headline.regular()))
+        test.ok(ui.font.zoom1(ui.doc.style.body(), font.body.regular()))
+        test.fail(ui.font.zoom1(ui.style.card(), font.body.regular()))
     end
 )
 
-ui.font.view.metrics(
+ui.font.metrics(
     db.id("01a2464f-048c-7257-b9f1-deed79359edd")
     db.doc([
         text.para([
@@ -12241,7 +12231,7 @@ ui.font.view.metrics(
     end
 )
 
-ui.font.view.place(
+ui.font.place(
     db.id("01a2464f-048c-7257-b9f1-deeec8db9a02")
     db.doc([
         text.para([
@@ -12309,11 +12299,11 @@ ui.font.view.place(
     end
 )
 
-ui.font.view.specs(
+ui.font.specs(
     db.id("01a2464f-048c-7257-b9f1-deef782b57b9")
     db.doc([
         text.para([
-            "The specimen walker: the spec list folded into positioned row sections, each through ui.font.view.place -- the db.entity.row_sections precedent, view-local."
+            "The specimen walker: the spec list folded into positioned row sections, each through ui.font.place -- the db.entity.row_sections precedent, view-local."
         ])
     ])
     db.schema(predicate())
@@ -12322,8 +12312,8 @@ ui.font.view.specs(
         try list.first(sp, specs)
         then
             list.rest(rest, specs)
-            ui.font.view.place(section, y_next, sp, w, y)
-            ui.font.view.specs(rest_sections, rest, w, y_next)
+            ui.font.place(section, y_next, sp, w, y)
+            ui.font.specs(rest_sections, rest, w, y_next)
             list.append(sections, [section], rest_sections)
         else sections = []
         end

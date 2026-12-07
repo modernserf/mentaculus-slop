@@ -1553,8 +1553,8 @@ fn glossary_entry_count() {
     // font.measure (riding the engine-side face table) and the character
     // editor's two typed commands ui.font.character.set.offset /
     // ui.font.character.set.width (the mode.set command shape)
-    // 9 more for ADR-0078 stage 3's views: the specimen view ui.font.view
-    // and the character table ui.font.instance.view, each with its
+    // 9 more for ADR-0078 stage 3's views: the specimen view ui.font
+    // and the character table ui.font.instance, each with its
     // view-local walk helpers (spec/metrics/place/specs and
     // pitch/row/rows) as top-level entries -- the db.query helper
     // family's precedent
@@ -1613,13 +1613,13 @@ fn glossary_entry_count() {
     // two more for the view registry (ADR-0086, WORKPLAN 8.8/7.31):
     // ui.view.of (the cardinality-many declaration attr) and ui.view.fits
     // (the compatibility predicate riding type.check)
-    // 1 more for the font-gallery workstream: ui.font.view.zoom1 (the
+    // 1 more for the font-gallery workstream: ui.font.zoom1 (the
     // specimen's native-zoom test beside the spec/metrics/place/specs walk
-    // family) -- ui.font.view, .spec, and .place reshape in place, so the
+    // family) -- ui.font, .spec, and .place reshape in place, so the
     // count carries no refactor line for them
     assert_eq!(
         entries.len(),
-        525,
+        523,
         "glossary entry count changed; update this test deliberately"
     );
 }

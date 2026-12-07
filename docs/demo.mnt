@@ -5491,7 +5491,7 @@ demo.board.gallery.font(
             "The font gallery (",
             text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
             "): the face views' catalog page in three columns. The left column carries both families through ",
-            text.link(ui.font.view()),
+            text.link(ui.font()),
             " -- each specimen row's pangram (\"sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890\") wrapped through ",
             text.link(ui.doc.view()),
             "'s body-style parameter at the face's native 1x, the label line reading the unwrapped ",
@@ -5499,7 +5499,7 @@ demo.board.gallery.font(
             " extent. The middle column is ",
             text.link(font.headline.regular()),
             " through ",
-            text.link(ui.font.instance.view()),
+            text.link(ui.font.instance()),
             " (the character table: one glyph swatch per codepoint, the face table's order); the right column, the character editor -- margin carets for advance and placement, the pencil for the pixels, every commit a typed command."
         ])
     ])
@@ -5551,13 +5551,13 @@ demo.morph.gallery.font.specimen.headline(
             " readout, and the pangram wrapped through ",
             text.link(ui.doc.view()),
             "'s body-style parameter at the row's width. The picked style is the referencing style at the instance's native 1x (",
-            text.link(ui.font.view.zoom1()),
+            text.link(ui.font.zoom1()),
             ") -- ",
             text.link(ui.style.button.label()),
             ", not the 2x heading style -- so the specimen reads at its own size."
         ])
     ])
-    ui.morph.view(ui.font.view())
+    ui.morph.view(ui.font())
     ui.morph.position(point(24.0, 190.0))
     ui.morph.size(size(320.0, 64.0))
     ui.morph.parent(demo.board.gallery.font())
@@ -5573,7 +5573,7 @@ demo.morph.gallery.font.specimen.body(
             "'s body-style parameter at the body face's native 1x. The board presents both bundled families, not the headline family alone."
         ])
     ])
-    ui.morph.view(ui.font.view())
+    ui.morph.view(ui.font())
     ui.morph.position(point(24.0, 260.0))
     ui.morph.size(size(320.0, 56.0))
     ui.morph.parent(demo.board.gallery.font())
@@ -5587,7 +5587,7 @@ demo.morph.gallery.font.table(
             "The headline instance's character table: one row per glyph in the face table's codepoint order -- the swatch the character's own bitmap, the label its codepoint, advance, and offset. Content beyond the frame clips."
         ])
     ])
-    ui.morph.view(ui.font.instance.view())
+    ui.morph.view(ui.font.instance())
     ui.morph.position(point(368.0, 24.0))
     ui.morph.size(size(264.0, 416.0))
     ui.morph.parent(demo.board.gallery.font())
