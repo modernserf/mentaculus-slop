@@ -282,7 +282,7 @@ pub const HEAD_NAMES: &[&str] = &[
     "string.display",
     // The canonical source-form renderer (writeq-style — strings quoted,
     // ready for parse_top): the source-style sibling of string.display and
-    // db.entity.view's cell renderer. Feeds the lowering collision check and
+    // db.entity's cell renderer. Feeds the lowering collision check and
     // seeds the printer.
     "string.render",
     // The pretty sibling (ADR-0077): string.render.pretty(out, value, width,
@@ -2673,7 +2673,7 @@ pub fn string_display(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> F
 /// printer's canonical source form (writeq-style: strings quoted, ready for
 /// `parse_top` — the round-trip contract) and unify the string into `out`.
 /// Always succeeds: any value renders, including unbound variables. The
-/// source-style sibling of [`string_display`] — `db.entity.view`'s cell
+/// source-style sibling of [`string_display`] — `db.entity`'s cell
 /// renderer (the glossary entry documents the round-trip contract's standing
 /// exemptions: the `<box:id>` placeholder, id-carrying varrefs, unrenderable
 /// names).
@@ -3439,7 +3439,7 @@ pub fn uuid_derive(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
 /// of the checked uuid↔text pair (`uuid.parse`'s mirror). Pure,
 /// deterministic, exactly one solution for a uuid box; a non-uuid input
 /// throws `type_mismatch("a 0-item uuid box", received)`. Feeds the
-/// id-row displays (the db.entity.view/editor identity rows render the id
+/// id-row displays (the db.entity/editor identity rows render the id
 /// as if it were the db.id attr, ADR-0082).
 pub fn uuid_format(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let sv = match materialize(&m.subst, &args[1]) {

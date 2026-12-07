@@ -1317,7 +1317,7 @@ demo.morph.edit(
             "Edit the selection: ",
             text.code("demo.morph.edit(target, editor)"),
             " mounts an entity editor for whatever is selected -- the editor morph's value the target (",
-            text.code("db.entity.view"),
+            text.code("db.entity"),
             "'s subject rule), view ",
             text.code("db.entity.editor()"),
             ", parent the screen found through ",
@@ -3284,7 +3284,7 @@ demo.view.toggle(
             " morph) carries the command complete -- no subject slot, the target is named -- flipping the query morph between its listing (",
             text.code("db.query.view()"),
             ") and its source table (",
-            text.code("db.entity.view()"),
+            text.code("db.entity()"),
             "). The batch clause reads the checkout (",
             text.code("db.command.batch"),
             "'s purity contract): the current view decides the flip, the retract/assert pair carries the cardinality-one update (",
@@ -3312,19 +3312,19 @@ demo.view.toggle(
         uuid.now(bare)
         db.transact(_, [[m, ui.morph.view(), db.query.view()]])
         db.datom(demo.view.toggle(), db.command.batch(), clause)
-        apply([batch, m, db.query.view(), db.entity.view()], clause)
+        apply([batch, m, db.query.view(), db.entity()], clause)
         test.eq(
             [
                 [db.op.retract(), m, ui.morph.view(), db.query.view()]
-                [db.op.assert(), m, ui.morph.view(), db.entity.view()]
+                [db.op.assert(), m, ui.morph.view(), db.entity()]
             ],
             batch
         )
-        db.command.execute(_, demo.view.toggle(m, db.query.view(), db.entity.view()))
-        test.ok(db.datom(m, ui.morph.view(), db.entity.view()))
-        db.command.execute(_, demo.view.toggle(m, db.query.view(), db.entity.view()))
+        db.command.execute(_, demo.view.toggle(m, db.query.view(), db.entity()))
+        test.ok(db.datom(m, ui.morph.view(), db.entity()))
+        db.command.execute(_, demo.view.toggle(m, db.query.view(), db.entity()))
         test.ok(db.datom(m, ui.morph.view(), db.query.view()))
-        test.fail(db.command.execute(_, demo.view.toggle(bare, db.query.view(), db.entity.view())))
+        test.fail(db.command.execute(_, demo.view.toggle(bare, db.query.view(), db.entity())))
     end
 )
 
@@ -3350,7 +3350,7 @@ demo.view.set(
             " buttons, each carrying the command complete -- the specimen named, the presentation chosen -- walking one value through its source text (",
             text.link(value.view()),
             "), its datoms (",
-            text.link(db.entity.view()),
+            text.link(db.entity()),
             "), and its vocabulary's own presentation (",
             text.link(db.query.view()),
             "). The batch clause reads the checkout (",
@@ -3383,11 +3383,11 @@ demo.view.set(
         uuid.now(bare)
         db.transact(_, [[m, ui.morph.view(), value.view()]])
         db.datom(demo.view.set(), db.command.batch(), clause)
-        apply([batch, m, db.entity.view()], clause)
+        apply([batch, m, db.entity()], clause)
         test.eq(
             [
                 [db.op.retract(), m, ui.morph.view(), value.view()]
-                [db.op.assert(), m, ui.morph.view(), db.entity.view()]
+                [db.op.assert(), m, ui.morph.view(), db.entity()]
             ],
             batch
         )
@@ -3468,7 +3468,7 @@ demo.morph.graphics.query(
     db.query.view.filter(demo.query.labeled())
 )
 
-// The db.entity.view specimen: a small data entity the standard source view
+// The db.entity specimen: a small data entity the standard source view
 // tabulates -- one row per datom, attr and value in canonical source form.
 demo.source.specimen(
     db.id("01a2335b-b101-72f1-b647-74d21da3b226")
@@ -3479,7 +3479,7 @@ demo.source.specimen(
 
 demo.morph.graphics.source(
     db.id("01a2335b-b101-72f1-b647-74d3d58e5b83")
-    ui.morph.view(db.entity.view())
+    ui.morph.view(db.entity())
     ui.morph.position(point(24.0, 252.0))
     ui.morph.size(size(240.0, 80.0))
     ui.morph.parent(demo.board.graphics())
@@ -3500,7 +3500,7 @@ demo.morph.graphics.toggle(
         demo.view.toggle(
             demo.morph.graphics.query()
             db.query.view()
-            db.entity.view()
+            db.entity()
         )
     )
     db.command.view.label("toggle")
@@ -3898,7 +3898,7 @@ demo.morph.gallery.source.caption(
     ui.morph.size(size(232.0, 152.0))
     ui.morph.parent(demo.board.gallery.source())
     ui.morph.value([
-        text.heading(["db.entity.view"])
+        text.heading(["db.entity"])
         text.para([
             "The standard table view. A 0-item box is the entity; a completed box names the vocabulary that produced it -- the two forms side by side below."
         ])
@@ -3914,7 +3914,7 @@ demo.morph.gallery.source.entity(
             " -- the value's head entity, its datoms tabulated."
         ])
     ])
-    ui.morph.view(db.entity.view())
+    ui.morph.view(db.entity())
     ui.morph.position(point(24.0, 200.0))
     ui.morph.size(size(240.0, 96.0))
     ui.morph.parent(demo.board.gallery.source())
@@ -3928,7 +3928,7 @@ demo.morph.gallery.source.qbox(
             "The completed-box variant: the stored query as a box over its board -- the table shows the query's own definition."
         ])
     ])
-    ui.morph.view(db.entity.view())
+    ui.morph.view(db.entity())
     ui.morph.position(point(280.0, 200.0))
     ui.morph.size(size(240.0, 96.0))
     ui.morph.parent(demo.board.gallery.source())
@@ -4398,7 +4398,7 @@ demo.morph.gallery.test.specimen(
 
 // The editors gallery: the same example entity walked through its four
 // presentations -- the value's source text (value.view), the editable
-// value line (value.editor), the datom table (db.entity.view, its db.id
+// value line (value.editor), the datom table (db.entity, its db.id
 // identity row first), and the editable row table with the add/save/reset
 // bar (db.entity.editor) -- the ADR-0082 editors' living documentation
 // (ADR-0065's catalog-page discipline).
@@ -4438,7 +4438,7 @@ demo.morph.gallery.editors.caption(
             "One entity, four presentations: ",
             text.link(value.view()),
             " and ",
-            text.link(db.entity.view()),
+            text.link(db.entity()),
             " read it; ",
             text.link(value.editor()),
             " and ",
@@ -4484,8 +4484,8 @@ demo.morph.gallery.editors.value.editor(
 
 demo.morph.gallery.editors.entity.view(
     db.id("01a2400a-0000-7000-8000-0000000000f5")
-    db.doc("db.entity.view: the datom table")
-    ui.morph.view(db.entity.view())
+    db.doc("db.entity: the datom table")
+    ui.morph.view(db.entity())
     ui.morph.position(point(280.0, 96.0))
     ui.morph.size(size(240.0, 92.0))
     ui.morph.parent(demo.board.gallery.editors())
@@ -4505,7 +4505,7 @@ demo.morph.gallery.editors.entity.editor(
 // The values gallery: the universal value view's catalog page -- the value
 // kinds as static variants, and the live specimen (the board's own stored
 // query) walked through its three presentations by the select buttons:
-// source text (value.view), datom table (db.entity.view), listing
+// source text (value.view), datom table (db.entity), listing
 // (db.query.view). Each morph's bare-string db.doc is its row label, so
 // the listing presentation reads as the page's index (ADR-0060's fallback;
 // ADR-0065's stored-state discipline: the flip is command-driven, one
@@ -4519,7 +4519,7 @@ demo.board.gallery.value(
             "): the universal value view's catalog page -- the value kinds as static variants, and the live specimen walked through its three presentations by the select buttons: source text (",
             text.link(value.view()),
             "), datom table (",
-            text.link(db.entity.view()),
+            text.link(db.entity()),
             "), listing (",
             text.link(db.query.view()),
             "). Reached from the graphics board's values button."
@@ -4604,7 +4604,7 @@ demo.morph.gallery.value.select.entity(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.gallery.value())
     ui.morph.value(
-        demo.view.set(demo.morph.gallery.value.specimen(), db.entity.view())
+        demo.view.set(demo.morph.gallery.value.specimen(), db.entity())
     )
     db.command.view.label("entity")
 )

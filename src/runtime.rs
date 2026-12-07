@@ -5148,7 +5148,7 @@ mod tests {
         let entity_btn = id(&d.machine, "demo.morph.gallery.value.select.entity").expect("ident");
         let value_btn = id(&d.machine, "demo.morph.gallery.value.select.value").expect("ident");
         let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
-        let entity_view = id(&d.machine, "db.entity.view").expect("ident");
+        let entity_view = id(&d.machine, "db.entity").expect("ident");
         let value_view = id(&d.machine, "value.view").expect("ident");
         let view_of = |d: &Driver| -> uuid::Uuid {
             d.machine

@@ -1946,14 +1946,8 @@ db.entity(
         text.para([
             "The unit of stored state in the EAVT log: the subject of a set of attribute-value-transaction datoms. The unit this glossary's entries describe."
         ])
-    ])
-)
-
-db.entity.view(
-    db.id("01a2335a-5901-7566-ab6f-d2873c7211da")
-    db.doc([
         text.para([
-            "The standard source view: a view of any entity -- the listing sibling of ",
+            "Renders the standard source view: a view of any entity -- the listing sibling of ",
             text.link(db.query.view()),
             " whose subject is the entity itself. The morph's ",
             text.code("ui.morph.value"),
@@ -1987,7 +1981,7 @@ db.entity.view(
             "), undelivered is a normal outcome. No morph params: every datom renders, an entity with none renders the empty card, and content beyond the frame clips. Layout is view-computed (",
             text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
             ") through the shared predicates: the rows wrap-and-build in ",
-            text.code("db.entity.view.row_sections"),
+            text.code("db.entity.row_sections"),
             " -- this view's own, the ",
             text.link(value.view.lines()),
             " shape -- and ",
@@ -2012,7 +2006,7 @@ db.entity.view(
             // db.id attr -- the uuid in source form through uuid.format
             uuid.format(id_text, e)
             list.append(with_id, [["db.id", id_text]], rows)
-            db.entity.view.row_sections(sections, with_id, w)
+            db.entity.row_sections(sections, with_id, w)
             ui.layout(stacked, {ui.section.size() => ui.size(w, h)}, sections)
             wrapped = [stacked]
         else wrapped = []
@@ -2046,7 +2040,7 @@ db.entity.view(
         uuid.now(empty)
         uuid.now(m2)
         db.transact(_, [
-            [morph, ui.morph.view(), db.entity.view()]
+            [morph, ui.morph.view(), db.entity()]
             [morph, ui.morph.position(), point(10.0, 10.0)]
             [morph, ui.morph.size(), size(240.0, 64.0)]
             [morph, ui.morph.parent(), board]
@@ -2054,13 +2048,13 @@ db.entity.view(
             [subject, db.doc(), "alpha"]
             [subject, db.doc(), "beta"]
             [subject, db.doc(), "gamma"]
-            [m2, ui.morph.view(), db.entity.view()]
+            [m2, ui.morph.view(), db.entity()]
             [m2, ui.morph.position(), point(10.0, 80.0)]
             [m2, ui.morph.size(), size(240.0, 64.0)]
             [m2, ui.morph.parent(), board]
             [m2, ui.morph.value(), empty]
         ])
-        db.datom(db.entity.view(), ui.view.render(), rclause)
+        db.datom(db.entity(), ui.view.render(), rclause)
         apply([tree, morph], rclause)
         ui.section(props, kids) = tree
         kids = [bg, stacked]
@@ -2145,7 +2139,7 @@ db.entity.view(
         // its test attr, the builtin marker, the ident registration
         uuid.now(m3)
         db.transact(_, [
-            [m3, ui.morph.view(), db.entity.view()]
+            [m3, ui.morph.view(), db.entity()]
             [m3, ui.morph.position(), point(10.0, 150.0)]
             [m3, ui.morph.size(), size(240.0, 64.0)]
             [m3, ui.morph.parent(), board]
@@ -2171,7 +2165,7 @@ db.entity.view(
         // a value with no head entity is out of contract -- the empty card
         uuid.now(m4)
         db.transact(_, [
-            [m4, ui.morph.view(), db.entity.view()]
+            [m4, ui.morph.view(), db.entity()]
             [m4, ui.morph.position(), point(10.0, 220.0)]
             [m4, ui.morph.size(), size(240.0, 64.0)]
             [m4, ui.morph.parent(), board]
@@ -2191,7 +2185,7 @@ db.entity.view(
         db.transact(_, [
             [flag, db.schema(), db.attr()]
             [flag, db.attr.type(), value()]
-            [m5, ui.morph.view(), db.entity.view()]
+            [m5, ui.morph.view(), db.entity()]
             [m5, ui.morph.position(), point(10.0, 290.0)]
             [m5, ui.morph.size(), size(120.0, 80.0)]
             [m5, ui.morph.parent(), board]
@@ -2231,12 +2225,12 @@ db.entity.view(
     end
 )
 
-db.entity.view.row_sections(
+db.entity.row_sections(
     db.id("01a2335a-5901-7566-ab6f-d28888c04056")
     db.doc([
         text.para([
             "The row layout walk: ",
-            text.code("db.entity.view.row_sections(secs, rows, w)"),
+            text.code("db.entity.row_sections(secs, rows, w)"),
             " lays the (attr, value) pair rows out as one section per row, its height the pretty form's line count at the 14-logical-pixel band (",
             text.code("ui.doc.style.body"),
             "'s line height). The ident column is measured: the widest attr's ",
@@ -2250,7 +2244,7 @@ db.entity.view.row_sections(
             "; the data column starts one body gutter past it, its width the wider of the 96-logical-pixel floor and the morph's remaining width, each value rendered through ",
             text.link(string.render.pretty()),
             " at the column width and wrapped one band per line by ",
-            text.code("db.entity.view.data_lines"),
+            text.code("db.entity.data_lines"),
             " -- ",
             text.code("ui.layout"),
             " packs the bands into the row, the caller stacking the rows (",
@@ -2288,7 +2282,7 @@ db.entity.view.row_sections(
             string.render.pretty(pretty, v, v_w, ui.doc.style.body())
             string.split(v_lines, pretty, "\n")
             list.length(n, v_lines)
-            db.entity.view.data_lines(bands, v_lines, v_x, w)
+            db.entity.data_lines(bands, v_lines, v_x, w)
             ui.layout(v_stack, {}, bands)
             a_run = ui.text(
                 {
@@ -2306,7 +2300,7 @@ db.entity.view.row_sections(
     end
 
     test()::
-        db.entity.view.row_sections(
+        db.entity.row_sections(
             secs,
             [["db.doc()", "alpha"], ["db.schema()", predicate()]],
             200.0
@@ -2333,7 +2327,7 @@ db.entity.view.row_sections(
         t3 = ui.text(_, "db.schema()")
         // the remaining-width branch: 300 wide leaves the flat 99px call
         // form plenty of column -- one line, one band
-        db.entity.view.row_sections(flat, [["db.doc()", string.concat("a", "b")]], 300.0)
+        db.entity.row_sections(flat, [["db.doc()", string.concat("a", "b")]], 300.0)
         flat = [row_f]
         row_f = ui.section(pf, _)
         map.get(ok(sz_f), pf, ui.section.size())
@@ -2341,7 +2335,7 @@ db.entity.view.row_sections(
         // the floor branch: 96 wide leaves less than the floor, so the data
         // column is 96 and the 99px flat form misses it -- the row grows a
         // band per pretty line
-        db.entity.view.row_sections(
+        db.entity.row_sections(
             broke,
             [["db.doc()", string.concat("a", "b")]],
             96.0
@@ -2353,17 +2347,17 @@ db.entity.view.row_sections(
         stack_b = ui.section(_, [bb1, _, _, _])
         bb1 = ui.section(_, [tb1])
         tb1 = ui.text(_, "string.concat(")
-        db.entity.view.row_sections(none, [], 200.0)
+        db.entity.row_sections(none, [], 200.0)
         test.eq([], none)
     end
 )
 
-db.entity.view.data_lines(
+db.entity.data_lines(
     db.id("01a246f5-0000-7000-8000-000000000081")
     db.doc([
         text.para([
             "The data-column band wrapper: ",
-            text.code("db.entity.view.data_lines(out, lines, x, w)"),
+            text.code("db.entity.data_lines(out, lines, x, w)"),
             " wraps a pretty form's output lines, one per list item, in a 14-logical-pixel band section (",
             text.code("ui.doc.style.body"),
             "'s line height) sized to the full width -- the ",
@@ -2402,7 +2396,7 @@ db.entity.view.data_lines(
     end
 
     test()::
-        db.entity.view.data_lines(
+        db.entity.data_lines(
             bands,
             ["string.concat(", "  \"a\",", "  \"b\",", ")"],
             60.0,
@@ -2420,14 +2414,14 @@ db.entity.view.data_lines(
         test.eq(tp1_style, ui.doc.style.body())
         b2 = ui.section(_, [t2])
         t2 = ui.text(_, "  \"a\",")
-        db.entity.view.data_lines(none, [], 60.0, 96.0)
+        db.entity.data_lines(none, [], 60.0, 96.0)
         test.eq(none, [])
     end
 )
 
 // The standard entity editor (ADR-0082 decision 4, the review's table
 // form): a view of any entity -- the morph's ui.morph.value names the
-// subject (db.entity.view's rule; a fresh UUID an unnamed one) -- displayed
+// subject (db.entity's rule; a fresh UUID an unnamed one) -- displayed
 // as a TABLE like the source view: a read-only db.id row (the identity, as
 // if it were the db.id attr), one one-line text input per datom (the row's
 // text the attr(value) source form), and a button bar -- add a blank row,
@@ -2531,7 +2525,7 @@ db.entity.editor.rows.of(
         db.transact(_, [
             [subject, db.ident(), "subject"]
             [subject, ui.morph.value(), "alpha"]
-            [subject, ui.morph.view(), db.entity.view()]
+            [subject, ui.morph.view(), db.entity()]
         ])
         db.transact(_, [
             [e, ui.morph.value(), subject]
@@ -2553,7 +2547,7 @@ db.entity.editor.rows.of(
         list.length(pn, parsed)
         test.eq(3, pn)
         test.ok(db.entity.editor.spelled("alpha", ui.morph.value(), parsed))
-        test.ok(db.entity.editor.spelled(db.entity.view(), ui.morph.view(), parsed))
+        test.ok(db.entity.editor.spelled(db.entity(), ui.morph.view(), parsed))
         db.command.execute(_, db.entity.editor.edit(e, [["ui.morph.value(\"beta\")", 0, 0]], 0))
         db.entity.editor.rows.of(buffered, e)
         list.length(bn, buffered)
@@ -2763,7 +2757,7 @@ db.entity.editor.add(
         uuid.now(e)
         db.transact(_, [
             [subject, ui.morph.value(), "alpha"]
-            [subject, ui.morph.view(), db.entity.view()]
+            [subject, ui.morph.view(), db.entity()]
         ])
         db.transact(_, [
             [e, ui.morph.value(), subject]
@@ -2829,7 +2823,7 @@ db.entity.editor.reset(
         uuid.now(e)
         db.transact(_, [
             [subject, ui.morph.value(), "alpha"]
-            [subject, ui.morph.view(), db.entity.view()]
+            [subject, ui.morph.view(), db.entity()]
         ])
         db.transact(_, [
             [e, ui.morph.value(), subject]
@@ -3031,7 +3025,7 @@ db.entity.editor.submit(
         db.transact(_, [
             [subject, db.ident(), "subject"]
             [subject, ui.morph.value(), "alpha"]
-            [subject, ui.morph.view(), db.entity.view()]
+            [subject, ui.morph.view(), db.entity()]
             [subject, ui.morph.position(), point(12.0, 34.0)]
             [subject, ui.morph.size(), size(96.0, 40.0)]
             [subject, ui.morph.parent(), value.view()]
@@ -3085,13 +3079,13 @@ db.entity.editor.submit(
         // a parse failure: the error recorded, the edit state KEPT, nothing
         // committed -- the frame grows the error band
         db.command.execute(_, db.entity.editor.edit(editor, [
-            ["ui.morph.view(db.entity.view())", 0, 0]
+            ["ui.morph.view(db.entity())", 0, 0]
             ["foo(", 0, 0]
         ], 1))
         db.command.execute(_, db.entity.editor.submit(editor))
         test.ok(db.datom(editor, db.entity.editor.error(), _))
         test.ok(db.datom(editor, db.entity.editor.rows(), _))
-        test.fail(db.datom(subject, ui.morph.view(), db.entity.view()))
+        test.fail(db.datom(subject, ui.morph.view(), db.entity()))
         db.datom(editor, ui.morph.size(), size(w5, h5))
         test.eq(222.0, h5)
         // a non-box row declines: the execute throws, the catch records
@@ -3106,11 +3100,11 @@ db.entity.editor.submit(
         // state, and resizes to the committed row count -- the subject
         // carries 8 datoms here (ident, value, view, position, size,
         // parent, label, the surviving hidden layer)
-        db.command.execute(_, db.entity.editor.edit(editor, [["ui.morph.view(db.entity.view())", 0, 0]], 0))
+        db.command.execute(_, db.entity.editor.edit(editor, [["ui.morph.view(db.entity())", 0, 0]], 0))
         db.command.execute(_, db.entity.editor.submit(editor))
         test.fail(db.datom(editor, db.entity.editor.error(), _))
         test.fail(db.datom(editor, db.entity.editor.rows(), _))
-        test.ok(db.datom(subject, ui.morph.view(), db.entity.view()))
+        test.ok(db.datom(subject, ui.morph.view(), db.entity()))
         db.datom(editor, ui.morph.size(), size(w6, h6))
         test.eq(204.0, h6)
         // the requiredness rejection: retracting a required attr of a real
@@ -3409,7 +3403,7 @@ db.entity.editor(
     db.doc([
         text.para([
             "The standard entity editor: a view of any entity displayed as a TABLE like ",
-            text.link(db.entity.view()),
+            text.link(db.entity()),
             " -- a read-only ",
             text.code("db.id"),
             " row (the identity, as if it were the db.id attr, the uuid in source form through ",
@@ -7677,7 +7671,7 @@ repl.session.view(
             "), the transcript as one ",
             text.code("ui.text"),
             " band per display line at the 14-logical-pixel body band -- newest at the bottom, the visible window the last page, band overflow clipped (cells clip, never wrap, the ",
-            text.link(db.entity.view()),
+            text.link(db.entity()),
             " stance) -- and the input line at the bottom edge: the \"> \" prompt (always drawn -- the CLI's signature, and the empty session's one visible mark: the card is background fill, no stroke, so an unprompted empty field would be invisible on the board), then the buffer text, the compositor caret riding ",
             text.code("ui.section.caret"),
             " at the caret index's cell (",
@@ -9182,7 +9176,7 @@ string.render(
             " (display: strings bare, the ",
             text.code("log"),
             " precedent; render: quoted, writeq-style). The clause-side consumer is ",
-            text.link(db.entity.view()),
+            text.link(db.entity()),
             "'s ident column -- the attrs tabulated in canonical form -- and its data column's flat record: the value cells render through ",
             text.link(string.render.pretty()),
             ", this predicate's single line staying the canonical form the pretty form presents (",
@@ -9771,7 +9765,7 @@ test.run(
         test.run(r6, c6)
         test.eq(r6, ok())
         // a parameterized stored clause is not runnable as written
-        db.datom(db.entity.view(), ui.view.render(), c7)
+        db.datom(db.entity(), ui.view.render(), c7)
         test.run(r7, c7)
         test.eq(
             r7,
@@ -9855,13 +9849,13 @@ test.view(
     db.doc([
         text.para([
             "The standard test view: a view of an entity -- the runner sibling of ",
-            text.link(db.entity.view()),
+            text.link(db.entity()),
             " whose rows are the subject's own ",
             text.code("test()"),
             " attrs. The morph's ",
             text.code("ui.morph.value"),
             " names the entity whose tests the render runs -- a 0-item box is the entity itself; a box with items names its head entity (",
-            text.link(db.entity.view()),
+            text.link(db.entity()),
             "'s rule); a value with no head entity is out of the view's contract and degrades to the empty card, as does an entity carrying no test attrs. One row per test attr, in ",
             text.code("db.datom"),
             "'s EAVT datom order (the cargo gate's order), each run through ",
@@ -11657,7 +11651,7 @@ ui.font.instance.view(
             "The character table: a view of one ",
             text.link(ui.font.instance()),
             " -- the glyph-aware shape of ",
-            text.link(db.entity.view()),
+            text.link(db.entity()),
             " (",
             text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
             " decision 5). The morph's ",
@@ -11671,7 +11665,7 @@ ui.font.instance.view(
             ", the whole ADR-0075 pipeline) beside the codepoint, advance, and offset in source form. Rows stack at the instance's own line height (read from its metrics, the zoom rule's sum), the view-local walk ",
             text.code("ui.font.instance.view.rows"),
             " the ",
-            text.code("db.entity.view.row_sections"),
+            text.code("db.entity.row_sections"),
             " precedent. Captures nothing -- read-only and event-transparent."
         ])
     ])
@@ -11794,7 +11788,7 @@ ui.font.instance.view.rows(
     db.id("01a2464f-048c-7257-b9f1-deea2d503088")
     db.doc([
         text.para([
-            "The character table's row walk: the codepoint list (codepoint-ascending, font.characters's order) folded into positioned row sections -- the db.entity.view.row_sections precedent, view-local."
+            "The character table's row walk: the codepoint list (codepoint-ascending, font.characters's order) folded into positioned row sections -- the db.entity.row_sections precedent, view-local."
         ])
     ])
     db.schema(predicate())
@@ -12333,7 +12327,7 @@ ui.font.view.specs(
     db.id("01a2464f-048c-7257-b9f1-deef782b57b9")
     db.doc([
         text.para([
-            "The specimen walker: the spec list folded into positioned row sections, each through ui.font.view.place -- the db.entity.view.row_sections precedent, view-local."
+            "The specimen walker: the spec list folded into positioned row sections, each through ui.font.view.place -- the db.entity.row_sections precedent, view-local."
         ])
     ])
     db.schema(predicate())
@@ -16731,7 +16725,7 @@ uuid.format(
             "'s mirror (",
             text.link("adr/0019-uuid-values.md", ["ADR-0019"]),
             "). Pure, deterministic, exactly one solution for a uuid box; a non-uuid input throws db.error.type_mismatch. Feeds the id-row displays: ",
-            text.link(db.entity.view()),
+            text.link(db.entity()),
             " and ",
             text.link(db.entity.editor()),
             " render the identity as if it were the db.id attr through this (",
@@ -16856,7 +16850,7 @@ value.view(
     db.doc([
         text.para([
             "The standard value view: a view of any value -- the universal sibling of ",
-            text.link(db.entity.view()),
+            text.link(db.entity()),
             " and the schema-specific views (",
             text.link(db.query.view()),
             ", ",
@@ -16876,7 +16870,7 @@ value.view(
         text.para([
             text.link(string.render.pretty()),
             " renders any value -- unbound variables included -- so the view has no out-of-contract case: it is the fallback presentation every value carries, the flip vocabulary's common denominator. The same value reads as its source text here, as its datoms in ",
-            text.link(db.entity.view()),
+            text.link(db.entity()),
             ", as its vocabulary's own presentation in the schema-specific view -- the demo's values gallery board (",
             text.code("demo.board.gallery.value"),
             ", ",
