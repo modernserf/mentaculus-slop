@@ -28,6 +28,16 @@ demo.theme.classic(
     color.foreground(color.rgba(0, 0, 0, 1.0))
 )
 
+demo.theme.dark(
+    db.id("01a25292-f5b8-76cc-9ff8-a2ebdd6771df")
+    db.doc(["A dark-mode theme"])
+    db.schema(color.theme())
+    color.background(color.rgba(0, 0, 0, 1.0))
+    color.tint(color.rgba(75, 75, 130, 1.0))
+    color.tone(color.rgba(255, 255, 0, 1.0))
+    color.foreground(color.rgba(255, 255, 255, 1.0))
+)
+
 demo.pattern.gray50(
     db.id("01a1f02b-1fe5-7088-a294-e2efd3d3d26f")
     db.doc([
