@@ -2749,6 +2749,17 @@ pub fn string_render_pretty(m: &mut Machine, args: &[Term], _cont: Option<&Cont>
 /// chose the style, so a faceless style is a contract violation, not an
 /// omission to default.
 fn style_metrics(m: &Machine, t: &Term) -> Result<crate::render::font::FontMetrics, Flow> {
+    style_entity_metrics(m, t).map(|(_, metrics)| metrics)
+}
+
+/// [`style_metrics`] plus the style entity itself — the callers that render
+/// fragment's style (the doc view's body-style parameter) need the entity
+/// id alongside the metrics, resolved by the same strict walk so the two
+/// cannot disagree.
+fn style_entity_metrics(
+    m: &Machine,
+    t: &Term,
+) -> Result<(uuid::Uuid, crate::render::font::FontMetrics), Flow> {
     let v = match materialize(&m.subst, t) {
         Some(v) => deref_value(&m.subst, &v),
         None => return Err(Flow::Fail),
@@ -2786,9 +2797,12 @@ fn style_metrics(m: &Machine, t: &Term) -> Result<crate::render::font::FontMetri
     };
     let face = crate::faces::face_table(m, instance)
         .map_err(|e| Flow::Throw(type_mismatch("ui.font.instance", &e)))?;
-    Ok(crate::render::font::metrics_for_source(
-        crate::render::font::FaceSource::Derived(face),
-        size,
+    Ok((
+        entity,
+        crate::render::font::metrics_for_source(
+            crate::render::font::FaceSource::Derived(face),
+            size,
+        ),
     ))
 }
 
@@ -6804,9 +6818,14 @@ const DOC_HEADING_SIZE: f64 = 32.0;
 
 /// The view's layout resources: the published metrics for the two roles
 /// plus the derived spacings (one body line between blocks and after a
-/// heading, a two-line item indent, a 3/8-line bullet dash).
+/// heading, a two-line item indent, a 3/8-line bullet dash). The body role
+/// is a parameter — the default table style's bundled metrics in the 3-arg
+/// form, the body-style parameter's strict metrics in the 4-arg form — so
+/// the body style entity rides alongside (the fragments' style),
+/// resolved by the same walk that produced the metrics.
 struct DocLayout {
     body: crate::render::font::FontMetrics,
+    body_style: uuid::Uuid,
     heading: crate::render::font::FontMetrics,
     gap: f64,
     heading_extra: f64,
@@ -6814,8 +6833,7 @@ struct DocLayout {
     bullet_len: f64,
 }
 
-fn doc_layout() -> DocLayout {
-    let body = crate::render::font::bundled_metrics("body", DOC_BODY_SIZE);
+fn doc_layout(body: crate::render::font::FontMetrics, body_style: uuid::Uuid) -> DocLayout {
     let heading = crate::render::font::bundled_metrics("headline", DOC_HEADING_SIZE);
     let line = body.line_height;
     DocLayout {
@@ -6824,6 +6842,7 @@ fn doc_layout() -> DocLayout {
         indent: 2.0 * line,
         bullet_len: 0.375 * line,
         body,
+        body_style,
         heading,
     }
 }
@@ -6887,13 +6906,13 @@ struct DocVocab {
     style_marker: uuid::Uuid,
 }
 
-fn doc_vocab(m: &Machine) -> Result<DocVocab, Flow> {
+fn doc_vocab(m: &Machine, arity: usize) -> Result<DocVocab, Flow> {
     let get = |name: &str| -> Result<uuid::Uuid, Flow> {
         m.checkout
             .entities_by_value(crate::idents::DB_IDENT, &Value::string(name.to_string()))
             .first()
             .copied()
-            .ok_or_else(|| Flow::Throw(does_not_exist("ui.doc.view", 3)))
+            .ok_or_else(|| Flow::Throw(does_not_exist("ui.doc.view", arity)))
     };
     Ok(DocVocab {
         section: get("ui.section")?,
@@ -7261,7 +7280,7 @@ fn doc_layout_block(
                     line,
                     0.0,
                     i as f64 * layout.body.line_height,
-                    vocab.style_body,
+                    layout.body_style,
                     vocab,
                 ));
             }
@@ -7302,7 +7321,7 @@ fn doc_layout_block(
                         line,
                         layout.indent,
                         iy + i as f64 * layout.body.line_height,
-                        vocab.style_body,
+                        layout.body_style,
                         vocab,
                     ));
                 }
@@ -7313,12 +7332,22 @@ fn doc_layout_block(
     }
 }
 
-/// `ui.doc.view/3` — `ui.doc.view(out, doc, width)`: `doc` is the
-/// *normalized* document form (a block list; callers lift bare strings with
-/// `text.of` first, ADR-0035), `width` the column in logical pixels. Binds
-/// `out` to one `ui.section` element — position (0,0), size
-/// `(width, computed height)`, children one section per block — ready to
-/// splice into a parent's children list.
+/// `ui.doc.view` — `ui.doc.view(out, doc, width)` (the 3-arg form) and
+/// `ui.doc.view(out, doc, width, body_style)` (the 4-arg overload, the
+/// `ord.lt` precedent): `doc` is the *normalized* document form (a block
+/// list; callers lift bare strings with `text.of` first, ADR-0035), `width`
+/// the column in logical pixels. Binds `out` to one `ui.section` element —
+/// position (0,0), size `(width, computed height)`, children one section
+/// per block — ready to splice into a parent's children list.
+///
+/// The body role's style and layout metrics come from the role table in the
+/// 3-arg form (which delegates to the 4-arg with `ui.doc.style.body()`),
+/// from the parameter in the 4-arg form: strict `style_metrics` resolution
+/// (the `font.measure` posture — a non-entity style, a dangling instance
+/// ref, a missing face or size attr throw), the derived spacings (gap,
+/// indent, bullet) recomputed from the parameter's line height by the same
+/// formulas. Code and links keep the role table's styles; the underline and
+/// marker styles are unchanged; em/strong stay identity.
 pub fn ui_doc_view(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let Some(doc) = materialize(&m.subst, &args[1]) else {
         return Flow::Fail;
@@ -7335,9 +7364,24 @@ pub fn ui_doc_view(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
         return Flow::Throw(type_mismatch("non-negative float width", "out of range"));
     }
     let width = *width;
-    let vocab = match doc_vocab(m) {
+    let vocab = match doc_vocab(m, args.len()) {
         Ok(v) => v,
         Err(f) => return f,
+    };
+    // The body role: the 3-arg form lays out with the table style's bundled
+    // metrics (the entities are the restyling surface, these the measuring
+    // surface — the two stay in sync by convention); the 4-arg form resolves
+    // the parameter strictly and rides its metrics and entity together.
+    let (body_style, body) = if args.len() == 4 {
+        match style_entity_metrics(m, &args[3]) {
+            Ok((entity, metrics)) => (entity, metrics),
+            Err(f) => return f,
+        }
+    } else {
+        (
+            vocab.style_body,
+            crate::render::font::bundled_metrics("body", DOC_BODY_SIZE),
+        )
     };
     let blocks = match doc_blocks(m, &doc, &vocab) {
         Ok(b) => b,
@@ -7345,7 +7389,7 @@ pub fn ui_doc_view(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
     };
     let mut children = Vec::new();
     let mut y = 0.0;
-    let layout = doc_layout();
+    let layout = doc_layout(body, body_style);
     for (i, block) in blocks.iter().enumerate() {
         if i > 0 {
             y += layout.gap;

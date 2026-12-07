@@ -11019,7 +11019,9 @@ ui.doc.style.underline(
 ui.doc.view(
     db.doc([
         text.para([
-            "The standard doc view: ",
+            "The standard doc view, overloaded by arity (the ",
+            text.link(ord.lt()),
+            " precedent): ",
             text.code("ui.doc.view(out, doc, width)"),
             " lays a normalized document (the block list -- callers lift bare strings with ",
             text.link(text.of()),
@@ -11027,7 +11029,15 @@ ui.doc.view(
             text.code("ui.section"),
             " per block (",
             text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
-            "'s pinned sentence), lines broken by the wrap rule extended to runs -- the block flattens to (grapheme, role) pairs, words split on spaces of the concatenated text, each line re-merges into same-role fragments."
+            "'s pinned sentence), lines broken by the wrap rule extended to runs -- the block flattens to (grapheme, role) pairs, words split on spaces of the concatenated text, each line re-merges into same-role fragments. The 4-arg form, ",
+            text.code("ui.doc.view(out, doc, width, body_style)"),
+            ", replaces the body role's style and layout metrics with the parameter's -- strict ",
+            text.link(font.measure()),
+            " resolution (a non-entity style, a dangling face ref, or a missing face/size attr throws), the block gaps and item indents recomputed from the parameter's line height by the same formulas; code and links keep the table's styles, the underline and marker are unchanged, em/strong stay identity -- while the 3-arg form delegates with ",
+            text.code("ui.doc.style.body()"),
+            " (",
+            text.link("adr/0091-doc-view-body-style.md", ["ADR-0091"]),
+            ")."
         ])
         text.para([
             "The role-to-style table is glossary data (",
@@ -11045,6 +11055,17 @@ ui.doc.view(
 
     test()::
         ui.doc.view(tree, [text.para(["hi there"])], 80.0)
+        ui.section(props, [sec]) = tree
+        map.get(ok(ui.size(80.0, 12.0)), props, ui.section.size())
+        ui.section(_, [frag]) = sec
+        ui.text(_, "hi there") = frag
+        ui.doc.view(styled, [text.para(["hi there"])], 80.0, ui.style.button.label())
+        ui.section(props4, [sec4]) = styled
+        map.get(ok(ui.size(80.0, 16.0)), props4, ui.section.size())
+        ui.section(_, [frag4]) = sec4
+        ui.text(frag_props, "hi there") = frag4
+        map.get(ok(st), frag_props, ui.text.style())
+        test.eq(ui.style.button.label(), st)
     end
 )
 

@@ -1777,6 +1777,74 @@ demo.doc(
     end
 )
 
+// The styled variant (ADR-0091): demo.doc's render clause with the doc
+// view's 4-arg body-style form -- the gallery depicts the parameter variant
+// the font gallery's specimen rows ride.
+demo.doc.styled(
+    db.id("01a24ebb-7514-756e-b223-5611449093a1")
+    db.doc([
+        text.para([
+            "The styled document morph's view (",
+            text.link("adr/0091-doc-view-body-style.md", ["ADR-0091"]),
+            "): ",
+            text.link(demo.doc()),
+            "'s card with the doc view's body-style parameter -- the body role laid out in ",
+            text.link(ui.style.button.label()),
+            " (the headline face at its native 1x) instead of the role table's body style. The font gallery specimen's wrap mechanic, depicted where the parameter variants live."
+        ])
+    ])
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.value(), doc)
+        db.datom(morph, ui.morph.size(), size(w, h))
+        ui.doc.view(rendered, doc, w - 16.0, ui.style.button.label())
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(0.0, 0.0)
+                    ui.rect.size() => ui.size(w, h)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(8.0, 8.0)
+                        ui.section.size() => ui.size(w - 16.0, h - 16.0)
+                    },
+                    [rendered]
+                )
+            ]
+        )
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.value(), [text.para(["hi there"])]]
+            [m, ui.morph.size(), size(80.0, 60.0)]
+        ])
+        db.datom(demo.doc.styled(), ui.view.render(), clause)
+        apply([tree, m], clause)
+        ui.section(_, tkids) = tree
+        tkids = [card, wrapper]
+        ui.section(wprops, wkids) = wrapper
+        map.get(ok(ui.size(64.0, 44.0)), wprops, ui.section.size())
+        wkids = [rendered]
+        ui.section(bprops, bkids) = rendered
+        map.get(ok(ui.size(64.0, 16.0)), bprops, ui.section.size())
+        bkids = [psec]
+        ui.section(_, els) = psec
+        els = [frag]
+        ui.text(fprops, "hi there") = frag
+        map.get(ok(st), fprops, ui.text.style())
+        test.eq(ui.style.button.label(), st)
+    end
+)
+
 demo.shape(
     db.id("01a20a17-7f8c-7667-8b7c-b5849a5e66be")
     db.doc([
@@ -3659,6 +3727,33 @@ demo.morph.gallery.doc.wrap(
     ui.morph.value([
         text.para([
             "One long paragraph, wrapped: documents lay their blocks out at the morph's measured width, greedy over the concatenated text, re-merging same-role fragments per line -- the same published functions the view code computes layout from, so a golden tests exactly the claim the view relies on."
+        ])
+    ])
+)
+
+demo.morph.gallery.doc.styled(
+    db.id("01a24ebb-7514-756e-b223-5612b4413524")
+    db.doc([
+        text.para([
+            "The styled variant morph: a ",
+            text.link(demo.doc.styled()),
+            " card on the doc gallery board -- the doc view's body-style parameter (",
+            text.link("adr/0091-doc-view-body-style.md", ["ADR-0091"]),
+            ") depicted, the wrap mechanic the font gallery's specimen rows ride."
+        ])
+    ])
+    ui.morph.view(demo.doc.styled())
+    ui.morph.position(point(272.0, 472.0))
+    ui.morph.size(size(232.0, 160.0))
+    ui.morph.parent(demo.board.gallery.doc())
+    ui.morph.value([
+        text.heading(["The styled variant"])
+        text.para([
+            "This document wraps in the button label's style -- the headline face at its native 1x, not the body table's. The body-style parameter (",
+            text.link("adr/0091-doc-view-body-style.md", ["ADR-0091"]),
+            ") is the font gallery specimen's wrap mechanic: one ",
+            text.code("ui.doc.view"),
+            " argument from the default."
         ])
     ])
 )

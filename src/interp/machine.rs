@@ -2022,8 +2022,12 @@ impl Machine {
             // db.doc structured text laid out as an element tree — one
             // section per block (browser.md's pinned sentence), the wrap
             // rule extended to runs, styles resolved from the ui.doc.style.*
-            // role table at draw time.
+            // role table at draw time. Overloaded by arity (the ord.lt
+            // precedent, ADR-0091): the 4-arg form takes the body role's
+            // style parameter (strict style_metrics resolution), the 3-arg
+            // form delegates with ui.doc.style.body().
             ("ui.doc.view", 3) => builtins::ui_doc_view(self, args, cont),
+            ("ui.doc.view", 4) => builtins::ui_doc_view(self, args, cont),
             ("parser.succeed", 2) => builtins::parser_succeed(self, args, cont),
             ("parser.fail", 2) => builtins::parser_fail(self, args, cont),
             ("parser.literal", 2) => builtins::parser_literal(self, args, cont),
