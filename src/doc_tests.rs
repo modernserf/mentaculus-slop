@@ -1622,9 +1622,13 @@ fn glossary_entry_count() {
     // command, the mode.set shape), and ui.style.background (the backdrop
     // style) join; ui.board.theme retires outright with the ownership
     // move -- the driver reads the root prop off the screen singleton
+    // 1 more for the screenshot-setup workstream (ADR-0101): test.setup
+    // (the carrier's presentation-context clauses -- the pun on
+    // test.screenshot rejected by constraint.one, the separate attr the
+    // documented fallback)
     assert_eq!(
         entries.len(),
-        524,
+        525,
         "glossary entry count changed; update this test deliberately"
     );
 }

@@ -9775,15 +9775,36 @@ test.screen(
     end
 )
 
+test.setup(
+    db.id("01a252c8-d896-7d25-3c7a-85d34d687f1c")
+    db.doc([
+        text.para([
+            "Screenshot setup: a clause-valued attr on a manifest carrier -- the presentation context the carrier's goldens render under (",
+            text.link("adr/0101-screenshot-setup.md", ["ADR-0101"]),
+            "). The head's first slot is the golden path it sets up (a ground string -- the unification the runner applies is equality, so a multi-golden carrier keys one setup per golden and none leaks into another's); the second slot binds the carrier, so the body completes any subject-open command against it -- the ",
+            text.code("db.command"),
+            " gesture-context precedent, the runner the click. The runner applies every setup whose path matches the golden on the carrier's fresh render session before rendering it -- database state the render reads, so a ",
+            text.code("ui.screen.set_theme"),
+            " setup flips the palette the compositor resolves at draw time. No cardinality constraint: an entity may carry one setup per golden path."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(predicate())
+)
+
 test.screenshot(
     db.id("01a1f02b-1fe5-7088-a294-e2f7241d69bd")
     db.doc([
         text.para([
-            "Screenshot manifest: an entity carrying this attr names one golden screenshot -- the value is the repository path its rendered bytes are blessed at. The carrier is a demo morph -- the runner renders its view invocation in isolation (the tree in a root section at the morph's size, themed from the parent board: the frameless frame content) -- a gallery board (",
+            "Screenshot manifest: an entity carrying this attr names one golden screenshot -- the value is the repository path its rendered bytes are blessed at. The carrier is a demo morph -- the runner renders its view invocation in isolation (the tree in a root section at the morph's size, themed from the screen singleton: the frameless frame content) -- a gallery board (",
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
             "), which the runner presents and renders through the driver assembly path with the viewport chrome suppressed (the board page alone, the golden's canvas the board's derived extent) -- or the demo's screen singleton, which the runner renders whole: chrome and presented board both, the golden's canvas the stored viewport. Not stdlib vocabulary: the manifest is data for the Rust screenshot runner, which scans the datoms, renders each carrier, emits the element tree as protocol messages (",
             text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
-            "), paints at the pinned golden scale, and byte-compares against the stored file. Bless with ",
+            "), paints at the pinned golden scale, and byte-compares against the stored file. A carrier may carry ",
+            text.code("test.setup"),
+            " clauses beside the attr -- presentation context applied on the render session before the golden renders (",
+            text.link("adr/0101-screenshot-setup.md", ["ADR-0101"]),
+            "). Bless with ",
             text.code("render-demo --bless"),
             "; the tracked goldens live under docs/screenshots/."
         ])
@@ -14558,7 +14579,7 @@ ui.screen.layer.board(
             text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
             "). Hidden (",
             text.link(ui.screen.hidden()),
-            "), the plane renders empty but present -- no frames, no rings, no view invocations; the section stays so its protocol id (the client's pan anchor) never moves, and the presented board's theme still rides the root (",
+            "), the plane renders empty but present -- no frames, no rings, no view invocations; the section stays so its protocol id (the client's pan anchor) never moves, and the screen's theme still rides the root (",
             text.link("adr/0076-screen-layer-visibility.md", ["ADR-0076"]),
             ")."
         ])
@@ -15457,7 +15478,7 @@ ui.style.button(
         text.para([
             "The standard button's chrome: background fill, 1px foreground stroke, 4px rounded corners -- ",
             text.link(db.command()),
-            "'s default card, resolved against the presented board's theme at draw time like every style (",
+            "'s default card, resolved against the screen's theme at draw time like every style (",
             text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
             "). Restyling the button means editing this entity, not the view (",
             text.link(ui.doc.style.body()),
@@ -15494,7 +15515,7 @@ ui.style.card(
             text.link(db.query()),
             "; the frame-background authoring convention, ",
             text.link("adr/0057-screen-chrome-drop-shadow.md", ["ADR-0057"]),
-            " -- an unpainted frame area reads as black, so a view that wants a visible card paints one). Resolved against the presented board's theme at draw time like every style (",
+            " -- an unpainted frame area reads as black, so a view that wants a visible card paints one). Resolved against the screen's theme at draw time like every style (",
             text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
             ")."
         ])
@@ -15624,7 +15645,7 @@ ui.style.selected(
             text.link(db.query()),
             "'s highlighted row; ",
             text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
-            "). Resolved against the presented board's theme at draw time like every style (",
+            "). Resolved against the screen's theme at draw time like every style (",
             text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
             ") -- the ",
             text.code("demo.style.select"),

@@ -46,6 +46,7 @@
 //! sources compiled in at build (ADR-0056) — so a diff always means a real
 //! change.
 
+use crate::interp::builtins::value_to_term;
 use crate::interp::machine::Machine;
 use crate::render::Compositor;
 use crate::render::scene::{Caret, Color, Message, Point, Rgba, Size};
@@ -391,27 +392,98 @@ fn root_section(msgs: &[Message]) -> Result<u64, String> {
     }
 }
 
-/// Renders one manifest golden. Morph carriers go through [`emit_scene`]
-/// (canvas section: the isolated root); board carriers through
-/// [`crate::runtime::render_board`] (canvas section: the board plane, whose
-/// size is the board's derived extent); screen carriers through
-/// [`crate::runtime::render_screen`] (canvas section: the screen root, at
-/// the stored viewport). Returns the message log, the protocol id of the
-/// section whose size is the canvas, and the render's diagnostics (empty
-/// for the morph path).
-fn golden_scene(g: &Golden, m: &mut Machine) -> Result<(Vec<Message>, u64, Vec<String>), String> {
+/// Runs the carrier's setup clauses for golden `g` on the render session —
+/// the presentation context the golden renders under (ADR-0101). Every
+/// `test.setup` clause on the carrier whose head path equals `g.path`
+/// applies: the runner unifies the head's slots with the golden's path and
+/// the carrier itself, then drives the body to quiescence — database state
+/// the subsequent render reads. The head path is a ground string (the
+/// unification the runner applies is equality), so a multi-golden carrier
+/// keys one setup per golden and none leaks into another's; the second slot
+/// binds the carrier, so a body completes any subject-open command against
+/// it — the `db.command` gesture-context precedent, the runner the click.
+fn run_setups(m: &mut Machine, g: &Golden) -> Result<(), String> {
+    let attr = ident_of(m, "test.setup")?;
+    let clauses: Vec<Value> = m.checkout.attr_values(g.scene, attr);
+    for clause in clauses {
+        let (params, body, ..) =
+            crate::interp::builtins::stored_clause_body(m, &clause).map_err(|v| {
+                format!(
+                    "test.setup clause on {} is not runnable: {}",
+                    g.path,
+                    crate::interp::builtins::test_throw_detail(m, &v)
+                )
+            })?;
+        if params.len() != 2 {
+            return Err(format!(
+                "test.setup clause on {} has {} parameters (expected the golden path and the carrier)",
+                g.path,
+                params.len()
+            ));
+        }
+        // The path key: the head's first slot is a ground string, so the
+        // unification the runner applies is equality — a variable or
+        // non-string slot would match every golden of the carrier (the
+        // leak the path key exists to prevent), so it is rejected loudly.
+        let crate::interp::ir::Term::Str(key) = &params[0] else {
+            return Err(format!(
+                "test.setup clause on {} has a non-ground-string head path (a variable would match every golden of the carrier)",
+                g.path
+            ));
+        };
+        if *key != g.path {
+            continue; // sets up another golden of this carrier
+        }
+        // The carrier slot: unify params[1] with the carrier ref, then the
+        // body — one program, driven to quiescence. Zero solutions now is a
+        // real failure (the path matched; the body or the carrier bind
+        // failed), never a silent skip.
+        let carrier = value_to_term(&Value::box_(g.scene, Vec::new()))
+            .map_err(|v| format!("the carrier ref does not lower: {v:?}"))?;
+        let mut program = vec![crate::interp::ir::Predicate::Call {
+            head: "=".to_string(),
+            args: vec![params[1].clone(), carrier],
+        }];
+        program.extend(body);
+        match m.for_each_solution(program, Vec::new()) {
+            Err(thrown) => {
+                return Err(format!(
+                    "setup for {} failed: {}",
+                    g.path,
+                    crate::interp::builtins::test_throw_detail(m, &thrown)
+                ));
+            }
+            Ok(entries) if entries.is_empty() => {
+                return Err(format!("setup for {} had no solutions", g.path));
+            }
+            Ok(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// Renders one manifest golden on a **fresh session**: a template-machine
+/// clone (the same disk content the manifest scan read), the carrier's
+/// setups for this golden applied first, then the render — a setup can
+/// never leak into another golden's session (ADR-0101). Morph carriers go
+/// through [`emit_scene`] (canvas section: the isolated root); board
+/// carriers through [`crate::runtime::render_board`] (canvas section: the
+/// board plane, whose size is the board's derived extent); screen carriers
+/// through [`crate::runtime::render_screen`] (canvas section: the screen
+/// root, at the stored viewport). Returns the message log, the protocol id
+/// of the section whose size is the canvas, and the render's diagnostics
+/// (empty for the morph path).
+fn golden_scene(g: &Golden) -> Result<(Vec<Message>, u64, Vec<String>), String> {
+    let mut session = crate::glossary::template_machine();
+    run_setups(&mut session, g)?;
     match g.carrier {
         Carrier::Morph => {
-            let msgs = emit_scene(m, g.scene)?;
+            let msgs = emit_scene(&mut session, g.scene)?;
             let root = root_section(&msgs)?;
             Ok((msgs, root, Vec::new()))
         }
-        Carrier::Board => {
-            crate::runtime::render_board(crate::glossary::template_machine(), g.scene)
-        }
-        Carrier::Screen => {
-            crate::runtime::render_screen(crate::glossary::template_machine(), g.scene)
-        }
+        Carrier::Board => crate::runtime::render_board(session, g.scene),
+        Carrier::Screen => crate::runtime::render_screen(session, g.scene),
     }
 }
 
@@ -425,7 +497,7 @@ pub fn check_goldens(bless: bool) -> Result<Vec<String>, String> {
     let goldens = manifest(&mut m)?;
     let mut report = Vec::new();
     for g in &goldens {
-        let (msgs, canvas_section, diagnostics) = golden_scene(g, &mut m)?;
+        let (msgs, canvas_section, diagnostics) = golden_scene(g)?;
         for line in diagnostics {
             report.push(format!("{}: view runtime: {}", g.path, line.trim_end()));
         }
@@ -496,7 +568,7 @@ pub fn render_eyeball(path: &str) -> Result<(), String> {
         .into_iter()
         .next()
         .ok_or("the manifest is empty")?;
-    let (msgs, canvas_section, diagnostics) = golden_scene(&golden, &mut m)?;
+    let (msgs, canvas_section, diagnostics) = golden_scene(&golden)?;
     let mut comp = Compositor::new();
     comp.apply_log(&msgs);
     for w in comp.take_warnings() {
@@ -536,6 +608,7 @@ mod tests {
         assert_eq!(
             goldens.iter().map(|g| g.path.as_str()).collect::<Vec<_>>(),
             vec![
+                "docs/screenshots/demo-dark.png",
                 "docs/screenshots/demo.png",
                 "docs/screenshots/gallery/bitmap.png",
                 "docs/screenshots/gallery/button.png",
@@ -557,6 +630,7 @@ mod tests {
         // boards (ADR-0065; the pretty board ADR-0077's, the font board
         // ADR-0078's)
         let names = [
+            ("ui.screen.root", Carrier::Screen),
             ("demo.morph.graphics.gallery", Carrier::Morph),
             ("demo.board.gallery.bitmap", Carrier::Board),
             ("demo.board.gallery.button", Carrier::Board),
@@ -594,7 +668,7 @@ mod tests {
             .into_iter()
             .find(|g| g.carrier == Carrier::Board)
             .expect("the manifest carries the gallery board");
-        let (msgs, plane, diagnostics) = golden_scene(&golden, &mut m).expect("board renders");
+        let (msgs, plane, diagnostics) = golden_scene(&golden).expect("board renders");
         assert!(
             diagnostics.is_empty(),
             "board render diagnostics: {diagnostics:?}"
@@ -621,30 +695,23 @@ mod tests {
 
     #[test]
     fn screen_carriers_render_the_whole_screen() {
-        // test.screenshot on the screen singleton (ADR-0065): the
-        // discriminator is ui.screen.size — a screen attr no morph or board
-        // carries — and the render is the full driver screen, chrome and
-        // presented board both, the canvas the stored viewport
+        // the screen singleton is the manifest's screen carrier (ADR-0065's
+        // kind, ADR-0101's first instance): the discriminator is
+        // ui.screen.size — a screen attr no morph or board carries — and
+        // the render is the full driver screen, chrome and presented board
+        // both, the canvas the stored viewport, with the carrier's setup
+        // clause applied first (the dark theme — the golden's reason for
+        // existing)
         let mut m = demo_machine();
         let screen = ident_of(&m, "ui.screen.root").expect("ui.screen.root ident");
-        let attr = ident_of(&m, "test.screenshot").expect("test.screenshot ident");
-        m.transact(
-            vec![(
-                crate::db::Op::Assert,
-                screen,
-                attr,
-                Value::string("docs/screenshots/screen.png".into()),
-            )],
-            Value::string("screen carrier test".into()),
-        )
-        .expect("the carrier commits");
         let golden = manifest(&mut m)
             .expect("manifest solves")
             .into_iter()
             .find(|g| g.scene == screen)
             .expect("the screen carrier is scanned");
         assert_eq!(golden.carrier, Carrier::Screen);
-        let (msgs, root, diagnostics) = golden_scene(&golden, &mut m).expect("the screen renders");
+        assert_eq!(golden.path, "docs/screenshots/demo-dark.png");
+        let (msgs, root, diagnostics) = golden_scene(&golden).expect("the screen renders");
         assert!(
             diagnostics.is_empty(),
             "screen render diagnostics: {diagnostics:?}"
@@ -665,13 +732,25 @@ mod tests {
         );
         comp.paint(canvas, GOLDEN_SCALE);
         assert!(comp.take_warnings().is_empty(), "no compositor warnings");
+        // the setup ran: the backdrop is the dark theme's background slot,
+        // not the classic white (an exposed device pixel in the viewport's
+        // top-left — no morph, no chrome, backdrop only)
+        let fb = comp.paint(canvas, GOLDEN_SCALE);
+        assert_eq!(
+            fb.pixel(2, 2),
+            Some([0, 0, 0, 255]),
+            "the setup flipped the screen to demo.theme.dark before the render"
+        );
     }
 
     #[test]
     fn emitted_golden_paints_clean() {
         let mut m = demo_machine();
-        let golden = manifest(&mut m).expect("manifest solves").remove(0);
-        assert_eq!(golden.path, "docs/screenshots/demo.png");
+        let golden = manifest(&mut m)
+            .expect("manifest solves")
+            .into_iter()
+            .find(|g| g.path == "docs/screenshots/demo.png")
+            .expect("the manifest carries the gallery morph");
         let msgs = emit_scene(&mut m, golden.scene).expect("golden emits");
         // theme first, then the root section as the first translation (id 1)
         assert!(matches!(msgs.first(), Some(Message::SetTheme(_))));
@@ -699,8 +778,13 @@ mod tests {
     fn emission_and_paint_are_deterministic() {
         let mut m1 = demo_machine();
         let mut m2 = demo_machine();
-        let a = manifest(&mut m1).expect("manifest solves").remove(0);
-        let b = manifest(&mut m2).expect("manifest solves").remove(0);
+        let pick = |g: &mut Vec<Golden>| {
+            g.retain(|g| g.carrier == Carrier::Morph);
+            g.remove(0)
+        };
+        let a = pick(&mut manifest(&mut m1).expect("manifest solves"));
+        let b = pick(&mut manifest(&mut m2).expect("manifest solves"));
+        assert_eq!(a.scene, b.scene, "the same morph golden, both loads");
         let msgs_a = emit_scene(&mut m1, a.scene).expect("emits");
         let msgs_b = emit_scene(&mut m2, b.scene).expect("emits");
         assert_eq!(msgs_a, msgs_b, "ids are per-load, but two loads agree");

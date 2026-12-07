@@ -2696,6 +2696,11 @@ ui.screen.root(
     ui.screen.theme(demo.theme.classic())
     ui.screen.board(demo.board())
     ui.screen.history([[demo.board()], 0])
+    test.screenshot("docs/screenshots/demo-dark.png")
+    test.setup("docs/screenshots/demo-dark.png", carrier)::
+        ui.view.complete(full, ui.screen.set_theme(demo.theme.dark()), db.command.batch(), carrier)
+        db.command.execute(_, full)
+    end
 )
 
 demo.board(
