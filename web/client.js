@@ -13,12 +13,7 @@
 
 'use strict';
 
-// The rasterizer zooms by an integer — device pixels per logical pixel in
-// the framebuffer (the paint seam's scale parameter is a u32). The display
-// downsamples the framebuffer 2:1, so the on-screen scaling factor is half
-// of the previous straight 3× render: PAINT_SCALE / 2 = 1.5.
-const PAINT_SCALE = 3;
-const DISPLAY_SCALE = PAINT_SCALE / 2;
+const PAINT_SCALE = 2;
 
 const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d');
@@ -256,10 +251,8 @@ function paint() {
   canvas.height = Math.round(h * PAINT_SCALE);
   const pixels = comp.paint(w, h, PAINT_SCALE);
   if (!pixels.length) return;
-  // The 2:1 display downsample: the backing store stays the 3× rasterizer
-  // output; the CSS size halves it onto the screen.
-  canvas.style.width = `${Math.round(w * DISPLAY_SCALE)}px`;
-  canvas.style.height = `${Math.round(h * DISPLAY_SCALE)}px`;
+  canvas.style.width = `${w * PAINT_SCALE}px`;
+  canvas.style.height = `${h * PAINT_SCALE}px`;
   const img = new ImageData(
     new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.length),
     canvas.width,
@@ -559,8 +552,8 @@ window.addEventListener('blur', () => setSpring(false));
 let sessionUp = false;
 function reportViewport() {
   if (!sessionUp) return;
-  const w = Math.max(160, Math.floor((window.innerWidth - 32) / DISPLAY_SCALE));
-  const h = Math.max(120, Math.floor((window.innerHeight - 96) / DISPLAY_SCALE));
+  const w = Math.max(160, Math.floor((window.innerWidth - 32) / PAINT_SCALE));
+  const h = Math.max(120, Math.floor((window.innerHeight - 96) / PAINT_SCALE));
   worker.port.postMessage({ type: 'resize', w, h });
 }
 window.addEventListener('resize', reportViewport);
