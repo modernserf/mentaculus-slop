@@ -63,6 +63,8 @@ Morph-side params are extra data (the `db.command.view.label` model): the query 
 
 Both standard views complete values against a clause attr with the same arity arithmetic, so the walk becomes one predicate: `ui.view.complete(out, value, attr, morph)` — pass the value through when complete, prepend `ui.screen.of`'s screen when subject-open, throw `db.error.type_mismatch` when the value is neither or when its head implements no such clause. `db.command.view`'s completion clause shrinks onto it (behavior pinned by the button's existing test), and `db.query.view`'s render and handler share it. The "+1 complete, +2 subject-open" rule is uniform because both clause attrs carry a leading engine-facing slot (`batch`, `row`).
 
+> **Amendment (2026-12-07, [ADR-0093](0093-view-punning.md)):** decision 4's `db.query.view` merged into the `db.query` schema entity — the second pun on the ident, one name now covering the planned unit, the stored-query schema, and the default listing view — and the morph-side attrs re-named one hop shallower: `db.query.filter`/`db.query.limit`/`db.query.label`/`db.query.select`. The pipeline and the `ui.view.complete` factoring are unchanged.
+
 ## Consequences
 
 **Easier:**

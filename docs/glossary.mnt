@@ -371,10 +371,8 @@ bitmap(
             text.code("ui.image"),
             " the renderer."
         ])
-            text.para([
-            "The standard read-only view of a ",
-            text.code("bitmap"),
-            " value: the morph's ",
+        text.para([
+            "The default view of a bitmap is the image itself: the morph's ",
             text.code("ui.morph.value"),
             " renders as one ",
             text.code("ui.image"),
@@ -1555,7 +1553,7 @@ db.command(
             text.code("db.command.execute(tx, cmd)"),
             " expands and commits through the reserved ",
             text.code("db.command.commit"),
-            ", whose transaction stamps the box itself. The subject is the box's first item (ADR-0006's subject-first) -- the slot a context-supplying view leaves open and completes at gesture time."
+            ", whose transaction stamps the box itself."
         ])
         text.para([
             "The default view of a command is a button, which executes the command on click. The render draws the labeled card (",
@@ -4066,14 +4064,10 @@ db.query(
             text.code("ui.event"),
             " convention): the two-item call form is the planned unit, the 0-item box the entity ref, the membership datom the schema reading -- the builtin table dispatches the call while the schema machinery reads the datoms, both off the one reserved id."
         ])
-                text.para([
-            "The standard query view: a view of a ",
-            text.link(db.query()),
-            " value -- the morph's ",
+        text.para([
+            "The default view of a query is its listing: the morph's ",
             text.code("ui.morph.value"),
-            " is the stored query a render runs (",
-            text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
-            "). The render completes a subject-open query with ",
+            " is the stored query a render runs. The render completes a subject-open query with ",
             text.code("ui.screen.of"),
             "'s screen (",
             text.link(ui.view.complete()),
@@ -7091,9 +7085,7 @@ repl.session(
             "The binding environment is SWI-style: each submitted goal is seeded by unifying the env's bindings into its same-named variables, and each accepted solution's ground bindings update the env -- taking a solution by pressing enter again is accepting its bindings. Rebinding against a conflicting binding fails (unification). A presented session is shared state: every window showing it sees the same line."
         ])
         text.para([
-            "The standard REPL view: a view of a ",
-            text.link(repl.session()),
-            " value -- the morph's ",
+            "The default view of a session is the REPL itself: the morph's ",
             text.code("ui.morph.value"),
             " is the session whose transcript it shows and whose input line it edits (",
             text.link("adr/0062-repl-session.md", ["ADR-0062"]),
@@ -11501,18 +11493,18 @@ ui.font(
             " entities -- bitmaps, editable through the ordinary command flow."
         ])
         text.para([
-            "The ident is one in both roles, the ",
+            "The ident is one in three roles, the ",
             text.link(bitmap.encoding()),
-            " pun: the family schema and the instance's family-reference attr. Styles reference instances, never families -- ",
+            " pun: the family schema, the instance's family-reference attr, and this default view (",
+            text.link("adr/0093-view-punning.md", ["ADR-0093"]),
+            "). Styles reference instances, never families -- ",
             text.link(ui.style.font_face()),
             " -- so the family exists for grouping (the specimen view enumerates a family's instances; ",
             text.code("ui.font.default"),
             " names a canonical cut where one exists)."
         ])
         text.para([
-            "The default view is a specimen: a view of one ",
-            text.link(ui.font()),
-            " family -- the face set's own self-presentation (",
+            "The default view of a family is a specimen -- the face set's own self-presentation (",
             text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
             " decision 5). The morph's ",
             text.code("ui.morph.value"),
@@ -11653,20 +11645,20 @@ ui.font.instance(
             " decision 2)."
         ])
         text.para([
-            "The ident is one in both roles, the ",
+            "The ident is one in three roles, the ",
             text.link(bitmap.encoding()),
-            " pun: the instance schema and the ",
+            " pun: the instance schema, the ",
             text.link(ui.font.character()),
-            " entity's instance-reference attr. Styles reference instances (",
+            " entity's instance-reference attr, and this default view (",
+            text.link("adr/0093-view-punning.md", ["ADR-0093"]),
+            "). Styles reference instances (",
             text.link(ui.style.font_face()),
             "), and the engine-side face table -- the derived layout half -- reads one of these per referenced instance (",
             text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
             " decision 3)."
         ])
         text.para([
-            "The default view is a character table: a view of one ",
-            text.link(ui.font.instance()),
-            " -- the glyph-aware shape of ",
+            "The default view of an instance is a character table -- the glyph-aware shape of ",
             text.link(db.entity()),
             " (",
             text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
@@ -16812,7 +16804,7 @@ value(
             "."
         ])
         text.para([
-            "The standard value: a view of any value -- the universal sibling of ",
+            "The default view of a value is the value itself: the universal sibling of ",
             text.link(db.entity()),
             " and the schema-specific views (",
             text.link(db.query()),

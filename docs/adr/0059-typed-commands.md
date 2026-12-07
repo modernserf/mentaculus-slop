@@ -96,6 +96,8 @@ Landing the vocabulary surfaced a latent engine defect: the loader compiles clau
 
 Fix: `scoped(n)` occupies a disjoint id space (the high bit set), idempotent so the value encoding's decode round-trips the stored id exactly. Stored varrefs can never alias a running task's variables; `call_clause`'s alpha-renaming discipline is unchanged; the loader's reproducible-numbering property (identical text → identical stored values) is preserved. This is the prototype's "counter vs uuid" decision point (the VarId doc's stated follow-up) settled for the stored-vs-live axis.
 
+> **Amendment (2026-12-07, [ADR-0093](0093-view-punning.md)):** decision 4's `db.command.view` merged into the `db.command` schema entity itself — a schema entity is its own default view — and its `db.command.view.label` extra data moved into the schema namespace as `db.command.label`. The decision's mechanics (the batch clause, the executor, subject-open completion at gesture time) are unchanged; only the names moved, one namespace shallower.
+
 ## Consequences
 
 **Easier:**

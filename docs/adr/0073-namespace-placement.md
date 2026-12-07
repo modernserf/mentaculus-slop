@@ -50,6 +50,10 @@ The complete mapping (sixty-four entries across four families, plus the four min
 
 Rejected: widget names per view (`db.command.button`, `db.query.list`, `test.runner`) — individually prettier, but the uniform role marker is the point; it is what makes compatibility name-legible and the view entities queryable as a `*.view` family once 3.6 lands. Keeping `view.*` and moving only the spatial families — leaves the role/subject conflation in place. A separate top-level presentation family (`space`, `desk`) for morph/board/screen — a fifth top-level family for concepts that exist only on screen, when `ui` as umbrella is the honest grouping and ADR-0047 makes it free.
 
+## Amendment (2026-12-07, ADR-0093)
+
+Decision 2's `.view` suffix is superseded for the **default** views by [ADR-0093](0093-view-punning.md) — a schema entity is its own default view, so the suffixed entities (`db.command.view`, `db.query.view`, `db.entity.view`, `repl.session.view`, `bitmap.view`, and ADR-0077/0078's `value`/`ui.font` views) merged into their schema entries and their extra-data attrs moved one namespace shallower (`db.command.label`, `bitmap.scale`). The suffix rule stands for views that are not a subject's default, and `test.view` keeps its name — `test` is an attr, not a schema, so there is nothing to pun. Decision 1 (role vocabulary under `ui`) and decision 4 (demo names are content names) are untouched.
+
 ## Consequences
 
 Placement now carries the documentation weight namespaces were always meant to (ADR-0047's "families are already the grouping"): the command story is one family (`db.command`, its executor, and the button that executes it), the query story another, the test story a third, and the compatibility handshake between a morph's value and its view is legible in two idents instead of an ADR cross-reference. The doc-view anomaly is regularized — `ui.doc.*` was the shape the rest of the standard views now follow, relocated. New vocabulary has a placement rule instead of a judgment call.
