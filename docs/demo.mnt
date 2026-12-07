@@ -115,27 +115,6 @@ demo.style.grip(
     ui.style.fill_pattern(demo.pattern.gray50())
 )
 
-demo.style.disabled(
-    db.id("01a1f02b-1fe5-7088-a294-e2f009b003e1")
-    db.doc([
-        text.para([
-            "The disabled control's chrome: background fill modulated by the 50% gray pattern, 1px tone stroke -- what a control renders instead of the card when its action is unavailable, the captureless-disabled convention (a disabled control's sections carry no ",
-            text.code("ui.section.capture()"),
-            " prop, so routing never addresses them -- ",
-            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            "'s strict capture-or-nothing; ",
-            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
-            "'s back/forward chrome the first consumer). Not stdlib vocabulary: ",
-            text.code("demo.*"),
-            " entities are the renderer demo scene's data."
-        ])
-    ])
-    db.schema(ui.rect.style())
-    ui.style.stroke_color(color.tone())
-    ui.style.stroke_width(1.0)
-    ui.style.fill_color(color.background())
-    ui.style.fill_pattern(demo.pattern.gray50())
-)
 
 demo.style.mark(
     db.id("01a2400a-0000-7000-8000-0000000000d4")
@@ -796,55 +775,23 @@ demo.inspector.toggle(
             text.link("adr/0083-inspector-ladder-pane.md", ["ADR-0083"]),
             "): ",
             text.code("demo.inspector.toggle(sec, label, x, y, w, marked)"),
-            " -- a 20-pixel card carrying the label at ",
-            text.code("ui.style.button.label"),
-            " and capturing the click whether marked or not (both states switch the mode; the captureless-disabled convention is for actions, not for the mode toggle). The active state's mark is a 4x8 filled tab in ",
-            text.code("demo.style.mark"),
-            " beside the label -- the ASCII-art asterisk, a paint decision computed from the mode like every chrome state."
+            " -- the mode tier's two 20-pixel cards on the ",
+            text.link(ui.button.toggle()),
+            " preset (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "), marked the ok()/fail() value the caller computes from the mode. The preset always captures the click -- both states switch the mode; the captureless-disabled convention is for actions, not for the mode toggle. The active state's mark is the preset's ",
+            text.code("ui.button.toggle.style.mark"),
+            " tab beside the label -- the ASCII-art asterisk, a paint decision computed from the mode like every chrome state."
         ])
     ])
     db.schema(predicate())
 
     [sec, label, x, y, w, marked]::
-        try marked = ok()
-        then
-            kids = [
-                ui.rect({
-                    ui.rect.position() => ui.position(2.0, 2.0)
-                    ui.rect.size() => ui.size(w - 4.0, 16.0)
-                    ui.rect.style() => demo.style.card()
-                })
-                ui.rect({
-                    ui.rect.position() => ui.position(4.0, 6.0)
-                    ui.rect.size() => ui.size(4.0, 8.0)
-                    ui.rect.style() => demo.style.mark()
-                })
-                ui.text({
-                    ui.text.position() => ui.position(12.0, 2.0)
-                    ui.text.style() => ui.style.button.label()
-                }, label)
-            ]
-        else
-            kids = [
-                ui.rect({
-                    ui.rect.position() => ui.position(2.0, 2.0)
-                    ui.rect.size() => ui.size(w - 4.0, 16.0)
-                    ui.rect.style() => demo.style.card()
-                })
-                ui.text({
-                    ui.text.position() => ui.position(4.0, 2.0)
-                    ui.text.style() => ui.style.button.label()
-                }, label)
-            ]
-        end
-        sec = ui.section(
-            {
-                ui.section.position() => ui.position(x, y)
-                ui.section.size() => ui.size(w, 20.0)
-                ui.section.capture() => ui.capture({ui.event.click()})
-            },
-            kids
-        )
+        ui.button.toggle(sec, {
+            ui.button.position() => ui.position(x, y)
+            ui.button.width() => w
+            ui.button.marked() => marked
+        }, label)
     end
 )
 
@@ -1807,7 +1754,7 @@ demo.doc.styled(
             "): ",
             text.link(demo.doc()),
             "'s card with the doc view's body-style parameter -- the body role laid out in ",
-            text.link(ui.style.button.label()),
+            text.link(ui.button.label.style()),
             " (the headline face at its native 1x) instead of the role table's body style. The font gallery specimen's wrap mechanic, depicted where the parameter variants live."
         ])
     ])
@@ -1816,7 +1763,7 @@ demo.doc.styled(
     ui.view.render(tree, morph)::
         db.datom(morph, ui.morph.value(), doc)
         db.datom(morph, ui.morph.size(), size(w, h))
-        ui.doc.view(rendered, doc, w - 16.0, ui.style.button.label())
+        ui.doc.view(rendered, doc, w - 16.0, ui.button.label.style())
         tree = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -1859,7 +1806,7 @@ demo.doc.styled(
         els = [frag]
         ui.text(fprops, "hi there") = frag
         map.get(ok(st), fprops, ui.text.style())
-        test.eq(ui.style.button.label(), st)
+        test.eq(ui.button.label.style(), st)
     end
 )
 
@@ -2064,55 +2011,35 @@ demo.inspector.button(
         text.para([
             "One chrome button: ",
             text.code("demo.inspector.button(sec, label, x, y, w, on)"),
-            " -- a ",
-            text.code("w"),
-            "×24 card carrying the label at ",
-            text.code("ui.style.button.label"),
-            " (Headline 16px; the widths follow the labels -- home full-width 112 on its own row, back 36 and fwd 32 beside each other on the nav row, pick 32, copy 36, close 40 sharing the select actions row), enabled or not. Enabled: the section captures ",
-            text.code("{ui.event.click()}"),
-            " and renders ",
-            text.code("demo.style.card()"),
-            ". Disabled: no ",
-            text.code("ui.section.capture()"),
-            " prop at all -- event-transparent under ADR-0052's capture-or-nothing, so routing can never address it -- and ",
-            text.code("demo.style.disabled()"),
-            " for the visual cue (",
+            " -- an 18-pixel ",
+            text.link(ui.button.mini()),
+            " card at (x, y) carrying the label, the widths following the labels (nav row: home 40, back 36, fwd 32; create row: value 38, entity 42; edit row: edit 40, view as 70; actions row: pick 32, copy 36, close 40), enabled or not. Enabled: ",
+            text.link(ui.button.events()),
+            " carries ",
+            text.code("ui.capture({ui.event.click()})"),
+            " -- click-only, the frame's subtree union carrying the press, so every click the machine delivers is frame-local and the dispatch region-tests it. Disabled: the key absent -- ",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "'s captureless-disabled convention (",
             text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
-            "'s captureless-disabled convention). The chrome's buttons capture only the click -- the frame's subtree union carries the press -- so every click the machine delivers is frame-local and the dispatch region-tests it."
+            "), the ",
+            text.code("ui.button.mini.style.disabled"),
+            " chrome for the visual cue."
         ])
     ])
     db.schema(predicate())
 
     [sec, label, x, y, w, on]::
         try on = ok()
-        then
-            props = {
-                ui.section.position() => ui.position(x, y)
-                ui.section.size() => ui.size(w, 24.0)
-                ui.section.capture() => ui.capture({ui.event.click()})
-            }
-            st = demo.style.card()
-        else
-            props = {
-                ui.section.position() => ui.position(x, y)
-                ui.section.size() => ui.size(w, 24.0)
-            }
-            st = demo.style.disabled()
+        then ui.button.mini(sec, {
+                ui.button.position() => ui.position(x, y)
+                ui.button.width() => w
+                ui.button.events() => ui.capture({ui.event.click()})
+            }, label)
+        else ui.button.mini(sec, {
+                ui.button.position() => ui.position(x, y)
+                ui.button.width() => w
+            }, label)
         end
-        sec = ui.section(
-            props,
-            [
-                ui.rect({
-                    ui.rect.position() => ui.position(3.0, 4.0)
-                    ui.rect.size() => ui.size(w - 6.0, 16.0)
-                    ui.rect.style() => st
-                })
-                ui.text({
-                    ui.text.position() => ui.position(4.0, 4.0)
-                    ui.text.style() => ui.style.button.label()
-                }, label)
-            ]
-        )
     end
 )
 
@@ -2333,13 +2260,13 @@ demo.inspector(
         backkids = [brect, _]
         ui.rect(brprops) = brect
         map.get(ok(bstyle), brprops, ui.rect.style())
-        test.eq(demo.style.disabled(), bstyle)
+        test.eq(ui.button.mini.style.disabled(), bstyle)
         ui.section(fwdprops, fwdkids) = fwd1
         test.fail(map.get(ok(anycap2), fwdprops, ui.section.capture()))
         fwdkids = [frect, _]
         ui.rect(frprops) = frect
         map.get(ok(fstyle), frprops, ui.rect.style())
-        test.eq(demo.style.disabled(), fstyle)
+        test.eq(ui.button.mini.style.disabled(), fstyle)
         ui.section(pickprops0, _) = pick1
         test.fail(map.get(ok(anycap0), pickprops0, ui.section.capture()))
         test.deliver(insp, ui.event.moved(ui.position(360.0, 20.0)))
@@ -3559,6 +3486,81 @@ demo.repl.session(
     repl.session.seq(0)
 )
 
+demo.gallery.preset(
+    db.id("01a2539c-3efa-71bd-8f29-761c40578b59")
+    db.doc([
+        text.para([
+            "The button gallery's preset exhibit: a view that applies one stored ",
+            text.link(ui.button.preset()),
+            " member -- the morph's ",
+            text.code("demo.gallery.preset.component"),
+            " / ",
+            text.code("demo.gallery.preset.params"),
+            " / ",
+            text.code("demo.gallery.preset.label"),
+            " extra data -- so the catalog page depicts the components themselves (the marked toggle, the disabled mini), not only ",
+            text.link(db.command()),
+            " renderings of them (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "). Static: the view carries no handle, so whatever the applied preset captures delivers nowhere -- a catalog picture, not a control (the values gallery's kinds-as-static-variants precedent)."
+        ])
+    ])
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.datom(morph, demo.gallery.preset.component(), component)
+        db.datom(morph, demo.gallery.preset.params(), params)
+        db.datom(morph, demo.gallery.preset.label(), label)
+        apply([tree, params, label], component)
+    end
+)
+
+demo.gallery.preset.component(
+    db.id("01a2539c-3efa-71bd-8f29-761d3955dd80")
+    db.doc([
+        text.para([
+            "The preset exhibit's component: the ",
+            text.link(ui.button.preset()),
+            " member the view applies (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "). The type is the schema ref -- ",
+            text.link(db.command.button_style()),
+            "'s reading."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.button.preset())
+    db.constraint(db.constraint.one())
+)
+
+demo.gallery.preset.params(
+    db.id("01a2539c-3efa-71bd-8f29-761e1df39166")
+    db.doc([
+        text.para([
+            "The preset exhibit's params map: the ",
+            text.code("ui.button.*"),
+            " keys the stored component applies -- position, width, and whatever else the member reads (the toggle's marked); an absent ",
+            text.code("ui.button.events()"),
+            " key exhibits the disabled convention."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(map())
+    db.constraint(db.constraint.one())
+)
+
+demo.gallery.preset.label(
+    db.id("01a2539c-3efa-71bd-8f29-761f97d5b1fd")
+    db.doc([
+        text.para([
+            "The preset exhibit's label: the string the stored component renders."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+
 demo.board.gallery.button(
     db.id("01a2378e-0000-7000-8000-0000000000a1")
     db.doc([
@@ -3567,7 +3569,11 @@ demo.board.gallery.button(
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
             "): the components catalog's first board -- one morph per parameter variant of ",
             text.link(db.command()),
-            ", the board itself the screenshot manifest's first board carrier (the golden renders the board page alone, its canvas the board's derived extent, the viewport chrome out of the frame). Reached from home's buttons link; the gallery's own first button presents the way back."
+            ", then the preset components themselves (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            ") as static exhibits applied stored-data by ",
+            text.link(demo.gallery.preset()),
+            " -- the board itself the screenshot manifest's first board carrier (the golden renders the board page alone, its canvas the board's derived extent, the viewport chrome out of the frame). Reached from home's buttons link; the gallery's own first button presents the way back."
         ])
     ])
     demo.board.label("buttons")
@@ -3585,14 +3591,27 @@ demo.morph.gallery.button.caption(
     ])
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 208.0))
+    ui.morph.size(size(232.0, 248.0))
     ui.morph.parent(demo.board.gallery.button())
     ui.morph.value([
         text.heading(["db.command"])
         text.para([
             "The standard button: chrome, a label, and a command (",
             text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
-            "). Each button below depicts one parameter variant as stored data -- the label extra data present or absent, the frame size -- and each presents a board when clicked, the first the way back home."
+            "). Each button below depicts one parameter variant as stored data -- the label extra data present or absent, the frame size, the preset style -- and each presents a board when clicked, the first the way back home."
+        ])
+        text.para([
+            "The two static exhibits under the commands are the preset components themselves (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "), applied stored-data by ",
+            text.link(demo.gallery.preset()),
+            ": the marked ",
+            text.code("ui.button.toggle"),
+            " -- always live, the mark a parameter -- and the disabled ",
+            text.code("ui.button.mini"),
+            " -- no ",
+            text.code("ui.button.events()"),
+            " key, captureless and dithered."
         ])
     ])
 )
@@ -3609,7 +3628,7 @@ demo.morph.gallery.button.labeled(
         ])
     ])
     ui.morph.view(db.command())
-    ui.morph.position(point(24.0, 232.0))
+    ui.morph.position(point(300.0, 24.0))
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.gallery.button())
     ui.morph.value(ui.screen.navigate(demo.board.text(), {}))
@@ -3628,7 +3647,7 @@ demo.morph.gallery.button.fallback(
         ])
     ])
     ui.morph.view(db.command())
-    ui.morph.position(point(136.0, 232.0))
+    ui.morph.position(point(300.0, 80.0))
     ui.morph.size(size(160.0, 40.0))
     ui.morph.parent(demo.board.gallery.button())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
@@ -3644,11 +3663,81 @@ demo.morph.gallery.button.wide(
         ])
     ])
     ui.morph.view(db.command())
-    ui.morph.position(point(312.0, 232.0))
+    ui.morph.position(point(300.0, 120.0))
     ui.morph.size(size(208.0, 40.0))
     ui.morph.parent(demo.board.gallery.button())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
     db.command.label("a wider button")
+)
+
+demo.morph.gallery.button.mini(
+    db.id("01a252cc-43ed-712f-920b-26e6039a7041")
+    ui.morph.view(db.command())
+    ui.morph.position(point(300.0, 180.0))
+    ui.morph.size(size(80.0, 40.0))
+    ui.morph.parent(demo.board.gallery.button())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
+    db.command.label("tiny button")
+    db.command.button_style(ui.button.mini())
+)
+
+demo.morph.gallery.button.toggle(
+    db.id("01a2539c-3efa-71bd-8f29-7620ded4fbc5")
+    db.doc([
+        text.para([
+            "The toggle exhibit: the ",
+            text.link(ui.button.toggle()),
+            " preset marked active, applied stored-data by ",
+            text.link(demo.gallery.preset()),
+            " -- the catalog depicting the component itself (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "), the mark the ",
+            text.code("ui.button.marked"),
+            " parameter's ",
+            text.code("ok()"),
+            " reading. Static: no handle, so the always-on capture delivers nowhere."
+        ])
+    ])
+    ui.morph.view(demo.gallery.preset())
+    ui.morph.position(point(300.0, 224.0))
+    ui.morph.size(size(96.0, 24.0))
+    ui.morph.parent(demo.board.gallery.button())
+    demo.gallery.preset.component(ui.button.toggle())
+    demo.gallery.preset.params({
+        ui.button.position() => ui.position(0.0, 2.0)
+        ui.button.width() => 96.0
+        ui.button.marked() => ok()
+    })
+    demo.gallery.preset.label("select")
+)
+
+demo.morph.gallery.button.disabled(
+    db.id("01a2539c-3efa-71bd-8f29-76217b6f0edd")
+    db.doc([
+        text.para([
+            "The disabled exhibit: a ",
+            text.link(ui.button.mini()),
+            " preset with no ",
+            text.link(ui.button.events()),
+            " key -- the one disabled spelling (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "): captureless, event-transparent, the dithered ",
+            text.code("ui.button.mini.style.disabled"),
+            " chrome. Applied stored-data by ",
+            text.link(demo.gallery.preset()),
+            "."
+        ])
+    ])
+    ui.morph.view(demo.gallery.preset())
+    ui.morph.position(point(300.0, 256.0))
+    ui.morph.size(size(80.0, 22.0))
+    ui.morph.parent(demo.board.gallery.button())
+    demo.gallery.preset.component(ui.button.mini())
+    demo.gallery.preset.params({
+        ui.button.position() => ui.position(0.0, 2.0)
+        ui.button.width() => 80.0
+    })
+    demo.gallery.preset.label("disabled")
 )
 
 demo.board.gallery.doc(
@@ -5562,7 +5651,7 @@ demo.morph.gallery.font.specimen.headline(
             "'s body-style parameter at the row's width. The picked style is the referencing style at the instance's native 1x (",
             text.link(ui.font.zoom1()),
             ") -- ",
-            text.link(ui.style.button.label()),
+            text.link(ui.button.label.style()),
             ", not the 2x heading style -- so the specimen reads at its own size."
         ])
     ])

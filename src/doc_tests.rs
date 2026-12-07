@@ -1626,9 +1626,14 @@ fn glossary_entry_count() {
     // (the carrier's presentation-context clauses -- the pun on
     // test.screenshot rejected by constraint.one, the separate attr the
     // documented fallback)
+
+    // 7 more for the button presets (ADR-0102): ui.button.preset (the
+    // component-contract schema, its test attr pinning the signature and
+    // tree shape per member), the four params attrs (position, width,
+    // events, marked), the toggle preset, and its mark style
     assert_eq!(
         entries.len(),
-        525,
+        537,
         "glossary entry count changed; update this test deliberately"
     );
 }

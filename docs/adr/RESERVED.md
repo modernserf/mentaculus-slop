@@ -12,3 +12,4 @@ DESIGN.md; rows here only reserve numbers.
 | 0093-0093 | punning-docs     | 2026-12-07 |
 | 0094-0098 | repaint-perf     | 2026-12-07 |
 | 0100-0101 | screen-theme     | 2026-12-07 |
+| 0102-0102 | button-presets   | 2026-12-07 |

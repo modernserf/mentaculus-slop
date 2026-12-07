@@ -2,6 +2,7 @@
 name = "mentaculus-slop"
 version = "0.1.0"
 edition = "2024"
+default-run = "mentaculus-slop"
 
 # The platform-neutral core (ADR-0001): the bin links the rlib; the browser
 # shell's WASM core (ADR-0051) builds the cdylib for wasm32-unknown-unknown.
@@ -15,7 +16,11 @@ im = { version = "15.1.0", features = ["serde"] }
 # (src/ids.rs) constructs RFC 9562 v7 values over a raw host import, because
 # uuid's `js` randomness path crosses the boundary through wasm-bindgen's
 # externref machinery, which the hand-rolled ABI does not carry.
-uuid = { version = "1.23.3", default-features = false, features = ["std", "v5", "serde"] }
+uuid = { version = "1.23.3", default-features = false, features = [
+    "std",
+    "v5",
+    "serde",
+] }
 # The ADR-0051 shell's wire format (src/wire.rs): protocol messages and
 # events cross the wasm boundary as JSON (structured clone over the
 # MessagePort after that, ADR-0051 decision 4).
@@ -38,7 +43,12 @@ png = "0.18"
 # wasm32-unknown-unknown draws from crypto.getRandomValues via the js
 # feature (the native builds keep their own sources).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-uuid = { version = "1.23.3", default-features = false, features = ["std", "v5", "v7", "serde"] }
+uuid = { version = "1.23.3", default-features = false, features = [
+    "std",
+    "v5",
+    "v7",
+    "serde",
+] }
 # The language server's stdio plumbing (ADR-0094): the sync `lsp-server`
 # scaffold (JSON-RPC framing, request/notification demux) — the typed
 # message shapes are the server binary's own serde structs, so no

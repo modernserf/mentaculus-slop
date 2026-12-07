@@ -1556,15 +1556,25 @@ db.command(
             ", whose transaction stamps the box itself."
         ])
         text.para([
-            "The default view of a command is a button, which executes the command on click. The render draws the labeled card (",
-            text.link(ui.style.button()),
-            " chrome, the label at ",
-            text.link(ui.style.button.label()),
-            ") capturing {pointer.down, click} -- the press so the card wins the pointer stream from the board plane's pan capture, the release-inside click commit addressing the grabber (",
+            "The default view of a command is a button, which executes the command on click. The render applies the preset named by ",
+            text.link(db.command.button_style()),
+            " -- default ",
+            text.link(ui.button.large()),
+            " -- through the component contract (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "): the card at the preset's own chrome (",
+            text.link(ui.button.large.style()),
+            ") and label (",
+            text.link(ui.button.label.style()),
+            "), the frame width as ",
+            text.code("ui.button.width()"),
+            ", and ",
+            text.code("ui.button.events()"),
+            " carrying {pointer.down, click} -- the press so the card wins the pointer stream from the board plane's pan capture, the release-inside click commit addressing the grabber (",
             text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
             "; ",
             text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
-            ")."
+            "). Commands are always live -- the render never spells disabled."
         ])
         text.para([
             "The handle is the context binding (",
@@ -1591,7 +1601,7 @@ db.command(
     ui.view.param(ui.view.param(db.command.label()))
 
     ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size)
+        db.datom(morph, ui.morph.size(), size(w, _))
         try db.datom(morph, db.command.label(), s)
         then ok()
         else
@@ -1600,7 +1610,19 @@ db.command(
             db.datom(head, db.ident(), name)
             s = name
         end
-        ui.button(tree, size, s)
+
+        try db.datom(morph, db.command.button_style(), component)
+        then ok()
+        else component = ui.button.large()
+        end
+        apply(
+            [tree, {
+                ui.button.position() => ui.position(0.0, 0.0)
+                ui.button.width() => w
+                ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+            }, s],
+            component
+        )
     end
 
     ui.view.handle(morph, event)::
@@ -1806,6 +1828,32 @@ db.command.label(
     ])
     db.schema(db.attr())
     db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+
+db.command.button_style(
+    db.id("01a252c4-5a71-75cf-84a8-9b871c6d53dc")
+    db.doc([
+        text.para([
+            "The button's preset: the ",
+            text.link(ui.button.preset()),
+            " member ",
+            text.link(db.command()),
+            " renders through (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "). Extra data on the morph -- the view's own vocabulary riding the morph entity (",
+            text.link(db.command.label()),
+            "'s precedent). Absent: the default ",
+            text.link(ui.button.large()),
+            ". The type is the schema ref -- a value assigned here declares itself a preset member, the validator's schema-ref check resolving the reference (the attr-type conformity walker lands behind ",
+            text.link("adr/0086-view-registry-view-as.md", ["ADR-0086"]),
+            "'s ",
+            text.code("type.check"),
+            " prerequisite)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.button.preset())
     db.constraint(db.constraint.one())
 )
 
@@ -3326,7 +3374,13 @@ db.entity.editor.bar(
             text.code("\"save\""),
             " / ",
             text.code("\"reset\""),
-            " -- three equal-width buttons across the bar band (the frame's bottom 24 pixels, 8-pixel gutters, 4-pixel gaps), the region test the render's layout formula. Pure."
+            " -- three equal-width buttons across the bar band (the frame's bottom 24 pixels, 8-pixel gutters, 4-pixel gaps), the region test the render's layout formula, the chrome three ",
+            text.link(ui.button.mini()),
+            " presets mounted at the formula's positions (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "; the computed widths the stretch question's customer until ",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            " absorbs it). Pure."
         ])
     ])
     db.schema(predicate())
@@ -3434,41 +3488,28 @@ db.entity.editor(
         bar_y = 20.0 + n * 20.0
         dw = w - 16.0
         third = dw / 3.0
+        ui.button.mini(add_sec, {
+            ui.button.position() => ui.position(8.0, 3.0)
+            ui.button.width() => third
+            ui.button.events() => ui.capture({ui.event.click()})
+        }, "add")
+        ui.button.mini(save_sec, {
+            ui.button.position() => ui.position(8.0 + third + 4.0, 3.0)
+            ui.button.width() => third
+            ui.button.events() => ui.capture({ui.event.click()})
+        }, "save")
+        ui.button.mini(reset_sec, {
+            ui.button.position() => ui.position(8.0 + third * 2.0 + 8.0, 3.0)
+            ui.button.width() => third
+            ui.button.events() => ui.capture({ui.event.click()})
+        }, "reset")
         bar = ui.section(
             {
                 ui.section.position() => ui.position(0.0, bar_y)
                 ui.section.size() => ui.size(w, 24.0)
                 ui.section.capture() => ui.capture({ui.event.click()})
             },
-            [
-                ui.rect({
-                    ui.rect.position() => ui.position(8.0, 4.0)
-                    ui.rect.size() => ui.size(third, 16.0)
-                    ui.rect.style() => ui.style.button()
-                })
-                ui.text({
-                    ui.text.position() => ui.position(12.0, 4.0)
-                    ui.text.style() => ui.style.button.label()
-                }, "add")
-                ui.rect({
-                    ui.rect.position() => ui.position(8.0 + third + 4.0, 4.0)
-                    ui.rect.size() => ui.size(third, 16.0)
-                    ui.rect.style() => ui.style.button()
-                })
-                ui.text({
-                    ui.text.position() => ui.position(12.0 + third + 4.0, 4.0)
-                    ui.text.style() => ui.style.button.label()
-                }, "save")
-                ui.rect({
-                    ui.rect.position() => ui.position(8.0 + third * 2.0 + 8.0, 4.0)
-                    ui.rect.size() => ui.size(third, 16.0)
-                    ui.rect.style() => ui.style.button()
-                })
-                ui.text({
-                    ui.text.position() => ui.position(12.0 + third * 2.0 + 8.0, 4.0)
-                    ui.text.style() => ui.style.button.label()
-                }, "reset")
-            ]
+            [add_sec, save_sec, reset_sec]
         )
         try db.datom(morph, db.entity.editor.error(), err)
         then
@@ -10733,33 +10774,460 @@ ui.board(
     db.schema(db.schema())
 )
 
-ui.button(
-    db.id("01a23309-f93a-76ee-898c-3c683e9eeb38")
+ui.button.events(
+    db.id("01a2539c-3ec1-73d4-a13f-a3230109cbb3")
     db.doc([
-        text.para(["Renders a standard button shape."])
+        text.para([
+            "The button preset's capture set: the ",
+            text.link(ui.capture()),
+            " the card's section stamps as its ",
+            text.link(ui.section.capture()),
+            " prop verbatim (ADR-0052's routing-predicate vocabulary; ",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "). Optional, and absence is meaningful: a preset applied without it renders captureless -- event-transparent under ADR-0052's capture-or-nothing -- over its ",
+            text.code("*.style.disabled"),
+            " chrome. That absence is the one disabled spelling: no sentinel value, no flag attr. The ",
+            text.link(ui.button.toggle()),
+            " ignores the key -- it always captures {click}, both states switching (the convention is for actions, never for the mode toggle)."
+        ])
     ])
-    [tree, size(w, h), label]::
-        tree = ui.section(
-            {
-                ui.section.position() => ui.position(0.0, 0.0)
+    db.schema(db.attr())
+    db.attr.type(ui.capture())
+    db.constraint(db.constraint.one())
+)
+
+ui.button.label.style(
+    db.id("01a23cda-a70e-77e8-86b8-1998902d78b1")
+    db.doc([
+        text.para([
+            "The button presets' label style: the headline face at 1× (16px, its native line height), foreground -- labels read as display chrome, not prose (ADR-0069); the body roles stay on the body face. Restyling the button's label means editing this entity, not the view (",
+            text.link(ui.button.large.style()),
+            "'s precedent)."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face(font.headline.regular())
+    ui.style.font_size(16.0)
+    ui.style.text_color(color.foreground())
+)
+
+ui.button.large(
+    db.id("01a25223-5f58-74bd-bbfe-73dbd26373a1")
+    db.doc([
+        text.para([
+            "The large button preset: a 30-logical-pixel card carrying the label at ",
+            text.link(ui.button.label.style()),
+            " over the ",
+            text.link(ui.button.large.style()),
+            " chrome -- ",
+            text.link(db.command()),
+            "'s default card, the roster's third band (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "). The component contract: the clause is ",
+            text.code("[sec, params, label]"),
+            " -- a params map keyed by the ",
+            text.code("ui.button.*"),
+            " attrs over the rendered section, the height this preset's own. Disabled is absent ",
+            text.code("ui.button.events()"),
+            ": no capture prop, the disabled chrome spelling it."
+        ])
+    ])
+    db.schema(ui.button.preset())
+    [sec, params, label]::
+        map.get(ok(w), params, ui.button.width())
+        map.get(ok(pos), params, ui.button.position())
+        h = 30.0
+        try map.get(ok(events), params, ui.button.events())
+        then
+            props = {
+                ui.section.position() => pos
                 ui.section.size() => ui.size(w, h)
-                ui.section.capture() => ui.capture(
-                    {ui.event.pointer.down(), ui.event.click()}
-                )
-            },
+                ui.section.capture() => events
+            }
+            st = ui.button.large.style()
+        else
+            props = {
+                ui.section.position() => pos
+                ui.section.size() => ui.size(w, h)
+            }
+            st = ui.button.large.style.disabled()
+        end
+        sec = ui.section(props, [
+            ui.rect({
+                ui.rect.position() => ui.position(0.0, 0.0)
+                ui.rect.size() => ui.size(w, h)
+                ui.rect.style() => st
+            })
+            ui.text({
+                ui.text.position() => ui.position(9.0, 7.0)
+                ui.text.style() => ui.button.label.style()
+            }, label)
+        ])
+    end
+)
+
+ui.button.large.style(
+    db.id("01a23309-f93a-76ee-898c-3c75b00929da")
+    db.doc([
+        text.para([
+            "The large button preset's chrome: background fill, 1px foreground stroke, 4px rounded corners -- ",
+            text.link(db.command()),
+            "'s default card, resolved against the screen's theme at draw time like every style (",
+            text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
+            "). Restyling the button means editing this entity, not the view (",
+            text.link(ui.doc.style.body()),
+            "'s precedent)."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(1.0)
+    ui.style.fill_color(color.background())
+    ui.style.corner_radius([9.0, 9.0])
+)
+
+ui.button.large.style.disabled(
+    db.id("01a25229-7daf-76e9-92a6-13fddb43e41a")
+    db.doc([
+        text.para([
+            "The large button preset's disabled chrome: the enabled card with a doubled, dithered stroke -- the visual cue of the absent-",
+            text.code("events"),
+            " convention (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "; ",
+            text.link(ui.button.mini.style.disabled()),
+            "'s sibling)."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(2.0)
+    ui.style.fill_color(color.background())
+    ui.style.corner_radius([9.0, 9.0])
+    ui.style.stroke_pattern(ui.pattern.dither50())
+)
+
+ui.button.marked(
+    db.id("01a2539c-3ec1-73d4-a13f-a324afdbc6d7")
+    db.doc([
+        text.para([
+            "The toggle preset's active mark: the boolean ok()/fail() value reading -- ",
+            text.code("ok()"),
+            " draws the active tab (",
+            text.link(ui.button.toggle.style.mark()),
+            "), ",
+            text.code("fail()"),
+            " (or an absent key) renders unmarked. The state rides the params map as a paint decision computed by the caller -- the inspector's mode marks -- never stored display state (browser.md's disabled-is-a-render-decision posture)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+)
+
+ui.button.mini(
+    db.id("01a2520a-f0ea-7484-8b20-5ef42e0cecd8")
+    db.doc([
+        text.para([
+            "The small button preset: an 18-logical-pixel card carrying the label at ",
+            text.link(ui.button.label.style()),
+            " over the ",
+            text.link(ui.button.mini.style()),
+            " chrome -- the demo chrome's action buttons and the editor's bar ride it (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "). The component contract: the clause is ",
+            text.code("[sec, params, label]"),
+            " -- a params map keyed by the ",
+            text.code("ui.button.*"),
+            " attrs over the rendered section, the height this preset's own. Disabled is absent ",
+            text.code("ui.button.events()"),
+            ": no capture prop, the ",
+            text.link(ui.button.mini.style.disabled()),
+            " chrome spelling it."
+        ])
+    ])
+    db.schema(ui.button.preset())
+    [sec, params, label]::
+        map.get(ok(w), params, ui.button.width())
+        map.get(ok(pos), params, ui.button.position())
+        h = 18.0
+        try map.get(ok(events), params, ui.button.events())
+        then
+            props = {
+                ui.section.position() => pos
+                ui.section.size() => ui.size(w, h)
+                ui.section.capture() => events
+            }
+            st = ui.button.mini.style()
+        else
+            props = {
+                ui.section.position() => pos
+                ui.section.size() => ui.size(w, h)
+            }
+            st = ui.button.mini.style.disabled()
+        end
+        sec = ui.section(
+            props,
             [
                 ui.rect({
                     ui.rect.position() => ui.position(0.0, 0.0)
                     ui.rect.size() => ui.size(w, h)
-                    ui.rect.style() => ui.style.button()
+                    ui.rect.style() => st
                 })
                 ui.text({
-                    ui.text.position() => ui.position(9.0, 7.0)
-                    ui.text.style() => ui.style.button.label()
+                    ui.text.position() => ui.position(4.0, 1.0)
+                    ui.text.style() => ui.button.label.style()
                 }, label)
             ]
         )
     end
+)
+
+ui.button.mini.style(
+    db.id("01a2520b-212e-7737-a0eb-b9f8f8074a15")
+    db.doc([
+        text.para([
+            "The small button preset's chrome: background fill, 1px foreground stroke, 6px rounded corners -- the demo chrome's action cards and the shared family card the toggle preset draws (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "). Restyling the button means editing this entity, not the view (",
+            text.link(ui.doc.style.body()),
+            "'s precedent)."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(1.0)
+    ui.style.corner_radius([6.0, 6.0])
+    ui.style.fill_color(color.background())
+)
+
+ui.button.mini.style.disabled(
+    db.id("01a2521a-b7a6-7111-a117-c7cb56c9d612")
+    db.doc([
+        text.para([
+            "The small button preset's disabled chrome: the enabled card with a doubled, dithered stroke -- the visual cue of the absent-",
+            text.code("events"),
+            " convention (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "; browser.md's captureless-disabled wording)."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(2.0)
+    ui.style.corner_radius([5.0, 5.0])
+    ui.style.fill_color(color.background())
+    ui.style.stroke_pattern(ui.pattern.dither50())
+)
+
+ui.button.position(
+    db.id("01a2539c-3ec1-73d4-a13f-a32590625606")
+    db.doc([
+        text.para([
+            "The button preset's placement: the card's top-left corner in its parent section's coordinate frame, as a ",
+            text.code("ui.position"),
+            " value -- ",
+            text.link(ui.section.position()),
+            "'s reading, keyed per-preset so the params map stays the component's (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "). Required: a preset applied without it fails the render -- the per-morph containment degrades (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            ")."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.position())
+    db.constraint(db.constraint.one())
+)
+
+ui.button.preset(
+    db.id("01a2539c-3ec1-73d4-a13f-a326ac9f77cf")
+    db.doc([
+        text.para([
+            "The button component contract: the schema whose members are the standard button presets -- ",
+            text.link(ui.button.large()),
+            ", ",
+            text.link(ui.button.mini()),
+            ", ",
+            text.link(ui.button.toggle()),
+            " (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "). A member is a clause-carrying entity; stamping the schema is the roster declaration, and ",
+            text.link(db.command.button_style()),
+            "'s type reads it -- a value assigned there declares itself a preset member (the validator's schema-ref check resolving the reference; the attr-type conformity walker lands behind ",
+            text.link("adr/0086-view-registry-view-as.md", ["ADR-0086"]),
+            "'s ",
+            text.code("type.check"),
+            " prerequisite)."
+        ])
+        text.para([
+            "The contract the schema cannot check is the clause's shape: every member's clause is ",
+            text.code("[sec, params, label]"),
+            " -- the rendered section out, a params map keyed by the ",
+            text.code("ui.button.*"),
+            " attrs (",
+            text.link(ui.button.position()),
+            " and ",
+            text.link(ui.button.width()),
+            " required, ",
+            text.link(ui.button.events()),
+            " optional -- absent spells captureless-disabled -- plus member-specific keys such as the toggle's ",
+            text.link(ui.button.marked()),
+            "), and the label string. The preset owns its height band and its chrome; the test attr pins the signature and the tree shape per member."
+        ])
+    ])
+    db.schema(db.schema())
+
+    test()::
+        members = [
+            [component, clause]
+            for db.datom(component, db.schema(), ui.button.preset())
+            , db.datom(component, predicate(), clause)
+        ]
+        list.length(3, members)
+        enabled = {
+            ui.button.position() => ui.position(0.0, 0.0)
+            ui.button.width() => 80.0
+            ui.button.events() => ui.capture({ui.event.click()})
+        }
+        checked = [
+            1
+            for list.member([component, clause], members)
+            , box(clause, _, [params, _, _])
+            , list.length(3, params)
+            , apply([tree, enabled, "go"], clause)
+            , ui.section(props, kids) = tree
+            , map.get(ok(ui.capture(kinds)), props, ui.section.capture())
+            , test.eq({ui.event.click()}, kinds)
+            , map.get(ok(ui.size(w, _)), props, ui.section.size())
+            , test.eq(80.0, w)
+            , list.member(label_el, kids)
+            , ui.text(_, "go") = label_el
+        ]
+        list.length(3, checked)
+        // disabled: absent events -- no capture prop, the card still builds
+        apply([off, {
+            ui.button.position() => ui.position(0.0, 0.0)
+            ui.button.width() => 80.0
+        }, "off"], ui.button.mini())
+        ui.section(off_props, _) = off
+        map.get(no_cap, off_props, ui.section.capture())
+        test.eq(no_cap, fail())
+        // the toggle: always captures, the mark a parameter
+        apply([on, {
+            ui.button.position() => ui.position(0.0, 0.0)
+            ui.button.width() => 96.0
+            ui.button.marked() => ok()
+        }, "select"], ui.button.toggle())
+        ui.section(_, on_kids) = on
+        list.length(3, on_kids)
+        apply([unmarked, {
+            ui.button.position() => ui.position(0.0, 0.0)
+            ui.button.width() => 96.0
+        }, "browse"], ui.button.toggle())
+        ui.section(u_props, u_kids) = unmarked
+        list.length(2, u_kids)
+        map.get(ok(ui.capture(u_kinds)), u_props, ui.section.capture())
+        test.eq({ui.event.click()}, u_kinds)
+    end
+)
+
+ui.button.toggle(
+    db.id("01a2539c-3ec1-73d4-a13f-a327bfb4afe1")
+    db.doc([
+        text.para([
+            "The toggle preset: a 20-logical-pixel action-state card -- the inspector's mode toggle's component (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "). Semantically an action-state display, not a gesture button: it always captures {click} -- both states switch -- so the absent-events disabled convention does not apply to it, and an ",
+            text.link(ui.button.events()),
+            " key, if present, is ignored. The active state is a parameter: ",
+            text.link(ui.button.marked()),
+            " draws the ",
+            text.link(ui.button.toggle.style.mark()),
+            " tab beside the label (",
+            text.link(ui.button.label.style()),
+            "); unmarked, the label takes the mark's place. The card chrome is the shared family's ",
+            text.link(ui.button.mini.style()),
+            " -- no toggle-specific card style to restyle."
+        ])
+    ])
+    db.schema(ui.button.preset())
+    [sec, params, label]::
+        map.get(ok(w), params, ui.button.width())
+        map.get(ok(pos), params, ui.button.position())
+        h = 20.0
+        try map.get(ok(marked), params, ui.button.marked())
+            ok() = marked
+        then
+            kids = [
+                ui.rect({
+                    ui.rect.position() => ui.position(2.0, 2.0)
+                    ui.rect.size() => ui.size(w - 4.0, 16.0)
+                    ui.rect.style() => ui.button.mini.style()
+                })
+                ui.rect({
+                    ui.rect.position() => ui.position(4.0, 6.0)
+                    ui.rect.size() => ui.size(4.0, 8.0)
+                    ui.rect.style() => ui.button.toggle.style.mark()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(12.0, 2.0)
+                    ui.text.style() => ui.button.label.style()
+                }, label)
+            ]
+        else
+            kids = [
+                ui.rect({
+                    ui.rect.position() => ui.position(2.0, 2.0)
+                    ui.rect.size() => ui.size(w - 4.0, 16.0)
+                    ui.rect.style() => ui.button.mini.style()
+                })
+                ui.text({
+                    ui.text.position() => ui.position(4.0, 2.0)
+                    ui.text.style() => ui.button.label.style()
+                }, label)
+            ]
+        end
+        sec = ui.section(
+            {
+                ui.section.position() => pos
+                ui.section.size() => ui.size(w, h)
+                ui.section.capture() => ui.capture({ui.event.click()})
+            },
+            kids
+        )
+    end
+)
+
+ui.button.toggle.style.mark(
+    db.id("01a2539c-3ec1-73d4-a13f-a328dd3e2f6d")
+    db.doc([
+        text.para([
+            "The toggle preset's active mark: a solid foreground fill, no stroke -- the ASCII-art asterisk made paint (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            "). Restyling the mark means editing this entity, not the view."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.foreground())
+)
+
+ui.button.width(
+    db.id("01a2539c-3ec1-73d4-a13f-a32901c52b2a")
+    db.doc([
+        text.para([
+            "The button preset's width: the card's width in logical pixels, as a float. Required (",
+            text.link(ui.button.position()),
+            "'s rule). The height is not a key: each preset owns its band -- large 30, mini 18, toggle 20 (",
+            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
+            ") -- so a caller can never fight the component's chrome for the frame. Stretch-to-fit is layout's concern (",
+            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
+            "), not a preset key."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(float())
+    db.constraint(db.constraint.one())
 )
 
 ui.capture(
@@ -11032,13 +11500,13 @@ ui.doc.view(
         map.get(ok(ui.size(80.0, 12.0)), props, ui.section.size())
         ui.section(_, [frag]) = sec
         ui.text(_, "hi there") = frag
-        ui.doc.view(styled, [text.para(["hi there"])], 80.0, ui.style.button.label())
+        ui.doc.view(styled, [text.para(["hi there"])], 80.0, ui.button.label.style())
         ui.section(props4, [sec4]) = styled
         map.get(ok(ui.size(80.0, 16.0)), props4, ui.section.size())
         ui.section(_, [frag4]) = sec4
         ui.text(frag_props, "hi there") = frag4
         map.get(ok(st), frag_props, ui.text.style())
-        test.eq(ui.style.button.label(), st)
+        test.eq(ui.button.label.style(), st)
     end
 )
 
@@ -12152,7 +12620,7 @@ ui.font.spec(
         // headline's referencing styles run heading (2x) then button label
         // (1x) in entity order -- the native-zoom preference skips the 2x
         ui.font.spec(row, font.headline.regular())
-        row = [_, ok(ui.style.button.label())]
+        row = [_, ok(ui.button.label.style())]
         // body's referencing styles are all 1x -- the first in entity order
         // stands (the demo scene's body style; pinned structurally, same
         // face and size as the doc view's body style)
@@ -12194,7 +12662,7 @@ ui.font.zoom1(
     end
 
     test()::
-        test.ok(ui.font.zoom1(ui.style.button.label(), font.headline.regular()))
+        test.ok(ui.font.zoom1(ui.button.label.style(), font.headline.regular()))
         test.fail(ui.font.zoom1(ui.doc.style.heading(), font.headline.regular()))
         test.ok(ui.font.zoom1(ui.doc.style.body(), font.body.regular()))
         test.fail(ui.font.zoom1(ui.style.card(), font.body.regular()))
@@ -15470,41 +15938,6 @@ ui.style.background(
     ])
     db.schema(ui.rect.style())
     ui.style.fill_color(color.background())
-)
-
-ui.style.button(
-    db.id("01a23309-f93a-76ee-898c-3c75b00929da")
-    db.doc([
-        text.para([
-            "The standard button's chrome: background fill, 1px foreground stroke, 4px rounded corners -- ",
-            text.link(db.command()),
-            "'s default card, resolved against the screen's theme at draw time like every style (",
-            text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
-            "). Restyling the button means editing this entity, not the view (",
-            text.link(ui.doc.style.body()),
-            "'s precedent)."
-        ])
-    ])
-    db.schema(ui.rect.style())
-    ui.style.stroke_color(color.foreground())
-    ui.style.stroke_width(1.0)
-    ui.style.fill_color(color.background())
-    ui.style.corner_radius([9.0, 9.0])
-)
-
-ui.style.button.label(
-    db.id("01a23cda-a70e-77e8-86b8-1998902d78b1")
-    db.doc([
-        text.para([
-            "The standard button's label style: the headline face at 1× (16px, its native line height), foreground -- labels read as display chrome, not prose (ADR-0069); the body roles stay on the body face. Restyling the button's label means editing this entity, not the view (",
-            text.link(ui.style.button()),
-            "'s precedent)."
-        ])
-    ])
-    db.schema(ui.text.style())
-    ui.style.font_face(font.headline.regular())
-    ui.style.font_size(16.0)
-    ui.style.text_color(color.foreground())
 )
 
 ui.style.card(
