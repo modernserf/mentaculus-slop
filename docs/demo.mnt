@@ -3639,7 +3639,9 @@ demo.board.gallery.doc(
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
             "): the ",
             text.link("adr/0035-structured-text.md", ["ADR-0035"]),
-            " document view's catalog page -- the markup roles, and the wrap rule at work. Reached from the text board's docs button; its own first button presents the way back."
+            " document view's catalog page -- the markup roles, the wrap rule at work, and the body-style parameter's styled variant (",
+            text.link("adr/0091-doc-view-body-style.md", ["ADR-0091"]),
+            "). Reached from the text board's docs button; its own first button presents the way back."
         ])
     ])
     ui.board.theme(demo.theme.classic())
@@ -5485,12 +5487,12 @@ demo.morph.gallery.pretty.string.clip(
     ui.morph.value("a very long string literal that cannot fit")
 )
 
-// The font gallery: the face views' catalog page -- the headline family
-// through the specimen view (the family's own self-presentation: the
-// sample laid through font.measure, set in whatever style names the
-// instance) and the instance through the character table (one glyph swatch
-// per codepoint, the face table's order -- ADR-0078's views presenting the
-// seeded face set).
+// The font gallery: the face views' catalog page -- both families through
+// the specimen view (the family's own self-presentation: the pangram
+// wrapped through the doc view's body-style parameter at the face's native
+// 1x) and the headline instance through the character table (one glyph
+// swatch per codepoint, the face table's order -- ADR-0078's views
+// presenting the seeded face set).
 demo.board.gallery.font(
     db.id("01a24661-5df6-72dd-8e0f-90322b7a3c89")
     db.doc([
@@ -5524,7 +5526,7 @@ demo.morph.gallery.font.caption(
     ])
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(320.0, 140.0))
+    ui.morph.size(size(320.0, 160.0))
     ui.morph.parent(demo.board.gallery.font())
     ui.morph.value([
         text.heading(["the font views"])
@@ -5565,7 +5567,7 @@ demo.morph.gallery.font.specimen.headline(
         ])
     ])
     ui.morph.view(ui.font.view())
-    ui.morph.position(point(24.0, 180.0))
+    ui.morph.position(point(24.0, 190.0))
     ui.morph.size(size(320.0, 64.0))
     ui.morph.parent(demo.board.gallery.font())
     ui.morph.value(font.headline())

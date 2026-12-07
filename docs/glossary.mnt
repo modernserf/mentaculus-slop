@@ -5367,7 +5367,7 @@ font.measure(
         text.para([
             "The measurement vocabulary: ",
             text.code("font.measure(out, text, style)"),
-            " binds out to the width of text, in logical pixels, under the style's face -- the specimen view's layout primitive, laying sample strings through it so a face's row is exactly as wide as its own rendering. The style is a ",
+            " binds out to the width of text, in logical pixels, under the style's face -- the specimen view's label-line readout, each row's sample measured unwrapped so the label carries the face's own extent. The style is a ",
             text.code("ui.text.style()"),
             " entity reference, the strict resolution (",
             text.link(string.render.pretty()),
