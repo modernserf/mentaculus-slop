@@ -32,10 +32,11 @@ const {
     const data1 = await canvasData(page);
     check(state, 'boot + catch-up + paint', data1.length > 2000, `${data1.length} bytes of PNG`);
 
-    // The text board's home-board button (offset 48,20: mid-button). A
-    // click-only section loses its press to the plane's pan capture, so the
-    // button captures the press too — the click commit navigates.
-    await clickMorph(page, 'demo.morph.home.link.text', 48, 20);
+    // The text board's home-board button (offset 120,20: mid-button,
+    // right of the viewport-fixed chrome the button column boots behind).
+    // A click-only section loses its press to the plane's pan capture, so
+    // the button captures the press too — the click commit navigates.
+    await clickMorph(page, 'demo.morph.home.link.text', 120, 20);
     await waitForDeltasGE(page, (await deltas(page)) + 1); // the navigation round-trip
     await sleep(400); // the presented board's repaint
 

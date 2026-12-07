@@ -3066,8 +3066,8 @@ mod route_publication {
         let seed = demo_entities(&m).expect("demo entities");
         let clause = route_clause(&m);
         for (name, morph) in [
-            ("link.text", seed.link_text),
-            ("link.buttons", seed.link_buttons),
+            ("link.text", seed.home_links[0]),
+            ("link.buttons", seed.home_links[2]),
             ("editor", seed.editor),
             ("card", seed.card),
             ("shape.a", seed.shape_a),

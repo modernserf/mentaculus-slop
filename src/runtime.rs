@@ -71,8 +71,9 @@ use crate::value::{Value, ValueData, VarId};
 /// the browser shell) address by name. The demo content is demo.mnt data
 /// now — the boards and morphs are entries with stable pinned ids, so this
 /// is a resolve-by-ident after boot, not a seed. Three boards (ADR-0055's
-/// navigation-as-content): `board` the home board presented on boot — a
-/// welcome document and the two board links — plus the text board (a
+/// navigation-as-content): `board` the home board presented on boot — the
+/// launch hub, a document column plus one button per other board
+/// (`home_links`, the boards' definition order) — plus the text board (a
 /// structured-text showcase, the editor, the card, its home link) and the
 /// graphics board (the gallery, two selectable shapes); `inspector`, the
 /// screen-parented chrome morph whose back/forward/home buttons navigate —
@@ -84,11 +85,7 @@ pub struct DemoSeed {
     pub text_board: uuid::Uuid,
     pub graphics_board: uuid::Uuid,
     pub home_doc: uuid::Uuid,
-    pub link_text: uuid::Uuid,
-    pub link_graphics: uuid::Uuid,
-    pub link_buttons: uuid::Uuid,
-    pub link_repl: uuid::Uuid,
-    pub link_tests: uuid::Uuid,
+    pub home_links: Vec<uuid::Uuid>,
     pub text_doc: uuid::Uuid,
     pub editor: uuid::Uuid,
     pub card: uuid::Uuid,
@@ -1740,6 +1737,26 @@ fn subtree_captures(
 /// boards, and the morphs the driver tests and the navigation paths
 /// address by name (`ui.screen.root`, `demo.board*`, the `demo.morph.*`
 /// entries, `demo.editor`). The demo.mnt load put the idents in place —
+/// The home board's launch buttons, in the boards' definition order in
+/// demo.mnt (the labels are the boards' `demo.board.label`s): the showcase
+/// boards first, the gallery boards after.
+const HOME_LINKS: [&str; 14] = [
+    "demo.morph.home.link.text",
+    "demo.morph.home.link.graphics",
+    "demo.morph.home.link.buttons",
+    "demo.morph.home.link.docs",
+    "demo.morph.home.link.queries",
+    "demo.morph.home.link.sources",
+    "demo.morph.home.link.repl",
+    "demo.morph.home.link.views",
+    "demo.morph.home.link.tests",
+    "demo.morph.home.link.editors",
+    "demo.morph.home.link.values",
+    "demo.morph.home.link.bitmaps",
+    "demo.morph.home.link.pretty",
+    "demo.morph.home.link.fonts",
+];
+
 /// a session whose demo data predates the file has its own entities under
 /// the old idents, which this deliberately does not chase (seed-once: the
 /// source never clobbers stored state).
@@ -1749,12 +1766,11 @@ pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
         board: id(m, "demo.board")?,
         text_board: id(m, "demo.board.text")?,
         graphics_board: id(m, "demo.board.graphics")?,
-        home_doc: id(m, "demo.morph.home.welcome")?,
-        link_text: id(m, "demo.morph.home.link.text")?,
-        link_graphics: id(m, "demo.morph.home.link.graphics")?,
-        link_buttons: id(m, "demo.morph.home.link.buttons")?,
-        link_repl: id(m, "demo.morph.home.link.repl")?,
-        link_tests: id(m, "demo.morph.home.link.tests")?,
+        home_doc: id(m, "demo.morph.home.doc")?,
+        home_links: HOME_LINKS
+            .iter()
+            .map(|name| id(m, name))
+            .collect::<Result<Vec<_>, _>>()?,
         text_doc: id(m, "demo.morph.text.showcase")?,
         editor: id(m, "demo.editor")?,
         card: id(m, "demo.morph.text.card")?,
@@ -2355,17 +2371,17 @@ mod tests {
     }
 
     fn navigate_to_text(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        let frame = d.frame_of[&seed.link_text];
+        let frame = d.frame_of[&seed.home_links[0]];
         click_frame(d, frame)
     }
 
     fn navigate_to_repl(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        let frame = d.frame_of[&seed.link_repl];
+        let frame = d.frame_of[&seed.home_links[6]];
         click_frame(d, frame)
     }
 
     fn navigate_to_graphics(d: &mut Driver, seed: &DemoSeed) {
-        let frame = d.frame_of[&seed.link_graphics];
+        let frame = d.frame_of[&seed.home_links[1]];
         click_frame(d, frame);
     }
 
@@ -2472,16 +2488,19 @@ mod tests {
         }
         assert!(!first.is_empty(), "the first emission is the full log");
 
-        // The frames: the home board's six morphs (the welcome doc and the
-        // five links) plus the inspector — the screen's own chrome.
-        assert_eq!(d.board_morphs.len(), 6, "the welcome doc, the five links");
+        // The frames: the home board's fifteen morphs (the doc column and
+        // the fourteen launch buttons) plus the inspector — the screen's
+        // own chrome.
+        assert_eq!(
+            d.board_morphs.len(),
+            15,
+            "the doc column, the fourteen buttons"
+        );
         assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome");
         assert!(d.frame_of.contains_key(&seed.home_doc));
-        assert!(d.frame_of.contains_key(&seed.link_text));
-        assert!(d.frame_of.contains_key(&seed.link_graphics));
-        assert!(d.frame_of.contains_key(&seed.link_buttons));
-        assert!(d.frame_of.contains_key(&seed.link_repl));
-        assert!(d.frame_of.contains_key(&seed.link_tests));
+        for link in &seed.home_links {
+            assert!(d.frame_of.contains_key(link));
+        }
         assert!(d.frame_of.contains_key(&seed.inspector));
         assert!(d.root_id().is_some());
         assert!(d.board_plane_id().is_some());
@@ -2643,7 +2662,7 @@ mod tests {
         // The scroll commit path end to end (ADR-0055 decision 6): routed
         // to the plane, driver-handled — pan_screen clamps and commits —
         // and the next render moves the plane. The text board is the
-        // pannable one (the home board fits the viewport).
+        // exercised one (home is pannable on boot now too).
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
@@ -2888,7 +2907,7 @@ mod tests {
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
-        let frame = d.frame_of[&seed.link_text];
+        let frame = d.frame_of[&seed.home_links[0]];
 
         let delivered = d
             .deliver(&Event {
@@ -2933,15 +2952,9 @@ mod tests {
         assert_eq!(origin_of(&d), (0.0, 0.0), "the return reset the pan");
 
         // And the presented plane now enumerates the home board's morphs
-        // (uuid order: the welcome doc, the five links).
-        let mut home_morphs = vec![
-            seed.home_doc,
-            seed.link_text,
-            seed.link_graphics,
-            seed.link_buttons,
-            seed.link_repl,
-            seed.link_tests,
-        ];
+        // (uuid order: the doc column, the fourteen buttons).
+        let mut home_morphs = vec![seed.home_doc];
+        home_morphs.extend_from_slice(&seed.home_links);
         home_morphs.sort_unstable();
         assert_eq!(d.board_morphs, home_morphs);
     }
@@ -3050,12 +3063,12 @@ mod tests {
             )
             .expect("the broken morph commits");
         let msgs = d.render().expect("the plane still renders");
-        assert_eq!(d.board_morphs.len(), 7, "seven morphs presented");
+        assert_eq!(d.board_morphs.len(), 16, "sixteen morphs presented");
         let frames: Vec<_> = d.frame_of.values().copied().collect();
         assert_eq!(
             frames.len(),
-            7,
-            "the six healthy board frames plus the chrome rendered"
+            16,
+            "the fifteen healthy board frames plus the chrome rendered"
         );
         for f in frames {
             assert!(d.owners.contains_key(&f));
@@ -3104,50 +3117,11 @@ mod tests {
         // ADR-0057: each screen-parented morph's frame has a machinery
         // sibling shadow — interleaved immediately before it in the root's
         // children, offset 3px down-right, sized ui.morph.size, capturing
-        // nothing — and board morphs have none. The seed's inspector sits
-        // past the home board's extent, so the test widens the plane with
-        // one more board morph to cover the shadow's bottom margin.
+        // nothing — and board morphs have none. The home board's extent
+        // (the launch hub's button column) covers the inspector and its
+        // shadow's bottom margin, so no widening is needed.
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
-        let home = id(&d.machine, "demo.board").expect("demo.board ident");
-        let wide = uuid::Uuid::now_v7();
-        d.machine
-            .transact(
-                vec![
-                    (
-                        crate::db::Op::Assert,
-                        wide,
-                        id(&d.machine, "ui.morph.view").expect("ident"),
-                        Value::box_(id(&d.machine, "demo.card").expect("ident"), Vec::new()),
-                    ),
-                    (
-                        crate::db::Op::Assert,
-                        wide,
-                        id(&d.machine, "ui.morph.position").expect("ident"),
-                        geometry(id(&d.machine, "point").expect("ident"), 200.0, 100.0),
-                    ),
-                    (
-                        crate::db::Op::Assert,
-                        wide,
-                        id(&d.machine, "ui.morph.size").expect("ident"),
-                        geometry(id(&d.machine, "size").expect("ident"), 200.0, 200.0),
-                    ),
-                    (
-                        crate::db::Op::Assert,
-                        wide,
-                        id(&d.machine, "ui.morph.parent").expect("ident"),
-                        Value::box_(home, Vec::new()),
-                    ),
-                    (
-                        crate::db::Op::Assert,
-                        wide,
-                        id(&d.machine, "ui.morph.value").expect("ident"),
-                        Value::string("wide".into()),
-                    ),
-                ],
-                Value::string("a wide card".into()),
-            )
-            .expect("the wide card commits");
         d.render().expect("warm render");
 
         let mut comp = Compositor::new();
@@ -3188,7 +3162,7 @@ mod tests {
 
         // Board frames keep plain plane children — no interleaved shadows.
         let plane_kids = comp.section(plane).expect("plane").children.clone();
-        assert_eq!(plane_kids.len(), 7, "seven board frames");
+        assert_eq!(plane_kids.len(), 15, "fifteen board frames");
         for kid in &plane_kids {
             assert!(
                 d.owners.contains_key(kid),
@@ -3201,14 +3175,15 @@ mod tests {
         // while the frame itself routes to the chrome. The palette grew
         // taller for the mode-specific half (ADR-0070), so the frame probe
         // rides the RIGHT shadow strip; the fall-through probe rides the
-        // bottom strip over the plane's interior.
+        // bottom strip over clear board — between the doc column and the
+        // button column, clear of every morph's frame.
         let (fx, fy, fw, fh) = {
             let f = comp.section(frame).expect("frame");
             (f.position.x, f.position.y, f.size.w, f.size.h)
         };
-        let hit = comp.pointer_down(render::Point::new(fx + 64.0, fy + fh + 1.0));
+        let hit = comp.pointer_down(render::Point::new(fx + 24.0, fy + fh + 1.0));
         assert_eq!(hit, Some(plane), "the margin falls through to the plane");
-        comp.pointer_up(render::Point::new(fx + 64.0, fy + fh + 1.0));
+        comp.pointer_up(render::Point::new(fx + 24.0, fy + fh + 1.0));
         let hit = comp.pointer_down(render::Point::new(fx + fw - 8.0, fy + 52.0));
         assert_eq!(hit, Some(frame), "the frame routes to the chrome");
         comp.pointer_up(render::Point::new(fx + fw - 8.0, fy + 52.0));
@@ -3300,8 +3275,8 @@ mod tests {
         let frames: Vec<_> = d.frame_of.values().copied().collect();
         assert_eq!(
             frames.len(),
-            7,
-            "the six board frames plus the inspector — nothing for the broken chrome"
+            16,
+            "the fifteen board frames plus the inspector — nothing for the broken chrome"
         );
         assert!(
             !d.frame_of.contains_key(&broken),
@@ -4978,7 +4953,7 @@ mod tests {
             !d.frame_of.contains_key(&seed.inspector),
             "the envelope table loses the frame"
         );
-        assert_eq!(d.board_morphs.len(), 6, "the board layer stands");
+        assert_eq!(d.board_morphs.len(), 15, "the board layer stands");
         assert_eq!(
             d.board_plane_id(),
             Some(plane_before),
@@ -5057,7 +5032,7 @@ mod tests {
                 .into_iter()
                 .any(|v| ref_of(&v) == board)
         );
-        assert_eq!(d.board_morphs.len(), 6, "the board returns");
+        assert_eq!(d.board_morphs.len(), 15, "the board returns");
         assert_eq!(
             d.board_plane_id(),
             Some(plane_before),

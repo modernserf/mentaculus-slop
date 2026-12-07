@@ -42,12 +42,12 @@ const {
     const dataSelect = await waitForCanvasChange(page1, data1);
     check(state, 'mode toggle arms select', true, `${(await deltas(page1)) - before} deltas`);
 
-    // A press on the welcome doc morph (offset 60, 30 — inside its
+    // A press on the doc morph (offset 60, 30 — inside its
     // frame, a home-board morph so no navigation is needed) — select
     // mode commits the selection at the press and the machinery ring
     // paints (ADR-0070/0074).
     const beforeSel = await deltas(page1);
-    await clickMorph(page1, 'demo.morph.home.welcome', 60, 30);
+    await clickMorph(page1, 'demo.morph.home.doc', 60, 30);
     await waitForDeltasGE(page1, beforeSel + 1);
     const dataSelected = await waitForCanvasChange(page1, dataSelect);
     check(state, 'select-mode press selects and rings', true);
@@ -81,7 +81,7 @@ const {
 
     // The actions are live in browse (ADR-0085): the palette reads the
     // selection, never the mode. The close button (frame-local 100, 246 —
-    // the actions row x 84-124, y 232-256) closes the welcome doc the
+    // the actions row x 84-124, y 232-256) closes the doc the
     // select-mode press left selected; the commit broadcasts and the peer
     // converges by replay. No deltas at all means the old mode guard is
     // still gating — the delta gate is the assertion.

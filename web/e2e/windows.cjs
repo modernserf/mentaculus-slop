@@ -29,7 +29,9 @@ const {
     await page1.goto(state.url);
     await waitForReady(page1);
     await waitForSettled(page1);
-    await clickMorph(page1, 'demo.morph.home.link.text', 48, 20);
+    // offset 120,20: mid-button, right of the viewport-fixed chrome the
+    // button column boots behind
+    await clickMorph(page1, 'demo.morph.home.link.text', 120, 20);
     await waitForDeltasGE(page1, (await deltas(page1)) + 1);
     await sleep(400);
     const dataTyped = await canvasData(page1); // the baseline: post-nav, pre-focus
