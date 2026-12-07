@@ -5497,15 +5497,17 @@ demo.board.gallery.font(
         text.para([
             "The font gallery (",
             text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
-            "): the face views' catalog page -- the headline family through ",
+            "): the face views' catalog page in three columns. The left column carries both families through ",
             text.link(ui.font.view()),
-            " (the specimen: the sample laid through ",
+            " -- each specimen row's pangram (\"sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890\") wrapped through ",
+            text.link(ui.doc.view()),
+            "'s body-style parameter at the face's native 1x, the label line reading the unwrapped ",
             text.link(font.measure()),
-            ", set in whatever style names the instance), ",
+            " extent. The middle column is ",
             text.link(font.headline.regular()),
             " through ",
             text.link(ui.font.instance.view()),
-            " (the character table: one glyph swatch per codepoint, the face table's order), and the character editor -- margin carets for advance and placement, the pencil for the pixels, every commit a typed command."
+            " (the character table: one glyph swatch per codepoint, the face table's order); the right column, the character editor -- margin carets for advance and placement, the pencil for the pixels, every commit a typed command."
         ])
     ])
     ui.board.theme(demo.theme.classic())
@@ -5517,37 +5519,72 @@ demo.morph.gallery.font.caption(
     db.id("01a24661-5df6-72dd-8e0f-9033d8b7bfe8")
     db.doc([
         text.para([
-            "Faces are database content: the headline family presents itself through the specimen view beside its character table -- one row per glyph, the face table's order."
+            "The font gallery's caption: the pangram + wrap + native-size story, pointing at the table and editor columns."
         ])
     ])
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 120.0))
+    ui.morph.size(size(320.0, 140.0))
     ui.morph.parent(demo.board.gallery.font())
     ui.morph.value([
         text.heading(["the font views"])
         text.para([
-            "The specimen lays a sample string in each instance's own face, measured through ",
+            "Faces are database content (",
+            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
+            "). Each specimen below lays its family's pangram -- sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890 -- wrapped through ",
+            text.link(ui.doc.view()),
+            " at the face's native 1x, measured through ",
             text.code("font.measure"),
-            "; the character table lists the glyphs the face table serves; the editor edits the glyph directly -- drag the carets, paint the pixels."
+            "."
+        ])
+        text.para([
+            "The middle column is ",
+            text.link(font.headline.regular()),
+            "'s character table; the right column edits its ",
+            text.code("A"),
+            " -- drag the carets, paint the pixels."
         ])
     ])
 )
 
-demo.morph.gallery.font.specimen(
+demo.morph.gallery.font.specimen.headline(
     db.id("01a24661-5df6-72dd-8e0f-9034284b2cd9")
     db.doc([
         text.para([
             "The headline family's specimen: one row per instance -- the ",
             text.code("db.ident"),
-            " name, the metrics line, and the sample in whatever style names the instance."
+            " name, the metrics line, the unwrapped ",
+            text.link(font.measure()),
+            " readout, and the pangram wrapped through ",
+            text.link(ui.doc.view()),
+            "'s body-style parameter at the row's width. The picked style is the referencing style at the instance's native 1x (",
+            text.link(ui.font.view.zoom1()),
+            ") -- ",
+            text.link(ui.style.button.label()),
+            ", not the 2x heading style -- so the specimen reads at its own size."
         ])
     ])
     ui.morph.view(ui.font.view())
-    ui.morph.position(point(280.0, 24.0))
-    ui.morph.size(size(264.0, 56.0))
+    ui.morph.position(point(24.0, 180.0))
+    ui.morph.size(size(320.0, 64.0))
     ui.morph.parent(demo.board.gallery.font())
     ui.morph.value(font.headline())
+)
+
+demo.morph.gallery.font.specimen.body(
+    db.id("01a24ee1-d3b3-7749-bff1-5c8e964914b5")
+    db.doc([
+        text.para([
+            "The body family's specimen: the second specimen morph beside the headline's -- the same view, the body family's pangram wrapped through ",
+            text.link(ui.doc.view()),
+            "'s body-style parameter at the body face's native 1x. The board presents both bundled families, not the headline family alone."
+        ])
+    ])
+    ui.morph.view(ui.font.view())
+    ui.morph.position(point(24.0, 260.0))
+    ui.morph.size(size(320.0, 56.0))
+    ui.morph.parent(demo.board.gallery.font())
+    ui.morph.value(font.body())
 )
 
 demo.morph.gallery.font.table(
@@ -5558,8 +5595,8 @@ demo.morph.gallery.font.table(
         ])
     ])
     ui.morph.view(ui.font.instance.view())
-    ui.morph.position(point(280.0, 96.0))
-    ui.morph.size(size(264.0, 320.0))
+    ui.morph.position(point(368.0, 24.0))
+    ui.morph.size(size(264.0, 416.0))
     ui.morph.parent(demo.board.gallery.font())
     ui.morph.value(font.headline.regular())
 )
@@ -5574,7 +5611,7 @@ demo.morph.gallery.font.editor(
         ])
     ])
     ui.morph.view(demo.editor.character())
-    ui.morph.position(point(568.0, 96.0))
+    ui.morph.position(point(656.0, 24.0))
     ui.morph.size(size(216.0, 232.0))
     ui.morph.parent(demo.board.gallery.font())
     ui.morph.value(font.headline.regular())
