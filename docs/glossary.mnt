@@ -7095,6 +7095,42 @@ repl.session(
         text.para([
             "The binding environment is SWI-style: each submitted goal is seeded by unifying the env's bindings into its same-named variables, and each accepted solution's ground bindings update the env -- taking a solution by pressing enter again is accepting its bindings. Rebinding against a conflicting binding fails (unification). A presented session is shared state: every window showing it sees the same line."
         ])
+        text.para([
+            "The standard REPL view: a view of a ",
+            text.link(repl.session()),
+            " value -- the morph's ",
+            text.code("ui.morph.value"),
+            " is the session whose transcript it shows and whose input line it edits (",
+            text.link("adr/0062-repl-session.md", ["ADR-0062"]),
+            "). The render draws the full-bleed card (",
+            text.link(ui.style.card()),
+            "), the transcript as one ",
+            text.code("ui.text"),
+            " band per display line at the 14-logical-pixel body band -- newest at the bottom, the visible window the last page, band overflow clipped (cells clip, never wrap, the ",
+            text.link(db.entity()),
+            " stance) -- and the input line at the bottom edge: the \"> \" prompt (always drawn -- the CLI's signature, and the empty session's one visible mark: the card is background fill, no stroke, so an unprompted empty field would be invisible on the board), then the buffer text, the compositor caret riding ",
+            text.code("ui.section.caret"),
+            " at the caret index's cell (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            "), the capture set {pointer.down, pointer.move, key} -- the press so the field wins the pointer stream, the moves for the drag-extends-selection, the keys for the whole editing stream."
+        ])
+        text.para([
+            "The handle is the dispatch: press, drag, and key events flow through ",
+            text.link(repl.session.deliver()),
+            "'s single-solution try chain -- keystrokes commit ",
+            text.link(repl.session.edit()),
+            ", enter decides by ",
+            text.code("string.parse"),
+            " (a goal commits ",
+            text.link(repl.session.submit()),
+            ", a definition commits ",
+            text.link(repl.session.define()),
+            ", incomplete keeps editing, invalid submits so the transcript records -- ADR-0063 decision 6), an empty buffer commits ",
+            text.link(repl.session.next()),
+            ". Nothing here evaluates: the driver answers the stamped commands at the boundary (ADR-0062 decision 4), and the pure render re-runs per quiescent batch, so appended entries appear with no view-side knowledge of the driver. The cell width is the morph's ",
+            text.link(repl.session.cell()),
+            " extra data."
+        ])
     ])
     db.schema(db.schema())
     db.schema.attr_required(repl.session.input())
@@ -7102,6 +7138,159 @@ repl.session(
     db.schema.attr_required(repl.session.anchor())
     db.schema.attr_required(repl.session.env())
     db.schema.attr_required(repl.session.seq())
+
+    db.schema(ui.view())
+    ui.view.of(repl.session())
+
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.value(), session)
+        db.datom(morph, ui.morph.size(), size(w, h))
+        db.datom(morph, repl.session.cell(), cell)
+        repl.session(tree, morph, session, w, h, cell)
+    end
+
+    ui.view.handle(morph, event)::
+        db.datom(morph, ui.morph.value(), session)
+        db.datom(morph, repl.session.cell(), cell)
+        repl.session.deliver(morph, session, event, cell)
+    end
+
+    [out, morph, session, w, h, cell]::
+        db.datom(session, repl.session.input(), buffer)
+        db.datom(session, repl.session.caret(), caret)
+        entry_pairs = [[sq, en] for db.datom(en, repl.entry.session(), session), db.datom(en, repl.entry.seq(), sq)]
+        list.sort(sorted, entry_pairs)
+        list.length(n, sorted)
+        repl.session.lines(lines, sorted, 0, n)
+        list.length(nl, lines)
+        fw = w - 8.0
+        area = h - 28.0
+        used = nl * 14.0
+        overflow = used - area
+        try overflow > 0.0
+        then offset = overflow
+        else offset = 0.0
+        end
+        bands = [
+            ui.text(
+                {
+                    ui.text.position() => ui.position(0.0, y)
+                    ui.text.style() => ui.doc.style.body()
+                },
+                line
+            )
+            for range.to(j, 0, nl), list.at(line, lines, j), y = j * 14.0 - offset
+        ]
+        field_y = h - 20.0
+        cx = 2.0 + caret * cell
+        string.concat(prompted, "> ", buffer)
+        out = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(0.0, 0.0)
+                    ui.rect.size() => ui.size(w, h)
+                    ui.rect.style() => ui.style.card()
+                })
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(4.0, 4.0)
+                        ui.section.size() => ui.size(fw, area)
+                    },
+                    bands
+                )
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(4.0, field_y)
+                        ui.section.size() => ui.size(fw, 14.0)
+                        ui.section.capture() => ui.capture(
+                            {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+                        )
+                        ui.section.caret() => ui.caret(ui.position(cx, 0.0), 14.0)
+                    },
+                    [
+                        ui.text({
+                            ui.text.position() => ui.position(2.0, 0.0)
+                            ui.text.style() => ui.doc.style.body()
+                        }, prompted)
+                    ]
+                )
+            ]
+        )
+    end
+
+    test()::
+        uuid.now(session)
+        uuid.now(morph)
+        db.transact(_, [
+            [session, repl.session.input(), ""]
+            [session, repl.session.caret(), 0]
+            [session, repl.session.anchor(), 0]
+            [session, repl.session.env(), {}]
+            [session, repl.session.seq(), 2]
+        ])
+        uuid.now(e1)
+        uuid.now(e2)
+        db.transact(_, [
+            [e1, repl.entry.session(), session]
+            [e1, repl.entry.seq(), 1]
+            [e1, repl.entry.kind(), repl.entry.input()]
+            [e1, repl.entry.value(), "1 + 2"]
+        ])
+        db.transact(_, [
+            [e2, repl.entry.session(), session]
+            [e2, repl.entry.seq(), 2]
+            [e2, repl.entry.kind(), repl.entry.output()]
+            [e2, repl.entry.value(), {"x" => 3}]
+        ])
+        db.transact(_, [
+            [morph, ui.morph.view(), repl.session()]
+            [morph, ui.morph.position(), point(10.0, 10.0)]
+            [morph, ui.morph.size(), size(280.0, 200.0)]
+            [morph, ui.morph.value(), session]
+            [morph, repl.session.cell(), 8.0]
+        ])
+        db.datom(repl.session(), ui.view.render(), rclause)
+        apply([tree, morph], rclause)
+        ui.section(_, children) = tree
+        children = [_, transcript, field]
+        ui.section(_, bands) = transcript
+        list.length(nb, bands)
+        test.eq(2, nb)
+        bands = [first_band, second_band]
+        ui.text(_, line1) = first_band
+        test.eq("> 1 + 2", line1)
+        ui.text(_, line2) = second_band
+        test.eq("x = 3", line2)
+        ui.section(fprops, _) = field
+        map.get(ok(ui.capture(kinds)), fprops, ui.section.capture())
+        test.eq({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}, kinds)
+        map.get(ok(ui.caret(cpos, _)), fprops, ui.section.caret())
+        test.eq(ui.position(2.0, 0.0), cpos)
+        ui.section(fprops, fchildren) = field
+        fchildren = [field_band]
+        ui.text(_, field_text) = field_band
+        test.eq("> ", field_text)
+        test.deliver(morph, ui.event.key("1", {}))
+        test.deliver(morph, ui.event.key("enter", {}))
+        test.ok(db.datom(session, repl.session.input(), ""))
+        db.datom(session, repl.session.seq(), sq)
+        test.eq(3, sq)
+        fresh = [en for db.datom(en, repl.entry.session(), session), db.datom(en, repl.entry.seq(), 3)]
+        fresh = [e3]
+        test.ok(db.datom(e3, repl.entry.kind(), repl.entry.input()))
+        test.deliver(morph, ui.event.key("enter", {}))
+        test.ok(db.datom(session, repl.session.seq(), 3))
+        test.deliver(morph, ui.event.key("f", {}))
+        test.deliver(morph, ui.event.key("o", {}))
+        test.deliver(morph, ui.event.key("o", {}))
+        test.deliver(morph, ui.event.key("(", {}))
+        test.deliver(morph, ui.event.key("enter", {}))
+        test.ok(db.datom(session, repl.session.input(), "foo(\n"))
+    end
 )
 
 repl.session.anchor(
@@ -7266,7 +7455,7 @@ repl.session.edit(
         ])
         text.para([
             "The batch clause is total by construction: a session missing an attr (a fresh entity) reads the zero values, so the first edit bootstraps the state. View-side helpers execute it through ",
-            text.code("repl.session.view.write"),
+            text.code("repl.session.write"),
             "."
         ])
     ])
@@ -7623,201 +7812,7 @@ repl.session.submit(
     end
 )
 
-repl.session.view(
-    db.id("01a2373d-3687-71bd-a5be-97fc9df230b4")
-    db.doc([
-        text.para([
-            "The standard REPL view: a view of a ",
-            text.link(repl.session()),
-            " value -- the morph's ",
-            text.code("ui.morph.value"),
-            " is the session whose transcript it shows and whose input line it edits (",
-            text.link("adr/0062-repl-session.md", ["ADR-0062"]),
-            "). The render draws the full-bleed card (",
-            text.link(ui.style.card()),
-            "), the transcript as one ",
-            text.code("ui.text"),
-            " band per display line at the 14-logical-pixel body band -- newest at the bottom, the visible window the last page, band overflow clipped (cells clip, never wrap, the ",
-            text.link(db.entity()),
-            " stance) -- and the input line at the bottom edge: the \"> \" prompt (always drawn -- the CLI's signature, and the empty session's one visible mark: the card is background fill, no stroke, so an unprompted empty field would be invisible on the board), then the buffer text, the compositor caret riding ",
-            text.code("ui.section.caret"),
-            " at the caret index's cell (",
-            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            "), the capture set {pointer.down, pointer.move, key} -- the press so the field wins the pointer stream, the moves for the drag-extends-selection, the keys for the whole editing stream."
-        ])
-        text.para([
-            "The handle is the dispatch: press, drag, and key events flow through ",
-            text.link(repl.session.view.deliver()),
-            "'s single-solution try chain -- keystrokes commit ",
-            text.link(repl.session.edit()),
-            ", enter decides by ",
-            text.code("string.parse"),
-            " (a goal commits ",
-            text.link(repl.session.submit()),
-            ", a definition commits ",
-            text.link(repl.session.define()),
-            ", incomplete keeps editing, invalid submits so the transcript records -- ADR-0063 decision 6), an empty buffer commits ",
-            text.link(repl.session.next()),
-            ". Nothing here evaluates: the driver answers the stamped commands at the boundary (ADR-0062 decision 4), and the pure render re-runs per quiescent batch, so appended entries appear with no view-side knowledge of the driver. The cell width is the morph's ",
-            text.link(repl.session.view.cell()),
-            " extra data."
-        ])
-    ])
-    db.schema(ui.view())
-    ui.view.of(repl.session())
-
-    ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.value(), session)
-        db.datom(morph, ui.morph.size(), size(w, h))
-        db.datom(morph, repl.session.view.cell(), cell)
-        repl.session.view(tree, morph, session, w, h, cell)
-    end
-
-    ui.view.handle(morph, event)::
-        db.datom(morph, ui.morph.value(), session)
-        db.datom(morph, repl.session.view.cell(), cell)
-        repl.session.view.deliver(morph, session, event, cell)
-    end
-
-    [out, morph, session, w, h, cell]::
-        db.datom(session, repl.session.input(), buffer)
-        db.datom(session, repl.session.caret(), caret)
-        entry_pairs = [[sq, en] for db.datom(en, repl.entry.session(), session), db.datom(en, repl.entry.seq(), sq)]
-        list.sort(sorted, entry_pairs)
-        list.length(n, sorted)
-        repl.session.view.lines(lines, sorted, 0, n)
-        list.length(nl, lines)
-        fw = w - 8.0
-        area = h - 28.0
-        used = nl * 14.0
-        overflow = used - area
-        try overflow > 0.0
-        then offset = overflow
-        else offset = 0.0
-        end
-        bands = [
-            ui.text(
-                {
-                    ui.text.position() => ui.position(0.0, y)
-                    ui.text.style() => ui.doc.style.body()
-                },
-                line
-            )
-            for range.to(j, 0, nl), list.at(line, lines, j), y = j * 14.0 - offset
-        ]
-        field_y = h - 20.0
-        cx = 2.0 + caret * cell
-        string.concat(prompted, "> ", buffer)
-        out = ui.section(
-            {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, h)
-            },
-            [
-                ui.rect({
-                    ui.rect.position() => ui.position(0.0, 0.0)
-                    ui.rect.size() => ui.size(w, h)
-                    ui.rect.style() => ui.style.card()
-                })
-                ui.section(
-                    {
-                        ui.section.position() => ui.position(4.0, 4.0)
-                        ui.section.size() => ui.size(fw, area)
-                    },
-                    bands
-                )
-                ui.section(
-                    {
-                        ui.section.position() => ui.position(4.0, field_y)
-                        ui.section.size() => ui.size(fw, 14.0)
-                        ui.section.capture() => ui.capture(
-                            {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
-                        )
-                        ui.section.caret() => ui.caret(ui.position(cx, 0.0), 14.0)
-                    },
-                    [
-                        ui.text({
-                            ui.text.position() => ui.position(2.0, 0.0)
-                            ui.text.style() => ui.doc.style.body()
-                        }, prompted)
-                    ]
-                )
-            ]
-        )
-    end
-
-    test()::
-        uuid.now(session)
-        uuid.now(morph)
-        db.transact(_, [
-            [session, repl.session.input(), ""]
-            [session, repl.session.caret(), 0]
-            [session, repl.session.anchor(), 0]
-            [session, repl.session.env(), {}]
-            [session, repl.session.seq(), 2]
-        ])
-        uuid.now(e1)
-        uuid.now(e2)
-        db.transact(_, [
-            [e1, repl.entry.session(), session]
-            [e1, repl.entry.seq(), 1]
-            [e1, repl.entry.kind(), repl.entry.input()]
-            [e1, repl.entry.value(), "1 + 2"]
-        ])
-        db.transact(_, [
-            [e2, repl.entry.session(), session]
-            [e2, repl.entry.seq(), 2]
-            [e2, repl.entry.kind(), repl.entry.output()]
-            [e2, repl.entry.value(), {"x" => 3}]
-        ])
-        db.transact(_, [
-            [morph, ui.morph.view(), repl.session.view()]
-            [morph, ui.morph.position(), point(10.0, 10.0)]
-            [morph, ui.morph.size(), size(280.0, 200.0)]
-            [morph, ui.morph.value(), session]
-            [morph, repl.session.view.cell(), 8.0]
-        ])
-        db.datom(repl.session.view(), ui.view.render(), rclause)
-        apply([tree, morph], rclause)
-        ui.section(_, children) = tree
-        children = [_, transcript, field]
-        ui.section(_, bands) = transcript
-        list.length(nb, bands)
-        test.eq(2, nb)
-        bands = [first_band, second_band]
-        ui.text(_, line1) = first_band
-        test.eq("> 1 + 2", line1)
-        ui.text(_, line2) = second_band
-        test.eq("x = 3", line2)
-        ui.section(fprops, _) = field
-        map.get(ok(ui.capture(kinds)), fprops, ui.section.capture())
-        test.eq({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}, kinds)
-        map.get(ok(ui.caret(cpos, _)), fprops, ui.section.caret())
-        test.eq(ui.position(2.0, 0.0), cpos)
-        ui.section(fprops, fchildren) = field
-        fchildren = [field_band]
-        ui.text(_, field_text) = field_band
-        test.eq("> ", field_text)
-        test.deliver(morph, ui.event.key("1", {}))
-        test.deliver(morph, ui.event.key("enter", {}))
-        test.ok(db.datom(session, repl.session.input(), ""))
-        db.datom(session, repl.session.seq(), sq)
-        test.eq(3, sq)
-        fresh = [en for db.datom(en, repl.entry.session(), session), db.datom(en, repl.entry.seq(), 3)]
-        fresh = [e3]
-        test.ok(db.datom(e3, repl.entry.kind(), repl.entry.input()))
-        test.deliver(morph, ui.event.key("enter", {}))
-        test.ok(db.datom(session, repl.session.seq(), 3))
-        test.deliver(morph, ui.event.key("f", {}))
-        test.deliver(morph, ui.event.key("o", {}))
-        test.deliver(morph, ui.event.key("o", {}))
-        test.deliver(morph, ui.event.key("(", {}))
-        test.deliver(morph, ui.event.key("enter", {}))
-        test.ok(db.datom(session, repl.session.input(), "foo(\n"))
-    end
-)
-
-repl.session.view.backspace(
+repl.session.backspace(
     db.id("01a2373d-3687-71bd-a5be-97e790c62972")
     db.doc([
         text.para([
@@ -7831,33 +7826,33 @@ repl.session.view.backspace(
         ord.min(lo, a, c)
         ord.max(hi, a, c)
         try hi > lo
-        then repl.session.view.splice(spliced, s, lo, hi, "")
+        then repl.session.splice(spliced, s, lo, hi, "")
              caret = lo
         else try lo > 0
-             then repl.session.view.splice(spliced, s, lo - 1, lo, "")
+             then repl.session.splice(spliced, s, lo - 1, lo, "")
                   caret = lo - 1
              else spliced = s
                   caret = lo
              end
         end
-        repl.session.view.write(session, spliced, caret, caret)
+        repl.session.write(session, spliced, caret, caret)
     end
 
     test()::
         uuid.now(s)
-        repl.session.view.write(s, "hello", 5, 5)
-        repl.session.view.backspace(s)
+        repl.session.write(s, "hello", 5, 5)
+        repl.session.backspace(s)
         test.ok(db.datom(s, repl.session.input(), "hell"))
-        repl.session.view.write(s, "hello", 0, 0)
-        repl.session.view.backspace(s)
+        repl.session.write(s, "hello", 0, 0)
+        repl.session.backspace(s)
         test.ok(db.datom(s, repl.session.input(), "hello"))
-        repl.session.view.write(s, "hello", 1, 4)
-        repl.session.view.backspace(s)
+        repl.session.write(s, "hello", 1, 4)
+        repl.session.backspace(s)
         test.ok(db.datom(s, repl.session.input(), "ho"))
     end
 )
 
-repl.session.view.cell(
+repl.session.cell(
     db.id("01a2373d-3687-71bd-a5be-97e00e240b98")
     db.doc([
         text.para([
@@ -7873,7 +7868,7 @@ repl.session.view.cell(
     db.constraint(db.constraint.one())
 )
 
-repl.session.view.delete(
+repl.session.delete(
     db.id("01a2373d-3687-71bd-a5be-97e8d828338b")
     db.doc([
         text.para([
@@ -7888,30 +7883,30 @@ repl.session.view.delete(
         ord.max(hi, a, c)
         string.length(n, s)
         try hi > lo
-        then repl.session.view.splice(spliced, s, lo, hi, "")
+        then repl.session.splice(spliced, s, lo, hi, "")
         else try c < n
-             then repl.session.view.splice(spliced, s, c, c + 1, "")
+             then repl.session.splice(spliced, s, c, c + 1, "")
              else spliced = s
              end
         end
-        repl.session.view.write(session, spliced, lo, lo)
+        repl.session.write(session, spliced, lo, lo)
     end
 
     test()::
         uuid.now(s)
-        repl.session.view.write(s, "hello", 0, 0)
-        repl.session.view.delete(s)
+        repl.session.write(s, "hello", 0, 0)
+        repl.session.delete(s)
         test.ok(db.datom(s, repl.session.input(), "ello"))
-        repl.session.view.write(s, "hello", 5, 5)
-        repl.session.view.delete(s)
+        repl.session.write(s, "hello", 5, 5)
+        repl.session.delete(s)
         test.ok(db.datom(s, repl.session.input(), "hello"))
-        repl.session.view.write(s, "hello", 1, 4)
-        repl.session.view.delete(s)
+        repl.session.write(s, "hello", 1, 4)
+        repl.session.delete(s)
         test.ok(db.datom(s, repl.session.input(), "ho"))
     end
 )
 
-repl.session.view.deliver(
+repl.session.deliver(
     db.id("01a2373d-3687-71bd-a5be-97ee0f40aff3")
     db.doc([
         text.para([
@@ -7920,11 +7915,11 @@ repl.session.view.deliver(
     ])
     [morph, session, ev, cell]::
         try ev = ui.event.pointer.down(pt)
-        then repl.session.view.down(morph, session, pt, cell)
+        then repl.session.down(morph, session, pt, cell)
         else try ev = ui.event.pointer.move(pt)
-             then repl.session.view.drag(morph, session, pt, cell)
+             then repl.session.drag(morph, session, pt, cell)
              else try ev = ui.event.key(text, mods)
-                  then repl.session.view.key(session, text, mods)
+                  then repl.session.key(session, text, mods)
                   else ok()
                   end
              end
@@ -7934,24 +7929,24 @@ repl.session.view.deliver(
     test()::
         uuid.now(s)
         uuid.now(m)
-        repl.session.view.write(s, "", 0, 0)
+        repl.session.write(s, "", 0, 0)
         provide(
-            evt1:: repl.session.view.deliver(m, s, evt1, 8.0) end,
+            evt1:: repl.session.deliver(m, s, evt1, 8.0) end,
             [use(ui.event.key("h", {}))]
         )
         provide(
-            evt2:: repl.session.view.deliver(m, s, evt2, 8.0) end,
+            evt2:: repl.session.deliver(m, s, evt2, 8.0) end,
             [use(ui.event.key("I", {ui.event.mod.shift()}))]
         )
         provide(
-            evt3:: repl.session.view.deliver(m, s, evt3, 8.0) end,
+            evt3:: repl.session.deliver(m, s, evt3, 8.0) end,
             [use(ui.event.focus.gained())]
         )
         test.ok(db.datom(s, repl.session.input(), "hI"))
     end
 )
 
-repl.session.view.down(
+repl.session.down(
     db.id("01a2373d-3687-71bd-a5be-97ec4a1a4f9e")
     db.doc([
         text.para([
@@ -7967,15 +7962,15 @@ repl.session.view.down(
     [morph, session, ui.position(px, _), cell]::
         ui.focus(morph)
         db.datom(session, repl.session.input(), s)
-        repl.session.view.index.at(i, px, cell, s)
-        repl.session.view.write(session, s, i, i)
+        repl.session.index.at(i, px, cell, s)
+        repl.session.write(session, s, i, i)
     end
 
     test()::
         uuid.now(s)
         uuid.now(m)
-        repl.session.view.write(s, "hello world", 0, 0)
-        repl.session.view.down(m, s, ui.position(10.0, 0.0), 8.0)
+        repl.session.write(s, "hello world", 0, 0)
+        repl.session.down(m, s, ui.position(10.0, 0.0), 8.0)
         db.datom(s, repl.session.caret(), c)
         db.datom(s, repl.session.anchor(), a)
         test.eq(c, 1)
@@ -7983,7 +7978,7 @@ repl.session.view.down(
     end
 )
 
-repl.session.view.drag(
+repl.session.drag(
     db.id("01a2373d-3687-71bd-a5be-97edd6914760")
     db.doc([
         text.para([
@@ -7995,16 +7990,16 @@ repl.session.view.drag(
     [morph, session, ui.position(px, _), cell]::
         db.datom(session, repl.session.input(), s)
         db.datom(session, repl.session.anchor(), a)
-        repl.session.view.index.at(i, px, cell, s)
-        repl.session.view.write(session, s, i, a)
+        repl.session.index.at(i, px, cell, s)
+        repl.session.write(session, s, i, a)
     end
 
     test()::
         uuid.now(s)
         uuid.now(m)
-        repl.session.view.write(s, "hello world", 0, 0)
-        repl.session.view.down(m, s, ui.position(4.0, 0.0), 8.0)
-        repl.session.view.drag(m, s, ui.position(36.0, 0.0), 8.0)
+        repl.session.write(s, "hello world", 0, 0)
+        repl.session.down(m, s, ui.position(4.0, 0.0), 8.0)
+        repl.session.drag(m, s, ui.position(36.0, 0.0), 8.0)
         db.datom(s, repl.session.caret(), c)
         db.datom(s, repl.session.anchor(), a)
         test.eq(c, 5)
@@ -8012,7 +8007,7 @@ repl.session.view.drag(
     end
 )
 
-repl.session.view.enter(
+repl.session.enter(
     db.id("01a2373d-3687-71bd-a5be-97ea7a77699a")
     db.doc([
         text.para([
@@ -8051,7 +8046,7 @@ repl.session.view.enter(
              else try ok(string.parse.definition(name, definition)) = r
                   then db.command.execute(_, repl.session.define(session, name, definition))
                   else try fail(db.error.parse.incomplete(_, _)) = r
-                       then repl.session.view.insert(session, "\n")
+                       then repl.session.insert(session, "\n")
                        else uuid.now(entry)
                             uuid.now(error_entry)
                             db.command.execute(_, repl.session.submit(session, entry, error_entry))
@@ -8063,28 +8058,28 @@ repl.session.view.enter(
 
     test()::
         uuid.now(s)
-        repl.session.view.write(s, "1 + 2", 5, 5)
-        repl.session.view.enter(s)
+        repl.session.write(s, "1 + 2", 5, 5)
+        repl.session.enter(s)
         test.ok(db.datom(s, repl.session.input(), ""))
         db.datom(s, repl.session.seq(), n)
         test.eq(1, n)
-        repl.session.view.enter(s)
+        repl.session.enter(s)
         test.ok(db.datom(s, repl.session.seq(), 1))
         // an incomplete buffer keeps editing
-        repl.session.view.write(s, "foo(", 4, 4)
-        repl.session.view.enter(s)
+        repl.session.write(s, "foo(", 4, 4)
+        repl.session.enter(s)
         test.ok(db.datom(s, repl.session.input(), "foo(\n"))
         // an invalid buffer submits: the transcript records input + error
-        repl.session.view.write(s, "foo(1))", 7, 7)
-        repl.session.view.enter(s)
+        repl.session.write(s, "foo(1))", 7, 7)
+        repl.session.enter(s)
         db.datom(s, repl.session.seq(), n2)
         test.eq(3, n2)
         test.ok(db.datom(_, repl.entry.kind(), repl.entry.input()))
         test.ok(db.datom(_, repl.entry.kind(), repl.entry.error()))
         // a definition buffer executes the define command: the ident record
         // lands, the stored clause reconstructs and calls
-        repl.session.view.write(s, "enter.test.def(n, out):: out = n end", 34, 34)
-        repl.session.view.enter(s)
+        repl.session.write(s, "enter.test.def(n, out):: out = n end", 34, 34)
+        repl.session.enter(s)
         db.datom(def_head, db.ident(), "enter.test.def")
         db.datom(def_head, predicate(), def_stored)
         apply([7, D], def_stored)
@@ -8092,7 +8087,7 @@ repl.session.view.enter(
     end
 )
 
-repl.session.view.entry.lines(
+repl.session.entry.lines(
     db.id("01a2373d-3687-71bd-a5be-97f9e3675ff2")
     db.doc([
         text.para([
@@ -8110,7 +8105,7 @@ repl.session.view.entry.lines(
         then string.concat(line, "> ", v)
              out = [line]
         else try k = repl.entry.error()
-             then repl.session.view.error.line(line, v)
+             then repl.session.error.line(line, v)
                   out = [line]
              else try map(v)
                   then out = [
@@ -8136,7 +8131,7 @@ repl.session.view.entry.lines(
             [ein, repl.entry.kind(), repl.entry.input()]
             [ein, repl.entry.value(), "1 + 2"]
         ])
-        repl.session.view.entry.lines(lin, ein)
+        repl.session.entry.lines(lin, ein)
         test.eq(["> 1 + 2"], lin)
         uuid.now(emap)
         db.transact(_, [
@@ -8145,7 +8140,7 @@ repl.session.view.entry.lines(
             [emap, repl.entry.kind(), repl.entry.output()]
             [emap, repl.entry.value(), {"x" => 3}]
         ])
-        repl.session.view.entry.lines(lmap, emap)
+        repl.session.entry.lines(lmap, emap)
         test.eq(["x = 3"], lmap)
         uuid.now(eok)
         db.transact(_, [
@@ -8154,7 +8149,7 @@ repl.session.view.entry.lines(
             [eok, repl.entry.kind(), repl.entry.output()]
             [eok, repl.entry.value(), ok()]
         ])
-        repl.session.view.entry.lines(lo, eok)
+        repl.session.entry.lines(lo, eok)
         test.eq(["ok()"], lo)
         uuid.now(eerr)
         db.transact(_, [
@@ -8163,13 +8158,13 @@ repl.session.view.entry.lines(
             [eerr, repl.entry.kind(), repl.entry.error()]
             [eerr, repl.entry.value(), db.error.unhandled("boom")]
         ])
-        repl.session.view.entry.lines(lerr, eerr)
+        repl.session.entry.lines(lerr, eerr)
         list.length(nerr, lerr)
         test.eq(1, nerr)
     end
 )
 
-repl.session.view.error.line(
+repl.session.error.line(
     db.id("01a2373d-3687-71bd-a5be-97fa36d0d6e8")
     db.doc([
         text.para([
@@ -8191,20 +8186,20 @@ repl.session.view.error.line(
     end
 
     test()::
-        repl.session.view.error.line(l1, db.error.unhandled("boom"))
+        repl.session.error.line(l1, db.error.unhandled("boom"))
         string.length(n, l1)
         test.ok(n > 0)
-        repl.session.view.error.line(l2, "plain")
+        repl.session.error.line(l2, "plain")
         test.eq("\"plain\"", l2)
     end
 )
 
-repl.session.view.index.at(
+repl.session.index.at(
     db.id("01a2373d-3687-71bd-a5be-97e2fcdeac4e")
     db.doc([
         text.para([
             "The monospace caret math: ",
-            text.code("repl.session.view.index.at(out, x, cell, s)"),
+            text.code("repl.session.index.at(out, x, cell, s)"),
             " binds out to the grapheme index whose cell x lands nearest -- the count of cell boundaries b in 0..",
             text.code("string.length(s)"),
             " with b·cell at-or-left of x plus half a cell (round-to-nearest), so it clamps to [0, length] by construction."
@@ -8220,18 +8215,18 @@ repl.session.view.index.at(
     end
 
     test()::
-        repl.session.view.index.at(i, 0.0, 8.0, "hello")
+        repl.session.index.at(i, 0.0, 8.0, "hello")
         test.eq(i, 0)
-        repl.session.view.index.at(mid, 12.0, 8.0, "hello")
+        repl.session.index.at(mid, 12.0, 8.0, "hello")
         test.eq(mid, 2)
-        repl.session.view.index.at(left, 9.0, 8.0, "hello")
+        repl.session.index.at(left, 9.0, 8.0, "hello")
         test.eq(left, 1)
-        repl.session.view.index.at(past, 999.0, 8.0, "hello")
+        repl.session.index.at(past, 999.0, 8.0, "hello")
         test.eq(past, 5)
     end
 )
 
-repl.session.view.insert(
+repl.session.insert(
     db.id("01a2373d-3687-71bd-a5be-97e6c1d9bbec")
     db.doc([
         text.para([
@@ -8246,26 +8241,26 @@ repl.session.view.insert(
         ord.max(hi, a, c)
         string.length(w, text)
         caret = lo + w
-        repl.session.view.splice(spliced, s, lo, hi, text)
-        repl.session.view.write(session, spliced, caret, caret)
+        repl.session.splice(spliced, s, lo, hi, text)
+        repl.session.write(session, spliced, caret, caret)
     end
 
     test()::
         uuid.now(s)
-        repl.session.view.write(s, "hello", 2, 2)
-        repl.session.view.insert(s, "X")
+        repl.session.write(s, "hello", 2, 2)
+        repl.session.insert(s, "X")
         test.ok(db.datom(s, repl.session.input(), "heXllo"))
         db.datom(s, repl.session.caret(), c)
         test.eq(c, 3)
-        repl.session.view.write(s, "hello", 1, 3)
-        repl.session.view.insert(s, "!")
+        repl.session.write(s, "hello", 1, 3)
+        repl.session.insert(s, "!")
         test.ok(db.datom(s, repl.session.input(), "h!lo"))
         db.datom(s, repl.session.anchor(), a)
         test.eq(a, 2)
     end
 )
 
-repl.session.view.insertable(
+repl.session.insertable(
     db.id("01a2373d-3687-71bd-a5be-97e400ce9192")
     db.doc([
         text.para([
@@ -8274,20 +8269,20 @@ repl.session.view.insertable(
     ])
     [text, mods]::
         string.length(1, text)
-        repl.session.view.mods.plain(mods)
+        repl.session.mods.plain(mods)
     end
 
     test()::
-        test.ok(repl.session.view.insertable("x", {}))
-        test.ok(repl.session.view.insertable("O", {ui.event.mod.shift()}))
-        test.ok(repl.session.view.insertable("\n", {}))
-        test.fail(repl.session.view.insertable("ab", {}))
-        test.fail(repl.session.view.insertable("c", {ui.event.mod.control()}))
-        test.fail(repl.session.view.insertable("enter", {}))
+        test.ok(repl.session.insertable("x", {}))
+        test.ok(repl.session.insertable("O", {ui.event.mod.shift()}))
+        test.ok(repl.session.insertable("\n", {}))
+        test.fail(repl.session.insertable("ab", {}))
+        test.fail(repl.session.insertable("c", {ui.event.mod.control()}))
+        test.fail(repl.session.insertable("enter", {}))
     end
 )
 
-repl.session.view.key(
+repl.session.key(
     db.id("01a2373d-3687-71bd-a5be-97eb66afba04")
     db.doc([
         text.para([
@@ -8303,17 +8298,17 @@ repl.session.view.key(
     ])
     [session, text, mods]::
         try text = "enter"
-        then repl.session.view.enter(session)
+        then repl.session.enter(session)
         else try text = "backspace"
-             then repl.session.view.backspace(session)
+             then repl.session.backspace(session)
              else try text = "delete"
-                  then repl.session.view.delete(session)
+                  then repl.session.delete(session)
                   else try text = "arrow_left"
-                       then repl.session.view.move(session, -1)
+                       then repl.session.move(session, -1)
                        else try text = "arrow_right"
-                            then repl.session.view.move(session, 1)
-                            else try repl.session.view.insertable(text, mods)
-                                 then repl.session.view.insert(session, text)
+                            then repl.session.move(session, 1)
+                            else try repl.session.insertable(text, mods)
+                                 then repl.session.insert(session, text)
                                  else ok()
                                  end
                             end
@@ -8325,28 +8320,28 @@ repl.session.view.key(
 
     test()::
         uuid.now(s)
-        repl.session.view.write(s, "he", 2, 2)
-        repl.session.view.key(s, "l", {})
-        repl.session.view.key(s, "l", {})
-        repl.session.view.key(s, "o", {})
+        repl.session.write(s, "he", 2, 2)
+        repl.session.key(s, "l", {})
+        repl.session.key(s, "l", {})
+        repl.session.key(s, "o", {})
         test.ok(db.datom(s, repl.session.input(), "hello"))
-        repl.session.view.key(s, "backspace", _)
+        repl.session.key(s, "backspace", _)
         test.ok(db.datom(s, repl.session.input(), "hell"))
-        repl.session.view.key(s, "arrow_left", _)
-        repl.session.view.key(s, "delete", _)
+        repl.session.key(s, "arrow_left", _)
+        repl.session.key(s, "delete", _)
         test.ok(db.datom(s, repl.session.input(), "hel"))
-        repl.session.view.key(s, "c", {ui.event.mod.control()})
-        repl.session.view.key(s, "escape", {})
+        repl.session.key(s, "c", {ui.event.mod.control()})
+        repl.session.key(s, "escape", {})
         test.ok(db.datom(s, repl.session.input(), "hel"))
     end
 )
 
-repl.session.view.lines(
+repl.session.lines(
     db.id("01a2373d-3687-71bd-a5be-97fbb9c8bba3")
     db.doc([
         text.para([
             "The transcript fold: the display lines of the seq-sorted [seq, entry] pairs from index i to n, in order -- each entry's ",
-            text.link(repl.session.view.entry.lines()),
+            text.link(repl.session.entry.lines()),
             " appended to the rest's."
         ])
     ])
@@ -8355,9 +8350,9 @@ repl.session.view.lines(
         then out = []
         else list.at(pair, pairs, i)
              pair = [_, entry]
-             repl.session.view.entry.lines(lines, entry)
+             repl.session.entry.lines(lines, entry)
              i1 = i + 1
-             repl.session.view.lines(rest, pairs, i1, n)
+             repl.session.lines(rest, pairs, i1, n)
              list.append(out, lines, rest)
         end
     end
@@ -8377,12 +8372,12 @@ repl.session.view.lines(
             [eb, repl.entry.value(), ok()]
         ])
         pairs = [[1, ea], [2, eb]]
-        repl.session.view.lines(all, pairs, 0, 2)
+        repl.session.lines(all, pairs, 0, 2)
         test.eq(["> x", "ok()"], all)
     end
 )
 
-repl.session.view.mods.plain(
+repl.session.mods.plain(
     db.id("01a2373d-3687-71bd-a5be-97e389f6eba0")
     db.doc([
         text.para([
@@ -8407,14 +8402,14 @@ repl.session.view.mods.plain(
     end
 
     test()::
-        test.ok(repl.session.view.mods.plain({}))
-        test.ok(repl.session.view.mods.plain({ui.event.mod.shift()}))
-        test.fail(repl.session.view.mods.plain({ui.event.mod.meta()}))
-        test.fail(repl.session.view.mods.plain({ui.event.mod.control()}))
+        test.ok(repl.session.mods.plain({}))
+        test.ok(repl.session.mods.plain({ui.event.mod.shift()}))
+        test.fail(repl.session.mods.plain({ui.event.mod.meta()}))
+        test.fail(repl.session.mods.plain({ui.event.mod.control()}))
     end
 )
 
-repl.session.view.move(
+repl.session.move(
     db.id("01a2373d-3687-71bd-a5be-97e9f17f5e38")
     db.doc([
         text.para([
@@ -8433,33 +8428,33 @@ repl.session.view.move(
              else caret = moved
              end
         end
-        repl.session.view.write(session, s, caret, caret)
+        repl.session.write(session, s, caret, caret)
     end
 
     test()::
         uuid.now(s)
-        repl.session.view.write(s, "hello", 2, 4)
-        repl.session.view.move(s, -1)
+        repl.session.write(s, "hello", 2, 4)
+        repl.session.move(s, -1)
         db.datom(s, repl.session.caret(), c)
         db.datom(s, repl.session.anchor(), a)
         test.eq(c, 1)
         test.eq(a, 1)
-        repl.session.view.write(s, "hello", 2, 2)
-        repl.session.view.move(s, -9)
+        repl.session.write(s, "hello", 2, 2)
+        repl.session.move(s, -9)
         db.datom(s, repl.session.caret(), c0)
         test.eq(c0, 0)
-        repl.session.view.move(s, 99)
+        repl.session.move(s, 99)
         db.datom(s, repl.session.caret(), cn)
         test.eq(cn, 5)
     end
 )
 
-repl.session.view.splice(
+repl.session.splice(
     db.id("01a2373d-3687-71bd-a5be-97e1f095aa13")
     db.doc([
         text.para([
             "The buffer edit primitive: ",
-            text.code("repl.session.view.splice(out, s, i, j, insertion)"),
+            text.code("repl.session.splice(out, s, i, j, insertion)"),
             " is s with the half-open grapheme range [i, j) replaced by ",
             text.code("insertion"),
             " -- an insertion when i = j, a deletion when ",
@@ -8481,20 +8476,20 @@ repl.session.view.splice(
     end
 
     test()::
-        repl.session.view.splice(out, "hello", 1, 3, "L")
+        repl.session.splice(out, "hello", 1, 3, "L")
         test.eq("hLlo", out)
-        repl.session.view.splice(ins, "hello", 2, 2, ", world")
+        repl.session.splice(ins, "hello", 2, 2, ", world")
         test.eq("he, worldllo", ins)
-        repl.session.view.splice(app, "hello", 5, 5, "!")
+        repl.session.splice(app, "hello", 5, 5, "!")
         test.eq("hello!", app)
-        repl.session.view.splice(del, "hello", 1, 4, "")
+        repl.session.splice(del, "hello", 1, 4, "")
         test.eq("ho", del)
-        repl.session.view.splice(nl, "foo(", 4, 4, "\n")
+        repl.session.splice(nl, "foo(", 4, 4, "\n")
         test.eq("foo(\n", nl)
     end
 )
 
-repl.session.view.write(
+repl.session.write(
     db.id("01a2373d-3687-71bd-a5be-97e53f43547d")
     db.doc([
         text.para([
@@ -8511,7 +8506,7 @@ repl.session.view.write(
 
     test()::
         uuid.now(s)
-        repl.session.view.write(s, "hi", 2, 2)
+        repl.session.write(s, "hi", 2, 2)
         test.ok(db.datom(s, repl.session.input(), "hi"))
         db.datom(s, repl.session.caret(), c)
         test.eq(c, 2)

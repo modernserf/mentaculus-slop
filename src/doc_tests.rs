@@ -1461,11 +1461,11 @@ fn glossary_entry_count() {
     // its five attrs, the repl.entry transcript schema and its four attrs
     // (the kind attr punned with its enum, three case members), the four
     // session commands (edit/submit/next and the stamp-only eval), the
-    // repl.session.view field vocabulary (cell attr, splice/index/mods/insertable,
+    // repl.session field vocabulary (cell attr, splice/index/mods/insertable,
     // write/insert/backspace/delete/move/key/enter/down/drag/deliver), the
     // continuation scanner (needs_continuation, step, plain, token, the
     // word/line/byte/space classifiers), the display-line helpers
-    // (entry.lines, error.line, lines), and repl.session.view itself
+    // (entry.lines, error.line, lines), and repl.session itself
     // 2 more for the interaction-test helpers (ADR-0064's follow-ups):
     // test.screen (the screen/board fixture) and test.deliver (the
     // provide/use delivery idiom, packaged) — the handler-contract tier's
@@ -1619,7 +1619,7 @@ fn glossary_entry_count() {
     // count carries no refactor line for them
     assert_eq!(
         entries.len(),
-        527,
+        526,
         "glossary entry count changed; update this test deliberately"
     );
 }

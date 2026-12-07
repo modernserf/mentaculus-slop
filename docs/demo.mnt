@@ -3961,12 +3961,12 @@ demo.morph.gallery.repl.caption(
     ui.morph.size(size(232.0, 208.0))
     ui.morph.parent(demo.board.gallery.repl())
     ui.morph.value([
-        text.heading(["repl.session.view"])
+        text.heading(["repl.session"])
         text.para([
             "The interactive surface (",
             text.link("adr/0062-repl-session.md", ["ADR-0062"]),
             "). The top pair presents the fresh session at two stored ",
-            text.code("repl.session.view.cell"),
+            text.code("repl.session.cell"),
             " widths; below, a session mid-conversation -- the transcript a few entries deep."
         ])
     ])
@@ -3979,12 +3979,12 @@ demo.morph.gallery.repl.cell8(
             "The cell-8 variant: the shell's live REPL surface."
         ])
     ])
-    ui.morph.view(repl.session.view())
+    ui.morph.view(repl.session())
     ui.morph.position(point(24.0, 256.0))
     ui.morph.size(size(288.0, 144.0))
     ui.morph.parent(demo.board.gallery.repl())
     ui.morph.value(demo.repl.session())
-    repl.session.view.cell(8.0)
+    repl.session.cell(8.0)
 )
 
 demo.morph.gallery.repl.cell12(
@@ -3994,12 +3994,12 @@ demo.morph.gallery.repl.cell12(
             "The cell-12 variant: wider input cells, wider caret steps."
         ])
     ])
-    ui.morph.view(repl.session.view())
+    ui.morph.view(repl.session())
     ui.morph.position(point(328.0, 256.0))
     ui.morph.size(size(288.0, 144.0))
     ui.morph.parent(demo.board.gallery.repl())
     ui.morph.value(demo.repl.session())
-    repl.session.view.cell(12.0)
+    repl.session.cell(12.0)
 )
 
 // The galleries' ways in: one button per host board, the components'
@@ -4127,12 +4127,12 @@ demo.morph.gallery.repl.live(
             "; the input line waits at the bottom edge."
         ])
     ])
-    ui.morph.view(repl.session.view())
+    ui.morph.view(repl.session())
     ui.morph.position(point(24.0, 424.0))
     ui.morph.size(size(288.0, 176.0))
     ui.morph.parent(demo.board.gallery.repl())
     ui.morph.value(demo.repl.session.live())
-    repl.session.view.cell(8.0)
+    repl.session.cell(8.0)
 )
 
 demo.board.gallery.views(

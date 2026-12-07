@@ -94,7 +94,7 @@ pub struct DemoSeed {
     pub shape_b: uuid::Uuid,
     pub inspector: uuid::Uuid,
     /// The web REPL (ADR-0062): the session entity and the morph presenting
-    /// it through `repl.session.view` — the repl gallery board's cell-8
+    /// it through `repl.session` — the repl gallery board's cell-8
     /// variant, the shell's live REPL surface.
     pub repl_session: uuid::Uuid,
     pub repl: uuid::Uuid,
