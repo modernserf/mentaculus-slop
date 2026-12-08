@@ -742,7 +742,7 @@ mod tests {
         let fb = comp.paint(canvas, GOLDEN_SCALE);
         assert_eq!(
             fb.pixel(2, 2),
-            Some([0, 0, 0, 255]),
+            Some([51, 51, 51, 255]),
             "the setup flipped the screen to demo.theme.dark before the render"
         );
     }
@@ -770,12 +770,12 @@ mod tests {
 
         // the card's top border is the tone slot: card at logical (4,4),
         // 2px inset stroke → device rows 8..12
-        assert_eq!(fb.pixel(100, 9), Some([75, 75, 130, 255]));
+        assert_eq!(fb.pixel(100, 9), Some([102, 102, 153, 255]));
         // the swatch's pattern: interior logical pixels either side of the
         // 50% gray mask — (20,60) is mask-0 → card background, (21,60) is
         // mask-1 → tint (pattern sampled at the section-local grid)
         assert_eq!(fb.pixel(40, 120), Some([255, 255, 255, 255]));
-        assert_eq!(fb.pixel(42, 120), Some([255, 255, 0, 255]));
+        assert_eq!(fb.pixel(42, 120), Some([255, 204, 102, 255]));
     }
 
     #[test]

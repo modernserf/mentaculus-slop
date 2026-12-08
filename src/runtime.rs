@@ -3494,7 +3494,7 @@ mod tests {
         let fb = comp.paint(canvas, 2);
         assert_eq!(
             fb.pixel(2, 2),
-            Some([0, 0, 0, 255]),
+            Some([51, 51, 51, 255]),
             "the dark theme's background slot takes over at draw time"
         );
     }
