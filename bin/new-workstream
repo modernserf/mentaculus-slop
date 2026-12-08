@@ -7,7 +7,8 @@
 # updates, doc stubs) is in the working copy (@). The script:
 #   1. Reserves the next ADR range in docs/adr/RESERVED.md (append-only).
 #   2. Describes @ as the workstream's triage/seed commit.
-#   3. Creates ws/NAME as a child of that commit.
+#   3. Creates the workspace outside the repo, at WS_BASE/NAME (a sibling
+#      directory of the repo by default; override with MENTACULUS_WS_BASE).
 #   4. Prints the host-side sbx command to create the workstream's sandbox.
 #
 # All ADR allocation happens here, in the primary workspace, so it is
@@ -21,14 +22,40 @@ fi
 
 name=$1
 adr_count=${2:-5}
-ws_dir="ws/$name"
+
+# Workstream workspaces live outside the repo, in a sibling directory, so the
+# repo tree never contains nested checkouts or build artifacts. The base is
+# derived mechanically from the repo's location (sibling named <repo>-ws) so
+# host and sandbox contexts always agree; MENTACULUS_WS_BASE overrides it.
+repo_root=$(jj workspace root)
+ws_base=${MENTACULUS_WS_BASE:-"$(dirname "$repo_root")/$(basename "$repo_root")-ws"}
+if [[ $ws_base == "$repo_root" || $ws_base == "$repo_root"/* ]]; then
+  echo "error: MENTACULUS_WS_BASE ($ws_base) is inside the repo ($repo_root)" >&2
+  exit 1
+fi
+ws_dir="$ws_base/$name"
 
 [[ -e $ws_dir ]] && { echo "error: $ws_dir already exists" >&2; exit 1; }
 jj workspace list | grep -q "^$name:" && { echo "error: workspace '$name' already exists" >&2; exit 1; }
 
-# Ensure ws/ is ignored so outer workspaces never snapshot inner ones.
-if ! grep -qx 'ws/' .gitignore 2>/dev/null; then
-  echo 'ws/' >> .gitignore
+# Charter: authored during triage at docs/workstreams/NAME.md. Validated
+# BEFORE the ADR reservation so a failed run burns no range. Rewriting the
+# root WORKSTREAM.md is the old convention — it is moved here for
+# compatibility, since seeds must never touch shared paths (root
+# WORKSTREAM.md is retired; merges delete it).
+mkdir -p docs/workstreams
+if [[ -f docs/workstreams/$name.md ]]; then
+  :
+elif [[ -f WORKSTREAM.md ]]; then
+  if jj file show -r main WORKSTREAM.md >/dev/null 2>&1 &&
+     diff -q <(jj file show -r main WORKSTREAM.md) WORKSTREAM.md >/dev/null; then
+    echo "error: charter not authored — write docs/workstreams/$name.md during triage" >&2
+    exit 1
+  fi
+  mv WORKSTREAM.md docs/workstreams/$name.md
+else
+  echo "error: no charter found — write docs/workstreams/$name.md during triage, then re-run" >&2
+  exit 1
 fi
 
 # Next free ADR number, considering both existing ADRs and prior reservations.
@@ -59,25 +86,6 @@ EOF
 fi
 printf '| %s | %s | %s |\n' "$range" "$name" "$(date +%F)" >> docs/adr/RESERVED.md
 
-# Charter: authored during triage at docs/workstreams/NAME.md. Rewriting the
-# root WORKSTREAM.md is the old convention — it is moved here for
-# compatibility, since seeds must never touch shared paths (root
-# WORKSTREAM.md is retired; merges delete it).
-mkdir -p docs/workstreams
-if [[ -f docs/workstreams/$name.md ]]; then
-  :
-elif [[ -f WORKSTREAM.md ]]; then
-  if jj file show -r main WORKSTREAM.md >/dev/null 2>&1 &&
-     diff -q <(jj file show -r main WORKSTREAM.md) WORKSTREAM.md >/dev/null; then
-    echo "error: charter not authored — write docs/workstreams/$name.md during triage" >&2
-    exit 1
-  fi
-  mv WORKSTREAM.md docs/workstreams/$name.md
-else
-  echo "error: no charter found — write docs/workstreams/$name.md during triage, then re-run" >&2
-  exit 1
-fi
-
 # Active-workstreams index (only the primary workspace's scripts edit this).
 if [[ ! -f docs/workstreams/README.md ]]; then
   cat > docs/workstreams/README.md <<'EOF'
@@ -102,7 +110,7 @@ jj describe -m "workstream $name: triage + reserve ADRs $range"
 jj new
 
 # Create the workspace seeded from the triage commit.
-mkdir -p "$(dirname "$ws_dir")"
+mkdir -p "$ws_base"
 jj workspace add "$ws_dir" -r @-
 
 echo
@@ -113,7 +121,7 @@ echo "  sbx run --name $name \\"
 echo "    docker.io/sbx/pi-kit:latest \\"
 echo "    --kit $PWD/sbx/mentaculus-toolchain \\"
 echo "    $PWD \\"
-echo "    -w $PWD/$ws_dir \\"
+echo "    -w $ws_dir \\"
 echo "    -e PI_CLIPBOARD_OSC52=1"
 echo
 echo "The mixin preinstalls the pinned nightly Rust toolchain + prettier;"
@@ -123,6 +131,6 @@ echo "  sbx run --name $name"
 echo
 echo "To integrate later (in the primary workspace):"
 echo "  bin/merge-workstream $name                    # merge into main + archive the charter"
-echo "  bin/merge-workstream $name --remove-workspace # …and remove ws/$name (stop the sandbox first)"
+echo "  bin/merge-workstream $name --remove-workspace # …and remove the workspace (stop the sandbox first)"
 echo "  bin/drop-workstream $name                     # or abandon it instead"
 echo "  jj git push                                   # after merging"

@@ -11,6 +11,10 @@
 #   3. Drops the workstream's row from docs/workstreams/README.md.
 #
 # RESERVED.md rows are never touched: ADR ranges are burned, not freed.
+#
+# The workstream's workspace directory lives outside the repo — the sibling
+# '<repo>-ws/NAME' (MENTACULUS_WS_BASE overrides the base), as created by
+# bin/new-workstream. Only --remove-workspace touches it.
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
@@ -33,6 +37,11 @@ done
 [[ $name == default ]] && { echo "error: 'default' is the primary workspace" >&2; exit 1; }
 wslist=$(jj workspace list)
 grep -q "^$name:" <<<"$wslist" || { echo "error: no workspace '$name'" >&2; exit 1; }
+
+# Workspace directory lives outside the repo; see bin/new-workstream.
+repo_root=$(jj workspace root)
+ws_base=${MENTACULUS_WS_BASE:-"$(dirname "$repo_root")/$(basename "$repo_root")-ws"}
+ws_dir="$ws_base/$name"
 
 if [[ -z $(jj log -r '@ & default@' --no-graph -T 'change_id' 2>/dev/null) ]]; then
   echo "error: run bin/drop-workstream from the primary (default) workspace" >&2
@@ -73,8 +82,8 @@ echo "ADR reservations in docs/adr/RESERVED.md stay (ranges are burned, not free
 if [[ $rm_ws == 1 ]]; then
   echo
   echo "removing workspace '$name' (stop the host sandbox first if it is still running)…"
-  (cd ws/$name && jj workspace update-stale) >/dev/null 2>&1 ||
-    echo "note: could not refresh ws/$name (sandbox still attached?) — removing anyway"
+  (cd "$ws_dir" && jj workspace update-stale) >/dev/null 2>&1 ||
+    echo "note: could not refresh $ws_dir (sandbox still attached?) — removing anyway"
   jj workspace remove "$name" >/dev/null
   echo "workspace removed."
 else

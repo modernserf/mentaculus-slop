@@ -19,6 +19,10 @@
 #      (stop the workstream's sandbox on the host first).
 #
 # RESERVED.md rows are never touched: ADR ranges are burned, not freed.
+#
+# The workstream's workspace directory lives outside the repo — the sibling
+# '<repo>-ws/NAME' (MENTACULUS_WS_BASE overrides the base), as created by
+# bin/new-workstream. Only --remove-workspace touches it.
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
@@ -43,7 +47,12 @@ done
 [[ $name == default ]] && { echo "error: 'default' is the primary workspace" >&2; exit 1; }
 wslist=$(jj workspace list)
 grep -q "^$name:" <<<"$wslist" || { echo "error: no workspace '$name'" >&2; exit 1; }
-[[ -d ws/$name ]] || echo "warn: ws/$name is missing (already partially removed?)"
+
+# Workspace directory lives outside the repo; see bin/new-workstream.
+repo_root=$(jj workspace root)
+ws_base=${MENTACULUS_WS_BASE:-"$(dirname "$repo_root")/$(basename "$repo_root")-ws"}
+ws_dir="$ws_base/$name"
+[[ -d $ws_dir ]] || echo "warn: $ws_dir is missing (already partially removed?)"
 
 # Guard: this script rewrites main and the primary working copy — refuse to
 # run from inside a workstream workspace.
@@ -136,7 +145,7 @@ else
   conflicted=$(jj log -r "$chain" --no-graph -T 'if(conflict,"C",".")' | grep -c C || true)
   if [[ ${conflicted:-0} != 0 ]]; then
     echo "error: the rebase produced conflicts in the '$name' chain." >&2
-    echo "Resolve them in ws/$name (jj workspace update-stale if stale), then re-run" >&2
+    echo "Resolve them in $ws_dir (jj workspace update-stale if stale), then re-run" >&2
     echo "bin/merge-workstream $name. main has not been moved." >&2
     exit 1
   fi
@@ -214,8 +223,8 @@ echo "review, then push with: jj git push"
 if [[ $rm_ws == 1 ]]; then
   echo
   echo "removing workspace '$name' (stop the host sandbox first if it is still running)…"
-  (cd ws/$name && jj workspace update-stale) >/dev/null 2>&1 ||
-    echo "note: could not refresh ws/$name (sandbox still attached?) — removing anyway"
+  (cd "$ws_dir" && jj workspace update-stale) >/dev/null 2>&1 ||
+    echo "note: could not refresh $ws_dir (sandbox still attached?) — removing anyway"
   jj workspace remove "$name" >/dev/null
   echo "workspace removed."
 else
