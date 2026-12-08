@@ -121,6 +121,7 @@ echo "  sbx run --name $name \\"
 echo "    docker.io/sbx/pi-kit:latest \\"
 echo "    --kit $PWD/sbx/mentaculus-toolchain \\"
 echo "    $PWD \\"
+echo "    $ws_dir \\"
 echo "    -w $ws_dir \\"
 echo "    -e PI_CLIPBOARD_OSC52=1"
 echo
