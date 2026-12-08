@@ -54,6 +54,22 @@ ws_base=${MENTACULUS_WS_BASE:-"$(dirname "$repo_root")/$(basename "$repo_root")-
 ws_dir="$ws_base/$name"
 [[ -d $ws_dir ]] || echo "warn: $ws_dir is missing (already partially removed?)"
 
+# Remove the workstream's jj workspace and its directory. When the directory
+# is already gone the workspace is unreachable for 'jj workspace remove'
+# (which needs the working-copy files to clean up), so forget it instead.
+remove_workspace() {
+  if [[ ! -d $ws_dir ]]; then
+    jj workspace forget "$name" >/dev/null
+    echo "workspace '$name' forgotten (directory already gone)."
+    return
+  fi
+  echo "removing workspace '$name' (stop the host sandbox first if it is still running)…"
+  (cd "$ws_dir" && jj workspace update-stale) >/dev/null 2>&1 ||
+    echo "note: could not refresh $ws_dir (sandbox still attached?) — removing anyway"
+  jj workspace remove "$name" >/dev/null
+  echo "workspace removed."
+}
+
 # Guard: this script rewrites main and the primary working copy — refuse to
 # run from inside a workstream workspace.
 if [[ -z $(jj log -r '@ & default@' --no-graph -T 'change_id' 2>/dev/null) ]]; then
@@ -82,6 +98,12 @@ done
 
 if [[ -z $head ]]; then
   echo "nothing to merge: '$name' has no described or non-empty commits beyond main"
+  if [[ $rm_ws == 1 ]]; then
+    echo
+    remove_workspace
+  else
+    echo "use --remove-workspace to clean up the workspace"
+  fi
   exit 0
 fi
 
@@ -93,7 +115,13 @@ if [[ $hdesc == "workstream $name: triage"* ]]; then
 fi
 
 if [[ -z $(jj log -r "$chain" --no-graph -T 'change_id' 2>/dev/null) ]]; then
-  echo "nothing to merge: '$name' is already merged (or empty); use --remove-workspace to clean up"
+  echo "nothing to merge: '$name' is already merged (or empty)"
+  if [[ $rm_ws == 1 ]]; then
+    echo
+    remove_workspace
+  else
+    echo "use --remove-workspace to clean up the workspace"
+  fi
   exit 0
 fi
 
@@ -222,11 +250,7 @@ echo "review, then push with: jj git push"
 
 if [[ $rm_ws == 1 ]]; then
   echo
-  echo "removing workspace '$name' (stop the host sandbox first if it is still running)…"
-  (cd "$ws_dir" && jj workspace update-stale) >/dev/null 2>&1 ||
-    echo "note: could not refresh $ws_dir (sandbox still attached?) — removing anyway"
-  jj workspace remove "$name" >/dev/null
-  echo "workspace removed."
+  remove_workspace
 else
   echo
   echo "when the host sandbox is stopped, remove the workspace with:"
