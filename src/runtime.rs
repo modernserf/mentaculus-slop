@@ -2943,6 +2943,7 @@ pub(crate) fn render_screen(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::emit::expect;
     use crate::interp::machine::Solution;
     use crate::render::{Compositor, Event, EventKind};
 
@@ -3463,11 +3464,16 @@ mod tests {
             .section(d.root_id().expect("root"))
             .expect("root section")
             .size;
+        // The expected backdrop color is the screen's current theme's
+        // background slot — read from the machine, never transcribed.
+        let rgba = |c: crate::render::scene::Rgba| [c.r, c.g, c.b, (c.a * 255.0).round() as u8];
+        let backdrop =
+            |m: &Machine| expect::theme_slot(m, expect::screen_theme(m), "color.background");
         let fb = comp.paint(canvas, 2);
         assert_eq!(
             fb.pixel(2, 2),
-            Some([255, 255, 255, 255]),
-            "the classic theme's background slot is the exposed plane"
+            Some(rgba(backdrop(&d.machine))),
+            "the seeded theme's background slot is the exposed plane"
         );
 
         // The recolor: execute the command in-language (the screen minted a
@@ -3494,8 +3500,8 @@ mod tests {
         let fb = comp.paint(canvas, 2);
         assert_eq!(
             fb.pixel(2, 2),
-            Some([51, 51, 51, 255]),
-            "the dark theme's background slot takes over at draw time"
+            Some(rgba(backdrop(&d.machine))),
+            "the new theme's background slot takes over at draw time"
         );
     }
 
@@ -4047,12 +4053,18 @@ mod tests {
             )
             .expect("the broken morph commits");
         let msgs = d.render().expect("the plane still renders");
-        assert_eq!(d.board_morphs.len(), 17, "seventeen morphs presented");
+        assert_eq!(
+            d.board_morphs.len(),
+            expect::child_morph_count(&d.machine, board),
+            "every morph parented to the board is presented"
+        );
         let frames: Vec<_> = d.frame_of.values().copied().collect();
+        let healthy =
+            d.board_morphs.iter().filter(|e| **e != broken).count() + d.screen_morphs.len();
         assert_eq!(
             frames.len(),
-            17,
-            "the sixteen healthy board frames plus the chrome rendered"
+            healthy,
+            "every healthy morph has a frame — the broken one none"
         );
         for f in frames {
             assert!(d.owners.contains_key(&f));
@@ -4122,16 +4134,16 @@ mod tests {
             "the frame follows its shadow"
         );
         let shadow_sec = comp.section(shadow).expect("shadow section");
+        // the shadow's geometry derives from the chrome's stored morph
+        // attrs — position + (3, 3), sized ui.morph.size — never transcribed
+        let (px, py) = expect::morph_geometry(&d.machine, seed.inspector, "ui.morph.position");
+        let (mw, mh) = expect::morph_geometry(&d.machine, seed.inspector, "ui.morph.size");
         assert_eq!(
             shadow_sec.position,
-            render::Point::new(339.0, 11.0),
+            render::Point::new(px + 3.0, py + 3.0),
             "ui.morph.position + (3, 3)"
         );
-        assert_eq!(
-            shadow_sec.size,
-            render::Size::new(136.0, 262.0),
-            "ui.morph.size"
-        );
+        assert_eq!(shadow_sec.size, render::Size::new(mw, mh), "ui.morph.size");
         assert!(shadow_sec.capture.is_empty(), "the shadow captures nothing");
         assert!(shadow_sec.children.is_empty(), "no child sections");
         assert!(!d.owners.contains_key(&shadow), "the shadow is machinery's");
@@ -4146,7 +4158,11 @@ mod tests {
 
         // Board frames keep plain plane children — no interleaved shadows.
         let plane_kids = comp.section(plane).expect("plane").children.clone();
-        assert_eq!(plane_kids.len(), 16, "sixteen board frames");
+        assert_eq!(
+            plane_kids.len(),
+            expect::child_morph_count(&d.machine, seed.board),
+            "one frame per board-parented morph"
+        );
         for kid in &plane_kids {
             assert!(
                 d.owners.contains_key(kid),
@@ -4255,12 +4271,18 @@ mod tests {
             )
             .expect("the broken chrome commits");
         d.render().expect("the chrome still renders");
-        assert_eq!(d.screen_morphs.len(), 2, "both screen morphs presented");
+        assert_eq!(
+            d.screen_morphs.len(),
+            expect::child_morph_count(&d.machine, screen),
+            "every morph parented to the screen is enumerated"
+        );
         let frames: Vec<_> = d.frame_of.values().copied().collect();
+        let healthy =
+            d.board_morphs.len() + d.screen_morphs.iter().filter(|e| **e != broken).count();
         assert_eq!(
             frames.len(),
-            17,
-            "the sixteen board frames plus the inspector — nothing for the broken chrome"
+            healthy,
+            "every healthy morph has a frame — nothing for the broken chrome"
         );
         assert!(
             !d.frame_of.contains_key(&broken),
@@ -5937,7 +5959,11 @@ mod tests {
             !d.frame_of.contains_key(&seed.inspector),
             "the envelope table loses the frame"
         );
-        assert_eq!(d.board_morphs.len(), 16, "the board layer stands");
+        assert_eq!(
+            d.board_morphs.len(),
+            expect::child_morph_count(&d.machine, expect::presented_board(&d.machine)),
+            "the board layer stands"
+        );
         assert_eq!(
             d.board_plane_id(),
             Some(plane_before),
@@ -6016,7 +6042,11 @@ mod tests {
                 .into_iter()
                 .any(|v| ref_of(&v) == board)
         );
-        assert_eq!(d.board_morphs.len(), 16, "the board returns");
+        assert_eq!(
+            d.board_morphs.len(),
+            expect::child_morph_count(&d.machine, expect::presented_board(&d.machine)),
+            "the board returns"
+        );
         assert_eq!(
             d.board_plane_id(),
             Some(plane_before),

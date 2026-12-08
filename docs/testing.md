@@ -54,6 +54,7 @@ The layers, ordered by what they can see — each asserts exactly what only it c
 12. **The e2e row list is pinned by a drift test** against `web/README.md` — the README's rows and the probes' `check` names cannot drift apart again.
 13. **Docs are executable spec.** Examples parse, open-question tables sync, the ADR index is complete, retired terminology fails the build — all enforced by `src/doc_tests.rs`.
 14. **ADR acceptance gates.** A load-bearing deployment or machinery claim is proven by a harness before its ADR is accepted; the harness is cited as evidence in the ADR (the `opfs-smoke/` precedent).
+15. **Rust-side expectations derive from the database, never transcribe demo values.** The headless-driver and emit tests pin machinery claims — the render presents exactly the morphs the checkout parents to the presented board, the backdrop is the screen's current theme's background slot, the chrome shadow is `ui.morph.position + (3,3)` at `ui.morph.size` — with expected values read from the machine under test (the `emit::expect` readers). A demo edit (a theme recolor, an added morph) changes the DB and the assertions follow it; what still fails is a render that mis-derives — the bug class the tests exist for. Demo-coupled assertions remain only where demo drift is the declared signal: the golden drift test and the screenshot manifest (Invariant 6), and the interaction probes' commented coordinates (Invariant 11's posture).
 
 ## Open Questions
 

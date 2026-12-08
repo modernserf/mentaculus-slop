@@ -593,6 +593,99 @@ pub fn render_eyeball(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Test-support readers that derive expected render values from the
+/// database instead of transcribing demo data into Rust. A theme recolor,
+/// a demo reflow, or an added morph updates the DB and these follow —
+/// the assertions still fail when the machinery mis-renders (the bug
+/// class they exist for), never when the demo content merely moved.
+#[cfg(test)]
+pub(crate) mod expect {
+    use super::*;
+
+    /// The screen singleton's theme entity — the palette every render
+    /// resolves its color slots against (ADR-0100).
+    pub(crate) fn screen_theme(m: &Machine) -> uuid::Uuid {
+        let screen = ident_of(m, "ui.screen.root").expect("ui.screen.root ident");
+        let attr = ident_of(m, "ui.screen.theme").expect("ui.screen.theme ident");
+        m.checkout
+            .attr_values(screen, attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_id(&v, "ui.screen.theme").expect("the theme is a ref"))
+            .expect("the screen carries a theme")
+    }
+
+    /// The screen singleton's presented board.
+    pub(crate) fn presented_board(m: &Machine) -> uuid::Uuid {
+        let screen = ident_of(m, "ui.screen.root").expect("ui.screen.root ident");
+        let attr = ident_of(m, "ui.screen.board").expect("ui.screen.board ident");
+        m.checkout
+            .attr_values(screen, attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_id(&v, "ui.screen.board").expect("the board is a ref"))
+            .expect("a board is presented")
+    }
+
+    /// A theme entity's resolved slot color (`color.background`,
+    /// `color.tint`, …): the RGBA the rasterizer paints when a style
+    /// names that slot.
+    pub(crate) fn theme_slot(m: &Machine, theme: uuid::Uuid, slot: &str) -> Rgba {
+        let attr = ident_of(m, slot).unwrap_or_else(|e| panic!("{slot}: {e}"));
+        let v = m
+            .checkout
+            .attr_values(theme, attr)
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| panic!("the theme carries no {slot} datom"));
+        match color_of(m, &v).unwrap_or_else(|e| panic!("{slot}: {e}")) {
+            Color::Rgba(c) => c,
+            other => panic!("{slot} is not an rgba color: {other:?}"),
+        }
+    }
+
+    /// A morph's stored geometry (`ui.morph.size`, `ui.morph.position`, …).
+    pub(crate) fn morph_geometry(m: &Machine, morph: uuid::Uuid, attr: &str) -> (f64, f64) {
+        let attr = ident_of(m, attr).unwrap_or_else(|e| panic!("{attr}: {e}"));
+        let v = m
+            .checkout
+            .attr_values(morph, attr)
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| panic!("the morph carries no {attr} datom"));
+        let (head, items) = box_parts(&v).unwrap_or_else(|e| panic!("{attr}: {e}"));
+        let point = ident_of(m, "point").expect("point ident");
+        let size = ident_of(m, "size").expect("size ident");
+        assert!(
+            head == point || head == size,
+            "{attr}: not a point or size box"
+        );
+        let [x, y] = [items[0].clone(), items[1].clone()];
+        (
+            float_of(&x, "the x component").expect("the x component"),
+            float_of(&y, "the y component").expect("the y component"),
+        )
+    }
+
+    /// How many morphs are parented to `parent` — the enumeration the
+    /// driver presents from, read straight from the checkout.
+    pub(crate) fn child_morph_count(m: &Machine, parent: uuid::Uuid) -> usize {
+        let attr = ident_of(m, "ui.morph.parent").expect("ui.morph.parent ident");
+        m.checkout
+            .entities_with(attr)
+            .into_iter()
+            .filter(|e| {
+                m.checkout
+                    .attr_values(*e, attr)
+                    .into_iter()
+                    .next()
+                    .map(|v| ref_id(&v, "ui.morph.parent").expect("the parent is a ref") == parent)
+                    .unwrap_or(false)
+            })
+            .count()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -723,9 +816,10 @@ mod tests {
         let mut comp = Compositor::new();
         comp.apply_log(&msgs);
         let canvas = comp.section(root).expect("the root survives").size;
+        let (vw, vh) = expect::morph_geometry(&m, screen, "ui.screen.size");
         assert_eq!(
             (canvas.w, canvas.h),
-            (480.0, 280.0),
+            (vw, vh),
             "the canvas is the stored ui.screen.size, not the board extent"
         );
         // the whole screen: plane, the inspector's shadow, its frame
@@ -736,14 +830,18 @@ mod tests {
         );
         comp.paint(canvas, GOLDEN_SCALE);
         assert!(comp.take_warnings().is_empty(), "no compositor warnings");
-        // the setup ran: the backdrop is the dark theme's background slot,
-        // not the classic white (an exposed device pixel in the viewport's
-        // top-left — no morph, no chrome, backdrop only)
+        // the setup ran: the backdrop is the setup theme's background slot
+        // (an exposed device pixel in the viewport's top-left — no morph, no
+        // chrome, backdrop only). The expected color is read from the same
+        // setup-applied session the render ran on, not transcribed here.
+        let mut session = demo_machine();
+        run_setups(&mut session, &golden).expect("the setups re-apply");
+        let bg = expect::theme_slot(&session, expect::screen_theme(&session), "color.background");
         let fb = comp.paint(canvas, GOLDEN_SCALE);
         assert_eq!(
             fb.pixel(2, 2),
-            Some([51, 51, 51, 255]),
-            "the setup flipped the screen to demo.theme.dark before the render"
+            Some([bg.r, bg.g, bg.b, (bg.a * 255.0).round() as u8]),
+            "the setup flipped the screen's theme before the render"
         );
     }
 
@@ -765,17 +863,29 @@ mod tests {
         let canvas = comp.section(1).unwrap().size;
         let fb = comp.paint(canvas, GOLDEN_SCALE);
         assert_eq!(comp.take_warnings(), Vec::<String>::new());
-        // the gallery morph: 200×160 logical, golden scale 2
-        assert_eq!((fb.width, fb.height), (400, 320));
+        // the gallery morph: its stored ui.morph.size at the golden scale
+        let (mw, mh) = expect::morph_geometry(&m, golden.scene, "ui.morph.size");
+        assert_eq!(
+            (fb.width, fb.height),
+            (mw as u32 * GOLDEN_SCALE, mh as u32 * GOLDEN_SCALE)
+        );
+
+        // every probed color comes from the screen's theme — the palette
+        // the isolated render resolves slots against — never transcribed
+        let theme = expect::screen_theme(&m);
+        let tone = expect::theme_slot(&m, theme, "color.tone");
+        let background = expect::theme_slot(&m, theme, "color.background");
+        let tint = expect::theme_slot(&m, theme, "color.tint");
+        let rgba = |c: Rgba| [c.r, c.g, c.b, (c.a * 255.0).round() as u8];
 
         // the card's top border is the tone slot: card at logical (4,4),
         // 2px inset stroke → device rows 8..12
-        assert_eq!(fb.pixel(100, 9), Some([102, 102, 153, 255]));
+        assert_eq!(fb.pixel(100, 9), Some(rgba(tone)));
         // the swatch's pattern: interior logical pixels either side of the
         // 50% gray mask — (20,60) is mask-0 → card background, (21,60) is
         // mask-1 → tint (pattern sampled at the section-local grid)
-        assert_eq!(fb.pixel(40, 120), Some([255, 255, 255, 255]));
-        assert_eq!(fb.pixel(42, 120), Some([255, 204, 102, 255]));
+        assert_eq!(fb.pixel(40, 120), Some(rgba(background)));
+        assert_eq!(fb.pixel(42, 120), Some(rgba(tint)));
     }
 
     #[test]
