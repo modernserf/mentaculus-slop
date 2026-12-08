@@ -14,3 +14,4 @@ DESIGN.md; rows here only reserve numbers.
 | 0100-0101 | screen-theme     | 2026-12-07 |
 | 0102-0102 | button-presets   | 2026-12-07 |
 | 0103-0103 | input-presets | 2026-12-08 |
+| 0104-0106 | embed | 2026-12-08 |
