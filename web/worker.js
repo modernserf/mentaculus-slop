@@ -434,6 +434,14 @@ async function boot() {
     ment_host_now: () => Date.now(),
   });
   wasmMod = mod;
+  // The build stamp (build.rs's MENT_BUILD_STAMP): a stale SharedWorker
+  // keeps running whatever module it loaded at spawn — across page reloads
+  // while any other tab holds it — so the boot log names the module's
+  // build, and an old stamp is a fact to read, not a mystery to debug.
+  const stamp = Number(mod.exports.ment_build_stamp());
+  console.log(
+    `[mentaculus] core built ${new Date(stamp * 1000).toISOString()}`,
+  );
   const sources = await fetchBootSources();
   const logBytes = store.load();
   session = mod.session(logBytes, sources.glossary, sources.demo, /* dev */ false);

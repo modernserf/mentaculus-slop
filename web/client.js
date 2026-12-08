@@ -33,6 +33,7 @@ function pmark(name, ms, extra) {
 
 let mod = null;
 let comp = null;
+let coreStamp = 0; // the loaded module's build (unix seconds; build.rs)
 let root = 0;
 let plane = 0n; // the board plane's section id — the pan gesture's anchor
 // The presented embeds (ADR-0104): nested plane id → {w, h}, the window
@@ -263,6 +264,10 @@ async function ensureCompositor() {
     ment_host_now: () => Date.now(),
   });
   comp = mod.compositor();
+  // The build stamp in the status line: the worker's log has it too, but
+  // the canvas is where eyes are — a stale SharedWorker's old core reads
+  // as an old stamp here, not as a missing feature.
+  coreStamp = Number(mod.exports.ment_build_stamp());
 }
 
 function applyBatch(json) {
@@ -362,7 +367,9 @@ function paint() {
   });
   if (!painted) {
     painted = true;
-    statusEl.textContent = 'live';
+    statusEl.textContent = `live · core ${new Date(coreStamp * 1000)
+      .toISOString()
+      .replace('.000Z', 'Z')}`;
     window.__mentaculusReady = true; // the harness's readiness probe
   }
 }

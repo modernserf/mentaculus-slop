@@ -1448,6 +1448,8 @@ pub(crate) struct Ids {
     sec_size: uuid::Uuid,
     sec_theme: uuid::Uuid,
     sec_capture: uuid::Uuid,
+    sec_caret: uuid::Uuid,
+    ui_caret: uuid::Uuid,
     ui_capture: uuid::Uuid,
     screen_root: uuid::Uuid,
     screen_size: uuid::Uuid,
@@ -1499,6 +1501,8 @@ impl Ids {
             sec_size: id(m, "ui.section.size")?,
             sec_theme: id(m, "ui.section.theme")?,
             sec_capture: id(m, "ui.section.capture")?,
+            sec_caret: id(m, "ui.section.caret")?,
+            ui_caret: id(m, "ui.caret")?,
             ui_capture: id(m, "ui.capture")?,
             screen_root: id(m, "ui.screen.root")?,
             screen_size: id(m, "ui.screen.size")?,
@@ -1908,6 +1912,11 @@ fn assemble_morph_frame(
             Value::box_(ids.ui_capture, vec![Value::map(members)]),
         );
     }
+    // The frame carries the subtree's hoisted caret (ADR-0053's paint rule
+    // meeting ADR-0054 decision 6): see `frame_caret`.
+    if let Some(caret) = frame_caret(m, ids, &tree)? {
+        props.set(ids.sec_caret, caret);
+    }
     let mut frame_children: Vec<Value> = Vec::new();
     let mut child_table: Option<ChildTable> = None;
     let frame_index = table.entries.len();
@@ -2025,6 +2034,108 @@ fn assemble_morph_frame(
     Ok(())
 }
 
+/// The frame's hoisted caret annotation (ADR-0053's caret meeting ADR-0054
+/// decision 6): the compositor paints the focused section's own caret prop,
+/// and focus targets frames — no view-side section is ever focused, so a
+/// caret placed section-local deep in a view's tree would never paint (the
+/// editors shipped caret-less: the prop was in the log, the paint gated on a
+/// focus no section but the frame held). When the view tree carries exactly
+/// one caret-prop section, the frame lifts it, the bar's position translated
+/// by that section's accumulated origin; zero (read-only views) or several
+/// (the multi-input frames — the entity editor's rows, whose focused-row
+/// caret needs display state the assembly does not have, ADR-0101's open
+/// display-state half) hoist nothing: the posture the editors shipped with.
+fn frame_caret(m: &Machine, ids: &Ids, tree: &Value) -> Result<Option<Value>, String> {
+    let mut found: Option<(f64, f64, Value)> = None;
+    let count = caret_walk(m, ids, tree, 0.0, 0.0, &mut found)?;
+    if count != 1 {
+        return Ok(None);
+    }
+    let Some((ox, oy, caret)) = found else {
+        return Ok(None);
+    };
+    let (head, items) = caret
+        .resolve_box()
+        .map_err(|_| "ui.section.caret is not a box".to_string())?;
+    if head != ids.ui_caret || items.len() != 2 {
+        return Err("ui.section.caret is not a ui.caret(position, height)".into());
+    }
+    let (cx, cy) = stored_point(ids, &items[0])?;
+    Ok(Some(Value::box_(
+        ids.ui_caret,
+        vec![
+            geometry(ids.ui_position, cx + ox, cy + oy),
+            items[1].clone(),
+        ],
+    )))
+}
+
+/// The walk behind [`frame_caret`]: the number of caret-prop sections in the
+/// subtree, the last one's accumulated origin and value carried out through
+/// `found`. Primitives stop the descent; a section's position is optional
+/// (assembled trees always carry both protocol props, decode tolerantly).
+fn caret_walk(
+    m: &Machine,
+    ids: &Ids,
+    tree: &Value,
+    ox: f64,
+    oy: f64,
+    found: &mut Option<(f64, f64, Value)>,
+) -> Result<usize, String> {
+    let (head, items) = tree
+        .resolve_box()
+        .map_err(|_| "element tree node is not a box".to_string())?;
+    if head != ids.ui_section {
+        return Ok(0); // a primitive: no caret, no descent
+    }
+    let props = items
+        .get(0)
+        .ok_or("ui.section value is missing its props map")?
+        .resolve_map()
+        .map_err(|_| "ui.section props must be a map".to_string())?;
+    let children = items
+        .get(1)
+        .ok_or("ui.section value is missing its children")?;
+    let (sx, sy) = match props.get(&Value::box_(ids.sec_position, Vec::new())) {
+        Some(Some(v)) => stored_point(ids, v)?,
+        _ => (0.0, 0.0),
+    };
+    let (x, y) = (ox + sx, oy + sy);
+    let mut count = 0usize;
+    if let Some(Some(caret)) = props.get(&Value::box_(ids.sec_caret, Vec::new())) {
+        count += 1;
+        *found = Some((x, y, caret.clone()));
+    }
+    // the children slot is a list — the n-ary `list` box (no separate
+    // structure); a malformed slot fails the descent loudly
+    let (_, kids) = children
+        .resolve_box()
+        .map_err(|_| "ui.section children is not a list box".to_string())?;
+    for child in kids.iter() {
+        count += caret_walk(m, ids, child, x, y, found)?;
+    }
+    Ok(count)
+}
+
+/// A `ui.position` slot → `(x, y)` — the hoist's own arithmetic.
+fn stored_point(ids: &Ids, stored: &Value) -> Result<(f64, f64), String> {
+    let (head, items) = stored
+        .resolve_box()
+        .map_err(|_| "a position slot is not a box".to_string())?;
+    if head != ids.ui_position || items.len() != 2 {
+        return Err("a position slot is not a ui.position".into());
+    }
+    let mut out = [0.0f64; 2];
+    for (i, item) in items.iter().enumerate() {
+        out[i] = match &*item.0 {
+            ValueData::Float(f) => *f,
+            ValueData::Int(i) => *i as f64,
+            _ => return Err("a position slot carries a non-numeric coordinate".into()),
+        };
+    }
+    Ok((out[0], out[1]))
+}
+
 /// The select-mode resize ring (ADR-0074): a machinery section immediately
 /// after the morph's frame — the frame inflated by the 4px stroke on every
 /// side, one full-bounds rect in the tint style (tone when the morph is the
@@ -2086,6 +2197,11 @@ pub(crate) fn render_isolated(m: &mut Machine, morph: uuid::Uuid) -> Result<Valu
     let mut props = PropBuilder::new();
     props.set(ids.sec_position, geometry(ids.ui_position, 0.0, 0.0));
     props.set(ids.sec_size, convert(&ids, ids.ui_size, size)?);
+    // the isolated root is the morph's frame for this render: the same
+    // caret hoist the assembly applies (see `frame_caret`)
+    if let Some(caret) = frame_caret(m, &ids, &tree)? {
+        props.set(ids.sec_caret, caret);
+    }
     let screen = id(m, "ui.screen.root")?;
     if let Some(theme) = m
         .checkout
@@ -3096,6 +3212,239 @@ mod tests {
             ref_of(&still),
             classic,
             "navigation never touches the theme"
+        );
+    }
+    /// The frame's UpsertSection caret prop from one render's messages (the
+    /// frame is new on the mount render, so its full upsert rides the delta).
+    fn upsert_caret_of(msgs: &[Message], frame: u64) -> Option<render::scene::Caret> {
+        msgs.iter()
+            .find_map(|m| match m {
+                Message::UpsertSection(s) if s.id == frame => Some(s.caret),
+                _ => None,
+            })
+            .flatten()
+    }
+
+    /// Mount a morph on the screen (chrome, like the created editors) with a
+    /// view and a value — the five required attrs, a y-offset per mount.
+    fn mount_editor(
+        d: &mut Driver,
+        view: uuid::Uuid,
+        value: uuid::Uuid,
+        y: f64,
+        w: f64,
+        h: f64,
+    ) -> uuid::Uuid {
+        let m = &d.machine;
+        let ids = Ids::resolve(m).expect("ids");
+        let screen = id(m, "ui.screen.root").expect("screen");
+        let e = crate::ids::now_v7();
+        let datoms = vec![
+            (
+                crate::db::Op::Assert,
+                e,
+                ids.morph_view,
+                Value::box_(view, Vec::new()),
+            ),
+            (
+                crate::db::Op::Assert,
+                e,
+                id(m, "ui.morph.value").expect("ui.morph.value"),
+                Value::box_(value, Vec::new()),
+            ),
+            (
+                crate::db::Op::Assert,
+                e,
+                ids.morph_parent,
+                Value::box_(screen, Vec::new()),
+            ),
+            (
+                crate::db::Op::Assert,
+                e,
+                ids.morph_position,
+                Value::box_(ids.point, vec![Value::float(12.0), Value::float(y)]),
+            ),
+            (
+                crate::db::Op::Assert,
+                e,
+                ids.morph_size,
+                Value::box_(ids.size, vec![Value::float(w), Value::float(h)]),
+            ),
+        ];
+        d.machine
+            .transact(datoms, Value::string("frame-caret mount".into()))
+            .expect("the mount commits");
+        e
+    }
+
+    #[test]
+    fn the_field_caret_paints_when_focused() {
+        // ADR-0053's caret, end to end through the assembly's hoist: a value
+        // editor pressed into focus paints its caret bar — the frame carries
+        // the tree's unique caret annotation translated frame-local (the
+        // field sits at the frame's origin, so the bar lands at the walk's
+        // (4, 3), the gutter plus the 22-band's vertical centering).
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        let mut comp = Compositor::new();
+        comp.apply_log(&d.render().expect("warm render"));
+        let root = d.root_id().expect("root");
+        // select mode, then the create tier's value button (y 94-118,
+        // x 12-50): the fresh editor mounts on the screen, selected, browse.
+        click_chrome_select_mode(&mut d, &seed);
+        click_chrome(&mut d, &seed, 30.0, 106.0);
+        let editor = selected_of(&mut d).expect("the fresh editor is selected");
+        comp.apply_log(&d.render().expect("render after create"));
+        let frame = d.frame_of[&editor];
+        // the press focuses: the handler sends ui.focus(morph), the driver
+        // translates to SetFocus on the frame at the next render
+        d.deliver(&Event {
+            section: frame,
+            kind: EventKind::PointerDown(render::Point::new(16.0, 11.0)),
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
+        let msgs = d.render().expect("render after focus");
+        assert!(
+            msgs.iter()
+                .any(|m| matches!(m, Message::SetFocus(Some(f)) if *f == frame)),
+            "the press focused the editor's frame: {msgs:?}"
+        );
+        comp.apply_log(&msgs);
+        // the hoisted prop rides the frame — and the press itself is a
+        // caret-placement press, so the bar sits wherever the walk measured
+        // it (past the derived buffer, the press clamping to the length);
+        // the bar's pixels over the chrome are the REPL probe's honest
+        // assertion (the_input_caret_paints_over_the_chrome_when_focused —
+        // an empty input buffer puts no glyph ink near the bar to confound
+        // the sample), this test pins the create flow end to end
+        let caret = comp
+            .section(frame)
+            .expect("the frame is live")
+            .caret
+            .expect("the frame carries the hoisted caret");
+        assert_eq!(caret.height, 16.0, "the headline face's line height");
+        assert!(caret.position.y == 3.0, "the 22-band's vertical centering");
+    }
+
+    #[test]
+    fn the_input_caret_paints_over_the_chrome_when_focused() {
+        // The honest paint probe: the REPL's input with an empty buffer —
+        // no glyph ink anywhere near the bar's column, so black rows there
+        // can only be the caret bar reading over the chrome fill. The frame
+        // carries the hoisted annotation; the focused frame paints it AFTER
+        // its subtree (the pre-hoist paint order buried the bar under the
+        // input's background fill — the caret-less editors the browser
+        // showed).
+        let mut d = driver();
+        let _seed = demo_entities(&d.machine).expect("demo entities");
+        let mut comp = Compositor::new();
+        comp.apply_log(&d.render().expect("warm render"));
+        let root = d.root_id().expect("root");
+        let live = id(&d.machine, "demo.repl.session.live").expect("live session");
+        let repl_view = id(&d.machine, "repl.session").expect("repl.session");
+        let morph = mount_editor(&mut d, repl_view, live, 40.0, 288.0, 176.0);
+        // the render reads the morph's cell extra data
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let cell = id(&d.machine, "repl.session.cell").expect("cell attr");
+        d.machine
+            .transact(
+                vec![(crate::db::Op::Assert, morph, cell, Value::float(8.0))],
+                Value::string("the repl probe's cell".into()),
+            )
+            .expect("the cell commits");
+        comp.apply_log(&d.render().expect("render"));
+        let frame = d.frame_of[&morph];
+        // the press focuses and places the caret (the empty buffer clamps
+        // every press to index 0)
+        d.deliver(&Event {
+            section: frame,
+            kind: EventKind::PointerDown(render::Point::new(60.0, 160.0)),
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
+        let msgs = d.render().expect("render after focus");
+        assert!(
+            msgs.iter()
+                .any(|m| matches!(m, Message::SetFocus(Some(f)) if *f == frame)),
+            "the press focused the repl morph's frame: {msgs:?}"
+        );
+        comp.apply_log(&msgs);
+        // the hoisted bar: the input at (4 + prompt + 4, h - 24), the walk's
+        // caret at + (4, 3) inside it — read it back rather than recompute
+        let caret = comp
+            .section(frame)
+            .expect("the frame is live")
+            .caret
+            .expect("the frame carries the hoisted caret");
+        assert_eq!(caret.height, 14.0, "the body face's line height");
+        let fb = comp.paint(comp.section(root).expect("root section").size, 2);
+        // every device row of both bar columns black — the chrome fill's
+        // white is under it, the transcript bands stop at the input band
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let pos = d
+            .machine
+            .checkout
+            .attr_values(morph, ids.morph_position)
+            .into_iter()
+            .next()
+            .expect("the morph carries its position");
+        let (px, py) = stored_pair(&ids, &pos).expect("a point");
+        let rows = (caret.height as u32) * 2;
+        let bx = (px + caret.position.x) as u32 * 2;
+        let by = (py + caret.position.y) as u32 * 2;
+        for cx in [bx, bx + 1] {
+            let mut hits = 0u32;
+            for j in by..by + rows {
+                if fb.pixel(cx, j) == Some([0, 0, 0, 255]) {
+                    hits += 1;
+                }
+            }
+            assert_eq!(hits, rows, "the caret bar reads over the chrome at {cx}");
+        }
+    }
+
+    #[test]
+    fn the_frame_caret_hoists_unique_and_skips_multi() {
+        // The hoist rule at the message level: a single-caret view lifts its
+        // annotation to the frame, translated frame-local (the walk's (4, 3)
+        // at the field's origin); a multi-caret frame (the entity editor's
+        // row inputs, one per datom) hoists nothing — the focused-row caret
+        // needs display state the assembly does not have (ADR-0101's open
+        // display-state half).
+        let mut d = driver();
+        let _seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        let specimen = id(&d.machine, "demo.editors.specimen").expect("specimen");
+        let ve = id(&d.machine, "value.editor").expect("value.editor");
+        let de = id(&d.machine, "db.entity.editor").expect("db.entity.editor");
+        // the entity editor on the specimen: three datoms, three row inputs,
+        // three caret props in the tree — none hoisted
+        let ed = mount_editor(&mut d, de, specimen, 40.0, 320.0, 124.0);
+        let msgs = d.render().expect("render");
+        assert!(
+            d.machine.drain_emitted().is_empty(),
+            "the mounted editors render contained: containment diagnostics rode the render"
+        );
+        let frame_ed = d.frame_of[&ed];
+        let ups_ed = upsert_caret_of(&msgs, frame_ed);
+        assert!(
+            ups_ed.is_none(),
+            "a multi-caret frame hoists nothing: {ups_ed:?}"
+        );
+        // the value editor on the same specimen: one caret prop, hoisted —
+        // the walk's caret at (4, (22-16)/2 = 3), the field at the origin
+        let ve_m = mount_editor(&mut d, ve, specimen, 80.0, 260.0, 22.0);
+        let msgs = d.render().expect("render");
+        let frame_ve = d.frame_of[&ve_m];
+        let ups_ve = upsert_caret_of(&msgs, frame_ve);
+        assert_eq!(
+            ups_ve,
+            Some(render::scene::Caret {
+                position: render::Point::new(4.0, 3.0),
+                height: 16.0,
+            }),
+            "the unique caret hoists, translated frame-local"
         );
     }
 

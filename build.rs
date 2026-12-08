@@ -29,6 +29,18 @@ const KBITX_FACES: &[(&str, &str, &str)] = &[
 fn main() {
     let manifest = env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
     let out_dir = env::var("OUT_DIR").expect("OUT_DIR");
+    // The build stamp: unix seconds of the last build-script run over the
+    // crate's sources. The wasm shells surface it at boot (the status line,
+    // the worker log), so a stale SharedWorker's old module is visible as
+    // exactly that — an old stamp. rerun-if-changed=src keeps the default
+    // (whole-crate watch) the kbitx lines below would otherwise disable,
+    // so any source edit re-stamps, and the env change recompiles web.rs.
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    println!("cargo:rerun-if-changed=src");
+    println!("cargo:rustc-env=MENT_BUILD_STAMP={stamp}");
     for (path, static_name, face_name) in KBITX_FACES {
         println!("cargo:rerun-if-changed={path}");
         let src = fs::read_to_string(Path::new(&manifest).join(path))

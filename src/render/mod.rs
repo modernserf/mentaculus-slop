@@ -1591,29 +1591,41 @@ impl Compositor {
             for op in &ops {
                 painter.draw(op, &self.resources);
             }
-            // ADR-0053 decision 4: the focused section's caret — position
-            // from the section's prop (scene state, in the log), visibility
-            // gated on focus (the SetFocus display state). Painted after the
-            // section's own draws, before its child sections (section-local
-            // annotation, not scene content — it is not a section, captures
-            // nothing, and hit-testing never sees it). A real browser blinks
-            // it at the compositor's own cadence — phase is browser-local
-            // time, never in the log (the grab's precedent, decision 1's
-            // carve-out); this harness pins the visible phase.
-            if focused {
-                if let Some(caret) = section.caret {
-                    painter.fill_rect(
-                        caret.position,
-                        Size::new(1.0, caret.height),
-                        Color::Foreground,
-                        None,
-                        None,
-                    );
-                }
-            }
         }
         for child in &section.children {
             self.paint_section(fb, *child, pos, clip, scale, visited, restrict);
+        }
+        // ADR-0053 decision 4: the focused section's caret — position from
+        // the section's prop (scene state, in the log), visibility gated on
+        // focus (the SetFocus display state). Painted AFTER the subtree, not
+        // between the section's draws and its children: the frame's carets
+        // are the assembly's hoists (ADR-0053's amendment — the view tree's
+        // unique annotation lifted frame-local), and the view's chrome — the
+        // input presets' background fills foremost — paints in the children
+        // the bar must read over. A caret over chrome is what a caret is:
+        // annotation on the composite, not scene content — it is not a
+        // section, captures nothing, and hit-testing never sees it. A real
+        // browser blinks it at the compositor's own cadence — phase is
+        // browser-local time, never in the log (the grab's precedent,
+        // decision 1's carve-out); this harness pins the visible phase.
+        if focused {
+            if let Some(caret) = section.caret {
+                let mut painter = Painter {
+                    fb,
+                    scale,
+                    origin: pos,
+                    clip,
+                    theme: self.theme,
+                    warnings: &mut self.warnings,
+                };
+                painter.fill_rect(
+                    caret.position,
+                    Size::new(1.0, caret.height),
+                    Color::Foreground,
+                    None,
+                    None,
+                );
+            }
         }
     }
 }
@@ -3216,6 +3228,65 @@ mod tests {
             [255, 255, 255, 255],
             "unfocused: the gate is the signal"
         );
+    }
+
+    #[test]
+    fn the_hoisted_frame_caret_paints_over_the_subtree() {
+        // ADR-0053's amendment: the frame's carets are the assembly's hoists
+        // — the view tree's unique annotation lifted frame-local — and the
+        // view's chrome paints in the children the bar must read over. The
+        // caret paints AFTER the subtree: a child's opaque fill over the
+        // bar's column leaves the bar visible, the pre-hoist paint order
+        // (between the section's draws and its children) buried it.
+        let mut comp = Compositor::new();
+        comp.apply(&Message::SetTheme(Theme::classic()));
+        comp.apply(&Message::UploadStyle(
+            7,
+            Style::Rect(RectStyle {
+                fill_color: Some(Color::Background),
+                ..Default::default()
+            }),
+        ));
+        // the frame (focused, the hoisted caret at (4, 3) 16 tall) over an
+        // opaque child filling the whole frame
+        let frame = Section {
+            id: 1,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(40.0, 22.0),
+            capture: vec![],
+            children: vec![2],
+            caret: Some(Caret {
+                position: Point::new(4.0, 3.0),
+                height: 16.0,
+            }),
+        };
+        comp.apply(&Message::UpsertSection(frame.clone()));
+        let chrome = Section {
+            id: 2,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(40.0, 22.0),
+            capture: vec![],
+            children: vec![],
+            caret: None,
+        };
+        comp.apply(&Message::UpsertSection(chrome));
+        comp.apply(&Message::Draw {
+            section: 2,
+            ops: vec![DrawOp::Rect {
+                position: Point::new(0.0, 0.0),
+                size: Size::new(40.0, 22.0),
+                style: 7,
+            }],
+        });
+        comp.apply(&Message::SetFocus(Some(1)));
+        let fb = comp.paint(Size::new(40.0, 22.0), 2);
+        for j in 6..38 {
+            // device rows inside the bar (logical y 3..19)
+            let px = fb.pixel(8, j).unwrap();
+            assert_eq!(px, [0, 0, 0, 255], "the bar reads over the child's fill");
+        }
+        let px = fb.pixel(7, 20).unwrap();
+        assert_eq!(px, [255, 255, 255, 255], "1 logical px wide: not left");
     }
 
     #[test]

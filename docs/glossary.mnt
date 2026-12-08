@@ -3209,7 +3209,9 @@ db.entity.editor.press(
             " -- the row index from the band the point lands in (the db.id row at 0-20 ignores; past the rows is the bar's), the caret placed at the measured index within that row's buffer (",
             text.link(ui.field.index.at()),
             " over ",
-            text.link(ui.doc.style.body()),
+            text.link(ui.input.body.text()),
+            " -- the render face; ",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
             "), the anchor collapsed, the row focused. Pure -- the caller executes ",
             text.link(db.entity.editor.edit()),
             " with the pair."
@@ -3228,7 +3230,7 @@ db.entity.editor.press(
             then
                 list.at(row, rows0, i0)
                 [buf, _, _] = row
-                ui.field.index.at(ci, x - 4.0, ui.doc.style.body(), buf)
+                ui.field.index.at(ci, x - 4.0, ui.input.body.text(), buf)
                 out_rows = [
                     nrow
                     for range.to(k, 0, n)
@@ -3269,7 +3271,9 @@ db.entity.editor.key(
             text.code("db.entity.editor.key([rows2, focus2], rows0, focus0, text, mods)"),
             " -- ",
             text.link(ui.field.edit()),
-            " on the focused row's buffer with the shared body style, the other rows carried. Pure -- the caller executes ",
+            " on the focused row's buffer with the preset's body face (",
+            text.link(ui.input.body.text()),
+            "), the other rows carried. Pure -- the caller executes ",
             text.link(db.entity.editor.edit()),
             " with the pair."
         ])
@@ -3279,7 +3283,7 @@ db.entity.editor.key(
     [[rows2, focus2], rows0, focus0, text, mods]::
         list.at(row, rows0, focus0)
         [buf, c, a] = row
-        ui.field.edit([nb, nc, na], buf, c, a, ui.event.key(text, mods), ui.doc.style.body())
+        ui.field.edit([nb, nc, na], buf, c, a, ui.event.key(text, mods), ui.input.body.text())
         list.length(n, rows0)
         out_rows = [
             nrow
@@ -3332,7 +3336,7 @@ db.entity.editor.drag(
             then
                 list.at(row, rows0, i0)
                 [buf, _, anchor] = row
-                ui.field.index.at(ci, x - 4.0, ui.doc.style.body(), buf)
+                ui.field.index.at(ci, x - 4.0, ui.input.body.text(), buf)
                 out_rows = [
                     nrow
                     for range.to(k, 0, n)
@@ -3429,9 +3433,11 @@ db.entity.editor(
             text.code("uuid.format"),
             "), one one-line text input per datom (the row's text the ",
             text.code("attr(value)"),
-            " source form, the body font's field over ",
-            text.link(ui.doc.style.body()),
-            "), and a button bar -- add a blank row, save, reset -- instead of a save-on-enter key (",
+            " source form, the ",
+            text.link(ui.input.body()),
+            " preset -- ",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            "'s body face, band 20), and a button bar -- add a blank row, save, reset -- instead of a save-on-enter key (",
             text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
             "). The edit state is ",
             text.link(db.entity.editor.rows()),
@@ -3475,15 +3481,13 @@ db.entity.editor(
             for range.to(i, 0, n)
             , list.at(row, rows, i)
             , [buf, c, a] = row
-            , ui.field.view(f, buf, c, a, w, 20.0, 14.0, ui.doc.style.body(), ui.style.field.select())
-            , py = 20.0 + i * 20.0
-            , wrapped = ui.section(
-                {
-                    ui.section.position() => ui.position(0.0, py)
-                    ui.section.size() => ui.size(w, 20.0)
-                },
-                [f]
-            )
+            , ui.input.body(wrapped, {
+                  ui.input.position() => ui.position(0.0, 20.0 + i * 20.0)
+                  ui.input.width() => w
+                  ui.input.events() => ui.capture(
+                      {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+                  )
+              }, [buf, c, a])
         ]
         bar_y = 20.0 + n * 20.0
         dw = w - 16.0
@@ -7136,11 +7140,11 @@ repl.session(
             text.code("ui.text"),
             " band per display line at the 14-logical-pixel body band -- newest at the bottom, the visible window the last page, band overflow clipped (cells clip, never wrap, the ",
             text.link(db.entity()),
-            " stance) -- and the input line at the bottom edge: the \"> \" prompt (always drawn -- the CLI's signature, and the empty session's one visible mark: the card is background fill, no stroke, so an unprompted empty field would be invisible on the board), then the buffer text, the compositor caret riding ",
-            text.code("ui.section.caret"),
-            " at the caret index's cell (",
-            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            "), the capture set {pointer.down, pointer.move, key} -- the press so the field wins the pointer stream, the moves for the drag-extends-selection, the keys for the whole editing stream."
+            " stance) -- and the input line at the bottom edge: the \"> \" prompt a text section beside the field (always drawn -- the CLI's signature, and the empty session's one visible mark), the field the ",
+            text.link(ui.input.body()),
+            " preset (",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            ") carrying the [buffer, caret, anchor] triple -- the caret and selection riding the walk's measured arithmetic, ui.input staying prompt-free -- the capture set the preset's events key verbatim: the press so the field wins the pointer stream, the moves for the drag-extends-selection, the keys for the whole editing stream."
         ])
         text.para([
             "The handle is the dispatch: press, drag, and key events flow through ",
@@ -7186,6 +7190,10 @@ repl.session(
     [out, morph, session, w, h, cell]::
         db.datom(session, repl.session.input(), buffer)
         db.datom(session, repl.session.caret(), caret)
+        try db.datom(session, repl.session.anchor(), anchor)
+        then ok()
+        else anchor = 0
+        end
         entry_pairs = [[sq, en] for db.datom(en, repl.entry.session(), session), db.datom(en, repl.entry.seq(), sq)]
         list.sort(sorted, entry_pairs)
         list.length(n, sorted)
@@ -7209,9 +7217,25 @@ repl.session(
             )
             for range.to(j, 0, nl), list.at(line, lines, j), y = j * 14.0 - offset
         ]
-        field_y = h - 20.0
-        cx = 2.0 + caret * cell
-        string.concat(prompted, "> ", buffer)
+        // the prompt beside the field: ui.input stays prompt-free (ADR-0103)
+        field_y = h - 24.0
+        font.measure(pw, "> ", ui.doc.style.body())
+        ix = 4.0 + pw + 4.0
+        iw = fw - pw - 4.0
+        ui.input.body(input, {
+            ui.input.position() => ui.position(ix, field_y)
+            ui.input.width() => iw
+            ui.input.events() => ui.capture(
+                {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+            )
+        }, [buffer, caret, anchor])
+        prompt = ui.text(
+            {
+                ui.text.position() => ui.position(4.0, field_y + 3.0)
+                ui.text.style() => ui.doc.style.body()
+            },
+            "> "
+        )
         out = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -7223,6 +7247,7 @@ repl.session(
                     ui.rect.size() => ui.size(w, h)
                     ui.rect.style() => ui.style.card()
                 })
+                prompt
                 ui.section(
                     {
                         ui.section.position() => ui.position(4.0, 4.0)
@@ -7230,22 +7255,7 @@ repl.session(
                     },
                     bands
                 )
-                ui.section(
-                    {
-                        ui.section.position() => ui.position(4.0, field_y)
-                        ui.section.size() => ui.size(fw, 14.0)
-                        ui.section.capture() => ui.capture(
-                            {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
-                        )
-                        ui.section.caret() => ui.caret(ui.position(cx, 0.0), 14.0)
-                    },
-                    [
-                        ui.text({
-                            ui.text.position() => ui.position(2.0, 0.0)
-                            ui.text.style() => ui.doc.style.body()
-                        }, prompted)
-                    ]
-                )
+                input
             ]
         )
     end
@@ -7284,7 +7294,7 @@ repl.session(
         db.datom(repl.session(), ui.view.render(), rclause)
         apply([tree, morph], rclause)
         ui.section(_, children) = tree
-        children = [_, transcript, field]
+        children = [_, prompt, transcript, input]
         ui.section(_, bands) = transcript
         list.length(nb, bands)
         test.eq(2, nb)
@@ -7293,15 +7303,22 @@ repl.session(
         test.eq("> 1 + 2", line1)
         ui.text(_, line2) = second_band
         test.eq("x = 3", line2)
-        ui.section(fprops, _) = field
-        map.get(ok(ui.capture(kinds)), fprops, ui.section.capture())
+        // the prompt beside the field: its own text section, vertically
+        // centered on the input's band (field_y = 176 at h 200)
+        ui.text(pprops, "> ") = prompt
+        map.get(ok(ui.position(4.0, 179.0)), pprops, ui.text.position())
+        // the input: the preset's section with the editing capture, the
+        // chrome + field inside; the caret measured, the buffer prompt-free
+        ui.section(iprops, ikids) = input
+        map.get(ok(ui.capture(kinds)), iprops, ui.section.capture())
         test.eq({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}, kinds)
-        map.get(ok(ui.caret(cpos, _)), fprops, ui.section.caret())
-        test.eq(ui.position(2.0, 0.0), cpos)
-        ui.section(fprops, fchildren) = field
-        fchildren = [field_band]
+        ikids = [_, field]
+        ui.section(fprops, fkids) = field
+        map.get(ok(ui.caret(cpos, 14.0)), fprops, ui.section.caret())
+        test.eq(ui.position(4.0, 3.0), cpos)
+        fkids = [_, field_band]
         ui.text(_, field_text) = field_band
-        test.eq("> ", field_text)
+        test.eq("", field_text)
         test.deliver(morph, ui.event.key("1", {}))
         test.deliver(morph, ui.event.key("enter", {}))
         test.ok(db.datom(session, repl.session.input(), ""))
@@ -16097,7 +16114,11 @@ ui.section.caret(
             text.code("ui.caret"),
             " value naming where the compositor paints the caret bar while the section holds keyboard focus (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            "). A section with no caret attr shows no caret even when focused -- the view emits the prop unconditionally and stays out of the focus bookkeeping, the gate being the compositor's."
+            "). A section with no caret attr shows no caret even when focused -- the view emits the prop unconditionally and stays out of the focus bookkeeping, the gate being the compositor's. Focus targets frames (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            " decision 6), so the assembly hoists the frame tree's unique caret attr onto the frame, the bar's position translated by the carrying section's accumulated origin -- zero or several caret annotations hoist nothing (",
+            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
+            "'s amendment)."
         ])
     ])
     db.schema(db.attr())
@@ -17344,12 +17365,14 @@ ui.field.view(
             text.link(font.measure()),
             "); the line height is the caller's too -- the face's native band (14 for the body face, the doc view's band). Pure. The caller paints its own frame background (the chrome-paints-its-frame-background convention, ",
             text.link("adr/0057-screen-chrome-drop-shadow.md", ["ADR-0057"]),
-            ") and supplies the styles: the standard editors set the buffer text in ",
-            text.link(ui.doc.style.body()),
-            " (the body font) and the selection through ",
+            ") and supplies the styles: the ",
+            text.link(ui.input.preset()),
+            " presets pass the variant's text style and the selection through ",
             text.link(ui.style.field.select()),
-            " (",
+            " -- the standard editors' pairing (",
             text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
+            ") riding the presets since (",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
             "); ",
             text.code("demo.editor.view"),
             " passes its harness-cell styles."
@@ -17425,6 +17448,485 @@ ui.field.view(
         test.eq("hello", ts)
         map.get(ok(ui.position(4.0, 3.0)), tprops, ui.text.position())
     end
+)
+
+ui.input.preset(
+    db.id("01a256ae-9618-72b9-a418-ca033a2c10d8")
+    db.doc([
+        text.para([
+            "The input component contract: the schema whose members are the standard text-input presets -- ",
+            text.link(ui.input.body()),
+            " and ",
+            text.link(ui.input.headline()),
+            " (",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            "; ",
+            text.link(ui.button.preset()),
+            "'s posture extended to fields). A member is a clause-carrying entity; stamping the schema is the roster declaration. No assigned-style attr exists yet -- ",
+            text.link(db.command.button_style()),
+            "'s analog is a future need -- so the schema's job is the contract and the gallery's apply-a-stored-preset exhibit, not attr validation."
+        ])
+        text.para([
+            "The contract the schema cannot check is the clause's shape: every member's clause is ",
+            text.code("[sec, params, state]"),
+            " -- the rendered section out, a params map keyed by the ",
+            text.code("ui.input.*"),
+            " attrs (",
+            text.link(ui.input.position()),
+            " and ",
+            text.link(ui.input.width()),
+            " required, ",
+            text.link(ui.input.events()),
+            " optional -- absent spells captureless-disabled), and the state triple [buffer, caret, anchor] -- ",
+            text.link(ui.field.edit()),
+            "'s state shape verbatim, so an owner's handle clause pipes delivered events through the shared walk unchanged. The component is render-only: the preset draws chrome + field, the owning view keeps its handle clause, edit commands, and submit semantics -- the ",
+            text.link(db.command()),
+            "/",
+            text.link(ui.button.preset()),
+            " division of labor. The variant owns its height band and face; the test attr pins the signature, the tree shape, and both bands per member."
+        ])
+    ])
+    db.schema(db.schema())
+
+    test()::
+        members = [
+            [component, clause]
+            for db.datom(component, db.schema(), ui.input.preset())
+            , db.datom(component, predicate(), clause)
+        ]
+        list.length(2, members)
+        enabled = {
+            ui.input.position() => ui.position(0.0, 0.0)
+            ui.input.width() => 160.0
+            ui.input.events() => ui.capture({ui.event.key()})
+        }
+        bands = [
+            band
+            for list.member([_, clause], members)
+            , box(clause, _, [params, _, _])
+            , list.length(3, params)
+            , apply([tree, enabled, ["hi", 2, 2]], clause)
+            , ui.section(props, kids) = tree
+            , map.get(ok(ui.capture(kinds)), props, ui.section.capture())
+            , test.eq({ui.event.key()}, kinds)
+            , map.get(ok(ui.size(w, band)), props, ui.section.size())
+            , test.eq(160.0, w)
+            , kids = [chrome, field]
+            , ui.rect(rprops) = chrome
+            , map.get(ok(ui.position(0.0, 0.0)), rprops, ui.rect.position())
+            , map.get(ok(ui.size(160.0, band)), rprops, ui.rect.size())
+            , ui.section(fprops, fkids) = field
+            , map.get(no_cap, fprops, ui.section.capture())
+            , test.eq(no_cap, fail())
+            , list.length(2, fkids)
+            , fkids = [sel, txt]
+            , ui.rect(sprops) = sel
+            , map.get(ok(sel_st), sprops, ui.rect.style())
+            , test.eq(sel_st, ui.style.field.select())
+            , ui.text(tprops, "hi") = txt
+            , map.get(ok(tst), tprops, ui.text.style())
+            , try tst = ui.input.body.text()
+              then ok()
+              else tst = ui.input.headline.text()
+              end
+        ]
+        list.length(2, bands)
+        list.member(20.0, bands)
+        list.member(22.0, bands)
+        // disabled: absent events -- the section captureless (the walk's own
+        // capture stripped), the disabled chrome spelling it
+        apply([off, {
+            ui.input.position() => ui.position(0.0, 0.0)
+            ui.input.width() => 160.0
+        }, ["", 0, 0]], ui.input.body())
+        ui.section(off_props, [off_chrome, _]) = off
+        map.get(no_off_cap, off_props, ui.section.capture())
+        test.eq(no_off_cap, fail())
+        ui.rect(off_rprops) = off_chrome
+        map.get(ok(off_st), off_rprops, ui.rect.style())
+        test.eq(off_st, ui.input.body.style.disabled())
+        map.get(ok(ui.size(_, bh)), off_props, ui.section.size())
+        test.eq(20.0, bh)
+        // the working capture: no key would still be disabled -- the editing
+        // set is what every live consumer passes. Apply the headline with it
+        // and pin the band and the face's line height
+        apply([def, {
+            ui.input.position() => ui.position(0.0, 0.0)
+            ui.input.width() => 160.0
+            ui.input.events() => ui.capture({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()})
+        }, ["", 0, 0]], ui.input.headline())
+        ui.section(def_props, [_, def_field]) = def
+        map.get(ok(ui.capture(def_kinds)), def_props, ui.section.capture())
+        test.eq(
+            {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()},
+            def_kinds
+        )
+        map.get(ok(ui.size(_, hh)), def_props, ui.section.size())
+        test.eq(22.0, hh)
+        // the face rides the field: the caret prop at the variant's line
+        // height (the two 3px vertical pads the band rule)
+        ui.section(dfprops, _) = def_field
+        map.get(ok(ui.caret(_, ch)), dfprops, ui.section.caret())
+        test.eq(16.0, ch)
+    end
+)
+
+ui.input.position(
+    db.id("01a256ae-9618-72b9-a418-ca0446f6536f")
+    db.doc([
+        text.para([
+            "The input preset's placement: the input section's top-left corner in its parent section's coordinate frame, as a ",
+            text.code("ui.position"),
+            " value -- ",
+            text.link(ui.section.position()),
+            "'s reading, keyed per-preset so the params map stays the component's (",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            "). Required: a preset applied without it fails the render -- the per-morph containment degrades (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            ")."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.position())
+    db.constraint(db.constraint.one())
+)
+
+ui.input.width(
+    db.id("01a256ae-9618-72b9-a418-ca055878a888")
+    db.doc([
+        text.para([
+            "The input preset's width: the field's width in logical pixels -- ",
+            text.link(ui.section.size()),
+            "'s width slot, the height the variant's own (a size key would raise the ownership ambiguity ",
+            text.link(ui.button.width()),
+            "'s dedicated keys avoided; ",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            "). Required: absence fails the render -- the per-morph containment degrades (",
+            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
+            ")."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(float())
+    db.constraint(db.constraint.one())
+)
+
+ui.input.events(
+    db.id("01a256ae-9618-72b9-a418-ca0645102d55")
+    db.doc([
+        text.para([
+            "The input preset's capture set: the ",
+            text.link(ui.capture()),
+            " the input's section stamps as its ",
+            text.link(ui.section.capture()),
+            " prop verbatim (ADR-0052's routing-predicate vocabulary; ",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            "). Optional, and absence is meaningful: a preset applied without it renders captureless -- event-transparent under capture-or-nothing, the wrapped walk's own capture stripped -- a read-only field over its ",
+            text.code("*.style.disabled"),
+            " chrome. That absence is the one disabled spelling: no sentinel value, no flag attr. The editing set {pointer.down, pointer.move, key} is the working capture -- the set the bare ",
+            text.link(ui.field.view()),
+            " walk itself names and the value every live consumer passes (the standard editors, the REPL's input)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.capture())
+    db.constraint(db.constraint.one())
+)
+
+ui.input.body(
+    db.id("01a256ae-9618-72b9-a418-ca07301f42f3")
+    db.doc([
+        text.para([
+            "The body input preset: a 20-logical-pixel one-line text field carrying the buffer at ",
+            text.link(ui.input.body.text()),
+            " (the body face at 1x, line height 14) over the ",
+            text.link(ui.input.body.style()),
+            " chrome -- the standard editors' row face (",
+            text.link(db.entity.editor()),
+            "'s datom rows, the REPL's input line; ",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            "). The component contract: the clause is ",
+            text.code("[sec, params, state]"),
+            " -- a params map keyed by the ",
+            text.code("ui.input.*"),
+            " attrs over the rendered section, the state triple [buffer, caret, anchor], the height this preset's own (the line height plus two 3px vertical pads). Disabled is absent ",
+            text.code("ui.input.events()"),
+            ": no capture prop -- the wrapped walk's own stripped -- the ",
+            text.link(ui.input.body.style.disabled()),
+            " chrome spelling it."
+        ])
+    ])
+    db.schema(ui.input.preset())
+    [sec, params, state]::
+        map.get(ok(w), params, ui.input.width())
+        map.get(ok(pos), params, ui.input.position())
+        state = [s, c, a]
+        ui.field.view(
+            field, s, c, a, w, 20.0, 14.0,
+            ui.input.body.text(), ui.style.field.select()
+        )
+        ui.section(walk_props, walk_kids) = field
+        map.remove(fprops, walk_props, ui.section.capture())
+        try map.get(ok(events), params, ui.input.events())
+        then
+            props = {
+                ui.section.position() => pos
+                ui.section.size() => ui.size(w, 20.0)
+                ui.section.capture() => events
+            }
+            st = ui.input.body.style()
+        else
+            props = {
+                ui.section.position() => pos
+                ui.section.size() => ui.size(w, 20.0)
+            }
+            st = ui.input.body.style.disabled()
+        end
+        sec = ui.section(
+            props,
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(0.0, 0.0)
+                    ui.rect.size() => ui.size(w, 20.0)
+                    ui.rect.style() => st
+                })
+                ui.section(fprops, walk_kids)
+            ]
+        )
+    end
+
+    test()::
+        ui.input.body(inp, {
+            ui.input.position() => ui.position(2.0, 4.0)
+            ui.input.width() => 96.0
+            ui.input.events() => ui.capture({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()})
+        }, ["hello", 1, 3])
+        ui.section(iprops, ikids) = inp
+        map.get(ok(ui.position(2.0, 4.0)), iprops, ui.section.position())
+        map.get(ok(ui.size(96.0, 20.0)), iprops, ui.section.size())
+        ikids = [bg, fld]
+        ui.rect(bprops) = bg
+        map.get(ok(ui.input.body.style()), bprops, ui.rect.style())
+        ui.section(fprops2, fkids2) = fld
+        map.get(ok(ui.caret(cp, 14.0)), fprops2, ui.section.caret())
+        font.measure(mh, "h", ui.input.body.text())
+        test.eq(cp, ui.position(4.0 + mh, 3.0))
+        fkids2 = [sel, txt]
+        ui.rect(sprops2) = sel
+        font.measure(mhel, "hel", ui.input.body.text())
+        map.get(ok(ui.position(4.0 + mh, 3.0)), sprops2, ui.rect.position())
+        map.get(ok(ui.size(mhel - mh, 14.0)), sprops2, ui.rect.size())
+        ui.text(_, "hello") = txt
+        // the selection over "el" hugs its measures; the walk's capture is
+        // gone -- the preset's own events key the one capture
+        map.get(ok(ui.capture(kinds)), iprops, ui.section.capture())
+        test.eq(
+            {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()},
+            kinds
+        )
+    end
+)
+
+ui.input.body.style(
+    db.id("01a256ae-9618-72b9-a418-ca084482ba34")
+    db.doc([
+        text.para([
+            "The body input preset's chrome: background fill, 1px rectangular foreground stroke -- square corners, radius 0 on ",
+            text.link("adr/0090-quantized-corner-rounding.md", ["ADR-0090"]),
+            "'s quantized grid (",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            "). Restyling the body input means editing this entity, not the view (",
+            text.link(ui.doc.style.body()),
+            "'s precedent); the disabled card is ",
+            text.link(ui.input.body.style.disabled()),
+            "."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(1.0)
+    ui.style.fill_color(color.background())
+)
+
+ui.input.body.style.disabled(
+    db.id("01a256ae-9618-72b9-a418-ca09b7d0c186")
+    db.doc([
+        text.para([
+            "The body input preset's disabled chrome: the enabled card with a doubled, dithered stroke -- the visual cue of the absent-",
+            text.code("events"),
+            " convention (",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            "; ",
+            text.link(ui.button.mini.style.disabled()),
+            "'s sibling)."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(2.0)
+    ui.style.fill_color(color.background())
+    ui.style.stroke_pattern(ui.pattern.dither50())
+)
+
+ui.input.body.text(
+    db.id("01a256ae-9618-72b9-a418-ca0a3693cebd")
+    db.doc([
+        text.para([
+            "The body input preset's text style: the body face at 1x (14px, its native line height), foreground -- ",
+            text.link(ui.doc.style.body()),
+            "'s recipe carried so the input's face restyles in one place without moving the doc view's (",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            "). The handlers' measurement faces follow the render face: the editors' keystroke and press walks pass this entity to ",
+            text.link(ui.field.edit()),
+            ", so a headline render with a body measurement misplaces no caret."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face(font.body.regular())
+    ui.style.font_size(14.0)
+    ui.style.text_color(color.foreground())
+)
+
+ui.input.headline(
+    db.id("01a256ae-9618-72b9-a418-ca0b9cafb697")
+    db.doc([
+        text.para([
+            "The headline input preset: a 22-logical-pixel one-line text field carrying the buffer at ",
+            text.link(ui.input.headline.text()),
+            " (the headline face at 1x, 16px -- the ",
+            text.link(ui.button.label.style()),
+            " precedent; line height 16) over the ",
+            text.link(ui.input.headline.style()),
+            " chrome -- the standard editors' headline face (",
+            text.link(value.editor()),
+            "'s one line; ",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            "). The component contract: the clause is ",
+            text.code("[sec, params, state]"),
+            " -- a params map keyed by the ",
+            text.code("ui.input.*"),
+            " attrs over the rendered section, the state triple [buffer, caret, anchor], the height this preset's own (the line height plus two 3px vertical pads). Disabled is absent ",
+            text.code("ui.input.events()"),
+            ": no capture prop -- the wrapped walk's own stripped -- the ",
+            text.link(ui.input.headline.style.disabled()),
+            " chrome spelling it."
+        ])
+    ])
+    db.schema(ui.input.preset())
+    [sec, params, state]::
+        map.get(ok(w), params, ui.input.width())
+        map.get(ok(pos), params, ui.input.position())
+        state = [s, c, a]
+        ui.field.view(
+            field, s, c, a, w, 22.0, 16.0,
+            ui.input.headline.text(), ui.style.field.select()
+        )
+        ui.section(walk_props, walk_kids) = field
+        map.remove(fprops, walk_props, ui.section.capture())
+        try map.get(ok(events), params, ui.input.events())
+        then
+            props = {
+                ui.section.position() => pos
+                ui.section.size() => ui.size(w, 22.0)
+                ui.section.capture() => events
+            }
+            st = ui.input.headline.style()
+        else
+            props = {
+                ui.section.position() => pos
+                ui.section.size() => ui.size(w, 22.0)
+            }
+            st = ui.input.headline.style.disabled()
+        end
+        sec = ui.section(
+            props,
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(0.0, 0.0)
+                    ui.rect.size() => ui.size(w, 22.0)
+                    ui.rect.style() => st
+                })
+                ui.section(fprops, walk_kids)
+            ]
+        )
+    end
+
+    test()::
+        ui.input.headline(inp, {
+            ui.input.position() => ui.position(0.0, 0.0)
+            ui.input.width() => 96.0
+            ui.input.events() => ui.capture({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()})
+        }, ["go", 2, 2])
+        ui.section(iprops, ikids) = inp
+        map.get(ok(ui.size(96.0, 22.0)), iprops, ui.section.size())
+        ikids = [bg, fld]
+        ui.section(fprops2, fkids2) = fld
+        map.get(ok(ui.caret(_, 16.0)), fprops2, ui.section.caret())
+        fkids2 = [sel, txt]
+        ui.text(tprops2, "go") = txt
+        map.get(ok(tst), tprops2, ui.text.style())
+        test.eq(tst, ui.input.headline.text())
+    end
+)
+
+ui.input.headline.style(
+    db.id("01a256ae-9618-72b9-a418-ca0c175bc1fb")
+    db.doc([
+        text.para([
+            "The headline input preset's chrome: background fill, 1px rectangular foreground stroke -- square corners, radius 0 on ",
+            text.link("adr/0090-quantized-corner-rounding.md", ["ADR-0090"]),
+            "'s quantized grid (",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            "). Restyling the headline input means editing this entity, not the view (",
+            text.link(ui.doc.style.body()),
+            "'s precedent); the disabled card is ",
+            text.link(ui.input.headline.style.disabled()),
+            "."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(1.0)
+    ui.style.fill_color(color.background())
+)
+
+ui.input.headline.style.disabled(
+    db.id("01a256ae-9618-72b9-a418-ca0d86dda45b")
+    db.doc([
+        text.para([
+            "The headline input preset's disabled chrome: the enabled card with a doubled, dithered stroke -- the visual cue of the absent-",
+            text.code("events"),
+            " convention (",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            "; ",
+            text.link(ui.button.large.style.disabled()),
+            "'s sibling)."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(2.0)
+    ui.style.fill_color(color.background())
+    ui.style.stroke_pattern(ui.pattern.dither50())
+)
+
+ui.input.headline.text(
+    db.id("01a256ae-9618-72b9-a418-ca0edede199d")
+    db.doc([
+        text.para([
+            "The headline input preset's text style: the headline face at 1x (16px, its native line height), foreground -- ",
+            text.link(ui.button.label.style()),
+            "'s recipe carried so the input's face restyles in one place without moving the buttons' (",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            "). The handlers' measurement faces follow the render face: the editors' keystroke and press walks pass this entity to ",
+            text.link(ui.field.edit()),
+            ", so a headline render with a body measurement misplaces no caret."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face(font.headline.regular())
+    ui.style.font_size(16.0)
+    ui.style.text_color(color.foreground())
 )
 
 ui.view.render(
@@ -18172,7 +18674,7 @@ value.editor.submit(
         db.transact(_, [
             [e, ui.morph.value(), []]
             [e, ui.morph.view(), value.editor()]
-            [e, ui.morph.size(), size(260.0, 18.0)]
+            [e, ui.morph.size(), size(260.0, 22.0)]
         ])
         // the save: the buffer parses, the value writes, the buffer
         // canonicalizes
@@ -18182,13 +18684,13 @@ value.editor.submit(
         test.ok(db.datom(e, value.editor.buffer(), "[1, [2], \"x\"]"))
         test.fail(db.datom(e, value.editor.error(), _))
         // the no-veto fail: the error recorded, the value untouched, the
-        // frame grown one band
+        // frame grown one error band (the input's 22 stays the field's)
         db.command.execute(_, value.editor.edit(e, "foo(", 0, 0))
         db.command.execute(_, value.editor.submit(e))
         test.ok(db.datom(e, value.editor.error(), _))
         test.ok(db.datom(e, ui.morph.value(), [1, [2], "x"]))
         db.datom(e, ui.morph.size(), size(w, grown))
-        test.eq(36.0, grown)
+        test.eq(40.0, grown)
         // recovery: a clean submit retracts the error and shrinks the band
         db.command.execute(_, value.editor.edit(e, "42", 0, 0))
         db.command.execute(_, value.editor.submit(e))
@@ -18196,7 +18698,7 @@ value.editor.submit(
         test.ok(db.datom(e, value.editor.buffer(), "42"))
         test.fail(db.datom(e, value.editor.error(), _))
         db.datom(e, ui.morph.size(), size(w2, shrunk))
-        test.eq(18.0, shrunk)
+        test.eq(22.0, shrunk)
     end
 )
 
@@ -18208,13 +18710,13 @@ value.editor(
             text.link(value()),
             "'s read-only presentation. One editable line: the value's source form (",
             text.link(value.editor.text()),
-            "'s derivation) in ",
-            text.link(ui.field.view()),
-            "'s field over ",
-            text.link(ui.doc.style.body()),
-            " (the body font), the ",
+            "'s derivation) in the ",
+            text.link(ui.input.headline()),
+            " preset (",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            " -- the headline face at 1x, band 22), the ",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            " selection model and caret prop, and an error band under the field when the last submit's parse failed. Keys and moves commit one ",
+            " selection model and caret prop riding the preset's field, and an error band under the input when the last submit's parse failed. Keys and moves commit one ",
             text.link(value.editor.edit()),
             " per keystroke; enter commits ",
             text.link(value.editor.submit()),
@@ -18242,11 +18744,20 @@ value.editor(
         try db.datom(morph, value.editor.error(), err)
         then
             string.display(msg, err)
-            fh = h - 18.0
-            ui.field.view(field, s, c, a, w, fh, 14.0, ui.doc.style.body(), ui.style.field.select())
+            ui.input.headline(
+                field,
+                {
+                    ui.input.position() => ui.position(0.0, 0.0)
+                    ui.input.width() => w
+                    ui.input.events() => ui.capture(
+                        {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+                    )
+                },
+                [s, c, a]
+            )
             band = ui.section(
                 {
-                    ui.section.position() => ui.position(0.0, fh)
+                    ui.section.position() => ui.position(0.0, 22.0)
                     ui.section.size() => ui.size(w, 18.0)
                 },
                 [
@@ -18264,7 +18775,17 @@ value.editor(
                 [field, band]
             )
         else
-            ui.field.view(tree, s, c, a, w, h, 14.0, ui.doc.style.body(), ui.style.field.select())
+            ui.input.headline(
+                tree,
+                {
+                    ui.input.position() => ui.position(0.0, 0.0)
+                    ui.input.width() => w
+                    ui.input.events() => ui.capture(
+                        {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+                    )
+                },
+                [s, c, a]
+            )
         end
     end
 
@@ -18279,7 +18800,7 @@ value.editor(
             value.editor.text(s, morph)
             ui.view.param.of(c, morph, value.editor.caret())
             ui.view.param.of(a, morph, value.editor.anchor())
-            ui.field.edit([nb, nc, na], s, c, a, event, ui.doc.style.body())
+            ui.field.edit([nb, nc, na], s, c, a, event, ui.input.headline.text())
             db.command.execute(_, value.editor.edit(morph, nb, nc, na))
         end
     end
@@ -18289,14 +18810,20 @@ value.editor(
         db.transact(_, [
             [e, ui.morph.value(), 42]
             [e, ui.morph.view(), value.editor()]
-            [e, ui.morph.size(), size(260.0, 18.0)]
+            [e, ui.morph.size(), size(260.0, 22.0)]
         ])
-        // render: the field IS the tree; the derived buffer shows the value
+        // render: the input IS the tree -- the preset's chrome + field; the
+        // derived buffer shows the value
         db.datom(value.editor(), ui.view.render(), rclause)
         apply([tree, e], rclause)
         ui.section(props, kids) = tree
-        map.get(ok(ui.size(260.0, 18.0)), props, ui.section.size())
-        kids = [sel, txt]
+        map.get(ok(ui.size(260.0, 22.0)), props, ui.section.size())
+        kids = [chrome, field]
+        ui.rect(cprops) = chrome
+        map.get(ok(ui.input.headline.style()), cprops, ui.rect.style())
+        ui.section(fprops, fkids) = field
+        map.get(ok(ui.caret(_, 16.0)), fprops, ui.section.caret())
+        fkids = [sel, txt]
         ui.text(_, s) = txt
         test.eq("42", s)
         // the keyboard flow over the derived buffer: the press places the

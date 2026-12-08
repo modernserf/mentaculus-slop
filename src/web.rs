@@ -114,6 +114,17 @@ pub extern "C" fn ment_abi_version() -> u32 {
     1
 }
 
+/// The build stamp: unix seconds of the build that produced this module
+/// (build.rs's MENT_BUILD_STAMP env). The shells surface it at boot — the
+/// worker's log, the status line — so a stale SharedWorker running an old
+/// module is visible as exactly that, an old stamp, instead of a mystery
+/// (the input-presets workstream's caret reports: three browser tests
+/// against a worker that never picked the fix up).
+#[unsafe(no_mangle)]
+pub extern "C" fn ment_build_stamp() -> u64 {
+    env!("MENT_BUILD_STAMP").parse().unwrap_or(0)
+}
+
 /// Route Rust panics to the host (once per process; idempotent across
 /// sessions — the last hook wins, same behavior).
 #[unsafe(no_mangle)]

@@ -1169,7 +1169,7 @@ demo.morph.new.value(
             [db.op.assert(), new, ui.morph.view(), value.editor()]
             [db.op.assert(), new, ui.morph.parent(), screen]
             [db.op.assert(), new, ui.morph.position(), point(px, py)]
-            [db.op.assert(), new, ui.morph.size(), size(260.0, 18.0)]
+            [db.op.assert(), new, ui.morph.size(), size(260.0, 22.0)]
         ]
         try db.datom(screen, ui.screen.selected(), old)
         then
@@ -1197,7 +1197,7 @@ demo.morph.new.value(
         test.ok(db.datom(n, ui.morph.value(), []))
         test.ok(db.datom(n, ui.morph.view(), value.editor()))
         test.ok(db.datom(n, ui.morph.parent(), s))
-        test.ok(db.datom(n, ui.morph.size(), size(260.0, 18.0)))
+        test.ok(db.datom(n, ui.morph.size(), size(260.0, 22.0)))
         test.ok(db.datom(s, ui.screen.selected(), n))
         // the mode handoff: the create retracts select mode
         test.fail(db.datom(s, ui.screen.mode(), _))
@@ -2481,7 +2481,7 @@ demo.inspector(
         test.ok(db.datom(fresh, ui.morph.view(), value.editor()))
         test.ok(db.datom(fresh, ui.morph.parent(), screen))
         db.datom(fresh, ui.morph.size(), size(fw, fh))
-        test.eq(size(260.0, 18.0), size(fw, fh))
+        test.eq(size(260.0, 22.0), size(fw, fh))
         test.deliver(insp, ui.event.click(ui.position(30.0, 32.0)))
         test.ok(db.datom(screen, ui.screen.mode(), ui.screen.mode.browse()))
         test.fail(test.deliver(insp, ui.event.click(ui.position(70.0, 78.0))))
@@ -3561,6 +3561,90 @@ demo.gallery.preset.label(
     db.constraint(db.constraint.one())
 )
 
+// The editors gallery's input exhibit (ADR-0103): the ui.input presets
+// applied stored-data -- the ADR-0102 demo.gallery.preset precedent -- so the
+// page depicts the variants themselves (the headline face, the body face, the
+// disabled spelling), not only the editors' renderings of them.
+
+demo.gallery.input(
+    db.id("01a256ae-9641-72da-a802-e543a0999f9d")
+    db.doc([
+        text.para([
+            "The editors gallery's input exhibit: a view that applies one stored ",
+            text.link(ui.input.preset()),
+            " member -- the morph's ",
+            text.code("demo.gallery.input.component"),
+            " / ",
+            text.code("demo.gallery.input.params"),
+            " / ",
+            text.code("demo.gallery.input.state"),
+            " extra data -- so the catalog page depicts the components themselves (the headline variant, the body variant, the disabled spelling), not only the editors' renderings of them (",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            "; ",
+            text.link(demo.gallery.preset()),
+            "'s precedent). Static: the view carries no handle, so whatever the applied preset captures delivers nowhere -- a catalog picture, not a control."
+        ])
+    ])
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.datom(morph, demo.gallery.input.component(), component)
+        db.datom(morph, demo.gallery.input.params(), params)
+        db.datom(morph, demo.gallery.input.state(), state)
+        apply([tree, params, state], component)
+    end
+)
+
+demo.gallery.input.component(
+    db.id("01a256ae-9641-72da-a802-e5445926dc8e")
+    db.doc([
+        text.para([
+            "The input exhibit's component: the ",
+            text.link(ui.input.preset()),
+            " member the view applies (",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            "). The type is the schema ref -- ",
+            text.link(db.command.button_style()),
+            "'s reading, the assigned-style attr this exhibit foreshadows."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.input.preset())
+    db.constraint(db.constraint.one())
+)
+
+demo.gallery.input.params(
+    db.id("01a256ae-9641-72da-a802-e545ed694dcc")
+    db.doc([
+        text.para([
+            "The input exhibit's params map: the ",
+            text.code("ui.input.*"),
+            " keys the stored component applies -- position and width; an absent ",
+            text.code("ui.input.events()"),
+            " key exhibits the disabled convention (the captureless-disabled spelling, ",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            ")."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(map())
+    db.constraint(db.constraint.one())
+)
+
+demo.gallery.input.state(
+    db.id("01a256ae-9641-72da-a802-e546f76f4a1d")
+    db.doc([
+        text.para([
+            "The input exhibit's state triple: the [buffer, caret, anchor] the stored component renders -- ",
+            text.link(ui.field.edit()),
+            "'s state shape, so the picture shows a selection where the caret and anchor part."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type([string(), int(), int()])
+    db.constraint(db.constraint.one())
+)
+
 demo.board.gallery.button(
     db.id("01a2378e-0000-7000-8000-0000000000a1")
     db.doc([
@@ -4513,7 +4597,13 @@ demo.board.gallery.editors(
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
             "): one example entity -- ",
             text.code("demo.editors.specimen()"),
-            " -- in its four presentations, the read-only views above the editors that edit the same state."
+            " -- in its four presentations, the read-only views above the editors that edit the same state; below them the ",
+            text.link(ui.input.preset()),
+            " components themselves -- the headline variant, the body variant, the disabled spelling -- applied stored-data by ",
+            text.link(demo.gallery.input()),
+            " (",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            ")."
         ])
     ])
     demo.board.label("editors")
@@ -4549,6 +4639,17 @@ demo.morph.gallery.editors.caption(
             text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
             ")."
         ])
+        text.para([
+            "The three inputs at the foot of the page are the ",
+            text.link(ui.input.preset()),
+            " components themselves (",
+            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
+            "), applied stored-data by ",
+            text.link(demo.gallery.input()),
+            ": the headline face the value line rides, the body face the rows ride, and the disabled body input -- no ",
+            text.code("ui.input.events()"),
+            " key, captureless and dithered."
+        ])
     ])
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
@@ -4579,7 +4680,7 @@ demo.morph.gallery.editors.value.editor(
     db.doc("value.editor: the same ref, editable")
     ui.morph.view(value.editor())
     ui.morph.position(point(280.0, 60.0))
-    ui.morph.size(size(200.0, 18.0))
+    ui.morph.size(size(200.0, 22.0))
     ui.morph.parent(demo.board.gallery.editors())
     ui.morph.value(demo.editors.specimen())
 )
@@ -4602,6 +4703,57 @@ demo.morph.gallery.editors.entity.editor(
     ui.morph.size(size(320.0, 124.0))
     ui.morph.parent(demo.board.gallery.editors())
     ui.morph.value(demo.editors.specimen())
+)
+
+demo.morph.gallery.editors.input.headline(
+    db.id("01a2400a-0000-7000-8000-0000000000f7")
+    db.doc("ui.input.headline: the value line's face")
+    ui.morph.view(demo.gallery.input())
+    ui.morph.position(point(280.0, 348.0))
+    ui.morph.size(size(320.0, 22.0))
+    ui.morph.parent(demo.board.gallery.editors())
+    demo.gallery.input.component(ui.input.headline())
+    demo.gallery.input.params({
+        ui.input.position() => ui.position(0.0, 0.0)
+        ui.input.width() => 320.0
+        ui.input.events() => ui.capture(
+            {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+        )
+    })
+    demo.gallery.input.state(["headline", 8, 8])
+)
+
+demo.morph.gallery.editors.input.body(
+    db.id("01a2400a-0000-7000-8000-0000000000f8")
+    db.doc("ui.input.body: the rows' face")
+    ui.morph.view(demo.gallery.input())
+    ui.morph.position(point(280.0, 384.0))
+    ui.morph.size(size(320.0, 20.0))
+    ui.morph.parent(demo.board.gallery.editors())
+    demo.gallery.input.component(ui.input.body())
+    demo.gallery.input.params({
+        ui.input.position() => ui.position(0.0, 0.0)
+        ui.input.width() => 320.0
+        ui.input.events() => ui.capture(
+            {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+        )
+    })
+    demo.gallery.input.state(["body input", 4, 10])
+)
+
+demo.morph.gallery.editors.input.disabled(
+    db.id("01a2400a-0000-7000-8000-0000000000f9")
+    db.doc("ui.input.body, disabled: absent events")
+    ui.morph.view(demo.gallery.input())
+    ui.morph.position(point(280.0, 418.0))
+    ui.morph.size(size(320.0, 20.0))
+    ui.morph.parent(demo.board.gallery.editors())
+    demo.gallery.input.component(ui.input.body())
+    demo.gallery.input.params({
+        ui.input.position() => ui.position(0.0, 0.0)
+        ui.input.width() => 320.0
+    })
+    demo.gallery.input.state(["disabled", 0, 0])
 )
 
 // The values gallery: the universal value view's catalog page -- the value

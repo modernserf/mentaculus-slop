@@ -1638,9 +1638,14 @@ fn glossary_entry_count() {
     // and ui.morph.mount (the re-parenting writer the cross-boundary move
     // commits execute); ui.board itself gains no entry -- the pun adds its
     // view clauses to the existing entity
+    // 12 more for the input presets (ADR-0103): ui.input.preset (the
+    // component-contract schema, its test attr pinning the signature, the
+    // tree shape, and both bands per member), the three params attrs
+    // (position, width, events), the body and headline variants, and each
+    // variant's chrome pair (rect style + disabled) and text style
     assert_eq!(
         entries.len(),
-        544,
+        556,
         "glossary entry count changed; update this test deliberately"
     );
 }
