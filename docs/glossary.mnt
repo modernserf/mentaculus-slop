@@ -10811,6 +10811,23 @@ ui.button.label.style(
     ui.style.text_color(color.foreground())
 )
 
+ui.button.label.style.toggled(
+    db.id("01a25409-bca7-71e5-b7cd-c55de586aa76")
+    db.doc([
+        text.para([
+            "The toggle preset's toggled label style: the headline face at 1× (16px), the background slot -- inverted over ",
+            text.link(ui.button.mini.style.toggled()),
+            "'s tone fill so the marked card's label reads (",
+            text.link(ui.button.label.style()),
+            "'s sibling)."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face(font.headline.regular())
+    ui.style.font_size(16.0)
+    ui.style.text_color(color.background())
+)
+
 ui.button.large(
     db.id("01a25223-5f58-74bd-bbfe-73dbd26373a1")
     db.doc([
@@ -10907,14 +10924,16 @@ ui.button.large.style.disabled(
     ui.style.stroke_pattern(ui.pattern.dither50())
 )
 
-ui.button.marked(
+ui.button.toggled(
     db.id("01a2539c-3ec1-73d4-a13f-a324afdbc6d7")
     db.doc([
         text.para([
             "The toggle preset's active mark: the boolean ok()/fail() value reading -- ",
             text.code("ok()"),
-            " draws the active tab (",
-            text.link(ui.button.toggle.style.mark()),
+            " draws the toggled chrome (",
+            text.link(ui.button.mini.style.toggled()),
+            ", the label through ",
+            text.link(ui.button.label.style.toggled()),
             "), ",
             text.code("fail()"),
             " (or an absent key) renders unmarked. The state rides the params map as a paint decision computed by the caller -- the inspector's mode marks -- never stored display state (browser.md's disabled-is-a-render-decision posture)."
@@ -10987,7 +11006,7 @@ ui.button.mini.style(
     db.id("01a2520b-212e-7737-a0eb-b9f8f8074a15")
     db.doc([
         text.para([
-            "The small button preset's chrome: background fill, 1px foreground stroke, 6px rounded corners -- the demo chrome's action cards and the shared family card the toggle preset draws (",
+            "The small button preset's chrome: background fill, 1px foreground stroke, 6px rounded corners -- the demo chrome's action cards (",
             text.link("adr/0102-button-presets.md", ["ADR-0102"]),
             "). Restyling the button means editing this entity, not the view (",
             text.link(ui.doc.style.body()),
@@ -11018,6 +11037,44 @@ ui.button.mini.style.disabled(
     ui.style.corner_radius([5.0, 5.0])
     ui.style.fill_color(color.background())
     ui.style.stroke_pattern(ui.pattern.dither50())
+)
+
+ui.button.mini.style.togglable(
+    db.id("01a2541f-ce17-70fe-a70a-3c8043bb330a")
+    db.doc([
+        text.para([
+            "The toggle preset's togglable chrome -- the unmarked card: background fill, a 2px stroke in the theme's tone slot, 6px rounded corners, the label in ",
+            text.link(ui.button.label.style()),
+            " (",
+            text.link(ui.button.mini.style()),
+            "'s family; the marked card is ",
+            text.link(ui.button.mini.style.toggled()),
+            "). Restyling the state means editing this entity, not the view (",
+            text.link(ui.doc.style.body()),
+            "'s precedent)."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.tone())
+    ui.style.stroke_width(2.0)
+    ui.style.corner_radius([6.0, 6.0])
+    ui.style.fill_color(color.background())
+)
+
+ui.button.mini.style.toggled(
+    db.id("01a25408-80ed-7146-8fb4-a83abb30caac")
+    db.doc([
+        text.para([
+            "The small button preset's toggled chrome -- the toggle's marked card: a tone fill, no stroke, 6px rounded corners, the label inverted over it through ",
+            text.link(ui.button.label.style.toggled()),
+            ". Restyling the state means editing this entity, not the view (",
+            text.link(ui.doc.style.body()),
+            "'s precedent)."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.corner_radius([6.0, 6.0])
+    ui.style.fill_color(color.tone())
 )
 
 ui.button.position(
@@ -11072,7 +11129,7 @@ ui.button.preset(
             " required, ",
             text.link(ui.button.events()),
             " optional -- absent spells captureless-disabled -- plus member-specific keys such as the toggle's ",
-            text.link(ui.button.marked()),
+            text.link(ui.button.toggled()),
             "), and the label string. The preset owns its height band and its chrome; the test attr pins the signature and the tree shape per member."
         ])
     ])
@@ -11113,22 +11170,6 @@ ui.button.preset(
         ui.section(off_props, _) = off
         map.get(no_cap, off_props, ui.section.capture())
         test.eq(no_cap, fail())
-        // the toggle: always captures, the mark a parameter
-        apply([on, {
-            ui.button.position() => ui.position(0.0, 0.0)
-            ui.button.width() => 96.0
-            ui.button.marked() => ok()
-        }, "select"], ui.button.toggle())
-        ui.section(_, on_kids) = on
-        list.length(3, on_kids)
-        apply([unmarked, {
-            ui.button.position() => ui.position(0.0, 0.0)
-            ui.button.width() => 96.0
-        }, "browse"], ui.button.toggle())
-        ui.section(u_props, u_kids) = unmarked
-        list.length(2, u_kids)
-        map.get(ok(ui.capture(u_kinds)), u_props, ui.section.capture())
-        test.eq({ui.event.click()}, u_kinds)
     end
 )
 
@@ -11136,57 +11177,42 @@ ui.button.toggle(
     db.id("01a2539c-3ec1-73d4-a13f-a327bfb4afe1")
     db.doc([
         text.para([
-            "The toggle preset: a 20-logical-pixel action-state card -- the inspector's mode toggle's component (",
+            "The toggle preset: an 18-logical-pixel action-state card -- the inspector's mode toggle's component (",
             text.link("adr/0102-button-presets.md", ["ADR-0102"]),
             "). Semantically an action-state display, not a gesture button: it always captures {click} -- both states switch -- so the absent-events disabled convention does not apply to it, and an ",
             text.link(ui.button.events()),
             " key, if present, is ignored. The active state is a parameter: ",
-            text.link(ui.button.marked()),
-            " draws the ",
-            text.link(ui.button.toggle.style.mark()),
-            " tab beside the label (",
+            text.link(ui.button.toggled()),
+            " -- ",
+            text.code("ok()"),
+            " paints the card with ",
+            text.link(ui.button.mini.style.toggled()),
+            " (tone fill, no stroke) and the label with ",
+            text.link(ui.button.label.style.toggled()),
+            " (inverted); ",
+            text.code("fail()"),
+            " paints ",
+            text.link(ui.button.mini.style.togglable()),
+            " (background fill, tone stroke) with the shared ",
             text.link(ui.button.label.style()),
-            "); unmarked, the label takes the mark's place. The card chrome is the shared family's ",
-            text.link(ui.button.mini.style()),
-            " -- no toggle-specific card style to restyle."
+            ". Restyling either state means editing these entities, not the view (",
+            text.link(ui.doc.style.body()),
+            "'s precedent)."
         ])
     ])
     db.schema(ui.button.preset())
     [sec, params, label]::
         map.get(ok(w), params, ui.button.width())
         map.get(ok(pos), params, ui.button.position())
-        h = 20.0
-        try map.get(ok(marked), params, ui.button.marked())
+        h = 18.0
+        try map.get(ok(marked), params, ui.button.toggled())
             ok() = marked
         then
-            kids = [
-                ui.rect({
-                    ui.rect.position() => ui.position(2.0, 2.0)
-                    ui.rect.size() => ui.size(w - 4.0, 16.0)
-                    ui.rect.style() => ui.button.mini.style()
-                })
-                ui.rect({
-                    ui.rect.position() => ui.position(4.0, 6.0)
-                    ui.rect.size() => ui.size(4.0, 8.0)
-                    ui.rect.style() => ui.button.toggle.style.mark()
-                })
-                ui.text({
-                    ui.text.position() => ui.position(12.0, 2.0)
-                    ui.text.style() => ui.button.label.style()
-                }, label)
-            ]
+            rect_style = ui.button.mini.style.toggled()
+            label_style = ui.button.label.style.toggled()
         else
-            kids = [
-                ui.rect({
-                    ui.rect.position() => ui.position(2.0, 2.0)
-                    ui.rect.size() => ui.size(w - 4.0, 16.0)
-                    ui.rect.style() => ui.button.mini.style()
-                })
-                ui.text({
-                    ui.text.position() => ui.position(4.0, 2.0)
-                    ui.text.style() => ui.button.label.style()
-                }, label)
-            ]
+            rect_style = ui.button.mini.style.togglable()
+            label_style = ui.button.label.style()
         end
         sec = ui.section(
             {
@@ -11194,22 +11220,59 @@ ui.button.toggle(
                 ui.section.size() => ui.size(w, h)
                 ui.section.capture() => ui.capture({ui.event.click()})
             },
-            kids
+            [
+                ui.rect({
+                    ui.rect.position() => ui.position(0.0, 0.0)
+                    ui.rect.size() => ui.size(w, h)
+                    ui.rect.style() => rect_style
+                })
+                ui.text({
+                    ui.text.position() => ui.position(4.0, 1.0)
+                    ui.text.style() => label_style
+                }, label)
+            ]
         )
+    end
+
+    test()::
+        ui.button.toggle(on, {
+            ui.button.position() => ui.position(0.0, 0.0)
+            ui.button.width() => 96.0
+            ui.button.toggled() => ok()
+        }, "select")
+        test.ok(ui.button.toggle.is_toggled(ok(), on))
+        ui.button.toggle(off, {
+            ui.button.position() => ui.position(0.0, 0.0)
+            ui.button.width() => 96.0
+        }, "browse")
+        test.ok(ui.button.toggle.is_toggled(fail(), off))
+        ui.section(u_props, u_kids) = off
+        map.get(ok(ui.capture(u_kinds)), u_props, ui.section.capture())
+        test.eq({ui.event.click()}, u_kinds)
     end
 )
 
-ui.button.toggle.style.mark(
-    db.id("01a2539c-3ec1-73d4-a13f-a328dd3e2f6d")
+ui.button.toggle.is_toggled(
+    db.id("01a2543d-ca49-7334-b23f-0b75a2ad145b")
     db.doc([
         text.para([
-            "The toggle preset's active mark: a solid foreground fill, no stroke -- the ASCII-art asterisk made paint (",
-            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
-            "). Restyling the mark means editing this entity, not the view."
+            "Reads a rendered toggle's state back from its tree -- the demo's tests' probe: ",
+            text.code("toggled"),
+            " unifies with ",
+            text.code("ok()"),
+            " when the section's label draws ",
+            text.link(ui.button.label.style.toggled()),
+            " (the marked card) and ",
+            text.code("fail()"),
+            " otherwise (the key absent or any other style). The clause matches the toggle's [card, label] tree, so the probe doubles as a shape pin -- a view reshape fails it."
         ])
     ])
-    db.schema(ui.rect.style())
-    ui.style.fill_color(color.foreground())
+    [toggled, ui.section(_, [_, ui.text(params, _)])]::
+        try map.get(ok(ui.button.label.style.toggled()), params, ui.text.style())
+        then toggled = ok()
+        else toggled = fail()
+        end
+    end
 )
 
 ui.button.width(
@@ -11218,7 +11281,7 @@ ui.button.width(
         text.para([
             "The button preset's width: the card's width in logical pixels, as a float. Required (",
             text.link(ui.button.position()),
-            "'s rule). The height is not a key: each preset owns its band -- large 30, mini 18, toggle 20 (",
+            "'s rule). The height is not a key: each preset owns its band -- large 30, mini 18, toggle 18 (",
             text.link("adr/0102-button-presets.md", ["ADR-0102"]),
             ") -- so a caller can never fight the component's chrome for the frame. Stretch-to-fit is layout's concern (",
             text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
@@ -16093,8 +16156,8 @@ ui.style.ring.tint(
     db.id("01a2400a-0000-7000-8000-0000000000c3")
     db.doc([
         text.para([
-            "The ambient resize-ring style: a 4px stroke in the 50% dither of the theme's ",
-            text.code("color.foreground()"),
+            "The ambient resize-ring style: a 4px stroke in the theme's ",
+            text.code("color.tint()"),
             " slot, no fill, square corners -- select mode's ring around every machinery-managed morph, the resize gesture's hit zone and provisional ghost (",
             text.link("adr/0074-pure-local-resize-gesture.md", ["ADR-0074"]),
             "). The tint reads as available-but-inactive; the selected morph's ring upgrades to ",
@@ -16103,9 +16166,8 @@ ui.style.ring.tint(
         ])
     ])
     db.schema(ui.rect.style())
-    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_color(color.tint())
     ui.style.stroke_width(4.0)
-    ui.style.stroke_pattern(ui.pattern.dither50())
 )
 
 ui.style.ring.tone(
@@ -16113,14 +16175,14 @@ ui.style.ring.tone(
     db.doc([
         text.para([
             "The selected morph's resize-ring style: a 4px stroke in the theme's ",
-            text.code("color.foreground()"),
-            " slot, no pattern, no fill, square corners -- the tone upgrade select mode's ambient tint ring takes when its morph is the selected one (",
+            text.code("color.tone()"),
+            " slot, no fill, square corners -- the tone upgrade select mode's ambient tint ring takes when its morph is the selected one (",
             text.link("adr/0074-pure-local-resize-gesture.md", ["ADR-0074"]),
             "). The theme resolves at draw time, so a theme switch recolors every ring."
         ])
     ])
     db.schema(ui.rect.style())
-    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_color(color.tone())
     ui.style.stroke_width(4.0)
 )
 

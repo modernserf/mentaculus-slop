@@ -1633,7 +1633,7 @@ fn glossary_entry_count() {
     // events, marked), the toggle preset, and its mark style
     assert_eq!(
         entries.len(),
-        537,
+        540,
         "glossary entry count changed; update this test deliberately"
     );
 }

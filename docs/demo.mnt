@@ -775,13 +775,13 @@ demo.inspector.toggle(
             text.link("adr/0083-inspector-ladder-pane.md", ["ADR-0083"]),
             "): ",
             text.code("demo.inspector.toggle(sec, label, x, y, w, marked)"),
-            " -- the mode tier's two 20-pixel cards on the ",
+            " -- the mode tier's two 18-pixel cards on the ",
             text.link(ui.button.toggle()),
             " preset (",
             text.link("adr/0102-button-presets.md", ["ADR-0102"]),
             "), marked the ok()/fail() value the caller computes from the mode. The preset always captures the click -- both states switch the mode; the captureless-disabled convention is for actions, not for the mode toggle. The active state's mark is the preset's ",
-            text.code("ui.button.toggle.style.mark"),
-            " tab beside the label -- the ASCII-art asterisk, a paint decision computed from the mode like every chrome state."
+            text.code("ui.button.toggled()"),
+            " parameter -- the marked card fills and its label inverts, a paint decision computed from the mode like every chrome state."
         ])
     ])
     db.schema(predicate())
@@ -790,7 +790,7 @@ demo.inspector.toggle(
         ui.button.toggle(sec, {
             ui.button.position() => ui.position(x, y)
             ui.button.width() => w
-            ui.button.marked() => marked
+            ui.button.toggled() => marked
         }, label)
     end
 )
@@ -2245,10 +2245,8 @@ demo.inspector(
         ]
         ui.text(_, "board: away") = bline
         ui.text(_, "nothing selected") = nothing_line
-        ui.section(_, browse_kids) = browse_row1
-        list.length(3, browse_kids)
-        ui.section(_, select_kids) = select_row1
-        list.length(2, select_kids)
+        test.ok(ui.button.toggle.is_toggled(ok(), browse_row1))
+        test.ok(ui.button.toggle.is_toggled(fail(), select_row1))
         ui.section(gprops, _) = grip1
         map.get(ok(ui.capture(gkinds)), gprops, ui.section.capture())
         test.eq({ui.event.pointer.down(), ui.event.moved()}, gkinds)
@@ -2306,10 +2304,8 @@ demo.inspector(
         // edit and the actions are captureless; the toggle marks have moved
         ui.section(vprops2, _) = value_b
         test.ok(map.get(ok(vcap2), vprops2, ui.section.capture()))
-        ui.section(_, bkids2) = browse_row2
-        list.length(2, bkids2)
-        ui.section(_, skids2) = select_row2
-        list.length(3, skids2)
+        test.ok(ui.button.toggle.is_toggled(fail(), browse_row2))
+        test.ok(ui.button.toggle.is_toggled(ok(), select_row2))
         ui.section(editprops2, _) = edit_b
         test.fail(map.get(ok(anycap3), editprops2, ui.section.capture()))
         ui.section(pickprops, _) = pick
@@ -2509,13 +2505,6 @@ demo.inspector(
         test.eq(point(0.0, 0.0), at)
     end
 )
-
-
-
-
-
-
-
 
 demo.gallery(
     db.id("01a20a17-7f8c-7667-8b7c-b586d864c1dd")
@@ -3692,7 +3681,7 @@ demo.morph.gallery.button.toggle(
             " -- the catalog depicting the component itself (",
             text.link("adr/0102-button-presets.md", ["ADR-0102"]),
             "), the mark the ",
-            text.code("ui.button.marked"),
+            text.code("ui.button.toggled"),
             " parameter's ",
             text.code("ok()"),
             " reading. Static: no handle, so the always-on capture delivers nowhere."
@@ -3706,7 +3695,7 @@ demo.morph.gallery.button.toggle(
     demo.gallery.preset.params({
         ui.button.position() => ui.position(0.0, 2.0)
         ui.button.width() => 96.0
-        ui.button.marked() => ok()
+        ui.button.toggled() => ok()
     })
     demo.gallery.preset.label("select")
 )
