@@ -15,3 +15,4 @@ DESIGN.md; rows here only reserve numbers.
 | 0102-0102 | button-presets   | 2026-12-07 |
 | 0103-0103 | input-presets    | 2026-12-08 |
 | 0104-0106 | embed            | 2026-12-08 |
+| 0107-0108 | harness-retirement | 2026-12-08 |

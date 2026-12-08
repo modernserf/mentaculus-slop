@@ -5,3 +5,4 @@ Parallel workstreams created with `bin/new-workstream`. Each charter lives at `d
 | Workstream        | Charter     | ADRs      | Seeded     |
 | ----------------- | ----------- | --------- | ---------- |
 | [embed](embed.md) | in progress | 0104-0106 | 2026-12-08 |
+| [harness-retirement](harness-retirement.md) | in progress | 0107-0108 | 2026-12-08 |
