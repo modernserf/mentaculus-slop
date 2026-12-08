@@ -361,8 +361,11 @@ mod native {
         /// `textDocument/definition`: the occurrence at the position (one
         /// byte back, so a caret sitting just past an identifier's last
         /// character still resolves) resolves to the first head of the same
-        /// name in scan order. Reserved vocabulary resolves to nothing —
-        /// builtins have no source (ADR-0099).
+        /// name in scan order. For a builtin predicate that first head is
+        /// its glossary documentation entry — the `db.schema(predicate.builtin())`
+        /// entry whose head is the builtin's own name (ADR-0099 as amended
+        /// 2026-12-08); a reserved name with no workspace entry still
+        /// resolves to nothing.
         fn definition(&self, params: &Value) -> Result<Option<Value>, String> {
             let params: TextDocumentPositionParams =
                 serde_json::from_value(params.clone()).map_err(|e| e.to_string())?;
@@ -378,9 +381,6 @@ mod native {
             let Some(occ) = file.index.occurrence_at(offset) else {
                 return Ok(None);
             };
-            if index::is_reserved(&occ.name) {
-                return Ok(None);
-            }
             match self.head_anywhere(&occ.name) {
                 Some((target, head)) => {
                     let start = target.line_index.position(&target.text, head.span.start);
@@ -784,7 +784,8 @@ mod native {
         /// connection: initialize scans the workspace, a didOpen re-indexes,
         /// definition jumps a call site to its entry head in another file,
         /// hover renders that head's db.doc, parse errors publish as
-        /// diagnostics, and a builtin call resolves to nothing.
+        /// diagnostics, and a builtin call resolves to its glossary
+        /// documentation entry.
         #[test]
         fn end_to_end_over_a_memory_connection() {
             let dir = std::env::temp_dir().join(format!("mnt-ls-e2e-{}", std::process::id()));
@@ -795,10 +796,16 @@ mod native {
             // DB notation), which would shadow head.mnt's entry in scan
             // order
             let call_src = "scratch.caller(\n    db.doc(\"calls it\")\n    test()::\n        example.double(21)\n    end\n)\n\nlist.collect(out, [1, 2])\n";
+            // the builtin's glossary-style documentation entry: the head is
+            // the builtin's own name, the db.schema(predicate.builtin())
+            // marker glossary.mnt carries — a builtin call resolves to this
+            // entry (ADR-0099 as amended 2026-12-08)
+            let builtin_src = "list.collect(\n    db.doc(\"Collects solutions into a list.\")\n    db.schema(predicate.builtin())\n)\n";
             // the broken file is its own unit: a file that fails to parse
             // contributes its errors and nothing else — its neighbors'
             // entries are untouched (ADR-0099's error posture)
             let err_src = "broken(::\n";
+            std::fs::write(dir.join("builtin.mnt"), builtin_src).unwrap();
             std::fs::write(dir.join("head.mnt"), head_src).unwrap();
             std::fs::write(dir.join("call.mnt"), call_src).unwrap();
             std::fs::write(dir.join("err.mnt"), err_src).unwrap();
@@ -809,7 +816,7 @@ mod native {
             let send = |msg: Message| client.sender.send(msg).unwrap();
             let recv = || -> Message { client.receiver.recv().unwrap() };
 
-            // initialize + the scan's diagnostic publications (three files)
+            // initialize + the scan's diagnostic publications (four files)
             send(Message::Request(Request::new(
                 1.into(),
                 "initialize".to_string(),
@@ -834,7 +841,7 @@ mod native {
                 json!({}),
             )));
             let mut got = Vec::new();
-            for _ in 0..3 {
+            for _ in 0..4 {
                 got.push(recv());
             }
             // one publication per scanned file
@@ -851,7 +858,7 @@ mod native {
                 .collect();
             assert_eq!(
                 diags.len(),
-                3,
+                4,
                 "one publication per scanned file: {diags:?}"
             );
             // err.mnt carries the parse errors; the clean files publish empty
@@ -878,7 +885,9 @@ mod native {
             assert!(!err_diags[0]["message"].as_str().unwrap().is_empty());
 
             // didOpen call.mnt: definition from the call site resolves into
-            // head.mnt; a builtin call resolves to nothing
+            // head.mnt; a builtin call resolves to its glossary documentation
+            // entry in builtin.mnt; a reserved name with no workspace entry
+            // (db.doc here) resolves to nothing
             let call_uri = path_to_file_uri(&dir.join("call.mnt"));
             send(Message::Notification(Notification::new(
                 "textDocument/didOpen".to_string(),
@@ -903,7 +912,7 @@ mod native {
                     "position": def_pos,
                 }),
             )));
-            // the builtin call site: reserved, so no definition
+            // the builtin call site: jumps to the documenting entry
             let builtin_pos = LineIndex::new(call_src)
                 .position(call_src, call_src.find("list.collect").unwrap() + 4);
             send(Message::Request(Request::new(
@@ -914,15 +923,30 @@ mod native {
                     "position": builtin_pos,
                 }),
             )));
+            // a reserved name with no entry in this workspace: nothing
+            let dbdoc_pos =
+                LineIndex::new(call_src).position(call_src, call_src.find("db.doc").unwrap() + 2);
+            send(Message::Request(Request::new(
+                4.into(),
+                "textDocument/definition".to_string(),
+                json!({
+                    "textDocument": { "uri": call_uri },
+                    "position": dbdoc_pos,
+                }),
+            )));
             let mut def_result = None;
             let mut builtin_result = None;
-            for _ in 0..2 {
+            let mut dbdoc_result = None;
+            for _ in 0..3 {
                 match recv() {
                     Message::Response(r) if r.id == 2.into() => {
                         def_result = Some(r.response_result.unwrap())
                     }
                     Message::Response(r) if r.id == 3.into() => {
                         builtin_result = Some(r.response_result.unwrap())
+                    }
+                    Message::Response(r) if r.id == 4.into() => {
+                        dbdoc_result = Some(r.response_result.unwrap())
                     }
                     m => panic!("unexpected message {m:?}"),
                 }
@@ -935,11 +959,19 @@ mod native {
             assert_eq!(def["range"]["start"]["line"], 0);
             assert_eq!(def["range"]["start"]["character"], 0);
             assert_eq!(def["range"]["end"]["character"], 14);
-            assert_eq!(builtin_result.unwrap(), Value::Null);
+            let builtin = builtin_result.unwrap();
+            assert_eq!(
+                builtin["uri"].as_str().unwrap(),
+                path_to_file_uri(&dir.join("builtin.mnt"))
+            );
+            assert_eq!(builtin["range"]["start"]["line"], 0);
+            assert_eq!(builtin["range"]["start"]["character"], 0);
+            assert_eq!(builtin["range"]["end"]["character"], 12);
+            assert_eq!(dbdoc_result.unwrap(), Value::Null);
 
             // hover at the call site renders the head's db.doc markdown
             send(Message::Request(Request::new(
-                4.into(),
+                5.into(),
                 "textDocument/hover".to_string(),
                 json!({
                     "textDocument": { "uri": call_uri },
@@ -947,7 +979,7 @@ mod native {
                 }),
             )));
             let hover = match recv() {
-                Message::Response(r) if r.id == 4.into() => r.response_result.unwrap(),
+                Message::Response(r) if r.id == 5.into() => r.response_result.unwrap(),
                 m => panic!("unexpected message {m:?}"),
             };
             let value = hover["contents"]["value"].as_str().unwrap();
@@ -957,12 +989,12 @@ mod native {
 
             // an unknown method answers MethodNotFound, not silence
             send(Message::Request(Request::new(
-                5.into(),
+                6.into(),
                 "workspace/symbol".to_string(),
                 json!({}),
             )));
             match recv() {
-                Message::Response(r) if r.id == 5.into() => {
+                Message::Response(r) if r.id == 6.into() => {
                     assert_eq!(
                         r.response_result.unwrap_err().code,
                         ErrorCode::MethodNotFound as i32

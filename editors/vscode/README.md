@@ -23,7 +23,7 @@ then either put `target/debug` on your `PATH`, or set `mentaculus.serverPath` (s
 
 What it does (ADR-0099, tier 1 — files only):
 
-- **Go to definition** — an ident resolves to the top-level entry head of the same name anywhere in the workspace's `.mnt` files. Builtins (the reserved vocabulary, ADR-0023(c)) resolve to nothing: they have no source. A file that fails to parse still yields its other files' entries.
+- **Go to definition** — an ident resolves to the top-level entry head of the same name anywhere in the workspace's `.mnt` files. Builtins (the reserved vocabulary, ADR-0023(c)) resolve to their glossary documentation entry — the `db.schema(predicate.builtin())` entry whose head is the builtin's own name; a reserved name with no workspace entry resolves to nothing. A file that fails to parse still yields its other files' entries.
 - **Hover** — an entry's `db.doc` paragraphs rendered as markdown (structured text as markdown: `text.code` to backticks, the entity mention to inline code). Hovering a builtin name shows its documenting glossary entry's doc when one exists.
 - **Diagnostics** — parse errors land in the Problems panel with spans; full-text sync re-parses on every change.
 

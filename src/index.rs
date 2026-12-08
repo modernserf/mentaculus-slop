@@ -6,12 +6,14 @@
 //! takes, not a fork — yields every top-level entry box (name, span, doc).
 //!
 //! The index is deliberately dumb about resolution: an occurrence resolves to
-//! the head whose name matches, anywhere in the workspace, and a name in the
-//! reserved vocabulary (ADR-0023(c), the engine's own tables) resolves to
-//! nothing — builtins have no source. The honest presentation of tier 2
-//! (DB-resident clauses as `db.entity` views) and of builtins (`db.doc` with
-//! no source) stays with the eventual session-backed server; this module
-//! only keeps the answer type open.
+//! the head whose name matches, anywhere in the workspace — and for a builtin
+//! predicate that head is the workspace's documenting entry, whose head is
+//! the builtin's own name (glossary.mnt's `db.schema(predicate.builtin())`
+//! entries; ADR-0099 as amended 2026-12-08). A reserved name with no
+//! workspace head resolves to nothing. The honest presentation of tier 2
+//! (DB-resident clauses as `db.entity` views) and of reserved names without
+//! a workspace entry stays with the eventual session-backed server; this
+//! module only keeps the answer type open.
 
 use crate::ast::{Ast, Spanned};
 use crate::lexer::{Span, TokType, lex};
@@ -317,10 +319,12 @@ fn inline_markdown(inlines: &[DocInline]) -> String {
 
 /// The reserved vocabulary (ADR-0023(c)) through the engine's own tables —
 /// the core idents (`idents::ALL`) plus the builtin and value head names
-/// (`interp::builtins`). A reserved occurrence resolves to nothing: the
-/// engine pins its id to the UUIDv5 derivation, so the name has no source
-/// definition, and a workspace head of that name is documentation (an entry
-/// like glossary.mnt's `ok(...)`) rather than a definition site.
+/// (`interp::builtins`). The engine pins these names' ids to the UUIDv5
+/// derivation, so a workspace head of that name is documentation (an entry
+/// like glossary.mnt's `ok(...)`), never a definition site the engine would
+/// consult — which is why the server's definition may still jump to it
+/// (ADR-0099 as amended 2026-12-08) while hover uses this predicate for its
+/// no-entry fallback note.
 pub fn is_reserved(name: &str) -> bool {
     crate::interp::builtins::is_reserved(name)
 }
@@ -460,13 +464,16 @@ example.double(
     fn operator_head_is_indexed_but_reserved() {
         // the parser classifies `+(...)` as a Box with head "+" (ADR-0024),
         // so the head index carries it — the glossary's operator entries
-        // are real heads
+        // are real heads, and a builtin call resolves to the entry that
+        // documents it (ADR-0099 as amended 2026-12-08)
         let src = "+(db.doc(\"addition\"))\n";
         let index = index_file(src);
         assert_eq!(index.heads.len(), 1);
         assert_eq!(index.heads[0].name, "+");
         assert_eq!(index.heads[0].span, Span { start: 0, end: 1 });
-        // but `+` is reserved vocabulary: no definition resolves to it
+        // `+` is still reserved vocabulary: the engine's own tables pin its
+        // id, so the glossary entry is documentation, never a definition
+        // site the engine would consult
         assert!(is_reserved("+"));
     }
 
@@ -530,11 +537,11 @@ b(
     fn reserved_vocabulary_through_the_engine_tables() {
         // Reserved (ADR-0023(c) through the engine's own tables): the core
         // idents, the fixed operators, the engine value heads — and the
-        // native builtin surface. A builtin call resolves to nothing rather
-        // than to its documenting entry (ADR-0099's builtins-have-no-source
-        // stance); the glossary entries that migrated to DB-resident clauses
-        // (ADR-0025's Tier-M, `test.eq` being one) are NOT reserved and do
-        // resolve.
+        // native builtin surface. The pin marks the glossary entries as
+        // documentation the engine never consults — definition still jumps
+        // to them (ADR-0099 as amended 2026-12-08); the glossary entries
+        // that migrated to DB-resident clauses (ADR-0025's Tier-M, `test.eq`
+        // being one) are NOT reserved and do resolve.
         for name in [
             "db.ident",
             "+",
