@@ -94,7 +94,7 @@ pub struct DemoSeed {
     pub shape_b: uuid::Uuid,
     pub inspector: uuid::Uuid,
     /// The web REPL (ADR-0062): the session entity and the morph presenting
-    /// it through `repl.session` — the repl gallery board's cell-8
+    /// it through `repl.session` — the repl gallery board's fresh-session
     /// variant, the shell's live REPL surface.
     pub repl_session: uuid::Uuid,
     pub repl: uuid::Uuid,
@@ -2384,7 +2384,7 @@ pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
         shape_b: id(m, "demo.morph.graphics.shape.b")?,
         inspector: id(m, "demo.morph.chrome")?,
         repl_session: id(m, "demo.repl.session")?,
-        repl: id(m, "demo.morph.gallery.repl.cell8")?,
+        repl: id(m, "demo.morph.gallery.repl.fresh")?,
         icon: id(m, "demo.icon")?,
         bitmap_editor: id(m, "demo.morph.graphics.bitmap.editor")?,
         font_board: id(m, "demo.board.gallery.font")?,

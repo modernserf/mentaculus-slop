@@ -4131,7 +4131,7 @@ demo.board.gallery.repl(
         text.para([
             "The repl gallery (",
             text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): the interactive surface's catalog page -- the fresh session at two input-cell widths, and a session mid-conversation. Reached from home's repl button."
+            "): the interactive surface's catalog page -- a session mid-conversation, and the fresh session beneath it. Reached from home's repl button."
         ])
     ])
     demo.board.label("repl")
@@ -4154,41 +4154,9 @@ demo.morph.gallery.repl.caption(
         text.para([
             "The interactive surface (",
             text.link("adr/0062-repl-session.md", ["ADR-0062"]),
-            "). The top pair presents the fresh session at two stored ",
-            text.code("repl.session.cell"),
-            " widths; below, a session mid-conversation -- the transcript a few entries deep."
+            "). To the right is a session mid-conversation -- the transcript a few entries deep; below, the fresh session the shell starts from."
         ])
     ])
-)
-
-demo.morph.gallery.repl.cell8(
-    db.id("01a2378f-0000-7000-8000-0000000000c8")
-    db.doc([
-        text.para([
-            "The cell-8 variant: the shell's live REPL surface."
-        ])
-    ])
-    ui.morph.view(repl.session())
-    ui.morph.position(point(24.0, 256.0))
-    ui.morph.size(size(288.0, 144.0))
-    ui.morph.parent(demo.board.gallery.repl())
-    ui.morph.value(demo.repl.session())
-    repl.session.cell(8.0)
-)
-
-demo.morph.gallery.repl.cell12(
-    db.id("01a2378f-0000-7000-8000-0000000000c9")
-    db.doc([
-        text.para([
-            "The cell-12 variant: wider input cells, wider caret steps."
-        ])
-    ])
-    ui.morph.view(repl.session())
-    ui.morph.position(point(328.0, 256.0))
-    ui.morph.size(size(288.0, 144.0))
-    ui.morph.parent(demo.board.gallery.repl())
-    ui.morph.value(demo.repl.session())
-    repl.session.cell(12.0)
 )
 
 // The galleries' ways in: one button per host board, the components'
@@ -4240,15 +4208,25 @@ demo.morph.graphics.gallery.sources(
 )
 
 // The repl gallery's in-progress session: a second session entity whose
-// transcript is seeded seed-once like every demo entry -- the define-and-call
-// story the web REPL's own flow tells (ADR-0062/0063), five entries the
-// boundary could have committed: the input echoes, the evaluation's output,
-// the definition, the call, its answer.
+// transcript is seeded seed-once like every demo entry -- the bind-and-query
+// story the web REPL's own flow tells (ADR-0062/0063), eight entries the
+// boundary could have committed: the input echoes, the solutions' binding
+// maps, the failed call's status.
 demo.repl.session.live(
     db.id("01a23790-0000-7000-8000-0000000000a1")
     db.doc([
         text.para([
-            "A session mid-conversation: the input line empty (the last submit consumed it), the sequence at six -- the transcript's next entry. The gallery's third listing presents it; typing into that listing edits this session, the morph's ",
+            "A session mid-conversation: the input line empty (the last submit consumed it), the sequence at eight -- the transcript's next entry. The binding environment carries the conversation's ground bindings -- ",
+            text.code("x"),
+            ", ",
+            text.code("y"),
+            ", ",
+            text.code("xs"),
+            ", ",
+            text.code("len"),
+            " -- the failed ",
+            text.code("list.length(0, xs)"),
+            " contributing nothing (an unaccepted solution updates nothing). The gallery presents it beside the caption; typing into that listing edits this session, the morph's ",
             text.code("ui.morph.value"),
             " like any REPL morph."
         ])
@@ -4257,8 +4235,13 @@ demo.repl.session.live(
     repl.session.input("")
     repl.session.caret(0)
     repl.session.anchor(0)
-    repl.session.env({})
-    repl.session.seq(6)
+    repl.session.env({
+        "x" => 1
+        "y" => 3
+        "xs" => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        "len" => 10
+    })
+    repl.session.seq(8)
 )
 
 demo.repl.entry.live.1(
@@ -4266,7 +4249,7 @@ demo.repl.entry.live.1(
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(1)
     repl.entry.kind(repl.entry.input())
-    repl.entry.value("1 + 1")
+    repl.entry.value("x = 1, y = x + 2")
 )
 
 demo.repl.entry.live.2(
@@ -4274,7 +4257,7 @@ demo.repl.entry.live.2(
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(2)
     repl.entry.kind(repl.entry.output())
-    repl.entry.value(2)
+    repl.entry.value({"x" => 1, "y" => 3})
 )
 
 demo.repl.entry.live.3(
@@ -4282,43 +4265,92 @@ demo.repl.entry.live.3(
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(3)
     repl.entry.kind(repl.entry.input())
-    repl.entry.value("sq(n, out):: out = n * n end")
+    repl.entry.value("xs = [val for range.to(val, 0, 10)]")
 )
 
 demo.repl.entry.live.4(
     db.id("01a23790-0000-7000-8000-0000000000b4")
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(4)
-    repl.entry.kind(repl.entry.input())
-    repl.entry.value("sq(7)")
+    repl.entry.kind(repl.entry.output())
+    repl.entry.value({"xs" => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]})
 )
 
 demo.repl.entry.live.5(
     db.id("01a23790-0000-7000-8000-0000000000b5")
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(5)
+    repl.entry.kind(repl.entry.input())
+    repl.entry.value("list.length(len, xs)")
+)
+
+demo.repl.entry.live.6(
+    db.id("01a23790-0000-7000-8000-0000000000b6")
+    repl.entry.session(demo.repl.session.live())
+    repl.entry.seq(6)
     repl.entry.kind(repl.entry.output())
-    repl.entry.value(49)
+    repl.entry.value({"len" => 10, "xs" => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]})
+)
+
+demo.repl.entry.live.7(
+    db.id("01a23790-0000-7000-8000-0000000000b7")
+    repl.entry.session(demo.repl.session.live())
+    repl.entry.seq(7)
+    repl.entry.kind(repl.entry.input())
+    repl.entry.value("list.length(0, xs)")
+)
+
+demo.repl.entry.live.8(
+    db.id("01a23790-0000-7000-8000-0000000000b8")
+    repl.entry.session(demo.repl.session.live())
+    repl.entry.seq(8)
+    repl.entry.kind(repl.entry.output())
+    repl.entry.value(fail())
+)
+
+demo.morph.gallery.repl.fresh(
+    db.id("01a2378f-0000-7000-8000-0000000000ca")
+    db.doc([
+        text.para([
+            "The fresh-session variant: the demo's empty REPL surface -- the transcript the shell starts from, the input line waiting. The morph's ",
+            text.code("ui.morph.value"),
+            " is the fresh ",
+            text.code("demo.repl.session"),
+            " entity, so typing here grows that session's transcript."
+        ])
+    ])
+    ui.morph.view(repl.session())
+    ui.morph.position(point(24.0, 256.0))
+    ui.morph.size(size(288.0, 144.0))
+    ui.morph.parent(demo.board.gallery.repl())
+    ui.morph.value(demo.repl.session())
+    repl.session.cell(8.0)
 )
 
 demo.morph.gallery.repl.live(
     db.id("01a23790-0000-7000-8000-0000000000c1")
     db.doc([
         text.para([
-            "The in-progress variant: the seeded session's transcript -- the input echoes, the evaluation's answer, the definition, the call, its answer -- at the home morph's cell width. The bands read ",
-            text.code("> 1 + 1"),
+            "The in-progress variant: the seeded session's transcript -- the input echoes, the solutions' binding lines, the failed call's status -- at the home morph's cell width. The bands read ",
+            text.code("> x = 1, y = x + 2"),
             ", ",
-            text.code("2"),
-            ", the definition echoed, ",
-            text.code("> sq(7)"),
+            text.code("x = 1"),
             ", ",
-            text.code("49"),
+            text.code("y = 3"),
+            ", the list comprehension's echo and binding, the length call's echo with ",
+            text.code("len = 10"),
+            " and ",
+            text.code("xs"),
+            " re-echoed, and ",
+            text.code("> list.length(0, xs)"),
+            " answered ",
+            text.code("fail()"),
             "; the input line waits at the bottom edge."
         ])
     ])
     ui.morph.view(repl.session())
-    ui.morph.position(point(24.0, 424.0))
-    ui.morph.size(size(288.0, 176.0))
+    ui.morph.position(point(288.0, 24.0))
+    ui.morph.size(size(288.0, 208.0))
     ui.morph.parent(demo.board.gallery.repl())
     ui.morph.value(demo.repl.session.live())
     repl.session.cell(8.0)
