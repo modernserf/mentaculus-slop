@@ -16449,19 +16449,43 @@ ui.view.fits(
             text.code("ui.view.fits(view, v)"),
             " succeeds iff any of the view's ",
             text.code("ui.view.of"),
-            " declarations conforms to v through ",
-            text.code("type.check"),
-            " -- the view-as picker's row filter and the transform command's batch guard, the ADR-0054 type-compatibility invariant made checkable at edit time. A view with no ",
+            " declarations fits v -- the view-as picker's row filter and the transform command's batch guard, the ADR-0054 type-compatibility invariant made checkable at edit time. A view with no ",
             text.code("ui.view.of"),
             " datom fits nothing: absence is unlisted, the registry's honesty-by-default rule."
+        ])
+        text.para([
+            "Two legs. The strict leg is ",
+            text.code("type.check"),
+            "'s full conformity walk. The box leg fits a box value by id alone: the box's head reaching the declaration's head through the membership walk (",
+            text.code("type.check.reaches"),
+            "), the box's content -- arity, items -- unchecked, so a partial command (",
+            text.code("ui.screen.navigate(board, {})"),
+            ", one item short of navigate's shape) is viewable as ",
+            text.code("db.command"),
+            " though its arity breaks the shape walk. The pragmatic reading of ADR-0086's conformity letter -- presentation shops by head, not by shape; the full-conformity reading reopens with the type-checking reevaluation."
         ])
     ])
     db.schema(predicate())
 
     [view, v]::
-        hits = [1 for db.datom(view, ui.view.of(), e), type.check(e, v)]
-        list.length(n, hits)
-        n > 0
+        try
+            hits = [1 for db.datom(view, ui.view.of(), e), type.check(e, v)]
+            list.length(n, hits)
+            n > 0
+        then ok()
+        else
+            // the box leg: a box value fits a declaration by id alone --
+            // the head reaches the declaration's head, content unchecked
+            box(v, vid, _)
+            relaxed = [
+                1
+                for db.datom(view, ui.view.of(), e)
+                box(e, ehead, _)
+                type.check.reaches(vid, ehead)
+            ]
+            list.length(nr, relaxed)
+            nr > 0
+        end
     end
 
     test()::
@@ -16476,6 +16500,16 @@ ui.view.fits(
         uuid.now(undeclared)
         test.fail(ui.view.fits(undeclared, 1))
         test.fail(ui.view.fits(any_view, nv))
+        // the box leg: a box value fits a schema-ref declaration by id
+        // alone -- the head reaches the schema, the box's content (arity,
+        // items) unchecked, so the partial command and the shape-violating
+        // one fit db.command; a head off the membership walk does not
+        uuid.now(cmd_view)
+        db.transact(_, [[cmd_view, ui.view.of(), db.command()]])
+        uuid.now(nav_board)
+        test.ok(ui.view.fits(cmd_view, ui.screen.navigate(nav_board, {})))
+        test.ok(ui.view.fits(cmd_view, ui.screen.navigate(1, 2, 3)))
+        test.fail(ui.view.fits(cmd_view, point(1.0, 2.0)))
     end
 )
 
