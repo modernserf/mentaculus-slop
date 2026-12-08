@@ -146,6 +146,11 @@ pub fn load_glossary_text(m: &mut Machine, text: &str, force: bool) -> Result<bo
         // above resolving but styles carrying string-era faces — the re-land
         // retargets them to instance refs.
         && id(m, "ui.font.character").is_ok()
+        // ADR-0104's vocabulary: a log predating the embed re-lands so the
+        // driver's Ids resolve (ui.board gains its view clauses and the
+        // viewport attr the assembly reads).
+        && id(m, "ui.board.viewport").is_ok()
+        && id(m, "ui.morph.mount").is_ok()
     {
         return Ok(false);
     }
@@ -266,18 +271,33 @@ pub struct Driver {
     /// viewport-fixed chrome). On by default; the screenshot manifest's
     /// board carriers turn it off (ADR-0065).
     chrome: bool,
-    /// Root child index → owning morph, built as the assembly interleaves
-    /// the chrome shadows and frames (ADR-0057): `None` for the plane slot
-    /// and the shadow sections (machinery's), `Some(morph)` for frames.
-    /// The envelope walk consults this instead of index arithmetic — the
-    /// driver built the order, so the mapping is a lookup.
-    root_owners: Vec<Option<uuid::Uuid>>,
+    /// The root's child table, built as the assembly interleaves the plane,
+    /// the chrome shadows and frames (ADR-0057), and the chrome rings
+    /// (ADR-0074) — recursive since the embed (ADR-0104): a plane or an
+    /// embed-frame entry carries the table of the children its subtree
+    /// frames, and every deeper frame's subtree resolves through the walk.
+    root_children: ChildTable,
     /// Protocol section id → owning morph (frames and their subtrees; the
-    /// root resolves to nothing — screen-level events drop unless a view
-    /// owns them).
+    /// root and the planes resolve to nothing — screen-level events drop
+    /// unless a view owns them).
     owners: std::collections::HashMap<u64, uuid::Uuid>,
     /// Morph entity → its frame's protocol id (the focus-send translation).
+    /// Sub-morphs inside embeds included (ADR-0104).
     frame_of: std::collections::HashMap<uuid::Uuid, u64>,
+    /// Nested board-plane section id → the embed morph that owns it (the
+    /// delivery side of ADR-0104 decision 4: the plane's scroll commit pans
+    /// that embed, driver-handled like the base plane's). The base plane is
+    /// not here — its scroll pans the screen.
+    embed_planes: std::collections::HashMap<u64, uuid::Uuid>,
+    /// The presented boards' root-coordinate offsets (ADR-0104 decision 5's
+    /// chain arithmetic): the root point a board-local position displays at.
+    /// The base board at −`ui.screen.origin`; each embed's board offset
+    /// through its frame position and viewport.
+    board_offsets: std::collections::HashMap<uuid::Uuid, (f64, f64)>,
+    /// The presented embed frames' root rects, with the board each window's
+    /// plane presents and its nesting depth — the cross-boundary move's
+    /// containment search (deepest frame wins).
+    embed_frames: Vec<EmbedFrameRect>,
     /// The parked REPL stream (ADR-0062 decision 5): the detached execution
     /// state of the evaluation a submit started, waiting for enter-again.
     /// `None` — no evaluation in flight, or it exhausted/threw.
@@ -291,6 +311,79 @@ pub struct Driver {
     /// (in-process v7 ids are monotonic — the same ordering `Db::checkout`'s
     /// replay already leans on).
     repl_high_water: uuid::Uuid,
+}
+
+/// One entry of an envelope child table: the owning morph (`None` for
+/// machinery sections — the planes, the chrome shadows), whether the child
+/// is a frame (the focus-send translation), and — when the child's subtree
+/// contains deeper frames, which only planes and embed frames do — the
+/// child table for the next path level. Indices are positions among
+/// SECTION children, matching the reconciler's shadow paths (the assembly
+/// only builds tables over children that are all sections, and view trees
+/// whose roots are primitives carry no entries to misalign).
+struct ChildEntry {
+    owner: Option<uuid::Uuid>,
+    frame: bool,
+    children: Option<Box<ChildTable>>,
+}
+
+#[derive(Default)]
+struct ChildTable {
+    entries: Vec<ChildEntry>,
+}
+
+impl ChildTable {
+    fn push(&mut self, owner: Option<uuid::Uuid>, frame: bool, children: Option<ChildTable>) {
+        self.entries.push(ChildEntry {
+            owner,
+            frame,
+            children: children.map(Box::new),
+        });
+    }
+
+    /// The envelope walk (ADR-0054 decision 3/5, recursive per ADR-0104):
+    /// a shadow path resolved against the assembly's own child tables. The
+    /// walk descends while the current entry opens a child table (a plane
+    /// or an embed frame); the terminal entry owns the section and carries
+    /// the frame flag only there — a frame's view-tree sections resolve to
+    /// the frame's morph with the flag off (they route to it, they are not
+    /// its frame), the focus-send translation staying exact.
+    fn resolve(&self, path: &[usize]) -> (Option<uuid::Uuid>, bool) {
+        let mut table = self;
+        for (i, idx) in path.iter().enumerate() {
+            let Some(e) = table.entries.get(*idx) else {
+                return (None, false); // a section the driver did not emit
+            };
+            if i + 1 == path.len() {
+                return (e.owner, e.frame);
+            }
+            match &e.children {
+                Some(t) => table = t,
+                // subtree below a frame: the owner rides, the frame flag
+                // does not (the old walk's `_ => false` arm, recursive now)
+                None => return (e.owner, false),
+            }
+        }
+        (None, false) // the empty path: the root
+    }
+}
+
+/// One presented embed frame, root coordinates (ADR-0104 decision 5): the
+/// window a cross-boundary release point is tested against.
+pub(crate) struct EmbedFrameRect {
+    /// The embed morph presenting the window.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    // the web shell's embeds table reads it
+    pub(crate) morph: uuid::Uuid,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
+    /// The board the window's plane presents.
+    pub(crate) board: uuid::Uuid,
+    /// Nesting depth (0 = embedded directly on the base board) — the
+    /// deepest containing frame wins.
+    pub(crate) depth: usize,
 }
 
 impl Driver {
@@ -311,9 +404,12 @@ impl Driver {
             board_morphs: Vec::new(),
             screen_morphs: Vec::new(),
             chrome: true,
-            root_owners: Vec::new(),
+            root_children: ChildTable::default(),
             owners: std::collections::HashMap::new(),
             frame_of: std::collections::HashMap::new(),
+            embed_planes: std::collections::HashMap::new(),
+            board_offsets: std::collections::HashMap::new(),
+            embed_frames: Vec::new(),
             repl_parked: None,
             repl_running: None,
             repl_high_water,
@@ -346,6 +442,22 @@ impl Driver {
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(crate) fn frame_of(&self) -> &std::collections::HashMap<uuid::Uuid, u64> {
         &self.frame_of
+    }
+
+    /// The presented embeds (ADR-0104): the nested plane's protocol id →
+    /// its embed morph. The web shell ships the table — joined with the
+    /// frame sizes ([`Self::embed_frames`]) — with every batch; the
+    /// client's gesture engine pans the embed whose plane wins a press or
+    /// a wheel (the pre-clamp mirror of `pan_embed`'s arithmetic).
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(crate) fn embed_planes(&self) -> &std::collections::HashMap<u64, uuid::Uuid> {
+        &self.embed_planes
+    }
+
+    /// The presented embed frames' root rects (ADR-0104 decision 5).
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(crate) fn embed_frames(&self) -> &[EmbedFrameRect] {
+        &self.embed_frames
     }
 
     /// Sets whether the assembly presents the screen's own morphs (the
@@ -488,11 +600,14 @@ impl Driver {
         // morphs — boards carry no stored geometry). Pan moves one section;
         // the frames keep their stored coordinates. An absent board renders
         // an empty scene (no plane). The plane is machinery's — root child
-        // 0, ahead of the chrome's shadow/frame pairs (ADR-0057).
-        let mut root_owners: Vec<Option<uuid::Uuid>> = Vec::new();
-        let mut root_frames: Vec<bool> = Vec::new();
-        let mut board_child_owners: Vec<Option<uuid::Uuid>> = Vec::new();
-        let mut board_child_frames: Vec<bool> = Vec::new();
+        // 0, ahead of the chrome's shadow/frame pairs (ADR-0057). The plane
+        // recursion (ADR-0104): an embed frame's subtree splices a nested
+        // plane with the sub-board's frames, one walk shared by every level.
+        let mut root_children = ChildTable::default();
+        let mut embed_plane_paths: Vec<(Vec<usize>, uuid::Uuid)> = Vec::new();
+        let mut board_offsets: std::collections::HashMap<uuid::Uuid, (f64, f64)> =
+            std::collections::HashMap::new();
+        let mut embed_frames: Vec<EmbedFrameRect> = Vec::new();
         if let Some(board_id) = board_id {
             let origin = m
                 .checkout
@@ -523,6 +638,9 @@ impl Driver {
             // The plane's capture set (ADR-0055 decision 6): presses begin
             // pan drags (the compositor's grab), scroll commits pan — both
             // machinery-handled; the driver drops what it does not pan on.
+            // The nested planes carry the same set (ADR-0104 decision 4);
+            // the scrolled capture is also the drag-frame walk's plane
+            // recognition, recursively.
             let mut kinds = im::OrdMap::new();
             kinds.insert(Value::box_(ids.event_pointer_down, Vec::new()), None);
             kinds.insert(Value::box_(ids.event_scrolled, Vec::new()), None);
@@ -530,103 +648,76 @@ impl Driver {
                 ids.sec_capture,
                 Value::box_(ids.ui_capture, vec![Value::map(kinds)]),
             );
+            let mut plane_table = ChildTable::default();
             let mut plane_children = Vec::new();
-            // Per-child envelope records (ADR-0074): each morph contributes
-            // its frame and — in select mode — the resize ring immediately
-            // after it; frame and ring both route to the morph, and the
-            // frame flag keeps the frame_of detection exact (the ring is a
-            // sibling, not a frame). A hidden board layer skips the walk
-            // entirely: no frames, no rings, no view invocations — the
-            // plane renders empty but present, its protocol id (the
-            // client's cached pan anchor) unmoved (ADR-0076).
+            // The board's chain offset (ADR-0104 decision 5): the base
+            // board displays at −ui.screen.origin. A hidden board layer
+            // skips the walk entirely — no frames, no rings, no view
+            // invocations; the plane renders empty but present, its
+            // protocol id (the client's cached pan anchor) unmoved
+            // (ADR-0076). The offset stands either way: it is the board's
+            // display position, not a presented-content fact.
+            board_offsets.insert(board_id, (-ox, -oy));
             if !board_hidden {
+                let mut ctx = AssemblyCtx {
+                    select_mode,
+                    selected,
+                    ancestors: vec![board_id],
+                    path: vec![0],
+                    offsets: &mut board_offsets,
+                    embed_frames: &mut embed_frames,
+                    embed_plane_paths: &mut embed_plane_paths,
+                    containment: &mut containment,
+                };
                 for morph in &board_morphs {
-                    let exempt = palette_exempt(m, &ids, *morph)?;
-                    match invoke_view(m, &ids, *morph, select_mode && !exempt) {
-                        Ok(tree) => {
-                            plane_children.push(tree);
-                            board_child_owners.push(Some(*morph));
-                            board_child_frames.push(true);
-                            if select_mode && !exempt {
-                                let tone = selected == Some(*morph);
-                                match ring_section(m, &ids, *morph, tone) {
-                                    Ok(ring) => {
-                                        plane_children.push(ring);
-                                        board_child_owners.push(Some(*morph));
-                                        board_child_frames.push(false);
-                                    }
-                                    Err(why) => containment.push(format!(
-                                        "view runtime: morph {morph} ring failed ({why}); the morph keeps its frame"
-                                    )),
-                                }
-                            }
-                        }
-                        Err(why) => {
-                            // Per-morph containment (ADR-0054 decision 7): the frame
-                            // drops, the plane renders, the machine survives. The
-                            // diagnostics emit after the batch's invocations (an ask
-                            // resets the machine's emit buffer — the chrome's own
-                            // invocation would wipe a message emitted here).
-                            containment.push(format!(
-                                "view runtime: morph {morph} render failed ({why}); its frame is dropped"
-                            ));
-                        }
-                    }
+                    assemble_morph_frame(
+                        m,
+                        &ids,
+                        *morph,
+                        &mut ctx,
+                        &mut plane_table,
+                        &mut plane_children,
+                        (-ox, -oy),
+                    )?;
                 }
             }
             children.push(Value::box_(
                 ids.ui_section,
                 vec![plane.into_map(), Value::list(plane_children)],
             ));
-            root_owners.push(None);
-            root_frames.push(false);
+            root_children.push(None, false, Some(plane_table));
         }
         // The chrome layer's suppression (ADR-0076) rides the same gate as
         // the screenshot suite's flag: hidden chrome presents no shadow/
-        // frame pairs, and the envelope walk below sees none of them.
+        // frame pairs, and the envelope walk below sees none of them. The
+        // chrome frames walk the same recursive assembly the plane's do
+        // (ADR-0104): a screen-parented embed — a window in the viewport-
+        // fixed chrome — splices its plane exactly as a board embed does,
+        // its chain offset rooted at the screen coordinates.
         if self.chrome && !chrome_hidden {
+            let mut ctx = AssemblyCtx {
+                select_mode,
+                selected,
+                ancestors: Vec::new(),
+                path: Vec::new(),
+                offsets: &mut board_offsets,
+                embed_frames: &mut embed_frames,
+                embed_plane_paths: &mut embed_plane_paths,
+                containment: &mut containment,
+            };
             for morph in &screen_morphs {
-                let exempt = palette_exempt(m, &ids, *morph)?;
-                match invoke_view(m, &ids, *morph, select_mode && !exempt) {
-                    Ok(tree) => {
-                        // The chrome shadow (ADR-0057): a machinery sibling
-                        // section immediately before the frame — offset 3
-                        // logical pixels down-right, sized ui.morph.size,
-                        // capturing nothing — so painter's order stacks
-                        // overlapping chrome and routes clicks through the
-                        // exposed margin. Shadow and frame rise and fall
-                        // together: a failed invocation drops both (the
-                        // shadow of nothing renders nothing).
-                        children.push(shadow_section(m, &ids, *morph)?);
-                        root_owners.push(None);
-                        root_frames.push(false);
-                        children.push(tree);
-                        root_owners.push(Some(*morph));
-                        root_frames.push(true);
-                        // The resize ring (ADR-0074) follows its frame.
-                        if select_mode && !exempt {
-                            let tone = selected == Some(*morph);
-                            match ring_section(m, &ids, *morph, tone) {
-                                Ok(ring) => {
-                                    children.push(ring);
-                                    root_owners.push(Some(*morph));
-                                    root_frames.push(false);
-                                }
-                                Err(why) => containment.push(format!(
-                                    "view runtime: morph {morph} ring failed ({why}); the morph keeps its frame"
-                                )),
-                            }
-                        }
-                    }
-                    Err(why) => {
-                        containment.push(format!(
-                            "view runtime: morph {morph} render failed ({why}); its frame is dropped"
-                        ));
-                    }
-                }
+                assemble_morph_frame(
+                    m,
+                    &ids,
+                    *morph,
+                    &mut ctx,
+                    &mut root_children,
+                    &mut children,
+                    (0.0, 0.0),
+                )?;
             }
         }
-        self.root_owners = root_owners;
+        self.root_children = root_children;
         for line in containment {
             m.emit(format!("{line}\n"));
         }
@@ -643,38 +734,18 @@ impl Driver {
 
         // The envelope table: the driver built the frames, so the
         // section-id → morph mapping is its own assembly walked through the
-        // shadow (ADR-0054 decision 3/5). Path [] is the root; [0] the board
-        // plane or the first chrome shadow when the plane is absent
-        // (machinery's — no owner); [0, i, …] a board frame, its resize ring
-        // (ADR-0074), and their subtrees; [j, …] (j ≥ 1) a screen frame, its
-        // ring, their subtrees, or a chrome shadow — the per-child records
-        // the assembly built (the root_owners table, ADR-0057, plus the
-        // frame flags).
+        // shadow (ADR-0054 decision 3/5). Path [] is the root; deeper paths
+        // resolve through the recursive child tables (ADR-0104): the plane
+        // and every embed frame open the next level, a frame's view-tree
+        // sections belong to the frame's morph, and the frame flag rides
+        // the entry (the focus-send translation).
         self.owners.clear();
         self.frame_of.clear();
+        self.embed_planes.clear();
         if let Some(paths) = self.reconciler.shadow_paths() {
             for (path, id) in paths {
-                let owner = match path.as_slice() {
-                    [] => None,
-                    [0] => None, // the plane — and the first shadow, also machinery's
-                    [0, i, ..] => board_child_owners.get(*i).copied().flatten(),
-                    [j, ..] => self.root_owners.get(*j).copied().flatten(),
-                };
+                let (owner, frame) = self.root_children.resolve(&path);
                 if let Some(morph) = owner {
-                    let frame = match path.len() {
-                        1 => root_frames
-                            .get(*path.last().expect("path"))
-                            .copied()
-                            .unwrap_or(false),
-                        2 => {
-                            path[0] == 0
-                                && board_child_frames
-                                    .get(*path.last().expect("path"))
-                                    .copied()
-                                    .unwrap_or(false)
-                        }
-                        _ => false, // subtree below a frame
-                    };
                     if frame {
                         self.frame_of.insert(morph, id);
                     }
@@ -682,6 +753,20 @@ impl Driver {
                 }
             }
         }
+        // The nested planes' delivery addresses (ADR-0104 decision 4): the
+        // assembly recorded each embed's shadow path; the reconciler's ids
+        // turn them into the section ids the scroll commits arrive under.
+        for (path, morph) in &embed_plane_paths {
+            if let Some((_, id)) = self
+                .reconciler
+                .shadow_paths()
+                .and_then(|paths| paths.iter().find(|(p, _)| p == path).cloned())
+            {
+                self.embed_planes.insert(id, *morph);
+            }
+        }
+        self.board_offsets = board_offsets;
+        self.embed_frames = embed_frames;
 
         // The display-state sends (decision 6): translate morph refs into
         // SetFocus on the owning frame; unrendered targets are no-ops.
@@ -739,6 +824,20 @@ impl Driver {
             };
         }
 
+        // The nested board planes are machinery's the same way (ADR-0104
+        // decision 4): the section-id → embed morph mapping is assembly-
+        // built, and the scroll commit pans that embed — `ui.board.viewport`
+        // clamped against the sub-board's extent minus the frame interior.
+        if let Some(embed_morph) = self.embed_planes.get(&ev.section).copied() {
+            return match &ev.kind {
+                EventKind::Scrolled(origin) => {
+                    pan_embed(m, embed_morph, origin.x, origin.y)?;
+                    Ok(Delivery::Delivered(1))
+                }
+                _ => Ok(Delivery::Dropped),
+            };
+        }
+
         let ids = Ids::resolve(m)?;
         let Some(morph) = self.owners.get(&ev.section).copied() else {
             return Ok(Delivery::Dropped); // a section the driver did not emit
@@ -767,13 +866,85 @@ impl Driver {
                     Ok(Delivery::Delivered(1))
                 }
                 EventKind::Moved(p) => {
-                    let cmd = Value::box_(
-                        ids.morph_place,
-                        vec![
-                            Value::box_(morph, Vec::new()),
-                            geometry(ids.ui_position, p.x, p.y),
-                        ],
-                    );
+                    // The move commit (ADR-0070 decision 5's `ui.morph.place`),
+                    // with the embed-era boundary check (ADR-0104 decision 5):
+                    // the payload is the drag frame's new position in its
+                    // parent's coordinates; converted to root coordinates
+                    // through the presented-board chain, it names the deepest
+                    // embed frame containing it — or the base board. A release
+                    // on a different plane re-parents (`ui.morph.mount`) with
+                    // the position converted back down the target's chain; the
+                    // same-plane release places as always. Chrome morphs have
+                    // no presented-board chain and place as always.
+                    let parent = m
+                        .checkout
+                        .attr_values(morph, ids.morph_parent)
+                        .into_iter()
+                        .next()
+                        .map(|v| ref_of(&v));
+                    let plane_offset = parent.and_then(|b| self.board_offsets.get(&b).copied());
+                    let cmd = match (parent, plane_offset) {
+                        (Some(parent_board), Some((offx, offy))) => {
+                            let rx = p.x + offx;
+                            let ry = p.y + offy;
+                            let target = self.embed_frames.iter().fold(None, |acc, f| {
+                                let inside =
+                                    rx >= f.x && rx < f.x + f.w && ry >= f.y && ry < f.y + f.h;
+                                let deeper = acc.is_none_or(|(_, d)| f.depth > d);
+                                if inside && deeper {
+                                    Some((f.board, f.depth))
+                                } else {
+                                    acc
+                                }
+                            });
+                            let base = m
+                                .checkout
+                                .attr_values(ids.screen_root, ids.screen_board)
+                                .into_iter()
+                                .next()
+                                .map(|v| ref_of(&v));
+                            let target_board = target.map(|(b, _)| b).or(base);
+                            match target_board {
+                                Some(board) if board != parent_board => {
+                                    // Cross-boundary: the release point expressed
+                                    // in the target board's coordinates (the same
+                                    // root point, the target chain's offset).
+                                    let toff = self.board_offsets.get(&board).copied();
+                                    match toff {
+                                        Some((tx, ty)) => Value::box_(
+                                            ids.morph_mount,
+                                            vec![
+                                                Value::box_(morph, Vec::new()),
+                                                Value::box_(board, Vec::new()),
+                                                geometry(ids.ui_position, rx - tx, ry - ty),
+                                            ],
+                                        ),
+                                        None => Value::box_(
+                                            ids.morph_place,
+                                            vec![
+                                                Value::box_(morph, Vec::new()),
+                                                geometry(ids.ui_position, p.x, p.y),
+                                            ],
+                                        ),
+                                    }
+                                }
+                                _ => Value::box_(
+                                    ids.morph_place,
+                                    vec![
+                                        Value::box_(morph, Vec::new()),
+                                        geometry(ids.ui_position, p.x, p.y),
+                                    ],
+                                ),
+                            }
+                        }
+                        _ => Value::box_(
+                            ids.morph_place,
+                            vec![
+                                Value::box_(morph, Vec::new()),
+                                geometry(ids.ui_position, p.x, p.y),
+                            ],
+                        ),
+                    };
                     machinery_execute(m, cmd)?;
                     Ok(Delivery::Delivered(1))
                 }
@@ -1290,7 +1461,11 @@ pub(crate) struct Ids {
     mode_select: uuid::Uuid,
     screen_select: uuid::Uuid,
     morph_place: uuid::Uuid,
+    morph_mount: uuid::Uuid,
     morph_resize: uuid::Uuid,
+    ui_board: uuid::Uuid,
+    board_viewport: uuid::Uuid,
+    view_param_of: uuid::Uuid,
     event_pointer_down: uuid::Uuid,
     event_resized: uuid::Uuid,
     event_scrolled: uuid::Uuid,
@@ -1299,6 +1474,7 @@ pub(crate) struct Ids {
     morph_position: uuid::Uuid,
     morph_size: uuid::Uuid,
     morph_view: uuid::Uuid,
+    morph_value: uuid::Uuid,
     morph_parent: uuid::Uuid,
     view_handle: uuid::Uuid,
     view_palette: uuid::Uuid,
@@ -1336,7 +1512,11 @@ impl Ids {
             mode_select: id(m, "ui.screen.mode.select")?,
             screen_select: id(m, "ui.screen.select")?,
             morph_place: id(m, "ui.morph.place")?,
+            morph_mount: id(m, "ui.morph.mount")?,
             morph_resize: id(m, "ui.morph.resize")?,
+            ui_board: id(m, "ui.board")?,
+            board_viewport: id(m, "ui.board.viewport")?,
+            view_param_of: id(m, "ui.view.param.of")?,
             event_pointer_down: id(m, "ui.event.pointer.down")?,
             event_resized: id(m, "ui.event.resized")?,
             event_scrolled: id(m, "ui.event.scrolled")?,
@@ -1345,6 +1525,7 @@ impl Ids {
             morph_position: id(m, "ui.morph.position")?,
             morph_size: id(m, "ui.morph.size")?,
             morph_view: id(m, "ui.morph.view")?,
+            morph_value: id(m, "ui.morph.value")?,
             morph_parent: id(m, "ui.morph.parent")?,
             view_handle: id(m, "ui.view.handle")?,
             view_palette: id(m, "ui.view.palette")?,
@@ -1523,26 +1704,173 @@ fn view_tree(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, Str
     Ok(tree)
 }
 
-/// Invoke one morph's view and wrap it in its frame (ADR-0054 decision 3):
-/// the frame is machinery's — position/size from the morph entity — and the
-/// view's tree is frame-local content. `edit_frame` is select mode's
-/// assembly half (ADR-0070 decision 2): the frame's own capture set gains
-/// `pointer.down` and `moved` on top of the subtree union, so inert morphs
-/// become pressable and every board morph draggable (a morph whose view
-/// opted into `moved` itself — the grip — keeps its grabber-exact opt-in;
-/// the union skip for gesture commits stands). The select-mode resize ring
-/// is a separate machinery sibling, emitted beside the frame by the
-/// assembly walk (`ring_section`, ADR-0074) — a plane/root child, not
-/// frame content, so the gesture walk names it as the commit's subject.
-fn invoke_view(
+/// The embed window's interior inset: the border's 1-logical-pixel stroke
+/// (ADR-0104 decision 1). The machinery splices the nested plane one
+/// border pixel into the frame; the `ui.board` chrome draws to match (the
+/// resize-ring-stroke precedent: one constant, two consumers that must
+/// agree at a pixel).
+pub const EMBED_BORDER: f64 = 1.0;
+
+/// The per-render assembly context the plane recursion threads through
+/// (ADR-0104): mode state, the ancestor boards (the cycle check), the
+/// shadow path of the container being filled, and the chain bookkeeping
+/// the cross-boundary moves read at delivery time.
+struct AssemblyCtx<'a> {
+    select_mode: bool,
+    selected: Option<uuid::Uuid>,
+    /// The boards being presented above the current frame, current board
+    /// last — an embed whose target is already on the chain cycles.
+    ancestors: Vec<uuid::Uuid>,
+    /// The shadow path of the container being filled (root-relative); the
+    /// walk pushes frame indices and the nested-plane slot as it descends.
+    path: Vec<usize>,
+    offsets: &'a mut std::collections::HashMap<uuid::Uuid, (f64, f64)>,
+    embed_frames: &'a mut Vec<EmbedFrameRect>,
+    embed_plane_paths: &'a mut Vec<(Vec<usize>, uuid::Uuid)>,
+    containment: &'a mut Vec<String>,
+}
+
+/// The morphs parented on a board, frame order (the assembly's sort). The
+/// nested planes walk the same enumeration the base plane's render pass
+/// seeded it with.
+fn morphs_on(m: &Machine, ids: &Ids, board: uuid::Uuid) -> Result<Vec<uuid::Uuid>, String> {
+    let mut out = Vec::new();
+    for e in m.checkout.entities_with(ids.morph_parent) {
+        if m.checkout
+            .attr_values(e, ids.morph_parent)
+            .into_iter()
+            .next()
+            .is_some_and(|p| ref_of(&p) == board)
+        {
+            out.push(e);
+        }
+    }
+    out.sort_unstable();
+    Ok(out)
+}
+
+/// The embed detection (ADR-0104 decision 2): the one thing the machinery
+/// reads about a morph that it never read before — the view is the
+/// `ui.board` entity and the value a board ref (a 0-item box). Anything
+/// else is None: the frame renders as its view draws it.
+fn embed_target(m: &Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Option<uuid::Uuid>, String> {
+    let Some(view) = m
+        .checkout
+        .attr_values(morph, ids.morph_view)
+        .into_iter()
+        .next()
+    else {
+        return Ok(None);
+    };
+    if ref_of(&view) != ids.ui_board {
+        return Ok(None);
+    }
+    let Some(value) = m
+        .checkout
+        .attr_values(morph, ids.morph_value)
+        .into_iter()
+        .next()
+    else {
+        return Ok(None);
+    };
+    Ok(match value.resolve_box() {
+        Ok((id, items)) if items.is_empty() && id != uuid::Uuid::nil() => Some(id),
+        _ => None,
+    })
+}
+
+/// The embed's viewport read (ADR-0104 decision 3): the declared-default
+/// walk — the same `ui.view.param.of` clause the `ui.board` contract
+/// declares, applied first-solution, so the default has one home. A
+/// vocabulary without the clause (or a failing read) falls back to the
+/// origin — the degradation posture, never a failed render.
+fn embed_viewport(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> (f64, f64) {
+    let clause = m
+        .checkout
+        .attr_values(ids.view_param_of, crate::idents::PREDICATE)
+        .into_iter()
+        .next();
+    let Some(clause) = clause else {
+        return (0.0, 0.0);
+    };
+    let args = vec![
+        Value::box_(morph, Vec::new()),
+        Value::box_(ids.board_viewport, Vec::new()),
+    ];
+    match apply_first(m, &clause, args, "value") {
+        Ok(Applied::Tree(v)) => stored_pair(ids, &v).unwrap_or((0.0, 0.0)),
+        _ => (0.0, 0.0),
+    }
+}
+
+/// A plane's children: one walk over the board's morphs, each contributing
+/// its frame and — in select mode — its resize ring (ADR-0074), recursing
+/// into embed frames' nested planes (ADR-0104). Shared by every nesting
+/// level below the base: capture unions, focus targets, the envelope
+/// tables, per-morph containment, and the ring all apply uniformly.
+fn assemble_plane_children(
+    m: &mut Machine,
+    ids: &Ids,
+    board: uuid::Uuid,
+    ctx: &mut AssemblyCtx<'_>,
+    table: &mut ChildTable,
+) -> Result<Vec<Value>, String> {
+    let mut children = Vec::new();
+    let container_offset = ctx.offsets.get(&board).copied().unwrap_or((0.0, 0.0));
+    for morph in morphs_on(m, ids, board)? {
+        assemble_morph_frame(m, ids, morph, ctx, table, &mut children, container_offset)?;
+    }
+    Ok(children)
+}
+
+/// One morph's frame (ADR-0054 decision 3) and its embed splice
+/// (ADR-0104): the frame is machinery's — position/size from the morph
+/// entity, the subtree capture union, select mode's gesture opt-ins — the
+/// view's tree is frame-local content, and an embed frame gains the nested
+/// plane section (child 0, below the chrome tree so the border paints
+/// above scrolled content) with the sub-board's frames recursed inside.
+/// A cyclic target, an ill-formed value, or a failed splice degrades to
+/// the bordered empty card — the chrome tree alone, a containment
+/// diagnostic, never a throw (ADR-0104 decision 6's total-view posture).
+#[allow(clippy::too_many_arguments)]
+fn assemble_morph_frame(
     m: &mut Machine,
     ids: &Ids,
     morph: uuid::Uuid,
-    edit_frame: bool,
-) -> Result<Value, String> {
+    ctx: &mut AssemblyCtx<'_>,
+    table: &mut ChildTable,
+    children: &mut Vec<Value>,
+    container_offset: (f64, f64),
+) -> Result<(), String> {
+    let exempt = palette_exempt(m, ids, morph)?;
+    let tree = match view_tree(m, ids, morph) {
+        Ok(tree) => tree,
+        Err(why) => {
+            // Per-morph containment (ADR-0054 decision 7): the frame
+            // drops, the plane renders, the machine survives. The
+            // diagnostics emit after the batch's invocations (an ask
+            // resets the machine's emit buffer — the chrome's own
+            // invocation would wipe a message emitted here).
+            ctx.containment.push(format!(
+                "view runtime: morph {morph} render failed ({why}); its frame is dropped"
+            ));
+            return Ok(());
+        }
+    };
+    // The chrome shadow (ADR-0057): a machinery sibling section immediately
+    // before the frame — shadow and frame rise and fall together (the
+    // shadow of nothing renders nothing); a chrome embed's plane splices
+    // beside the shadowed frame exactly as a plane embed's does.
+    let shadow = ctx.ancestors.is_empty();
+    if shadow {
+        children.push(shadow_section(m, ids, morph)?);
+        table.push(None, false, None);
+    }
     let position = one_attr(m, morph, ids.morph_position, "ui.morph.position")?;
     let size = one_attr(m, morph, ids.morph_size, "ui.morph.size")?;
-    let tree = view_tree(m, ids, morph)?;
+    let (px, py) = stored_pair(ids, &position).ok_or("ui.morph.position is not a point")?;
+    let (w, h) = stored_pair(ids, &size).ok_or("ui.morph.size is not a size")?;
+    let edit_frame = ctx.select_mode && !exempt;
     let mut props = PropBuilder::new();
     props.set(ids.sec_position, convert(ids, ids.ui_position, position)?);
     props.set(ids.sec_size, convert(ids, ids.ui_size, size)?);
@@ -1552,7 +1880,10 @@ fn invoke_view(
     // nothing and every key drops. Topmost-first routing is unaffected: the
     // view's own sections sit on top of the frame and win where they
     // capture; the frame catches only what leaks (the morph's empty areas),
-    // which is what morph-granular handlers want.
+    // which is what morph-granular handlers want. The union reads the chrome
+    // tree only — the nested plane splices after the union, so the planes'
+    // pan/scroll captures never ride a frame's union (the gesture-commit
+    // skip's purpose holds one level down).
     let mut captures = Vec::new();
     subtree_captures(m, ids, &tree, &mut captures)?;
     if edit_frame {
@@ -1577,11 +1908,121 @@ fn invoke_view(
             Value::box_(ids.ui_capture, vec![Value::map(members)]),
         );
     }
-    let children = vec![tree];
-    Ok(Value::box_(
+    let mut frame_children: Vec<Value> = Vec::new();
+    let mut child_table: Option<ChildTable> = None;
+    let frame_index = table.entries.len();
+    if let Some(sub_board) = embed_target(m, ids, morph)? {
+        if ctx.ancestors.contains(&sub_board) {
+            // The cycle degradation (ADR-0104 decision 6): the bordered
+            // empty card — the chrome tree alone, defined behavior, a
+            // diagnostic on the log channel.
+            let name = m.idents.name(&sub_board).unwrap_or("?").to_string();
+            ctx.containment.push(format!(
+                "view runtime: embed morph {morph} cycles ({name} is already presented above it); \
+                 degraded to the bordered empty card"
+            ));
+        } else {
+            let viewport = embed_viewport(m, ids, morph);
+            let (ew, eh) = presented_extent(m, ids, sub_board);
+            // The ring pad (ADR-0074) one level down: the nested plane
+            // grows by the stroke in select mode so the sub-rings paint
+            // inside its clip; pan_embed pads its clamp to match.
+            let ring_pad = if ctx.select_mode {
+                render::RESIZE_RING_STROKE
+            } else {
+                0.0
+            };
+            let mut plane = PropBuilder::new();
+            plane.set(
+                ids.sec_position,
+                geometry(
+                    ids.ui_position,
+                    EMBED_BORDER - viewport.0,
+                    EMBED_BORDER - viewport.1,
+                ),
+            );
+            plane.set(
+                ids.sec_size,
+                geometry(ids.ui_size, ew + ring_pad, eh + ring_pad),
+            );
+            let mut kinds = im::OrdMap::new();
+            kinds.insert(Value::box_(ids.event_pointer_down, Vec::new()), None);
+            kinds.insert(Value::box_(ids.event_scrolled, Vec::new()), None);
+            plane.set(
+                ids.sec_capture,
+                Value::box_(ids.ui_capture, vec![Value::map(kinds)]),
+            );
+            // The chain bookkeeping (ADR-0104 decision 5): the sub-board's
+            // root offset through the frame position, the border inset, and
+            // the viewport; the window's root rect for the containment
+            // search; the nested plane's shadow path for the delivery
+            // table. The plane is frame child 0 (the chrome tree child 1,
+            // painted above it).
+            let sub_offset = (
+                container_offset.0 + px + EMBED_BORDER - viewport.0,
+                container_offset.1 + py + EMBED_BORDER - viewport.1,
+            );
+            ctx.offsets.insert(sub_board, sub_offset);
+            ctx.embed_frames.push(EmbedFrameRect {
+                morph,
+                x: container_offset.0 + px,
+                y: container_offset.1 + py,
+                w,
+                h,
+                board: sub_board,
+                depth: ctx.ancestors.len() - 1,
+            });
+            let mut path = ctx.path.clone();
+            path.push(frame_index);
+            path.push(0);
+            ctx.embed_plane_paths.push((path, morph));
+            let mut sub_table = ChildTable::default();
+            ctx.ancestors.push(sub_board);
+            ctx.path.push(frame_index);
+            ctx.path.push(0);
+            let sub_children = assemble_plane_children(m, ids, sub_board, ctx, &mut sub_table)?;
+            ctx.path.pop();
+            ctx.path.pop();
+            ctx.ancestors.pop();
+            frame_children.push(Value::box_(
+                ids.ui_section,
+                vec![plane.into_map(), Value::list(sub_children)],
+            ));
+            let mut frame_table = ChildTable::default();
+            // the nested plane: child 0, machinery's, opening the next level
+            frame_table.push(None, false, Some(sub_table));
+            // the chrome tree: child 1 — every section in it routes to the
+            // embed morph
+            frame_table.push(Some(morph), false, None);
+            child_table = Some(frame_table);
+        }
+    }
+    // The chrome tree paints above the spliced plane (painter's order: the
+    // border is the boundary — scrolled sub-board content never paints over
+    // it). Without a splice this is the frame's only child, ADR-0054's
+    // shape exactly.
+    frame_children.push(tree);
+    children.push(Value::box_(
         ids.ui_section,
-        vec![props.into_map(), Value::list(children)],
-    ))
+        vec![props.into_map(), Value::list(frame_children)],
+    ));
+    table.push(Some(morph), true, child_table);
+    // The resize ring (ADR-0074) follows its frame, one level down as here:
+    // a machinery sibling immediately after, the same capture set, the same
+    // pairing the compositor reads.
+    if edit_frame {
+        let tone = ctx.selected == Some(morph);
+        match ring_section(m, ids, morph, tone) {
+            Ok(ring) => {
+                children.push(ring);
+                table.push(Some(morph), false, None);
+            }
+            Err(why) => ctx.containment.push(format!(
+                "view runtime: morph {morph} ring failed ({why}); the morph keeps its frame"
+            )),
+        }
+    }
+    Ok(())
 }
 
 /// The select-mode resize ring (ADR-0074): a machinery section immediately
@@ -1787,7 +2228,7 @@ fn subtree_captures(
 /// The home board's launch buttons, in the boards' definition order in
 /// demo.mnt (the labels are the boards' `demo.board.label`s): the showcase
 /// boards first, the gallery boards after.
-const HOME_LINKS: [&str; 14] = [
+const HOME_LINKS: [&str; 15] = [
     "demo.morph.home.link.text",
     "demo.morph.home.link.graphics",
     "demo.morph.home.link.buttons",
@@ -1802,6 +2243,7 @@ const HOME_LINKS: [&str; 14] = [
     "demo.morph.home.link.bitmaps",
     "demo.morph.home.link.pretty",
     "demo.morph.home.link.fonts",
+    "demo.morph.home.link.boards",
 ];
 
 /// a session whose demo data predates the file has its own entities under
@@ -2093,6 +2535,51 @@ pub fn pan_screen(m: &mut Machine, x: f64, y: f64) -> Result<(), String> {
     }
     batch.push((Op::Assert, screen, ids.screen_origin, new));
     m.transact(batch, Value::string("pan".to_string()))
+        .map_err(|e| throw_string(m, &builtins::write_tx_error(e)))?;
+    Ok(())
+}
+
+/// The embed pan commit (ADR-0104 decision 4): `pan_screen`'s clamped
+/// commit one level down — retract/assert `ui.board.viewport` on the embed
+/// morph in one transaction, clamped against the sub-board's derived extent
+/// minus the frame interior (page semantics: `[0, max(0, extent −
+/// interior)]` per axis; no auto-clamp on content shrink), with the resize
+/// precedent's no-op suppression and the select-mode ring pad. Viewport
+/// state is database state: it survives reload, replays across windows,
+/// and rides the ordinary log.
+pub fn pan_embed(m: &mut Machine, embed_morph: uuid::Uuid, x: f64, y: f64) -> Result<(), String> {
+    use crate::db::Op;
+    let ids = Ids::resolve(m)?;
+    let board = embed_target(m, &ids, embed_morph)?.ok_or("the pan target is not an embed")?;
+    let size = one_attr(m, embed_morph, ids.morph_size, "ui.morph.size")?;
+    let (fw, fh) = stored_pair(&ids, &size).ok_or("ui.morph.size is not a size value")?;
+    let interior_w = (fw - 2.0 * EMBED_BORDER).max(1.0);
+    let interior_h = (fh - 2.0 * EMBED_BORDER).max(1.0);
+    let (ew, eh) = presented_extent(m, &ids, board);
+    let pad = if select_mode(m)? {
+        render::RESIZE_RING_STROKE
+    } else {
+        0.0
+    };
+    let max_x = (ew + pad - interior_w).max(0.0);
+    let max_y = (eh + pad - interior_h).max(0.0);
+    let new = geometry(ids.point, x.clamp(0.0, max_x), y.clamp(0.0, max_y));
+    let old = m
+        .checkout
+        .attr_values(embed_morph, ids.board_viewport)
+        .into_iter()
+        .next();
+    if let Some(o) = &old {
+        if *o == new {
+            return Ok(());
+        }
+    }
+    let mut batch = Vec::new();
+    if let Some(o) = old {
+        batch.push((Op::Retract, embed_morph, ids.board_viewport, o));
+    }
+    batch.push((Op::Assert, embed_morph, ids.board_viewport, new));
+    m.transact(batch, Value::string("embed pan".to_string()))
         .map_err(|e| throw_string(m, &builtins::write_tx_error(e)))?;
     Ok(())
 }
@@ -2535,13 +3022,13 @@ mod tests {
         }
         assert!(!first.is_empty(), "the first emission is the full log");
 
-        // The frames: the home board's fifteen morphs (the doc column and
-        // the fourteen launch buttons) plus the inspector — the screen's
+        // The frames: the home board's sixteen morphs (the doc column and
+        // the fifteen launch buttons) plus the inspector — the screen's
         // own chrome.
         assert_eq!(
             d.board_morphs.len(),
-            15,
-            "the doc column, the fourteen buttons"
+            16,
+            "the doc column, the fifteen buttons"
         );
         assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome");
         assert!(d.frame_of.contains_key(&seed.home_doc));
@@ -3211,12 +3698,12 @@ mod tests {
             )
             .expect("the broken morph commits");
         let msgs = d.render().expect("the plane still renders");
-        assert_eq!(d.board_morphs.len(), 16, "sixteen morphs presented");
+        assert_eq!(d.board_morphs.len(), 17, "seventeen morphs presented");
         let frames: Vec<_> = d.frame_of.values().copied().collect();
         assert_eq!(
             frames.len(),
-            16,
-            "the fifteen healthy board frames plus the chrome rendered"
+            17,
+            "the sixteen healthy board frames plus the chrome rendered"
         );
         for f in frames {
             assert!(d.owners.contains_key(&f));
@@ -3310,7 +3797,7 @@ mod tests {
 
         // Board frames keep plain plane children — no interleaved shadows.
         let plane_kids = comp.section(plane).expect("plane").children.clone();
-        assert_eq!(plane_kids.len(), 15, "fifteen board frames");
+        assert_eq!(plane_kids.len(), 16, "sixteen board frames");
         for kid in &plane_kids {
             assert!(
                 d.owners.contains_key(kid),
@@ -3423,8 +3910,8 @@ mod tests {
         let frames: Vec<_> = d.frame_of.values().copied().collect();
         assert_eq!(
             frames.len(),
-            16,
-            "the fifteen board frames plus the inspector — nothing for the broken chrome"
+            17,
+            "the sixteen board frames plus the inspector — nothing for the broken chrome"
         );
         assert!(
             !d.frame_of.contains_key(&broken),
@@ -5101,7 +5588,7 @@ mod tests {
             !d.frame_of.contains_key(&seed.inspector),
             "the envelope table loses the frame"
         );
-        assert_eq!(d.board_morphs.len(), 15, "the board layer stands");
+        assert_eq!(d.board_morphs.len(), 16, "the board layer stands");
         assert_eq!(
             d.board_plane_id(),
             Some(plane_before),
@@ -5180,7 +5667,7 @@ mod tests {
                 .into_iter()
                 .any(|v| ref_of(&v) == board)
         );
-        assert_eq!(d.board_morphs.len(), 15, "the board returns");
+        assert_eq!(d.board_morphs.len(), 16, "the board returns");
         assert_eq!(
             d.board_plane_id(),
             Some(plane_before),
@@ -5216,6 +5703,506 @@ mod tests {
                 "delivery dropped or failed: {self:?}"
             );
         }
+    }
+
+    /// The embed rig (ADR-0104): a fresh host board presented on the
+    /// screen, an embed morph on it (view `ui.board`, value a fresh sub
+    /// board), one big inner morph on the sub board — the extent exceeds
+    /// the window interior so pan clamps and clip composition both have
+    /// something to bite. Returns (embed, sub board, inner morph).
+    fn embed_rig(d: &mut Driver) -> (uuid::Uuid, uuid::Uuid, uuid::Uuid) {
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let label = id(&d.machine, "demo.board.label").expect("ident");
+        let view = id(&d.machine, "ui.morph.view").expect("ident");
+        let value = id(&d.machine, "ui.morph.value").expect("ident");
+        let pos = id(&d.machine, "ui.morph.position").expect("ident");
+        let size = id(&d.machine, "ui.morph.size").expect("ident");
+        let parent = id(&d.machine, "ui.morph.parent").expect("ident");
+        let point = id(&d.machine, "point").expect("ident");
+        let size_head = id(&d.machine, "size").expect("ident");
+        let host = crate::ids::now_v7();
+        let sub = crate::ids::now_v7();
+        let inner = crate::ids::now_v7();
+        let embed = crate::ids::now_v7();
+        let b = |e: uuid::Uuid| Value::box_(e, Vec::new());
+        d.machine
+            .transact(
+                vec![
+                    (
+                        crate::db::Op::Assert,
+                        host,
+                        label,
+                        Value::string("embed host".into()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        sub,
+                        label,
+                        Value::string("embed sub".into()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        inner,
+                        view,
+                        b(id(&d.machine, "value").expect("ident")),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        inner,
+                        pos,
+                        geometry(point, 150.0, 100.0),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        inner,
+                        size,
+                        geometry(size_head, 400.0, 300.0),
+                    ),
+                    (crate::db::Op::Assert, inner, parent, b(sub)),
+                    (
+                        crate::db::Op::Assert,
+                        inner,
+                        value,
+                        Value::string("hello from the sub board".into()),
+                    ),
+                    (crate::db::Op::Assert, embed, view, b(ids.ui_board)),
+                    (
+                        crate::db::Op::Assert,
+                        embed,
+                        pos,
+                        geometry(point, 20.0, 20.0),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        embed,
+                        size,
+                        geometry(size_head, 160.0, 120.0),
+                    ),
+                    (crate::db::Op::Assert, embed, parent, b(host)),
+                    (crate::db::Op::Assert, embed, value, b(sub)),
+                ],
+                Value::string("the embed rig".into()),
+            )
+            .expect("the rig seeds");
+        present_board(d, &ids, screen, host, "embed rig navigate").expect("present");
+        d.render().expect("render");
+        (embed, sub, inner)
+    }
+
+    #[test]
+    fn the_embed_splices_a_nested_plane() {
+        // ADR-0104 decision 2: the embed frame gains the nested plane
+        // section (child 0, below the chrome tree) with the sub-board's
+        // frames recursed inside; the envelope tables — owners, frame_of,
+        // the nested-plane delivery map — cover the sub-frames uniformly.
+        let mut d = driver();
+        let (embed, _sub, inner) = embed_rig(&mut d);
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        assert!(comp.take_warnings().is_empty(), "the scene paints clean");
+        let frame = d.frame_of[&embed];
+        let kids = comp.section(frame).expect("frame").children.clone();
+        assert_eq!(kids.len(), 2, "the nested plane, then the chrome tree");
+        let nested = kids[0];
+        let sub_frames = comp.section(nested).expect("plane").children.clone();
+        assert_eq!(sub_frames.len(), 1, "the sub-board's one morph");
+        assert_eq!(
+            d.embed_planes[&nested], embed,
+            "the plane maps to its embed"
+        );
+        assert_eq!(
+            d.owners[&sub_frames[0]], inner,
+            "the sub-frame routes to the sub-morph"
+        );
+        assert_eq!(
+            d.frame_of[&inner], sub_frames[0],
+            "focus targets sub-frames"
+        );
+        // the nested plane is machinery's: nothing owns it
+        assert!(
+            !d.owners.contains_key(&nested),
+            "the nested plane is machinery's"
+        );
+        // the frame position is stored, the nested plane inset − viewport
+        let plane_sec = comp.section(nested).expect("plane");
+        assert_eq!(
+            plane_sec.position,
+            render::Point::new(1.0, 1.0),
+            "inset − (0, 0)"
+        );
+        let fs = comp.section(frame).expect("frame");
+        assert_eq!(
+            fs.position,
+            render::Point::new(20.0, 20.0),
+            "stored coordinates"
+        );
+        // chain arithmetic (ADR-0104 decision 5): the sub board displays at
+        // the frame position + inset − viewport, the host at −origin (0,0).
+        assert_eq!(d.board_offsets[&_sub], (21.0, 21.0));
+    }
+
+    #[test]
+    fn the_embed_clips_at_the_frame() {
+        // ADR-0104 decision 6 (question #13's residual): the clip rule —
+        // own bounds under the accumulated ancestor clip. The inner morph's
+        // frame extends well past the embed frame's right and bottom edges;
+        // routing through the interior finds the nested plane only inside
+        // the window (the compositor's hit test conforms to the paint
+        // clip), and the paint outside the frame leaves the backdrop.
+        let mut d = driver();
+        let (embed, _sub, _inner) = embed_rig(&mut d);
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let frame_rect = comp.section(d.frame_of[&embed]).expect("frame");
+        let (fx, fy) = (frame_rect.position.x, frame_rect.position.y);
+        let (fw, fh) = (frame_rect.size.w, frame_rect.size.h);
+        // inside the interior: the nested plane captures the press
+        let inside = comp
+            .pointer_down(render::Point::new(fx + 8.0, fy + 8.0))
+            .expect("the interior routes to the nested plane");
+        comp.take_events();
+        assert!(
+            d.embed_planes.contains_key(&inside),
+            "the press grabbed the nested plane"
+        );
+        // past the frame's right edge — the sub-frame's bounds still cover
+        // the point, the frame's clip does not: nothing routes.
+        let outside = comp.hit_test(
+            render::Point::new(fx + fw + 10.0, fy + fh / 2.0),
+            "ui.event.pointer.down",
+        );
+        assert!(outside.is_none(), "the ancestor clip cuts the nested plane");
+        // and the paint agrees: the pixel just outside the frame is backdrop
+        let canvas = comp.section(d.root_id().expect("root")).expect("root").size;
+        let fb = comp.paint(canvas, 1);
+        let bg = fb
+            .pixel((fx + fw + 5.0) as u32, (fy + 5.0) as u32)
+            .expect("in bounds");
+        assert_eq!(bg, [255, 255, 255, 255], "backdrop outside the window");
+    }
+
+    #[test]
+    fn embed_scroll_commits_the_viewport_clamped() {
+        // ADR-0104 decision 4: the nested plane's scroll commit pans that
+        // embed — `pan_embed` clamps against the sub-board's extent minus
+        // the frame interior, no-ops on unchanged geometry, and does not
+        // auto-clamp the stored value when the content shrinks.
+        let mut d = driver();
+        let (embed, _sub, inner) = embed_rig(&mut d);
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let nested = comp_nested_plane(&d, embed);
+        // extent (550, 400), interior (158, 118) → max (392, 282)
+        d.deliver(&render::Event {
+            section: nested,
+            kind: render::EventKind::Scrolled(render::Point::new(500.0, 400.0)),
+        })
+        .expect("delivery")
+        .delivered_or_panic();
+        let read = |d: &Driver| -> (f64, f64) {
+            let v = d
+                .machine
+                .checkout
+                .attr_values(embed, ids.board_viewport)
+                .into_iter()
+                .next()
+                .expect("the viewport committed");
+            stored_pair(&ids, &v).expect("a point")
+        };
+        assert_eq!(read(&d), (392.0, 282.0), "clamped to the page");
+        d.deliver(&render::Event {
+            section: nested,
+            kind: render::EventKind::Scrolled(render::Point::new(50.0, 60.0)),
+        })
+        .expect("delivery")
+        .delivered_or_panic();
+        assert_eq!(read(&d), (50.0, 60.0));
+        // shrink the content: the stored viewport stands until a commit
+        let pos = id(&d.machine, "ui.morph.position").expect("ident");
+        let point = id(&d.machine, "point").expect("ident");
+        let old = d
+            .machine
+            .checkout
+            .attr_values(inner, pos)
+            .into_iter()
+            .next()
+            .expect("position");
+        d.machine
+            .transact(
+                vec![
+                    (crate::db::Op::Retract, inner, pos, old),
+                    (
+                        crate::db::Op::Assert,
+                        inner,
+                        pos,
+                        geometry(point, 10.0, 10.0),
+                    ),
+                ],
+                Value::string("shrink the sub board".into()),
+            )
+            .expect("the shrink");
+        assert_eq!(read(&d), (50.0, 60.0), "no auto-clamp on shrink");
+        // and the next commit clamps against the new extent (410×310)
+        d.deliver(&render::Event {
+            section: nested,
+            kind: render::EventKind::Scrolled(render::Point::new(500.0, 400.0)),
+        })
+        .expect("delivery")
+        .delivered_or_panic();
+        assert_eq!(
+            read(&d),
+            (252.0, 192.0),
+            "clamped against the shrunken page"
+        );
+        // other kinds drop on the plane, as on the base plane
+        let dropped = d
+            .deliver(&render::Event {
+                section: nested,
+                kind: render::EventKind::Click(render::Point::new(1.0, 1.0)),
+            })
+            .expect("delivery");
+        assert!(matches!(dropped, Delivery::Dropped));
+    }
+
+    #[test]
+    fn embed_press_select_and_focus_recurse() {
+        // ADR-0104 decision 4: select mode recurses — the sub-frame opts
+        // into the editing captures, the press selects the sub-morph
+        // (machinery-side), focus rides frame_of into the nesting.
+        let mut d = driver();
+        let (embed, _sub, inner) = embed_rig(&mut d);
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let select = id(&d.machine, "ui.screen.mode.select").expect("ident");
+        d.machine
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    screen,
+                    ids.screen_mode,
+                    Value::box_(select, Vec::new()),
+                )],
+                Value::string("test: select mode".into()),
+            )
+            .expect("the mode set");
+        d.render().expect("render");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let sub_frame = d.frame_of[&inner];
+        assert!(
+            comp.captures(sub_frame, "ui.event.moved"),
+            "select mode opts sub-frames into the move gesture"
+        );
+        let ring = comp.ring_for_frame(sub_frame);
+        assert!(ring.is_some(), "the sub-frame carries its resize ring");
+        // the press on the sub-frame selects (the delivery mask machinery-
+        // side). Root coordinates: the window interior starts at the frame
+        // position (20, 20) + the border inset, and the inner morph sits at
+        // sub-board (150, 100), so its frame's body is at root (171, 121).
+        let hit = comp.pointer_down(render::Point::new(176.0, 126.0));
+        assert_eq!(hit, Some(sub_frame), "the body press grabs the sub-frame");
+        let ev = comp.take_events()[0].clone();
+        d.deliver(&ev).expect("delivery").delivered_or_panic();
+        let sel = d
+            .machine
+            .checkout
+            .attr_values(screen, ids.screen_selected)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v));
+        assert_eq!(sel, Some(inner), "the press selects the sub-morph");
+        // focus: the send translates through frame_of into the nesting
+        d.machine.display_sends.push(Some(inner));
+        let msgs = d.render().expect("render");
+        assert!(
+            msgs.iter()
+                .any(|m| matches!(m, render::scene::Message::SetFocus(Some(f)) if *f == sub_frame)),
+            "focus lands on the sub-frame"
+        );
+    }
+
+    #[test]
+    fn cross_boundary_moves_reparent_with_conversion() {
+        // ADR-0104 decision 5: the moved commit checks the release point
+        // through the presented-board chain — a drag out of the embed lands
+        // on the base board, a drop onto the embed re-parents inward, the
+        // position converted so the visual position never jumps.
+        let mut d = driver();
+        let (embed, sub, inner) = embed_rig(&mut d);
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let select = id(&d.machine, "ui.screen.mode.select").expect("ident");
+        let host = {
+            let p = d
+                .machine
+                .checkout
+                .attr_values(embed, ids.morph_parent)
+                .into_iter()
+                .next()
+                .expect("the embed's parent");
+            ref_of(&p)
+        };
+        d.machine
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    screen,
+                    ids.screen_mode,
+                    Value::box_(select, Vec::new()),
+                )],
+                Value::string("test: select mode".into()),
+            )
+            .expect("the mode set");
+        d.render().expect("render");
+        let sub_frame = d.frame_of[&inner];
+        // drag OUT: the payload is the sub-frame's new position in sub-board
+        // coordinates; (250, 260) converts through O(sub) = (21, 21) to root
+        // (271, 281) — outside the window (20..180, 20..140) — so the base
+        // board takes it: mount, parent = host, position root − O(host).
+        d.deliver(&render::Event {
+            section: sub_frame,
+            kind: render::EventKind::Moved(render::Point::new(250.0, 260.0)),
+        })
+        .expect("delivery")
+        .delivered_or_panic();
+        let parent_of = |d: &Driver, m: uuid::Uuid| -> uuid::Uuid {
+            let v = d
+                .machine
+                .checkout
+                .attr_values(m, ids.morph_parent)
+                .into_iter()
+                .next()
+                .expect("parent");
+            ref_of(&v)
+        };
+        let pos_of = |d: &Driver, m: uuid::Uuid| -> (f64, f64) {
+            let v = d
+                .machine
+                .checkout
+                .attr_values(m, ids.morph_position)
+                .into_iter()
+                .next()
+                .expect("position");
+            stored_pair(&ids, &v).expect("a point")
+        };
+        assert_eq!(parent_of(&d, inner), host, "dragged out to the base board");
+        assert_eq!(
+            pos_of(&d, inner),
+            (271.0, 281.0),
+            "converted across the chain"
+        );
+        d.render().expect("render");
+        // drag IN: the same morph dropped back over the window — the release
+        // root point (271+21? no: O(host) = (0,0), so (250+21, 260+21) is
+        // stale; the payload is in HOST coordinates now — (5, 5) lands at
+        // root (5, 5), inside the window (20..180): q = root − O(sub).
+        let frame = d.frame_of[&inner];
+        d.deliver(&render::Event {
+            section: frame,
+            kind: render::EventKind::Moved(render::Point::new(100.0, 100.0)),
+        })
+        .expect("delivery")
+        .delivered_or_panic();
+        // (100, 100) + O(host) = (100, 100) — inside the window, and the
+        // deepest containing frame is the embed: mount inward, converted.
+        assert_eq!(parent_of(&d, inner), sub, "dropped onto the embed");
+        assert_eq!(pos_of(&d, inner), (79.0, 79.0), "converted down the chain");
+    }
+
+    #[test]
+    fn the_cyclic_embed_degrades_to_the_bordered_card() {
+        // ADR-0104 decision 6: A embeds B embeds A must not overflow — the
+        // ancestor walk degrades the cyclic embed to the bordered empty
+        // card (the chrome tree alone, no nested plane), a diagnostic on
+        // the log channel, the scene painting clean.
+        let mut d = driver();
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let label = id(&d.machine, "demo.board.label").expect("ident");
+        let view = id(&d.machine, "ui.morph.view").expect("ident");
+        let value = id(&d.machine, "ui.morph.value").expect("ident");
+        let pos = id(&d.machine, "ui.morph.position").expect("ident");
+        let size = id(&d.machine, "ui.morph.size").expect("ident");
+        let parent = id(&d.machine, "ui.morph.parent").expect("ident");
+        let point = id(&d.machine, "point").expect("ident");
+        let size_head = id(&d.machine, "size").expect("ident");
+        let b = |e: uuid::Uuid| Value::box_(e, Vec::new());
+        let a = crate::ids::now_v7();
+        let b_board = crate::ids::now_v7();
+        let embed_ab = crate::ids::now_v7();
+        let embed_ba = crate::ids::now_v7();
+        d.machine
+            .transact(
+                vec![
+                    (
+                        crate::db::Op::Assert,
+                        a,
+                        label,
+                        Value::string("cycle a".into()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        b_board,
+                        label,
+                        Value::string("cycle b".into()),
+                    ),
+                    // A presents B
+                    (crate::db::Op::Assert, embed_ab, view, b(ids.ui_board)),
+                    (
+                        crate::db::Op::Assert,
+                        embed_ab,
+                        pos,
+                        geometry(point, 20.0, 20.0),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        embed_ab,
+                        size,
+                        geometry(size_head, 160.0, 120.0),
+                    ),
+                    (crate::db::Op::Assert, embed_ab, parent, b(a)),
+                    (crate::db::Op::Assert, embed_ab, value, b(b_board)),
+                    // B embeds A — the cycle
+                    (crate::db::Op::Assert, embed_ba, view, b(ids.ui_board)),
+                    (
+                        crate::db::Op::Assert,
+                        embed_ba,
+                        pos,
+                        geometry(point, 30.0, 30.0),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        embed_ba,
+                        size,
+                        geometry(size_head, 100.0, 80.0),
+                    ),
+                    (crate::db::Op::Assert, embed_ba, parent, b(b_board)),
+                    (crate::db::Op::Assert, embed_ba, value, b(a)),
+                ],
+                Value::string("the cycle rig".into()),
+            )
+            .expect("the rig seeds");
+        present_board(&mut d, &ids, screen, a, "cycle rig navigate").expect("present");
+        d.render().expect("render");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        assert!(comp.take_warnings().is_empty(), "the scene paints clean");
+        let frame = d.frame_of[&embed_ba];
+        let kids = comp.section(frame).expect("frame").children.clone();
+        assert_eq!(kids.len(), 1, "the degradation: chrome tree only, no plane");
+        assert!(
+            d.machine
+                .drain_emitted()
+                .iter()
+                .any(|l| l.contains("cycles") && l.contains("degraded")),
+            "the diagnostic names the cycle"
+        );
+    }
+
+    fn comp_nested_plane(d: &Driver, embed: uuid::Uuid) -> u64 {
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        comp.section(d.frame_of[&embed]).expect("frame").children[0]
     }
     #[test]
     fn query_view_selects_through_the_default() {

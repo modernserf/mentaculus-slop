@@ -1631,9 +1631,16 @@ fn glossary_entry_count() {
     // component-contract schema, its test attr pinning the signature and
     // tree shape per member), the four params attrs (position, width,
     // events, marked), the toggle preset, and its mark style
+
+    // 4 more for the embed (ADR-0104): ui.board.viewport (the embed's own
+    // viewport, the declared-default param), ui.board.window.style (the
+    // border resource) and ui.board.window.mark.style (the panned mark),
+    // and ui.morph.mount (the re-parenting writer the cross-boundary move
+    // commits execute); ui.board itself gains no entry -- the pun adds its
+    // view clauses to the existing entity
     assert_eq!(
         entries.len(),
-        540,
+        544,
         "glossary entry count changed; update this test deliberately"
     );
 }

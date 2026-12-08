@@ -579,6 +579,43 @@ pub unsafe extern "C" fn ment_rects(s: *mut Session) -> u32 {
     stage_str(out)
 }
 
+/// The presented embeds' gesture table (ADR-0104): one `{plane, w, h}`
+/// entry per presented embed — the nested plane's protocol id and the
+/// window frame's size (the interior the client's pre-clamp mirrors,
+/// `pan_embed`'s arithmetic). Ships with every batch like the rects hook;
+/// the client's gesture engine matches a scroll route against it to pick
+/// the pan arithmetic (the board plane pans the screen, a nested plane
+/// pans its embed).
+///
+/// # Safety
+/// `s` must be a session pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_embeds(s: *mut Session) -> u32 {
+    let session = unsafe { &mut *s };
+    let mut entries: Vec<(u64, uuid::Uuid)> = session
+        .driver
+        .embed_planes()
+        .iter()
+        .map(|(id, m)| (*id, *m))
+        .collect();
+    entries.sort_by_key(|(id, _)| *id); // stable report order
+    let frames = session.driver.embed_frames();
+    let mut out = String::from("[");
+    let mut first = true;
+    for (id, morph) in entries {
+        let Some(f) = frames.iter().find(|f| f.morph == morph) else {
+            continue;
+        };
+        if !first {
+            out.push(',');
+        }
+        first = false;
+        out.push_str(&format!("{{\"plane\":{id},\"w\":{},\"h\":{}}}", f.w, f.h));
+    }
+    out.push(']');
+    stage_str(out)
+}
+
 /// The viewport changed: re-point `ui.screen.size` (a command through the
 /// ordinary transact path — the environment's own boundary-internal write),
 /// then render. The client's resize gesture is the deferred pure-local
@@ -885,6 +922,37 @@ pub unsafe extern "C" fn ment_compositor_section_y(c: *mut WebCompositor, id: Id
     })
 }
 
+/// A section's root-space (canvas) x position — the accumulated ancestor
+/// chain, the hit-test space. The client's resize ghost classifies its
+/// press bands against the ring's root rect while stretching the ghost in
+/// the parent's coordinate space (the commit payload's, ADR-0074) — the
+/// two spaces part ways inside an embed's nested plane (ADR-0104). 0.0
+/// when absent.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_abs_x(c: *mut WebCompositor, id: Id) -> f64 {
+    with_comp(c, |wc| {
+        wc.comp
+            .absolute_bounds(id)
+            .map(|b| b.x0)
+            .unwrap_or_default()
+    })
+}
+
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_abs_y(c: *mut WebCompositor, id: Id) -> f64 {
+    with_comp(c, |wc| {
+        wc.comp
+            .absolute_bounds(id)
+            .map(|b| b.y0)
+            .unwrap_or_default()
+    })
+}
+
 /// Pointer input, in root-local logical coordinates — the compositor routes
 /// (ADR-0052's strict capture-or-nothing scan, the grab) and queues what it
 /// delivers. Returns the addressed section (0 = dropped) — the client's
@@ -994,6 +1062,29 @@ pub unsafe extern "C" fn ment_compositor_scroll_commit(
             (fallback != 0).then_some(fallback),
         )
     })
+}
+
+/// The section a scroll commit at the point would route to (hit-tested
+/// capture-gated, nothing queued) — the client's gesture engine reads it
+/// to pick the pan arithmetic before committing: the board plane pans the
+/// screen, a nested plane pans its embed (the embeds table names them,
+/// ADR-0104). 0 when nothing captures at the point (the caller's fallback
+/// rules).
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_scroll_target(
+    c: *mut WebCompositor,
+    x: f64,
+    y: f64,
+) -> Id {
+    with_comp(c, |wc| {
+        wc.comp
+            .hit_test(crate::render::scene::Point::new(x, y), "ui.event.scrolled")
+    })
+    .map(|f| f.id)
+    .unwrap_or(0)
 }
 
 /// The provisional pan (ADR-0055 decision 6): the named section's subtree

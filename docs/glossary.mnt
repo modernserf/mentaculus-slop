@@ -10768,10 +10768,145 @@ ui.board(
         text.para([
             "A board carries no stored geometry: its extent is derived as the bounding box over its morphs' ui.morph.position + ui.morph.size, so it grows as its content does (",
             text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
-            "). Presentation is single-board: cross-board presence in the UI is representation through morphs -- a board link (a morph whose value is a board ref; clicking navigates) now, an embed (a live sub-board rendering) later -- never boards as windows."
+            "). Cross-board presence in the UI is representation through morphs -- never boards as windows."
+        ])
+        text.para([
+            "The entity is also its own default view (",
+            text.link("adr/0093-view-punning.md", ["ADR-0093"]),
+            "): a morph presented under ui.board whose value is a board ref embeds that board -- the iframe case, a live interactive rendering (",
+            text.link("adr/0104-the-embed.md", ["ADR-0104"]),
+            "). The render clause draws the window chrome -- the 1-logical-pixel foreground border, no fill; the sub-board's content paints the interior -- and the machinery splices the nested board plane and the sub-board's frames into the frame, recursively: capture unions, focus, delivery, containment, and select mode all apply to sub-frames uniformly. The embed has its own viewport,",
+            text.link(ui.board.viewport()),
+            " -- the sub-board coordinate at the interior's top-left, defaulted (0, 0); scroll or empty-drag over the embed pans the embed, the driver committing the clamped viewport. The view-selection relationship stays explicit (board links keep their db.command view); whether the pun's default ever flips is open (",
+            text.code("DESIGN.md #67"),
+            ")."
         ])
     ])
     db.schema(db.schema())
+
+    db.schema(ui.view())
+    ui.view.of(ui.board())
+    ui.view.param(ui.view.param(ui.board.viewport(), point(0.0, 0.0)))
+
+    ui.view.render(tree, morph)::
+        db.datom(morph, ui.morph.size(), size(w, h))
+        ui.view.param.of(v, morph, ui.board.viewport())
+        border = ui.rect({
+            ui.rect.position() => ui.position(0.0, 0.0)
+            ui.rect.size() => ui.size(w, h)
+            ui.rect.style() => ui.board.window.style()
+        })
+        try point(0.0, 0.0) = v
+        then children = [border]
+        else children = [
+            border
+            ui.rect({
+                ui.rect.position() => ui.position(2.0, 2.0)
+                ui.rect.size() => ui.size(4.0, 3.0)
+                ui.rect.style() => ui.board.window.mark.style()
+            })
+        ]
+        end
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(w, h)
+            }
+            children
+        )
+    end
+
+    test("the embed window's chrome: border, no fill, the panned mark when away from the origin")::
+        uuid.now(sub)
+        uuid.now(inner)
+        uuid.now(m)
+        db.transact(_, [
+            [inner, ui.morph.view(), value()]
+            [inner, ui.morph.position(), point(10.0, 10.0)]
+            [inner, ui.morph.size(), size(60.0, 30.0)]
+            [inner, ui.morph.parent(), sub]
+            [m, ui.morph.view(), ui.board()]
+            [m, ui.morph.position(), point(0.0, 0.0)]
+            [m, ui.morph.size(), size(120.0, 90.0)]
+            [m, ui.morph.parent(), sub]
+            [m, ui.morph.value(), sub]
+        ])
+        db.datom(ui.board(), ui.view.render(), rclause)
+        apply([tree, m], rclause)
+        ui.section(props, [border]) = tree
+        map.get(ok(st), props, ui.section.size())
+        test.eq(ui.size(120.0, 90.0), st)
+        ui.rect(bprops) = border
+        map.get(ok(ui.board.window.style()), bprops, ui.rect.style())
+        // absent viewport: the declared default reads, and the mark stays off
+        ui.view.param.of(v, m, ui.board.viewport())
+        test.eq(point(0.0, 0.0), v)
+        db.transact(_, [[m, ui.board.viewport(), point(30.0, 20.0)]])
+        apply([panned, m], rclause)
+        ui.section(_, [border, mark]) = panned
+        ui.rect(mprops) = mark
+        map.get(ok(mstyle), mprops, ui.rect.style())
+        test.eq(ui.board.window.mark.style(), mstyle)
+        test.ok(db.datom(m, ui.board.viewport(), point(30.0, 20.0)))
+    end
+)
+
+ui.board.viewport(
+    db.id("01a257a1-0000-7000-8000-000000000001")
+    db.doc([
+        text.para([
+            "The embed's own viewport: the sub-board coordinate at the window interior's top-left as a ",
+            text.code("point()"),
+            " value -- ",
+            text.link(ui.screen.origin()),
+            "'s pattern one level down, on the ",
+            text.link(ui.board()),
+            " embed morph as extra data (",
+            text.link("adr/0104-the-embed.md", ["ADR-0104"]),
+            "). Absent reads as the declared default (0, 0) through ",
+            text.link(ui.view.param.of()),
+            " -- the assembly resolves the same clause. The commit is machinery's: scroll or empty-drag over the embed pans the embed, the driver retracting/asserting the viewport in one transaction, clamped against the sub-board's derived extent minus the frame interior -- page semantics one level down, no auto-clamp on content shrink."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(point())
+)
+
+ui.board.window.style(
+    db.id("01a257a1-0000-7000-8000-000000000002")
+    db.doc([
+        text.para([
+            "The embed window's border: a 1px stroke in the theme's ",
+            text.code("color.foreground()"),
+            " slot, no fill, square corners -- the boundary ",
+            text.link(ui.board()),
+            "'s render clause draws around the embedded board's content (",
+            text.link("adr/0104-the-embed.md", ["ADR-0104"]),
+            "). A ",
+            text.code("ui.rect.style"),
+            " instance; the theme resolves at draw time, so a theme switch recolors every embed window."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(1.0)
+)
+
+ui.board.window.mark.style(
+    db.id("01a257a1-0000-7000-8000-000000000003")
+    db.doc([
+        text.para([
+            "The embed window's panned mark: a foreground fill, no stroke -- the 4×3 tick ",
+            text.link(ui.board()),
+            "'s render clause draws at the interior's top-left corner while the window's ",
+            text.link(ui.board.viewport()),
+            " sits away from the origin (",
+            text.link("adr/0104-the-embed.md", ["ADR-0104"]),
+            ") -- the scroll indicator's minimal v1, the chrome the view owns beside the machinery's plane."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.foreground())
 )
 
 ui.button.events(
@@ -13560,6 +13695,73 @@ ui.morph.place(
         db.command.execute(_, ui.morph.place(m, ui.position(31.0, 20.0)))
         test.ok(db.datom(m, ui.morph.position(), point(31.0, 20.0)))
         test.fail(db.datom(m, ui.morph.position(), point(30.0, 20.0)))
+    end
+)
+
+ui.morph.mount(
+    db.id("01a257a1-0000-7000-8000-000000000004")
+    db.doc([
+        text.para([
+            "Mount a morph on a board: ",
+            text.code("ui.morph.mount(morph, board, pt)"),
+            " writes pt as the morph's ",
+            text.link(ui.morph.position()),
+            " and board as its ",
+            text.link(ui.morph.parent()),
+            " -- the re-parenting writer, ",
+            text.link(ui.morph.place()),
+            "'s twin for the plane axis (",
+            text.link("adr/0104-the-embed.md", ["ADR-0104"]),
+            "). The select-mode ",
+            text.code("moved"),
+            " commit executes it when the release point names a different presented board than the drag's own: a drag out of an embed lands on the base board, a drop onto an embed re-parents inward, the position converted across the two origins so the visual position never jumps."
+        ])
+        text.para([
+            "Unchanged values write nothing: the same-EAV retract/assert pair nets to absence, so mounting a morph where it already is with the position it already has stays inert. Constraint-one discipline on both attrs: the previous values retract explicitly before the new ones assert. One command, one transaction."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), ui.board(), ui.position()])
+
+    db.command.batch(batch, morph, board, ui.position(nx, ny))::
+        db.datom(morph, ui.morph.parent(), old_parent)
+        try old_parent = board
+        then parent_batch = []
+        else parent_batch = [
+            [db.op.retract(), morph, ui.morph.parent(), old_parent]
+            [db.op.assert(), morph, ui.morph.parent(), board]
+        ]
+        end
+        try db.datom(morph, ui.morph.position(), point(nx, ny))
+        then position_batch = []
+        else
+            db.datom(morph, ui.morph.position(), old_pt)
+            position_batch = [
+                [db.op.retract(), morph, ui.morph.position(), old_pt]
+                [db.op.assert(), morph, ui.morph.position(), point(nx, ny)]
+            ]
+        end
+        list.append(batch, parent_batch, position_batch)
+    end
+
+    test()::
+        uuid.now(a)
+        uuid.now(b)
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.parent(), a]
+            [m, ui.morph.position(), point(10.0, 10.0)]
+        ])
+        db.command.execute(_, ui.morph.mount(m, b, ui.position(30.0, 20.0)))
+        test.ok(db.datom(m, ui.morph.parent(), b))
+        test.ok(db.datom(m, ui.morph.position(), point(30.0, 20.0)))
+        db.datom(ui.morph.mount(), db.command.batch(), clause)
+        apply([batch, m, b, ui.position(30.0, 20.0)], clause)
+        test.eq([], batch)
+        db.command.execute(_, ui.morph.mount(m, a, ui.position(30.0, 20.0)))
+        test.ok(db.datom(m, ui.morph.parent(), a))
+        test.ok(db.datom(m, ui.morph.position(), point(30.0, 20.0)))
+        test.fail(db.datom(m, ui.morph.parent(), b))
     end
 )
 

@@ -2799,6 +2799,17 @@ demo.morph.home.link.fonts(
     db.command.label("fonts")
 )
 
+
+demo.morph.home.link.boards(
+    db.id("01a256de-8eb5-77b8-8c41-01307e5b7e96")
+    ui.morph.view(db.command())
+    ui.morph.position(point(528.0, 200.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.embeds(), {}))
+    db.command.label("boards")
+)
+
 demo.morph.text.showcase(
     db.id("01a22e1e-620a-71c2-9aed-13515604e424")
     db.doc([
@@ -5320,6 +5331,117 @@ demo.morph.graphics.bitmap(
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(demo.icon())
     bitmap.scale(2)
+)
+
+// The embeds gallery (ADR-0104): the embed's catalog page -- a live
+// specimen (the values gallery inside the embeds gallery, so the nesting
+// is real content), and the cycle exhibit -- an embed whose value is this
+// very board, the machinery's ancestor walk degrading it to the bordered
+// empty card. Reached from the graphics board's embeds button.
+demo.board.gallery.embeds(
+    db.id("01a257a1-0000-7000-8000-0000000000e1")
+    db.doc([
+        text.para([
+            "The embeds gallery (",
+            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
+            "): ",
+            text.link(ui.board()),
+            "'s catalog page. The window at the right embeds the values gallery -- a live interactive rendering, its buttons dispatching and its viewport its own (scroll or empty-drag over it pans the embed, not the screen). Below it, the cycle exhibit: an embed whose value is this board -- the ancestor walk degrades it to the bordered empty card, defined behavior."
+        ])
+    ])
+    demo.board.label("embeds")
+    test.screenshot("docs/screenshots/gallery/embeds.png")
+)
+
+demo.board.gallery.embeds.pan(
+    db.id("01a257a1-0000-7000-8000-0000000000e2")
+    db.doc([
+        text.para([
+            "The embed gallery's panned state (",
+            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
+            "'s stored-state discipline): the same specimen embed with ",
+            text.link(ui.board.viewport()),
+            " committed at (48, 28) -- the sub-board's content shifted under the steady border, the panned mark at the interior's top-left. The golden pins the one-embed page; scrolling the live gallery's window lands exactly here."
+        ])
+    ])
+    demo.board.label("embeds pan")
+    test.screenshot("docs/screenshots/gallery/embed-pan.png")
+)
+
+demo.morph.gallery.embeds.caption(
+    db.id("01a257a1-0000-7000-8000-0000000000e3")
+    db.doc("caption")
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 248.0))
+    ui.morph.parent(demo.board.gallery.embeds())
+    ui.morph.value([
+        text.heading(["ui.board"])
+        text.para([
+            "The embed: a board-valued morph presented under ",
+            text.link(ui.board()),
+            " renders a live interactive window onto that board (",
+            text.link("adr/0104-the-embed.md", ["ADR-0104"]),
+            ") -- the view draws the border chrome, the machinery splices the nested plane and the sub-board's frames."
+        ])
+        text.para([
+            "The sub-board's morphs keep their parent; select mode recurses (rings, press-select, drag), and a drag across the window boundary re-parents with the position converted."
+        ])
+    ])
+)
+
+demo.morph.gallery.embeds.specimen(
+    db.id("01a257a1-0000-7000-8000-0000000000e4")
+    db.doc([
+        text.para([
+            "The live specimen: the values gallery embedded -- real content, its select buttons dispatching inside the window, its extent larger than the frame so the interior clips at the boundary (the clip rule: own bounds under the accumulated ancestor clip)."
+        ])
+    ])
+    ui.morph.view(ui.board())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(240.0, 200.0))
+    ui.morph.parent(demo.board.gallery.embeds())
+    ui.morph.value(demo.board.gallery.value())
+)
+
+demo.morph.gallery.embeds.cycle(
+    db.id("01a257a1-0000-7000-8000-0000000000e5")
+    db.doc([
+        text.para([
+            "The cycle exhibit: this embed's value is the very board presenting it. The assembly walks the ancestor boards before splicing; the target is already on the chain, so the embed degrades to the bordered empty card -- defined behavior, never a throw, a diagnostic on the log channel."
+        ])
+    ])
+    ui.morph.view(ui.board())
+    ui.morph.position(point(280.0, 248.0))
+    ui.morph.size(size(240.0, 140.0))
+    ui.morph.parent(demo.board.gallery.embeds())
+    ui.morph.value(demo.board.gallery.embeds())
+)
+
+demo.morph.gallery.embeds.pan.window(
+    db.id("01a257a1-0000-7000-8000-0000000000e6")
+    db.doc("the panned state's window")
+    ui.morph.view(ui.board())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(240.0, 180.0))
+    ui.morph.parent(demo.board.gallery.embeds.pan())
+    ui.morph.value(demo.board.gallery.value())
+    ui.board.viewport(point(48.0, 28.0))
+)
+
+demo.morph.graphics.gallery.embeds(
+    db.id("01a257a1-0000-7000-8000-0000000000e7")
+    db.doc([
+        text.para([
+            "The embeds gallery's way in from the graphics board: the embed's catalog -- the live values-gallery window and the cycle degradation beside it."
+        ])
+    ])
+    ui.morph.view(db.command())
+    ui.morph.position(point(456.0, 344.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.embeds(), {}))
+    db.command.label("embeds")
 )
 
 // The bitmap gallery: the bitmap views' catalog page -- the specimen through

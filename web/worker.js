@@ -395,6 +395,7 @@ async function resetSession() {
         plane: session.plane(),
         json: catchupJson,
         rects: session.rects(),
+        embeds: session.embeds(),
       });
     }
   } catch (e) {
@@ -456,7 +457,8 @@ function sendCatchup(port) {
   const json = session ? session.messages() : catchupJson;
   const plane = session ? session.plane() : 0n;
   const rects = session ? session.rects() : '[]';
-  port.postMessage({ type: 'catchup', root: rootId, plane, json, rects });
+  const embeds = session ? session.embeds() : '[]';
+  port.postMessage({ type: 'catchup', root: rootId, plane, json, rects, embeds });
 }
 
 function broadcast(json) {
@@ -464,10 +466,13 @@ function broadcast(json) {
   // applied this batch before it shipped), so the client's locator hook
   // always describes the paint the deltas produce.
   const rects = session ? session.rects() : '[]';
+  // The embeds table rides the same freshness contract (ADR-0104): the
+  // gesture engine pans the embed whose plane wins a press or a wheel.
+  const embeds = session ? session.embeds() : '[]';
   // The timeline marks splice onto every fan-out: the window merges them
   // into window.__perf.wmarks (separate performance realms).
   const marks = wmarks.splice(0);
-  for (const port of ports) port.postMessage({ type: 'deltas', json, rects, marks });
+  for (const port of ports) port.postMessage({ type: 'deltas', json, rects, embeds, marks });
 }
 
 onconnect = (e) => {

@@ -395,7 +395,7 @@ impl Compositor {
     /// positions accumulated — the same translation the paint walk applies
     /// (ADR-0097). The provisional pans are not included: a pan change
     /// dirties the whole canvas anyway.
-    fn absolute_bounds(&self, id: Id) -> Option<raster::PlaneRect> {
+    pub(crate) fn absolute_bounds(&self, id: Id) -> Option<raster::PlaneRect> {
         let s = self.sections.get(&id)?;
         let mut x = s.position.x;
         let mut y = s.position.y;
@@ -454,13 +454,19 @@ impl Compositor {
         self.dirty.clear();
     }
 
-    /// The drag outline's band: the section's bounds translated by the
-    /// rounded offset — the same geometry [`paint_scene`]'s overlay paints
-    /// (the origin rounds, the 1-pixel edges stay inside the bounds).
+    /// The drag outline's band: the section's absolute bounds translated by
+    /// the rounded offset — the same geometry [`paint_scene`]'s overlay
+    /// paints (the section's root position, the offset rounding, the
+    /// 1-pixel edges inside the bounds; the ancestors' provisional pans
+    /// ride). The bounds are root-space (`absolute_bounds`), so the ghost
+    /// tracks its morph under any ancestor translation — a panned plane,
+    /// an embed's nested plane (ADR-0104).
     fn outline_band(&self, id: Id, off: Point) -> Option<raster::PlaneRect> {
+        let abs = self.absolute_bounds(id)?;
+        let pan = self.gesture_pan_sum(id);
+        let x = (abs.x0 + off.x + pan.x).round();
+        let y = (abs.y0 + off.y + pan.y).round();
         let s = self.sections.get(&id)?;
-        let x = (s.position.x + off.x).round();
-        let y = (s.position.y + off.y).round();
         Some(raster::PlaneRect {
             x0: x,
             y0: y,
@@ -469,30 +475,55 @@ impl Compositor {
         })
     }
 
-    /// The ring ghost's band: the overriding rect translated by the
-    /// ancestors' provisional pan sum — the same geometry [`paint_scene`]'s
-    /// overlay paints (the pan rides along).
-    fn ring_band(&mut self, id: Id, rect: Rect) -> Option<raster::PlaneRect> {
-        if !self.sections.contains_key(&id) {
-            return None;
-        }
-        let flats = self.flatten();
+    /// The provisional pans' sum along `id`'s ancestor chain, `id` itself
+    /// included — the ghost-forms' ride-along (a ghost tracks a
+    /// mid-gesture pan instead of detaching from its subtree).
+    fn gesture_pan_sum(&self, id: Id) -> Point {
         let mut pan = Point::default();
         let mut cur = Some(id);
+        let mut hops = 0usize;
         while let Some(cid) = cur {
+            hops += 1;
+            if hops > 64 {
+                break; // the cycle posture `absolute_bounds` takes
+            }
             if let Some((_, off)) = self.gesture_pans.iter().find(|(pid, _)| *pid == cid) {
                 pan.x += off.x;
                 pan.y += off.y;
             }
-            cur = flats.iter().find(|f| f.id == cid).and_then(|f| f.parent);
+            cur = self
+                .sections
+                .values()
+                .find_map(|p| p.children.contains(&cid).then_some(p.id));
         }
+        pan
+    }
+
+    /// The ring ghost's band: the overriding rect translated to the ring's
+    /// PARENT's root position — the rect is parent-relative (the commit
+    /// payload's space, ADR-0074; the client mirrors `ringRect`'s own
+    /// position) — plus the ancestors' provisional pan sum. Under any
+    /// ancestor translation (a panned plane, an embed's nested plane,
+    /// ADR-0104) the ghost paints where the ring will land, not where the
+    /// raw coordinates happen to fall on the screen.
+    fn ring_band(&mut self, id: Id, rect: Rect) -> Option<raster::PlaneRect> {
+        let s = self.sections.get(&id)?;
+        let abs = self.absolute_bounds(id)?;
+        // the parent's accumulated origin: the ring's root position minus
+        // its own stored position
+        let px = abs.x0 - s.position.x;
+        let py = abs.y0 - s.position.y;
+        let pan = self.gesture_pan_sum(id);
         Some(raster::PlaneRect {
-            x0: rect.x + pan.x,
-            y0: rect.y + pan.y,
-            x1: rect.x + pan.x + rect.w,
-            y1: rect.y + pan.y + rect.h,
+            x0: px + rect.x + pan.x,
+            y0: py + rect.y + pan.y,
+            x1: px + rect.x + pan.x + rect.w,
+            y1: py + rect.y + pan.y + rect.h,
         })
     }
+
+    // (the ring band's arithmetic lives with `outline_band` above — one
+    // gesture-chain reading shared by the dirty bands and the overlays)
 
     // -----------------------------------------------------------------------
     // the event half (7.4, ADR-0052): capture-set routing over the cached
@@ -637,41 +668,54 @@ impl Compositor {
             // release commits nothing: a press on the ring is a select, not
             // a resize (the no-op move precedent).
             if delta != Point::default() {
-                if let Some(frame) = frame {
-                    if let Some(f) = flats.iter().find(|f| f.id == frame) {
-                        let (mut x1, mut x2) = (f.bounds.x0, f.bounds.x1);
-                        let (mut y1, mut y2) = (f.bounds.y0, f.bounds.y1);
-                        if edges.left {
-                            x1 = (x1 + delta.x).round();
-                        }
-                        if edges.right {
-                            x2 = (x2 + delta.x).round();
-                        }
-                        if edges.top {
-                            y1 = (y1 + delta.y).round();
-                        }
-                        if edges.bottom {
-                            y2 = (y2 + delta.y).round();
-                        }
-                        if x2 - x1 < RESIZE_RING_MIN {
-                            if edges.right {
-                                x2 = x1 + RESIZE_RING_MIN;
-                            } else {
-                                x1 = x2 - RESIZE_RING_MIN;
-                            }
-                        }
-                        if y2 - y1 < RESIZE_RING_MIN {
-                            if edges.bottom {
-                                y2 = y1 + RESIZE_RING_MIN;
-                            } else {
-                                y1 = y2 - RESIZE_RING_MIN;
-                            }
-                        }
-                        self.events.push(Event {
-                            section: grab,
-                            kind: EventKind::Resized(Rect::new(x1, y1, x2 - x1, y2 - y1)),
-                        });
+                if let Some(ring) = self.sections.get(&grab) {
+                    // The commit's geometry is the ring's PARENT-RELATIVE
+                    // rect (ADR-0074's payload contract; the machine reads
+                    // it through the stroke inset straight into the frame's
+                    // stored geometry): the section's own position anchors
+                    // it, so a panned plane or an embed's nested plane — any
+                    // ancestor translation — cancels out exactly. The
+                    // anchored edges stay exact; the moving edges carry the
+                    // delta, snapped to whole numbers (drag positioning
+                    // quantizes to the pixel grid, the floats staying
+                    // floats) and clamped against the 1×1 frame floor in
+                    // ring space — no flip, the moving edge giving way. A
+                    // zero-delta release commits nothing: a press on the
+                    // ring is a select, not a resize (the no-op move
+                    // precedent).
+                    let (mut x1, mut y1) = (ring.position.x, ring.position.y);
+                    let (mut x2, mut y2) =
+                        (ring.position.x + ring.size.w, ring.position.y + ring.size.h);
+                    if edges.left {
+                        x1 = (x1 + delta.x).round();
                     }
+                    if edges.right {
+                        x2 = (x2 + delta.x).round();
+                    }
+                    if edges.top {
+                        y1 = (y1 + delta.y).round();
+                    }
+                    if edges.bottom {
+                        y2 = (y2 + delta.y).round();
+                    }
+                    if x2 - x1 < RESIZE_RING_MIN {
+                        if edges.right {
+                            x2 = x1 + RESIZE_RING_MIN;
+                        } else {
+                            x1 = x2 - RESIZE_RING_MIN;
+                        }
+                    }
+                    if y2 - y1 < RESIZE_RING_MIN {
+                        if edges.bottom {
+                            y2 = y1 + RESIZE_RING_MIN;
+                        } else {
+                            y1 = y2 - RESIZE_RING_MIN;
+                        }
+                    }
+                    self.events.push(Event {
+                        section: grab,
+                        kind: EventKind::Resized(Rect::new(x1, y1, x2 - x1, y2 - y1)),
+                    });
                 }
             }
         } else if delta != Point::default() && moved_opt_in {
@@ -744,13 +788,17 @@ impl Compositor {
     /// The move gesture's drag frame (ADR-0061): the grabbed section's
     /// ancestor that the gesture translates — the morph frame, ADR-0054's
     /// "the unit the driver moves on a geometry change". Structural, not
-    /// tabulated: the ancestor whose parent is the scene root — except
-    /// when that ancestor is the board plane (the root's first child per
-    /// ADR-0055's assembly contract, recognized here by its scrolled
-    /// capture, the pan gesture's opt-in), in which case the frame is its
-    /// child on the chain. Chrome presses name the frame directly; board
-    /// presses climb one higher and step back down. `flats` is the gesture
-    /// release's flatten — the walk the delivery already paid for.
+    /// tabulated: the frame is the section on the grabber's ancestor chain
+    /// whose parent is the scene root OR a plane — a section capturing
+    /// `ui.event.scrolled`, the pan gesture's opt-in, which only the
+    /// machinery's planes carry (the base plane and, since ADR-0104's
+    /// recursion, every nested plane). Chrome presses name the frame
+    /// directly; board presses climb to the plane and step back down; a
+    /// press inside an embed climbs to the nested plane and names the
+    /// sub-frame — the sub-board's morphs drag within their plane, and the
+    /// embed frame itself (parent = the base plane) drags as the window it
+    /// is. `flats` is the gesture release's flatten — the walk the delivery
+    /// already paid for.
     fn drag_frame(&self, flats: &[FlatSection], grabber: Id) -> Option<Id> {
         let mut chain = vec![grabber];
         loop {
@@ -763,19 +811,21 @@ impl Compositor {
             }
         }
         let root = *chain.last()?;
-        if chain.len() < 2 {
-            return None;
+        // The frame boundary: the first chain element (grabber outward)
+        // whose parent is the root or a plane. Never the root itself —
+        // chain[i+1] indexes the parent.
+        for i in 0..chain.len().saturating_sub(1) {
+            let parent = chain[i + 1];
+            let is_boundary = parent == root
+                || self
+                    .sections
+                    .get(&parent)
+                    .is_some_and(|p| p.captures("ui.event.scrolled"));
+            if is_boundary {
+                return Some(chain[i]);
+            }
         }
-        let top = chain[chain.len() - 2];
-        let plane = self
-            .sections
-            .get(&root)
-            .and_then(|r| r.children.first().copied());
-        if plane == Some(top) && chain.len() >= 3 {
-            Some(chain[chain.len() - 3])
-        } else {
-            Some(top)
-        }
+        None
     }
 
     /// The public entry the window bindings use: the drag frame for a
@@ -1375,27 +1425,29 @@ impl Compositor {
         // its sole full-bounds rect op at the overriding rect — the ring
         // sliding with a move drag or stretching with a resize, above
         // everything (the outline form; the ring is the outline). The
-        // ancestors' provisional pan offsets ride along, so the ghost
-        // tracks a mid-gesture pan instead of detaching from its morph.
+        // overriding rect is PARENT-relative (the commit payload's space;
+        // the client mirrors the ring's own position), so the paint
+        // translates it to the parent's root position — the ring's root
+        // position minus its stored position — and the ancestors'
+        // provisional pan offsets ride along, the ghost tracking a
+        // mid-gesture pan instead of detaching from its morph. The base
+        // plane at the origin is the degenerate chain (the old arithmetic
+        // happened to agree); an embed's nested plane is the forcing case
+        // (ADR-0104).
         if let Some((id, rect)) = self.gesture_rect {
-            if self.sections.contains_key(&id) {
-                let flats = self.flatten();
-                let mut pan = Point::default();
-                let mut cur = Some(id);
-                while let Some(cid) = cur {
-                    if let Some((_, off)) = self.gesture_pans.iter().find(|(pid, _)| *pid == cid) {
-                        pan.x += off.x;
-                        pan.y += off.y;
-                    }
-                    cur = flats.iter().find(|f| f.id == cid).and_then(|f| f.parent);
-                }
+            let flat = self.flatten().into_iter().find(|f| f.id == id);
+            if let (Some(section), Some(flat)) = (self.sections.get(&id).cloned(), flat) {
+                let pan = self.gesture_pan_sum(id);
                 let ops = self.ops.get(&id).cloned().unwrap_or_default();
                 let resources = &self.resources;
                 let painter_clip = intersect(clip, restrict);
                 let mut painter = Painter {
                     fb: &mut *fb,
                     scale,
-                    origin: Point::new(rect.x + pan.x, rect.y + pan.y),
+                    origin: Point::new(
+                        flat.origin.x - section.position.x + rect.x + pan.x,
+                        flat.origin.y - section.position.y + rect.y + pan.y,
+                    ),
                     clip: painter_clip,
                     theme: self.theme,
                     warnings: &mut self.warnings,
@@ -1421,21 +1473,29 @@ impl Compositor {
         // The drag outline (ADR-0061) paints last: the ghosted frame's
         // bounding box as a 1-logical-pixel foreground outline, floating
         // above the scene — the classic drag feedback translated with the
-        // ghost. The outline hugs the section's own bounds (the outermost
-        // pixel row/column), theme-resolved at paint like every draw.
+        // ghost. The outline hugs the section's absolute bounds (the root
+        // position — any ancestor translation rides, a panned plane or an
+        // embed's nested plane, ADR-0104), theme-resolved at paint like
+        // every draw.
         if let Some((id, off)) = self.gesture_outline {
             if let Some(section) = self.sections.get(&id).cloned() {
                 // The outline previews the snapped commit: the same
                 // `round(position + offset)` the release's moved payload
                 // applies, so the ghost sits on the exact whole-number
                 // position the drag will write (and the 1-pixel edges stay
-                // on the pixel grid).
+                // on the pixel grid). The position is the section's root
+                // position (the accumulated chain), the provisional pans
+                // riding.
+                let pan = self.gesture_pan_sum(id);
+                let Some(abs) = self.absolute_bounds(id) else {
+                    return; // the ghosted section vanished mid-gesture
+                };
                 let mut painter = Painter {
                     fb: &mut *fb,
                     scale,
                     origin: Point::new(
-                        (section.position.x + off.x).round(),
-                        (section.position.y + off.y).round(),
+                        (abs.x0 + off.x + pan.x).round(),
+                        (abs.y0 + off.y + pan.y).round(),
                     ),
                     clip: intersect(clip, restrict),
                     theme: self.theme,
@@ -1562,7 +1622,7 @@ impl Compositor {
 /// Crate-visible because [`Compositor::hit_test`] returns it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FlatSection {
-    id: Id,
+    pub(crate) id: Id,
     parent: Option<Id>,
     origin: Point,
     bounds: raster::PlaneRect,
@@ -2263,8 +2323,8 @@ mod tests {
         assert_eq!(resized.section, ring);
         assert_eq!(
             resized.kind,
-            EventKind::Resized(Rect::new(46.0, 46.0, 76.0, 48.0)),
-            "right edge +7.5 rounds to x2 122; the anchored edges exact"
+            EventKind::Resized(Rect::new(36.0, 36.0, 76.0, 48.0)),
+            "right edge +7.5 rounds to x2 112; the anchored edges exact, parent-relative"
         );
 
         // A corner press names two moving edges.
@@ -2278,7 +2338,7 @@ mod tests {
             .expect("the corner drag commits the resize");
         assert_eq!(
             resized.kind,
-            EventKind::Resized(Rect::new(46.0, 46.0, 74.0, 44.0)),
+            EventKind::Resized(Rect::new(36.0, 36.0, 74.0, 44.0)),
             "x2 rounds 119.5 to 120, y2 rounds 89.5 to 90 (half away from zero)"
         );
     }
@@ -2299,7 +2359,7 @@ mod tests {
             .expect("the floor clamps the resize");
         assert_eq!(
             resized.kind,
-            EventKind::Resized(Rect::new(46.0, 46.0, 9.0, 48.0)),
+            EventKind::Resized(Rect::new(36.0, 36.0, 9.0, 48.0)),
             "the moving edge stops at the floor"
         );
 
@@ -2389,6 +2449,65 @@ mod tests {
         // NaN clears (the JSON-null poison guard).
         comp.set_gesture_rect(CARD, Rect::new(f64::NAN, 0.0, 5.0, 5.0));
         assert_eq!(comp.gesture_rect(), None);
+    }
+
+    #[test]
+    fn the_ghost_forms_translate_by_the_ancestor_chain() {
+        // ADR-0104's forcing case: the overriding rect is the ring's
+        // PARENT-relative rect and the outline rides the section's root
+        // position — both translate by the accumulated ancestor chain, so
+        // a ghost inside a translated plane (the resize_scene's plane sits
+        // at (10, 10); an embed's nested plane is the real instance) paints
+        // where the ring will land, not where the raw coordinates happen to
+        // fall on the screen. At the base plane's origin the old raw
+        // arithmetic agreed by coincidence; here it would paint ten pixels
+        // up-left of the authoritative paint.
+        let (mut comp, _plane, frame, ring) = resize_scene();
+        comp.apply(&Message::SetTheme(Theme::classic()));
+        // The ring's full-bounds rect op (the assembly contract), solid red
+        // so the ghost's placement reads off the pixels.
+        comp.apply(&solid_rect_style(10, Color::Rgba(RED)));
+        comp.apply(&Message::Draw {
+            section: ring,
+            ops: vec![rect_op(10, 0.0, 0.0, 68.0, 48.0)],
+        });
+        comp.paint(Size::new(200.0, 200.0), 1);
+        let r = comp.section(ring).expect("ring").clone();
+        // The ghost rect equal to the ring's own (parent-relative) rect
+        // lands exactly on the authoritative paint: red at (108, 90) —
+        // inside the chain-translated placement (root 46..114 × 46..94),
+        // outside the raw coordinates the old arithmetic painted
+        // (36..104 × 36..84), where the suppressed authoritative paint
+        // would leave nothing.
+        comp.set_gesture_rect(
+            ring,
+            Rect::new(r.position.x, r.position.y, r.size.w, r.size.h),
+        );
+        let ghosted = comp.paint(Size::new(200.0, 200.0), 1);
+        let red = [255, 0, 0, 255];
+        assert_eq!(
+            ghosted.pixel(108, 90),
+            Some(red),
+            "the ring ghost translates by the ancestor chain"
+        );
+        comp.set_gesture_rect(ring, Rect::new(0.0, 0.0, 0.0, 0.0));
+
+        // The drag outline: the frame's root bounds (50, 50) plus the
+        // offset — the corner at (54, 54), over the ring's red; the old
+        // parent-relative arithmetic would have painted (44, 44).
+        comp.set_gesture_outline(frame, Point::new(4.0, 4.0));
+        let out = comp.paint(Size::new(200.0, 200.0), 1);
+        let black = [0, 0, 0, 255];
+        assert_eq!(
+            out.pixel(54, 54),
+            Some(black),
+            "the outline hugs the frame's root bounds translated by the offset"
+        );
+        assert_ne!(
+            out.pixel(44, 44),
+            Some(black),
+            "the old parent-relative arithmetic painted here — wrong under the chain"
+        );
     }
 
     #[test]

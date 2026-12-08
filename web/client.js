@@ -35,6 +35,15 @@ let mod = null;
 let comp = null;
 let root = 0;
 let plane = 0n; // the board plane's section id — the pan gesture's anchor
+// The presented embeds (ADR-0104): nested plane id → {w, h}, the window
+// frame's size — the embed pan arithmetic's interior. JSON numbers keyed
+// by Number (the ids are small reconciler sequences; the compositor hands
+// BigInt section ids across the ABI).
+let embeds = new Map();
+// The embed window's border inset (ADR-0104): the machinery's
+// EMBED_BORDER — the nested plane sits inset − viewport in the frame, the
+// same constant the `ui.board` chrome draws to.
+const EMBED_BORDER = 1;
 let painted = false;
 let deltaCount = 0;
 // The scratch ImageData behind the incremental blits (ADR-0097): full
@@ -43,12 +52,15 @@ let deltaCount = 0;
 // those rects (the dirty-rectangle form) onto the canvas.
 let scratch = null;
 
-// The pure-local pan gesture's browser-local state (ADR-0055 decision 6):
-// provisional feedback while dragging or wheeling, one semantic commit
-// (the absolute new origin) when it settles. The machine clamps again at
-// commit time, so a stale extent cannot strand the origin.
+// The pure-local pan gesture's browser-local state (ADR-0055 decision 6,
+// generalized by ADR-0104): provisional feedback while dragging or
+// wheeling, one semantic commit (the absolute new origin) when it settles.
+// The anchor is the plane the gesture pans — the board plane (the screen)
+// or a nested embed plane (that embed's viewport). The machine clamps
+// again at commit time, so a stale extent cannot strand the origin.
 const pan = {
   dragging: false,
+  anchor: 0n, // the plane being panned: the board plane or a nested plane
   startX: 0,
   startY: 0,
   lastX: 0,
@@ -195,32 +207,45 @@ function clearGhost() {
   drag.startRect = null;
 }
 
-/// The authoritative viewport origin, read from the scene: the plane sits
-/// at −ui.screen.origin, and the scene is truth — a pan committed by any
-/// window is every window's reading.
-function sceneOrigin() {
-  return { x: -comp.sectionX(plane), y: -comp.sectionY(plane) };
+/// The authoritative pan origin, read from the scene (ADR-0055, ADR-0104):
+/// the board plane sits at −ui.screen.origin; a nested plane at inset −
+/// ui.board.viewport. The scene is truth — a pan committed by any window
+/// is every window's reading.
+function panOrigin(anchor) {
+  if (anchor === plane) return { x: -comp.sectionX(plane), y: -comp.sectionY(plane) };
+  return { x: EMBED_BORDER - comp.sectionX(anchor), y: EMBED_BORDER - comp.sectionY(anchor) };
 }
 
-/// Page-semantics clamp: origin ∈ [0, max(0, extent − viewport)] per axis —
-/// the same arithmetic `pan_screen` runs at commit time.
-function clampTarget(ox, oy) {
-  const ew = comp.sectionW(plane);
-  const eh = comp.sectionH(plane);
-  const vw = comp.sectionW(root);
-  const vh = comp.sectionH(root);
+/// Page-semantics clamp: origin ∈ [0, max(0, extent − viewport)] per axis
+/// — the same arithmetic `pan_screen`/`pan_embed` run at commit time. The
+/// screen's viewport is the root; an embed's is the window frame inset by
+/// the border on every side (the interior).
+function clampTarget(anchor, ox, oy) {
+  const ew = comp.sectionW(anchor);
+  const eh = comp.sectionH(anchor);
+  let vw;
+  let vh;
+  if (anchor === plane) {
+    vw = comp.sectionW(root);
+    vh = comp.sectionH(root);
+  } else {
+    const frame = embeds.get(Number(anchor));
+    vw = (frame ? frame.w : 0) - 2 * EMBED_BORDER;
+    vh = (frame ? frame.h : 0) - 2 * EMBED_BORDER;
+  }
   return [
     Math.min(Math.max(ox, 0), Math.max(0, ew - vw)),
     Math.min(Math.max(oy, 0), Math.max(0, eh - vh)),
   ];
 }
 
-/// Provisional feedback: paint the plane translated by (origin − target).
-/// Hit-testing ignores the offset; the next authoritative paint replaces
-/// it (drag-ghost precedent — the scene description is truth).
-function paintProvisional(target) {
-  const origin = sceneOrigin();
-  comp.paintPan(plane, origin.x - target[0], origin.y - target[1]);
+/// Provisional feedback: paint the anchor's subtree translated by
+/// (origin − target). Hit-testing ignores the offset; the next
+/// authoritative paint replaces it (drag-ghost precedent — the scene
+/// description is truth).
+function paintProvisional(anchor, target) {
+  const origin = panOrigin(anchor);
+  comp.paintPan(anchor, origin.x - target[0], origin.y - target[1]);
   paint();
 }
 
@@ -252,7 +277,8 @@ function applyBatch(json) {
   if (pan.commitPending) {
     pan.commitPending = false;
     pan.wheelBase = null; // the next swipe anchors on the new scene
-    if (plane) comp.paintPan(plane, 0, 0);
+    if (pan.anchor) comp.paintPan(pan.anchor, 0, 0);
+    pan.anchor = 0n;
   }
   if (drag.commitPending) {
     drag.commitPending = false;
@@ -350,7 +376,9 @@ worker.port.onmessage = async (ev) => {
     // restart) and catch up on the fresh timeline. Gesture state goes too.
     comp = null;
     plane = 0n;
+    embeds = new Map();
     pan.dragging = false;
+    pan.anchor = 0n;
     pan.commitPending = false;
     pan.wheelBase = null;
     clearTimeout(pan.wheelTimer);
@@ -370,6 +398,7 @@ worker.port.onmessage = async (ev) => {
       await ensureCompositor();
       root = m.root; // u64 across the ABI — BigInt in, BigInt out
       plane = m.plane || 0n; // the board plane (0 = no board presented)
+      embeds = new Map((JSON.parse(m.embeds || '[]')).map((e) => [e.plane, e]));
       comp.applyLog(m.json);
       for (const w of JSON.parse(comp.warnings())) console.warn('[compositor]', w);
       paint();
@@ -389,6 +418,7 @@ worker.port.onmessage = async (ev) => {
       deltaCount++;
       window.__mentaculusDeltas = deltaCount;
       if (m.rects) window.__mentaculusRects = JSON.parse(m.rects);
+      if (m.embeds) embeds = new Map(JSON.parse(m.embeds).map((e) => [e.plane, e]));
     } catch (err) {
       console.error(err);
     }
@@ -419,14 +449,18 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault()); // ctrl+click
 canvas.addEventListener('pointerdown', (e) => {
   if (!comp) return;
   const [x, y] = toLogical(e);
-  // The routing result is the gesture engine's input: the plane winning a
-  // press begins a pure-local pan drag (ADR-0055 decision 6); a section
-  // that captures ui.event.moved begins a pure-local move drag (ADR-0061)
-  // — the grabber-exact opt-in, the frame's union never carries it.
+  // The routing result is the gesture engine's input: the board plane
+  // winning a press begins a pure-local pan drag (ADR-0055 decision 6),
+  // a nested embed plane winning one pans that embed (ADR-0104 — the
+  // same gesture one level down), and a section that captures
+  // ui.event.moved begins a pure-local move drag (ADR-0061) — the
+  // grabber-exact opt-in, the frame's union never carries it.
   const hit = comp.pointerDown(x, y);
   pan.wheelBase = null; // a press is a fresh gesture domain
-  if (plane && hit === plane) {
+  pan.anchor = 0n; // a fresh gesture domain for the provisional pan too
+  if (hit && (hit === plane || embeds.has(Number(hit)))) {
     pan.dragging = true;
+    pan.anchor = hit;
     pan.startX = x;
     pan.startY = y;
   } else if (hit) {
@@ -460,7 +494,16 @@ canvas.addEventListener('pointerdown', (e) => {
         drag.startX = x;
         drag.startY = y;
         drag.startRect = ringRect(ring);
-        drag.resize = resizeEdges(x, y, drag.startRect);
+        // The bands classify in the ring's ROOT space (the press is a root
+        // point); the ghost stretches in the parent's space (the commit
+        // payload's). The two spaces part ways inside an embed's nested
+        // plane (ADR-0104), so the bands read against the root rect.
+        drag.resize = resizeEdges(x, y, [
+          comp.absX(ring),
+          comp.absY(ring),
+          drag.startRect[2],
+          drag.startRect[3],
+        ]);
       }
     }
   }
@@ -470,9 +513,14 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   if (!comp) return;
   const [x, y] = toLogical(e);
-  if (pan.dragging) {
-    const origin = sceneOrigin();
-    paintProvisional(clampTarget(origin.x + (x - pan.startX), origin.y + (y - pan.startY)));
+  if (pan.dragging && pan.anchor) {
+    const origin = panOrigin(pan.anchor);
+    const target = clampTarget(
+      pan.anchor,
+      origin.x + (x - pan.startX),
+      origin.y + (y - pan.startY),
+    );
+    paintProvisional(pan.anchor, target);
   }
   // The move and resize gestures' provisional feedback: the ghost follows
   // the raw pointer delta — all browser-local, the machine sees nothing
@@ -493,15 +541,22 @@ canvas.addEventListener('pointermove', (e) => {
 canvas.addEventListener('pointerup', (e) => {
   if (!comp) return;
   const [x, y] = toLogical(e);
-  if (pan.dragging) {
-    // The drag settles: one semantic commit — the absolute new origin,
-    // pre-clamped to match the provisional feedback (the machine clamps
-    // again; see pan_screen).
+  if (pan.dragging && pan.anchor) {
+    // The drag settles: one semantic commit — the absolute new origin in
+    // the anchor's coordinates, pre-clamped to match the provisional
+    // feedback (the machine clamps again; pan_screen/pan_embed). The
+    // anchor as fallback: a release past the content extent still scrolls
+    // the plane the gesture began on.
     pan.dragging = false;
-    const origin = sceneOrigin();
-    const target = clampTarget(origin.x + (x - pan.startX), origin.y + (y - pan.startY));
-    comp.scrollCommit(x, y, target[0], target[1], plane);
+    const origin = panOrigin(pan.anchor);
+    const target = clampTarget(
+      pan.anchor,
+      origin.x + (x - pan.startX),
+      origin.y + (y - pan.startY),
+    );
+    comp.scrollCommit(x, y, target[0], target[1], pan.anchor);
     pan.commitPending = true;
+    // the anchor rides until the commit's batch clears the provisional pan
   }
   if (drag.active) {
     // The release commits through pointerUp: the compositor emits one
@@ -518,36 +573,52 @@ canvas.addEventListener('pointerup', (e) => {
 // Wheel: provisional pan per tick, commit on settle — discrete ticks
 // accumulate browser-locally, one semantic event lands (ADR-0010's
 // pure-local tier; the commit is pre-clamped, the machine clamps again).
+// The scroll target names the arithmetic (ADR-0104): the board plane pans
+// the screen, a nested embed plane pans that embed — each with its own
+// origin read, extent, and viewport.
 canvas.addEventListener(
   'wheel',
   (e) => {
     if (!comp || !plane) return;
     e.preventDefault();
     const [x, y] = toLogical(e);
+    // The scroll target the compositor would route to: a nested plane
+    // switches the gesture's anchor to that embed (the embeds table says
+    // which sections are planes); the board plane or a miss stays the
+    // screen — the fallback the commit hands back.
+    const routed = comp.scrollTarget(x, y);
+    const anchor = routed && routed !== plane && embeds.has(Number(routed)) ? routed : plane;
+    if (pan.wheelAnchor !== anchor) {
+      pan.wheelBase = null; // a different plane is a fresh gesture domain
+      pan.wheelAnchor = anchor;
+    }
     const line = e.deltaMode === 1 ? 16 : 1;
     // Ticks accumulate onto the running target: the anchor is the committed
     // origin at the swipe's first tick, then the clamped target itself
-    // (stored {x, y} — sceneOrigin's shape — so the next tick reads it
+    // (stored {x, y} — panOrigin's shape — so the next tick reads it
     // cleanly; clampTarget speaks arrays).
-    const base = pan.wheelBase ?? sceneOrigin();
-    const target = clampTarget(base.x + e.deltaX * line, base.y + e.deltaY * line);
+    const base = pan.wheelBase ?? panOrigin(anchor);
+    const target = clampTarget(anchor, base.x + e.deltaX * line, base.y + e.deltaY * line);
     if (!Number.isFinite(target[0]) || !Number.isFinite(target[1])) {
       pan.wheelBase = null; // corrupted anchor: re-arc on the next tick
       return;
     }
     pan.wheelBase = { x: target[0], y: target[1] };
+    pan.anchor = anchor; // the provisional pan's subtree, until the batch lands
     pan.lastX = x;
     pan.lastY = y;
+    pan.lastAnchor = anchor;
     pan.lastTarget = target;
-    paintProvisional(target);
+    paintProvisional(anchor, target);
     clearTimeout(pan.wheelTimer);
     pan.wheelTimer = setTimeout(() => {
       if (!comp || pan.dragging || !pan.lastTarget) return;
-      // The plane as fallback: a wheel past the plane's extent (dead space —
-      // the extent is the content box, the scroll surface the viewport)
-      // still scrolls; an overlay that captures the wildcard still blocks
-      // (the hit-test finds it, the fallback never fires).
-      comp.scrollCommit(pan.lastX, pan.lastY, pan.lastTarget[0], pan.lastTarget[1], plane);
+      // The gesture's own anchor as fallback: a wheel past the content's
+      // extent (dead space — the extent is the content box, the scroll
+      // surface the viewport/interior) still scrolls that plane; an
+      // overlay that captures the wildcard still blocks (the hit-test
+      // finds it, the fallback never fires).
+      comp.scrollCommit(pan.lastX, pan.lastY, pan.lastTarget[0], pan.lastTarget[1], pan.lastAnchor);
       pan.commitPending = true;
       flushEvents();
     }, 150);

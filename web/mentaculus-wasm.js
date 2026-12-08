@@ -160,6 +160,11 @@
         // locator hook (testing.md). Re-read after every applied batch; the
         // worker ships it alongside the deltas it belongs to.
         rects: () => this.takeStagedStr(x.ment_rects(sptr)),
+        // The presented embeds' gesture table (ADR-0104): JSON
+        // [{plane, w, h}] — the nested plane's protocol id and the window
+        // frame's size, the client's pan arithmetic per embed. Shipped
+        // alongside the rects like them.
+        embeds: () => this.takeStagedStr(x.ment_embeds(sptr)),
       };
     }
 
@@ -194,10 +199,21 @@
         sectionH: (id) => x.ment_compositor_section_h(c, id),
         sectionX: (id) => x.ment_compositor_section_x(c, id),
         sectionY: (id) => x.ment_compositor_section_y(c, id),
+        // The section's root-space (canvas) position — the accumulated
+        // ancestor chain, the hit-test space (ADR-0104): the resize ghost
+        // classifies its press bands against the ring's root rect while
+        // stretching in the parent's coordinate space.
+        absX: (id) => x.ment_compositor_abs_x(c, id),
+        absY: (id) => x.ment_compositor_abs_y(c, id),
         pointerDown: (x_, y_) => x.ment_compositor_pointer_down(c, x_, y_),
         pointerMove: (x_, y_) => x.ment_compositor_pointer_move(c, x_, y_),
         pointerUp: (x_, y_) => x.ment_compositor_pointer_up(c, x_, y_),
         scrollCommit: (x_, y_, ox, oy, fallback) => x.ment_compositor_scroll_commit(c, x_, y_, ox, oy, fallback),
+        // The section a scroll commit at the point would route to (ADR-0104):
+        // the client reads it to pick the pan arithmetic — the board plane
+        // pans the screen, a nested plane pans its embed. 0 when nothing
+        // captures at the point.
+        scrollTarget: (x_, y_) => x.ment_compositor_scroll_target(c, x_, y_),
         paintPan: (id, ox, oy) => x.ment_compositor_paint_pan(c, id, ox, oy),
         paintOutline: (id, ox, oy) => x.ment_compositor_paint_outline(c, id, ox, oy),
         resizeFrame: (id) => x.ment_compositor_resize_frame(c, id),
