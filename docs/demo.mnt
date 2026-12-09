@@ -10,17 +10,6 @@
 
 demo.theme.classic(
     db.id("01a1f02b-1fe5-7088-a294-e2eeabe1dd91")
-    db.doc([
-        text.para([
-            "The demo scene's ",
-            text.code("color.theme"),
-            ": a classic light palette -- background white, tint orange, tone indigo, foreground black (",
-            text.link("adr/0002-color-and-patterns.md", ["ADR-0002"]),
-            "'s example). Not stdlib vocabulary: ",
-            text.code("demo.*"),
-            " entities are the renderer demo scene's data."
-        ])
-    ])
     db.schema(color.theme())
     color.background(color.rgba(255, 255, 255, 1.0))
     color.tint(color.rgba(255, 204, 102, 1.0))
@@ -30,15 +19,6 @@ demo.theme.classic(
 
 demo.theme.dark(
     db.id("01a25292-f5b8-76cc-9ff8-a2ebdd6771df")
-    db.doc([
-        text.para([
-            "A dark-mode ",
-            text.code("color.theme"),
-            ": background dark-gray, tint indigo, tone orange, foreground white. The screenshot suite's setup clauses flip the demo screen to it (",
-            text.link("adr/0101-screenshot-setup.md", ["ADR-0101"]),
-            ")."
-        ])
-    ])
     db.schema(color.theme())
     color.background(color.rgba(51, 51, 51, 1.0))
     color.tint(color.rgba(255, 204, 102, 1.0))
@@ -48,19 +28,6 @@ demo.theme.dark(
 
 demo.pattern.gray50(
     db.id("01a1f02b-1fe5-7088-a294-e2efd3d3d26f")
-    db.doc([
-        text.para([
-            "The demo scene's 50% gray: an 8×8 checkerboard ",
-            text.code("pattern"),
-            " -- the classic Mac dither, one logical pixel per cell. Byte packing is row-major, rows byte-aligned, MSB-first (see the glossary's ",
-            text.code("pattern"),
-            " entry), so the rows alternate ",
-            text.code("$55"),
-            " and ",
-            text.code("$AA"),
-            "."
-        ])
-    ])
     db.schema(pattern())
     pattern.size([8, 8])
     pattern.data($55AA55AA55AA55AA)
@@ -68,13 +35,6 @@ demo.pattern.gray50(
 
 demo.style.card(
     db.id("01a1f02b-1fe5-7088-a294-e2f009b001d2")
-    db.doc([
-        text.para([
-            "The demo scene's card style: background fill, 2px tone stroke, 6px rounded corners -- the demo window's chrome. Not stdlib vocabulary: ",
-            text.code("demo.*"),
-            " entities are the renderer demo scene's data."
-        ])
-    ])
     db.schema(ui.rect.style())
     ui.style.stroke_color(color.tone())
     ui.style.stroke_width(2.0)
@@ -84,15 +44,6 @@ demo.style.card(
 
 demo.style.panel(
     db.id("01a20b17-7f8c-779b-b487-35d5362a0003")
-    db.doc([
-        text.para([
-            "The demo chrome's panel style: background fill with a 2px tone stroke, square corners -- the inspector paints its whole frame with it, full-bleed, so the driver's chrome shadow reads cleanly behind the chrome (",
-            text.link("adr/0057-screen-chrome-drop-shadow.md", ["ADR-0057"]),
-            "). Not stdlib vocabulary: ",
-            text.code("demo.*"),
-            " entities are the renderer demo scene's data."
-        ])
-    ])
     db.schema(ui.rect.style())
     ui.style.stroke_color(color.tone())
     ui.style.stroke_width(2.0)
@@ -101,13 +52,6 @@ demo.style.panel(
 
 demo.style.grip(
     db.id("01a23397-1f7b-70b0-88dd-957067c44b8f")
-    db.doc([
-        text.para([
-            "The inspector's grip-bar style: tone fill modulated by the 50% gray pattern, 1px tone stroke -- the placeholder grab surface across the chrome's top, an unlabeled palette title bar for drag testing only (the real inspector story is still open). Not stdlib vocabulary: ",
-            text.code("demo.*"),
-            " entities are the renderer demo scene's data."
-        ])
-    ])
     db.schema(ui.rect.style())
     ui.style.stroke_color(color.tone())
     ui.style.stroke_width(1.0)
@@ -118,28 +62,12 @@ demo.style.grip(
 
 demo.style.mark(
     db.id("01a2400a-0000-7000-8000-0000000000d4")
-    db.doc([
-        text.para([
-            "The mode row's active mark: a solid foreground fill, no stroke -- the palette's active-mode tab (",
-            text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
-            "), the ASCII-art asterisk made paint. Not stdlib vocabulary: ",
-            text.code("demo.*"),
-            " entities are the renderer demo scene's data."
-        ])
-    ])
     db.schema(ui.rect.style())
     ui.style.fill_color(color.foreground())
 )
 
 demo.style.swatch(
     db.id("01a1f02b-1fe5-7088-a294-e2f1f3a565aa")
-    db.doc([
-        text.para([
-            "The demo scene's pattern swatch style: tint fill modulated by the 50% gray pattern, 1px foreground stroke -- exercising ",
-            text.code("ui.style.fill_pattern"),
-            " in the golden screenshot."
-        ])
-    ])
     db.schema(ui.rect.style())
     ui.style.stroke_color(color.foreground())
     ui.style.stroke_width(1.0)
@@ -149,13 +77,6 @@ demo.style.swatch(
 
 demo.style.body(
     db.id("01a1f02b-1fe5-7088-a294-e2f243eab497")
-    db.doc([
-        text.para([
-            "The demo scene's text style: the body face -- Body, the handmade proportional bitmap face compiled from the checked-in Bits'n'Picas source at build time (",
-            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
-            "; the app's prose face, ADR-0069) -- at 14px, its native 1× line height, foreground color."
-        ])
-    ])
     db.schema(ui.text.style())
     ui.style.font_face(font.body.regular())
     ui.style.font_size(14.0)
@@ -164,11 +85,6 @@ demo.style.body(
 
 demo.style.rule(
     db.id("01a1f02b-1fe5-7088-a294-e2f3b447ae03")
-    db.doc([
-        text.para([
-            "The demo scene's horizontal-rule style: 2px tone stroke."
-        ])
-    ])
     db.schema(ui.line.style())
     ui.style.stroke_color(color.tone())
     ui.style.stroke_width(2.0)
@@ -176,13 +92,6 @@ demo.style.rule(
 
 demo.style.example(
     db.id("01a1f02b-1fe5-7088-a294-e2f4c22b9d68")
-    db.doc([
-        text.para([
-            "The demo scene's worked-example style: a 3px foreground stroke -- drawn as the glossary's ",
-            text.code("ui.line"),
-            " worked example, (0,0) to (10,0), whose outset geometry the rasterizer pins."
-        ])
-    ])
     db.schema(ui.line.style())
     ui.style.stroke_color(color.foreground())
     ui.style.stroke_width(3.0)
@@ -190,15 +99,6 @@ demo.style.example(
 
 demo.gradient(
     db.id("01a1f02b-1fe5-7088-a294-e2f52037f545")
-    db.doc([
-        text.para([
-            "The demo scene's bitmap: an 8×6 indigo gradient in the rgba8 encoding (",
-            text.code("bitmap.encoding.rgba8()"),
-            " -- ",
-            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
-            ")."
-        ])
-    ])
     db.schema(bitmap())
     bitmap.size([8, 6])
     bitmap.encoding(bitmap.encoding.rgba8())
@@ -207,13 +107,6 @@ demo.gradient(
 
 demo.style.select(
     db.id("01a1f955-a7e1-7183-9972-6e9b400d56f8")
-    db.doc([
-        text.para([
-            "The editor demo's selection style: tint fill, no stroke -- the highlight the reference field draws under its buffer text. Not stdlib vocabulary: ",
-            text.code("demo.*"),
-            " entities are the renderer demo scene's data."
-        ])
-    ])
     db.schema(ui.rect.style())
     ui.style.fill_color(color.tint())
 )
@@ -2663,13 +2556,6 @@ demo.board.graphics(
 
 demo.morph.home.doc(
     db.id("01a22e1e-620a-71c2-9aed-134edce4a657")
-    db.doc([
-        text.para([
-            "The home board's document column: the demo's explanation, leftmost on the launch hub. Its frame is the layout's fixed column -- 320 by 320 -- and the copy measures 140px of content at the doc metrics (",
-            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
-            "), the slack riding the derived extent harmlessly."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
@@ -2855,13 +2741,6 @@ demo.morph.home.link.boards(
 
 demo.morph.text.showcase(
     db.id("01a22e1e-620a-71c2-9aed-13515604e424")
-    db.doc([
-        text.para([
-            "The text board's structured-text showcase. Its size is generous over the doc's measured extent at the headline metrics (",
-            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
-            "): 336px of content plus frame padding."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
@@ -3699,19 +3578,6 @@ demo.gallery.input.state(
 
 demo.board.gallery.button(
     db.id("01a2378e-0000-7000-8000-0000000000a1")
-    db.doc([
-        text.para([
-            "The button gallery (",
-            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): the components catalog's first board -- one morph per parameter variant of ",
-            text.link(db.command()),
-            ", then the preset components themselves (",
-            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
-            ") as static exhibits applied stored-data by ",
-            text.link(demo.gallery.preset()),
-            " -- the board itself the screenshot manifest's first board carrier (the golden renders the board page alone, its canvas the board's derived extent, the viewport chrome out of the frame). Reached from home's buttons link; the gallery's own first button presents the way back."
-        ])
-    ])
     db.schema(ui.board())
     demo.board.label("buttons")
     test.screenshot("docs/screenshots/gallery/button.png")
@@ -3719,13 +3585,6 @@ demo.board.gallery.button(
 
 {
     db.id("01a2378e-0000-7000-8000-0000000000b1")
-    db.doc([
-        text.para([
-            "The gallery board's caption: a structured-text document morph (",
-            text.link("adr/0035-structured-text.md", ["ADR-0035"]),
-            ") introducing the variants below -- the catalog page's own labels."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
@@ -3756,15 +3615,6 @@ demo.board.gallery.button(
 
 {
     db.id("01a2378e-0000-7000-8000-0000000000c1")
-    db.doc([
-        text.para([
-            "The explicit-label variant: ",
-            text.code("db.command.label"),
-            " carries the caption, so the button need not borrow the command head's ident. Its command presents ",
-            text.code("demo.board.text()"),
-            " -- any board would do; the label is the exhibit (the way back lives on the inspector's chrome, the derived history, ADR-0068)."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(300.0, 24.0))
@@ -3776,15 +3626,6 @@ demo.board.gallery.button(
 
 {
     db.id("01a2378e-0000-7000-8000-0000000000c2")
-    db.doc([
-        text.para([
-            "The fallback-label variant: no ",
-            text.code("db.command.label"),
-            " attr, so the button labels itself from the command head's ident -- ",
-            text.code("ui.screen.navigate"),
-            ". A wider frame gives the borrowed label room."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(300.0, 80.0))
@@ -3795,13 +3636,6 @@ demo.board.gallery.button(
 
 {
     db.id("01a2378e-0000-7000-8000-0000000000c3")
-    db.doc([
-        text.para([
-            "The size variant: the frame is the parameter -- ",
-            text.code("ui.morph.size"),
-            " gives a longer caption room at the same view, chrome, and command. Its command re-presents this board (the no-op presentation, the resize precedent)."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(300.0, 120.0))
@@ -3825,21 +3659,6 @@ demo.board.gallery.button(
 
 {
     db.id("01a2539c-3efa-71bd-8f29-7620ded4fbc5")
-    db.doc([
-        text.para([
-            "The toggle exhibit: the ",
-            text.link(ui.button.toggle()),
-            " preset marked active, applied stored-data by ",
-            text.link(demo.gallery.preset()),
-            " -- the catalog depicting the component itself (",
-            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
-            "), the mark the ",
-            text.code("ui.button.toggled"),
-            " parameter's ",
-            text.code("ok()"),
-            " reading. Static: no handle, so the always-on capture delivers nowhere."
-        ])
-    ])
     ui.morph.view(demo.gallery.preset())
     ui.morph.position(point(300.0, 224.0))
     ui.morph.size(size(96.0, 24.0))
@@ -3855,21 +3674,6 @@ demo.board.gallery.button(
 
 {
     db.id("01a2539c-3efa-71bd-8f29-76217b6f0edd")
-    db.doc([
-        text.para([
-            "The disabled exhibit: a ",
-            text.link(ui.button.mini()),
-            " preset with no ",
-            text.link(ui.button.events()),
-            " key -- the one disabled spelling (",
-            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
-            "): captureless, event-transparent, the dithered ",
-            text.code("ui.button.mini.style.disabled"),
-            " chrome. Applied stored-data by ",
-            text.link(demo.gallery.preset()),
-            "."
-        ])
-    ])
     ui.morph.view(demo.gallery.preset())
     ui.morph.position(point(300.0, 256.0))
     ui.morph.size(size(80.0, 22.0))
@@ -3884,17 +3688,6 @@ demo.board.gallery.button(
 
 demo.board.gallery.doc(
     db.id("01a2378f-0000-7000-8000-0000000000a1")
-    db.doc([
-        text.para([
-            "The doc gallery (",
-            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): the ",
-            text.link("adr/0035-structured-text.md", ["ADR-0035"]),
-            " document view's catalog page -- the markup roles, the wrap rule at work, and the body-style parameter's styled variant (",
-            text.link("adr/0091-doc-view-body-style.md", ["ADR-0091"]),
-            "). Reached from the text board's docs button; its own first button presents the way back."
-        ])
-    ])
     db.schema(ui.board())
     demo.board.label("docs")
     test.screenshot("docs/screenshots/gallery/doc.png")
@@ -3902,11 +3695,6 @@ demo.board.gallery.doc(
 
 {
     db.id("01a2378f-0000-7000-8000-0000000000b1")
-    db.doc([
-        text.para([
-            "The gallery board's caption: a document morph introducing the variants -- the catalog page's own labels, each variant a doc value as stored data."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
@@ -3924,19 +3712,6 @@ demo.board.gallery.doc(
 
 {
     db.id("01a2378f-0000-7000-8000-0000000000b2")
-    db.doc([
-        text.para([
-            "The roles variant: every inline run -- ",
-            text.code("text.em"),
-            ", ",
-            text.code("text.strong"),
-            ", ",
-            text.code("text.code"),
-            " -- plus an item list and a drawn link, one block each per the role-to-style table (",
-            text.code("ui.doc.style.*"),
-            ")."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(272.0, 184.0))
@@ -3968,13 +3743,6 @@ demo.board.gallery.doc(
 
 {
     db.id("01a2378f-0000-7000-8000-0000000000b3")
-    db.doc([
-        text.para([
-            "The wrap variant: one long paragraph at the greedy wrap rule -- break on spaces, exact-fit joins, overflow words never split (",
-            text.link("adr/0010-ui-protocol.md", ["ADR-0010"]),
-            " 's published rule)."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 224.0))
@@ -3989,15 +3757,6 @@ demo.board.gallery.doc(
 
 {
     db.id("01a24ebb-7514-756e-b223-5612b4413524")
-    db.doc([
-        text.para([
-            "The styled variant morph: a ",
-            text.link(demo.doc.styled()),
-            " card on the doc gallery board -- the doc view's body-style parameter (",
-            text.link("adr/0091-doc-view-body-style.md", ["ADR-0091"]),
-            ") depicted, the wrap mechanic the font gallery's specimen rows ride."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.doc.styled())
     ui.morph.position(point(272.0, 472.0))
@@ -4017,13 +3776,6 @@ demo.board.gallery.doc(
 
 demo.board.gallery.query(
     db.id("01a2378f-0000-7000-8000-0000000000a2")
-    db.doc([
-        text.para([
-            "The query gallery (",
-            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): the standard listing control's catalog page -- the default row rendering, the filter, the limit. Reached from the graphics board's queries button; the listing's rows are this very board's morphs."
-        ])
-    ])
     db.schema(ui.board())
     demo.board.label("queries")
     test.screenshot("docs/screenshots/gallery/query.png")
@@ -4031,11 +3783,6 @@ demo.board.gallery.query(
 
 {
     db.id("01a2378f-0000-7000-8000-0000000000b5")
-    db.doc([
-        text.para([
-            "The gallery board's caption: the query view's params are the morph's -- the query value names what to ask, the morph decides how this presentation narrows and displays it."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
@@ -4075,13 +3822,6 @@ demo.board.gallery.query(
 
 {
     db.id("01a2378f-0000-7000-8000-0000000000b8")
-    db.doc([
-        text.para([
-            "The default variant: no params -- each row renders its bare-string ",
-            text.code("db.doc"),
-            " (a bare row reads as its doc), else the empty string, so the two specimen cards label themselves and every doc-less morph renders an empty band."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(db.query())
     ui.morph.position(point(24.0, 248.0))
@@ -4092,17 +3832,6 @@ demo.board.gallery.query(
 
 {
     db.id("01a2378f-0000-7000-8000-0000000000b9")
-    db.doc([
-        text.para([
-            "The labeled variant: ",
-            text.code("demo.query.label_value"),
-            " binds each row's display text to its ",
-            text.code("ui.morph.value"),
-            " string, and ",
-            text.code("demo.query.labeled"),
-            " keeps the string-valued rows -- the listing shows the two specimen cards, the query morphs themselves filtering out."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(db.query())
     ui.morph.position(point(280.0, 248.0))
@@ -4115,13 +3844,6 @@ demo.board.gallery.query(
 
 {
     db.id("01a2378f-0000-7000-8000-0000000000c1")
-    db.doc([
-        text.para([
-            "The limit variant: the same filter, truncated to ",
-            text.code("db.query.limit(1)"),
-            " -- the limit truncates silently."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(db.query())
     ui.morph.position(point(24.0, 360.0))
@@ -4135,13 +3857,6 @@ demo.board.gallery.query(
 
 demo.board.gallery.source(
     db.id("01a2378f-0000-7000-8000-0000000000a3")
-    db.doc([
-        text.para([
-            "The source gallery (",
-            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): the per-datom table view's catalog page -- the entity form, and the completed-box form that names the vocabulary which produced it. Reached from the graphics board's sources button."
-        ])
-    ])
     db.schema(ui.board())
     demo.board.label("sources")
     test.screenshot("docs/screenshots/gallery/source.png")
@@ -4149,11 +3864,6 @@ demo.board.gallery.source(
 
 {
     db.id("01a2378f-0000-7000-8000-0000000000c3")
-    db.doc([
-        text.para([
-            "The gallery board's caption: one row per datom, attr and value in canonical source form."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
@@ -4169,13 +3879,6 @@ demo.board.gallery.source(
 
 {
     db.id("01a2378f-0000-7000-8000-0000000000c4")
-    db.doc([
-        text.para([
-            "The entity variant: ",
-            text.code("demo.source.specimen()"),
-            " -- the value's head entity, its datoms tabulated."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(db.entity())
     ui.morph.position(point(24.0, 200.0))
@@ -4186,11 +3889,6 @@ demo.board.gallery.source(
 
 {
     db.id("01a2378f-0000-7000-8000-0000000000c5")
-    db.doc([
-        text.para([
-            "The completed-box variant: the stored query as a box over its board -- the table shows the query's own definition."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(db.entity())
     ui.morph.position(point(280.0, 200.0))
@@ -4201,13 +3899,6 @@ demo.board.gallery.source(
 
 demo.board.gallery.repl(
     db.id("01a2378f-0000-7000-8000-0000000000a4")
-    db.doc([
-        text.para([
-            "The repl gallery (",
-            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): the interactive surface's catalog page -- a session mid-conversation, and the fresh session beneath it. Reached from home's repl button."
-        ])
-    ])
     db.schema(ui.board())
     demo.board.label("repl")
     test.screenshot("docs/screenshots/gallery/repl.png")
@@ -4215,11 +3906,6 @@ demo.board.gallery.repl(
 
 {
     db.id("01a2378f-0000-7000-8000-0000000000c7")
-    db.doc([
-        text.para([
-            "The gallery board's caption: the REPL view over the demo session -- nothing here evaluates; the transcript is database state."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
@@ -4240,11 +3926,6 @@ demo.board.gallery.repl(
 
 {
     db.id("01a2378f-0000-7000-8000-0000000000d3")
-    db.doc([
-        text.para([
-            "The doc gallery's way in from the text board: the document view's catalog, beside the showcase doc it catalogs."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(168.0, 424.0))
@@ -4256,11 +3937,6 @@ demo.board.gallery.repl(
 
 {
     db.id("01a2378f-0000-7000-8000-0000000000d4")
-    db.doc([
-        text.para([
-            "The query gallery's way in from the graphics board: the listing control's catalog, below the live query morph it catalogs."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(24.0, 344.0))
@@ -4272,11 +3948,6 @@ demo.board.gallery.repl(
 
 {
     db.id("01a2378f-0000-7000-8000-0000000000d5")
-    db.doc([
-        text.para([
-            "The source gallery's way in from the graphics board: the table view's catalog, below the live source morph it catalogs."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(136.0, 344.0))
@@ -4293,23 +3964,6 @@ demo.board.gallery.repl(
 // maps, the failed call's status.
 demo.repl.session.live(
     db.id("01a23790-0000-7000-8000-0000000000a1")
-    db.doc([
-        text.para([
-            "A session mid-conversation: the input line empty (the last submit consumed it), the sequence at eight -- the transcript's next entry. The binding environment carries the conversation's ground bindings -- ",
-            text.code("x"),
-            ", ",
-            text.code("y"),
-            ", ",
-            text.code("xs"),
-            ", ",
-            text.code("len"),
-            " -- the failed ",
-            text.code("list.length(0, xs)"),
-            " contributing nothing (an unaccepted solution updates nothing). The gallery presents it beside the caption; typing into that listing edits this session, the morph's ",
-            text.code("ui.morph.value"),
-            " like any REPL morph."
-        ])
-    ])
     db.schema(repl.session())
     repl.session.input("")
     repl.session.caret(0)
@@ -4397,15 +4051,6 @@ demo.repl.session.live(
 
 demo.morph.gallery.repl.fresh(
     db.id("01a2378f-0000-7000-8000-0000000000ca")
-    db.doc([
-        text.para([
-            "The fresh-session variant: the demo's empty REPL surface -- the transcript the shell starts from, the input line waiting. The morph's ",
-            text.code("ui.morph.value"),
-            " is the fresh ",
-            text.code("demo.repl.session"),
-            " entity, so typing here grows that session's transcript."
-        ])
-    ])
     ui.morph.view(repl.session())
     ui.morph.position(point(24.0, 256.0))
     ui.morph.size(size(288.0, 144.0))
@@ -4415,25 +4060,6 @@ demo.morph.gallery.repl.fresh(
 
 demo.morph.gallery.repl.live(
     db.id("01a23790-0000-7000-8000-0000000000c1")
-    db.doc([
-        text.para([
-            "The in-progress variant: the seeded session's transcript -- the input echoes, the solutions' binding lines, the failed call's status -- at the home morph's cell width. The bands read ",
-            text.code("> x = 1, y = x + 2"),
-            ", ",
-            text.code("x = 1"),
-            ", ",
-            text.code("y = 3"),
-            ", the list comprehension's echo and binding, the length call's echo with ",
-            text.code("len = 10"),
-            " and ",
-            text.code("xs"),
-            " re-echoed, and ",
-            text.code("> list.length(0, xs)"),
-            " answered ",
-            text.code("fail()"),
-            "; the input line waits at the bottom edge."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(repl.session())
     ui.morph.position(point(288.0, 24.0))
@@ -4444,19 +4070,6 @@ demo.morph.gallery.repl.live(
 
 demo.board.gallery.views(
     db.id("01a23791-0000-7000-8000-0000000000a1")
-    db.doc([
-        text.para([
-            "The demo views gallery (",
-            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): the demo's own view family on one page -- the primitives card (",
-            text.code("demo.gallery"),
-            ") at three sizes, the labeled card (",
-            text.code("demo.card"),
-            "), and the shape (",
-            text.code("demo.shape"),
-            "). One page for the family rather than one per component: the views are small, and they share the graphics board this page is reached from. The primitives card keeps its isolated morph golden (the suite's reserved view-contract pin -- the pattern-fill and chrome pixel probes)."
-        ])
-    ])
     db.schema(ui.board())
     demo.board.label("views")
     test.screenshot("docs/screenshots/gallery/views.png")
@@ -4464,11 +4077,6 @@ demo.board.gallery.views(
 
 {
     db.id("01a23791-0000-7000-8000-0000000000b1")
-    db.doc([
-        text.para([
-            "The gallery board's caption: each variant below is stored data -- a size, a label, a name."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
@@ -4490,11 +4098,6 @@ demo.board.gallery.views(
 
 {
     db.id("01a23791-0000-7000-8000-0000000000b2")
-    db.doc([
-        text.para([
-            "The narrow variant: 120 wide -- the card and its rule line hug the width; the swatch keeps its size."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.gallery())
     ui.morph.position(point(24.0, 224.0))
@@ -4505,11 +4108,6 @@ demo.board.gallery.views(
 
 {
     db.id("01a23791-0000-7000-8000-0000000000b3")
-    db.doc([
-        text.para([
-            "The standard variant: the graphics board's own primitives card at its live size (200×160) -- card chrome, the rule line, the dithered swatch."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.gallery())
     ui.morph.position(point(160.0, 224.0))
@@ -4520,11 +4118,6 @@ demo.board.gallery.views(
 
 {
     db.id("01a23791-0000-7000-8000-0000000000b4")
-    db.doc([
-        text.para([
-            "The wide, short variant: 320×96 -- the rule line stretches across; the swatch sits tight above the card's bottom edge."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.gallery())
     ui.morph.position(point(24.0, 400.0))
@@ -4535,13 +4128,6 @@ demo.board.gallery.views(
 
 {
     db.id("01a23791-0000-7000-8000-0000000000b5")
-    db.doc([
-        text.para([
-            "The labeled card: ",
-            text.code("ui.morph.value"),
-            " is the label -- the text board's own card's reading."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.card())
     ui.morph.position(point(24.0, 520.0))
@@ -4552,13 +4138,6 @@ demo.board.gallery.views(
 
 {
     db.id("01a23791-0000-7000-8000-0000000000b6")
-    db.doc([
-        text.para([
-            "The clipping variant: a label longer than the card -- ",
-            text.code("ui.text"),
-            " clips, never wraps."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.card())
     ui.morph.position(point(136.0, 520.0))
@@ -4569,13 +4148,6 @@ demo.board.gallery.views(
 
 {
     db.id("01a23791-0000-7000-8000-0000000000b7")
-    db.doc([
-        text.para([
-            "The shape: a dithered swatch and its name -- the graphics board's own alpha. A click runs ",
-            text.code("ui.screen.select"),
-            " (the selection vocabulary's demo; the highlight itself is presentation state)."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.shape())
     ui.morph.position(point(248.0, 520.0))
@@ -4586,11 +4158,6 @@ demo.board.gallery.views(
 
 {
     db.id("01a23791-0000-7000-8000-0000000000b8")
-    db.doc([
-        text.para([
-            "The beta shape: the same view, another name -- the variant story is the stored value."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.shape())
     ui.morph.position(point(360.0, 520.0))
@@ -4601,11 +4168,6 @@ demo.board.gallery.views(
 
 {
     db.id("01a23791-0000-7000-8000-0000000000d1")
-    db.doc([
-        text.para([
-            "The demo views gallery's way in from the graphics board: the view family's catalog, below the live views it catalogs."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(248.0, 344.0))
@@ -4653,15 +4215,6 @@ demo.test.specimen(
 
 demo.board.gallery.test(
     db.id("01a23f14-56ac-7537-adc3-d4b05886afbc")
-    db.doc([
-        text.para([
-            "The test gallery (",
-            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): the standard test view's catalog page -- the specimen's own unit tests running live, one row per ",
-            text.code("test()"),
-            " attr, the pass/fail swatch the verdict. Reached from home's tests button."
-        ])
-    ])
     db.schema(ui.board())
     demo.board.label("tests")
     test.screenshot("docs/screenshots/gallery/test.png")
@@ -4669,13 +4222,6 @@ demo.board.gallery.test(
 
 {
     db.id("01a23f14-56ac-7537-adc3-d4b1be519045")
-    db.doc([
-        text.para([
-            "The gallery board's caption: the tests are the specimen's own stored ",
-            text.code("test()"),
-            " attrs -- the view runs them fresh on every render."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
@@ -4695,17 +4241,6 @@ demo.board.gallery.test(
 
 {
     db.id("01a23f14-56ac-7537-adc3-d4b2c66c1cd2")
-    db.doc([
-        text.para([
-            "The live run: ",
-            text.link(test.view()),
-            " over ",
-            text.code("demo.test.specimen()"),
-            " -- two passing rows and one deliberately failing row, one per test attr in datom order, each row showing its test's description (",
-            text.link("adr/0072-test-description.md", ["ADR-0072"]),
-            ")."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(test.view())
     ui.morph.position(point(280.0, 24.0))
@@ -4722,21 +4257,6 @@ demo.board.gallery.test(
 // (ADR-0065's catalog-page discipline).
 demo.board.gallery.editors(
     db.id("01a2400a-0000-7000-8000-0000000000f0")
-    db.doc([
-        text.para([
-            "The editors gallery (",
-            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): one example entity -- ",
-            text.code("demo.editors.specimen()"),
-            " -- in its four presentations, the read-only views above the editors that edit the same state; below them the ",
-            text.link(ui.input.preset()),
-            " components themselves -- the headline variant, the body variant, the disabled spelling -- applied stored-data by ",
-            text.link(demo.gallery.input()),
-            " (",
-            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
-            ")."
-        ])
-    ])
     db.schema(ui.board())
     demo.board.label("editors")
     test.screenshot("docs/screenshots/gallery/editors.png")
@@ -4744,45 +4264,12 @@ demo.board.gallery.editors(
 
 demo.editors.specimen(
     db.id("01a2400a-0000-7000-8000-0000000000f1")
-    db.doc([
-        text.para([
-            "The editors gallery's example entity: three datoms -- the display label, the shape view, and the frame -- walked through the four presentations beside this board. The ",
-            text.code("db.doc"),
-            " you are reading is one of them."
-        ])
-    ])
     demo.board.label("specimen")
     ui.morph.view(demo.shape())
 )
 
 {
     db.id("01a2400a-0000-7000-8000-0000000000f2")
-    db.doc([
-        text.para([
-            "One entity, four presentations: ",
-            text.link(value()),
-            " and ",
-            text.link(db.entity()),
-            " read it; ",
-            text.link(value.editor()),
-            " and ",
-            text.link(db.entity.editor()),
-            " edit it -- the value line saves on enter, the table commits through the bar's save (",
-            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
-            ")."
-        ])
-        text.para([
-            "The three inputs at the foot of the page are the ",
-            text.link(ui.input.preset()),
-            " components themselves (",
-            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
-            "), applied stored-data by ",
-            text.link(demo.gallery.input()),
-            ": the headline face the value line rides, the body face the rows ride, and the disabled body input -- no ",
-            text.code("ui.input.events()"),
-            " key, captureless and dithered."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
@@ -4800,7 +4287,6 @@ demo.editors.specimen(
 
 demo.morph.gallery.editors.value(
     db.id("01a2400a-0000-7000-8000-0000000000f3")
-    db.doc("value: the entity ref's source form")
     db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 24.0))
@@ -4811,7 +4297,6 @@ demo.morph.gallery.editors.value(
 
 {
     db.id("01a2400a-0000-7000-8000-0000000000f4")
-    db.doc("value.editor: the same ref, editable")
     db.schema(ui.morph())
     ui.morph.view(value.editor())
     ui.morph.position(point(280.0, 60.0))
@@ -4822,7 +4307,6 @@ demo.morph.gallery.editors.value(
 
 {
     db.id("01a2400a-0000-7000-8000-0000000000f5")
-    db.doc("db.entity: the datom table")
     db.schema(ui.morph())
     ui.morph.view(db.entity())
     ui.morph.position(point(280.0, 96.0))
@@ -4833,7 +4317,6 @@ demo.morph.gallery.editors.value(
 
 {
     db.id("01a2400a-0000-7000-8000-0000000000f6")
-    db.doc("db.entity.editor: the rows, the bar")
     db.schema(ui.morph())
     ui.morph.view(db.entity.editor())
     ui.morph.position(point(280.0, 206.0))
@@ -4844,7 +4327,6 @@ demo.morph.gallery.editors.value(
 
 {
     db.id("01a2400a-0000-7000-8000-0000000000f7")
-    db.doc("ui.input.headline: the value line's face")
     ui.morph.view(demo.gallery.input())
     ui.morph.position(point(280.0, 348.0))
     ui.morph.size(size(320.0, 22.0))
@@ -4862,7 +4344,6 @@ demo.morph.gallery.editors.value(
 
 {
     db.id("01a2400a-0000-7000-8000-0000000000f8")
-    db.doc("ui.input.body: the rows' face")
     ui.morph.view(demo.gallery.input())
     ui.morph.position(point(280.0, 384.0))
     ui.morph.size(size(320.0, 20.0))
@@ -4880,7 +4361,6 @@ demo.morph.gallery.editors.value(
 
 {
     db.id("01a2400a-0000-7000-8000-0000000000f9")
-    db.doc("ui.input.body, disabled: absent events")
     ui.morph.view(demo.gallery.input())
     ui.morph.position(point(280.0, 418.0))
     ui.morph.size(size(320.0, 20.0))
@@ -4903,19 +4383,6 @@ demo.morph.gallery.editors.value(
 // morph per variant).
 demo.board.gallery.value(
     db.id("01a2416c-8708-76d5-9224-13985cdaffbb")
-    db.doc([
-        text.para([
-            "The values gallery (",
-            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): the universal value view's catalog page -- the value kinds as static variants, and the live specimen walked through its three presentations by the select buttons: source text (",
-            text.link(value()),
-            "), datom table (",
-            text.link(db.entity()),
-            "), listing (",
-            text.link(db.query()),
-            "). Reached from the graphics board's values button."
-        ])
-    ])
     db.schema(ui.board())
     demo.board.label("values")
     test.screenshot("docs/screenshots/gallery/value.png")
@@ -5023,11 +4490,6 @@ demo.morph.gallery.value.select.entity(
 
 demo.morph.graphics.gallery.values(
     db.id("01a2416c-8708-76d5-9224-13a12454878a")
-    db.doc([
-        text.para([
-            "The values gallery's way in from the graphics board: the universal view's catalog -- the flip story's third stop, beside the toggle that started it."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(360.0, 344.0))
@@ -5584,13 +5046,6 @@ demo.editor.bitmap(
 
 demo.morph.graphics.bitmap.editor(
     db.id("01a242ba-0fa9-7197-b59b-61c3d0e7ef39")
-    db.doc([
-        text.para([
-            "The graphics board's pixel editor: the specimen at 8×, the pencil painting through the log -- the bitmap editor's live surface (",
-            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
-            ")."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.editor.bitmap())
     ui.morph.position(point(360.0, 24.0))
@@ -5603,13 +5058,6 @@ demo.morph.graphics.bitmap.editor(
 
 {
     db.id("01a242ba-0fa9-7197-b59b-61c4e6272bec")
-    db.doc([
-        text.para([
-            "The editor's tool button: a standard ",
-            text.code("db.command"),
-            " morph carrying the toggle complete -- the subject the editor morph by name -- so a press flips ink and eraser wherever the editor sits."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(360.0, 316.0))
@@ -5621,15 +5069,6 @@ demo.morph.graphics.bitmap.editor(
 
 demo.morph.graphics.bitmap(
     db.id("01a242ba-0fa9-7197-b59b-61c5d153442f")
-    db.doc([
-        text.para([
-            "The read-only sibling: the same specimen through ",
-            text.code("bitmap"),
-            " at 2× -- the standard view's presentation beside the editor's editing one (",
-            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
-            " decision 7)."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(bitmap())
     ui.morph.position(point(640.0, 24.0))
@@ -5646,15 +5085,6 @@ demo.morph.graphics.bitmap(
 // empty card. Reached from the graphics board's embeds button.
 demo.board.gallery.embeds(
     db.id("01a257a1-0000-7000-8000-0000000000e1")
-    db.doc([
-        text.para([
-            "The embeds gallery (",
-            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): ",
-            text.link(ui.board()),
-            "'s catalog page. The window at the right embeds the values gallery -- a live interactive rendering, its buttons dispatching and its viewport its own (scroll or empty-drag over it pans the embed, not the screen). Below it, the cycle exhibit: an embed whose value is this board -- the ancestor walk degrades it to the bordered empty card, defined behavior."
-        ])
-    ])
     db.schema(ui.board())
     demo.board.label("embeds")
     test.screenshot("docs/screenshots/gallery/embeds.png")
@@ -5662,15 +5092,6 @@ demo.board.gallery.embeds(
 
 demo.board.gallery.embeds.pan(
     db.id("01a257a1-0000-7000-8000-0000000000e2")
-    db.doc([
-        text.para([
-            "The embed gallery's panned state (",
-            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "'s stored-state discipline): the same specimen embed with ",
-            text.link(ui.board.viewport()),
-            " committed at (48, 28) -- the sub-board's content shifted under the steady border, the panned mark at the interior's top-left. The golden pins the one-embed page; scrolling the live gallery's window lands exactly here."
-        ])
-    ])
     db.schema(ui.board())
     demo.board.label("embeds pan")
     test.screenshot("docs/screenshots/gallery/embed-pan.png")
@@ -5701,11 +5122,6 @@ demo.board.gallery.embeds.pan(
 
 {
     db.id("01a257a1-0000-7000-8000-0000000000e4")
-    db.doc([
-        text.para([
-            "The live specimen: the values gallery embedded -- real content, its select buttons dispatching inside the window, its extent larger than the frame so the interior clips at the boundary (the clip rule: own bounds under the accumulated ancestor clip)."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(ui.board())
     ui.morph.position(point(280.0, 24.0))
@@ -5716,11 +5132,6 @@ demo.board.gallery.embeds.pan(
 
 {
     db.id("01a257a1-0000-7000-8000-0000000000e5")
-    db.doc([
-        text.para([
-            "The cycle exhibit: this embed's value is the very board presenting it. The assembly walks the ancestor boards before splicing; the target is already on the chain, so the embed degrades to the bordered empty card -- defined behavior, never a throw, a diagnostic on the log channel."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(ui.board())
     ui.morph.position(point(280.0, 248.0))
@@ -5731,7 +5142,6 @@ demo.board.gallery.embeds.pan(
 
 {
     db.id("01a257a1-0000-7000-8000-0000000000e6")
-    db.doc("the panned state's window")
     db.schema(ui.morph())
     ui.morph.view(ui.board())
     ui.morph.position(point(24.0, 24.0))
@@ -5743,11 +5153,6 @@ demo.board.gallery.embeds.pan(
 
 {
     db.id("01a257a1-0000-7000-8000-0000000000e7")
-    db.doc([
-        text.para([
-            "The embeds gallery's way in from the graphics board: the embed's catalog -- the live values-gallery window and the cycle degradation beside it."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(456.0, 344.0))
@@ -5764,17 +5169,6 @@ demo.board.gallery.embeds.pan(
 // bitmaps button.
 demo.board.gallery.bitmap(
     db.id("01a242d3-9644-7151-9726-f0996a147e82")
-    db.doc([
-        text.para([
-            "The bitmap gallery (",
-            text.link("adr/0065-gallery-boards.md", ["ADR-0065"]),
-            "): the bitmap views' catalog page -- ",
-            text.link(bitmap()),
-            " over ",
-            text.code("demo.icon()"),
-            " at its zoom variants (absent = 1, then 2 and 4 -- the integer zoom, the exact k× replication), and the pixel editor as the live editing surface. Reached from the graphics board's bitmaps button."
-        ])
-    ])
     db.schema(ui.board())
     demo.board.label("bitmaps")
     test.screenshot("docs/screenshots/gallery/bitmap.png")
@@ -5782,11 +5176,6 @@ demo.board.gallery.bitmap(
 
 {
     db.id("01a242d3-9644-7151-9726-f09aa380c4d0")
-    db.doc([
-        text.para([
-            "The gallery board's caption: the specimen is database content -- queryable by encoding, theme-recolorable at draw time, and editable in place through the ordinary command flow."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
@@ -5806,13 +5195,6 @@ demo.board.gallery.bitmap(
 
 {
     db.id("01a242d3-9644-7151-9726-f09b38cdf132")
-    db.doc([
-        text.para([
-            "The default variant: no ",
-            text.code("bitmap.scale"),
-            " extra data -- each bitmap pixel draws one logical pixel."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(bitmap())
     ui.morph.position(point(280.0, 24.0))
@@ -5823,13 +5205,6 @@ demo.board.gallery.bitmap(
 
 {
     db.id("01a242d3-9644-7151-9726-f09c3ed89045")
-    db.doc([
-        text.para([
-            "The 2× variant: the exact k× replication on the logical grid (",
-            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
-            " decision 6)."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(bitmap())
     ui.morph.position(point(328.0, 24.0))
@@ -5841,11 +5216,6 @@ demo.board.gallery.bitmap(
 
 {
     db.id("01a242d3-9644-7151-9726-f09d4434838d")
-    db.doc([
-        text.para([
-            "The 4× variant: ink reads as ink at any zoom -- the theme slots resolve at draw time, so no zoom stores or bakes colors."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(bitmap())
     ui.morph.position(point(408.0, 24.0))
@@ -5857,13 +5227,6 @@ demo.board.gallery.bitmap(
 
 {
     db.id("01a242d3-9644-7151-9726-f09eee9323ac")
-    db.doc([
-        text.para([
-            "The live editing surface: ",
-            text.code("demo.editor.bitmap"),
-            " over the same specimen at 8× -- the pencil painting through the log, the grid drawn at one recessive line per cell edge, the tool named on the band under the canvas."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.editor.bitmap())
     ui.morph.position(point(280.0, 176.0))
@@ -5876,11 +5239,6 @@ demo.board.gallery.bitmap(
 
 {
     db.id("01a242d3-9644-7151-9726-f09fbcbf6591")
-    db.doc([
-        text.para([
-            "The bitmap gallery's way in from the graphics board: the views' catalog page, beside the editor's own toggle."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(640.0, 104.0))
@@ -5892,17 +5250,6 @@ demo.board.gallery.bitmap(
 
 demo.board.gallery.pretty(
     db.id("01a243de-bed2-73ee-845e-564c943b25f3")
-    db.doc([
-        text.para([
-            "The pretty-printing gallery (",
-            text.link("adr/0077-pretty-printing.md", ["ADR-0077"]),
-            "): ",
-            text.link(string.render.pretty()),
-            "'s break thresholds at graduated widths -- one specimen per kind (a nested list, a map, a long string) presented in ",
-            text.link(value()),
-            " morphs that narrow down the rows, so the width where flat turns to broken is visible side by side: minimal per node (an item that fits its reduced width stays flat), tokens atomic (the long string overflows and clips, never splits)."
-        ])
-    ])
     db.schema(ui.board())
     demo.board.label("pretty")
     test.screenshot("docs/screenshots/gallery/pretty.png")
@@ -5910,13 +5257,6 @@ demo.board.gallery.pretty(
 
 {
     db.id("01a243de-bed2-73ee-845e-564dce8fc0a9")
-    db.doc([
-        text.para([
-            "The pretty walk is pure in (value, width, metrics): identical inputs, identical lines. The flat form is exactly ",
-            text.code("string.render"),
-            "'s -- everything that fit before still renders as it did."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
@@ -5932,7 +5272,6 @@ demo.board.gallery.pretty(
 
 {
     db.id("01a243de-bed2-73ee-845e-564e03225713")
-    db.doc("nested list, 280 wide -- flat")
     db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 24.0))
@@ -5943,7 +5282,6 @@ demo.board.gallery.pretty(
 
 {
     db.id("01a243de-bed2-73ee-845e-564ff2b8863b")
-    db.doc("nested list, 164 wide -- the outer list breaks, its item fits")
     db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 80.0))
@@ -5954,7 +5292,6 @@ demo.board.gallery.pretty(
 
 {
     db.id("01a243de-bed2-73ee-845e-56501d2125bf")
-    db.doc("nested list, 140 wide -- the item breaks in turn")
     db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 152.0))
@@ -5965,7 +5302,6 @@ demo.board.gallery.pretty(
 
 {
     db.id("01a243de-bed2-73ee-845e-5651f5a5119d")
-    db.doc("map, 240 wide -- flat")
     db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 280.0))
@@ -5976,7 +5312,6 @@ demo.board.gallery.pretty(
 
 {
     db.id("01a243de-bed2-73ee-845e-5652726a3938")
-    db.doc("map, 184 wide -- one pair per line, the pairs stay flat")
     db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 336.0))
@@ -5987,7 +5322,6 @@ demo.board.gallery.pretty(
 
 {
     db.id("01a243de-bed2-73ee-845e-565399d69d3c")
-    db.doc("map, 164 wide -- the wide pair's value hangs from the arrow")
     db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 424.0))
@@ -5998,7 +5332,6 @@ demo.board.gallery.pretty(
 
 {
     db.id("01a243de-bed2-73ee-845e-56547d5539f6")
-    db.doc("long string, 240 wide -- flat")
     db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(24.0, 208.0))
@@ -6009,7 +5342,6 @@ demo.board.gallery.pretty(
 
 {
     db.id("01a243de-bed2-73ee-845e-5655cc1e943f")
-    db.doc("long string, 160 wide -- tokens are atomic: overflow, the frame clips")
     db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(24.0, 264.0))
@@ -6026,23 +5358,6 @@ demo.board.gallery.pretty(
 // presenting the seeded face set).
 demo.board.gallery.font(
     db.id("01a24661-5df6-72dd-8e0f-90322b7a3c89")
-    db.doc([
-        text.para([
-            "The font gallery (",
-            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
-            "): the face views' catalog page in three columns. The left column carries both families through ",
-            text.link(ui.font()),
-            " -- each specimen row's pangram (\"sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890\") wrapped through ",
-            text.link(ui.doc.view()),
-            "'s body-style parameter at the face's native 1x, the label line reading the unwrapped ",
-            text.link(font.measure()),
-            " extent. The middle column is ",
-            text.link(font.headline.regular()),
-            " through ",
-            text.link(ui.font.instance()),
-            " (the character table: one glyph swatch per codepoint, the face table's order); the right column, the character editor -- margin carets for advance and placement, the pencil for the pixels, every commit a typed command."
-        ])
-    ])
     db.schema(ui.board())
     demo.board.label("fonts")
     test.screenshot("docs/screenshots/gallery/font.png")
@@ -6050,11 +5365,6 @@ demo.board.gallery.font(
 
 demo.morph.gallery.font.caption(
     db.id("01a24661-5df6-72dd-8e0f-9033d8b7bfe8")
-    db.doc([
-        text.para([
-            "The font gallery's caption: the pangram + wrap + native-size story, pointing at the table and editor columns."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
@@ -6083,21 +5393,6 @@ demo.morph.gallery.font.caption(
 
 demo.morph.gallery.font.specimen.headline(
     db.id("01a24661-5df6-72dd-8e0f-9034284b2cd9")
-    db.doc([
-        text.para([
-            "The headline family's specimen: one row per instance -- the ",
-            text.code("db.ident"),
-            " name, the metrics line, the unwrapped ",
-            text.link(font.measure()),
-            " readout, and the pangram wrapped through ",
-            text.link(ui.doc.view()),
-            "'s body-style parameter at the row's width. The picked style is the referencing style at the instance's native 1x (",
-            text.link(ui.font.zoom1()),
-            ") -- ",
-            text.link(ui.button.label.style()),
-            ", not the 2x heading style -- so the specimen reads at its own size."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(ui.font())
     ui.morph.position(point(24.0, 190.0))
@@ -6108,13 +5403,6 @@ demo.morph.gallery.font.specimen.headline(
 
 {
     db.id("01a24ee1-d3b3-7749-bff1-5c8e964914b5")
-    db.doc([
-        text.para([
-            "The body family's specimen: the second specimen morph beside the headline's -- the same view, the body family's pangram wrapped through ",
-            text.link(ui.doc.view()),
-            "'s body-style parameter at the body face's native 1x. The board presents both bundled families, not the headline family alone."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(ui.font())
     ui.morph.position(point(24.0, 260.0))
@@ -6125,11 +5413,6 @@ demo.morph.gallery.font.specimen.headline(
 
 demo.morph.gallery.font.table(
     db.id("01a24661-5df6-72dd-8e0f-903553ad9aae")
-    db.doc([
-        text.para([
-            "The headline instance's character table: one row per glyph in the face table's codepoint order -- the swatch the character's own bitmap, the label its codepoint, advance, and offset. Content beyond the frame clips."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(ui.font.instance())
     ui.morph.position(point(368.0, 24.0))
@@ -6140,13 +5423,6 @@ demo.morph.gallery.font.table(
 
 demo.morph.gallery.font.editor(
     db.id("01a246a4-e633-757b-a778-0621ea7ad847")
-    db.doc([
-        text.para([
-            "The headline instance's character editor: the glyph at 8x over its grid and baseline, the margin carets for advance and placement (drag them -- each commit a typed command, whole font pixels, no-op-suppressed), the pencil painting through the ADR-0075 command pair. This editor edits the ",
-            text.code("A"),
-            " -- codepoint 65 of the instance the specimen and table present."
-        ])
-    ])
     db.schema(ui.morph())
     ui.morph.view(demo.editor.character())
     ui.morph.position(point(656.0, 24.0))
@@ -6162,13 +5438,6 @@ demo.morph.gallery.font.editor(
 // half), the zoom, and the grabbed caret during a drag.
 demo.character.editor.scale(
     db.id("01a246a3-0196-704a-a4a5-fde3445a1169")
-    db.doc([
-        text.para([
-            "The character editor's zoom: each font pixel of the glyph renders scale x scale logical pixels (the ",
-            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
-            " editor's scale, the integer-zoom rule)."
-        ])
-    ])
     db.schema(db.attr())
     db.attr.type(int())
     db.constraint(db.constraint.one())
