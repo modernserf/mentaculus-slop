@@ -1,13 +1,14 @@
 //! Load `docs/glossary.mnt` into the in-memory `Db` as datoms.
 //!
-//! Two passes: pass 1 mints an entity id for every top-level entry head
-//! that does not already resolve (reserved vocabulary → pending map → core
-//! idents → existing `db.ident` datoms — reserved names always take their
-//! pinned UUIDv5 derivation, `builtins::is_reserved`, so loader-compiled
-//! values carry the same ids the engine constructs), emitting its
-//! `db.ident` datom; pass 2 compiles each entry's
-//! attr items into values and collects the data datoms. The whole glossary
-//! goes in as one transaction, so the load is atomic.
+//! Two passes: pass 1 gives every top-level entry an entity id — named
+//! heads resolve (reserved vocabulary → pending map → core idents →
+//! existing `db.ident` datoms — reserved names always take their pinned
+//! UUIDv5 derivation, `builtins::is_reserved`, so loader-compiled values
+//! carry the same ids the engine constructs) and emit their `db.ident`
+//! datom, while anonymous entries (ADR-0109) pin the `db.id` they carry and
+//! emit nothing; pass 2 compiles each entry's attr items into values and
+//! collects the data datoms. The whole glossary goes in as one transaction,
+//! so the load is atomic.
 //!
 //! Attr items are attr boxes (`db.doc("…")`) or clause literals: an
 //! anonymous clause (`[params]:: body end`) is the `predicate` attr; a named one
@@ -114,6 +115,20 @@ pub enum LoadError {
         recorded: uuid::Uuid,
         source: uuid::Uuid,
     },
+    /// An anonymous entry (ADR-0109) carries no `db.id` — without a pinned
+    /// id it has no reload identity at all, so it is required exactly as on
+    /// a named entry (ADR-0050 decision 5's discipline, headless).
+    AnonymousMissingDbId {
+        span: Span,
+    },
+    /// An anonymous entry's `db.id` collides with another claim in this
+    /// file (another anonymous entry, a named entry, or a core ident's
+    /// pinned derivation) — the same fork the named collision check
+    /// refuses.
+    AnonymousDbIdCollision {
+        span: Span,
+        other: String,
+    },
     Transact(TxError),
 }
 
@@ -154,6 +169,14 @@ impl LoadError {
             } => format!(
                 "entry {head}'s db.id ({source}) disagrees with the recorded id ({recorded}) — resolve the fork before loading"
             ),
+            LoadError::AnonymousMissingDbId { .. } => {
+                "an anonymous entry carries no db.id — every entry must state its entity id in source \
+                 (ADR-0109); run `mentaculus mint <file>` to assign ids"
+                    .to_string()
+            }
+            LoadError::AnonymousDbIdCollision { other, .. } => {
+                format!("an anonymous entry's db.id collides with {other}'s id")
+            }
             LoadError::BareHeadItem { .. } => {
                 "bare-head clause literal (`err:: … end`) is not an entry item — \
                  it is the catch handler form (ADR-0016)"
@@ -178,6 +201,8 @@ impl LoadError {
             | LoadError::DuplicateDbId { span }
             | LoadError::DbIdCollision { span, .. }
             | LoadError::DbIdMismatch { span, .. }
+            | LoadError::AnonymousMissingDbId { span }
+            | LoadError::AnonymousDbIdCollision { span, .. }
             | LoadError::BareHeadItem { span } => Some(*span),
             LoadError::Transact(_) => None,
         }
@@ -199,6 +224,11 @@ pub struct LoadSummary {
     /// Assert — so a re-load of unchanged text carries zero data datoms).
     /// The per-tx `db.tx.command` datom is added by `Db::transact` itself.
     pub datoms_inserted: usize,
+    /// Anonymous entries (ADR-0109): their `db.id` was pinned and their
+    /// attrs landed, but no `db.ident` datom was emitted — the entity is
+    /// referenced by lookup and never by name. Counted separately so
+    /// minted/registered keep their meanings.
+    pub entities_anonymous: usize,
 }
 
 pub fn load_glossary(db: &mut Db, text: &str) -> Result<LoadSummary, LoadError> {
@@ -222,6 +252,7 @@ pub fn load_glossary_into(
     let mut pending: HashMap<String, uuid::Uuid> = HashMap::new();
     let mut minted = 0;
     let mut registered = 0;
+    let mut anonymous = 0;
     let mut datoms: Vec<Datom> = Vec::new();
 
     // The `db.id` ledger for this file: id → head, for the collision check
@@ -232,32 +263,54 @@ pub fn load_glossary_into(
         claimed.insert(ident, format!("core ident {name}"));
     }
 
-    // Pass 1: every top-level head gets an id (explicit in source, existing,
+    // Pass 1: every top-level entry gets an id (explicit in source, existing,
     // registered, or — never, anymore — freshly minted at load). Reserved-
     // vocabulary heads (ADR-0023(c)) take their pinned UUIDv5 derivation —
     // the same id the engine constructs with, so loader-compiled values and
     // engine-constructed values are one value form — and their `db.ident`
     // datom is emitted as a registration (the id is derivable, so the datom
     // is stable metadata, identical across loads); they must NOT carry
-    // `db.id`, whose claim would fork the vocabulary. Every other head is
-    // REQUIRED to carry `db.id(...)` (ADR-0050 decision 5): the source is
+    // `db.id`, whose claim would fork the vocabulary. Every other NAMED head
+    // is REQUIRED to carry `db.id(...)` (ADR-0050 decision 5): the source is
     // the authoritative record of the id, consumed by the reader — never
     // stored (the `db.ident` datom is the name→id mapping; a second stored
     // copy is drift bait). The explicit id must agree with an existing
     // resolution of the name (a disagreement is a fork the load refuses).
     // Resolved names are hoisted into the pending map so pass 2 can use it
-    // as its single name→id table.
+    // as its single name→id table. Anonymous entries (ADR-0109) take the
+    // same discipline headless: `db.id` required, the same collision ledger,
+    // and NOTHING else — no `db.ident` datom, no pending entry; the entity
+    // is referenced by lookup and never by name.
+    let mut entity_ids: Vec<uuid::Uuid> = Vec::with_capacity(entries.len());
     for entry in &entries {
         let explicit = extract_db_id(&entry.items)?;
-        if crate::interp::builtins::is_reserved(&entry.head) {
+        let Some(head) = &entry.head else {
+            // Anonymous entry (ADR-0109): `db.id` is the whole identity —
+            // pinned, collision-checked against the same ledger, and the
+            // only thing pass 2 needs. No ident datom is emitted.
+            let Some((id, _id_span)) = explicit else {
+                return Err(LoadError::AnonymousMissingDbId { span: entry.span });
+            };
+            if let Some(other) = claimed.get(&id) {
+                return Err(LoadError::AnonymousDbIdCollision {
+                    span: entry.span,
+                    other: other.clone(),
+                });
+            }
+            claimed.insert(id, "an anonymous entry".to_string());
+            entity_ids.push(id);
+            anonymous += 1;
+            continue;
+        };
+        if crate::interp::builtins::is_reserved(head) {
             if let Some((_id, id_span)) = explicit {
                 return Err(LoadError::ForbiddenDbId {
-                    head: entry.head.clone(),
+                    head: head.clone(),
                     span: id_span,
                 });
             }
-            let id = crate::idents::id(&entry.head);
-            pending.insert(entry.head.clone(), id);
+            let id = crate::idents::id(head);
+            pending.insert(head.clone(), id);
             // The registration is stable metadata (identical across loads) —
             // but the core vocabulary is ALSO seeded by `Db::new()` at every
             // boot, so the datom may already be live: emit only when absent,
@@ -267,18 +320,19 @@ pub fn load_glossary_into(
             // surfaced this — the first reserved head whose ident datom the
             // reload fixtures re-load against.
             let already = db
-                .entities_by_value(crate::idents::DB_IDENT, &Value::string(entry.head.clone()))
+                .entities_by_value(crate::idents::DB_IDENT, &Value::string(head.clone()))
                 .contains(&id);
             if !already {
                 datoms.push(Datom {
                     entity: id,
                     attribute: crate::idents::DB_IDENT,
                     op: Op::Assert,
-                    value: Value::string(entry.head.clone()),
+                    value: Value::string(head.clone()),
                     tx: uuid::Uuid::nil(),
                 });
                 registered += 1;
             }
+            entity_ids.push(id);
         } else {
             // Non-reserved: `db.id` is required, explicit, and — when the
             // name already resolves — must agree with the recorded id
@@ -286,21 +340,21 @@ pub fn load_glossary_into(
             // fork the load refuses rather than re-pointing).
             let Some((id, _id_span)) = explicit else {
                 return Err(LoadError::MissingDbId {
-                    head: entry.head.clone(),
+                    head: head.clone(),
                     span: entry.span,
                 });
             };
             if let Some(other) = claimed.get(&id) {
                 return Err(LoadError::DbIdCollision {
-                    head: entry.head.clone(),
+                    head: head.clone(),
                     span: entry.span,
                     other: other.clone(),
                 });
             }
-            match id_existing(db, &pending, &entry.head) {
+            match id_existing(db, &pending, head) {
                 Some(existing) if existing != id => {
                     return Err(LoadError::DbIdMismatch {
-                        head: entry.head.clone(),
+                        head: head.clone(),
                         span: entry.span,
                         recorded: existing,
                         source: id,
@@ -315,25 +369,27 @@ pub fn load_glossary_into(
                         entity: id,
                         attribute: crate::idents::DB_IDENT,
                         op: Op::Assert,
-                        value: Value::string(entry.head.clone()),
+                        value: Value::string(head.clone()),
                         tx: uuid::Uuid::nil(),
                     });
                     minted += 1;
                 }
             }
-            claimed.insert(id, entry.head.clone());
-            pending.insert(entry.head.clone(), id);
+            claimed.insert(id, head.clone());
+            pending.insert(head.clone(), id);
+            entity_ids.push(id);
         }
     }
 
     // Pass 2: compile each attr item into a staged (entity, attr, value)
     // triple; the idempotence diff below turns the staged set into datoms.
     let mut staged: Vec<(uuid::Uuid, uuid::Uuid, Value)> = Vec::new();
-    for entry in &entries {
-        let entity = pending
-            .get(&entry.head)
-            .copied()
-            .expect("pass 1 minted every head");
+    for (i, entry) in entries.iter().enumerate() {
+        // The entity id comes from pass 1's aligned vector — named entries
+        // resolved or minted, anonymous entries pinned (ADR-0109) — so this
+        // item walk is head-agnostic: the same compilation serves both
+        // forms.
+        let entity = entity_ids[i];
         for item in &entry.items {
             // The `db.id` pseudo-attr was consumed in pass 1 (ADR-0050
             // decision 5) — it never compiles to a datom.
@@ -476,6 +532,7 @@ pub fn load_glossary_into(
     Ok(LoadSummary {
         entities_minted: minted,
         entities_registered: registered,
+        entities_anonymous: anonymous,
         datoms_inserted: inserted,
     })
 }
@@ -564,9 +621,10 @@ pub(crate) fn extract_db_id(
 /// already carrying ids (and reserved heads, which must not carry one)
 /// are left untouched. Minted ids are checked against the file's own
 /// claims and the core ident derivations; a collision aborts before any
-/// write. Assumes the house layout — the entry's `(` ends its head line
-/// — which is the only layout the minted files have. Returns a summary
-/// line; the file is rewritten in place.
+/// write. Anonymous entries (ADR-0109) mint like any other — the id line
+/// goes just inside the `{`. Assumes the house layout — the entry's `(`
+/// ends its head line — which is the only layout the minted files have.
+/// Returns a summary line; the file is rewritten in place.
 pub fn mint_db_ids(path: &std::path::Path) -> Result<String, String> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
@@ -588,35 +646,53 @@ pub fn mint_db_ids(path: &std::path::Path) -> Result<String, String> {
     let mut present = 0usize;
     let mut reserved = 0usize;
     for entry in &entries {
-        if crate::interp::builtins::is_reserved(&entry.head) {
+        // Anonymous entries (ADR-0109) mint like any other — the id line
+        // goes just inside the `{` — and can never be reserved vocabulary
+        // (no name to reserve).
+        if entry
+            .head
+            .as_deref()
+            .is_some_and(crate::interp::builtins::is_reserved)
+        {
             reserved += 1;
             continue;
         }
+        let label = entry
+            .head
+            .clone()
+            .unwrap_or_else(|| "an anonymous entry".to_string());
         match extract_db_id(&entry.items).map_err(|e| e.message())? {
             Some((id, _)) => {
                 present += 1;
                 if let Some(other) = claimed.get(&id) {
-                    eprintln!(
-                        "mint: refusing {}: entry {}'s db.id collides with {}",
+                    return Err(format!(
+                        "refusing {}: entry {}'s db.id collides with {}",
                         path.display(),
-                        entry.head,
+                        label,
                         other
-                    );
-                    std::process::exit(2);
+                    ));
                 }
-                claimed.insert(id, entry.head.clone());
+                claimed.insert(id, label);
             }
             None => {
                 let id = crate::ids::now_v7();
-                claimed.insert(id, entry.head.clone());
-                // the head's `(`: search from the head start — only
-                // whitespace can sit between them
-                let from = entry.span.start;
-                let open = text[from..]
-                    .find('(')
-                    .expect("entry box has an opening paren")
-                    + from;
-                inserts.push((open + 1, format!("\n    db.id(\"{}\")", id.hyphenated())));
+                claimed.insert(id, label);
+                // The id line's insertion point: after the head's `(`
+                // (search from the head start — only whitespace can sit
+                // between them), or for an anonymous entry just inside the
+                // `{` (the map span starts at the brace).
+                let at = match &entry.head {
+                    Some(_) => {
+                        let from = entry.span.start;
+                        let open = text[from..]
+                            .find('(')
+                            .expect("entry box has an opening paren")
+                            + from;
+                        open + 1
+                    }
+                    None => entry.span.start + 1,
+                };
+                inserts.push((at, format!("\n    db.id(\"{}\")", id.hyphenated())));
                 minted += 1;
             }
         }
@@ -2079,16 +2155,18 @@ dbl(
         let mut db = Db::new();
         load(&mut db, &text);
         for entry in &entries {
+            let Some(name) = &entry.head else {
+                continue; // the glossary is all named entries
+            };
             assert!(
-                !db.entities_by_value(crate::idents::DB_IDENT, &Value::string(entry.head.clone()))
+                !db.entities_by_value(crate::idents::DB_IDENT, &Value::string(name.clone()))
                     .is_empty(),
-                "entry {} unresolved",
-                entry.head
+                "entry {name} unresolved"
             );
         }
         // entries sharing names with core idents map to the exact core ids
         for (name, ident) in crate::idents::ALL {
-            if entries.iter().any(|e| e.head == *name) {
+            if entries.iter().any(|e| e.head.as_deref() == Some(name)) {
                 assert_eq!(id_of(&db, name), ident, "core ident {name} reminted");
             }
         }
@@ -2289,6 +2367,217 @@ dbl(
         };
         // the span points at the item (after foo's db.doc item)
         assert!(span.start > "db.doc(db.id(\"a1400000-0000-4000-8000-0000000000d5\") db.doc(\"doc\"))\nfoo(db.id(\"a1400000-0000-4000-8000-0000000000d6\") db.doc(\"x\")".len());
+    }
+
+    // ADR-0109 fixtures: `db.doc`/`db.attr` named entries to resolve item
+    // heads against, a named neighbor to point at, and the anonymous
+    // transcript-style datum pinned by its id.
+    const ANON_BASE: &str = concat!(
+        "predicate(db.doc(\"the predicate attr\"))\n",
+        "db.doc(db.id(\"3d70f5bc-445a-5fd7-8051-a72dbccbc9f3\") db.doc(\"the doc attr\"))\n",
+        "db.attr(db.id(\"4c0dcac5-731b-5890-9949-35f983123de8\") db.doc(\"attr schema\"))\n",
+        "dbl(db.id(\"8d814548-2a8f-5743-842a-0088ec5d5f6c\") db.doc(\"named neighbor\"))\n",
+    );
+    const ANON_ENTRY_ID: &str = "01a23790-0000-7000-8000-0000000000b1";
+
+    fn anon_entry(doc: &str) -> String {
+        format!(
+            concat!(
+                "{{\n",
+                "    db.id(\"{}\")\n",
+                "    db.doc(\"{}\")\n",
+                "    db.attr(dbl())\n",
+                "}}\n",
+            ),
+            ANON_ENTRY_ID, doc
+        )
+    }
+
+    fn anon_entity(db: &Db) -> uuid::Uuid {
+        uuid::Uuid::parse_str(ANON_ENTRY_ID).unwrap()
+    }
+
+    #[test]
+    fn anonymous_entry_loads_without_an_ident() {
+        // ADR-0109: the items land on the pinned id; NO `db.ident` datom is
+        // emitted — the entity is referenced by lookup and never by name.
+        let mut db = Db::new();
+        let summary = load(
+            &mut db,
+            &format!("{ANON_BASE}{}", anon_entry("an instance datum")),
+        );
+        assert_eq!(summary.entities_anonymous, 1);
+        assert_eq!(summary.entities_minted, 3);
+        let e = anon_entity(&db);
+        let db_ident = crate::idents::DB_IDENT;
+        assert!(
+            db.attr_values(e, db_ident).is_empty(),
+            "an anonymous entry must not carry a db.ident datom"
+        );
+        // the attrs are readable by lookup over the pinned id
+        let db_doc = id_of(&db, "db.doc");
+        assert_eq!(
+            db.attr_values(e, db_doc),
+            vec![Value::string("an instance datum".to_string())]
+        );
+        let db_attr = id_of(&db, "db.attr");
+        let dbl = id_of(&db, "dbl");
+        assert_eq!(
+            db.attr_values(e, db_attr),
+            vec![Value::box_(dbl, Vec::new())]
+        );
+    }
+
+    #[test]
+    fn anonymous_entry_reloads_idempotent_and_replaces() {
+        // The ADR-0048 `:load` discipline verbatim, keyed on the pinned id:
+        // an unchanged re-load carries zero datoms; an edited one replaces
+        // the entity's attrs in one transaction. An anonymous entry never
+        // mints at load.
+        let text = format!("{ANON_BASE}{}", anon_entry("version one"));
+        let mut db = Db::new();
+        load(&mut db, &text);
+        let second = load(&mut db, &text);
+        assert_eq!(second.datoms_inserted, 0);
+        assert_eq!(second.entities_minted, 0);
+        assert_eq!(second.entities_anonymous, 1);
+
+        // the edit: same pinned id, changed db.doc value
+        let edited = format!("{ANON_BASE}{}", anon_entry("version two"));
+        let third = load(&mut db, &edited);
+        assert_eq!(third.datoms_inserted, 2, "one retract + one assert");
+        let e = anon_entity(&db);
+        let db_doc = id_of(&db, "db.doc");
+        assert_eq!(
+            db.attr_values(e, db_doc),
+            vec![Value::string("version two".to_string())]
+        );
+    }
+
+    #[test]
+    fn anonymous_entry_clause_items_compile() {
+        // The item compiler is head-agnostic (ADR-0109): an anonymous
+        // clause item is the `predicate` attr of the pinned entity, exactly
+        // as on a named entry.
+        let text = format!(
+            "{ANON_BASE}{}",
+            concat!(
+                "{\n",
+                "    db.id(\"01a23790-0000-7000-8000-0000000000b1\")\n",
+                "    [out, n]::\n",
+                "        out = n + n\n",
+                "    end\n",
+                "}\n",
+            )
+        );
+        let mut db = Db::new();
+        load(&mut db, &text);
+        let e = anon_entity(&db);
+        let predicate = id_of(&db, "predicate");
+        let clauses = db.attr_values(e, predicate);
+        assert_eq!(clauses.len(), 1);
+        let (head, items) = clauses[0].resolve_box().unwrap();
+        assert_eq!(head, crate::idents::CLAUSE);
+        assert_eq!(items.len(), 3, "params, predicates, capture pairs");
+        let params = items[0].resolve_box().unwrap().1;
+        assert_eq!(params.len(), 2);
+    }
+
+    #[test]
+    fn anonymous_entry_requires_and_pins_its_id() {
+        // No `db.id` — the entry has no reload identity; the load refuses.
+        let mut db = Db::new();
+        let err = load_glossary(&mut db, &format!("{ANON_BASE}{{ db.doc(\"x\") }}\n")).unwrap_err();
+        assert!(
+            matches!(err, LoadError::AnonymousMissingDbId { .. }),
+            "{err:?}"
+        );
+        assert!(err.message().contains("anonymous"));
+
+        // A colliding id — anonymous vs anonymous, and anonymous vs named —
+        // is the same fork the named check refuses.
+        let mut db = Db::new();
+        let text = format!(
+            "{ANON_BASE}{}{{\n    db.id(\"{}\")\n}}\n",
+            anon_entry("first"),
+            ANON_ENTRY_ID
+        );
+        let err = load_glossary(&mut db, &text).unwrap_err();
+        assert!(
+            matches!(err, LoadError::AnonymousDbIdCollision { .. }),
+            "{err:?}"
+        );
+        let mut db = Db::new();
+        let text =
+            format!("{ANON_BASE}{{\n    db.id(\"8d814548-2a8f-5743-842a-0088ec5d5f6c\")\n}}\n");
+        let err = load_glossary(&mut db, &text).unwrap_err();
+        let LoadError::AnonymousDbIdCollision { other, .. } = err else {
+            panic!("expected AnonymousDbIdCollision, got {err:?}")
+        };
+        assert_eq!(other, "dbl");
+    }
+
+    #[test]
+    fn anonymous_entry_pair_items_are_a_parse_error() {
+        // A `=>` pair inside an anonymous entry is a load error (a Parse
+        // error from parse_entries), not datoms-of-something-else.
+        let mut db = Db::new();
+        let err = load_glossary(&mut db, &format!("{ANON_BASE}{{ a => dbl() }}\n")).unwrap_err();
+        let LoadError::Parse(errors) = err else {
+            panic!("expected a parse error, got {err:?}")
+        };
+        assert!(
+            errors.iter().any(|e| e.message.contains("key-only")),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn mint_assigns_anonymous_ids_inside_the_brace() {
+        // ADR-0109's `--mint` fixup: the id line goes just inside the `{`;
+        // a second run is a no-op (idempotence); a pre-seeded collision is
+        // refused before any write.
+        let dir = std::env::temp_dir().join(format!("mentaculus-mint-anon-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("anon.mnt");
+        std::fs::write(&path, format!("{ANON_BASE}{{\n    db.doc(\"x\")\n}}\n")).unwrap();
+
+        let line = mint_db_ids(&path).unwrap();
+        assert!(line.contains("1 minted"), "{line}");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let marker = format!("{{\n    db.id(\"");
+        assert!(
+            text.contains(&marker),
+            "id line not inside the brace: {text}"
+        );
+        // the file loads
+        let mut db = Db::new();
+        load(&mut db, &text);
+
+        // idempotent: everything carries ids now
+        let line = mint_db_ids(&path).unwrap();
+        assert!(line.contains("0 minted"), "{line}");
+        let again = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text, again, "a second mint rewrote the file");
+
+        // collision: two entries claiming one id refuse before any write
+        let id = uuid::Uuid::parse_str(ANON_ENTRY_ID).unwrap();
+        let collision = format!(
+            concat!(
+                "db.doc(db.id(\"3d70f5bc-445a-5fd7-8051-a72dbccbc9f3\") db.doc(\"d\"))\n",
+                "foo(db.id(\"{}\") db.doc(\"y\"))\n",
+                "{{\n",
+                "    db.id(\"{}\")\n",
+                "}}\n",
+            ),
+            id.hyphenated(),
+            id.hyphenated()
+        );
+        let cpath = dir.join("collision.mnt");
+        std::fs::write(&cpath, collision).unwrap();
+        let err = mint_db_ids(&cpath).unwrap_err();
+        assert!(err.contains("collides"), "{err}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

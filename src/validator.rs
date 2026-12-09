@@ -79,17 +79,31 @@ pub const TEXT_BLOCKS: &[&str] = &["text.para", "text.heading", "text.items"];
 /// the target is a 0-item box whose head resolution the ident check covers.
 pub const TEXT_INLINES: &[&str] = &["text.em", "text.strong", "text.code", "text.link"];
 
-/// A parsed top-level entry box: its head ident and its items.
+/// A parsed top-level entry: a named box (head ident + items) or an
+/// anonymous entry (ADR-0109 — the top-level bare map/set literal, items
+/// only, pinned by its `db.id`).
 #[derive(Debug, Clone)]
 pub struct Entry {
-    pub head: String,
+    /// The head ident; `None` for an anonymous entry.
+    pub head: Option<String>,
     #[allow(dead_code)] // kept for future diagnostics
     pub span: Span,
     pub items: Vec<crate::ast::Spanned<Ast>>,
 }
 
-/// Parse a DB-notation fence into entry boxes. Every top-level expression
-/// must be a box.
+/// An entry's display name for diagnostics: the head ident, or the
+/// anonymous-entry placeholder where a name would go.
+pub(crate) fn entry_name(entry: &Entry) -> String {
+    entry
+        .head
+        .clone()
+        .unwrap_or_else(|| "<anonymous entry>".to_string())
+}
+
+/// Parse a DB-notation fence into entries. Every top-level expression must
+/// be an entry box or an anonymous entry (ADR-0109: the bare map/set
+/// literal, key-only items — a `=>` pair is rejected here, the layer that
+/// shapes the entry form, so loader, linter, and mint refuse it alike).
 pub fn parse_entries(text: &str) -> Result<Vec<Entry>, Vec<ParseError>> {
     let top = parse_top(text)?;
     let mut entries = Vec::new();
@@ -97,13 +111,41 @@ pub fn parse_entries(text: &str) -> Result<Vec<Entry>, Vec<ParseError>> {
     for e in top {
         match e.node {
             Ast::Box { head, items } => entries.push(Entry {
-                head,
+                head: Some(head),
                 span: e.span,
                 items,
             }),
+            Ast::Map(items) => {
+                if let Some(item) = items
+                    .iter()
+                    .find(|i| matches!(i.node, crate::ast::MapItem::Pair { .. }))
+                {
+                    errs.push(ParseError {
+                        span: item.span,
+                        message: "an anonymous entry's items are key-only — a `=>` pair is not an \
+                                  attr (name the entry, or drop the pair)"
+                            .into(),
+                        incomplete: false,
+                    });
+                    continue;
+                }
+                entries.push(Entry {
+                    head: None,
+                    span: e.span,
+                    items: items
+                        .into_iter()
+                        .map(|i| match i.node {
+                            crate::ast::MapItem::Bare(bare) => bare,
+                            crate::ast::MapItem::Pair { .. } => {
+                                unreachable!("pair items filtered above")
+                            }
+                        })
+                        .collect(),
+                });
+            }
             _ => errs.push(ParseError {
                 span: e.span,
-                message: "expected a top-level entry box".into(),
+                message: "expected a top-level entry box or anonymous entry".into(),
                 incomplete: false,
             }),
         }
@@ -325,7 +367,8 @@ fn validate_block_list(blocks: &[crate::ast::Spanned<Ast>], ctx: &str, errors: &
     }
 }
 
-/// Validate entries: every entry has `db.doc`; item heads are known; every
+/// Validate entries: every named entry has `db.doc` (anonymous entries are
+/// instance data — ADR-0109 — and are exempt); item heads are known; every
 /// referenced ident resolves; type-capable entities are `db.type` members;
 /// shape-required entities carry `db.shape`; `db.doc` values are strings or
 /// well-formed structured-text block lists (ADR-0035); `ui.view.param`
@@ -354,17 +397,22 @@ pub fn validate_glossary_and_data(glossary: &[Entry], data: &[Entry]) -> Result<
 
 fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), String> {
     let mut errors: Vec<String> = Vec::new();
-    let heads: Vec<&str> = entries.iter().map(|e| e.head.as_str()).collect();
+    // Named heads only: an anonymous entry has no name to resolve item
+    // heads against (and none of its items' heads can be empty either).
+    let heads: Vec<&str> = entries.iter().filter_map(|e| e.head.as_deref()).collect();
 
     for (index, entry) in entries.iter().enumerate() {
-        // 1. db.doc presence (vocabulary only — data entries are exempt)
+        let name = entry_name(entry);
+        // 1. db.doc presence (vocabulary only — data entries are exempt,
+        // anonymous entries are instance data wherever they appear)
         if index < doc_required_up_to
+            && entry.head.is_some()
             && !entry
                 .items
                 .iter()
                 .any(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.doc"))
         {
-            errors.push(format!("entry {} is missing db.doc", entry.head));
+            errors.push(format!("entry {name} is missing db.doc"));
         }
         // 1b. db.doc values (ADR-0035): a string, or a well-formed block list.
         for item in &entry.items {
@@ -374,8 +422,7 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
                 }
                 if items.len() != 1 {
                     errors.push(format!(
-                        "entry {} has a db.doc item with {} values (expected exactly one)",
-                        entry.head,
+                        "entry {name} has a db.doc item with {} values (expected exactly one)",
                         items.len()
                     ));
                     continue;
@@ -384,12 +431,11 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
                     Ast::Str(_) => {}
                     Ast::List(blocks) => validate_block_list(
                         blocks,
-                        &format!("entry {}'s structured db.doc", entry.head),
+                        &format!("entry {name}'s structured db.doc"),
                         &mut errors,
                     ),
                     _ => errors.push(format!(
-                        "entry {}'s db.doc must be a string or a block list (ADR-0035)",
-                        entry.head
+                        "entry {name}'s db.doc must be a string or a block list (ADR-0035)"
                     )),
                 }
             }
@@ -408,8 +454,7 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
                 }
                 if items.len() != 1 {
                     errors.push(format!(
-                        "entry {} has a db.shape item with {} values (expected exactly one type list)",
-                        entry.head,
+                        "entry {name} has a db.shape item with {} values (expected exactly one type list)",
                         items.len()
                     ));
                     continue;
@@ -418,8 +463,7 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
                     let arity = inner.len();
                     if shape_arities.contains(&arity) {
                         errors.push(format!(
-                            "entry {} declares two db.shape datoms of arity {arity} (at most one shape per arity, ADR-0036)",
-                            entry.head
+                            "entry {name} declares two db.shape datoms of arity {arity} (at most one shape per arity, ADR-0036)"
                         ));
                     } else {
                         shape_arities.push(arity);
@@ -434,13 +478,9 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
         for item in &entry.items {
             match item_head(&item.node) {
                 Some(h) if KNOWN_ITEMS.contains(&h.as_str()) || heads.contains(&h.as_str()) => {}
-                Some(h) => errors.push(format!(
-                    "entry {} uses unknown item head {}()",
-                    entry.head, h
-                )),
+                Some(h) => errors.push(format!("entry {name} uses unknown item head {h}()")),
                 None => errors.push(format!(
-                    "entry {} has an item that is not a box or clause",
-                    entry.head
+                    "entry {name} has an item that is not a box or clause"
                 )),
             }
         }
@@ -458,15 +498,13 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
             }
             if seen_db_id {
                 errors.push(format!(
-                    "entry {} carries two db.id items (at most one)",
-                    entry.head
+                    "entry {name} carries two db.id items (at most one)"
                 ));
             }
             seen_db_id = true;
             if args.len() != 1 || !matches!(&args[0].node, Ast::Str(_)) {
                 errors.push(format!(
-                    "entry {}'s db.id takes exactly one string (the uuid in canonical form)",
-                    entry.head
+                    "entry {name}'s db.id takes exactly one string (the uuid in canonical form)"
                 ));
             }
         }
@@ -482,31 +520,25 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
             }
             for ident in box_heads_in(std::slice::from_ref(item)) {
                 if !heads.contains(&ident.as_str()) {
-                    errors.push(format!(
-                        "entry {} references undefined ident {}()",
-                        entry.head, ident
-                    ));
+                    errors.push(format!("entry {name} references undefined ident {ident}()"));
                 }
             }
         }
     }
 
     // 4. db.type membership closure, direct or through db.schema.extends.
+    // Anonymous entries never key these maps meaningfully (the lookups are
+    // by named entity), so they fold under the empty-string key.
     let mut direct_schemas: HashMap<&str, Vec<String>> = HashMap::new();
     let mut extends_edges: HashMap<&str, Vec<String>> = HashMap::new();
     for entry in entries {
+        let key = entry.head.as_deref().unwrap_or("");
         for item in &entry.items {
             if let Ast::Box { head, items } = &item.node {
                 let refs = box_heads_in(items);
                 match head.as_str() {
-                    "db.schema" => direct_schemas
-                        .entry(entry.head.as_str())
-                        .or_default()
-                        .extend(refs),
-                    "db.schema.extends" => extends_edges
-                        .entry(entry.head.as_str())
-                        .or_default()
-                        .extend(refs),
+                    "db.schema" => direct_schemas.entry(key).or_default().extend(refs),
+                    "db.schema.extends" => extends_edges.entry(key).or_default().extend(refs),
                     _ => {}
                 }
             }
@@ -529,7 +561,7 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
         false
     };
     for name in TYPE_CAPABLE {
-        let entry = match entries.iter().find(|e| e.head == *name) {
+        let entry = match entries.iter().find(|e| e.head.as_deref() == Some(*name)) {
             Some(e) => e,
             None => {
                 errors.push(format!(
@@ -539,7 +571,9 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
             }
         };
         let empty: Vec<String> = Vec::new();
-        let schemas = direct_schemas.get(entry.head.as_str()).unwrap_or(&empty);
+        let schemas = direct_schemas
+            .get(entry.head.as_deref().unwrap_or(""))
+            .unwrap_or(&empty);
         if !schemas.iter().any(|s| reaches(s, "db.type")) {
             errors.push(format!(
                 "type-capable entity {name}() is not a member of db.type() (directly or via db.schema.extends)"
@@ -551,7 +585,7 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
 
     // 5. shape presence (minimal this pass)
     for name in MUST_HAVE_SHAPE {
-        let entry = match entries.iter().find(|e| e.head == *name) {
+        let entry = match entries.iter().find(|e| e.head.as_deref() == Some(*name)) {
             Some(e) => e,
             None => {
                 errors.push(format!("expected entry {name}() in glossary"));
@@ -576,6 +610,7 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
     // the check covers the declaration's shape only — nothing here rejects an
     // undeclared param attr or an undeclared morph attr.
     for entry in entries {
+        let name = entry_name(entry);
         for item in &entry.items {
             let Ast::Box { head, items } = &item.node else {
                 continue;
@@ -585,8 +620,7 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
             }
             let [only] = items.as_slice() else {
                 errors.push(format!(
-                    "entry {}'s ui.view.param item must carry exactly one value (the declaration box)",
-                    entry.head
+                    "entry {name}'s ui.view.param item must carry exactly one value (the declaration box)"
                 ));
                 continue;
             };
@@ -596,15 +630,13 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
             } = &only.node
             else {
                 errors.push(format!(
-                    "entry {}'s ui.view.param value must be a ui.view.param(attr) / ui.view.param(attr, default) box",
-                    entry.head
+                    "entry {name}'s ui.view.param value must be a ui.view.param(attr) / ui.view.param(attr, default) box"
                 ));
                 continue;
             };
             if decl_head != "ui.view.param" || decl_args.is_empty() || decl_args.len() > 2 {
                 errors.push(format!(
-                    "entry {}'s ui.view.param value must be a ui.view.param(attr) / ui.view.param(attr, default) box (got {}() with {} items)",
-                    entry.head,
+                    "entry {name}'s ui.view.param value must be a ui.view.param(attr) / ui.view.param(attr, default) box (got {}() with {} items)",
                     decl_head,
                     decl_args.len()
                 ));
@@ -616,15 +648,13 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
             } = &decl_args[0].node
             else {
                 errors.push(format!(
-                    "entry {}'s ui.view.param attr slot must be a 0-item box naming the param attr",
-                    entry.head
+                    "entry {name}'s ui.view.param attr slot must be a 0-item box naming the param attr"
                 ));
                 continue;
             };
             if !attr_args.is_empty() {
                 errors.push(format!(
-                    "entry {}'s ui.view.param names {}() with arguments (the attr slot is a 0-item box)",
-                    entry.head, attr_head
+                    "entry {name}'s ui.view.param names {attr_head}() with arguments (the attr slot is a 0-item box)"
                 ));
                 continue;
             }
@@ -632,8 +662,7 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
             let schemas = direct_schemas.get(attr_head.as_str()).unwrap_or(&empty);
             if !schemas.iter().any(|s| reaches(s, "db.attr")) {
                 errors.push(format!(
-                    "entry {}'s ui.view.param names {}(), which is not a member of db.attr() (directly or via db.schema.extends)",
-                    entry.head, attr_head
+                    "entry {name}'s ui.view.param names {attr_head}(), which is not a member of db.attr() (directly or via db.schema.extends)"
                 ));
             }
         }
@@ -1048,6 +1077,81 @@ mod tests {
             ")\n",
         )));
         assert!(validate(&es).is_ok(), "{:?}", validate(&es));
+    }
+
+    #[test]
+    fn anonymous_entries_validate() {
+        // ADR-0109: the top-level bare map/set literal is an entry — a
+        // headless `Entry` whose items are the attrs, pinned by its `db.id`.
+        // Parse: key-only items land as items, the head is None.
+        let es = entries(concat!(
+            "{\n",
+            "    db.id(\"01a23790-0000-7000-8000-0000000000b1\")\n",
+            "    db.doc(\"an instance datum\")\n",
+            "    some.attr(42)\n",
+            "}\n",
+        ));
+        assert_eq!(es.len(), 1);
+        assert_eq!(es[0].head, None);
+        assert_eq!(es[0].items.len(), 3);
+
+        // db.doc is optional on anonymous entries — instance data wherever
+        // it appears (the fence path validates with db.doc required, the
+        // headless form exempt).
+        let mut all = infra();
+        all.extend(entries(concat!(
+            "some.attr(db.doc(\"an attr\") db.schema(db.attr()))\n",
+            "{\n",
+            "    db.id(\"01a23790-0000-7000-8000-0000000000b2\")\n",
+            "    some.attr(42)\n",
+            "}\n",
+        )));
+        assert!(validate(&all).is_ok(), "{:?}", validate(&all));
+
+        // A `=>` pair item is rejected at parse — an entry is a set of
+        // attrs; a mixed form would make the brace's reading ambiguous.
+        let errs = parse_entries("{ a => b }").unwrap_err();
+        assert!(
+            errs.iter().any(|e| e.message.contains("key-only")),
+            "{errs:?}"
+        );
+
+        // The item-head and ident-resolution rules carry over: an unknown
+        // item head and an undefined reference both fail, diagnosed against
+        // the anonymous-entry placeholder.
+        let mut all = infra();
+        all.extend(entries(
+            "{ db.id(\"01a23790-0000-7000-8000-0000000000b3\") db.bogus(\"y\") }\n",
+        ));
+        let errs = validate(&all).unwrap_err();
+        assert!(errs.contains("unknown item head db.bogus"), "{errs}");
+        let mut all = infra();
+        all.extend(entries(
+            "{ db.id(\"01a23790-0000-7000-8000-0000000000b4\") db.doc(\"x\") ghost() }\n",
+        ));
+        let errs = validate(&all).unwrap_err();
+        assert!(errs.contains("undefined ident ghost"), "{errs}");
+
+        // db.id keeps its shape check (at most one, exactly one string).
+        let mut all = infra();
+        all.extend(entries(concat!(
+            "{ db.id(\"01a23790-0000-7000-8000-0000000000b5\") db.id(\"01a23790-0000-7000-8000-0000000000b6\") }\n",
+        )));
+        let errs = validate(&all).unwrap_err();
+        assert!(errs.contains("two db.id items"), "{errs}");
+
+        // Clause items compile-shape fine: an anonymous clause is the
+        // `predicate` attr (the item compiler is head-agnostic, ADR-0109).
+        let mut all = infra();
+        all.extend(entries(concat!(
+            "predicate(db.doc(\"a predicate\") db.schema(db.attr()))\n",
+            "ok(db.doc(\"ok\") db.schema(predicate()))\n",
+            "{\n",
+            "    db.id(\"01a23790-0000-7000-8000-0000000000b7\")\n",
+            "    [out]:: ok(out) end\n",
+            "}\n",
+        )));
+        assert!(validate(&all).is_ok(), "{:?}", validate(&all));
     }
 
     #[test]

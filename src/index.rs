@@ -602,7 +602,7 @@ b(
         let loader = crate::validator::parse_entries(&src).expect("glossary parses");
         assert_eq!(index.heads.len(), loader.len());
         for (head, entry) in index.heads.iter().zip(&loader) {
-            assert_eq!(head.name, entry.head);
+            assert_eq!(Some(head.name.clone()), entry.head);
             assert!(head.span.start < head.span.end);
             // every head name span actually reads the head name out of the
             // source — the byte math is honest even for stropped heads

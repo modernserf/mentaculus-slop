@@ -3497,7 +3497,7 @@ demo.source.specimen(
     db.attr.type(string())
 )
 
-demo.morph.graphics.source(
+{
     db.id("01a2335b-b101-72f1-b647-74d3d58e5b83")
     db.schema(ui.morph())
     ui.morph.view(db.entity())
@@ -3505,13 +3505,13 @@ demo.morph.graphics.source(
     ui.morph.size(size(240.0, 80.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(demo.source.specimen())
-)
+}
 
 // The toggle: a standard button carrying the view-toggle command complete
 // (no subject slot -- the target is named). Clicking flips the query morph
 // between its listing and its source table; the command stamps the
 // transaction, so the flip is undoable and auditable like any command.
-demo.morph.graphics.toggle(
+{
     db.id("01a2336d-b912-72f5-8d2e-01e6d0084e5b")
     db.schema(ui.morph())
     ui.morph.view(db.command())
@@ -3526,7 +3526,7 @@ demo.morph.graphics.toggle(
         )
     )
     db.command.label("toggle")
-)
+}
 
 demo.morph.chrome(
     db.id("01a22e1e-620a-71c2-9aed-13594b5eb956")
@@ -3740,7 +3740,7 @@ demo.board.gallery.button(
     test.screenshot("docs/screenshots/gallery/button.png")
 )
 
-demo.morph.gallery.button.caption(
+{
     db.id("01a2378e-0000-7000-8000-0000000000b1")
     db.doc([
         text.para([
@@ -3775,9 +3775,9 @@ demo.morph.gallery.button.caption(
             " key, captureless and dithered."
         ])
     ])
-)
+}
 
-demo.morph.gallery.button.labeled(
+{
     db.id("01a2378e-0000-7000-8000-0000000000c1")
     db.doc([
         text.para([
@@ -3795,9 +3795,9 @@ demo.morph.gallery.button.labeled(
     ui.morph.parent(demo.board.gallery.button())
     ui.morph.value(ui.screen.navigate(demo.board.text(), {}))
     db.command.label("text")
-)
+}
 
-demo.morph.gallery.button.fallback(
+{
     db.id("01a2378e-0000-7000-8000-0000000000c2")
     db.doc([
         text.para([
@@ -3814,9 +3814,9 @@ demo.morph.gallery.button.fallback(
     ui.morph.size(size(160.0, 40.0))
     ui.morph.parent(demo.board.gallery.button())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
-)
+}
 
-demo.morph.gallery.button.wide(
+{
     db.id("01a2378e-0000-7000-8000-0000000000c3")
     db.doc([
         text.para([
@@ -3832,9 +3832,9 @@ demo.morph.gallery.button.wide(
     ui.morph.parent(demo.board.gallery.button())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
     db.command.label("a wider button")
-)
+}
 
-demo.morph.gallery.button.mini(
+{
     db.id("01a252cc-43ed-712f-920b-26e6039a7041")
     db.schema(ui.morph())
     ui.morph.view(db.command())
@@ -3844,9 +3844,9 @@ demo.morph.gallery.button.mini(
     ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
     db.command.label("tiny button")
     db.command.button_style(ui.button.mini())
-)
+}
 
-demo.morph.gallery.button.toggle(
+{
     db.id("01a2539c-3efa-71bd-8f29-7620ded4fbc5")
     db.doc([
         text.para([
@@ -3874,9 +3874,9 @@ demo.morph.gallery.button.toggle(
         ui.button.toggled() => ok()
     })
     demo.gallery.preset.label("select")
-)
+}
 
-demo.morph.gallery.button.disabled(
+{
     db.id("01a2539c-3efa-71bd-8f29-76217b6f0edd")
     db.doc([
         text.para([
@@ -3903,7 +3903,7 @@ demo.morph.gallery.button.disabled(
         ui.button.width() => 80.0
     })
     demo.gallery.preset.label("disabled")
-)
+}
 
 demo.board.gallery.doc(
     db.id("01a2378f-0000-7000-8000-0000000000a1")
@@ -3923,7 +3923,7 @@ demo.board.gallery.doc(
     test.screenshot("docs/screenshots/gallery/doc.png")
 )
 
-demo.morph.gallery.doc.caption(
+{
     db.id("01a2378f-0000-7000-8000-0000000000b1")
     db.doc([
         text.para([
@@ -3943,9 +3943,9 @@ demo.morph.gallery.doc.caption(
             " block list. Each document beside and below is one stored variant: the markup roles, and one long paragraph at the wrap rule's mercy."
         ])
     ])
-)
+}
 
-demo.morph.gallery.doc.roles(
+{
     db.id("01a2378f-0000-7000-8000-0000000000b2")
     db.doc([
         text.para([
@@ -3987,9 +3987,9 @@ demo.morph.gallery.doc.roles(
             "."
         ])
     ])
-)
+}
 
-demo.morph.gallery.doc.wrap(
+{
     db.id("01a2378f-0000-7000-8000-0000000000b3")
     db.doc([
         text.para([
@@ -4008,9 +4008,9 @@ demo.morph.gallery.doc.wrap(
             "One long paragraph, wrapped: documents lay their blocks out at the morph's measured width, greedy over the concatenated text, re-merging same-role fragments per line -- the same published functions the view code computes layout from, so a golden tests exactly the claim the view relies on."
         ])
     ])
-)
+}
 
-demo.morph.gallery.doc.styled(
+{
     db.id("01a24ebb-7514-756e-b223-5612b4413524")
     db.doc([
         text.para([
@@ -4036,7 +4036,7 @@ demo.morph.gallery.doc.styled(
             " argument from the default."
         ])
     ])
-)
+}
 
 demo.board.gallery.query(
     db.id("01a2378f-0000-7000-8000-0000000000a2")
@@ -4052,7 +4052,7 @@ demo.board.gallery.query(
     test.screenshot("docs/screenshots/gallery/query.png")
 )
 
-demo.morph.gallery.query.caption(
+{
     db.id("01a2378f-0000-7000-8000-0000000000b5")
     db.doc([
         text.para([
@@ -4072,9 +4072,9 @@ demo.morph.gallery.query.caption(
             "). Its rows here are this board's own morphs; the three listings below differ only in their stored params."
         ])
     ])
-)
+}
 
-demo.morph.gallery.query.card.a(
+{
     db.id("01a2378f-0000-7000-8000-0000000000b6")
     db.doc("alpha")
     db.schema(ui.morph())
@@ -4083,9 +4083,9 @@ demo.morph.gallery.query.card.a(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.gallery.query())
     ui.morph.value("alpha")
-)
+}
 
-demo.morph.gallery.query.card.b(
+{
     db.id("01a2378f-0000-7000-8000-0000000000b7")
     db.doc("beta")
     db.schema(ui.morph())
@@ -4094,9 +4094,9 @@ demo.morph.gallery.query.card.b(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.gallery.query())
     ui.morph.value("beta")
-)
+}
 
-demo.morph.gallery.query.default(
+{
     db.id("01a2378f-0000-7000-8000-0000000000b8")
     db.doc([
         text.para([
@@ -4111,9 +4111,9 @@ demo.morph.gallery.query.default(
     ui.morph.size(size(240.0, 96.0))
     ui.morph.parent(demo.board.gallery.query())
     ui.morph.value(demo.board_morphs.query(demo.board.gallery.query()))
-)
+}
 
-demo.morph.gallery.query.filtered(
+{
     db.id("01a2378f-0000-7000-8000-0000000000b9")
     db.doc([
         text.para([
@@ -4134,9 +4134,9 @@ demo.morph.gallery.query.filtered(
     ui.morph.value(demo.board_morphs.query(demo.board.gallery.query()))
     db.query.label(demo.query.label_value())
     db.query.filter(demo.query.labeled())
-)
+}
 
-demo.morph.gallery.query.limited(
+{
     db.id("01a2378f-0000-7000-8000-0000000000c1")
     db.doc([
         text.para([
@@ -4154,7 +4154,7 @@ demo.morph.gallery.query.limited(
     db.query.label(demo.query.label_value())
     db.query.filter(demo.query.labeled())
     db.query.limit(1)
-)
+}
 
 demo.board.gallery.source(
     db.id("01a2378f-0000-7000-8000-0000000000a3")
@@ -4170,7 +4170,7 @@ demo.board.gallery.source(
     test.screenshot("docs/screenshots/gallery/source.png")
 )
 
-demo.morph.gallery.source.caption(
+{
     db.id("01a2378f-0000-7000-8000-0000000000c3")
     db.doc([
         text.para([
@@ -4188,9 +4188,9 @@ demo.morph.gallery.source.caption(
             "The standard table view. A 0-item box is the entity; a completed box names the vocabulary that produced it -- the two forms side by side below."
         ])
     ])
-)
+}
 
-demo.morph.gallery.source.entity(
+{
     db.id("01a2378f-0000-7000-8000-0000000000c4")
     db.doc([
         text.para([
@@ -4205,9 +4205,9 @@ demo.morph.gallery.source.entity(
     ui.morph.size(size(240.0, 96.0))
     ui.morph.parent(demo.board.gallery.source())
     ui.morph.value(demo.source.specimen())
-)
+}
 
-demo.morph.gallery.source.qbox(
+{
     db.id("01a2378f-0000-7000-8000-0000000000c5")
     db.doc([
         text.para([
@@ -4220,7 +4220,7 @@ demo.morph.gallery.source.qbox(
     ui.morph.size(size(240.0, 96.0))
     ui.morph.parent(demo.board.gallery.source())
     ui.morph.value(demo.board_morphs.query(demo.board.gallery.source()))
-)
+}
 
 demo.board.gallery.repl(
     db.id("01a2378f-0000-7000-8000-0000000000a4")
@@ -4236,7 +4236,7 @@ demo.board.gallery.repl(
     test.screenshot("docs/screenshots/gallery/repl.png")
 )
 
-demo.morph.gallery.repl.caption(
+{
     db.id("01a2378f-0000-7000-8000-0000000000c7")
     db.doc([
         text.para([
@@ -4256,12 +4256,12 @@ demo.morph.gallery.repl.caption(
             "). To the right is a session mid-conversation -- the transcript a few entries deep; below, the fresh session the shell starts from."
         ])
     ])
-)
+}
 
 // The galleries' ways in: one button per host board, the components'
 // catalog one click from where each component is used.
 
-demo.morph.text.gallery(
+{
     db.id("01a2378f-0000-7000-8000-0000000000d3")
     db.doc([
         text.para([
@@ -4275,9 +4275,9 @@ demo.morph.text.gallery(
     ui.morph.parent(demo.board.text())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.doc(), {}))
     db.command.label("docs")
-)
+}
 
-demo.morph.graphics.gallery.queries(
+{
     db.id("01a2378f-0000-7000-8000-0000000000d4")
     db.doc([
         text.para([
@@ -4291,9 +4291,9 @@ demo.morph.graphics.gallery.queries(
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.query(), {}))
     db.command.label("queries")
-)
+}
 
-demo.morph.graphics.gallery.sources(
+{
     db.id("01a2378f-0000-7000-8000-0000000000d5")
     db.doc([
         text.para([
@@ -4307,7 +4307,7 @@ demo.morph.graphics.gallery.sources(
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.source(), {}))
     db.command.label("sources")
-)
+}
 
 // The repl gallery's in-progress session: a second session entity whose
 // transcript is seeded seed-once like every demo entry -- the bind-and-query
@@ -4346,77 +4346,77 @@ demo.repl.session.live(
     repl.session.seq(8)
 )
 
-demo.repl.entry.live.1(
+{
     db.id("01a23790-0000-7000-8000-0000000000b1")
     db.schema(repl.entry())
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(1)
     repl.entry.kind(repl.entry.input())
     repl.entry.value("x = 1, y = x + 2")
-)
+}
 
-demo.repl.entry.live.2(
+{
     db.id("01a23790-0000-7000-8000-0000000000b2")
     db.schema(repl.entry())
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(2)
     repl.entry.kind(repl.entry.output())
     repl.entry.value({"x" => 1, "y" => 3})
-)
+}
 
-demo.repl.entry.live.3(
+{
     db.id("01a23790-0000-7000-8000-0000000000b3")
     db.schema(repl.entry())
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(3)
     repl.entry.kind(repl.entry.input())
     repl.entry.value("xs = [val for range.to(val, 0, 10)]")
-)
+}
 
-demo.repl.entry.live.4(
+{
     db.id("01a23790-0000-7000-8000-0000000000b4")
     db.schema(repl.entry())
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(4)
     repl.entry.kind(repl.entry.output())
     repl.entry.value({"xs" => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]})
-)
+}
 
-demo.repl.entry.live.5(
+{
     db.id("01a23790-0000-7000-8000-0000000000b5")
     db.schema(repl.entry())
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(5)
     repl.entry.kind(repl.entry.input())
     repl.entry.value("list.length(len, xs)")
-)
+}
 
-demo.repl.entry.live.6(
+{
     db.id("01a23790-0000-7000-8000-0000000000b6")
     db.schema(repl.entry())
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(6)
     repl.entry.kind(repl.entry.output())
     repl.entry.value({"len" => 10, "xs" => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]})
-)
+}
 
-demo.repl.entry.live.7(
+{
     db.id("01a23790-0000-7000-8000-0000000000b7")
     db.schema(repl.entry())
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(7)
     repl.entry.kind(repl.entry.input())
     repl.entry.value("list.length(0, xs)")
-)
+}
 
-demo.repl.entry.live.8(
+{
     db.id("01a23790-0000-7000-8000-0000000000b8")
     db.schema(repl.entry())
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(8)
     repl.entry.kind(repl.entry.output())
     repl.entry.value(fail())
-)
+}
 
 demo.morph.gallery.repl.fresh(
     db.id("01a2378f-0000-7000-8000-0000000000ca")
@@ -4487,7 +4487,7 @@ demo.board.gallery.views(
     test.screenshot("docs/screenshots/gallery/views.png")
 )
 
-demo.morph.gallery.views.caption(
+{
     db.id("01a23791-0000-7000-8000-0000000000b1")
     db.doc([
         text.para([
@@ -4511,9 +4511,9 @@ demo.morph.gallery.views.caption(
             "). The live originals are on the board you came from."
         ])
     ])
-)
+}
 
-demo.morph.gallery.views.card.narrow(
+{
     db.id("01a23791-0000-7000-8000-0000000000b2")
     db.doc([
         text.para([
@@ -4526,9 +4526,9 @@ demo.morph.gallery.views.card.narrow(
     ui.morph.size(size(120.0, 160.0))
     ui.morph.parent(demo.board.gallery.views())
     ui.morph.value("primitives")
-)
+}
 
-demo.morph.gallery.views.card.standard(
+{
     db.id("01a23791-0000-7000-8000-0000000000b3")
     db.doc([
         text.para([
@@ -4541,9 +4541,9 @@ demo.morph.gallery.views.card.standard(
     ui.morph.size(size(200.0, 160.0))
     ui.morph.parent(demo.board.gallery.views())
     ui.morph.value("primitives")
-)
+}
 
-demo.morph.gallery.views.card.wide(
+{
     db.id("01a23791-0000-7000-8000-0000000000b4")
     db.doc([
         text.para([
@@ -4556,9 +4556,9 @@ demo.morph.gallery.views.card.wide(
     ui.morph.size(size(320.0, 96.0))
     ui.morph.parent(demo.board.gallery.views())
     ui.morph.value("primitives")
-)
+}
 
-demo.morph.gallery.views.label.standard(
+{
     db.id("01a23791-0000-7000-8000-0000000000b5")
     db.doc([
         text.para([
@@ -4573,9 +4573,9 @@ demo.morph.gallery.views.label.standard(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.gallery.views())
     ui.morph.value("a morph")
-)
+}
 
-demo.morph.gallery.views.label.clipped(
+{
     db.id("01a23791-0000-7000-8000-0000000000b6")
     db.doc([
         text.para([
@@ -4590,9 +4590,9 @@ demo.morph.gallery.views.label.clipped(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.gallery.views())
     ui.morph.value("a rather long label")
-)
+}
 
-demo.morph.gallery.views.shape.alpha(
+{
     db.id("01a23791-0000-7000-8000-0000000000b7")
     db.doc([
         text.para([
@@ -4607,9 +4607,9 @@ demo.morph.gallery.views.shape.alpha(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.gallery.views())
     ui.morph.value("alpha")
-)
+}
 
-demo.morph.gallery.views.shape.beta(
+{
     db.id("01a23791-0000-7000-8000-0000000000b8")
     db.doc([
         text.para([
@@ -4622,9 +4622,9 @@ demo.morph.gallery.views.shape.beta(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.gallery.views())
     ui.morph.value("beta")
-)
+}
 
-demo.morph.graphics.gallery.views(
+{
     db.id("01a23791-0000-7000-8000-0000000000d1")
     db.doc([
         text.para([
@@ -4638,7 +4638,7 @@ demo.morph.graphics.gallery.views(
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.views(), {}))
     db.command.label("views")
-)
+}
 
 // ---- The test gallery (ADR-0071): the standard test view's catalog page --
 // the specimen's own tests running live in the view, reached from home.
@@ -4692,7 +4692,7 @@ demo.board.gallery.test(
     test.screenshot("docs/screenshots/gallery/test.png")
 )
 
-demo.morph.gallery.test.caption(
+{
     db.id("01a23f14-56ac-7537-adc3-d4b1be519045")
     db.doc([
         text.para([
@@ -4716,9 +4716,9 @@ demo.morph.gallery.test.caption(
             ") -- a failing row grows a second band carrying the failure detail."
         ])
     ])
-)
+}
 
-demo.morph.gallery.test.specimen(
+{
     db.id("01a23f14-56ac-7537-adc3-d4b2c66c1cd2")
     db.doc([
         text.para([
@@ -4737,7 +4737,7 @@ demo.morph.gallery.test.specimen(
     ui.morph.size(size(200.0, 96.0))
     ui.morph.parent(demo.board.gallery.test())
     ui.morph.value(demo.test.specimen())
-)
+}
 
 // The editors gallery: the same example entity walked through its four
 // presentations -- the value's source text (value), the editable
@@ -4780,7 +4780,7 @@ demo.editors.specimen(
     ui.morph.view(demo.shape())
 )
 
-demo.morph.gallery.editors.caption(
+{
     db.id("01a2400a-0000-7000-8000-0000000000f2")
     db.doc([
         text.para([
@@ -4821,7 +4821,7 @@ demo.morph.gallery.editors.caption(
             " -- three datoms, shown read-only and editable."
         ])
     ])
-)
+}
 
 demo.morph.gallery.editors.value(
     db.id("01a2400a-0000-7000-8000-0000000000f3")
@@ -4834,7 +4834,7 @@ demo.morph.gallery.editors.value(
     ui.morph.value(demo.editors.specimen())
 )
 
-demo.morph.gallery.editors.value.editor(
+{
     db.id("01a2400a-0000-7000-8000-0000000000f4")
     db.doc("value.editor: the same ref, editable")
     db.schema(ui.morph())
@@ -4843,9 +4843,9 @@ demo.morph.gallery.editors.value.editor(
     ui.morph.size(size(200.0, 22.0))
     ui.morph.parent(demo.board.gallery.editors())
     ui.morph.value(demo.editors.specimen())
-)
+}
 
-demo.morph.gallery.editors.entity.view(
+{
     db.id("01a2400a-0000-7000-8000-0000000000f5")
     db.doc("db.entity: the datom table")
     db.schema(ui.morph())
@@ -4854,9 +4854,9 @@ demo.morph.gallery.editors.entity.view(
     ui.morph.size(size(240.0, 92.0))
     ui.morph.parent(demo.board.gallery.editors())
     ui.morph.value(demo.editors.specimen())
-)
+}
 
-demo.morph.gallery.editors.entity.editor(
+{
     db.id("01a2400a-0000-7000-8000-0000000000f6")
     db.doc("db.entity.editor: the rows, the bar")
     db.schema(ui.morph())
@@ -4865,9 +4865,9 @@ demo.morph.gallery.editors.entity.editor(
     ui.morph.size(size(320.0, 124.0))
     ui.morph.parent(demo.board.gallery.editors())
     ui.morph.value(demo.editors.specimen())
-)
+}
 
-demo.morph.gallery.editors.input.headline(
+{
     db.id("01a2400a-0000-7000-8000-0000000000f7")
     db.doc("ui.input.headline: the value line's face")
     ui.morph.view(demo.gallery.input())
@@ -4883,9 +4883,9 @@ demo.morph.gallery.editors.input.headline(
         )
     })
     demo.gallery.input.state(["headline", 8, 8])
-)
+}
 
-demo.morph.gallery.editors.input.body(
+{
     db.id("01a2400a-0000-7000-8000-0000000000f8")
     db.doc("ui.input.body: the rows' face")
     ui.morph.view(demo.gallery.input())
@@ -4901,9 +4901,9 @@ demo.morph.gallery.editors.input.body(
         )
     })
     demo.gallery.input.state(["body input", 4, 10])
-)
+}
 
-demo.morph.gallery.editors.input.disabled(
+{
     db.id("01a2400a-0000-7000-8000-0000000000f9")
     db.doc("ui.input.body, disabled: absent events")
     ui.morph.view(demo.gallery.input())
@@ -4916,7 +4916,7 @@ demo.morph.gallery.editors.input.disabled(
         ui.input.width() => 320.0
     })
     demo.gallery.input.state(["disabled", 0, 0])
-)
+}
 
 // The values gallery: the universal value view's catalog page -- the value
 // kinds as static variants, and the live specimen (the board's own stored
@@ -4946,7 +4946,7 @@ demo.board.gallery.value(
     test.screenshot("docs/screenshots/gallery/value.png")
 )
 
-demo.morph.gallery.value.caption(
+{
     db.id("01a2416c-8708-76d5-9224-13998cccfc69")
     db.doc("caption")
     db.schema(ui.morph())
@@ -4960,9 +4960,9 @@ demo.morph.gallery.value.caption(
             "The universal value view: any value as one line of canonical source text -- the fallback every value carries. The kinds at the right; below, the live specimen and the select that walks it through its three presentations."
         ])
     ])
-)
+}
 
-demo.morph.gallery.value.string(
+{
     db.id("01a2416c-8708-76d5-9224-139a484a491a")
     db.doc("string")
     db.schema(ui.morph())
@@ -4971,9 +4971,9 @@ demo.morph.gallery.value.string(
     ui.morph.size(size(240.0, 40.0))
     ui.morph.parent(demo.board.gallery.value())
     ui.morph.value("just a string")
-)
+}
 
-demo.morph.gallery.value.list(
+{
     db.id("01a2416c-8708-76d5-9224-139bb7bd4b41")
     db.doc("list")
     db.schema(ui.morph())
@@ -4982,9 +4982,9 @@ demo.morph.gallery.value.list(
     ui.morph.size(size(240.0, 40.0))
     ui.morph.parent(demo.board.gallery.value())
     ui.morph.value([1, 2, 3])
-)
+}
 
-demo.morph.gallery.value.map(
+{
     db.id("01a2416c-8708-76d5-9224-139c05579179")
     db.doc("map")
     db.schema(ui.morph())
@@ -4993,7 +4993,7 @@ demo.morph.gallery.value.map(
     ui.morph.size(size(240.0, 40.0))
     ui.morph.parent(demo.board.gallery.value())
     ui.morph.value({1 => 10, 2 => 20})
-)
+}
 
 demo.morph.gallery.value.specimen(
     db.id("01a2416c-8708-76d5-9224-139d633aa836")
@@ -5032,7 +5032,7 @@ demo.morph.gallery.value.select.entity(
     db.command.label("entity")
 )
 
-demo.morph.gallery.value.select.query(
+{
     db.id("01a2416c-8708-76d5-9224-13a01988ef95")
     db.doc("query button")
     db.schema(ui.morph())
@@ -5044,7 +5044,7 @@ demo.morph.gallery.value.select.query(
         demo.view.set(demo.morph.gallery.value.specimen(), db.query())
     )
     db.command.label("query")
-)
+}
 
 demo.morph.graphics.gallery.values(
     db.id("01a2416c-8708-76d5-9224-13a12454878a")
@@ -5626,7 +5626,7 @@ demo.morph.graphics.bitmap.editor(
     demo.bitmap.editor.tool(demo.bitmap.editor.tool.ink())
 )
 
-demo.morph.graphics.bitmap.toggle(
+{
     db.id("01a242ba-0fa9-7197-b59b-61c4e6272bec")
     db.doc([
         text.para([
@@ -5642,7 +5642,7 @@ demo.morph.graphics.bitmap.toggle(
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(demo.bitmap.editor.toggle(demo.morph.graphics.bitmap.editor()))
     db.command.label("tool")
-)
+}
 
 demo.morph.graphics.bitmap(
     db.id("01a242ba-0fa9-7197-b59b-61c5d153442f")
@@ -5701,7 +5701,7 @@ demo.board.gallery.embeds.pan(
     test.screenshot("docs/screenshots/gallery/embed-pan.png")
 )
 
-demo.morph.gallery.embeds.caption(
+{
     db.id("01a257a1-0000-7000-8000-0000000000e3")
     db.doc("caption")
     db.schema(ui.morph())
@@ -5722,9 +5722,9 @@ demo.morph.gallery.embeds.caption(
             "The sub-board's morphs keep their parent; select mode recurses (rings, press-select, drag), and a drag across the window boundary re-parents with the position converted."
         ])
     ])
-)
+}
 
-demo.morph.gallery.embeds.specimen(
+{
     db.id("01a257a1-0000-7000-8000-0000000000e4")
     db.doc([
         text.para([
@@ -5737,9 +5737,9 @@ demo.morph.gallery.embeds.specimen(
     ui.morph.size(size(240.0, 200.0))
     ui.morph.parent(demo.board.gallery.embeds())
     ui.morph.value(demo.board.gallery.value())
-)
+}
 
-demo.morph.gallery.embeds.cycle(
+{
     db.id("01a257a1-0000-7000-8000-0000000000e5")
     db.doc([
         text.para([
@@ -5752,9 +5752,9 @@ demo.morph.gallery.embeds.cycle(
     ui.morph.size(size(240.0, 140.0))
     ui.morph.parent(demo.board.gallery.embeds())
     ui.morph.value(demo.board.gallery.embeds())
-)
+}
 
-demo.morph.gallery.embeds.pan.window(
+{
     db.id("01a257a1-0000-7000-8000-0000000000e6")
     db.doc("the panned state's window")
     db.schema(ui.morph())
@@ -5764,9 +5764,9 @@ demo.morph.gallery.embeds.pan.window(
     ui.morph.parent(demo.board.gallery.embeds.pan())
     ui.morph.value(demo.board.gallery.value())
     ui.board.viewport(point(48.0, 28.0))
-)
+}
 
-demo.morph.graphics.gallery.embeds(
+{
     db.id("01a257a1-0000-7000-8000-0000000000e7")
     db.doc([
         text.para([
@@ -5780,7 +5780,7 @@ demo.morph.graphics.gallery.embeds(
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.embeds(), {}))
     db.command.label("embeds")
-)
+}
 
 // The bitmap gallery: the bitmap views' catalog page -- the specimen through
 // bitmap at its zoom variants (absent = 1, then 2 and 4), and the pixel
@@ -5805,7 +5805,7 @@ demo.board.gallery.bitmap(
     test.screenshot("docs/screenshots/gallery/bitmap.png")
 )
 
-demo.morph.gallery.bitmap.caption(
+{
     db.id("01a242d3-9644-7151-9726-f09aa380c4d0")
     db.doc([
         text.para([
@@ -5827,9 +5827,9 @@ demo.morph.gallery.bitmap.caption(
             ") is the editing surface: pencil strokes paint through the log, one command per newly-inked pixel."
         ])
     ])
-)
+}
 
-demo.morph.gallery.bitmap.zoom1(
+{
     db.id("01a242d3-9644-7151-9726-f09b38cdf132")
     db.doc([
         text.para([
@@ -5844,9 +5844,9 @@ demo.morph.gallery.bitmap.zoom1(
     ui.morph.size(size(32.0, 32.0))
     ui.morph.parent(demo.board.gallery.bitmap())
     ui.morph.value(demo.icon())
-)
+}
 
-demo.morph.gallery.bitmap.zoom2(
+{
     db.id("01a242d3-9644-7151-9726-f09c3ed89045")
     db.doc([
         text.para([
@@ -5862,9 +5862,9 @@ demo.morph.gallery.bitmap.zoom2(
     ui.morph.parent(demo.board.gallery.bitmap())
     ui.morph.value(demo.icon())
     bitmap.scale(2)
-)
+}
 
-demo.morph.gallery.bitmap.zoom4(
+{
     db.id("01a242d3-9644-7151-9726-f09d4434838d")
     db.doc([
         text.para([
@@ -5878,9 +5878,9 @@ demo.morph.gallery.bitmap.zoom4(
     ui.morph.parent(demo.board.gallery.bitmap())
     ui.morph.value(demo.icon())
     bitmap.scale(4)
-)
+}
 
-demo.morph.gallery.bitmap.editor(
+{
     db.id("01a242d3-9644-7151-9726-f09eee9323ac")
     db.doc([
         text.para([
@@ -5897,9 +5897,9 @@ demo.morph.gallery.bitmap.editor(
     ui.morph.value(demo.icon())
     demo.bitmap.editor.scale(8)
     demo.bitmap.editor.tool(demo.bitmap.editor.tool.ink())
-)
+}
 
-demo.morph.graphics.bitmap.gallery(
+{
     db.id("01a242d3-9644-7151-9726-f09fbcbf6591")
     db.doc([
         text.para([
@@ -5913,7 +5913,7 @@ demo.morph.graphics.bitmap.gallery(
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.bitmap(), {}))
     db.command.label("bitmaps")
-)
+}
 
 demo.board.gallery.pretty(
     db.id("01a243de-bed2-73ee-845e-564c943b25f3")
@@ -5933,7 +5933,7 @@ demo.board.gallery.pretty(
     test.screenshot("docs/screenshots/gallery/pretty.png")
 )
 
-demo.morph.gallery.pretty.caption(
+{
     db.id("01a243de-bed2-73ee-845e-564dce8fc0a9")
     db.doc([
         text.para([
@@ -5953,9 +5953,9 @@ demo.morph.gallery.pretty.caption(
             "The layout sibling of string.render: the canonical form, flat when it fits the caller-chosen style's measured width, one item per line at two-space indents otherwise. value consumes it at the frame's text width (w - 8.0)."
         ])
     ])
-)
+}
 
-demo.morph.gallery.pretty.list.flat(
+{
     db.id("01a243de-bed2-73ee-845e-564e03225713")
     db.doc("nested list, 280 wide -- flat")
     db.schema(ui.morph())
@@ -5964,9 +5964,9 @@ demo.morph.gallery.pretty.list.flat(
     ui.morph.size(size(280.0, 40.0))
     ui.morph.parent(demo.board.gallery.pretty())
     ui.morph.value([string.concat("alpha", "beta"), 42])
-)
+}
 
-demo.morph.gallery.pretty.list.three(
+{
     db.id("01a243de-bed2-73ee-845e-564ff2b8863b")
     db.doc("nested list, 164 wide -- the outer list breaks, its item fits")
     db.schema(ui.morph())
@@ -5975,9 +5975,9 @@ demo.morph.gallery.pretty.list.three(
     ui.morph.size(size(164.0, 56.0))
     ui.morph.parent(demo.board.gallery.pretty())
     ui.morph.value([string.concat("alpha", "beta"), 42])
-)
+}
 
-demo.morph.gallery.pretty.list.seven(
+{
     db.id("01a243de-bed2-73ee-845e-56501d2125bf")
     db.doc("nested list, 140 wide -- the item breaks in turn")
     db.schema(ui.morph())
@@ -5986,9 +5986,9 @@ demo.morph.gallery.pretty.list.seven(
     ui.morph.size(size(140.0, 112.0))
     ui.morph.parent(demo.board.gallery.pretty())
     ui.morph.value([string.concat("alpha", "beta"), 42])
-)
+}
 
-demo.morph.gallery.pretty.map.flat(
+{
     db.id("01a243de-bed2-73ee-845e-5651f5a5119d")
     db.doc("map, 240 wide -- flat")
     db.schema(ui.morph())
@@ -5997,9 +5997,9 @@ demo.morph.gallery.pretty.map.flat(
     ui.morph.size(size(240.0, 40.0))
     ui.morph.parent(demo.board.gallery.pretty())
     ui.morph.value({1 => string.concat("alpha", "beta"), 2 => 20})
-)
+}
 
-demo.morph.gallery.pretty.map.pairs(
+{
     db.id("01a243de-bed2-73ee-845e-5652726a3938")
     db.doc("map, 184 wide -- one pair per line, the pairs stay flat")
     db.schema(ui.morph())
@@ -6008,9 +6008,9 @@ demo.morph.gallery.pretty.map.pairs(
     ui.morph.size(size(184.0, 72.0))
     ui.morph.parent(demo.board.gallery.pretty())
     ui.morph.value({1 => string.concat("alpha", "beta"), 2 => 20})
-)
+}
 
-demo.morph.gallery.pretty.map.hang(
+{
     db.id("01a243de-bed2-73ee-845e-565399d69d3c")
     db.doc("map, 164 wide -- the wide pair's value hangs from the arrow")
     db.schema(ui.morph())
@@ -6019,9 +6019,9 @@ demo.morph.gallery.pretty.map.hang(
     ui.morph.size(size(164.0, 112.0))
     ui.morph.parent(demo.board.gallery.pretty())
     ui.morph.value({1 => string.concat("alpha", "beta"), 2 => 20})
-)
+}
 
-demo.morph.gallery.pretty.string.flat(
+{
     db.id("01a243de-bed2-73ee-845e-56547d5539f6")
     db.doc("long string, 240 wide -- flat")
     db.schema(ui.morph())
@@ -6030,9 +6030,9 @@ demo.morph.gallery.pretty.string.flat(
     ui.morph.size(size(240.0, 40.0))
     ui.morph.parent(demo.board.gallery.pretty())
     ui.morph.value("a very long string literal that cannot fit")
-)
+}
 
-demo.morph.gallery.pretty.string.clip(
+{
     db.id("01a243de-bed2-73ee-845e-5655cc1e943f")
     db.doc("long string, 160 wide -- tokens are atomic: overflow, the frame clips")
     db.schema(ui.morph())
@@ -6041,7 +6041,7 @@ demo.morph.gallery.pretty.string.clip(
     ui.morph.size(size(160.0, 40.0))
     ui.morph.parent(demo.board.gallery.pretty())
     ui.morph.value("a very long string literal that cannot fit")
-)
+}
 
 // The font gallery: the face views' catalog page -- both families through
 // the specimen view (the family's own self-presentation: the pangram
@@ -6131,7 +6131,7 @@ demo.morph.gallery.font.specimen.headline(
     ui.morph.value(font.headline())
 )
 
-demo.morph.gallery.font.specimen.body(
+{
     db.id("01a24ee1-d3b3-7749-bff1-5c8e964914b5")
     db.doc([
         text.para([
@@ -6146,7 +6146,7 @@ demo.morph.gallery.font.specimen.body(
     ui.morph.size(size(320.0, 56.0))
     ui.morph.parent(demo.board.gallery.font())
     ui.morph.value(font.body())
-)
+}
 
 demo.morph.gallery.font.table(
     db.id("01a24661-5df6-72dd-8e0f-903553ad9aae")

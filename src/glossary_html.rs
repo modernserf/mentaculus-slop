@@ -59,7 +59,7 @@ pub fn run(input: &str, output: &str) -> Result<String, String> {
 pub fn render_html(text: &str) -> Result<String, String> {
     let entries = parse_entries(text)
         .map_err(|errs| format!("{} parse error(s):\n  {}", errs.len(), format_errors(&errs)))?;
-    let names: HashSet<&str> = entries.iter().map(|e| e.head.as_str()).collect();
+    let names: HashSet<&str> = entries.iter().filter_map(|e| e.head.as_deref()).collect();
     let mut out = String::from(HTML_HEAD);
     for entry in &entries {
         render_entry(entry, &names, &mut out);
@@ -115,7 +115,7 @@ fn render_entry(entry: &crate::validator::Entry, names: &HashSet<&str>, out: &mu
                 // renderer fails the same way rather than guessing.
                 panic!(
                     "glossary render: entry {} has a non-attr item: {other:?}",
-                    entry.head
+                    crate::validator::entry_name(entry)
                 );
             }
         };
@@ -127,8 +127,15 @@ fn render_entry(entry: &crate::validator::Entry, names: &HashSet<&str>, out: &mu
         }
     }
 
-    out.push_str(&format!("<section id=\"{}\">\n", esc(&entry.head)));
-    out.push_str(&format!("<h1>{}</h1>\n", esc(&entry.head)));
+    // The renderer runs over the glossary (named entries only — the data
+    // files are not rendered), but the headless form is handled honestly:
+    // an anonymous entry renders under a placeholder anchor.
+    let name = entry
+        .head
+        .clone()
+        .unwrap_or_else(|| "<anonymous entry>".to_string());
+    out.push_str(&format!("<section id=\"{}\">\n", esc(&name)));
+    out.push_str(&format!("<h1>{}</h1>\n", esc(&name)));
     for (attr, values) in &attrs {
         render_attr(attr, values, names, out);
     }
@@ -668,10 +675,10 @@ int(db.doc("n"))
         // (the operator entities `<`/`<=` id as `&lt;`/`&lt;=`).
         assert_eq!(html.matches("<section ").count(), entries.len());
         for entry in &entries {
+            let name = crate::validator::entry_name(entry);
             assert!(
-                html.contains(&format!("<section id=\"{}\">", esc(&entry.head))),
-                "missing section for {}",
-                entry.head
+                html.contains(&format!("<section id=\"{}\">", esc(&name))),
+                "missing section for {name}"
             );
         }
 

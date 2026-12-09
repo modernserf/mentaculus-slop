@@ -37,7 +37,7 @@ Every source entry must carry a head ident today: `parse_entries` (`src/validato
 
 - **Is `db.id` required or optional on an anonymous entry?** Lean required, with `--mint` assigning ids — the ADR-0050 discipline needs no second id regime, and the alternatives (content-derived v5, mint-v7-at-load) either invent a new derivation rule or break reload idempotence.
 - **Clause items inside anonymous entries** (`[params]:: … end`, named clauses): the item compiler is head-agnostic, so allowing them is nearly free and lets a `db.command`-carrying datum be anonymous; v1 could also reject loudly. Lean: allow, since the compile path does not consult the entry head.
-- **Printer disposition:** the anonymous-entry form is *loader notation*, not a value notation — an unnamed entity still prints through the `<box:id>` placeholder, and `string.render` grows no entry-form renderer in v1. State this explicitly so the round-trip contract stays clean.
+- **Printer disposition:** the anonymous-entry form is _loader notation_, not a value notation — an unnamed entity still prints through the `<box:id>` placeholder, and `string.render` grows no entry-form renderer in v1. State this explicitly so the round-trip contract stays clean.
 - **`db.schema` on anonymous entries:** an ordinary optional attr (the example carries none); the validator's `db.shape`/schema-conformance machinery is out of scope here (question #17's remainder stands).
 
 ## Slices

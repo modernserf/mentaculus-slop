@@ -321,7 +321,7 @@ list = [x for try sleep(1000), x = 1 and x = 2 end]
 
 ### DB notation
 
-DB notation is a text format for initializing a database, using boxes for syntax.
+DB notation is a text format for initializing a database, using boxes for syntax. A top-level bare map/set literal is also an entry — the anonymous entry (ADR-0109), below.
 
 DB notation is used for the glossary entries (`docs/glossary.mnt`, the authoritative definitions data file).
 
@@ -412,6 +412,40 @@ Comprehensions inside clause items compile per their desugaring ([ADR-0014](adr/
 
 Splats inside clause items compile per their desugaring ([ADR-0013](adr/0013-splat-desugaring.md)), mirroring the interpreter's lowering shape-for-shape: `test.eq(5, @+(2, 3))` stores as the body `+(out, 2, 3)` then `test.eq(5, out)`, `out` a fresh unnamed var in the clause's scope shared by both slots. The splatted call is written without its output slot — `@predicate(args...)` supplies it as the first argument — and the hoist splices immediately before the enclosing predicate, sibling splats left-to-right and nested splats innermost-first; a splat in a parameter slot (`[out, @dbl(x)]:: … end`) fuses to the end of the stored body, the lowering's clause-head placement. A splat over a non-call fails the load (the lowering's `SplatNotACall`), so a splatted non-call never stores as silently-wrong data; failure and backtracking behavior of the stored form are by construction those of the desugared predicate sequence.
 
+### Anonymous entries
+
+Not every entry needs a name. Seed data whose ident nobody consumes — transcript entries read back by query over their attrs, glyph entities addressed by lookup — is spelled as the **anonymous entry** ([ADR-0109](adr/0109-anonymous-entries.md)): the top-level bare map/set literal, one entry per brace, each key-only item one attr datom:
+
+```
+{
+    db.id("01a23790-0000-7000-8000-0000000000b1")
+    db.schema(repl.entry())
+    repl.entry.session(live.session())
+    repl.entry.seq(1)
+    repl.entry.kind(repl.entry.input())
+    repl.entry.value("x = 1, y = x + 2")
+}
+```
+
+Produces the same `(entity, attr, value)` items a named entry would, minus the `db.ident` record:
+
+```
+(id, db.schema(), repl.entry())
+(id, repl.entry.session(), <live.session()>)
+(id, repl.entry.seq(), 1)
+(id, repl.entry.kind(), repl.entry.input())
+(id, repl.entry.value(), "x = 1, y = x + 2")
+```
+
+The rules, the named entry's carried over unchanged in kind:
+
+- **`db.id` is required** — the same reader-consumed pseudo-attr as on a named entry ([ADR-0050](adr/0050-storage-engine.md) decision 5): the source is the authoritative record of the id, consumed never stored, forbidden to collide. A brace without one has no reload identity and fails the load (`mentaculus mint <file>` assigns ids, inserting the `db.id` line just inside the `{`).
+- **No `db.ident` datom is emitted.** The entity is pinned by its id and referenced by lookup — query over its attrs, or reverse enumeration of ref values pointing at it — and never by name. Naming an anonymous entry is unspellable by construction: that is the feature. The `db.doc` attr stays optional (anonymous entries are instance data), and `db.schema` is an ordinary optional attr.
+- **Key-only items only.** A `=>` pair inside an anonymous entry is a load error, not datoms-of-something-else — an entry is a set of attrs, and mixed forms would make the brace's reading ambiguous. The same item grammar as the named box applies otherwise, clause literals included: an anonymous clause (`[out, n]:: … end`) is the `predicate` attr of the anonymous entity, a named one (`test():: … end`) its head's attr — the item compiler never consults the entry head.
+- **Reload is idempotent.** Re-loading keys on the pinned id and replaces the entity's attrs in one transaction (the `:load` discipline of [ADR-0048](adr/0048-code-in-db-landing.md) verbatim); an anonymous entry never mints at load.
+- **Loader notation, not value notation.** The form appears in files, `--mint`, and `:load` — never in `string.render` output: an unnamed entity still prints through the `<box:id>` placeholder (the round-trip contract's standing exemptions unchanged).
+- **The REPL boundary stands.** Top-level `{…}` in REPL input evaluates as a map/set value expression, as it always has; live writes go through `db.transact` (whether REPL input ever admits the entry form is [DESIGN.md](DESIGN.md) question #68).
+
 ## Invariants
 
 - Values never mutate; all observable state change goes through the database.
@@ -439,6 +473,7 @@ Splats inside clause items compile per their desugaring ([ADR-0013](adr/0013-spl
 - **Map unification**: **Resolved** ([ADR-0032](adr/0032-map-unification.md)). Maps unify — the ADR-0022(c) placeholder ratified as the rule: exact key sets (no subset matching — it would break symmetry and the relational reading), pairwise value unification, and keys that never bind — a bindable key on either side fails the match, extending ADR-0004's ground-at-insertion rationale (ordering stability, immutable key sets) to unification. Set members unify only with set members; a map against a non-map fails (a bare variable aside); key equality is the standard value ordering. Map patterns (ADR-0031) ride on this rule — tracked in [DESIGN.md](DESIGN.md) as question 31.
 - **Inline-clause free-variable capture**: **Resolved** ([ADR-0033](adr/0033-inline-clause-capture.md)). Anonymous clause literals capture lexically: a free name that resolves in the enclosing scope at lowering is captured as a (slot, caller term) pair — call time aliases slot and caller through ordinary call mechanics, so the collect/call alpha-renames need no skip set. Reads see the enclosing binding; writes are enumeration-local for the collect family (the subst restores per solution) and write through on direct calls. Named definitions and clause values are environment-free — the capture walk stops at a definition's boundary, and `apply` now calls clause values with bindings through the params only. The clause value serialization records the capture pairs (a third list item), so the DB round trip re-links them — the stdlib's derived list/map vocabulary can migrate into glossary clauses (follow-on work; the blocker is lifted) — tracked in [DESIGN.md](DESIGN.md) as question 57.
 - **Unhandled context**: decided in [ADR-0011](adr/0011-effects-and-cancellation.md): an uncaught `throw` or unmatched `use` bubbles to the root, failing the whole computation and tearing down all tasks; programs establish catch-all error boundaries at the top (tracked in [DESIGN.md](DESIGN.md) as question 22).
+- **Anonymous entries in the REPL**: **partially decided** ([ADR-0109](adr/0109-anonymous-entries.md), tracked in [DESIGN.md](DESIGN.md) as question 68) — the anonymous entry is file/`--mint`/`--load` notation; REPL input evaluates a top-level `{…}` as a map/set value expression (as it always has) and live writes stay `db.transact`, because retyping the literal as a define would silently change existing REPL semantics. Whether REPL input ever admits the entry form — and whether an anonymous entry could ever be minted at a live gesture (every entry needs a pinned id, so the gesture would mint-and-write one) — is decided with the first consumer that wants it.
 - **Splat predicate-lift operators**: decided in [ADR-0013](adr/0013-splat-desugaring.md): pure desugaring — `foo(1, 2, @bar(3, 4))` is exactly:
 
   ```

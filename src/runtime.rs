@@ -202,8 +202,8 @@ pub fn load_demo_text(m: &mut Machine, text: &str, force: bool) -> Result<bool, 
         Ok(summary) => {
             m.sync_ident_datoms();
             m.emit(format!(
-                "view runtime: demo data loaded ({} entities minted)\n",
-                summary.entities_minted
+                "view runtime: demo data loaded ({} entities minted, {} anonymous)\n",
+                summary.entities_minted, summary.entities_anonymous
             ));
             Ok(true)
         }

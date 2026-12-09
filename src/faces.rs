@@ -1035,7 +1035,7 @@ mod tests {
         for (head, id) in want {
             let entry = entries
                 .iter()
-                .find(|e| e.head == head)
+                .find(|e| e.head.as_deref() == Some(head))
                 .unwrap_or_else(|| panic!("glossary entry {head} missing"));
             let (source, _) = crate::glossary::extract_db_id(&entry.items)
                 .expect("db.id well-formed")

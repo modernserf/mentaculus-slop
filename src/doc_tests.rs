@@ -14,7 +14,7 @@
 //! - the glossary must lint and carry required vocabulary (`glossary_lint`,
 //!   `glossary_branching_terms`).
 
-use crate::ast::Ast;
+use crate::ast::{Ast, MapItem};
 use crate::interp::machine::Solution;
 use crate::parser::parse_top;
 use crate::render::Point;
@@ -683,13 +683,22 @@ fn parses_db_notation_examples() {
         "ll(\n    db.doc(\"Schema for linked-list cons cells and the empty list.\")\n    db.schema(db.schema())\n    db.schema(db.type())\n)\nll.cons(\n    db.schema(ll())\n    db.shape([t, ll(t)])\n)\nll.nil(\n    db.schema(ll())\n    db.shape([])\n)",
         // database.md: bytecode-cache derived-data entity (verbatim, ADR-0007)
         "my_function.bytecode(\n    db.doc(\"Compiled bytecode for my_function's source.\")\n    db.bytecode.source(\"sha-256-of-source\")\n    db.bytecode.compiler(\"mentaculum-compiler-0.1\")\n    db.bytecode.code(\"byte-bytes\")\n)",
+        // language.md § Anonymous entries (verbatim, ADR-0109): the
+        // top-level bare map/set literal, key-only items, pinned by db.id
+        "{\n    db.id(\"01a23790-0000-7000-8000-0000000000b1\")\n    db.schema(repl.entry())\n    repl.entry.session(live.session())\n    repl.entry.seq(1)\n    repl.entry.kind(repl.entry.input())\n    repl.entry.value(\"x = 1, y = x + 2\")\n}",
     ];
     for ex in examples {
         let ast =
             parse_top(ex).unwrap_or_else(|e| panic!("doc example failed to parse: {ex:?}\n{e:?}"));
         assert!(!ast.is_empty());
         for e in &ast {
-            assert!(matches!(e.node, Ast::Box { .. }), "top level must be boxes");
+            // a top-level entry: a named box, or the anonymous brace form
+            // (key-only items — a `=>` pair is not an entry item, ADR-0109)
+            assert!(
+                matches!(e.node, Ast::Box { .. })
+                    || matches!(&e.node, Ast::Map(items) if items.iter().all(|i| matches!(i.node, MapItem::Bare(_)))),
+                "top level must be entries"
+            );
         }
     }
 }
@@ -1682,7 +1691,7 @@ fn glossary_builtin_goal_marker_tracks_builtins() {
     let marked: Vec<&str> = entries
         .iter()
         .filter(|e| e.items.iter().any(|item| is_marker(item)))
-        .map(|e| e.head.as_str())
+        .filter_map(|e| e.head.as_deref())
         .collect();
     let builtins: Vec<&str> = crate::interp::builtins::HEAD_NAMES.to_vec();
 
@@ -1734,7 +1743,7 @@ fn glossary_builtin_goal_marker_tracks_builtins() {
         assert!(
             !also_predicate,
             "entity {}() declares db.schema(predicate()) alongside the predicate.builtin marker",
-            e.head
+            e.head.as_deref().unwrap_or("<anonymous>")
         );
     }
 
@@ -1742,7 +1751,7 @@ fn glossary_builtin_goal_marker_tracks_builtins() {
     // documented mechanism (db.schema.extends).
     let marker_schema = entries
         .iter()
-        .find(|e| e.head == "predicate.builtin")
+        .find(|e| e.head.as_deref() == Some("predicate.builtin"))
         .expect("glossary defines the predicate.builtin schema");
     assert!(
         marker_schema.items.iter().any(|item| matches!(

@@ -343,8 +343,8 @@ fn load_file(machine: &mut Machine, path: &str) -> Result<String, String> {
         }
     }
     Ok(format!(
-        "loaded {path}: {} entries, {} datoms, one transaction",
-        summary.entities_minted, summary.datoms_inserted
+        "loaded {path}: {} entries minted, {} anonymous, {} datoms, one transaction",
+        summary.entities_minted, summary.entities_anonymous, summary.datoms_inserted
     ))
 }
 
