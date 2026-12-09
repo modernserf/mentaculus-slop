@@ -42,3 +42,7 @@ This record's standing deferral — "the REPL's press arithmetic stays monospace
 ## Doc sync landed with this record
 
 DESIGN.md's ADR index and the glossary summary table's `ui.input.preset` row; browser.md's standard-editors paragraph and the REPL/session prose; WORKPLAN's unsequenced row; ADR-0082's amendment note closing the deferral.
+
+## Amendment (2026-12-08, the focused-row key): `ui.input.focused()` — the owner decides which field's caret survives
+
+The params map grows one optional key, **`ui.input.focused()`**, valued `ok()`/`fail()` (the `ui.button.toggled()` convention) — [ADR-0111](0111-delivered-event-coordinate-space.md)'s focused-row caret mechanism. The preset applies it where it already strips the wrapped walk's plumbing: absent, the field's `ui.section.caret` prop passes through untouched (every existing single-input consumer — `value.editor`, the REPL, the demo field — keeps its behavior with no edit); present and `fail()`, the preset `map.remove`s the caret prop from the field section exactly as it removes the capture; present and `ok()`, the prop passes. The disabled spelling is untouched — absent `ui.input.events()` remains the one disabled form, and no empty-capture spelling joins the contract (ADR-0111 rejected the third state with the fork it rode in on). A multi-input view that leaves every field's caret standing hoists nothing — the ADR-0053 amendment's zero-or-several rule — so the key is how an editor says which row is editing while the input component stays out of the focus bookkeeping.
