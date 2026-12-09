@@ -2485,11 +2485,14 @@ db.entity.editor.rows(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0111-delivered-event-coordinate-space.md (ADR-0111)
 db.entity.editor.focus(
     db.id("01a24882-9b92-77be-90bb-311711a003bc")
     db.doc([
         text.para([
-            "The entity editor's focused row: the index (0-based over the edit-state rows) whose field takes the keyboard -- the press sets it, the key dispatch reads it. Declared with the constant default 0 (",
+            "The entity editor's focused row: the index (0-based over the edit-state rows) whose field takes the keyboard -- the press sets it, the key dispatch reads it -- and whose field alone carries the caret annotation, the render passing ",
+            text.link(ui.input.focused()),
+            " per row so the frame caret hoist lifts exactly one bar. Declared with the constant default 0 (",
             text.link(ui.view.param()),
             ")."
         ])
@@ -2530,7 +2533,7 @@ db.entity.editor.rows.of(
             text.code("db.datom"),
             " EAVT order (deterministic), the buffer the datom's ",
             text.code("attr(value)"),
-            " source form. One clause for render, handle, and the commands alike: the untouched editor's save derives the subject's own rows -- a no-op commit",
+            " source form. One clause for render, handle, and the commands alike: the untouched editor's save derives the subject's own rows -- a no-op commit. The row order is load-bearing beyond the render: the edit state's rows keep the derivation's positions (press and key edit in place, add appends), so save's blank-row deletion reads row i as the i-th datom's row -- a blank at a derived position retracts the datom it displayed",
             "."
         ])
     ])
@@ -2625,7 +2628,9 @@ db.entity.editor.named(
             text.code("db.entity.editor.named(attr, spec)"),
             " succeeds iff the spec -- the parsed attr-box list -- has an element headed by attr. The retracts' gate: a current datom of a named attr survives only when spelled (",
             text.link(db.entity.editor.spelled()),
-            "); an unnamed attr's datoms are untouched -- omission can never silently destroy. A blanked row deletes its datom at save (the blank row is skipped, its attr unspelled)."
+            "); an unnamed attr's datoms are untouched -- omission can never silently destroy. A blanked row deletes its datom at save: the blank row retracts the datom its POSITION names (the ",
+            text.link(db.entity.editor.rows.of()),
+            " correspondence), a deletion outside this gate's named/unspelled reading."
         ])
     ])
     db.schema(predicate())
@@ -2883,7 +2888,9 @@ db.entity.editor.submit(
             text.code("db.entity.editor.submit(morph)"),
             " -- the pure batch parses each non-blank row (",
             text.link(string.parse.value()),
-            "; blank rows are deleted -- skipped here, dropped from the edit state below) and commits the per-attr set-replace over the collected spec: a named attr's unspelled values retracted, its spelled values asserted, ",
+            "; a BLANK row occupying a derived position -- an index below the subject's datom count, the ",
+            text.link(db.entity.editor.rows.of()),
+            " correspondence -- retracts the datom its position names, the datom the row displayed; a blank row beyond (an added-and-abandoned row) is dropped) and commits the per-attr set-replace over the collected spec: a named attr's unspelled values retracted, its spelled values asserted, ",
             text.code("attr()"),
             " retracting the attr's whole set, unnamed attrs untouched (",
             text.link(db.entity.editor.named()),
@@ -2908,6 +2915,20 @@ db.entity.editor.submit(
     db.command.batch(batch, morph)::
         db.datom(morph, ui.morph.value(), subject)
         db.entity.editor.rows.of(rows, morph)
+        list.length(nrows, rows)
+        subject_pairs = [[a, v] for db.datom(subject, a, v)]
+        blank_pairs = [
+            [a, v]
+            for range.to(i, 0, nrows)
+            , list.at(row, rows, i)
+            , [buf, _, _] = row
+            , try buf = ""
+              then ok()
+              else fail()
+              end
+            , list.at(pair, subject_pairs, i)
+            , [a, v] = pair
+        ]
         oks = [
             v
             for list.member(row, rows)
@@ -2953,6 +2974,10 @@ db.entity.editor.submit(
                       then fail()
                       else ok()
                       end
+                    , try list.member([a, v], blank_pairs)
+                      then fail()
+                      else ok()
+                      end
                 ]
                 asserts = [
                     [db.op.assert(), subject, a, v]
@@ -2978,16 +3003,26 @@ db.entity.editor.submit(
                       then fail()
                       else ok()
                       end
+                    , try list.member([a, v], blank_pairs)
+                      then fail()
+                      else ok()
+                      end
                 ]
                 list.length(nkeep, keeps)
                 n_after = nkeep + nspelled
                 db.entity.editor.height(h_after, n_after, fail())
+                blank_moves = [
+                    [db.op.retract(), subject, a, v]
+                    for list.member(pair, blank_pairs)
+                    , [a, v] = pair
+                ]
                 list.append(datom_moves, retracts, asserts)
+                list.append(datom_moves2, datom_moves, blank_moves)
                 try db.datom(morph, db.entity.editor.rows(), old_rows)
                 then moves = [[db.op.retract(), morph, db.entity.editor.rows(), old_rows]]
                 else moves = []
                 end
-                list.append(moves_f, datom_moves, moves)
+                list.append(moves_f, datom_moves2, moves)
                 try db.datom(morph, db.entity.editor.focus(), old_focus)
                 then
                     list.append(
@@ -3088,19 +3123,16 @@ db.entity.editor.submit(
         test.ok(db.datom(subject, ui.morph.position(), point(12.0, 34.0)))
         // set-replace: card-many -- ui.screen.hidden (one datom per hidden
         // layer, card-many, no schema membership): spell two members, then
-        // one -- the unspelled member retracts, the survivor stands; blank
-        // rows are deleted (skipped, then dropped with the edit state)
+        // one -- the unspelled member retracts, the survivor stands
         db.command.execute(_, db.entity.editor.edit(editor, [
             ["ui.screen.hidden(ui.screen.layer.board())", 0, 0]
             ["ui.screen.hidden(ui.screen.layer.chrome())", 0, 0]
-            ["", 0, 0]
         ], 0))
         db.command.execute(_, db.entity.editor.submit(editor))
         test.ok(db.datom(subject, ui.screen.hidden(), ui.screen.layer.board()))
         test.ok(db.datom(subject, ui.screen.hidden(), ui.screen.layer.chrome()))
         db.command.execute(_, db.entity.editor.edit(editor, [
             ["ui.screen.hidden(ui.screen.layer.chrome())", 0, 0]
-            ["", 0, 0]
         ], 0))
         db.command.execute(_, db.entity.editor.submit(editor))
         test.ok(db.datom(subject, ui.screen.hidden(), ui.screen.layer.chrome()))
@@ -3139,6 +3171,43 @@ db.entity.editor.submit(
         test.ok(db.datom(subject, ui.morph.view(), db.entity()))
         db.datom(editor, ui.morph.size(), size(w6, h6))
         test.eq(204.0, h6)
+        // the blank-row deletion: a blank row at a derived position
+        // retracts the datom its position names (the rows.of
+        // correspondence). The full derivation re-spelled, row 0 blanked
+        // -- the first datom retracts, the other seven survive.
+        pairs = [[a, v] for db.datom(subject, a, v)]
+        list.length(m_before, pairs)
+        rows_full = [
+            [buf, 0, 0]
+            for range.to(i, 0, m_before)
+            , list.at(pair, pairs, i)
+            , [a, v] = pair
+            , box(b, a, [v])
+            , string.render(buf, b)
+        ]
+        rows_blank0 = [
+            nrow
+            for range.to(i, 0, m_before)
+            , list.at(row, rows_full, i)
+            , try i = 0
+              then nrow = ["", 0, 0]
+              else nrow = row
+              end
+        ]
+        db.command.execute(_, db.entity.editor.edit(editor, rows_blank0, 0))
+        db.command.execute(_, db.entity.editor.submit(editor))
+        list.at(first_pair, pairs, 0)
+        [a0, v0] = first_pair
+        test.fail(db.datom(subject, a0, v0))
+        list.length(m_after_pairs, [[a, v] for db.datom(subject, a, v)])
+        test.eq(m_after_pairs, 7)
+        // the added-and-abandoned blank: add appends one row past the
+        // derivation -- save drops it and commits nothing
+        db.command.execute(_, db.entity.editor.add(editor))
+        db.command.execute(_, db.entity.editor.submit(editor))
+        list.length(m_kept_pairs, [[a, v] for db.datom(subject, a, v)])
+        test.eq(m_kept_pairs, 7)
+        test.fail(db.datom(editor, db.entity.editor.rows(), _))
         // the requiredness rejection: retracting a required attr of a real
         // schema member throws db.error.constraint from the base handler;
         // the transaction commits nothing, the edit state stands
@@ -3491,10 +3560,24 @@ db.entity.editor(
                 }, id_text)
             ]
         )
+        // the focused-row discipline (ADR-0111): exactly one caret in the
+        // tree -- the focused row's -- so the frame caret hoist lifts it and
+        // the compositor's focus gate paints it; the focus param (declared
+        // default 0) is database state, the render the derivation
+        ui.view.param.of(f0, morph, db.entity.editor.focus())
+        focused_marks = [
+            m
+            for range.to(i, 0, n)
+            , try i = f0
+              then m = ok()
+              else m = fail()
+              end
+        ]
         row_secs = [
             wrapped
             for range.to(i, 0, n)
             , list.at(row, rows, i)
+            , list.at(mark, focused_marks, i)
             , [buf, c, a] = row
             , ui.input.body(wrapped, {
                   ui.input.position() => ui.position(0.0, 20.0 + i * 20.0)
@@ -3502,6 +3585,7 @@ db.entity.editor(
                   ui.input.events() => ui.capture(
                       {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
                   )
+                  ui.input.focused() => mark
               }, [buf, c, a])
         ]
         bar_y = 20.0 + n * 20.0
@@ -4123,7 +4207,7 @@ db.op.retract(
 
 // Refs: adr/0006-argument-order.md (ADR-0006); adr/0021-query-interface-ownership.md (ADR-0021)
 //   adr/0060-stored-queries.md (ADR-0060); adr/0052-capture-set-event-vocabulary.md (ADR-0052)
-//   adr/0059-typed-commands.md (ADR-0059); adr/0080-declared-morph-params.md (ADR-0080)
+//   adr/0059-typed-commands.md (ADR-0059); adr/0080-declared-morph-params.md (ADR-0080); adr/0111-delivered-event-coordinate-space.md (ADR-0111)
 db.query(
     db.doc([
         text.para([
@@ -4181,7 +4265,7 @@ db.query(
         text.para([
             "One capturing card section spans the morph (",
             text.code("{pointer.down, click}"),
-            ", the authoring rule); the row sections capture nothing -- delivery is section-local and the section envelope stays compositor-side",
+            ", the authoring rule); the row sections capture nothing -- delivery is frame-local and the section envelope stays compositor-side",
             ", so the handler re-runs the read pipeline (pure reads, repeatable) and computes the row from the click's y over the half-open 16-pixel bands (",
             text.code("db.query.row_at"),
             "). The selected row -- the screen's ",
@@ -4633,14 +4717,14 @@ db.query.passes(
     end
 )
 
-// Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
+// Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052); adr/0111-delivered-event-coordinate-space.md (ADR-0111)
 db.query.row_at(
     db.id("01a23309-f93a-76ee-898c-3c7115d1a59b")
     db.doc([
         text.para([
             "The in-view hit test: ",
             text.code("db.query.row_at(row, rows, y)"),
-            " binds row to the row whose half-open 14-logical-pixel band contains y -- the walk the handler computes because delivery is section-local and the section envelope stays compositor-side",
+            " binds row to the row whose half-open 14-logical-pixel band contains y -- the walk the handler computes because delivery is frame-local and the section envelope stays compositor-side",
             ". Beyond the last band: fail (zero solutions, the ordinary signal)."
         ])
     ])
@@ -7417,8 +7501,8 @@ repl.session(
         ]
         // the prompt beside the field: ui.input stays prompt-free (ADR-0103)
         field_y = h - 24.0
+        repl.session.field.inset(ix)
         font.measure(pw, "> ", ui.doc.style.body())
-        ix = 4.0 + pw + 4.0
         iw = fw - pw - 4.0
         ui.input.body(input, {
             ui.input.position() => ui.position(ix, field_y)
@@ -8097,6 +8181,34 @@ repl.session.backspace(
     end
 )
 
+// Refs: adr/0103-input-presets.md (ADR-0103); adr/0111-delivered-event-coordinate-space.md (ADR-0111)
+repl.session.field.inset(
+    db.id("01a2373d-3687-71bd-a5be-97fc0decafe1")
+    db.doc([
+        text.para([
+            "The input line's field inset: ",
+            text.code("repl.session.field.inset(out)"),
+            " binds the x offset of the field within the REPL frame -- the 4-pixel gutter, the measured ",
+            text.code("> "),
+            " prompt, and a 4-pixel gap, the render's own layout arithmetic (",
+            text.code("ui.input"),
+            " prompt-free) -- published as one clause so the dispatch can un-translate the delivered press and drag points: the handler's arithmetic may not silently re-derive render geometry, so both clauses call this one. Pure."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out]::
+        font.measure(pw, "> ", ui.doc.style.body())
+        out = 4.0 + pw + 4.0
+    end
+
+    test()::
+        repl.session.field.inset(ix)
+        font.measure(pw, "> ", ui.doc.style.body())
+        test.eq(ix, 4.0 + pw + 4.0)
+    end
+)
+
 repl.session.delete(
     db.id("01a2373d-3687-71bd-a5be-97e8d828338b")
     db.doc([
@@ -8183,7 +8295,7 @@ repl.session.down(
         text.para([
             "The pointer press: places the caret at the point (the measured walk -- ",
             text.link(ui.field.index.at()),
-            " over the input's text style) and collapses the anchor onto it, and sends ",
+            " over the input's text style, the frame-local press un-translated by the field's published inset) and collapses the anchor onto it, and sends ",
             text.code("ui.focus(morph)"),
             " -- click-to-focus is this handler's own policy (",
             "the display driver translating the send into SetFocus on the morph's frame."
@@ -8192,7 +8304,8 @@ repl.session.down(
     [morph, session, ui.position(px, _)]::
         ui.focus(morph)
         db.datom(session, repl.session.input(), s)
-        ui.field.index.at(i, px, ui.input.body.text(), s)
+        repl.session.field.inset(inset)
+        ui.field.index.at(i, px - inset, ui.input.body.text(), s)
         repl.session.write(session, s, i, i)
     end
 
@@ -8201,7 +8314,8 @@ repl.session.down(
         uuid.now(m)
         repl.session.write(s, "hello world", 0, 0)
         font.measure(hw, "h", ui.input.body.text())
-        repl.session.down(m, s, ui.position(hw, 0.0))
+        repl.session.field.inset(inset)
+        repl.session.down(m, s, ui.position(inset + hw, 0.0))
         db.datom(s, repl.session.caret(), c)
         db.datom(s, repl.session.anchor(), a)
         test.eq(c, 1)
@@ -8220,14 +8334,15 @@ repl.session.drag(
     db.id("01a2373d-3687-71bd-a5be-97edd6914760")
     db.doc([
         text.para([
-            "A pointer move mid-drag: extends the selection by moving the caret, the anchor staying where the press put it. Delivered under the grab, capture-gated, moves collapsed to the latest pending",
+            "A pointer move mid-drag: extends the selection by moving the caret, the anchor staying where the press put it -- the same frame-local point, the same published inset. Delivered under the grab, capture-gated, moves collapsed to the latest pending",
             "."
         ])
     ])
     [morph, session, ui.position(px, _)]::
         db.datom(session, repl.session.input(), s)
         db.datom(session, repl.session.anchor(), a)
-        ui.field.index.at(i, px, ui.input.body.text(), s)
+        repl.session.field.inset(inset)
+        ui.field.index.at(i, px - inset, ui.input.body.text(), s)
         repl.session.write(session, s, i, a)
     end
 
@@ -8235,12 +8350,13 @@ repl.session.drag(
         uuid.now(s)
         uuid.now(m)
         repl.session.write(s, "hello world", 0, 0)
+        repl.session.field.inset(inset)
         font.measure(hw, "h", ui.input.body.text())
-        repl.session.down(m, s, ui.position(hw, 0.0))
+        repl.session.down(m, s, ui.position(inset + hw, 0.0))
         font.measure(mhell, "hell", ui.input.body.text())
         font.measure(mo, "o", ui.input.body.text())
         dfive = mhell + mo / 2
-        repl.session.drag(m, s, ui.position(dfive, 0.0))
+        repl.session.drag(m, s, ui.position(inset + dfive, 0.0))
         db.datom(s, repl.session.caret(), c)
         db.datom(s, repl.session.anchor(), a)
         test.eq(c, 5)
@@ -11939,14 +12055,14 @@ ui.element.size(
 )
 
 // Refs: adr/0010-ui-protocol.md (ADR-0010); adr/0052-capture-set-event-vocabulary.md (ADR-0052)
-//   adr/0049-command-approval-flow.md (ADR-0049)
+//   adr/0049-command-approval-flow.md (ADR-0049); adr/0111-delivered-event-coordinate-space.md (ADR-0111)
 ui.event(
     db.id("01a1f5ca-5298-7423-9ae4-882642bf086a")
     db.doc([
         text.para([
             "Enum-type schema over the event kinds a ui.section capture set can name. A kind's ident is overloaded by arity, the ",
             text.link(ord.lt()),
-            " precedent: the 0-item case box is the capture-set member -- the routing filter -- and the delivered value is the same head with payload slots, in the target section's local coordinates. The addressing envelope (which section was hit) stays runtime-side; the delivered value is the event box alone."
+            " precedent: the 0-item case box is the capture-set member -- the routing filter -- and the delivered value is the same head with payload slots, the point payloads in the owning frame's frame-local coordinates. The addressing envelope (which section was hit) stays runtime-side; the delivered value is the event box alone."
         ])
         text.para([
             "Extends ",
@@ -11989,7 +12105,7 @@ ui.event.click(
     db.id("01a1f5ca-5298-7423-9ae4-8828b6d09147")
     db.doc([
         text.para([
-            "A click: press and release inside one section, no movement threshold -- a grab that leaves and returns is still a click; drag semantics belong to the gesture machinery. The 0-item case is the capture-set member; the delivered value carries the point of the release in the section's local coordinates",
+            "A click: press and release inside one section, no movement threshold -- a grab that leaves and returns is still a click; drag semantics belong to the gesture machinery. The 0-item case is the capture-set member; the delivered value carries the point of the release in the owning frame's frame-local coordinates",
             "."
         ])
     ])
@@ -12162,13 +12278,13 @@ ui.event.moved(
     db.shape([ui.position()])
 )
 
-// Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
+// Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052); adr/0111-delivered-event-coordinate-space.md (ADR-0111)
 ui.event.pointer.down(
     db.id("01a1f5ca-5298-7423-9ae4-88325db708b8")
     db.doc([
         text.para([
             "A pointer press, hit-tested topmost-first to the first section that contains the point and captures the kind; delivery grants the winner the pointer stream through the matching release -- the grab",
-            ". Payload: the point of the press in the section's local coordinates."
+            ". Payload: the point of the press in the owning frame's frame-local coordinates."
         ])
     ])
     db.schema(ui.event())
@@ -12176,13 +12292,13 @@ ui.event.pointer.down(
     db.shape([ui.position()])
 )
 
-// Refs: adr/0053-text-editing-gesture.md (ADR-0053)
+// Refs: adr/0053-text-editing-gesture.md (ADR-0053); adr/0111-delivered-event-coordinate-space.md (ADR-0111)
 ui.event.pointer.move(
     db.id("01a1f955-a7e0-7678-b8e0-24d777e268bc")
     db.doc([
         text.para([
             "A pointer move mid-gesture, addressed to the grabber without re-hit-testing -- the grab owns the stream -- and capture-gated on the grabber, so a section that never asked for moves is not flooded with them; without a grab the move drops, hover tracking staying deferred (cursor styling is 7.7 polish)",
-            ". Payload: the point in the grabber's local coordinates."
+            ". Payload: the point in the owning frame's frame-local coordinates."
         ])
         text.para([
             "Coalescing: a pending undelivered move collapses to the latest in its queue position -- moves are absolute, so an older pending move is redundant, and delivery order relative to interleaved keys is preserved. The view-mediated tier's stream event: the reference consumer is the text-editing gesture's drag-extends-selection."
@@ -12199,13 +12315,13 @@ ui.event.pointer.move(
     end
 )
 
-// Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
+// Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052); adr/0111-delivered-event-coordinate-space.md (ADR-0111)
 ui.event.pointer.up(
     db.id("01a1f5ca-5298-7423-9ae4-8833e617310c")
     db.doc([
         text.para([
             "A pointer release, addressed to the grabber without re-hit-testing (else hit-tested like a press); a click commits iff the release lands inside the grabbing section",
-            ". Payload: the point of the release in the addressed section's local coordinates."
+            ". Payload: the point of the release in the owning frame's frame-local coordinates."
         ])
     ])
     db.schema(ui.event())
@@ -14617,32 +14733,107 @@ ui.route.key(
     end
 )
 
+// Refs: adr/0111-delivered-event-coordinate-space.md (ADR-0111)
 ui.route.local(
     db.id("01a23c30-d48b-7542-afd7-1a7bc88ad267")
     db.doc([
         text.para([
-            "The section-local point (",
+            "The delivered point (",
             text.link(ui.route.press()),
             "'s payloads): ",
             text.code("ui.route.local(out, tree, path, point)"),
             " is ",
             text.code("point"),
-            " minus the path's accumulated origin (",
-            text.link(ui.route.origin()),
-            ") -- the payload the compositor delivers."
+            " minus the path's OWNING FRAME's accumulated origin -- the payload the compositor delivers. One space, one contract: frame-local, wherever the hit-test's winner sits in the tree -- the space every view handler's arithmetic, the driver tests, and the chrome dispatch were already written against. The owning frame is the first ancestor-or-self whose parent is the scene root or a plane -- a section capturing ",
+            text.code("ui.event.scrolled()"),
+            " -- the structural boundary the gesture machinery's frame walk uses; a root child and the plane itself are their own frames, so a synthetic scene with no planes delivers root-local."
         ])
     ])
     db.schema(predicate())
 
     [out, tree, path, point]::
-        ui.route.origin(o, tree, path)
+        ui.route.local.frame.origin(o, tree, path)
         ui.position(ox, oy) = o
         ui.position(px, py) = point
         out = ui.position(px - ox, py - oy)
     end
+
+    test()::
+        test.board(board_tree)
+        // the frame is its own frame: a grabber at [0, 0] (the morph frame
+        // on the plane) translates by its own origin -- frame-local and
+        // section-local agree there
+        ui.route.local(l1, board_tree, [0, 0], ui.position(60.0, 50.0))
+        test.eq(ui.position(40.0, 30.0), l1)
+        // a section inside the frame: the payload frame-local -- the
+        // field's own origin (8, 8 frame-local) stays out of the payload
+        ui.route.local(l2, board_tree, [0, 0, 0], ui.position(30.0, 30.0))
+        test.eq(ui.position(10.0, 10.0), l2)
+        // the chrome (a root child): its own frame, section-local again
+        ui.route.local(l3, board_tree, [1], ui.position(190.0, 20.0))
+        test.eq(ui.position(70.0, 10.0), l3)
+    end
 )
 
-// Refs: adr/0053-text-editing-gesture.md (ADR-0053 decision 3)
+// Refs: adr/0111-delivered-event-coordinate-space.md (ADR-0111)
+ui.route.local.frame.origin(
+    db.id("01a23c30-d48b-7542-afd7-1a7ec0de0111")
+    db.doc([
+        text.para([
+            "The owning frame's accumulated origin (",
+            text.link(ui.route.local()),
+            "): ",
+            text.code("ui.route.local.frame.origin(out, tree, path)"),
+            " climbs the path to the first ancestor-or-self whose parent is the scene root or a plane -- a section capturing ",
+            text.code("ui.event.scrolled()"),
+            " -- and sums the ",
+            text.code("ui.section.position()"),
+            " props down that path (",
+            text.link(ui.route.origin()),
+            "'s arithmetic at the frame's path). The same boundary the compositor's payload translation walks; the differential corpus binds the two restatements."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, tree, path]::
+        try path = []
+        then out = ui.position(0.0, 0.0)
+        else
+            list.length(n, path)
+            parent = [item for range.to(k, 0, n - 1), list.at(item, path, k)]
+            try parent = []
+            then ui.route.origin(out, tree, path)
+            else
+                ui.route.at(psec, tree, parent)
+                try ui.route.hit.captures(psec, ui.event.scrolled())
+                then ui.route.origin(out, tree, path)
+                else ui.route.local.frame.origin(out, tree, parent)
+                end
+            end
+        end
+    end
+
+    test()::
+        test.board(board_tree)
+        // the morph frame on the plane: the plane captures scrolled, so
+        // the frame at [0, 0] is the boundary
+        ui.route.local.frame.origin(o1, board_tree, [0, 0])
+        test.eq(ui.position(20.0, 20.0), o1)
+        // a deeper section climbs to the same frame
+        ui.route.local.frame.origin(o2, board_tree, [0, 0, 0])
+        test.eq(ui.position(20.0, 20.0), o2)
+        // root children are their own frames: the chrome and the plane
+        ui.route.local.frame.origin(o3, board_tree, [1])
+        test.eq(ui.position(120.0, 10.0), o3)
+        ui.route.local.frame.origin(o4, board_tree, [0])
+        test.eq(ui.position(0.0, 0.0), o4)
+        // the root itself
+        ui.route.local.frame.origin(o5, board_tree, [])
+        test.eq(ui.position(0.0, 0.0), o5)
+    end
+)
+
+// Refs: adr/0053-text-editing-gesture.md (ADR-0053 decision 3); adr/0111-delivered-event-coordinate-space.md (ADR-0111)
 ui.route.move(
     db.id("01a23c30-d48b-7542-afd7-1a74c1f65818")
     db.doc([
@@ -14653,7 +14844,7 @@ ui.route.move(
             text.code("ui.route.move(deliveries, tree, point, grab)"),
             " routes a pointer move -- grabber-only, gated on the grabber capturing ",
             text.code("ui.event.pointer.move()"),
-            ", addressed the move (section-local point); without a grab, or under a grabber that never asked for moves, the move drops. Coalescing (the trailing-run collapse) is queue mechanics and stays machinery."
+            ", addressed the move (the owning frame's frame-local point); without a grab, or under a grabber that never asked for moves, the move drops. Coalescing (the trailing-run collapse) is queue mechanics and stays machinery."
         ])
     ])
     db.schema(predicate())
@@ -14748,7 +14939,7 @@ ui.route.origin.at(
     end
 )
 
-// Refs: adr/0067-routing-publication.md (ADR-0067); adr/0059-typed-commands.md (ADR-0059 wave 2)
+// Refs: adr/0067-routing-publication.md (ADR-0067); adr/0059-typed-commands.md (ADR-0059 wave 2); adr/0111-delivered-event-coordinate-space.md (ADR-0111)
 ui.route.press(
     db.id("01a23c30-d48b-7542-afd7-1a7385db4aef")
     db.doc([
@@ -14759,7 +14950,7 @@ ui.route.press(
             text.code("ui.route.hit"),
             " for ",
             text.code("ui.event.pointer.down()"),
-            "; the winner is addressed the press (section-local point) and granted the grab, the option ",
+            "; the winner is addressed the press (the owning frame's frame-local point) and granted the grab, the option ",
             text.code("ok(path)"),
             " (a miss clears the grab: ",
             text.code("fail()"),
@@ -14799,6 +14990,7 @@ ui.route.press(
     end
 )
 
+// Refs: adr/0111-delivered-event-coordinate-space.md (ADR-0111)
 ui.route.release(
     db.id("01a23c30-d48b-7542-afd7-1a75b12b7dc9")
     db.doc([
@@ -14811,7 +15003,7 @@ ui.route.release(
             text.code("ok(gpath)"),
             "): the grabber is addressed the ",
             text.code("ui.event.pointer.up()"),
-            " unconditionally -- the grab owns the stream, no re-hit-testing; the ",
+            " unconditionally -- the grab owns the stream, no re-hit-testing, the payload frame-local; the ",
             text.code("ui.event.moved()"),
             " commit joins when the release is a nonzero delta away from ",
             text.code("press_at"),
@@ -14821,7 +15013,7 @@ ui.route.release(
             text.link(ui.route.frame()),
             "); the ",
             text.code("ui.event.click()"),
-            " commits when the release lands inside the grabber's bounds and the grabber captures ",
+            " commits when the release lands inside the grabber's bounds -- the frame-local payload against the grabber's own accumulated origin and size -- and the grabber captures ",
             text.code("ui.event.click()"),
             " -- a press-and-release on the spot is a click, not a move. Order is up, moved, click. Without a grab the release hit-tests for ",
             text.code("ui.event.pointer.up()"),
@@ -14854,12 +15046,21 @@ ui.route.release(
                 end
                 ui.section(gprops, _) = grabber
                 map.get(ok(ui.size(gw, gh)), gprops, ui.section.size())
+                // the grabber's bounds at its own origin, FRAME-relative --
+                // the payload is frame-local now (ADR-0111), so the inside
+                // test subtracts the frame's origin from the grabber's
+                ui.route.origin(gorigin, tree, gpath)
+                ui.route.local.frame.origin(gframe, tree, gpath)
+                ui.position(gox, goy) = gorigin
+                ui.position(gfx, gfy) = gframe
+                gx = gox - gfx
+                gy = goy - gfy
                 ui.position(lx, ly) = local
                 try
-                    lx >= 0.0
-                    lx < gw
-                    ly >= 0.0
-                    ly < gh
+                    lx >= gx
+                    lx < gx + gw
+                    ly >= gy
+                    ly < gy + gh
                 then
                     try ui.route.hit.captures(grabber, ui.event.click())
                     then
@@ -14895,16 +15096,18 @@ ui.route.release(
         ui.route.release(d1, board_tree, ui.position(40.0, 34.0), g1, ui.position(30.0, 30.0))
         list.length(3, d1)
         d1 = [[_, up1], [_, moved1], [_, click1]]
-        test.eq(ui.event.pointer.up(ui.position(12.0, 6.0)), up1)
+        // up and click frame-local: the field's grabber translates by its
+        // owning frame's origin (20, 20), not the field's own (28, 28)
+        test.eq(ui.event.pointer.up(ui.position(20.0, 14.0)), up1)
         test.eq(ui.event.moved(ui.position(30.0, 24.0)), moved1)
-        test.eq(ui.event.click(ui.position(12.0, 6.0)), click1)
+        test.eq(ui.event.click(ui.position(20.0, 14.0)), click1)
         // a press-and-release on the spot: up and click only -- a click, not
         // a move
         ui.route.press(_, g2, board_tree, ui.position(30.0, 30.0))
         ui.route.release(d2, board_tree, ui.position(30.0, 30.0), g2, ui.position(30.0, 30.0))
         list.length(2, d2)
         d2 = [[_, up2], [_, click2]]
-        test.eq(ui.event.click(ui.position(2.0, 2.0)), click2)
+        test.eq(ui.event.click(ui.position(10.0, 10.0)), click2)
         // the free arm: nothing on the tree captures pointer.up, dropped
         ui.route.release(d3, board_tree, ui.position(150.0, 100.0), fail(), ui.position(0.0, 0.0))
         test.eq([], d3)
@@ -17569,7 +17772,9 @@ ui.input.preset(
             text.link(ui.input.width()),
             " required, ",
             text.link(ui.input.events()),
-            " optional -- absent spells captureless-disabled), and the state triple [buffer, caret, anchor] -- ",
+            " optional -- absent spells captureless-disabled, ",
+            text.link(ui.input.focused()),
+            " optional -- absent keeps the walk's caret, fail() strips it, the focused-row key), and the state triple [buffer, caret, anchor] -- ",
             text.link(ui.field.edit()),
             "'s state shape verbatim, so an owner's handle clause pipes delivered events through the shared walk unchanged. The component is render-only: the preset draws chrome + field, the owning view keeps its handle clause, edit commands, and submit semantics -- the ",
             text.link(db.command()),
@@ -17660,6 +17865,30 @@ ui.input.preset(
         ui.section(dfprops, _) = def_field
         map.get(ok(ui.caret(_, ch)), dfprops, ui.section.caret())
         test.eq(16.0, ch)
+        // the focused key (ADR-0111): absent keeps the walk's caret (every
+        // probe above), ok() keeps, fail() strips -- the capture strip's
+        // plumbing, the owner's focused-row discipline
+        ui.input.body(marked, {
+            ui.input.position() => ui.position(0.0, 0.0)
+            ui.input.width() => 160.0
+            ui.input.events() => ui.capture({ui.event.key()})
+            ui.input.focused() => ok()
+        }, ["hi", 2, 2])
+        ui.section(marked_props, marked_kids) = marked
+        marked_kids = [_, marked_field]
+        ui.section(marked_fprops, _) = marked_field
+        map.get(ok(ui.caret(_, _)), marked_fprops, ui.section.caret())
+        ui.input.body(lost, {
+            ui.input.position() => ui.position(0.0, 0.0)
+            ui.input.width() => 160.0
+            ui.input.events() => ui.capture({ui.event.key()})
+            ui.input.focused() => fail()
+        }, ["hi", 2, 2])
+        ui.section(lost_props, lost_kids) = lost
+        lost_kids = [_, lost_field]
+        ui.section(lost_fprops, _) = lost_field
+        map.get(no_caret, lost_fprops, ui.section.caret())
+        test.eq(no_caret, fail())
     end
 )
 
@@ -17726,7 +17955,35 @@ ui.input.events(
     db.constraint(db.constraint.one())
 )
 
-// Refs: adr/0103-input-presets.md (ADR-0103)
+// Refs: adr/0111-delivered-event-coordinate-space.md (ADR-0111); adr/0053-text-editing-gesture.md (ADR-0053)
+ui.input.focused(
+    db.id("01a256ae-9618-72b9-a418-ca0f0cafe111")
+    db.doc([
+        text.para([
+            "The focused-row key: the optional ",
+            text.code("ui.input.focused()"),
+            " params entry, valued ",
+            text.code("ok()"),
+            " / ",
+            text.code("fail()"),
+            " -- the ",
+            text.link(ui.button.toggled()),
+            " reading. The preset applies it where it already strips the wrapped walk's plumbing: absent, the field's ",
+            text.code("ui.section.caret"),
+            " prop passes through untouched (every single-input consumer keeps its behavior with no edit); present and ",
+            text.code("fail()"),
+            ", the preset ",
+            text.code("map.remove"),
+            "s the caret prop exactly as it removes the capture; present and ",
+            text.code("ok()"),
+            ", the prop passes. A multi-input view passes the key per row -- the focused row's field keeps its caret, the others lose theirs -- so the assembled tree carries exactly one caret annotation, the frame caret hoist lifting it, the compositor's focus gate painting it. Several carets hoist nothing -- the key is how an editor says which row is editing while the component stays out of the focus bookkeeping. A paint decision computed by the caller, never stored display state."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+)
+
 ui.input.body(
     db.id("01a256ae-9618-72b9-a418-ca07301f42f3")
     db.doc([
@@ -17759,7 +18016,19 @@ ui.input.body(
             ui.input.body.text(), ui.style.field.select()
         )
         ui.section(walk_props, walk_kids) = field
-        map.remove(fprops, walk_props, ui.section.capture())
+        map.remove(fprops0, walk_props, ui.section.capture())
+        // the focused key (ADR-0111): the option read distinguishes the
+        // three cases -- absent keeps the walk's caret, ok() keeps,
+        // fail() strips (the map.remove the capture strip rides with)
+        map.get(focused_read, params, ui.input.focused())
+        try focused_read = ok(ok())
+        then fprops = fprops0
+        else
+            try focused_read = ok(fail())
+            then map.remove(fprops, fprops0, ui.section.caret())
+            else fprops = fprops0
+            end
+        end
         try map.get(ok(events), params, ui.input.events())
         then
             props = {
@@ -17911,7 +18180,19 @@ ui.input.headline(
             ui.input.headline.text(), ui.style.field.select()
         )
         ui.section(walk_props, walk_kids) = field
-        map.remove(fprops, walk_props, ui.section.capture())
+        map.remove(fprops0, walk_props, ui.section.capture())
+        // the focused key (ADR-0111): the option read distinguishes the
+        // three cases -- absent keeps the walk's caret, ok() keeps,
+        // fail() strips (the map.remove the capture strip rides with)
+        map.get(focused_read, params, ui.input.focused())
+        try focused_read = ok(ok())
+        then fprops = fprops0
+        else
+            try focused_read = ok(fail())
+            then map.remove(fprops, fprops0, ui.section.caret())
+            else fprops = fprops0
+            end
+        end
         try map.get(ok(events), params, ui.input.events())
         then
             props = {

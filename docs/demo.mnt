@@ -627,8 +627,9 @@ demo.inspector.click(
                                      db.command.execute(_, demo.morph.new.value(s, n))
                                  else try cx < 94.0
                                       then
+                                          uuid.now(subject)
                                           uuid.now(n)
-                                          db.command.execute(_, demo.morph.new.entity(s, n))
+                                          db.command.execute(_, demo.morph.new.entity(s, subject, n))
                                       else ok()
                                       end
                                  end
@@ -1108,24 +1109,34 @@ demo.morph.new.value(
     end
 )
 
-// Refs: adr/0082-basic-editors.md (ADR-0082)
+// Refs: adr/0082-basic-editors.md (ADR-0082); adr/0112-the-entity-button-mints-two-entities.md (ADR-0112)
 demo.morph.new.entity(
     db.id("01a2400a-0000-7000-8000-0000000000e2")
     db.doc([
         text.para([
             "Create an entity editor: ",
-            text.code("demo.morph.new.entity(screen, new)"),
-            " -- ",
+            text.code("demo.morph.new.entity(screen, subject, new)"),
+            " -- mints TWO entities: the ids minted at the gesture (two ",
+            text.code("uuid.now"),
+            " calls in the click walk -- the batch clause stays pure), the editor morph carrying the ",
             text.link(demo.morph.new.value()),
-            "'s skeleton with view ",
+            " skeleton's five attrs with value the fresh subject -- a bare uuid, no datoms, existing through the editor's reference until the first save asserts the subject's own -- and view ",
             text.code("db.entity.editor()"),
-            " and value the minted UUID itself: a fresh unnamed entity, the editor its first presentation. Selection, the cascade, and the mode handoff ride as in the value skeleton."
+            " -- mints TWO entities: the ids minted at the gesture (two ",
+            text.code("uuid.now"),
+            " calls in the click walk -- the batch clause stays pure), the editor morph carrying the ",
+            text.link(demo.morph.new.value()),
+            " skeleton's five attrs with value the fresh subject -- a bare uuid, no datoms, existing through the editor's reference until the first save asserts the subject's own -- and view ",
+            text.code("db.entity.editor()"),
+            " (the ",
+            text.link(demo.morph.edit()),
+            " shape with the subject minted). The stored size is the empty derivation's own: the id band plus the bar, 44. Selection, the cascade, and the mode handoff ride as in the value skeleton."
         ])
     ])
     db.schema(db.command())
-    db.shape([ui.screen(), ui.morph()])
+    db.shape([ui.screen(), ui.morph(), ui.morph()])
 
-    db.command.batch(batch, screen, new)::
+    db.command.batch(batch, screen, subject, new)::
         n1 = [1 for db.datom(em, ui.morph.parent(), screen), db.datom(em, ui.morph.view(), value.editor())]
         n2 = [1 for db.datom(em, ui.morph.parent(), screen), db.datom(em, ui.morph.view(), db.entity.editor())]
         list.length(nv1, n1)
@@ -1135,7 +1146,7 @@ demo.morph.new.entity(
         px = ox + 12.0 + 20.0 * n
         py = oy + 12.0 + 20.0 * n
         datoms = [
-            [db.op.assert(), new, ui.morph.value(), new]
+            [db.op.assert(), new, ui.morph.value(), subject]
             [db.op.assert(), new, ui.morph.view(), db.entity.editor()]
             [db.op.assert(), new, ui.morph.parent(), screen]
             [db.op.assert(), new, ui.morph.position(), point(px, py)]
@@ -1161,13 +1172,26 @@ demo.morph.new.entity(
 
     test()::
         test.screen(s, b, 280.0, 140.0)
+        uuid.now(subject)
         uuid.now(n)
-        db.command.execute(_, demo.morph.new.entity(s, n))
-        // the value IS the fresh entity: the editor its first presentation
-        test.ok(db.datom(n, ui.morph.value(), n))
+        db.command.execute(_, demo.morph.new.entity(s, subject, n))
+        // the editor edits the fresh subject -- a separate entity (ADR-0112):
+        // a bare uuid, no datoms, existing through the editor's reference
+        // until the first save
+        test.ok(db.datom(n, ui.morph.value(), subject))
         test.ok(db.datom(n, ui.morph.view(), db.entity.editor()))
         test.ok(db.datom(s, ui.screen.selected(), n))
         test.fail(db.datom(s, ui.screen.mode(), _))
+        test.fail(db.datom(subject, a, v))
+        // the empty derivation sizes the editor: the id band plus the bar
+        db.datom(n, ui.morph.size(), size(w, h))
+        test.eq(44.0, h)
+        // the flow: add a row, spell the subject's first datom, save -- the
+        // subject enters the store proper
+        db.command.execute(_, db.entity.editor.add(n))
+        db.command.execute(_, db.entity.editor.edit(n, [["db.doc(\"d\")", 10, 10]], 0))
+        db.command.execute(_, db.entity.editor.submit(n))
+        test.ok(db.datom(subject, db.doc(), "d"))
     end
 )
 
@@ -2798,6 +2822,7 @@ demo.query.labeled(
 // untouched, selection stays on the picker through the transform, and view
 // as iterates -- one value walked through its registry, each stop a stamped,
 // undoable transaction.
+// Refs: adr/0111-delivered-event-coordinate-space.md (ADR-0111)
 demo.view.picker(
     db.id("01a24c2a-b6b4-7424-a5e3-95e32635b2cc")
     db.doc([
@@ -2822,7 +2847,7 @@ demo.view.picker(
             text.code("db.query.row_at"),
             " offset by the 4-pixel top pad -- the ",
             text.code("db.query"),
-            " authoring pattern wholesale (delivery is section-local; the handler re-runs the read pipeline, pure and repeatable). A row click executes ",
+            " authoring pattern wholesale (delivery is frame-local; the handler re-runs the read pipeline, pure and repeatable). A row click executes ",
             text.code("demo.view.as.apply(picker, chosen)"),
             ": the transform."
         ])
@@ -4781,6 +4806,28 @@ demo.bitmap.editor.grid.style(
     ui.style.stroke_width(1.0)
 )
 
+// Refs: adr/0111-delivered-event-coordinate-space.md (ADR-0111)
+demo.editor.bitmap.canvas.at(
+    db.id("01a242ba-0fa9-7197-b59b-61c6cafe0111")
+    db.doc([
+        text.para([
+            "The canvas section's position within the editor frame: ",
+            text.code("demo.editor.bitmap.canvas.at(out)"),
+            " binds the 4-pixel inset the render positions the canvas at -- published as one clause so the dispatch can un-translate the delivered press, drag, and release points: the handler's arithmetic may not silently re-derive render geometry, so both clauses call this one. Pure."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out]::
+        out = ui.position(4.0, 4.0)
+    end
+
+    test()::
+        demo.editor.bitmap.canvas.at(c)
+        test.eq(c, ui.position(4.0, 4.0))
+    end
+)
+
 demo.editor.bitmap.paint.at(
     db.id("01a242ba-0fa9-7197-b59b-61c08041a699")
     db.doc([
@@ -4825,10 +4872,13 @@ demo.editor.bitmap.deliver(
         then v = 1
         else v = 0
         end
+        // the delivered points are frame-local now (ADR-0111): the canvas's
+        // own inset rides the dispatch, canvas-local for the pixel math
+        demo.editor.bitmap.canvas.at(ui.position(cx, cy))
         try ev = ui.event.pointer.down(ui.position(px, py))
-        then demo.editor.bitmap.paint.at(morph, bmp, px, py, s, w, h, v)
+        then demo.editor.bitmap.paint.at(morph, bmp, px - cx, py - cy, s, w, h, v)
         else try ev = ui.event.pointer.move(ui.position(px, py))
-             then demo.editor.bitmap.paint.at(morph, bmp, px, py, s, w, h, v)
+             then demo.editor.bitmap.paint.at(morph, bmp, px - cx, py - cy, s, w, h, v)
              else try ev = ui.event.pointer.up(_)
                   then db.command.execute(_, demo.bitmap.editor.stroke.end(morph))
                   else ok()
@@ -4846,10 +4896,11 @@ demo.editor.bitmap.deliver(
             [m, demo.bitmap.editor.scale(), 8]
             [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
         ])
-        demo.editor.bitmap.deliver(m, ui.event.pointer.down(ui.position(20.5, 12.5)))
+        demo.editor.bitmap.canvas.at(ui.position(cx, cy))
+        demo.editor.bitmap.deliver(m, ui.event.pointer.down(ui.position(20.5 + cx, 12.5 + cy)))
         db.datom(m, demo.bitmap.editor.last(), L)
         test.eq(L, [2, 1])
-        demo.editor.bitmap.deliver(m, ui.event.pointer.move(ui.position(100.5, 60.5)))
+        demo.editor.bitmap.deliver(m, ui.event.pointer.move(ui.position(100.5 + cx, 60.5 + cy)))
         db.datom(m, demo.bitmap.editor.last(), M)
         test.eq(M, [12, 7])
         bitmap.get(a, demo.icon(), 2, 1)
@@ -4933,6 +4984,7 @@ demo.editor.bitmap(
             ui.image.image() => bmp
             ui.image.scale() => s
         })], grid)
+        demo.editor.bitmap.canvas.at(ui.position(cx, cy))
         tree = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -4948,7 +5000,7 @@ demo.editor.bitmap(
                 )
                 ui.section(
                     {
-                        ui.section.position() => ui.position(4.0, 4.0)
+                        ui.section.position() => ui.position(cx, cy)
                         ui.section.size() => ui.size(cw, ch)
                         ui.section.capture() => ui.capture(
                             {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.pointer.up()}
@@ -5786,6 +5838,7 @@ demo.editor.character.view(
         string.concat(t3, t2, wd_text)
         string.concat(t4, t3, "  off ")
         string.concat(label, t4, off_text)
+        demo.editor.character.canvas.at(ui.position(cx, cy))
         out = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -5801,7 +5854,7 @@ demo.editor.character.view(
                 )
                 ui.section(
                     {
-                        ui.section.position() => ui.position(4.0, 4.0)
+                        ui.section.position() => ui.position(cx, cy)
                         ui.section.size() => ui.size(cw, chh)
                         ui.section.capture() => ui.capture(
                             {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.pointer.up()}
@@ -5811,6 +5864,30 @@ demo.editor.character.view(
                 )
             ]
         )
+    end
+)
+
+// Refs: adr/0111-delivered-event-coordinate-space.md (ADR-0111)
+demo.editor.character.canvas.at(
+    db.id("01a246a4-b74f-762e-b650-1967cafe0111")
+    db.doc([
+        text.para([
+            "The canvas section's position within the editor frame: ",
+            text.code("demo.editor.character.canvas.at(out)"),
+            " binds the 4-pixel inset the render positions the canvas at -- published as one clause so the dispatch can un-translate the delivered press, drag, and release points, the ",
+            text.link(demo.editor.bitmap.canvas.at()),
+            " shape: the handler's arithmetic may not silently re-derive render geometry, so both clauses call this one. Pure."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out]::
+        out = ui.position(4.0, 4.0)
+    end
+
+    test()::
+        demo.editor.character.canvas.at(c)
+        test.eq(c, ui.position(4.0, 4.0))
     end
 )
 
@@ -5902,14 +5979,18 @@ demo.editor.character.deliver(
         db.datom(ch, ui.font.character.width(), wd)
         db.datom(ch, ui.font.character.offset(), [ox, oy])
         db.datom(inst, ui.font.instance.ascent(), a)
+        // the delivered points are frame-local now (ADR-0111): the canvas's
+        // own inset rides the dispatch, canvas-local for the caret-snap and
+        // pixel math
+        demo.editor.character.canvas.at(ui.position(cx, cy))
         try ev = ui.event.pointer.up(_)
         then
             db.command.execute(_, demo.bitmap.editor.stroke.end(morph))
             db.command.execute(_, demo.character.editor.drag.clear(morph))
         else try ev = ui.event.pointer.down(ui.position(px, py))
-             then demo.editor.character.press(morph, ch, inst, px, py, s, wd, ox, oy, a)
+             then demo.editor.character.press(morph, ch, inst, px - cx, py - cy, s, wd, ox, oy, a)
              else try ev = ui.event.pointer.move(ui.position(px, py))
-                  then demo.editor.character.move(morph, ch, inst, px, py, s, wd, ox, oy, a)
+                  then demo.editor.character.move(morph, ch, inst, px - cx, py - cy, s, wd, ox, oy, a)
                   else ok()
                   end
              end
@@ -5927,11 +6008,13 @@ demo.editor.character.deliver(
         db.datom(ch, ui.font.character.width(), wd)
         db.datom(ch, ui.font.character.offset(), [ox, oy])
         // grab the advance caret and drag it one cell right: the width
-        // commits through the typed command
+        // commits through the typed command. The delivered points are
+        // frame-local now (ADR-0111): the canvas's inset rides on top
+        demo.editor.character.canvas.at(ui.position(cx, cy))
         press_x = wd * 8.0 + 2.0
-        demo.editor.character.deliver(m, ui.event.pointer.down(ui.position(press_x, 30.0)))
+        demo.editor.character.deliver(m, ui.event.pointer.down(ui.position(press_x + cx, 30.0 + cy)))
         test.ok(db.datom(m, demo.character.editor.drag(), demo.character.editor.caret.width()))
-        demo.editor.character.deliver(m, ui.event.pointer.move(ui.position(wd * 8.0 + 10.0, 30.0)))
+        demo.editor.character.deliver(m, ui.event.pointer.move(ui.position(wd * 8.0 + 10.0 + cx, 30.0 + cy)))
         db.datom(ch, ui.font.character.width(), w2)
         test.eq(w2, wd + 1)
         demo.editor.character.deliver(m, ui.event.pointer.up(ui.position(0.0, 0.0)))
@@ -5943,7 +6026,7 @@ demo.editor.character.deliver(
         // a press mid-glyph: in no caret's snap range, on the canvas
         paint_x = ox * 8.0 + 16.0
         paint_y = top * 8.0 + 32.0
-        demo.editor.character.deliver(m, ui.event.pointer.down(ui.position(paint_x, paint_y)))
+        demo.editor.character.deliver(m, ui.event.pointer.down(ui.position(paint_x + cx, paint_y + cy)))
         bitmap.get(b0, ch, 2, 4)
         test.eq(b0, 1)
         demo.editor.character.deliver(m, ui.event.pointer.up(ui.position(0.0, 0.0)))

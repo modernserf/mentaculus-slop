@@ -538,10 +538,14 @@ impl Compositor {
     /// coordinates). Hit-tested topmost-first (reverse paint order) among
     /// sections capturing `ui.event.pointer.down` and containing the point —
     /// own bounds under the ancestors' clip, the same clip a paint would
-    /// apply. The winner is addressed the event (section-local point) and
-    /// granted the pointer stream through the matching release — the grab. A
-    /// press that hits nothing clears the grab: the grab spans exactly one
-    /// down-to-release gesture.
+    /// apply. The winner is addressed the event — the point translated into
+    /// the winner's owning frame's frame-local coordinates (ADR-0111: the
+    /// delivered payload space is frame-local, the space view handlers'
+    /// arithmetic, the driver tests, and the chrome dispatch are all written
+    /// against; routing itself stays world-space) — and granted the pointer
+    /// stream through the matching release — the grab. A press that hits
+    /// nothing clears the grab: the grab spans exactly one down-to-release
+    /// gesture.
     #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
     pub fn pointer_down(&mut self, world: Point) -> Option<Id> {
         match self.hit_test(world, "ui.event.pointer.down") {
@@ -553,12 +557,12 @@ impl Compositor {
                 // resize press. The press's bands within the ring's bounds
                 // name the moving edges (a corner band names two).
                 self.grab_edges = None;
+                let flats = self.flatten();
                 if self
                     .sections
                     .get(&flat.id)
                     .is_some_and(|s| s.captures_directly("ui.event.resized"))
                 {
-                    let flats = self.flatten();
                     if let Some(frame) = self.drag_frame(&flats, flat.id) {
                         if let Some(f) = flats.iter().find(|f| f.id == frame) {
                             self.grab_edges = Some(ResizeEdges {
@@ -570,12 +574,10 @@ impl Compositor {
                         }
                     }
                 }
+                let frame = self.frame_origin(&flats, flat.id);
                 self.events.push(Event {
                     section: flat.id,
-                    kind: EventKind::PointerDown(Point::new(
-                        world.x - flat.origin.x,
-                        world.y - flat.origin.y,
-                    )),
+                    kind: EventKind::PointerDown(Point::new(world.x - frame.x, world.y - frame.y)),
                 });
                 Some(flat.id)
             }
@@ -619,12 +621,11 @@ impl Compositor {
     pub fn pointer_up(&mut self, world: Point) {
         let Some(grab) = self.grab else {
             if let Some(flat) = self.hit_test(world, "ui.event.pointer.up") {
+                let flats = self.flatten();
+                let frame = self.frame_origin(&flats, flat.id);
                 self.events.push(Event {
                     section: flat.id,
-                    kind: EventKind::PointerUp(Point::new(
-                        world.x - flat.origin.x,
-                        world.y - flat.origin.y,
-                    )),
+                    kind: EventKind::PointerUp(Point::new(world.x - frame.x, world.y - frame.y)),
                 });
             }
             return;
@@ -636,7 +637,11 @@ impl Compositor {
             // this arm is unreachable through apply; defensive)
             return;
         };
-        let local = Point::new(world.x - flat.origin.x, world.y - flat.origin.y);
+        // The up and the click it may commit carry the owning frame's
+        // frame-local point (ADR-0111) — the grabber is addressed as the
+        // stream's owner, the payload translated like every delivery.
+        let frame = self.frame_origin(&flats, grab);
+        let local = Point::new(world.x - frame.x, world.y - frame.y);
         self.events.push(Event {
             section: grab,
             kind: EventKind::PointerUp(local),
@@ -777,9 +782,10 @@ impl Compositor {
 
     /// Delivers a pointer move at `world`. View-mediated gesture input
     /// (ADR-0053 decision 2): under a grab, addressed to the grabber without
-    /// re-hit-testing — the grab owns the stream — and gated on the grabber
-    /// capturing `ui.event.pointer.move`, so a plain button that never asked
-    /// for moves is not flooded with them. Coalescing (decision 3): a pending
+    /// re-hit-testing — the grab owns the stream — with the point translated
+    /// into the grabber's owning frame's frame-local coordinates (ADR-0111),
+    /// and gated on the grabber capturing `ui.event.pointer.move`, so a
+    /// plain button that never asked for moves is not flooded with them. Coalescing (decision 3): a pending
     /// undelivered move to the same section is replaced *in its queue
     /// position* — moves are absolute, an older pending move is redundant,
     /// and order relative to interleaved keys is preserved; at most one
@@ -828,6 +834,42 @@ impl Compositor {
             }
         }
         None
+    }
+
+    /// The owning frame's origin for a delivered event's payload
+    /// (ADR-0111): the first ancestor-or-self of `id` whose parent is the
+    /// scene root or a plane — a section capturing `ui.event.scrolled` —
+    /// the same structural boundary [`Self::drag_frame`] walks for the
+    /// gestures, so a view section inside a morph frame names the frame, a
+    /// plane child names itself, a direct child of the root names itself,
+    /// and a press inside an embed names the sub-frame. The delivered
+    /// point payloads subtract this origin: one space, one contract —
+    /// frame-local — wherever the hit-test's winner sits in the tree.
+    fn frame_origin(&self, flats: &[FlatSection], id: Id) -> Point {
+        let mut cur = id;
+        loop {
+            let Some(flat) = flats.iter().find(|f| f.id == cur) else {
+                return Point::default(); // not in the flatten: the default origin
+            };
+            match flat.parent {
+                // the winner is the scene root itself: its own frame
+                None => return flat.origin,
+                Some(parent) => {
+                    let parent_is_root = flats
+                        .iter()
+                        .find(|f| f.id == parent)
+                        .is_none_or(|f| f.parent.is_none());
+                    let parent_is_plane = self
+                        .sections
+                        .get(&parent)
+                        .is_some_and(|p| p.captures("ui.event.scrolled"));
+                    if parent_is_root || parent_is_plane {
+                        return flat.origin;
+                    }
+                    cur = parent;
+                }
+            }
+        }
     }
 
     /// The public entry the window bindings use: the drag frame for a
@@ -918,13 +960,14 @@ impl Compositor {
         {
             return;
         }
-        let Some(flat) = self.flatten().into_iter().find(|f| f.id == grab) else {
+        let flats = self.flatten();
+        if !flats.iter().any(|f| f.id == grab) {
             // the grabber is gone (DeleteSection clears the grab first —
             // this arm is unreachable through apply; defensive)
             return;
         };
-        let kind =
-            EventKind::PointerMove(Point::new(world.x - flat.origin.x, world.y - flat.origin.y));
+        let frame = self.frame_origin(&flats, grab);
+        let kind = EventKind::PointerMove(Point::new(world.x - frame.x, world.y - frame.y));
         // Coalescing (ADR-0053 decision 3): collapse within the TRAILING
         // contiguous run of moves — a move replaces the queue's last event
         // iff that event is itself a move to this section; once a key
@@ -3160,6 +3203,84 @@ mod tests {
         assert_eq!(events[0].kind, EventKind::PointerMove(Point::new(3.0, 2.0)));
         // and the post-key move is the latest of its run
         assert_eq!(events[2].kind, EventKind::PointerMove(Point::new(4.0, 3.0)));
+    }
+
+    #[test]
+    fn delivered_payloads_are_owning_frame_local() {
+        // ADR-0111: the point payload of a routed event is the winner's
+        // OWNING FRAME's frame-local coordinates — the first ancestor-or-self
+        // whose parent is the scene root or a plane — not the winner's own
+        // section-local space. A section inside a morph frame translates by
+        // the frame's origin; a root child (or the plane) is its own frame.
+        let mut comp = Compositor::new();
+        comp.apply(&Message::UpsertSection(Section {
+            id: 1,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(300.0, 300.0),
+            capture: vec![],
+            children: vec![2, 5],
+            caret: None,
+        }));
+        // the plane: the root's first child, capturing the pan opt-in
+        comp.apply(&Message::UpsertSection(Section {
+            id: 2,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(280.0, 280.0),
+            capture: vec!["ui.event.scrolled".into()],
+            children: vec![3],
+            caret: None,
+        }));
+        // the morph frame on the plane, carrying the subtree's capture union
+        comp.apply(&Message::UpsertSection(Section {
+            id: 3,
+            position: Point::new(100.0, 50.0),
+            size: Size::new(80.0, 60.0),
+            capture: vec!["ui.event.pointer.down".into()],
+            children: vec![4],
+            caret: None,
+        }));
+        // a field inside the frame, with its own capture set
+        comp.apply(&Message::UpsertSection(Section {
+            id: 4,
+            position: Point::new(10.0, 10.0),
+            size: Size::new(20.0, 10.0),
+            capture: vec!["ui.event.pointer.down".into()],
+            children: vec![],
+            caret: None,
+        }));
+        // a chrome frame beside the plane: a root child, its own frame
+        comp.apply(&Message::UpsertSection(Section {
+            id: 5,
+            position: Point::new(200.0, 200.0),
+            size: Size::new(40.0, 40.0),
+            capture: vec!["ui.event.pointer.down".into()],
+            children: vec![],
+            caret: None,
+        }));
+        // the field wins: the payload names the FRAME's coordinates
+        comp.pointer_down(Point::new(115.0, 65.0));
+        let events = comp.take_events();
+        assert_eq!(kinds(&events), vec![("ui.event.pointer.down", 4)]);
+        assert_eq!(
+            events[0].kind,
+            EventKind::PointerDown(Point::new(15.0, 15.0))
+        );
+        // the chrome frame is its own frame: its own origin translates
+        comp.pointer_down(Point::new(210.0, 210.0));
+        let events = comp.take_events();
+        assert_eq!(kinds(&events), vec![("ui.event.pointer.down", 5)]);
+        assert_eq!(
+            events[0].kind,
+            EventKind::PointerDown(Point::new(10.0, 10.0))
+        );
+        // the frame itself wins over its empty interior: its own origin
+        comp.pointer_down(Point::new(170.0, 100.0));
+        let events = comp.take_events();
+        assert_eq!(kinds(&events), vec![("ui.event.pointer.down", 3)]);
+        assert_eq!(
+            events[0].kind,
+            EventKind::PointerDown(Point::new(70.0, 50.0))
+        );
     }
 
     #[test]

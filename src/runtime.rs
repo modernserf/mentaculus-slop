@@ -151,6 +151,10 @@ pub fn load_glossary_text(m: &mut Machine, text: &str, force: bool) -> Result<bo
         // viewport attr the assembly reads).
         && id(m, "ui.board.viewport").is_ok()
         && id(m, "ui.morph.mount").is_ok()
+        // ADR-0111's vocabulary: a log predating the focused-row caret
+        // re-lands so the editor views carry the ui.input.focused key and
+        // the single-caret render discipline.
+        && id(m, "ui.input.focused").is_ok()
     {
         return Ok(false);
     }
@@ -177,18 +181,51 @@ pub fn load_glossary_text(m: &mut Machine, text: &str, force: bool) -> Result<bo
     Ok(true)
 }
 
-/// Load the demo data (seed-once): the probe — does `demo.theme.classic` resolve? —
-/// skips when the session already carries the demo, whether from a previous
-/// boot's demo-file frames or from an older log's glossary frames; either
-/// way the source never clobbers stored demo state (the boards are content
-/// the user may have edited — a hard reset re-seeds). `force` re-lands the
-/// definitions regardless (the dev-mode edit-and-keep-state loop). The one
+/// Load the demo data (seed-once, vocabulary-gated): the probe — does
+/// `demo.theme.classic` resolve, and does the stored demo carry the
+/// current demo vocabulary ([`demo_definitions_fresh`])? — skips when the
+/// session already carries the demo at the fetched file's definition
+/// shape, whether from a previous boot's demo-file frames or from an
+/// older log's glossary frames; either way the source never clobbers
+/// stored demo state (the boards are content the user may have edited —
+/// a hard reset re-seeds). `force` re-lands the definitions regardless
+/// (the dev-mode edit-and-keep-state loop). A stale demo vocabulary
+/// re-lands ONCE — the same replace-the-arity re-land the glossary's
+/// freshness probe rides (ADR-0112's two-mint entity button reaching
+/// sessions seeded before it; the re-land is an ordinary recorded
+/// transaction, so content retracted from the seed — a closed demo morph
+/// — returns with it, the glossary re-land's own property). The one
 /// fork the posture cannot absorb — a log whose demo idents point at
 /// entities this file's pinned ids disagree with — refuses the load; the
 /// boot continues without it, loudly (hard reset to re-seed). Returns
 /// whether it loaded.
+/// The demo definitions' freshness probe, the glossary probe's demo-side
+/// twin: does the stored `demo.morph.new.entity` carry the CURRENT
+/// definition shape? ADR-0112's two-mint entity button widened the
+/// command's shape to three members (screen, subject, editor) — a stored
+/// two-member shape names a log seeded before the fix, and the seed-once
+/// posture would otherwise strand it: the inspector's create tier keeps
+/// minting the old self-referential editor forever. Any read failure
+/// (the command absent, the shape datom absent or malformed) counts
+/// stale — the load path re-lands, which is also the honest answer for a
+/// log the probe cannot understand.
+fn demo_definitions_fresh(m: &Machine) -> bool {
+    let Ok(cmd) = id(m, "demo.morph.new.entity") else {
+        return false;
+    };
+    let Ok(shape_attr) = id(m, "db.shape") else {
+        return false;
+    };
+    m.checkout
+        .attr_values(cmd, shape_attr)
+        .into_iter()
+        .next()
+        .and_then(|v| v.resolve_box().ok())
+        .is_some_and(|(_, items)| items.len() == 3)
+}
+
 pub fn load_demo_text(m: &mut Machine, text: &str, force: bool) -> Result<bool, String> {
-    if !force && id(m, "demo.theme.classic").is_ok() {
+    if !force && id(m, "demo.theme.classic").is_ok() && demo_definitions_fresh(m) {
         return Ok(false);
     }
     let provenance = crate::value::Value::string("the fetched demo seed".to_string());
@@ -3278,6 +3315,323 @@ mod tests {
         e
     }
 
+    /// The entity editor's edit-state rows, decoded: per-row
+    /// [buffer, caret, anchor] with the caret/anchor tolerating the int/float
+    /// spellings the commands store.
+    fn editor_rows(m: &Machine, editor: uuid::Uuid) -> Vec<(String, f64, f64)> {
+        let rows_v = m
+            .checkout
+            .attr_values(editor, id(m, "db.entity.editor.rows").expect("rows ident"))
+            .into_iter()
+            .next()
+            .expect("the edit state carries rows");
+        let (_, items) = rows_v.resolve_box().expect("rows is a list box");
+        let num = |v: &Value| match &*v.0 {
+            ValueData::Float(f) => *f,
+            ValueData::Int(i) => *i as f64,
+            _ => panic!("a row index is numeric"),
+        };
+        items
+            .iter()
+            .map(|row| {
+                let (_, parts) = row.resolve_box().expect("a row is a list box");
+                let buf = match &*parts[0].0 {
+                    ValueData::String(s) => s.clone(),
+                    _ => panic!("a row buffer is a string"),
+                };
+                (buf, num(&parts[1]), num(&parts[2]))
+            })
+            .collect()
+    }
+
+    /// The entity editor's focused row, decoded; None when the edit state is
+    /// disposed (the derived posture).
+    fn editor_focus(m: &Machine, editor: uuid::Uuid) -> Option<f64> {
+        m.checkout
+            .attr_values(
+                editor,
+                id(m, "db.entity.editor.focus").expect("focus ident"),
+            )
+            .into_iter()
+            .next()
+            .map(|v| match &*v.0 {
+                ValueData::Float(f) => *f,
+                ValueData::Int(i) => *i as f64,
+                _ => panic!("the focus row is numeric"),
+            })
+    }
+
+    /// Routes one compositor press at world coordinates through the driver:
+    /// pointer_down, take_events, deliver each.
+    fn press_at(comp: &mut Compositor, d: &mut Driver, world: render::Point) -> Option<u64> {
+        let won = comp.pointer_down(world);
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+        won
+    }
+
+    /// Routes one compositor release (the click commit rides it).
+    fn release_at(comp: &mut Compositor, d: &mut Driver, world: render::Point) {
+        comp.pointer_up(world);
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+    }
+
+    /// Routes one compositor move under the grab.
+    fn move_to(comp: &mut Compositor, d: &mut Driver, world: render::Point) {
+        comp.pointer_move(world);
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+    }
+
+    #[test]
+    fn the_entity_editor_routes_row_presses_drags_and_typing_through_the_hit_test() {
+        // ADR-0111's regression, browser-shaped: the entity editor's handlers
+        // are written frame-local, and the delivered payloads ARE frame-local
+        // now — a compositor press at world coordinates lands the caret in
+        // the row the eye clicked (row 2 of three), a drag in row 2 extends
+        // its selection, and a keystroke edits row 2. The frame-addressed
+        // handler tests pin the arithmetic; this one pins the space the
+        // compositor hands them — under the old section-local delivery every
+        // row press failed (dy = py − 20 with a row-local py) and typing
+        // edited row 0.
+        let mut d = driver();
+        let _seed = demo_entities(&d.machine).expect("demo entities");
+        let mut comp = Compositor::new();
+        comp.apply_log(&d.render().expect("warm render"));
+        let de = id(&d.machine, "db.entity.editor").expect("db.entity.editor");
+        let specimen = id(&d.machine, "demo.editors.specimen").expect("specimen");
+        let ed = mount_editor(&mut d, de, specimen, 40.0, 320.0, 124.0);
+        comp.apply_log(&d.render().expect("render"));
+        let frame = d.frame_of[&ed];
+        let fpos = comp.section(frame).expect("the frame is live").position;
+        // row 2's band: frame-local y [60, 80); press x 20 puts the caret
+        // a few graphemes into the row's derived buffer
+        let press = press_at(
+            &mut comp,
+            &mut d,
+            render::Point::new(fpos.x + 20.0, fpos.y + 70.0),
+        );
+        assert_ne!(
+            press,
+            Some(frame),
+            "the row's input section wins, not the frame"
+        );
+        comp.apply_log(&d.render().expect("render after press"));
+        assert_eq!(
+            editor_focus(&d.machine, ed),
+            Some(2.0),
+            "the pressed row focused"
+        );
+        // the press stores the full derivation (the untouched rows carried);
+        // the specimen's derived count is read back, never hardcoded
+        let rows = editor_rows(&d.machine, ed);
+        assert!(rows.len() >= 3, "row 2 exists: {rows:?}");
+        let (buf2, caret2, anchor2) = rows[2].clone();
+        assert!(caret2 > 0.0, "the press placed the caret: {rows:?}");
+        assert_eq!(caret2, anchor2, "the anchor collapsed onto the caret");
+        // the drag extends the selection within row 2: the caret moves
+        // right, the anchor stays where the press put it
+        move_to(
+            &mut comp,
+            &mut d,
+            render::Point::new(fpos.x + 60.0, fpos.y + 70.0),
+        );
+        let rows = editor_rows(&d.machine, ed);
+        let (_, caret3, anchor3) = rows[2].clone();
+        assert!(
+            caret3 > anchor3,
+            "the drag extended the selection: {rows:?}"
+        );
+        assert_eq!(anchor3, anchor2, "the anchor stayed at the press");
+        // typing edits the focused row: the key routes to the focused frame
+        // (the press's ui.focus rode the render), the handler edits row 2's
+        // buffer
+        comp.key("x", &[]);
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+        let rows = editor_rows(&d.machine, ed);
+        let (buf3, caret4, anchor4) = rows[2].clone();
+        // the keystroke REPLACES the drag's selection: the span from the
+        // press's anchor to the drag's caret, one char in
+        assert!(caret4 == anchor4, "the insert collapsed the selection");
+        let expected = format!("{}x{}", &buf2[..anchor3 as usize], &buf2[caret3 as usize..]);
+        assert_eq!(buf3, expected, "the keystroke replaced the selection");
+    }
+
+    #[test]
+    fn the_entity_editor_bar_buttons_dispatch_through_the_hit_test() {
+        // The bar's other half: add, save, and reset clicks route through the
+        // compositor at world coordinates. The buttons capture only the
+        // click, so the frame's tree root grabs the press and the click
+        // commits addressed to it — the payload frame-local by contract now
+        // (ADR-0111), where before it was frame-local only by the
+        // root-at-origin coincidence the survey recorded.
+        let mut d = driver();
+        let _seed = demo_entities(&d.machine).expect("demo entities");
+        let mut comp = Compositor::new();
+        comp.apply_log(&d.render().expect("warm render"));
+        let de = id(&d.machine, "db.entity.editor").expect("db.entity.editor");
+        let specimen = id(&d.machine, "demo.editors.specimen").expect("specimen");
+        let ed = mount_editor(&mut d, de, specimen, 40.0, 320.0, 124.0);
+        comp.apply_log(&d.render().expect("render"));
+        let frame = d.frame_of[&ed];
+        let fpos = comp.section(frame).expect("the frame is live").position;
+        let third = (320.0 - 16.0) / 3.0;
+        // the derived row count, read back through a throwaway press (the
+        // press stores the whole derivation), then disposed — the bar's
+        // geometry computes from it, never hardcoded
+        press_at(
+            &mut comp,
+            &mut d,
+            render::Point::new(fpos.x + 20.0, fpos.y + 50.0),
+        );
+        comp.apply_log(&d.render().expect("render"));
+        let n = editor_rows(&d.machine, ed).len();
+        assert!(n >= 3, "the specimen derives at least three rows");
+        let bar_y = 20.0 + n as f64 * 20.0;
+        let reset = render::Point::new(
+            fpos.x + 8.0 + third * 2.0 + 8.0 + third / 2.0,
+            fpos.y + bar_y + 12.0,
+        );
+        // the throwaway press grabbed the row's section; the reset press
+        // replaces the grab (the old grab is overwritten, never read), and
+        // the release commits the click addressed to the frame's tree root
+        // the mount's stored height must agree with the derivation (the
+        // specimen's row count moved under main's demo-doc prune): resize to
+        // the render's own arithmetic — the bar band ends the frame, and
+        // `bar` reads it back as height - 24
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let old_size = d
+            .machine
+            .checkout
+            .attr_values(ed, ids.morph_size)
+            .into_iter()
+            .next()
+            .expect("the mount carries its size");
+        d.machine
+            .transact(
+                vec![
+                    (crate::db::Op::Retract, ed, ids.morph_size, old_size),
+                    (
+                        crate::db::Op::Assert,
+                        ed,
+                        ids.morph_size,
+                        Value::box_(
+                            ids.size,
+                            vec![Value::float(320.0), Value::float(bar_y + 24.0)],
+                        ),
+                    ),
+                ],
+                Value::string("the bar probe's derived frame height".into()),
+            )
+            .expect("the resize commits");
+        comp.apply_log(&d.render().expect("render after the resize"));
+        press_at(&mut comp, &mut d, reset);
+        release_at(&mut comp, &mut d, reset);
+        comp.apply_log(&d.render().expect("render after the throwaway reset"));
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(ed, id(&d.machine, "db.entity.editor.rows").expect("rows"))
+                .is_empty(),
+            "the throwaway press disposed"
+        );
+        // the bar sits at frame-local y bar_y (the derived rows), the
+        // three equal-width buttons across the band's 24 pixels
+        let add = render::Point::new(fpos.x + 8.0 + third / 2.0, fpos.y + bar_y + 12.0);
+        let save = render::Point::new(
+            fpos.x + 8.0 + third + 4.0 + third / 2.0,
+            fpos.y + bar_y + 12.0,
+        );
+
+        // add: one blank row, focused — the frame grows one band, so the
+        // later clicks aim at the moved bar
+        press_at(&mut comp, &mut d, add);
+        comp.apply_log(&d.render().expect("render after add"));
+        release_at(&mut comp, &mut d, add);
+        comp.apply_log(&d.render().expect("render"));
+        let rows_after_add = editor_rows(&d.machine, ed);
+        assert_eq!(rows_after_add.len(), n + 1, "the blank row appended");
+        assert_eq!(
+            editor_focus(&d.machine, ed),
+            Some(n as f64),
+            "the blank row focused"
+        );
+        let bar_y2 = 20.0 + (n as f64 + 1.0) * 20.0;
+        let save2 = render::Point::new(
+            fpos.x + 8.0 + third + 4.0 + third / 2.0,
+            fpos.y + bar_y2 + 12.0,
+        );
+
+        // save: every row blank, so the submit deletes them, commits nothing
+        // to the subject, and disposes of the edit state
+        press_at(&mut comp, &mut d, save2);
+        release_at(&mut comp, &mut d, save2);
+        comp.apply_log(&d.render().expect("render after save"));
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(ed, id(&d.machine, "db.entity.editor.rows").expect("rows"))
+                .is_empty(),
+            "the save disposed of the edit state"
+        );
+        assert_eq!(editor_focus(&d.machine, ed), None, "the focus retracted");
+
+        // reset: type into a fresh blank row, then reset disposes without
+        // committing — the subject's label untouched
+        press_at(&mut comp, &mut d, add);
+        release_at(&mut comp, &mut d, add);
+        comp.apply_log(&d.render().expect("render"));
+        press_at(
+            &mut comp,
+            &mut d,
+            render::Point::new(fpos.x + 20.0, fpos.y + bar_y + 10.0),
+        );
+        comp.apply_log(&d.render().expect("render"));
+        comp.key("x", &[]);
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+        let rows = editor_rows(&d.machine, ed);
+        assert_eq!(rows[n].0, "x", "the typed blank row: {rows:?}");
+        // the row grab is still held (the key never released it); the reset
+        // press replaces it and the release commits the click — at the bar's
+        // MOVED position (the add grew the frame one band)
+        let reset2 = render::Point::new(
+            fpos.x + 8.0 + third * 2.0 + 8.0 + third / 2.0,
+            fpos.y + bar_y2 + 12.0,
+        );
+        press_at(&mut comp, &mut d, reset2);
+        release_at(&mut comp, &mut d, reset2);
+        comp.apply_log(&d.render().expect("render after reset"));
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(ed, id(&d.machine, "db.entity.editor.rows").expect("rows"))
+                .is_empty(),
+            "the reset disposed of the edit state"
+        );
+        let label = d
+            .machine
+            .checkout
+            .attr_values(
+                specimen,
+                id(&d.machine, "demo.board.label").expect("label attr"),
+            )
+            .into_iter()
+            .next()
+            .expect("the label datom");
+        match &*label.0 {
+            ValueData::String(s) => assert_eq!(s, "specimen", "reset committed nothing"),
+            _ => panic!("the label is a string"),
+        }
+    }
+
     #[test]
     fn the_field_caret_paints_when_focused() {
         // ADR-0053's caret, end to end through the assembly's hoist: a value
@@ -3433,15 +3787,18 @@ mod tests {
             )
             .expect("the buffer commits");
         d.render().expect("render the buffer");
-        // The press's handler reads the point in the input section's local
-        // frame (the machine-side routing translates along the hit path);
-        // the driver's direct path hands it over as sent, so the test sends
-        // the field-local value itself. The "hel" boundary — the "he"
-        // measure + half the l advance — is the third grapheme's midpoint:
-        // inside it, short of the fourth's, so the measured walk places
-        // the caret at 3.
+        // The press's handler reads the point in the OWNING FRAME's
+        // frame-local coordinates (ADR-0111); the driver's direct path hands
+        // it over as sent, so the test sends the frame-local value — the
+        // field's origin (the 4-pixel gutters plus the measured "> " prompt,
+        // the render's own inset arithmetic) plus the field-local point.
+        // The "hel" boundary — the "he" measure + half the l advance — is
+        // the third grapheme's midpoint: inside it, short of the fourth's,
+        // so the measured walk places the caret at 3.
         let m = render::font::bundled_metrics("body", 14.0);
-        let press_x = render::font::measure("he", &m) + render::font::measure("l", &m) / 2.0 + 1.0;
+        let inset = 4.0 + render::font::measure("> ", &m) + 4.0;
+        let press_x =
+            inset + render::font::measure("he", &m) + render::font::measure("l", &m) / 2.0 + 1.0;
         let field_y = 176.0 - 24.0;
         d.deliver(&Event {
             section: frame,
@@ -3475,7 +3832,7 @@ mod tests {
         // the field's right edge so routing still hits it)
         d.deliver(&Event {
             section: frame,
-            kind: EventKind::PointerDown(render::Point::new(200.0, field_y + 8.0)),
+            kind: EventKind::PointerDown(render::Point::new(inset + 200.0, field_y + 8.0)),
         })
         .expect("delivery runs")
         .delivered_or_panic();
@@ -3493,32 +3850,62 @@ mod tests {
     }
 
     #[test]
-    fn the_frame_caret_hoists_unique_and_skips_multi() {
+    fn the_frame_caret_hoists_the_focused_row_and_moves_with_focus() {
         // The hoist rule at the message level: a single-caret view lifts its
         // annotation to the frame, translated frame-local (the walk's (4, 3)
-        // at the field's origin); a multi-caret frame (the entity editor's
-        // row inputs, one per datom) hoists nothing — the focused-row caret
-        // needs display state the assembly does not have (ADR-0101's open
-        // display-state half).
+        // at the field's origin); the entity editor's multi-input frame now
+        // carries exactly one caret — the FOCUSED row's, the render passing
+        // ui.input.focused() per row (ADR-0111's params key; the display
+        // state is the view's own declared focus param, database state) —
+        // and the hoisted bar moves with the focus.
         let mut d = driver();
         let _seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
+        let mut comp = Compositor::new();
+        comp.apply_log(&d.render().expect("warm render"));
         let specimen = id(&d.machine, "demo.editors.specimen").expect("specimen");
         let ve = id(&d.machine, "value.editor").expect("value.editor");
         let de = id(&d.machine, "db.entity.editor").expect("db.entity.editor");
-        // the entity editor on the specimen: three datoms, three row inputs,
-        // three caret props in the tree — none hoisted
+        // the entity editor on the specimen: the derived rows each render an
+        // input, but only the focused row's field carries the caret — the
+        // focus param's default 0 puts it in row 0, the walk's (4, 3) at the
+        // row field's origin (0, 20), so the hoist lands at (4, 23)
         let ed = mount_editor(&mut d, de, specimen, 40.0, 320.0, 124.0);
         let msgs = d.render().expect("render");
+        comp.apply_log(&msgs);
         assert!(
             d.machine.drain_emitted().is_empty(),
             "the mounted editors render contained: containment diagnostics rode the render"
         );
         let frame_ed = d.frame_of[&ed];
         let ups_ed = upsert_caret_of(&msgs, frame_ed);
+        assert_eq!(
+            ups_ed,
+            Some(render::scene::Caret {
+                position: render::Point::new(4.0, 23.0),
+                height: 14.0,
+            }),
+            "the focused row's caret hoists, translated frame-local: {ups_ed:?}"
+        );
+        // the focus moves: a compositor press in row 2 writes the focus
+        // param, the re-render emits row 2's caret alone, the hoisted bar
+        // moves to the row-2 band (20 + 2·20 + 3 = 63), its x measured into
+        // the pressed buffer
+        let fpos = comp.section(frame_ed).expect("the frame is live").position;
+        press_at(
+            &mut comp,
+            &mut d,
+            render::Point::new(fpos.x + 20.0, fpos.y + 70.0),
+        );
+        let msgs = d.render().expect("render after the press");
+        let moved = upsert_caret_of(&msgs, frame_ed).expect("the hoisted bar moves");
+        assert_eq!(
+            (moved.position.y, moved.height),
+            (63.0, 14.0),
+            "the bar moved to the focused row's band: {moved:?}"
+        );
         assert!(
-            ups_ed.is_none(),
-            "a multi-caret frame hoists nothing: {ups_ed:?}"
+            moved.position.x > 4.0,
+            "the bar sits at the pressed index: {moved:?}"
         );
         // the value editor on the same specimen: one caret prop, hoisted —
         // the walk's caret at (4, (22-16)/2 = 3), the field at the origin
@@ -3844,6 +4231,56 @@ mod tests {
             "force re-lands"
         );
         demo_entities(&machine).expect("the demo idents resolve");
+
+        // The stale-definition shape (ADR-0112's delivery): a log seeded
+        // before the two-mint entity button carries the old two-member
+        // shape on demo.morph.new.entity — the seed-once posture would
+        // strand it, so the probe counts it stale and the definitions
+        // re-land once (the shape datom retargets; a second load skips).
+        let mut stale = crate::glossary::load_machine_with(&[&glossary]);
+        assert!(
+            load_demo_text(&mut stale, &demo, false).expect("seed"),
+            "the stale machine seeds first"
+        );
+        let cmd = id(&stale, "demo.morph.new.entity").expect("the command");
+        let shape_attr = id(&stale, "db.shape").expect("db.shape");
+        let old_shape = stale
+            .checkout
+            .attr_values(cmd, shape_attr)
+            .into_iter()
+            .next()
+            .expect("the shape datom");
+        stale
+            .transact(
+                vec![(crate::db::Op::Retract, cmd, shape_attr, old_shape)],
+                Value::string("age: the pre-0112 two-member shape".into()),
+            )
+            .expect("aged");
+        stale
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    cmd,
+                    shape_attr,
+                    Value::box_(
+                        crate::idents::LIST,
+                        vec![
+                            Value::box_(id(&stale, "ui.screen").expect("ui.screen"), Vec::new()),
+                            Value::box_(id(&stale, "ui.morph").expect("ui.morph"), Vec::new()),
+                        ],
+                    ),
+                )],
+                Value::string("the pre-0112 two-member shape".into()),
+            )
+            .expect("the old shape lands");
+        assert!(
+            load_demo_text(&mut stale, &demo, false).expect("stale re-lands"),
+            "a stale definition shape re-lands once"
+        );
+        assert!(
+            !load_demo_text(&mut stale, &demo, false).expect("skip"),
+            "the re-landed shape skips on the next boot"
+        );
 
         // The fork posture: a log whose demo idents point elsewhere — the
         // load refuses, the boot continues without re-seeding.
@@ -7570,6 +8007,433 @@ mod tests {
             entries.len(),
             4,
             "the fresh evaluation appends its own input + step"
+        );
+    }
+
+    // ---- the entity button + the bar + blank-row save, through the hit
+    // test (the user's follow-up reports, as regression tests)
+
+    /// One compositor press + release at world coordinates, delivering
+    /// every event, then a render.
+    fn repro_click(comp: &mut Compositor, d: &mut Driver, world: render::Point) {
+        let _won = comp.pointer_down(world);
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+        comp.pointer_up(world);
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+        comp.apply_log(&d.render().expect("render"));
+    }
+
+    /// The entity editor's stored row buffers, decoded; None when the edit
+    /// state is absent (the derived posture).
+    fn repro_rows(m: &Machine, editor: uuid::Uuid) -> Option<Vec<String>> {
+        m.checkout
+            .attr_values(editor, id(m, "db.entity.editor.rows").expect("rows ident"))
+            .into_iter()
+            .next()
+            .map(|rows_v| {
+                let (_, items) = rows_v.resolve_box().expect("rows is a list box");
+                items
+                    .iter()
+                    .map(|row| {
+                        let (_, parts) = row.resolve_box().expect("a row is a list box");
+                        parts[0].resolve_string().expect("buffer").to_string()
+                    })
+                    .collect()
+            })
+    }
+
+    /// Mounts the PRE-ADR-0112 self-referential editor the old entity
+    /// button minted: subject = the editor itself, stored size 320x44
+    /// while the derivation carries five self rows.
+    fn mount_old_editor(d: &mut Driver) -> uuid::Uuid {
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let ed = crate::ids::now_v7();
+        let screen = id(&d.machine, "ui.screen.root").expect("root");
+        let datoms = vec![
+            (
+                crate::db::Op::Assert,
+                ed,
+                ids.morph_view,
+                Value::box_(
+                    id(&d.machine, "db.entity.editor").expect("editor view"),
+                    Vec::new(),
+                ),
+            ),
+            (
+                crate::db::Op::Assert,
+                ed,
+                id(&d.machine, "ui.morph.value").expect("value ident"),
+                Value::box_(ed, Vec::new()),
+            ),
+            (
+                crate::db::Op::Assert,
+                ed,
+                ids.morph_parent,
+                Value::box_(screen, Vec::new()),
+            ),
+            (
+                crate::db::Op::Assert,
+                ed,
+                ids.morph_position,
+                Value::box_(ids.point, vec![Value::float(12.0), Value::float(12.0)]),
+            ),
+            (
+                crate::db::Op::Assert,
+                ed,
+                ids.morph_size,
+                Value::box_(ids.size, vec![Value::float(320.0), Value::float(44.0)]),
+            ),
+        ];
+        d.machine
+            .transact(
+                datoms,
+                Value::string("the old self-referential editor".into()),
+            )
+            .expect("the old editor commits");
+        ed
+    }
+
+    #[test]
+    fn the_entity_button_mints_a_working_editor() {
+        // ADR-0112's user flow, browser-shaped: the inspector's entity
+        // button through the hit test, then the fresh editor's add button
+        // through the hit test — the blank row appends, the focus moves,
+        // the frame grows one band, and the click focuses the frame (the
+        // SetFocus send) so the focused row's caret hoists.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        let mut comp = Compositor::new();
+        comp.apply_log(&d.render().expect("warm render"));
+
+        // the inspector's entity button (frame-local x 52-94, y 94-118)
+        let insp_frame = d.frame_of[&seed.inspector];
+        let ipos = comp.section(insp_frame).expect("inspector live").position;
+        repro_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(ipos.x + 70.0, ipos.y + 106.0),
+        );
+
+        // the create selected the fresh editor, an entity editor over a
+        // bare subject
+        let sel = d
+            .machine
+            .checkout
+            .attr_values(
+                seed.screen,
+                id(&d.machine, "ui.screen.selected").expect("selected ident"),
+            )
+            .into_iter()
+            .next()
+            .expect("the create selected the new editor");
+        let ed = ref_of(&sel);
+        assert_eq!(
+            ref_of(
+                &d.machine
+                    .checkout
+                    .attr_values(ed, id(&d.machine, "ui.morph.view").expect("view ident"))
+                    .into_iter()
+                    .next()
+                    .expect("view")
+            ),
+            id(&d.machine, "db.entity.editor").expect("editor view"),
+            "the create minted an entity editor"
+        );
+        let frame = *d
+            .frame_of
+            .get(&ed)
+            .expect("the fresh editor's frame is live in the scene");
+        let fpos = comp.section(frame).expect("editor frame live").position;
+
+        // the add click: the fresh editor's bar sits at frame-local y 20
+        let third = (320.0 - 16.0) / 3.0;
+        let add = render::Point::new(fpos.x + 8.0 + third / 2.0, fpos.y + 32.0);
+        let _won = comp.pointer_down(add);
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+        comp.pointer_up(add);
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+        let msgs = d.render().expect("render after add");
+        comp.apply_log(&msgs);
+
+        let rows = repro_rows(&d.machine, ed).expect("the blank row appended");
+        assert_eq!(rows, vec![""], "one blank row");
+        assert_eq!(
+            editor_focus(&d.machine, ed),
+            Some(0.0),
+            "the blank row focused"
+        );
+        let (_, dims) = d
+            .machine
+            .checkout
+            .attr_values(ed, id(&d.machine, "ui.morph.size").expect("size ident"))
+            .into_iter()
+            .next()
+            .expect("size")
+            .resolve_box()
+            .expect("size box");
+        assert_eq!(
+            dims[1].resolve_float().unwrap(),
+            64.0,
+            "the frame grew one band"
+        );
+        let frame_ed = d.frame_of[&ed];
+        assert!(
+            msgs.iter()
+                .any(|m| matches!(m, Message::SetFocus(Some(f)) if *f == frame_ed)),
+            "the add click focused the frame (the caret gate opens)"
+        );
+        assert_eq!(
+            upsert_caret_of(&msgs, frame_ed),
+            Some(render::scene::Caret {
+                position: render::Point::new(4.0, 23.0),
+                height: 14.0,
+            }),
+            "the focused blank row's caret hoists"
+        );
+    }
+
+    #[test]
+    fn the_old_self_referential_editor_leaves_the_bar_band_unpressable() {
+        // The stale-session discriminator (ADR-0112): the pre-0112 entity
+        // button's editor — subject the editor itself, stored 320x44, five
+        // derived self rows — paints its bar at y 120, clipped away, and
+        // its row inputs capture the press over the bar band, so the click
+        // commit dies (the grabber is a row section, and only click
+        // capturers commit). The exact "add isn't doing anything" the
+        // stale demo data produces; demo_definitions_fresh is its fix.
+        let mut d = driver();
+        let _seed = demo_entities(&d.machine).expect("demo entities");
+        let mut comp = Compositor::new();
+        comp.apply_log(&d.render().expect("warm render"));
+        let ed = mount_old_editor(&mut d);
+        comp.apply_log(&d.render().expect("render"));
+        let frame = *d.frame_of.get(&ed).expect("live");
+        let fpos = comp.section(frame).expect("live").position;
+
+        // the click where the add button sits on a CORRECT fresh editor
+        repro_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(fpos.x + 50.0, fpos.y + 32.0),
+        );
+        let rows = repro_rows(&d.machine, ed).expect("the press wrote the row state");
+        assert_eq!(rows.len(), 5, "the five self rows, the caret write only");
+        let (_, dims) = d
+            .machine
+            .checkout
+            .attr_values(ed, id(&d.machine, "ui.morph.size").expect("size ident"))
+            .into_iter()
+            .next()
+            .expect("size")
+            .resolve_box()
+            .expect("size box");
+        assert_eq!(
+            (
+                dims[0].resolve_float().unwrap(),
+                dims[1].resolve_float().unwrap()
+            ),
+            (320.0, 44.0),
+            "no add dispatched: the frame never grew"
+        );
+    }
+
+    #[test]
+    fn the_entity_button_routes_add_with_an_old_editor_present() {
+        // The z-order guard: a log carrying an old editor (the cascade
+        // counts it, the fresh editor mounts 20 pixels down-right INSIDE
+        // the old one's rect) still routes the fresh editor's add — the
+        // newest morph paints last, so the hit-test is the fresh frame's.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        let mut comp = Compositor::new();
+        comp.apply_log(&d.render().expect("warm render"));
+        let _old = mount_old_editor(&mut d);
+        comp.apply_log(&d.render().expect("render"));
+
+        let insp_frame = d.frame_of[&seed.inspector];
+        let ipos = comp.section(insp_frame).expect("inspector live").position;
+        repro_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(ipos.x + 70.0, ipos.y + 106.0),
+        );
+        let sel = d
+            .machine
+            .checkout
+            .attr_values(
+                seed.screen,
+                id(&d.machine, "ui.screen.selected").expect("selected ident"),
+            )
+            .into_iter()
+            .next()
+            .expect("selected");
+        let ed = ref_of(&sel);
+        let frame = *d.frame_of.get(&ed).expect("the fresh editor is live");
+        let fpos = comp.section(frame).expect("live").position;
+        let third = (320.0 - 16.0) / 3.0;
+        repro_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(fpos.x + 8.0 + third / 2.0, fpos.y + 32.0),
+        );
+        let rows = repro_rows(&d.machine, ed).expect("the add routed past the overlap");
+        assert_eq!(rows, vec![""], "one blank row");
+    }
+
+    #[test]
+    fn the_blanked_row_deletes_its_datom_on_save() {
+        // The blank-row semantics (the named entry's promise, now the
+        // mechanism): a blank row at a derived position retracts the datom
+        // its position names — the user blanks a row, saves, the attr is
+        // gone; a blank row beyond the derivation (an added-and-abandoned
+        // row) is dropped and commits nothing.
+        let mut d = driver();
+        let _seed = demo_entities(&d.machine).expect("demo entities");
+        let mut comp = Compositor::new();
+        comp.apply_log(&d.render().expect("warm render"));
+
+        // an editor over a fresh ONE-datom subject (demo.board.label) --
+        // one derived row, so the hand-written blank row IS the full
+        // derivation (the correspondence the positional deletion reads)
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let specimen = crate::ids::now_v7();
+        let ed = crate::ids::now_v7();
+        let screen = id(&d.machine, "ui.screen.root").expect("root");
+        let datoms = vec![
+            (
+                crate::db::Op::Assert,
+                ed,
+                ids.morph_view,
+                Value::box_(
+                    id(&d.machine, "db.entity.editor").expect("editor view"),
+                    Vec::new(),
+                ),
+            ),
+            (
+                crate::db::Op::Assert,
+                ed,
+                id(&d.machine, "ui.morph.value").expect("value ident"),
+                Value::box_(specimen, Vec::new()),
+            ),
+            (
+                crate::db::Op::Assert,
+                ed,
+                ids.morph_parent,
+                Value::box_(screen, Vec::new()),
+            ),
+            (
+                crate::db::Op::Assert,
+                ed,
+                ids.morph_position,
+                Value::box_(ids.point, vec![Value::float(12.0), Value::float(40.0)]),
+            ),
+            (
+                crate::db::Op::Assert,
+                ed,
+                ids.morph_size,
+                Value::box_(ids.size, vec![Value::float(320.0), Value::float(64.0)]),
+            ),
+        ];
+        let subject_datoms = vec![(
+            crate::db::Op::Assert,
+            specimen,
+            id(&d.machine, "demo.board.label").expect("label attr"),
+            Value::string("blank-row specimen".to_string()),
+        )];
+        d.machine
+            .transact(
+                [subject_datoms, datoms].concat(),
+                Value::string("the blank-row probe's editor".into()),
+            )
+            .expect("the mount commits");
+        comp.apply_log(&d.render().expect("render"));
+
+        // blank the label row (the full derivation, one row blanked — the
+        // state the handlers write), then click save through the hit test
+        let rows_val = Value::box_(
+            crate::idents::LIST,
+            vec![Value::box_(
+                crate::idents::LIST,
+                vec![Value::string(String::new()), Value::int(0), Value::int(0)],
+            )],
+        );
+        d.machine
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    ed,
+                    id(&d.machine, "db.entity.editor.rows").expect("rows ident"),
+                    rows_val,
+                )],
+                Value::string("blank the label row".into()),
+            )
+            .expect("the edit commits");
+        comp.apply_log(&d.render().expect("render"));
+
+        let fpos = comp
+            .section(*d.frame_of.get(&ed).expect("editor live"))
+            .expect("live")
+            .position;
+        let third = (320.0 - 16.0) / 3.0;
+        // the bar band: one derived row, so the bar sits at y 40
+        repro_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(
+                fpos.x + 8.0 + third + 4.0 + third / 2.0,
+                fpos.y + 20.0 + 20.0 + 12.0,
+            ),
+        );
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(
+                    specimen,
+                    id(&d.machine, "demo.board.label").expect("label attr")
+                )
+                .is_empty(),
+            "the blanked row's datom retracted"
+        );
+        assert!(
+            repro_rows(&d.machine, ed).is_none(),
+            "the save disposed of the edit state"
+        );
+
+        // the added-and-abandoned blank: the subject now carries no datoms
+        // (the label was its only one), so add's appended blank IS the
+        // whole state, past the empty derivation — save drops it and
+        // commits nothing
+        let add_at = render::Point::new(fpos.x + 8.0 + third / 2.0, fpos.y + 32.0);
+        repro_click(&mut comp, &mut d, add_at);
+        let rows = repro_rows(&d.machine, ed).expect("the add appended");
+        assert_eq!(rows, vec![""], "the added blank, the derivation empty");
+        // one row: the bar sits at y 40
+        let save_at = render::Point::new(
+            fpos.x + 8.0 + third + 4.0 + third / 2.0,
+            fpos.y + 20.0 + 20.0 + 12.0,
+        );
+        repro_click(&mut comp, &mut d, save_at);
+        assert!(
+            repro_rows(&d.machine, ed).is_none(),
+            "the save disposed again"
+        );
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(
+                    specimen,
+                    id(&d.machine, "demo.board.label").expect("label attr")
+                )
+                .is_empty(),
+            "the abandoned blank committed nothing"
         );
     }
 }
