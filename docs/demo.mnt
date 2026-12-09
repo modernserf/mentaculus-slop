@@ -4605,18 +4605,18 @@ demo.bitmap.editor.stroke(
         ])
     ])
     db.schema(db.command())
-    db.shape([ui.morph(), int(), int()])
+    db.shape([ui.morph(), list.of(int())])
 
-    db.command.batch(batch, morph, x, y)::
-        try db.datom(demo.bitmap.editor.last(morph, [x, y]))
+    db.command.batch(batch, morph, cell)::
+        try db.datom(demo.bitmap.editor.last(morph, cell))
         then batch = []
         else try db.datom(demo.bitmap.editor.last(morph, old))
              then batch = [
                  [db.op.retract(), morph, demo.bitmap.editor.last(), old]
-                 [db.op.assert(), morph, demo.bitmap.editor.last(), [x, y]]
+                 [db.op.assert(), morph, demo.bitmap.editor.last(), cell]
              ]
              else batch = [
-                 [db.op.assert(), morph, demo.bitmap.editor.last(), [x, y]]
+                 [db.op.assert(), morph, demo.bitmap.editor.last(), cell]
              ]
              end
         end
@@ -4631,11 +4631,11 @@ demo.bitmap.editor.stroke(
             [m, demo.bitmap.editor.scale(), 8]
             [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
         ])
-        db.command.execute(_, demo.bitmap.editor.stroke(m, 2, 3))
+        db.command.execute(_, demo.bitmap.editor.stroke(m, [2, 3]))
         test.ok(db.datom(demo.bitmap.editor.last(m, [2, 3])))
-        db.command.execute(_, demo.bitmap.editor.stroke(m, 5, 3))
+        db.command.execute(_, demo.bitmap.editor.stroke(m, [5, 3]))
         test.ok(db.datom(demo.bitmap.editor.last(m, [5, 3])))
-        db.command.execute(_, demo.bitmap.editor.stroke(m, 5, 3))
+        db.command.execute(_, demo.bitmap.editor.stroke(m, [5, 3]))
         test.ok(db.datom(demo.bitmap.editor.last(m, [5, 3])))
     end
 )
@@ -4668,7 +4668,7 @@ demo.bitmap.editor.stroke.end(
             [m, demo.bitmap.editor.scale(), 8]
             [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
         ])
-        db.command.execute(_, demo.bitmap.editor.stroke(m, 2, 3))
+        db.command.execute(_, demo.bitmap.editor.stroke(m, [2, 3]))
         db.command.execute(_, demo.bitmap.editor.stroke.end(m))
         test.fail(db.datom(demo.bitmap.editor.last(m, _)))
         db.command.execute(_, demo.bitmap.editor.stroke.end(m))
@@ -4721,12 +4721,14 @@ demo.bitmap.editor.line(
     db.doc([
         text.para([
             "The Bresenham walk's pixel list: ",
-            text.code("demo.bitmap.editor.line(out, x0, y0, x1, y1)"),
-            " -- the handler's connect across coalesced moves: the standard integer walk, the start pixel plotted, each step advancing x and/or y by the error term until the target. Termination by construction -- the walk stops at the target, never past it."
+            text.code("demo.bitmap.editor.line(out, from, to)"),
+            " -- the cells ",
+            text.code("[x, y]"),
+            " int pairs -- the handler's connect across coalesced moves: the standard integer walk, the start cell plotted, each step advancing x and/or y by the error term until the target. Termination by construction -- the walk stops at the target, never past it."
         ])
     ])
     db.schema(predicate())
-    [out, x0, y0, x1, y1]::
+    [out, [x0, y0], [x1, y1]]::
         ord.max(mx, x0, x1)
         ord.min(mn, x0, x1)
         dx = mx - mn
@@ -4741,19 +4743,19 @@ demo.bitmap.editor.line(
         then sy = 1
         else sy = -1
         end
-        demo.bitmap.editor.line.walk(out, [[x0, y0]], x0, y0, x1, y1, dx, dy, sx, sy, dx + dy)
+        demo.bitmap.editor.line.walk(out, [[x0, y0]], [x0, y0], [x1, y1], dx, dy, sx, sy, dx + dy)
     end
 
     test()::
-        demo.bitmap.editor.line(px, 2, 2, 2, 2)
+        demo.bitmap.editor.line(px, [2, 2], [2, 2])
         test.eq(px, [[2, 2]])
-        demo.bitmap.editor.line(hline, 0, 0, 3, 0)
+        demo.bitmap.editor.line(hline, [0, 0], [3, 0])
         test.eq(hline, [[0, 0], [1, 0], [2, 0], [3, 0]])
-        demo.bitmap.editor.line(diag, 0, 0, 3, 3)
+        demo.bitmap.editor.line(diag, [0, 0], [3, 3])
         test.eq(diag, [[0, 0], [1, 1], [2, 2], [3, 3]])
-        demo.bitmap.editor.line(shallow, 0, 0, 4, 2)
+        demo.bitmap.editor.line(shallow, [0, 0], [4, 2])
         test.eq(shallow, [[0, 0], [1, 0], [2, 1], [3, 1], [4, 2]])
-        demo.bitmap.editor.line(back, 4, 2, 0, 0)
+        demo.bitmap.editor.line(back, [4, 2], [0, 0])
         test.eq(back, [[4, 2], [3, 2], [2, 1], [1, 1], [0, 0]])
     end
 )
@@ -4764,14 +4766,17 @@ demo.bitmap.editor.line.walk(
         text.para([
             "The walk behind ",
             text.code("demo.bitmap.editor.line"),
-            ": one clause, the try/then/else split -- the terminal case binds the accumulator, the step case advances x when the error term says so, y likewise, recurses. The accumulator carries the pixels reversed (append-at-front); the caller reads the start-first order."
+            ": one clause, the try/then/else split -- the cursor and target ride as cells, the terminal case unifies them (",
+            text.code("try c = t"),
+            ") and binds the accumulator, the step case advances x when the error term says so, y likewise, recurses. The accumulator carries the pixels reversed (append-at-front); the caller reads the start-first order."
         ])
     ])
     db.schema(predicate())
-    [out, acc, x, y, x1, y1, dx, dy, sx, sy, err]::
-        try x = x1, y = y1
+    [out, acc, c, t, dx, dy, sx, sy, err]::
+        try c = t
         then out = acc
         else
+            [x, y] = c
             e2 = 2 * err
             try e2 > dy
             then nx = x + sx
@@ -4786,7 +4791,7 @@ demo.bitmap.editor.line.walk(
                  ne = e1
             end
             list.append(acc2, acc, [[nx, ny]])
-            demo.bitmap.editor.line.walk(out, acc2, nx, ny, x1, y1, dx, dy, sx, sy, ne)
+            demo.bitmap.editor.line.walk(out, acc2, [nx, ny], t, dx, dy, sx, sy, ne)
         end
     end
 )
@@ -4838,16 +4843,17 @@ demo.editor.bitmap.paint.at(
         ])
     ])
     db.schema(predicate())
-    [morph, bmp, pxf, pyf, s, w, h, v]::
+    [morph, bmp, ui.position(pxf, pyf), s, v]::
+        db.datom(bitmap.size(bmp, [w, h]))
         float.floor(fx, pxf / s)
         float.floor(fy, pyf / s)
         try fx >= 0, fx < w, fy >= 0, fy < h
         then
             try db.datom(demo.bitmap.editor.last(morph, [lx, ly]))
-            then demo.bitmap.editor.line(pixels, lx, ly, fx, fy)
+            then demo.bitmap.editor.line(pixels, [lx, ly], [fx, fy])
             else pixels = [[fx, fy]]
             end
-            db.command.execute(_, demo.bitmap.editor.stroke(morph, fx, fy))
+            db.command.execute(_, demo.bitmap.editor.stroke(morph, [fx, fy]))
             db.command.execute(_, demo.bitmap.paint(bmp, pixels, v))
         else ok()
         end
@@ -4866,7 +4872,6 @@ demo.editor.bitmap.deliver(
     [morph, ev]::
         db.datom(ui.morph.value(morph, bmp))
         db.datom(demo.bitmap.editor.scale(morph, s))
-        db.datom(bitmap.size(bmp, [w, h]))
         db.datom(demo.bitmap.editor.tool(morph, tool))
         try tool = demo.bitmap.editor.tool.ink()
         then v = 1
@@ -4876,9 +4881,9 @@ demo.editor.bitmap.deliver(
         // own inset rides the dispatch, canvas-local for the pixel math
         demo.editor.bitmap.canvas.at(ui.position(cx, cy))
         try ev = ui.event.pointer.down(ui.position(px, py))
-        then demo.editor.bitmap.paint.at(morph, bmp, px - cx, py - cy, s, w, h, v)
+        then demo.editor.bitmap.paint.at(morph, bmp, ui.position(px - cx, py - cy), s, v)
         else try ev = ui.event.pointer.move(ui.position(px, py))
-             then demo.editor.bitmap.paint.at(morph, bmp, px - cx, py - cy, s, w, h, v)
+             then demo.editor.bitmap.paint.at(morph, bmp, ui.position(px - cx, py - cy), s, v)
              else try ev = ui.event.pointer.up(_)
                   then db.command.execute(_, demo.bitmap.editor.stroke.end(morph))
                   else ok()
@@ -5616,7 +5621,10 @@ demo.character.editor.caret.at(
     ])
     db.schema(predicate())
 
-    [caret, px, py, s, wd, ox, oy, a]::
+    [caret, ch, inst, ui.position(px, py), s]::
+        db.datom(ui.font.character.width(ch, wd))
+        db.datom(ui.font.character.offset(ch, [ox, oy]))
+        db.datom(ui.font.instance.ascent(inst, a))
         try
             lo = wd * s * 1.0 - s / 2.0
             hi = wd * s * 1.0 + s / 2.0
@@ -5643,16 +5651,23 @@ demo.character.editor.caret.at(
     end
 
     test()::
-        // a glyph cell at scale 8 (advance 8, bearing 0, top at ascent 7
-        // -- oy 7): the width caret's snap center x = 64, the bearing's
-        // x = 0, the baseline caret's y = 0
-        demo.character.editor.caret.at(c1, 66.0, 30.0, 8, 8, 0, 7, 7)
+        // the glyph canvas works in zoomed font pixels: at scale 8 the
+        // width caret's snap band centers on the advance, the bearing's
+        // on the left bearing, the baseline caret's on the bitmap top
+        // (ascent minus the baseline offset) -- each band half a zoom
+        // cell wide. The metrics ride the entities; the points derive
+        font.glyph(ch, font.headline.regular(), 65)
+        db.datom(ui.font.character.width(ch, wd))
+        db.datom(ui.font.character.offset(ch, [ox, oy]))
+        db.datom(ui.font.instance.ascent(font.headline.regular(), asc))
+        top = asc - oy
+        demo.character.editor.caret.at(c1, ch, font.headline.regular(), ui.position(wd * 8.0 + 2.0, top * 8.0 + 32.0), 8)
         test.eq(c1, demo.character.editor.caret.width())
-        demo.character.editor.caret.at(c2, 2.0, 30.0, 8, 8, 0, 7, 7)
+        demo.character.editor.caret.at(c2, ch, font.headline.regular(), ui.position(ox * 8.0 + 2.0, top * 8.0 + 32.0), 8)
         test.eq(c2, demo.character.editor.caret.bearing())
-        demo.character.editor.caret.at(c3, 30.0, 2.0, 8, 8, 0, 7, 7)
+        demo.character.editor.caret.at(c3, ch, font.headline.regular(), ui.position(wd * 4.0, top * 8.0 + 2.0), 8)
         test.eq(c3, demo.character.editor.caret.baseline())
-        test.fail(demo.character.editor.caret.at(c4, 30.0, 30.0, 8, 8, 0, 7, 7))
+        test.fail(demo.character.editor.caret.at(c4, ch, font.headline.regular(), ui.position(wd * 4.0, top * 8.0 + 32.0), 8))
     end
 )
 
@@ -5670,9 +5685,9 @@ demo.character.editor.drag.move(
         ])
     ])
     db.schema(db.command())
-    db.shape([ui.morph(), ui.font.character(), float(), float(), int(), int(), int(), int()])
+    db.shape([ui.morph(), ui.font.character(), ui.font.instance(), ui.position(), int()])
 
-    db.command.batch(batch, morph, ch, px, py, s, ox, oy, a)::
+    db.command.batch(batch, morph, ch, inst, ui.position(px, py), s)::
         db.datom(demo.character.editor.drag(morph, caret))
         db.datom(db.command.batch(ui.font.character.set.width(), wclause))
         db.datom(db.command.batch(ui.font.character.set.offset(), oclause))
@@ -5687,6 +5702,7 @@ demo.character.editor.drag.move(
                 db.datom(ui.font.character.offset(ch, [oldx, oldy]))
                 apply([batch, ch, [snap, oldy]], oclause)
             else
+                db.datom(ui.font.instance.ascent(inst, a))
                 float.floor(snap, py / s + 0.5)
                 try a - snap >= 0
                 then ny = a - snap
@@ -5715,24 +5731,27 @@ demo.character.editor.drag.move(
             [ch, bitmap.data(), $C0_C0]
         ])
         db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.width()))
-        db.command.execute(_, demo.character.editor.drag.move(m, ch, 42.0, 10.0, 8, 0, 7, 7))
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(42.0, 10.0), 8))
         db.datom(ui.font.character.width(ch, w))
         test.eq(w, 5)
-        db.command.execute(_, demo.character.editor.drag.move(m, ch, 44.0, 10.0, 8, 0, 7, 7))
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(44.0, 10.0), 8))
         db.datom(ui.font.character.width(ch, w2))
         test.eq(w2, 6)
         db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.bearing()))
-        db.command.execute(_, demo.character.editor.drag.move(m, ch, 6.0, 10.0, 8, 0, 7, 7))
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(6.0, 10.0), 8))
         db.datom(ui.font.character.offset(ch, o1))
         test.eq(o1, [1, 7])
         db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.baseline()))
-        db.command.execute(_, demo.character.editor.drag.move(m, ch, 10.0, 62.0, 8, 0, 7, 7))
+        // the baseline clamps at the ascent: 62 snaps to 8 font pixels
+        // below the top, 12 to 2, 100 past the clamp
+        db.datom(ui.font.instance.ascent(font.headline.regular(), asc))
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(10.0, 62.0), 8))
         db.datom(ui.font.character.offset(ch, o2))
-        test.eq(o2, [1, 0])
-        db.command.execute(_, demo.character.editor.drag.move(m, ch, 10.0, 12.0, 8, 0, 7, 7))
+        test.eq(o2, [1, asc - 8])
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(10.0, 12.0), 8))
         db.datom(ui.font.character.offset(ch, o3))
-        test.eq(o3, [1, 5])
-        db.command.execute(_, demo.character.editor.drag.move(m, ch, 10.0, 100.0, 8, 0, 7, 7))
+        test.eq(o3, [1, asc - 2])
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(10.0, 100.0), 8))
         db.datom(ui.font.character.offset(ch, o4))
         test.eq(o4, [1, 0])
     end
@@ -5903,7 +5922,9 @@ demo.editor.character.paint.at(
         ])
     ])
     db.schema(predicate())
-    [morph, ch, pxf, pyf, s, ox, oy, a]::
+    [morph, ch, inst, ui.position(pxf, pyf), s]::
+        db.datom(ui.font.character.offset(ch, [ox, oy]))
+        db.datom(ui.font.instance.ascent(inst, a))
         ox_f = ox * 1.0
         top = a - oy
         top_f = top * 1.0
@@ -5913,10 +5934,10 @@ demo.editor.character.paint.at(
         try fx >= 0, fx < w, fy >= 0, fy < h
         then
             try db.datom(demo.bitmap.editor.last(morph, [lx, ly]))
-            then demo.bitmap.editor.line(pixels, lx, ly, fx, fy)
+            then demo.bitmap.editor.line(pixels, [lx, ly], [fx, fy])
             else pixels = [[fx, fy]]
             end
-            db.command.execute(_, demo.bitmap.editor.stroke(morph, fx, fy))
+            db.command.execute(_, demo.bitmap.editor.stroke(morph, [fx, fy]))
             db.command.execute(_, demo.bitmap.paint(ch, pixels, 1))
         else ok()
         end
@@ -5933,10 +5954,10 @@ demo.editor.character.press(
         ])
     ])
     db.schema(predicate())
-    [morph, ch, inst, px, py, s, wd, ox, oy, a]::
-        try demo.character.editor.caret.at(caret, px, py, s, wd, ox, oy, a)
+    [morph, ch, inst, p, s]::
+        try demo.character.editor.caret.at(caret, ch, inst, p, s)
         then db.command.execute(_, demo.character.editor.drag.set(morph, caret))
-        else demo.editor.character.paint.at(morph, ch, px, py, s, ox, oy, a)
+        else demo.editor.character.paint.at(morph, ch, inst, p, s)
         end
     end
 )
@@ -5953,10 +5974,10 @@ demo.editor.character.move(
         ])
     ])
     db.schema(predicate())
-    [morph, ch, inst, px, py, s, wd, ox, oy, a]::
+    [morph, ch, inst, p, s]::
         try db.datom(demo.character.editor.drag(morph, _))
-        then db.command.execute(_, demo.character.editor.drag.move(morph, ch, px, py, s, ox, oy, a))
-        else demo.editor.character.paint.at(morph, ch, px, py, s, ox, oy, a)
+        then db.command.execute(_, demo.character.editor.drag.move(morph, ch, inst, p, s))
+        else demo.editor.character.paint.at(morph, ch, inst, p, s)
         end
     end
 )
@@ -5976,9 +5997,6 @@ demo.editor.character.deliver(
         db.datom(demo.character.editor.codepoint(morph, cp))
         db.datom(demo.character.editor.scale(morph, s))
         font.glyph(ch, inst, cp)
-        db.datom(ui.font.character.width(ch, wd))
-        db.datom(ui.font.character.offset(ch, [ox, oy]))
-        db.datom(ui.font.instance.ascent(inst, a))
         // the delivered points are frame-local now (ADR-0111): the canvas's
         // own inset rides the dispatch, canvas-local for the caret-snap and
         // pixel math
@@ -5988,9 +6006,9 @@ demo.editor.character.deliver(
             db.command.execute(_, demo.bitmap.editor.stroke.end(morph))
             db.command.execute(_, demo.character.editor.drag.clear(morph))
         else try ev = ui.event.pointer.down(ui.position(px, py))
-             then demo.editor.character.press(morph, ch, inst, px - cx, py - cy, s, wd, ox, oy, a)
+             then demo.editor.character.press(morph, ch, inst, ui.position(px - cx, py - cy), s)
              else try ev = ui.event.pointer.move(ui.position(px, py))
-                  then demo.editor.character.move(morph, ch, inst, px - cx, py - cy, s, wd, ox, oy, a)
+                  then demo.editor.character.move(morph, ch, inst, ui.position(px - cx, py - cy), s)
                   else ok()
                   end
              end
