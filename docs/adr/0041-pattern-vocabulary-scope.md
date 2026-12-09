@@ -26,7 +26,7 @@ Forces:
 
 **Filter patterns join the planned unit's vocabulary. Negation and aggregation stay user-space — decided, not deferred.**
 
-- **A filter pattern is a box headed by a pointwise builtin** whose arguments are pattern variables or ground terms: the comparison family (`=`, `!=`, `<`, `>`, `<=`, `>=`, `==`) and `type.check`. The set is closed; new filter forms are ADR material, exactly like new pattern forms.
+- **A filter pattern is a box headed by a pointwise builtin** whose arguments are pattern variables or ground terms: the comparison family (`=`, `!=`, `<`, `>`, `<=`, `>=`, `==`) and `type.check`. The set is closed; new filter forms are ADR material, exactly like new pattern forms. (Disambiguation against the attr-headed datom patterns of [ADR-0120](0120-attr-headed-datom-patterns.md) is static at lowering — a head resolving to a recorded attr is a datom pattern, a pointwise-builtin head a filter.)
 - **Semantics**: a filter evaluates once its variables are bound — it tests the candidate solution pointwise and removes it on failure. Filters never add solutions, so filter placement among safe positions cannot change the unit's solution set (purity), and planner-determinism holds untouched.
 - **The reorder contract gains a placement rule, not an exception.** The planner must place every filter after the patterns that bind its variables; beyond that constraint it permutes freely as before. A filter whose variables no pattern binds is a malformed query — thrown at unit entry (the pattern-box validation precedent: wrong heads and arities throw), never a silent fail.
 - **Filter variables do not extend `out`.** Only `db.datom` pattern variables are bound out; a filter consumes bindings, it does not introduce them.

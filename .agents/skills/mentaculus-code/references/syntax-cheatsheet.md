@@ -49,6 +49,7 @@ Distilled from `docs/language.md` (authoritative), `docs/database.md`, `docs/std
 - Repeated free names co-refer: `same.pair(x, x)` is an equality constraint. `_` is fresh per occurrence.
 - Anonymous literals **capture lexically** (a free name that resolves in the enclosing scope at lowering is captured); a name first occurring inside the clause is clause-local. Named definitions are global and capture nothing. Clause values are environment-free.
 - Patterns are ordinary expressions — no separate pattern grammar. Structure matching is term nesting (box/list/map literals, arity must match); name matching is entity-id identity, never strings; literals are exact (`1` never matches `1.0`; strings byte-exact); box-pattern heads are idents — no head wildcards; map patterns match exact key sets with ground keys.
+- **Attr-headed datom patterns** (ADR-0120): `db.datom(ui.morph.size(m, size(w, h)))` ≡ `db.datom(m, ui.morph.size(), size(w, h))` — entity-first, value-last, slot count 0–2 (`db.datom(width())` enumerates everything carrying the attr). The head must resolve to a recorded attr at load; head wildcards stay on `db.datom/3`. `db.query` pattern lists admit the same shape as members; the sugar never reaches storage.
 - **Pattern failure is failure** — zero solutions, consumed by control flow, never a throw.
 
 ## Control flow

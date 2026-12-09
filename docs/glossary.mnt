@@ -1954,6 +1954,17 @@ db.datom(
             "Slots are fully-ground-or-free: a partially-ground value term plans as a free slot and unifies per solution, ordinary unification; the attribute slot is the attr uuid (idents resolve at the caller)."
         ])
         text.para([
+            "Attr-headed form (ADR-0120): ",
+            text.code("db.datom(p)"),
+            " with p a box whose head ident resolves to a recorded attr reads entity-first, value-last and lowers to the identical three-arg call -- ",
+            text.code("db.datom(ui.morph.size(m, size(w, h)))"),
+            " is ",
+            text.code("db.datom(m, ui.morph.size(), size(w, h))"),
+            "; an absent value slot is a free value, an absent entity slot a free entity (",
+            text.code("db.datom(width())"),
+            " enumerates everything carrying the attr -- the AEVT shape). Slot count 0--2; the attr reading applies to the outermost head only, never to the slots. The head must resolve at load -- unknown, non-attr, or variable heads are load errors -- and the head-wildcard shapes stay on this three-arg form, which is unchanged. Planning is untouched: both spellings are the same call."
+        ])
+        text.para([
             "Unknown attrs and plain misses alike yield zero solutions -- fail, never an error. The attribute+value shape reads AVET only from the attr's declaration on (question #55). The low-level index API stays engine-internal; this predicate and db.query are its language surface."
         ])
     ])
@@ -4223,7 +4234,9 @@ db.query(
             "Solution order is planner-deterministic, not programmer-predictable; sort afterwards when order matters."
         ])
         text.para([
-            "Patterns are ordinary boxes, so no new concrete syntax."
+            "Patterns are ordinary boxes, so no new concrete syntax -- with the one ADR-0120 exception: a pattern-list member whose box head resolves to a recorded attr reads as an attr-headed datom pattern, ",
+            text.code("db.query(out, [ui.morph.size(m, s), ui.morph.position(m, p)])"),
+            " lowering to the same db.datom/3 calls (filter disambiguation is static at lowering -- attr resolution wins)."
         ])
         text.para([
             "The ident is punned as the stored-query schema",
