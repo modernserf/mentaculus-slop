@@ -2185,33 +2185,12 @@ dbl(
         let docs = db.attr_values(int, db_doc);
         // int's db.doc is the structured-text form (ADR-0035): one para whose
         // runs are prose, a text.code run for the int() self-reference, more
-        // prose, a parenthesized link to Types in database.md, a text.code run
-        // for the int(x) predicate form, a link to stdlib.md § Primitives, and
-        // the period.
+        // prose, a text.code run for the int(x) predicate form, and the
+        // closing prose. (External references -- database.md, stdlib.md --
+        // live in the `// Refs:` comment above the entry, not in db.doc.)
         let list = id_of(&db, "list");
         let para = id_of(&db, "text.para");
-        let link = id_of(&db, "text.link");
         let code = id_of(&db, "text.code");
-        let md_link = Value::box_(
-            link,
-            vec![
-                Value::string("database.md § Types".to_string()),
-                Value::box_(
-                    list,
-                    vec![Value::string("Types in database.md".to_string())],
-                ),
-            ],
-        );
-        let stdlib_link = Value::box_(
-            link,
-            vec![
-                Value::string("stdlib.md § Primitives".to_string()),
-                Value::box_(
-                    list,
-                    vec![Value::string("Primitives in stdlib.md".to_string())],
-                ),
-            ],
-        );
         let expected_doc = Value::box_(
             list,
             vec![Value::box_(
@@ -2223,20 +2202,15 @@ dbl(
                             "a signed integer. Overloaded by arity: as a type expression, ".to_string(),
                         ),
                         Value::box_(code, vec![Value::string("int()".to_string())]),
-                        Value::string(" matches every int value ".to_string()),
-                        Value::string("(".to_string()),
-                        md_link,
-                        Value::string(")".to_string()),
+                        Value::string(" matches every int value".to_string()),
                         Value::string("; as a predicate, ".to_string()),
                         Value::box_(code, vec![Value::string("int(x)".to_string())]),
                         Value::string(concat!(
                             " is the runtime check -- succeeds iff x derefs to an int value. Never ",
                             "throws: another type fails the predicate, as does an unresolved argument -- ",
                             "an unbound variable has no type to check yet, so the check is ",
-                            "order-sensitive. See "
+                            "order-sensitive."
                         ).to_string()),
-                        stdlib_link,
-                        Value::string(".".to_string()),
                     ],
                 )],
             )],

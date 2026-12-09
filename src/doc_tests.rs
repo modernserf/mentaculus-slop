@@ -1067,12 +1067,16 @@ fn adr_0013_recorded() {
         !glossary.contains("@@("),
         "glossary must not carry a `@@(` entry (ADR-0013 dropped splat-after)"
     );
-    // pin the `@(` entry to the decided semantics: take a window after the
-    // entry header (wide enough to cover its db.doc, which itself contains
-    // parentheses) and require the ADR citation
+    // pin the `@(` entry to the decided semantics: take a window spanning
+    // the entry's `// Refs:` comment (references live in comments above the
+    // entry, not in db.doc) plus the entry header, and require the ADR
+    // citation
     let idx = glossary.find("\n@(").expect("glossary has an @(` entry");
+    let begin = glossary[..idx]
+        .rfind("// Refs:")
+        .expect("the `@(` entry carries a `// Refs:` comment");
     let end = (idx + 800).min(glossary.len());
-    let window = &glossary[idx..end];
+    let window = &glossary[begin..end];
     assert!(
         window.contains("ADR-0013"),
         "the `@(` glossary entry should cite ADR-0013"
@@ -1232,10 +1236,10 @@ fn adr_0015_recorded() {
             .expect("can read docs/glossary.mnt");
     assert!(
         glossary.contains("each accepting whatever a clause head accepts")
-            && glossary.contains("text.link(\"adr/0005-map-pair-syntax.md\", [\"ADR-0005\"])")
-            && glossary
-                .contains("text.link(\"adr/0015-comprehension-binding-slots.md\", [\"ADR-0015\"])"),
-        "glossary.mnt's map.collect db.doc should use clause-head-slot phrasing (ADR-0015)"
+            && glossary.contains(
+                "// Refs: adr/0005-map-pair-syntax.md (ADR-0005)\n//   adr/0015-comprehension-binding-slots.md (ADR-0015)"
+            ),
+        "glossary.mnt's map.collect entry should use clause-head-slot phrasing and cite ADR-0015 (references live in the `// Refs:` comment above the entry)"
     );
     assert!(
         !glossary.contains("one name for the collected key"),

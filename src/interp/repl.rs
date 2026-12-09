@@ -1180,7 +1180,7 @@ mod tests {
         );
         assert!(
             out.contains(&concat!(
-                "text.link(\"stdlib.md § Primitives\", [\"Primitives in stdlib.md\"]), \".\"])]}\n",
+                "so the check is order-sensitive.\"])]}\n",
                 "doc = _\n",
                 "t = _\n",
                 "v = _\n",
