@@ -343,57 +343,99 @@ demo.editor.clear(
     db.id("01a1f955-a7e1-7183-9972-6e9f3b7d9302")
     db.doc([
         text.para([
-            "Retracts a state attr's current value if it has one; always succeeds -- the fresh-entity case has nothing to retract. The write helper's first half: a cardinality-one update rides ",
+            "The retraction half of a cardinality-one update: ",
+            text.code("demo.editor.clear(batch, state, attr)"),
+            " binds the retract ops for attr's current value -- empty when the fresh-entity case has nothing to retract -- for the caller's batch, so retraction and assertion commit in one transaction and a morph member's required attrs are present in every committed state (",
+            text.link("adr/0020-schema-attr-required.md", ["ADR-0020"]),
+            "; ",
             text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
-            "'s explicit retraction."
+            "'s explicit retraction, one transaction, mixed ops)."
         ])
     ])
-    [state, attr]::
+    db.schema(predicate())
+    [batch, state, attr]::
         try db.datom(state, attr, old)
-        then db.retract(_, [[state, attr, old]])
-        else ok()
+        then batch = [[db.op.retract(), state, attr, old]]
+        else batch = []
         end
     end
 
     test()::
         uuid.now(e)
-        demo.editor.clear(e, ui.morph.value())
         db.transact(_, [[e, ui.morph.value(), "x"]])
-        demo.editor.clear(e, ui.morph.value())
-        test.fail(db.datom(e, ui.morph.value(), "x"))
+        demo.editor.clear(r, e, ui.morph.value())
+        test.eq(r, [[db.op.retract(), e, ui.morph.value(), "x"]])
+        db.retract(_, [[e, ui.morph.value(), "x"]])
+        demo.editor.clear(empty, e, ui.morph.value())
+        test.eq(empty, [])
     end
 )
 demo.editor.write(
     db.id("01a1f955-a7e1-7183-9972-6ea0b27985c0")
     db.doc([
         text.para([
-            "The reference editor's write: retracts whatever buffer/caret/anchor the state entity carries and asserts the given values -- the one handler run's state update, as many commands as the retraction discipline needs (",
+            "The reference editor's write: retracts whatever buffer/caret/anchor the state entity carries and asserts the given values -- the one handler run's state update, one command, one transaction (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            " decision 3: transaction granularity is handler policy)."
+            " decision 3: transaction granularity is handler policy -- the batch carries the retracts and the asserts together, so a morph member's required attrs are present in every committed state, ",
+            text.link("adr/0020-schema-attr-required.md", ["ADR-0020"]),
+            "). Unchanged values write nothing -- the update half skips them, the same-EAV retract/assert pair netting to absence."
         ])
     ])
-    [state, buffer, caret, anchor]::
-        demo.editor.clear(state, ui.morph.value())
-        demo.editor.clear(state, demo.editor.caret())
-        demo.editor.clear(state, demo.editor.anchor())
-        db.transact(_, [
-            [state, ui.morph.value(), buffer]
-            [state, demo.editor.caret(), caret]
-            [state, demo.editor.anchor(), anchor]
-        ])
+    db.schema(db.command())
+    db.shape([ui.morph(), string(), int(), int()])
+
+    db.command.batch(batch, state, buffer, caret, anchor)::
+        demo.editor.update(u_value, state, ui.morph.value(), buffer)
+        demo.editor.update(u_caret, state, demo.editor.caret(), caret)
+        demo.editor.update(u_anchor, state, demo.editor.anchor(), anchor)
+        list.append(b1, u_value, u_caret)
+        list.append(batch, b1, u_anchor)
     end
 
     test()::
         uuid.now(e)
-        demo.editor.write(e, "hi", 1, 1)
+        db.command.execute(_, demo.editor.write(e, "hi", 1, 1))
         test.ok(db.datom(e, ui.morph.value(), "hi"))
         db.datom(e, demo.editor.caret(), c)
         test.eq(c, 1)
-        demo.editor.write(e, "ho", 2, 0)
+        db.command.execute(_, demo.editor.write(e, "ho", 2, 0))
         test.fail(db.datom(e, ui.morph.value(), "hi"))
         test.ok(db.datom(e, ui.morph.value(), "ho"))
         db.datom(e, demo.editor.anchor(), a)
         test.eq(a, 0)
+    end
+)
+demo.editor.update(
+    db.id("01a1f955-a7e1-7183-9972-6e9f3b7d9303")
+    db.doc([
+        text.para([
+            "The update half of a cardinality-one write: ",
+            text.code("demo.editor.update(batch, state, attr, value)"),
+            " binds the ops that leave attr carrying value -- nothing when it already does (the same-EAV retract/assert pair nets to absence, so an unconditional pair would delete the attr -- ",
+            text.link(ui.morph.place()),
+            "'s note), else the retraction half plus the assert -- for the caller's batch, so retraction and assertion commit in one transaction."
+        ])
+    ])
+    db.schema(predicate())
+    [batch, state, attr, value]::
+        try db.datom(state, attr, value)
+        then batch = []
+        else
+            demo.editor.clear(r, state, attr)
+            list.append(batch, r, [[db.op.assert(), state, attr, value]])
+        end
+    end
+
+    test()::
+        uuid.now(e)
+        db.transact(_, [[e, ui.morph.value(), "x"]])
+        demo.editor.update(same, e, ui.morph.value(), "x")
+        test.eq(same, [])
+        demo.editor.update(r, e, ui.morph.value(), "y")
+        test.eq(r, [[db.op.retract(), e, ui.morph.value(), "x"], [db.op.assert(), e, ui.morph.value(), "y"]])
+        db.retract(_, [[e, ui.morph.value(), "x"]])
+        demo.editor.update(fresh, e, ui.morph.value(), "y")
+        test.eq(fresh, [[db.op.assert(), e, ui.morph.value(), "y"]])
     end
 )
 demo.editor.key(
@@ -411,17 +453,18 @@ demo.editor.key(
             " -- a multi-clause search is a generator, and every solution's writes are effects that commit)."
         ])
     ])
+    db.schema(predicate())
     [state, text, mods]::
         db.datom(state, ui.morph.value(), s)
         db.datom(state, demo.editor.caret(), c)
         db.datom(state, demo.editor.anchor(), a)
         ui.field.edit([nb, nc, na], s, c, a, ui.event.key(text, mods), demo.style.field())
-        demo.editor.write(state, nb, nc, na)
+        db.command.execute(_, demo.editor.write(state, nb, nc, na))
     end
 
     test()::
         uuid.now(e)
-        demo.editor.write(e, "he", 2, 2)
+        db.command.execute(_, demo.editor.write(e, "he", 2, 2))
         demo.editor.key(e, "l", {})
         demo.editor.key(e, "l", {})
         demo.editor.key(e, "backspace", _)
@@ -456,18 +499,19 @@ demo.editor.down(
             "'s down arm; this entry writes the morph's state."
         ])
     ])
+    db.schema(predicate())
     [state, ui.position(px, _)]::
         ui.focus(state)
         db.datom(state, ui.morph.value(), s)
         db.datom(state, demo.editor.caret(), c)
         db.datom(state, demo.editor.anchor(), a)
         ui.field.edit([nb, nc, na], s, c, a, ui.event.pointer.down(ui.position(px, 0.0)), demo.style.field())
-        demo.editor.write(state, nb, nc, na)
+        db.command.execute(_, demo.editor.write(state, nb, nc, na))
     end
 
     test()::
         uuid.now(e)
-        demo.editor.write(e, "hello world", 0, 0)
+        db.command.execute(_, demo.editor.write(e, "hello world", 0, 0))
         demo.editor.down(e, ui.position(10.0, 0.0))
         db.datom(e, demo.editor.caret(), c)
         db.datom(e, demo.editor.anchor(), a)
@@ -486,17 +530,18 @@ demo.editor.drag(
             "'s move arm; this entry writes the morph's state."
         ])
     ])
+    db.schema(predicate())
     [state, ui.position(px, _)]::
         db.datom(state, ui.morph.value(), s)
         db.datom(state, demo.editor.caret(), c)
         db.datom(state, demo.editor.anchor(), a)
         ui.field.edit([nb, nc, na], s, c, a, ui.event.pointer.move(ui.position(px, 0.0)), demo.style.field())
-        demo.editor.write(state, nb, nc, na)
+        db.command.execute(_, demo.editor.write(state, nb, nc, na))
     end
 
     test()::
         uuid.now(e)
-        demo.editor.write(e, "hello world", 0, 0)
+        db.command.execute(_, demo.editor.write(e, "hello world", 0, 0))
         demo.editor.down(e, ui.position(4.0, 0.0))
         demo.editor.drag(e, ui.position(36.0, 0.0))
         db.datom(e, demo.editor.caret(), c)
@@ -520,6 +565,7 @@ demo.editor.deliver(
             " decision 5); until the interactive-morphs wiring lands, the prototype delivers against explicitly established provides -- which is what the test attr scripts."
         ])
     ])
+    db.schema(predicate())
     [state, ev]::
         try ev = ui.event.pointer.down(pt)
         then demo.editor.down(state, pt)
@@ -535,7 +581,7 @@ demo.editor.deliver(
 
     test()::
         uuid.now(e)
-        demo.editor.write(e, "", 0, 0)
+        db.command.execute(_, demo.editor.write(e, "", 0, 0))
         provide(
             evt1::
                 demo.editor.deliver(e, evt1)
@@ -624,7 +670,7 @@ demo.editor.view(
 
     test()::
         uuid.now(e)
-        demo.editor.write(e, "hello", 1, 3)
+        db.command.execute(_, demo.editor.write(e, "hello", 1, 3))
         demo.editor.view(tree, e, 8.0)
         ui.section(props, children) = tree
         map.get(ok(ui.capture(kinds)), props, ui.section.capture())
@@ -2621,16 +2667,19 @@ ui.screen.root(
 
 demo.board(
     db.id("01a22e1e-620a-71c2-9aed-134bd913c5d2")
+    db.schema(ui.board())
     demo.board.label("home")
 )
 
 demo.board.text(
     db.id("01a22e1e-620a-71c2-9aed-134c419dbb07")
+    db.schema(ui.board())
     demo.board.label("text")
 )
 
 demo.board.graphics(
     db.id("01a22e1e-620a-71c2-9aed-134de5f44f62")
+    db.schema(ui.board())
     demo.board.label("graphics")
 )
 
@@ -2643,6 +2692,7 @@ demo.morph.home.doc(
             "), the slack riding the derived extent harmlessly."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(320.0, 320.0))
@@ -2660,6 +2710,7 @@ demo.morph.home.doc(
 
 demo.morph.home.link.text(
     db.id("01a246a5-0000-7000-8000-0000000000d1")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(368.0, 24.0))
     ui.morph.size(size(148.0, 30.0))
@@ -2670,6 +2721,7 @@ demo.morph.home.link.text(
 
 demo.morph.home.link.graphics(
     db.id("01a246a5-0000-7000-8000-0000000000d2")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(368.0, 68.0))
     ui.morph.size(size(148.0, 30.0))
@@ -2680,6 +2732,7 @@ demo.morph.home.link.graphics(
 
 demo.morph.home.link.buttons(
     db.id("01a246a5-0000-7000-8000-0000000000d3")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(368.0, 112.0))
     ui.morph.size(size(148.0, 30.0))
@@ -2690,6 +2743,7 @@ demo.morph.home.link.buttons(
 
 demo.morph.home.link.docs(
     db.id("01a246a5-0000-7000-8000-0000000000d4")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(368.0, 156.0))
     ui.morph.size(size(148.0, 30.0))
@@ -2700,6 +2754,7 @@ demo.morph.home.link.docs(
 
 demo.morph.home.link.queries(
     db.id("01a246a5-0000-7000-8000-0000000000d5")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(368.0, 200.0))
     ui.morph.size(size(148.0, 30.0))
@@ -2710,6 +2765,7 @@ demo.morph.home.link.queries(
 
 demo.morph.home.link.sources(
     db.id("01a246a5-0000-7000-8000-0000000000d6")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(368.0, 244.0))
     ui.morph.size(size(148.0, 30.0))
@@ -2720,6 +2776,7 @@ demo.morph.home.link.sources(
 
 demo.morph.home.link.repl(
     db.id("01a246a5-0000-7000-8000-0000000000d7")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(368.0, 288.0))
     ui.morph.size(size(148.0, 30.0))
@@ -2730,6 +2787,7 @@ demo.morph.home.link.repl(
 
 demo.morph.home.link.views(
     db.id("01a246a5-0000-7000-8000-0000000000d8")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(368.0, 332.0))
     ui.morph.size(size(148.0, 30.0))
@@ -2740,6 +2798,7 @@ demo.morph.home.link.views(
 
 demo.morph.home.link.tests(
     db.id("01a246a5-0000-7000-8000-0000000000d9")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(368.0, 376.0))
     ui.morph.size(size(148.0, 30.0))
@@ -2750,6 +2809,7 @@ demo.morph.home.link.tests(
 
 demo.morph.home.link.editors(
     db.id("01a246a5-0000-7000-8000-0000000000da")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(368.0, 420.0))
     ui.morph.size(size(148.0, 30.0))
@@ -2761,6 +2821,7 @@ demo.morph.home.link.editors(
 
 demo.morph.home.link.values(
     db.id("01a246a5-0000-7000-8000-0000000000db")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(528.0, 24.0))
     ui.morph.size(size(148.0, 30.0))
@@ -2771,6 +2832,7 @@ demo.morph.home.link.values(
 
 demo.morph.home.link.bitmaps(
     db.id("01a246a5-0000-7000-8000-0000000000dc")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(528.0, 68.0))
     ui.morph.size(size(148.0, 30.0))
@@ -2781,6 +2843,7 @@ demo.morph.home.link.bitmaps(
 
 demo.morph.home.link.pretty(
     db.id("01a246a5-0000-7000-8000-0000000000dd")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(528.0, 112.0))
     ui.morph.size(size(148.0, 30.0))
@@ -2791,6 +2854,7 @@ demo.morph.home.link.pretty(
 
 demo.morph.home.link.fonts(
     db.id("01a246a5-0000-7000-8000-0000000000de")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(528.0, 156.0))
     ui.morph.size(size(148.0, 30.0))
@@ -2802,6 +2866,7 @@ demo.morph.home.link.fonts(
 
 demo.morph.home.link.boards(
     db.id("01a256de-8eb5-77b8-8c41-01307e5b7e96")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(528.0, 200.0))
     ui.morph.size(size(148.0, 30.0))
@@ -2819,6 +2884,7 @@ demo.morph.text.showcase(
             "): 336px of content plus frame padding."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 352.0))
@@ -2852,6 +2918,7 @@ demo.morph.text.showcase(
 
 demo.editor(
     db.id("01a22e1e-620a-71c2-9aed-135268a9c20b")
+    db.schema(ui.morph())
     ui.morph.view(demo.editor.view())
     ui.morph.position(point(24.0, 400.0))
     ui.morph.size(size(232.0, 16.0))
@@ -2864,6 +2931,7 @@ demo.editor(
 
 demo.morph.text.card(
     db.id("01a22e1e-620a-71c2-9aed-135316ef4e29")
+    db.schema(ui.morph())
     ui.morph.view(demo.card())
     ui.morph.position(point(272.0, 360.0))
     ui.morph.size(size(96.0, 40.0))
@@ -3379,6 +3447,7 @@ demo.board_morphs.query(
 
 demo.morph.graphics.gallery(
     db.id("01a22e1e-620a-71c2-9aed-13552f72e405")
+    db.schema(ui.morph())
     test.screenshot("docs/screenshots/demo.png")
     ui.morph.view(demo.gallery())
     ui.morph.position(point(24.0, 24.0))
@@ -3389,6 +3458,7 @@ demo.morph.graphics.gallery(
 
 demo.morph.graphics.shape.a(
     db.id("01a22e1e-620a-71c2-9aed-1356530b104d")
+    db.schema(ui.morph())
     ui.morph.view(demo.shape())
     ui.morph.position(point(240.0, 24.0))
     ui.morph.size(size(96.0, 40.0))
@@ -3398,6 +3468,7 @@ demo.morph.graphics.shape.a(
 
 demo.morph.graphics.shape.b(
     db.id("01a22e1e-620a-71c2-9aed-1357698ca3a6")
+    db.schema(ui.morph())
     ui.morph.view(demo.shape())
     ui.morph.position(point(240.0, 80.0))
     ui.morph.size(size(96.0, 40.0))
@@ -3407,6 +3478,7 @@ demo.morph.graphics.shape.b(
 
 demo.morph.graphics.query(
     db.id("01a23330-5a60-72c6-bdea-c6fd6fe0fd28")
+    db.schema(ui.morph())
     ui.morph.view(db.query())
     ui.morph.position(point(240.0, 136.0))
     ui.morph.size(size(240.0, 80.0))
@@ -3427,6 +3499,7 @@ demo.source.specimen(
 
 demo.morph.graphics.source(
     db.id("01a2335b-b101-72f1-b647-74d3d58e5b83")
+    db.schema(ui.morph())
     ui.morph.view(db.entity())
     ui.morph.position(point(24.0, 252.0))
     ui.morph.size(size(240.0, 80.0))
@@ -3440,6 +3513,7 @@ demo.morph.graphics.source(
 // transaction, so the flip is undoable and auditable like any command.
 demo.morph.graphics.toggle(
     db.id("01a2336d-b912-72f5-8d2e-01e6d0084e5b")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(280.0, 228.0))
     ui.morph.size(size(96.0, 40.0))
@@ -3456,6 +3530,7 @@ demo.morph.graphics.toggle(
 
 demo.morph.chrome(
     db.id("01a22e1e-620a-71c2-9aed-13594b5eb956")
+    db.schema(ui.morph())
     ui.morph.view(demo.inspector())
     ui.morph.position(point(336.0, 8.0))
     ui.morph.size(size(136.0, 262.0))
@@ -3660,6 +3735,7 @@ demo.board.gallery.button(
             " -- the board itself the screenshot manifest's first board carrier (the golden renders the board page alone, its canvas the board's derived extent, the viewport chrome out of the frame). Reached from home's buttons link; the gallery's own first button presents the way back."
         ])
     ])
+    db.schema(ui.board())
     demo.board.label("buttons")
     test.screenshot("docs/screenshots/gallery/button.png")
 )
@@ -3673,6 +3749,7 @@ demo.morph.gallery.button.caption(
             ") introducing the variants below -- the catalog page's own labels."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 248.0))
@@ -3711,6 +3788,7 @@ demo.morph.gallery.button.labeled(
             " -- any board would do; the label is the exhibit (the way back lives on the inspector's chrome, the derived history, ADR-0068)."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(300.0, 24.0))
     ui.morph.size(size(96.0, 40.0))
@@ -3730,6 +3808,7 @@ demo.morph.gallery.button.fallback(
             ". A wider frame gives the borrowed label room."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(300.0, 80.0))
     ui.morph.size(size(160.0, 40.0))
@@ -3746,6 +3825,7 @@ demo.morph.gallery.button.wide(
             " gives a longer caption room at the same view, chrome, and command. Its command re-presents this board (the no-op presentation, the resize precedent)."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(300.0, 120.0))
     ui.morph.size(size(208.0, 40.0))
@@ -3756,6 +3836,7 @@ demo.morph.gallery.button.wide(
 
 demo.morph.gallery.button.mini(
     db.id("01a252cc-43ed-712f-920b-26e6039a7041")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(300.0, 180.0))
     ui.morph.size(size(80.0, 40.0))
@@ -3837,6 +3918,7 @@ demo.board.gallery.doc(
             "). Reached from the text board's docs button; its own first button presents the way back."
         ])
     ])
+    db.schema(ui.board())
     demo.board.label("docs")
     test.screenshot("docs/screenshots/gallery/doc.png")
 )
@@ -3848,6 +3930,7 @@ demo.morph.gallery.doc.caption(
             "The gallery board's caption: a document morph introducing the variants -- the catalog page's own labels, each variant a doc value as stored data."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 176.0))
@@ -3877,6 +3960,7 @@ demo.morph.gallery.doc.roles(
             ")."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(272.0, 184.0))
     ui.morph.size(size(232.0, 264.0))
@@ -3914,6 +3998,7 @@ demo.morph.gallery.doc.wrap(
             " 's published rule)."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 224.0))
     ui.morph.size(size(232.0, 200.0))
@@ -3936,6 +4021,7 @@ demo.morph.gallery.doc.styled(
             ") depicted, the wrap mechanic the font gallery's specimen rows ride."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.doc.styled())
     ui.morph.position(point(272.0, 472.0))
     ui.morph.size(size(232.0, 160.0))
@@ -3961,6 +4047,7 @@ demo.board.gallery.query(
             "): the standard listing control's catalog page -- the default row rendering, the filter, the limit. Reached from the graphics board's queries button; the listing's rows are this very board's morphs."
         ])
     ])
+    db.schema(ui.board())
     demo.board.label("queries")
     test.screenshot("docs/screenshots/gallery/query.png")
 )
@@ -3972,6 +4059,7 @@ demo.morph.gallery.query.caption(
             "The gallery board's caption: the query view's params are the morph's -- the query value names what to ask, the morph decides how this presentation narrows and displays it."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 152.0))
@@ -3989,6 +4077,7 @@ demo.morph.gallery.query.caption(
 demo.morph.gallery.query.card.a(
     db.id("01a2378f-0000-7000-8000-0000000000b6")
     db.doc("alpha")
+    db.schema(ui.morph())
     ui.morph.view(demo.card())
     ui.morph.position(point(24.0, 192.0))
     ui.morph.size(size(96.0, 40.0))
@@ -3999,6 +4088,7 @@ demo.morph.gallery.query.card.a(
 demo.morph.gallery.query.card.b(
     db.id("01a2378f-0000-7000-8000-0000000000b7")
     db.doc("beta")
+    db.schema(ui.morph())
     ui.morph.view(demo.card())
     ui.morph.position(point(136.0, 192.0))
     ui.morph.size(size(96.0, 40.0))
@@ -4015,6 +4105,7 @@ demo.morph.gallery.query.default(
             " (a bare row reads as its doc), else the empty string, so the two specimen cards label themselves and every doc-less morph renders an empty band."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(db.query())
     ui.morph.position(point(24.0, 248.0))
     ui.morph.size(size(240.0, 96.0))
@@ -4035,6 +4126,7 @@ demo.morph.gallery.query.filtered(
             " keeps the string-valued rows -- the listing shows the two specimen cards, the query morphs themselves filtering out."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(db.query())
     ui.morph.position(point(280.0, 248.0))
     ui.morph.size(size(240.0, 96.0))
@@ -4053,6 +4145,7 @@ demo.morph.gallery.query.limited(
             " -- the limit truncates silently."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(db.query())
     ui.morph.position(point(24.0, 360.0))
     ui.morph.size(size(240.0, 96.0))
@@ -4072,6 +4165,7 @@ demo.board.gallery.source(
             "): the per-datom table view's catalog page -- the entity form, and the completed-box form that names the vocabulary which produced it. Reached from the graphics board's sources button."
         ])
     ])
+    db.schema(ui.board())
     demo.board.label("sources")
     test.screenshot("docs/screenshots/gallery/source.png")
 )
@@ -4083,6 +4177,7 @@ demo.morph.gallery.source.caption(
             "The gallery board's caption: one row per datom, attr and value in canonical source form."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 152.0))
@@ -4104,6 +4199,7 @@ demo.morph.gallery.source.entity(
             " -- the value's head entity, its datoms tabulated."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(db.entity())
     ui.morph.position(point(24.0, 200.0))
     ui.morph.size(size(240.0, 96.0))
@@ -4118,6 +4214,7 @@ demo.morph.gallery.source.qbox(
             "The completed-box variant: the stored query as a box over its board -- the table shows the query's own definition."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(db.entity())
     ui.morph.position(point(280.0, 200.0))
     ui.morph.size(size(240.0, 96.0))
@@ -4134,6 +4231,7 @@ demo.board.gallery.repl(
             "): the interactive surface's catalog page -- a session mid-conversation, and the fresh session beneath it. Reached from home's repl button."
         ])
     ])
+    db.schema(ui.board())
     demo.board.label("repl")
     test.screenshot("docs/screenshots/gallery/repl.png")
 )
@@ -4145,6 +4243,7 @@ demo.morph.gallery.repl.caption(
             "The gallery board's caption: the REPL view over the demo session -- nothing here evaluates; the transcript is database state."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 208.0))
@@ -4169,6 +4268,7 @@ demo.morph.text.gallery(
             "The doc gallery's way in from the text board: the document view's catalog, beside the showcase doc it catalogs."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(168.0, 424.0))
     ui.morph.size(size(96.0, 40.0))
@@ -4184,6 +4284,7 @@ demo.morph.graphics.gallery.queries(
             "The query gallery's way in from the graphics board: the listing control's catalog, below the live query morph it catalogs."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(24.0, 344.0))
     ui.morph.size(size(96.0, 40.0))
@@ -4199,6 +4300,7 @@ demo.morph.graphics.gallery.sources(
             "The source gallery's way in from the graphics board: the table view's catalog, below the live source morph it catalogs."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(136.0, 344.0))
     ui.morph.size(size(96.0, 40.0))
@@ -4246,6 +4348,7 @@ demo.repl.session.live(
 
 demo.repl.entry.live.1(
     db.id("01a23790-0000-7000-8000-0000000000b1")
+    db.schema(repl.entry())
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(1)
     repl.entry.kind(repl.entry.input())
@@ -4254,6 +4357,7 @@ demo.repl.entry.live.1(
 
 demo.repl.entry.live.2(
     db.id("01a23790-0000-7000-8000-0000000000b2")
+    db.schema(repl.entry())
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(2)
     repl.entry.kind(repl.entry.output())
@@ -4262,6 +4366,7 @@ demo.repl.entry.live.2(
 
 demo.repl.entry.live.3(
     db.id("01a23790-0000-7000-8000-0000000000b3")
+    db.schema(repl.entry())
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(3)
     repl.entry.kind(repl.entry.input())
@@ -4270,6 +4375,7 @@ demo.repl.entry.live.3(
 
 demo.repl.entry.live.4(
     db.id("01a23790-0000-7000-8000-0000000000b4")
+    db.schema(repl.entry())
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(4)
     repl.entry.kind(repl.entry.output())
@@ -4278,6 +4384,7 @@ demo.repl.entry.live.4(
 
 demo.repl.entry.live.5(
     db.id("01a23790-0000-7000-8000-0000000000b5")
+    db.schema(repl.entry())
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(5)
     repl.entry.kind(repl.entry.input())
@@ -4286,6 +4393,7 @@ demo.repl.entry.live.5(
 
 demo.repl.entry.live.6(
     db.id("01a23790-0000-7000-8000-0000000000b6")
+    db.schema(repl.entry())
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(6)
     repl.entry.kind(repl.entry.output())
@@ -4294,6 +4402,7 @@ demo.repl.entry.live.6(
 
 demo.repl.entry.live.7(
     db.id("01a23790-0000-7000-8000-0000000000b7")
+    db.schema(repl.entry())
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(7)
     repl.entry.kind(repl.entry.input())
@@ -4302,6 +4411,7 @@ demo.repl.entry.live.7(
 
 demo.repl.entry.live.8(
     db.id("01a23790-0000-7000-8000-0000000000b8")
+    db.schema(repl.entry())
     repl.entry.session(demo.repl.session.live())
     repl.entry.seq(8)
     repl.entry.kind(repl.entry.output())
@@ -4348,6 +4458,7 @@ demo.morph.gallery.repl.live(
             "; the input line waits at the bottom edge."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(repl.session())
     ui.morph.position(point(288.0, 24.0))
     ui.morph.size(size(288.0, 208.0))
@@ -4371,6 +4482,7 @@ demo.board.gallery.views(
             "). One page for the family rather than one per component: the views are small, and they share the graphics board this page is reached from. The primitives card keeps its isolated morph golden (the suite's reserved view-contract pin -- the pattern-fill and chrome pixel probes)."
         ])
     ])
+    db.schema(ui.board())
     demo.board.label("views")
     test.screenshot("docs/screenshots/gallery/views.png")
 )
@@ -4382,6 +4494,7 @@ demo.morph.gallery.views.caption(
             "The gallery board's caption: each variant below is stored data -- a size, a label, a name."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 176.0))
@@ -4407,6 +4520,7 @@ demo.morph.gallery.views.card.narrow(
             "The narrow variant: 120 wide -- the card and its rule line hug the width; the swatch keeps its size."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.gallery())
     ui.morph.position(point(24.0, 224.0))
     ui.morph.size(size(120.0, 160.0))
@@ -4421,6 +4535,7 @@ demo.morph.gallery.views.card.standard(
             "The standard variant: the graphics board's own primitives card at its live size (200×160) -- card chrome, the rule line, the dithered swatch."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.gallery())
     ui.morph.position(point(160.0, 224.0))
     ui.morph.size(size(200.0, 160.0))
@@ -4435,6 +4550,7 @@ demo.morph.gallery.views.card.wide(
             "The wide, short variant: 320×96 -- the rule line stretches across; the swatch sits tight above the card's bottom edge."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.gallery())
     ui.morph.position(point(24.0, 400.0))
     ui.morph.size(size(320.0, 96.0))
@@ -4451,6 +4567,7 @@ demo.morph.gallery.views.label.standard(
             " is the label -- the text board's own card's reading."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.card())
     ui.morph.position(point(24.0, 520.0))
     ui.morph.size(size(96.0, 40.0))
@@ -4467,6 +4584,7 @@ demo.morph.gallery.views.label.clipped(
             " clips, never wraps."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.card())
     ui.morph.position(point(136.0, 520.0))
     ui.morph.size(size(96.0, 40.0))
@@ -4483,6 +4601,7 @@ demo.morph.gallery.views.shape.alpha(
             " (the selection vocabulary's demo; the highlight itself is presentation state)."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.shape())
     ui.morph.position(point(248.0, 520.0))
     ui.morph.size(size(96.0, 40.0))
@@ -4497,6 +4616,7 @@ demo.morph.gallery.views.shape.beta(
             "The beta shape: the same view, another name -- the variant story is the stored value."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.shape())
     ui.morph.position(point(360.0, 520.0))
     ui.morph.size(size(96.0, 40.0))
@@ -4511,6 +4631,7 @@ demo.morph.graphics.gallery.views(
             "The demo views gallery's way in from the graphics board: the view family's catalog, below the live views it catalogs."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(248.0, 344.0))
     ui.morph.size(size(96.0, 40.0))
@@ -4566,6 +4687,7 @@ demo.board.gallery.test(
             " attr, the pass/fail swatch the verdict. Reached from home's tests button."
         ])
     ])
+    db.schema(ui.board())
     demo.board.label("tests")
     test.screenshot("docs/screenshots/gallery/test.png")
 )
@@ -4579,6 +4701,7 @@ demo.morph.gallery.test.caption(
             " attrs -- the view runs them fresh on every render."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 152.0))
@@ -4608,6 +4731,7 @@ demo.morph.gallery.test.specimen(
             ")."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(test.view())
     ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(200.0, 96.0))
@@ -4638,6 +4762,7 @@ demo.board.gallery.editors(
             ")."
         ])
     ])
+    db.schema(ui.board())
     demo.board.label("editors")
     test.screenshot("docs/screenshots/gallery/editors.png")
 )
@@ -4683,6 +4808,7 @@ demo.morph.gallery.editors.caption(
             " key, captureless and dithered."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 176.0))
@@ -4700,6 +4826,7 @@ demo.morph.gallery.editors.caption(
 demo.morph.gallery.editors.value(
     db.id("01a2400a-0000-7000-8000-0000000000f3")
     db.doc("value: the entity ref's source form")
+    db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(200.0, 18.0))
@@ -4710,6 +4837,7 @@ demo.morph.gallery.editors.value(
 demo.morph.gallery.editors.value.editor(
     db.id("01a2400a-0000-7000-8000-0000000000f4")
     db.doc("value.editor: the same ref, editable")
+    db.schema(ui.morph())
     ui.morph.view(value.editor())
     ui.morph.position(point(280.0, 60.0))
     ui.morph.size(size(200.0, 22.0))
@@ -4720,6 +4848,7 @@ demo.morph.gallery.editors.value.editor(
 demo.morph.gallery.editors.entity.view(
     db.id("01a2400a-0000-7000-8000-0000000000f5")
     db.doc("db.entity: the datom table")
+    db.schema(ui.morph())
     ui.morph.view(db.entity())
     ui.morph.position(point(280.0, 96.0))
     ui.morph.size(size(240.0, 92.0))
@@ -4730,6 +4859,7 @@ demo.morph.gallery.editors.entity.view(
 demo.morph.gallery.editors.entity.editor(
     db.id("01a2400a-0000-7000-8000-0000000000f6")
     db.doc("db.entity.editor: the rows, the bar")
+    db.schema(ui.morph())
     ui.morph.view(db.entity.editor())
     ui.morph.position(point(280.0, 206.0))
     ui.morph.size(size(320.0, 124.0))
@@ -4811,6 +4941,7 @@ demo.board.gallery.value(
             "). Reached from the graphics board's values button."
         ])
     ])
+    db.schema(ui.board())
     demo.board.label("values")
     test.screenshot("docs/screenshots/gallery/value.png")
 )
@@ -4818,6 +4949,7 @@ demo.board.gallery.value(
 demo.morph.gallery.value.caption(
     db.id("01a2416c-8708-76d5-9224-13998cccfc69")
     db.doc("caption")
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 136.0))
@@ -4833,6 +4965,7 @@ demo.morph.gallery.value.caption(
 demo.morph.gallery.value.string(
     db.id("01a2416c-8708-76d5-9224-139a484a491a")
     db.doc("string")
+    db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(240.0, 40.0))
@@ -4843,6 +4976,7 @@ demo.morph.gallery.value.string(
 demo.morph.gallery.value.list(
     db.id("01a2416c-8708-76d5-9224-139bb7bd4b41")
     db.doc("list")
+    db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 80.0))
     ui.morph.size(size(240.0, 40.0))
@@ -4853,6 +4987,7 @@ demo.morph.gallery.value.list(
 demo.morph.gallery.value.map(
     db.id("01a2416c-8708-76d5-9224-139c05579179")
     db.doc("map")
+    db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 136.0))
     ui.morph.size(size(240.0, 40.0))
@@ -4863,6 +4998,7 @@ demo.morph.gallery.value.map(
 demo.morph.gallery.value.specimen(
     db.id("01a2416c-8708-76d5-9224-139d633aa836")
     db.doc("the specimen")
+    db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(24.0, 184.0))
     ui.morph.size(size(240.0, 96.0))
@@ -4873,6 +5009,7 @@ demo.morph.gallery.value.specimen(
 demo.morph.gallery.value.select.value(
     db.id("01a2416c-8708-76d5-9224-139e38ef7c93")
     db.doc("value button")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(24.0, 296.0))
     ui.morph.size(size(96.0, 40.0))
@@ -4884,6 +5021,7 @@ demo.morph.gallery.value.select.value(
 demo.morph.gallery.value.select.entity(
     db.id("01a2416c-8708-76d5-9224-139fd31d456c")
     db.doc("entity button")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(136.0, 296.0))
     ui.morph.size(size(96.0, 40.0))
@@ -4897,6 +5035,7 @@ demo.morph.gallery.value.select.entity(
 demo.morph.gallery.value.select.query(
     db.id("01a2416c-8708-76d5-9224-13a01988ef95")
     db.doc("query button")
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(248.0, 296.0))
     ui.morph.size(size(96.0, 40.0))
@@ -4914,6 +5053,7 @@ demo.morph.graphics.gallery.values(
             "The values gallery's way in from the graphics board: the universal view's catalog -- the flip story's third stop, beside the toggle that started it."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(360.0, 344.0))
     ui.morph.size(size(96.0, 40.0))
@@ -5189,6 +5329,7 @@ demo.bitmap.editor.line(
             " decision 8): the standard integer walk, the start pixel plotted, each step advancing x and/or y by the error term until the target. Termination by construction -- the walk stops at the target, never past it."
         ])
     ])
+    db.schema(predicate())
     [out, x0, y0, x1, y1]::
         ord.max(mx, x0, x1)
         ord.min(mn, x0, x1)
@@ -5230,6 +5371,7 @@ demo.bitmap.editor.line.walk(
             ": one clause, the try/then/else split -- the terminal case binds the accumulator, the step case advances x when the error term says so, y likewise, recurses. The accumulator carries the pixels reversed (append-at-front); the caller reads the start-first order."
         ])
     ])
+    db.schema(predicate())
     [out, acc, x, y, x1, y1, dx, dy, sx, sy, err]::
         try x = x1, y = y1
         then out = acc
@@ -5276,6 +5418,7 @@ demo.editor.bitmap.paint.at(
             "), out-of-canvas points decline (the else's no-op -- the veto is the decline), in-canvas points advance the stroke cursor and paint the segment from it."
         ])
     ])
+    db.schema(predicate())
     [morph, bmp, pxf, pyf, s, w, h, v]::
         float.floor(fx, pxf / s)
         float.floor(fy, pyf / s)
@@ -5301,6 +5444,7 @@ demo.editor.bitmap.deliver(
             "'s enumeration would multiply them). The canvas captures no click -- the press already painted."
         ])
     ])
+    db.schema(predicate())
     [morph, ev]::
         db.datom(morph, ui.morph.value(), bmp)
         db.datom(morph, demo.bitmap.editor.scale(), s)
@@ -5472,6 +5616,7 @@ demo.morph.graphics.bitmap.editor(
             ")."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.editor.bitmap())
     ui.morph.position(point(360.0, 24.0))
     ui.morph.size(size(264.0, 284.0))
@@ -5490,6 +5635,7 @@ demo.morph.graphics.bitmap.toggle(
             " morph carrying the toggle complete -- the subject the editor morph by name -- so a press flips ink and eraser wherever the editor sits."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(360.0, 316.0))
     ui.morph.size(size(96.0, 24.0))
@@ -5509,6 +5655,7 @@ demo.morph.graphics.bitmap(
             " decision 7)."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(bitmap())
     ui.morph.position(point(640.0, 24.0))
     ui.morph.size(size(72.0, 72.0))
@@ -5533,6 +5680,7 @@ demo.board.gallery.embeds(
             "'s catalog page. The window at the right embeds the values gallery -- a live interactive rendering, its buttons dispatching and its viewport its own (scroll or empty-drag over it pans the embed, not the screen). Below it, the cycle exhibit: an embed whose value is this board -- the ancestor walk degrades it to the bordered empty card, defined behavior."
         ])
     ])
+    db.schema(ui.board())
     demo.board.label("embeds")
     test.screenshot("docs/screenshots/gallery/embeds.png")
 )
@@ -5548,6 +5696,7 @@ demo.board.gallery.embeds.pan(
             " committed at (48, 28) -- the sub-board's content shifted under the steady border, the panned mark at the interior's top-left. The golden pins the one-embed page; scrolling the live gallery's window lands exactly here."
         ])
     ])
+    db.schema(ui.board())
     demo.board.label("embeds pan")
     test.screenshot("docs/screenshots/gallery/embed-pan.png")
 )
@@ -5555,6 +5704,7 @@ demo.board.gallery.embeds.pan(
 demo.morph.gallery.embeds.caption(
     db.id("01a257a1-0000-7000-8000-0000000000e3")
     db.doc("caption")
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 248.0))
@@ -5581,6 +5731,7 @@ demo.morph.gallery.embeds.specimen(
             "The live specimen: the values gallery embedded -- real content, its select buttons dispatching inside the window, its extent larger than the frame so the interior clips at the boundary (the clip rule: own bounds under the accumulated ancestor clip)."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(ui.board())
     ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(240.0, 200.0))
@@ -5595,6 +5746,7 @@ demo.morph.gallery.embeds.cycle(
             "The cycle exhibit: this embed's value is the very board presenting it. The assembly walks the ancestor boards before splicing; the target is already on the chain, so the embed degrades to the bordered empty card -- defined behavior, never a throw, a diagnostic on the log channel."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(ui.board())
     ui.morph.position(point(280.0, 248.0))
     ui.morph.size(size(240.0, 140.0))
@@ -5605,6 +5757,7 @@ demo.morph.gallery.embeds.cycle(
 demo.morph.gallery.embeds.pan.window(
     db.id("01a257a1-0000-7000-8000-0000000000e6")
     db.doc("the panned state's window")
+    db.schema(ui.morph())
     ui.morph.view(ui.board())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(240.0, 180.0))
@@ -5620,6 +5773,7 @@ demo.morph.graphics.gallery.embeds(
             "The embeds gallery's way in from the graphics board: the embed's catalog -- the live values-gallery window and the cycle degradation beside it."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(456.0, 344.0))
     ui.morph.size(size(96.0, 40.0))
@@ -5646,6 +5800,7 @@ demo.board.gallery.bitmap(
             " at its zoom variants (absent = 1, then 2 and 4 -- the integer zoom, the exact k× replication), and the pixel editor as the live editing surface. Reached from the graphics board's bitmaps button."
         ])
     ])
+    db.schema(ui.board())
     demo.board.label("bitmaps")
     test.screenshot("docs/screenshots/gallery/bitmap.png")
 )
@@ -5657,6 +5812,7 @@ demo.morph.gallery.bitmap.caption(
             "The gallery board's caption: the specimen is database content -- queryable by encoding, theme-recolorable at draw time, and editable in place through the ordinary command flow."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 128.0))
@@ -5682,6 +5838,7 @@ demo.morph.gallery.bitmap.zoom1(
             " extra data -- each bitmap pixel draws one logical pixel."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(bitmap())
     ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(32.0, 32.0))
@@ -5698,6 +5855,7 @@ demo.morph.gallery.bitmap.zoom2(
             " decision 6)."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(bitmap())
     ui.morph.position(point(328.0, 24.0))
     ui.morph.size(size(64.0, 64.0))
@@ -5713,6 +5871,7 @@ demo.morph.gallery.bitmap.zoom4(
             "The 4× variant: ink reads as ink at any zoom -- the theme slots resolve at draw time, so no zoom stores or bakes colors."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(bitmap())
     ui.morph.position(point(408.0, 24.0))
     ui.morph.size(size(128.0, 128.0))
@@ -5730,6 +5889,7 @@ demo.morph.gallery.bitmap.editor(
             " over the same specimen at 8× -- the pencil painting through the log, the grid drawn at one recessive line per cell edge, the tool named on the band under the canvas."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.editor.bitmap())
     ui.morph.position(point(280.0, 176.0))
     ui.morph.size(size(264.0, 284.0))
@@ -5746,6 +5906,7 @@ demo.morph.graphics.bitmap.gallery(
             "The bitmap gallery's way in from the graphics board: the views' catalog page, beside the editor's own toggle."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(db.command())
     ui.morph.position(point(640.0, 104.0))
     ui.morph.size(size(96.0, 24.0))
@@ -5767,6 +5928,7 @@ demo.board.gallery.pretty(
             " morphs that narrow down the rows, so the width where flat turns to broken is visible side by side: minimal per node (an item that fits its reduced width stays flat), tokens atomic (the long string overflows and clips, never splits)."
         ])
     ])
+    db.schema(ui.board())
     demo.board.label("pretty")
     test.screenshot("docs/screenshots/gallery/pretty.png")
 )
@@ -5780,6 +5942,7 @@ demo.morph.gallery.pretty.caption(
             "'s -- everything that fit before still renders as it did."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(256.0, 168.0))
@@ -5795,6 +5958,7 @@ demo.morph.gallery.pretty.caption(
 demo.morph.gallery.pretty.list.flat(
     db.id("01a243de-bed2-73ee-845e-564e03225713")
     db.doc("nested list, 280 wide -- flat")
+    db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(280.0, 40.0))
@@ -5805,6 +5969,7 @@ demo.morph.gallery.pretty.list.flat(
 demo.morph.gallery.pretty.list.three(
     db.id("01a243de-bed2-73ee-845e-564ff2b8863b")
     db.doc("nested list, 164 wide -- the outer list breaks, its item fits")
+    db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 80.0))
     ui.morph.size(size(164.0, 56.0))
@@ -5815,6 +5980,7 @@ demo.morph.gallery.pretty.list.three(
 demo.morph.gallery.pretty.list.seven(
     db.id("01a243de-bed2-73ee-845e-56501d2125bf")
     db.doc("nested list, 140 wide -- the item breaks in turn")
+    db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 152.0))
     ui.morph.size(size(140.0, 112.0))
@@ -5825,6 +5991,7 @@ demo.morph.gallery.pretty.list.seven(
 demo.morph.gallery.pretty.map.flat(
     db.id("01a243de-bed2-73ee-845e-5651f5a5119d")
     db.doc("map, 240 wide -- flat")
+    db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 280.0))
     ui.morph.size(size(240.0, 40.0))
@@ -5835,6 +6002,7 @@ demo.morph.gallery.pretty.map.flat(
 demo.morph.gallery.pretty.map.pairs(
     db.id("01a243de-bed2-73ee-845e-5652726a3938")
     db.doc("map, 184 wide -- one pair per line, the pairs stay flat")
+    db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 336.0))
     ui.morph.size(size(184.0, 72.0))
@@ -5845,6 +6013,7 @@ demo.morph.gallery.pretty.map.pairs(
 demo.morph.gallery.pretty.map.hang(
     db.id("01a243de-bed2-73ee-845e-565399d69d3c")
     db.doc("map, 164 wide -- the wide pair's value hangs from the arrow")
+    db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(280.0, 424.0))
     ui.morph.size(size(164.0, 112.0))
@@ -5855,6 +6024,7 @@ demo.morph.gallery.pretty.map.hang(
 demo.morph.gallery.pretty.string.flat(
     db.id("01a243de-bed2-73ee-845e-56547d5539f6")
     db.doc("long string, 240 wide -- flat")
+    db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(24.0, 208.0))
     ui.morph.size(size(240.0, 40.0))
@@ -5865,6 +6035,7 @@ demo.morph.gallery.pretty.string.flat(
 demo.morph.gallery.pretty.string.clip(
     db.id("01a243de-bed2-73ee-845e-5655cc1e943f")
     db.doc("long string, 160 wide -- tokens are atomic: overflow, the frame clips")
+    db.schema(ui.morph())
     ui.morph.view(value())
     ui.morph.position(point(24.0, 264.0))
     ui.morph.size(size(160.0, 40.0))
@@ -5897,6 +6068,7 @@ demo.board.gallery.font(
             " (the character table: one glyph swatch per codepoint, the face table's order); the right column, the character editor -- margin carets for advance and placement, the pencil for the pixels, every commit a typed command."
         ])
     ])
+    db.schema(ui.board())
     demo.board.label("fonts")
     test.screenshot("docs/screenshots/gallery/font.png")
 )
@@ -5908,6 +6080,7 @@ demo.morph.gallery.font.caption(
             "The font gallery's caption: the pangram + wrap + native-size story, pointing at the table and editor columns."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(320.0, 160.0))
@@ -5950,6 +6123,7 @@ demo.morph.gallery.font.specimen.headline(
             ", not the 2x heading style -- so the specimen reads at its own size."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(ui.font())
     ui.morph.position(point(24.0, 190.0))
     ui.morph.size(size(320.0, 64.0))
@@ -5966,6 +6140,7 @@ demo.morph.gallery.font.specimen.body(
             "'s body-style parameter at the body face's native 1x. The board presents both bundled families, not the headline family alone."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(ui.font())
     ui.morph.position(point(24.0, 260.0))
     ui.morph.size(size(320.0, 56.0))
@@ -5980,6 +6155,7 @@ demo.morph.gallery.font.table(
             "The headline instance's character table: one row per glyph in the face table's codepoint order -- the swatch the character's own bitmap, the label its codepoint, advance, and offset. Content beyond the frame clips."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(ui.font.instance())
     ui.morph.position(point(368.0, 24.0))
     ui.morph.size(size(264.0, 416.0))
@@ -5996,6 +6172,7 @@ demo.morph.gallery.font.editor(
             " -- codepoint 65 of the instance the specimen and table present."
         ])
     ])
+    db.schema(ui.morph())
     ui.morph.view(demo.editor.character())
     ui.morph.position(point(656.0, 24.0))
     ui.morph.size(size(216.0, 232.0))
@@ -6344,6 +6521,7 @@ demo.editor.character.view(
             " -- a codepoint the instance does not draw renders nothing (the containment posture)."
         ])
     ])
+    db.schema(predicate())
     [out, morph]::
         db.datom(morph, ui.morph.size(), size(fw, fh))
         db.datom(morph, ui.morph.value(), inst)
@@ -6471,6 +6649,7 @@ demo.editor.character.paint.at(
             " -- the ADR-0075 command pair verbatim, ink-only (the drawing's value is 1; the bitmap editor owns the tool story)."
         ])
     ])
+    db.schema(predicate())
     [morph, ch, pxf, pyf, s, ox, oy, a]::
         ox_f = ox * 1.0
         top = a - oy
@@ -6500,6 +6679,7 @@ demo.editor.character.press(
             "); a point in no range paints (the canvas is the glyph)."
         ])
     ])
+    db.schema(predicate())
     [morph, ch, inst, px, py, s, wd, ox, oy, a]::
         try demo.character.editor.caret.at(caret, px, py, s, wd, ox, oy, a)
         then db.command.execute(_, demo.character.editor.drag.set(morph, caret))
@@ -6519,6 +6699,7 @@ demo.editor.character.move(
             "); with neither, a no-op (the coalesced moves between strokes drop)."
         ])
     ])
+    db.schema(predicate())
     [morph, ch, inst, px, py, s, wd, ox, oy, a]::
         try db.datom(morph, demo.character.editor.drag(), _)
         then db.command.execute(_, demo.character.editor.drag.move(morph, ch, px, py, s, ox, oy, a))
@@ -6536,6 +6717,7 @@ demo.editor.character.deliver(
             "'s dispatch: the writes are effects, enumeration would multiply them. The release clears the stroke cursor and the grabbed caret; the press grabs or paints; the move commits the drag or continues the stroke."
         ])
     ])
+    db.schema(predicate())
     [morph, ev]::
         db.datom(morph, ui.morph.value(), inst)
         db.datom(morph, demo.character.editor.codepoint(), cp)

@@ -3866,20 +3866,28 @@ mod tests {
         assert!(deltas.is_empty(), "a no-op pan commits nothing");
 
         // Deleting content while scrolled does not auto-clamp (the page
-        // metaphor): a stranded origin renders as-is.
+        // metaphor): a stranded origin renders as-is. The card dies whole --
+        // every datom retracted (the demo.morph.close kills discipline), so
+        // the morph member stops being one rather than stranding a
+        // requiredness-violating partial (ADR-0020).
         pan_screen(&mut d.machine, 0.0, 184.0).expect("pan commits");
         d.render().expect("render");
-        d.machine
-            .transact(
-                vec![(
+        let kills: Vec<_> = d
+            .machine
+            .checkout
+            .datoms(Some(seed.card), None, None)
+            .map(|datom| {
+                (
                     crate::db::Op::Retract,
-                    seed.card,
-                    id(&d.machine, "ui.morph.parent").expect("ident"),
-                    Value::box_(seed.text_board, Vec::new()),
-                )],
-                Value::string("test: delete the card".into()),
-            )
-            .expect("the card unparents");
+                    datom.entity,
+                    datom.attribute,
+                    datom.value,
+                )
+            })
+            .collect();
+        d.machine
+            .transact(kills, Value::string("test: delete the card".into()))
+            .expect("the card dies");
         d.render().expect("render");
         assert_eq!(
             origin_of(&d),

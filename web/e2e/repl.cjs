@@ -45,7 +45,7 @@ const {
       await waitForDeltasGE(page, before + 1); // the navigation round-trip
       await sleep(400); // the presented board's repaint (the boot-input posture)
       const nav = await deltas(page);
-      await clickMorph(page, 'demo.morph.gallery.repl.cell8', 40, 130);
+      await clickMorph(page, 'demo.morph.gallery.repl.live', 40, 130);
       await waitForDeltasGE(page, nav + 1); // the focus round-trip
       await sleep(400); // the SetFocus lands client-side before the first key
       return deltas(page);
