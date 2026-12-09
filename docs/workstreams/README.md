@@ -5,3 +5,4 @@ Parallel workstreams created with `bin/new-workstream`. Each charter lives at `d
 <!-- prettier-ignore -->
 | Workstream | Charter | ADRs | Seeded |
 | --- | --- | --- | --- |
+| [code-shape](code-shape.md) | in progress | 0116-0119 | 2026-12-09 |
