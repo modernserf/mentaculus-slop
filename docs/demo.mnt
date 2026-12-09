@@ -110,32 +110,32 @@ demo.style.select(
     db.schema(ui.rect.style())
     ui.style.fill_color(color.tint())
 )
+// Refs: adr/0053-text-editing-gesture.md (ADR-0053)
+//   adr/0054-view-runtime-morph-presentation.md (ADR-0054)
 demo.editor.caret(
     db.id("01a1f955-a7e1-7183-9972-6e9d0442179a")
     db.doc([
         text.para([
             "The reference editor's caret: the grapheme index typing happens at (0-based, ",
             text.code("string.length"),
-            "'s unit). A state attr of the reference gesture (",
-            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            "); the buffer it indexes lives as ",
+            "'s unit). A state attr of the reference gesture; the buffer it indexes lives as ",
             text.code("ui.morph.value"),
-            " -- the ADR-0054 fold-in."
+            "."
         ])
     ])
     db.schema(db.attr())
     db.attr.type(int())
     db.constraint(db.constraint.one())
 )
+// Refs: adr/0053-text-editing-gesture.md (ADR-0053)
+//   adr/0054-view-runtime-morph-presentation.md (ADR-0054)
 demo.editor.anchor(
     db.id("01a1f955-a7e1-7183-9972-6e9e42b99c05")
     db.doc([
         text.para([
-            "The reference editor's selection anchor: the grapheme index the selection was placed at. The selection is the span between anchor and caret (either order); equal indices are the collapsed case. A state attr of the reference gesture (",
-            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            "); the buffer it indexes lives as ",
+            "The reference editor's selection anchor: the grapheme index the selection was placed at. The selection is the span between anchor and caret (either order); equal indices are the collapsed case. A state attr of the reference gesture; the buffer it indexes lives as ",
             text.code("ui.morph.value"),
-            " -- the ADR-0054 fold-in."
+            "."
         ])
     ])
     db.schema(db.attr())
@@ -143,6 +143,7 @@ demo.editor.anchor(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0054-view-runtime-morph-presentation.md (ADR-0054)
 demo.card(
     db.id("01a1fb3b-569b-719d-a96c-5c17f37c7cc7")
     db.doc([
@@ -153,9 +154,7 @@ demo.card(
             text.code("ui.morph.size"),
             ". Not stdlib vocabulary: ",
             text.code("demo.*"),
-            " entities are the demo scene's data; this one is a seeded morph proving the view model's value-driven half beside the editor and the board link (",
-            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
-            ")."
+            " entities are the demo scene's data; this one is a seeded morph proving the view model's value-driven half beside the editor and the board link."
         ])
     ])
     db.schema(ui.view())
@@ -200,17 +199,15 @@ demo.card(
     end
 )
 
+// Refs: adr/0020-schema-attr-required.md (ADR-0020)
+//   adr/0009-explicit-retraction.md (ADR-0009)
 demo.editor.clear(
     db.id("01a1f955-a7e1-7183-9972-6e9f3b7d9302")
     db.doc([
         text.para([
             "The retraction half of a cardinality-one update: ",
             text.code("demo.editor.clear(batch, state, attr)"),
-            " binds the retract ops for attr's current value -- empty when the fresh-entity case has nothing to retract -- for the caller's batch, so retraction and assertion commit in one transaction and a morph member's required attrs are present in every committed state (",
-            text.link("adr/0020-schema-attr-required.md", ["ADR-0020"]),
-            "; ",
-            text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
-            "'s explicit retraction, one transaction, mixed ops)."
+            " binds the retract ops for attr's current value -- empty when the fresh-entity case has nothing to retract -- for the caller's batch, so retraction and assertion commit in one transaction and a morph member's required attrs are present in every committed state: explicit retraction, one transaction, mixed ops."
         ])
     ])
     db.schema(predicate())
@@ -231,15 +228,13 @@ demo.editor.clear(
         test.eq(empty, [])
     end
 )
+// Refs: adr/0053-text-editing-gesture.md (ADR-0053 decision 3)
+//   adr/0020-schema-attr-required.md (ADR-0020)
 demo.editor.write(
     db.id("01a1f955-a7e1-7183-9972-6ea0b27985c0")
     db.doc([
         text.para([
-            "The reference editor's write: retracts whatever buffer/caret/anchor the state entity carries and asserts the given values -- the one handler run's state update, one command, one transaction (",
-            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            " decision 3: transaction granularity is handler policy -- the batch carries the retracts and the asserts together, so a morph member's required attrs are present in every committed state, ",
-            text.link("adr/0020-schema-attr-required.md", ["ADR-0020"]),
-            "). Unchanged values write nothing -- the update half skips them, the same-EAV retract/assert pair netting to absence."
+            "The reference editor's write: retracts whatever buffer/caret/anchor the state entity carries and asserts the given values -- the one handler run's state update, one command, one transaction: transaction granularity is handler policy -- the batch carries the retracts and the asserts together, so a morph member's required attrs are present in every committed state. Unchanged values write nothing -- the update half skips them, the same-EAV retract/assert pair netting to absence."
         ])
     ])
     db.schema(db.command())
@@ -299,19 +294,17 @@ demo.editor.update(
         test.eq(fresh, [[db.op.assert(), e, ui.morph.value(), "y"]])
     end
 )
+// Refs: adr/0082-basic-editors.md (ADR-0082)
+//   adr/0048-code-in-db-landing.md (ADR-0048, stage 2)
 demo.editor.key(
     db.id("01a1f955-a7e1-7183-9972-6ea8ecc1f2ae")
     db.doc([
         text.para([
             "The editing keys: the reference field's whole keyboard policy, as the state-writing demo spelling over the promoted ",
             text.link(ui.field.edit()),
-            " walk (",
-            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
-            ") -- the named editing keys map to their edits, a key whose text is one grapheme without a chord modifier inserts, anything else -- escape, the vertical arrows, F-keys, chords -- changes nothing; the arithmetic is the ",
+            " walk -- the named editing keys map to their edits, a key whose text is one grapheme without a chord modifier inserts, anything else -- escape, the vertical arrows, F-keys, chords -- changes nothing; the arithmetic is the ",
             text.code("ui.field.*"),
-            " family's, this entry writes the morph's state with the triple. One clause, on purpose: the dispatch is a try chain, and effectful dispatch is single-solution by construction (",
-            text.link("adr/0048-code-in-db-landing.md", ["ADR-0048, stage 2"]),
-            " -- a multi-clause search is a generator, and every solution's writes are effects that commit)."
+            " family's, this entry writes the morph's state with the triple. One clause, on purpose: the dispatch is a try chain, and effectful dispatch is single-solution by construction -- a multi-clause search is a generator, and every solution's writes are effects that commit."
         ])
     ])
     db.schema(predicate())
@@ -343,19 +336,17 @@ demo.editor.key(
         test.eq(c, 3)
     end
 )
+// Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052 decision 4)
+//   adr/0054-view-runtime-morph-presentation.md (ADR-0054 decision 6)
 demo.editor.down(
     db.id("01a1f955-a7e1-7183-9972-6ea910b7af15")
     db.doc([
         text.para([
             "The pointer press: places the caret at the point and collapses the anchor onto it -- the press starts a fresh selection, whatever the old one was -- and sends ",
             text.code("ui.focus(state)"),
-            ": click-to-focus is this handler's own policy (",
-            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            " decision 4), the display driver translating the send into ",
+            ": click-to-focus is this handler's own policy, the display driver translating the send into ",
             text.code("SetFocus"),
-            " on the morph's frame (",
-            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
-            " decision 6; the send skips the servicing receiver, so it reaches the base handler). The arithmetic is ",
+            " on the morph's frame (the send skips the servicing receiver, so it reaches the base handler). The arithmetic is ",
             text.link(ui.field.edit()),
             "'s down arm; this entry writes the morph's state."
         ])
@@ -381,13 +372,12 @@ demo.editor.down(
         test.eq(a, 1)
     end
 )
+// Refs: adr/0053-text-editing-gesture.md (ADR-0053)
 demo.editor.drag(
     db.id("01a1f955-a7e1-7183-9972-6eaa80de1510")
     db.doc([
         text.para([
-            "A pointer move mid-drag: extends the selection by moving the caret, the anchor staying where the press put it. Delivered under the grab, capture-gated, moves collapsed to the latest pending (",
-            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            "). The arithmetic is ",
+            "A pointer move mid-drag: extends the selection by moving the caret, the anchor staying where the press put it. Delivered under the grab, capture-gated, moves collapsed to the latest pending. The arithmetic is ",
             text.link(ui.field.edit()),
             "'s move arm; this entry writes the morph's state."
         ])
@@ -415,19 +405,17 @@ demo.editor.drag(
         test.eq(a, 1)
     end
 )
+// Refs: adr/0048-code-in-db-landing.md (ADR-0048, stage 2)
+//   adr/0052-capture-set-event-vocabulary.md (ADR-0052 decision 5)
 demo.editor.deliver(
     db.id("01a1f955-a7e1-7183-9972-6eacbb2e57b6")
     db.doc([
         text.para([
-            "The receiver-side dispatch: one clause, a try chain unifying the event against each shape the field handles -- press, drag, key -- with the catch-all no-op (the release inside the grab, the click it commits, the focus pairs) as the final else, because delivery is exactly what the view's context asked for and the grab's stream includes events the field ignores; the press already placed the caret, so a post-drag release commit must not collapse the selection. Single-solution like the key dispatch: the writes are effects (",
-            text.link("adr/0048-code-in-db-landing.md", ["ADR-0048, stage 2"]),
-            "'s enumeration would multiply them). The arithmetic is the promoted ",
+            "The receiver-side dispatch: one clause, a try chain unifying the event against each shape the field handles -- press, drag, key -- with the catch-all no-op (the release inside the grab, the click it commits, the focus pairs) as the final else, because delivery is exactly what the view's context asked for and the grab's stream includes events the field ignores; the press already placed the caret, so a post-drag release commit must not collapse the selection. Single-solution like the key dispatch: the writes are effects -- enumeration would multiply them. The arithmetic is the promoted ",
             text.link(ui.field.edit()),
             " walk's; this entry writes the morph's state. The runtime translates the routed envelope into ",
             text.code("use"),
-            " sends (",
-            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            " decision 5); until the interactive-morphs wiring lands, the prototype delivers against explicitly established provides -- which is what the test attr scripts."
+            " sends; until the interactive-morphs wiring lands, the prototype delivers against explicitly established provides -- which is what the test attr scripts."
         ])
     ])
     db.schema(predicate())
@@ -484,6 +472,9 @@ demo.editor.deliver(
         test.eq(a, 2)
     end
 )
+// Refs: adr/0082-basic-editors.md (ADR-0082); adr/0107-harness-face-retirement.md (ADR-0107)
+//   adr/0053-text-editing-gesture.md (ADR-0053)
+//   adr/0054-view-runtime-morph-presentation.md (ADR-0054)
 demo.editor.view(
     db.id("01a1f955-a7e1-7183-9972-6eadbef971a8")
     db.doc([
@@ -496,13 +487,7 @@ demo.editor.view(
             text.code("ui.field.*"),
             " walks over ",
             text.link(ui.doc.style.body()),
-            " at the standard field band (20px over the 14px line height, the body preset's field geometry; ",
-            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
-            ", ",
-            text.link("adr/0107-harness-face-retirement.md", ["ADR-0107"]),
-            "). The prop rides unconditionally, the focus gate deciding visibility (",
-            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            ")."
+            " at the standard field band (20px over the 14px line height, the body preset's field geometry). The prop rides unconditionally, the focus gate deciding visibility."
         ])
         text.para([
             "The field is a ",
@@ -511,11 +496,9 @@ demo.editor.view(
             text.code("demo.editor.view(tree, morph)"),
             " spelling, and its handle clause dispatches to ",
             text.code("demo.editor.deliver"),
-            " the same way -- the ADR-0053 state entity folded into a morph, the buffer as ",
+            " the same way -- the gesture's state entity folded into a morph, the buffer as ",
             text.code("ui.morph.value"),
-            " (",
-            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
-            ")."
+            "."
         ])
     ])
     db.schema(ui.view())
@@ -592,17 +575,18 @@ demo.inspector.home(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0083-inspector-ladder-pane.md (ADR-0083, ADR-0083 decision 3)
+//   adr/0085-mode-free-palette.md (ADR-0085, amending ADR-0083 decision 3)
+//   adr/0068-screen-history-navigation.md (ADR-0068)
 demo.inspector.click(
     db.id("01a23397-1f7b-77a0-85d9-2e0ad5338285")
     db.doc([
         text.para([
-            "The click dispatch: the machine only ever delivers clicks addressed to the chrome's frame (the frame's subtree union carries the press; the buttons capture only the click), so the point is frame-local and the dispatch region-tests it against the fixed ladder (",
-            text.link("adr/0083-inspector-ladder-pane.md", ["ADR-0083"]),
-            ") -- the 18-pixel grip band is a title-bar click (the band captures no ",
+            "The click dispatch: the machine only ever delivers clicks addressed to the chrome's frame (the frame's subtree union carries the press; the buttons capture only the click), so the point is frame-local and the dispatch region-tests it against the fixed ladder -- the 18-pixel grip band is a title-bar click (the band captures no ",
             text.code("ui.event.click"),
             ", so the real machine never delivers one there; the guard keeps the synthetic deliveries honest), the 20-pixel toggle row executes ",
             text.code("ui.screen.mode.set"),
-            " (browse at x 8-64, select at x 66-122), the nav row runs home/back/forward (y 66-90: home x 12-52, back x 54-90, forward x 92-124), the create row mints (y 94-118: value x 12-50, entity x 52-94), the edit row acts on the selection (y 204-228: edit x 12-52, view as x 54-124), and the actions row closes it (y 232-256: pick x 12-44, copy x 46-82, close x 84-124). The nav and create tiers are mode-independent (ADR-0083 decision 3); the morph tier's buttons render captureless-disabled without a selection, whatever the mode (ADR-0085 amended ADR-0083 decision 3 -- the mode is the machinery's contract, the palette reads selection), so the machine never delivers there -- and the dispatcher carries the same guard (the selection read headlining the branch), so a synthetic delivery fails honestly too. A disabled nav button's region no-ops the same way -- its read fails, the branch produces nothing (ADR-0068); the stale-button race (the render showed enabled, history moved on) resolves the same way."
+            " (browse at x 8-64, select at x 66-122), the nav row runs home/back/forward (y 66-90: home x 12-52, back x 54-90, forward x 92-124), the create row mints (y 94-118: value x 12-50, entity x 52-94), the edit row acts on the selection (y 204-228: edit x 12-52, view as x 54-124), and the actions row closes it (y 232-256: pick x 12-44, copy x 46-82, close x 84-124). The nav and create tiers are mode-independent; the morph tier's buttons render captureless-disabled without a selection, whatever the mode (the mode is the machinery's contract, the palette reads selection), so the machine never delivers there -- and the dispatcher carries the same guard (the selection read headlining the branch), so a synthetic delivery fails honestly too. A disabled nav button's region no-ops the same way -- its read fails, the branch produces nothing; the stale-button race (the render showed enabled, history moved on) resolves the same way."
         ])
     ])
     db.schema(predicate())
@@ -684,19 +668,17 @@ demo.inspector.click(
     end
 )
 
+// Refs: adr/0083-inspector-ladder-pane.md (ADR-0083)
+//   adr/0102-button-presets.md (ADR-0102)
 demo.inspector.toggle(
     db.id("01a2400a-0000-7000-8000-0000000000d9")
     db.doc([
         text.para([
-            "One toggle state (",
-            text.link("adr/0083-inspector-ladder-pane.md", ["ADR-0083"]),
-            "): ",
+            "One toggle state: ",
             text.code("demo.inspector.toggle(sec, label, x, y, w, marked)"),
             " -- the mode tier's two 18-pixel cards on the ",
             text.link(ui.button.toggle()),
-            " preset (",
-            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
-            "), marked the ok()/fail() value the caller computes from the mode. The preset always captures the click -- both states switch the mode; the captureless-disabled convention is for actions, not for the mode toggle. The active state's mark is the preset's ",
+            " preset, marked the ok()/fail() value the caller computes from the mode. The preset always captures the click -- both states switch the mode; the captureless-disabled convention is for actions, not for the mode toggle. The active state's mark is the preset's ",
             text.code("ui.button.toggled()"),
             " parameter -- the marked card fills and its label inverts, a paint decision computed from the mode like every chrome state."
         ])
@@ -712,13 +694,12 @@ demo.inspector.toggle(
     end
 )
 
+// Refs: adr/0083-inspector-ladder-pane.md (ADR-0083)
 demo.inspector.nav_half(
     db.id("01a2400a-0000-7000-8000-0000000000da")
     db.doc([
         text.para([
-            "The nav tier's content (",
-            text.link("adr/0083-inspector-ladder-pane.md", ["ADR-0083"]),
-            "): ",
+            "The nav tier's content: ",
             text.code("demo.inspector.nav_half(texts, secs, morph, s, boardline, back_on, fwd_on)"),
             " -- the presented board's label line at y 50 (",
             text.code("demo.board.label"),
@@ -741,15 +722,13 @@ demo.inspector.nav_half(
     end
 )
 
+// Refs: adr/0083-inspector-ladder-pane.md (ADR-0083)
+//   adr/0082-basic-editors.md (ADR-0082)
 demo.inspector.create_row(
     db.id("01a2400a-0000-7000-8000-0000000000de")
     db.doc([
         text.para([
-            "The create tier's row (",
-            text.link("adr/0083-inspector-ladder-pane.md", ["ADR-0083"]),
-            "; ",
-            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
-            "): ",
+            "The create tier's row: ",
             text.code("demo.inspector.create_row(secs)"),
             " -- new value (x 12-50) and new entity (x 52-94) at y 94, always enabled: the create gestures start from nothing, in either mode (the mode handoff fires only when a create happens in select mode, where it is load-bearing -- select masks view-bound events, so the fresh editor is untypeable until browse returns)."
         ])
@@ -763,19 +742,21 @@ demo.inspector.create_row(
     end
 )
 
+// Refs: adr/0083-inspector-ladder-pane.md (ADR-0083)
+//   adr/0085-mode-free-palette.md (ADR-0085, amending ADR-0083 decision 3)
+//   DESIGN.md row #62 (the morph-view editor)
+//   adr/0086-view-registry-view-as.md (ADR-0086)
 demo.inspector.morph_half(
     db.id("01a2400a-0000-7000-8000-0000000000db")
     db.doc([
         text.para([
-            "The morph tier's content (",
-            text.link("adr/0083-inspector-ladder-pane.md", ["ADR-0083"]),
-            "): ",
+            "The morph tier's content: ",
             text.code("demo.inspector.morph_half(texts, secs, s)"),
-            " -- the selected morph's read-only presentation, mode-independent (the stale selection stays visible in browse: disarmed, not hidden -- the palette the only browse-mode selection indicator, no ring in browse), and the actions, live with the selection in either mode (ADR-0085 amended ADR-0083 decision 3: the mode is the machinery's contract -- rings, masking, press-select -- the palette reads selection, never the mode, so the pane acts on exactly the selection it displays). Presented at y 122 in 16-pixel bands: the value in ",
+            " -- the selected morph's read-only presentation, mode-independent (the stale selection stays visible in browse: disarmed, not hidden -- the palette the only browse-mode selection indicator, no ring in browse), and the actions, live with the selection in either mode (the mode is the machinery's contract -- rings, masking, press-select -- the palette reads selection, never the mode, so the pane acts on exactly the selection it displays). Presented at y 122 in 16-pixel bands: the value in ",
             text.code("string.render"),
             " canonical form (the source view's cell convention), the view by ",
             text.code("db.ident"),
-            " name, the extra-data attrs as names over ids (the five required attrs, db.doc, and db.ident skipped), and the geometry as x/y/w/h text -- all v1 read-only, the fields the morph-view editor (DESIGN.md row #62) edits into. The actions: edit (x 12-52) and view as (x 54-124) at y 204 -- view as mounts the ADR-0086 picker for the selection (demo.morph.view.as, the spawn-a-presentation slice: the picker transforms in place on a row click, the target untouched), then pick/copy/close at y 232 (pick x 12-44, copy x 46-82, close x 84-124) -- each captureless-disabled without a selection, enabled with one. Absent selection: the ",,
+            " name, the extra-data attrs as names over ids (the five required attrs, db.doc, and db.ident skipped), and the geometry as x/y/w/h text -- all v1 read-only, the fields the morph-view editor edits into. The actions: edit (x 12-52) and view as (x 54-124) at y 204 -- view as mounts the picker for the selection (demo.morph.view.as, the spawn-a-presentation slice: the picker transforms in place on a row click, the target untouched), then pick/copy/close at y 232 (pick x 12-44, copy x 46-82, close x 84-124) -- each captureless-disabled without a selection, enabled with one. Absent selection: the ",
             text.code("\"nothing selected\""),
             " line and the captureless-disabled actions. Pick's label reads the parent -- put from the screen, pick from the board."
         ])
@@ -932,6 +913,8 @@ demo.inspector.attr_name(
     end
 )
 
+// Refs: adr/0070-interaction-modes.md (ADR-0070)
+//   adr/0059-typed-commands.md (ADR-0059)
 demo.morph.copy(
     db.id("01a2400a-0000-7000-8000-0000000000d1")
     db.doc([
@@ -948,14 +931,12 @@ demo.morph.copy(
             text.code("ui.screen.origin"),
             ") then offset 12 logical pixels down-right; a screen-parented source skips the conversion, the offset only. The copy is selected (the ",
             text.code("ui.screen.selected"),
-            " write riding the same transaction, retract-carried), so the next press drags the copy into place. The screen is the one plane always presented: a board-source copy would land wherever the source is -- possibly panned outside the viewport, selected but unseen -- while the mount puts the duplicate where the user is looking; put down returns it to the board. The palette's select half executes it (",
-            text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
-            ")."
+            " write riding the same transaction, retract-carried), so the next press drags the copy into place. The screen is the one plane always presented: a board-source copy would land wherever the source is -- possibly panned outside the viewport, selected but unseen -- while the mount puts the duplicate where the user is looking; put down returns it to the board. The palette's select half executes it."
         ])
         text.para([
             "The fresh entity is minted at the call site: ",
             text.code("uuid.now"),
-            " is an effect and the batch clause is pure by ADR-0059's contract, so the click dispatch generates and passes the payload -- the gesture-time-context precedent (the ",
+            " is an effect and the batch clause is pure by the typed-command contract, so the click dispatch generates and passes the payload -- the gesture-time-context precedent (the ",
             text.code("ui.screen.navigate"),
             " params). Demo-level: promotion waits for a second consumer, the ",
             text.code("demo.nav.*"),
@@ -1048,6 +1029,7 @@ demo.morph.copy(
     end
 )
 
+// Refs: adr/0082-basic-editors.md (ADR-0082 decision 5)
 demo.morph.new.value(
     db.id("01a2400a-0000-7000-8000-0000000000e1")
     db.doc([
@@ -1060,9 +1042,7 @@ demo.morph.new.value(
             text.code("value.editor()"),
             ", parent the screen, a cascading position (the screen's origin offset by 20 logical pixels per editor morph already mounted there), a one-band size -- selects it, and retracts ",
             text.code("ui.screen.mode"),
-            ": the mode handoff (",
-            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
-            " decision 5) -- select mode masks view-bound events for every morph but the palette, so a fresh editor is untypeable until browse returns; the create gesture IS the enter-editing gesture. The fresh entity is minted at the call site (",
+            ": the mode handoff -- select mode masks view-bound events for every morph but the palette, so a fresh editor is untypeable until browse returns; the create gesture IS the enter-editing gesture. The fresh entity is minted at the call site (",
             text.code("uuid.now"),
             " is an effect and the batch clause is pure -- the ",
             text.link(demo.morph.copy()),
@@ -1128,6 +1108,7 @@ demo.morph.new.value(
     end
 )
 
+// Refs: adr/0082-basic-editors.md (ADR-0082)
 demo.morph.new.entity(
     db.id("01a2400a-0000-7000-8000-0000000000e2")
     db.doc([
@@ -1138,9 +1119,7 @@ demo.morph.new.entity(
             text.link(demo.morph.new.value()),
             "'s skeleton with view ",
             text.code("db.entity.editor()"),
-            " and value the minted UUID itself: a fresh unnamed entity, the editor its first presentation (",
-            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
-            "). Selection, the cascade, and the mode handoff ride as in the value skeleton."
+            " and value the minted UUID itself: a fresh unnamed entity, the editor its first presentation. Selection, the cascade, and the mode handoff ride as in the value skeleton."
         ])
     ])
     db.schema(db.command())
@@ -1192,6 +1171,7 @@ demo.morph.new.entity(
     end
 )
 
+// Refs: adr/0082-basic-editors.md (ADR-0082)
 demo.morph.edit(
     db.id("01a2400a-0000-7000-8000-0000000000fc")
     db.doc([
@@ -1204,9 +1184,7 @@ demo.morph.edit(
             text.code("db.entity.editor()"),
             ", parent the screen found through ",
             text.code("ui.screen.of"),
-            " (the presenting screen -- the button acts where it is), a cascading position, and the editor selected with the mode handoff riding (",
-            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
-            "; the ",
+            " (the presenting screen -- the button acts where it is), a cascading position, and the editor selected with the mode handoff riding (the ",
             text.link(demo.morph.new.value()),
             " skeleton). Enabled whenever a selection exists -- it edits whatever is selected, morph or not."
         ])
@@ -1308,6 +1286,7 @@ demo.morph.kept(
     end
 )
 
+// Refs: adr/0070-interaction-modes.md (ADR-0070)
 demo.morph.close(
     db.id("01a2400a-0000-7000-8000-0000000000d3")
     db.doc([
@@ -1318,9 +1297,7 @@ demo.morph.close(
             text.code("db.datom(morph, attr, value)"),
             " enumeration -- the five required attrs and the extra data; db.id is not a datom) and, when it names the closed morph, the screen's ",
             text.code("ui.screen.selected"),
-            " -- otherwise the palette would render a selection that no longer exists. The log keeps the history: a cold start replays the retracts, nothing dangles. The palette's select half executes it (",
-            text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
-            ")."
+            " -- otherwise the palette would render a selection that no longer exists. The log keeps the history: a cold start replays the retracts, nothing dangles. The palette's select half executes it."
         ])
     ])
     db.schema(db.command())
@@ -1376,6 +1353,8 @@ demo.morph.close(
     end
 )
 
+// Refs: adr/0009-explicit-retraction.md (ADR-0009)
+//   adr/0070-interaction-modes.md (ADR-0070)
 demo.morph.pickup(
     db.id("01a2400a-0000-7000-8000-0000000000d5")
     db.doc([
@@ -1390,9 +1369,7 @@ demo.morph.pickup(
             text.code("ui.screen.board"),
             ") lands on that board; a board-parented morph mounts on the presenting screen (",
             text.code("ui.screen.of"),
-            "). An entity on no presented plane vetoes -- the command fails, the silent decline. Unchanged values write nothing -- a zero origin makes the converted position equal the stored one, and writing it anyway would net the same-EAV retract/assert pair to absence (the position would vanish; ADR-0009's discipline, the no-op suppression every writer carries) -- so the batch probes the computed position against the checkout before carrying it. The palette's select half executes it; the button's label reads the direction (",
-            text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
-            ")."
+            "). An entity on no presented plane vetoes -- the command fails, the silent decline. Unchanged values write nothing -- a zero origin makes the converted position equal the stored one, and writing it anyway would net the same-EAV retract/assert pair to absence (the position would vanish; the no-op suppression every writer carries) -- so the batch probes the computed position against the checkout before carrying it. The palette's select half executes it; the button's label reads the direction."
         ])
     ])
     db.schema(db.command())
@@ -1495,16 +1472,16 @@ demo.morph.pickup(
 
 // The view-as mount: the inspector's morph-tier action -- mounts a fresh
 // picker morph for the selection (the demo.morph.edit shape: the presenting
-// screen, a cascading position, the picker selected, the ADR-0082 mode
-// handoff riding so the picker's rows receive clicks -- select mode masks
+// screen, a cascading position, the picker selected, the mode handoff
+// riding so the picker's rows receive clicks -- select mode masks
 // view-bound events, and the create gesture is the enter-editing gesture).
+// Refs: adr/0086-view-registry-view-as.md (ADR-0086)
+//   adr/0082-basic-editors.md (ADR-0082)
 demo.morph.view.as(
     db.id("01a24c2a-b6b4-7c2b-8638-a70b2542a15e")
     db.doc([
         text.para([
-            "View as the selection (",
-            text.link("adr/0086-view-registry-view-as.md", ["ADR-0086"]),
-            "): ",
+            "View as the selection: ",
             text.code("demo.morph.view.as(target, picker)"),
             " mounts a ",
             text.code("demo.view.picker()"),
@@ -1514,9 +1491,7 @@ demo.morph.view.as(
             text.code("demo.view.picker()"),
             ", parent the screen found through ",
             text.code("ui.screen.of"),
-            " (the presenting screen -- the button acts where it is), a cascading position sized to the registry's fitting-row count, and the picker selected with the mode handoff riding (",
-            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
-            "). Enabled whenever a selection exists -- it shops whatever is selected, morph or not. The picker transforms in place on a row click (",
+            " (the presenting screen -- the button acts where it is), a cascading position sized to the registry's fitting-row count, and the picker selected with the mode handoff riding. Enabled whenever a selection exists -- it shops whatever is selected, morph or not. The picker transforms in place on a row click (",
             text.code("demo.view.as.apply"),
             "), selection staying on it so view as iterates."
         ])
@@ -1585,6 +1560,8 @@ demo.morph.view.as(
     end
 )
 
+// Refs: adr/0035-structured-text.md (ADR-0035)
+//   adr/0055-board-plane-viewport-pan.md (ADR-0055)
 demo.doc(
     db.id("01a20a17-7f8c-7667-8b7c-b5835017d5f7")
     db.doc([
@@ -1593,13 +1570,9 @@ demo.doc(
             text.code("ui.morph.value"),
             " is a structured-text document -- the ",
             text.code("text.*"),
-            " block/inline vocabulary (",
-            text.link("adr/0035-structured-text.md", ["ADR-0035"]),
-            ") -- laid out by the standard doc view on a card (foreground text is unreadable on the board's background). The view's tree is frame-local and clipped to ",
+            " block/inline vocabulary -- laid out by the standard doc view on a card (foreground text is unreadable on the board's background). The view's tree is frame-local and clipped to ",
             text.code("ui.morph.size"),
-            ", so a seeded morph carries a generous height and the slack rides the derived extent harmlessly (",
-            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
-            ")."
+            ", so a seeded morph carries a generous height and the slack rides the derived extent harmlessly."
         ])
     ])
     db.schema(ui.view())
@@ -1659,16 +1632,15 @@ demo.doc(
     end
 )
 
-// The styled variant (ADR-0091): demo.doc's render clause with the doc
+// The styled variant: demo.doc's render clause with the doc
 // view's 4-arg body-style form -- the gallery depicts the parameter variant
 // the font gallery's specimen rows ride.
+// Refs: adr/0091-doc-view-body-style.md (ADR-0091)
 demo.doc.styled(
     db.id("01a24ebb-7514-756e-b223-5611449093a1")
     db.doc([
         text.para([
-            "The styled document morph's view (",
-            text.link("adr/0091-doc-view-body-style.md", ["ADR-0091"]),
-            "): ",
+            "The styled document morph's view: ",
             text.link(demo.doc()),
             "'s card with the doc view's body-style parameter -- the body role laid out in ",
             text.link(ui.button.label.style()),
@@ -1727,6 +1699,10 @@ demo.doc.styled(
     end
 )
 
+// Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
+//   adr/0055-board-plane-viewport-pan.md (ADR-0055)
+//   adr/0059-typed-commands.md (ADR-0059); adr/0060-stored-queries.md (ADR-0060)
+//   adr/0053-text-editing-gesture.md (ADR-0053)
 demo.shape(
     db.id("01a20a17-7f8c-7667-8b7c-b5849a5e66be")
     db.doc([
@@ -1739,23 +1715,13 @@ demo.shape(
             text.code("pointer.down"),
             " and ",
             text.code("click"),
-            " -- the press so the card wins the pointer stream from the board plane's pan capture (a click-only section loses its press to the plane, which grabs and pans, and the release-inside click commit addresses the grabber; ",
-            text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
-            " and ",
-            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
-            "). The handler finds the screen through the shared walk -- ",
+            " -- the press so the card wins the pointer stream from the board plane's pan capture (a click-only section loses its press to the plane, which grabs and pans, and the release-inside click commit addresses the grabber). The handler finds the screen through the shared walk -- ",
             text.code("ui.screen.of"),
             " -- and writes the screen's ",
             text.code("ui.screen.selected"),
             " through the standard selection command ",
             text.code("ui.screen.select"),
-            " (",
-            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
-            "'s follow-up, landed with ",
-            text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
-            "): the retract carried, unchanged values writing nothing, one command, one transaction, the handler single-solution by construction (",
-            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            ")."
+            ": the retract carried, unchanged values writing nothing, one command, one transaction, the handler single-solution by construction."
         ])
     ])
     db.schema(ui.view())
@@ -1819,6 +1785,7 @@ demo.shape(
 
 
 
+// Refs: adr/0068-screen-history-navigation.md (ADR-0068)
 demo.nav.back(
     db.id("01a23397-1f7b-77a0-85d9-2e0ad5339a05")
     db.doc([
@@ -1829,9 +1796,7 @@ demo.nav.back(
             text.code("ui.screen.back"),
             " from here would present -- position p − 1 in ",
             text.link(ui.screen.history()),
-            "'s stack. Fails at the stack's floor -- nothing behind means the back button renders disabled (captureless) and its click region no-ops (",
-            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
-            "). Pure: callable from the render and the handler alike."
+            "'s stack. Fails at the stack's floor -- nothing behind means the back button renders disabled (captureless) and its click region no-ops. Pure: callable from the render and the handler alike."
         ])
     ])
     db.schema(predicate())
@@ -1876,6 +1841,7 @@ demo.nav.back(
     end
 )
 
+// Refs: adr/0068-screen-history-navigation.md (ADR-0068)
 demo.nav.forward(
     db.id("01a23397-1f7b-77a0-85d9-2e0ad5339a06")
     db.doc([
@@ -1886,9 +1852,7 @@ demo.nav.forward(
             text.code("ui.screen.forward"),
             " from here would present -- position p + 1 in the screen's maintained history datom (",
             text.link(ui.screen.history()),
-            "), which only exists while backs are pending: a fresh navigation truncates the future, a forward spends it (",
-            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
-            "). Fails at the stack's top -- the forward button's disabled state."
+            "), which only exists while backs are pending: a fresh navigation truncates the future, a forward spends it. Fails at the stack's top -- the forward button's disabled state."
         ])
     ])
     db.schema(predicate())
@@ -1922,6 +1886,8 @@ demo.nav.forward(
     end
 )
 
+// Refs: adr/0102-button-presets.md (ADR-0102)
+//   adr/0068-screen-history-navigation.md (ADR-0068)
 demo.inspector.button(
     db.id("01a23397-1f7b-77a0-85d9-2e0ad5339a07")
     db.doc([
@@ -1934,11 +1900,7 @@ demo.inspector.button(
             text.link(ui.button.events()),
             " carries ",
             text.code("ui.capture({ui.event.click()})"),
-            " -- click-only, the frame's subtree union carrying the press, so every click the machine delivers is frame-local and the dispatch region-tests it. Disabled: the key absent -- ",
-            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
-            "'s captureless-disabled convention (",
-            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
-            "), the ",
+            " -- click-only, the frame's subtree union carrying the press, so every click the machine delivers is frame-local and the dispatch region-tests it. Disabled: the key absent -- the captureless-disabled convention, the ",
             text.code("ui.button.mini.style.disabled"),
             " chrome for the visual cue."
         ])
@@ -1960,15 +1922,22 @@ demo.inspector.button(
     end
 )
 
+// Refs: adr/0070-interaction-modes.md (ADR-0070)
+//   adr/0083-inspector-ladder-pane.md (ADR-0083, ADR-0083 decision 3)
+//   adr/0085-mode-free-palette.md (ADR-0085, amending ADR-0083 decision 3)
+//   adr/0084-spring-select.md (ADR-0084)
+//   adr/0068-screen-history-navigation.md (ADR-0068)
+//   adr/0082-basic-editors.md (ADR-0082)
+//   adr/0053-text-editing-gesture.md (ADR-0053)
+//   adr/0055-board-plane-viewport-pan.md (ADR-0055)
+//   adr/0059-typed-commands.md (ADR-0059)
+//   adr/0054-view-runtime-morph-presentation.md (ADR-0054)
+//   adr/0061-pure-local-move-gesture.md (ADR-0061)
 demo.inspector(
     db.id("01a20a17-7f8c-7667-8b7c-b58511e1d67b")
     db.doc([
         text.para([
-            "The inspector: the demo's viewport-fixed chrome, restyled as the modal palette's single ladder pane (",
-            text.link("adr/0070-interaction-modes.md", ["ADR-0070"]),
-            "; ",
-            text.link("adr/0083-inspector-ladder-pane.md", ["ADR-0083"]),
-            ") -- a screen-parented morph rendering every tier of the containment ladder at a fixed position, world to board to morph top to bottom, every tier mode-independent (ADR-0085 amended ADR-0083's mode-gated activeness: the mode is the machinery's contract -- rings, masking, press-select -- the palette's own activeness reads selection and history, never the mode). The toggle row executes ",
+            "The inspector: the demo's viewport-fixed chrome, restyled as the modal palette's single ladder pane -- a screen-parented morph rendering every tier of the containment ladder at a fixed position, world to board to morph top to bottom, every tier mode-independent (the mode is the machinery's contract -- rings, masking, press-select -- the palette's own activeness reads selection and history, never the mode). The toggle row executes ",
             text.code("ui.screen.mode.set"),
             " (browse marked when ",
             text.code("ui.screen.mode"),
@@ -1978,13 +1947,11 @@ demo.inspector(
             text.code("demo.inspector.home"),
             " target, back/forward the history heads riding the ",
             text.code("demo.nav.*"),
-            " derivation, ",
-            text.link("adr/0068-screen-history-navigation.md", ["ADR-0068"]),
-            ") -- and the create tier (",
+            " derivation) -- and the create tier (",
             text.code("demo.morph.new.value"),
             " / ",
             text.code("demo.morph.new.entity"),
-            ", ADR-0082), both mode-independent. The morph tier: the selected morph's read-only presentation renders in every mode -- value in ",
+            "), both mode-independent. The morph tier: the selected morph's read-only presentation renders in every mode -- value in ",
             text.code("string.render"),
             " canonical form, view by name, extra-data attrs, geometry -- and the actions ",
             text.code("demo.morph.edit"),
@@ -1994,23 +1961,15 @@ demo.inspector(
             text.code("demo.morph.copy"),
             " / ",
             text.code("demo.morph.close"),
-            " render captureless-disabled without a selection, live with one in either mode -- the pane acts on exactly the selection it displays, the stale selection a standing target, not a hazard (the ADR-0084 spring's select-then-release flow lands here: select at a held chord, release, and the palette still acts). The screen is found through the chrome's own ",
+            " render captureless-disabled without a selection, live with one in either mode -- the pane acts on exactly the selection it displays, the stale selection a standing target, not a hazard (the spring's select-then-release flow lands here: select at a held chord, release, and the palette still acts). The screen is found through the chrome's own ",
             text.code("ui.morph.parent"),
-            " -- the handle single-solution by construction (",
-            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            "). Navigation and mode changes are the typed commands: ",
+            " -- the handle single-solution by construction. Navigation and mode changes are the typed commands: ",
             text.code("db.command.execute"),
-            " commits one command -- one command, one transaction, the no-op suppression in the command's own batch (",
-            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
-            "; ",
-            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
-            "). Chrome re-renders with every batch, so pan, board switches, and mode switches repaint it in place -- and the back/forward buttons' disabled state re-derives with it, the render reading ",
+            " commits one command -- one command, one transaction, the no-op suppression in the command's own batch. Chrome re-renders with every batch, so pan, board switches, and mode switches repaint it in place -- and the back/forward buttons' disabled state re-derives with it, the render reading ",
             text.code("demo.nav.back"),
             " / ",
             text.code("demo.nav.forward"),
-            " (pure clauses over the stamped log) for the captureless-disabled convention (",
-            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
-            ")."
+            " (pure clauses over the stamped log) for the captureless-disabled convention."
         ])
         text.para([
             "The top band is the palette's drag surface: an 18px patterned grip bar (",
@@ -2023,7 +1982,7 @@ demo.inspector(
             text.code("ui.morph.place"),
             " writes as ",
             text.code("ui.morph.position"),
-            " (ADR-0061; the pan gesture's shape, ADR-0055; ADR-0070 decision 5). A press-release on the band moves nothing and navigates nowhere -- a title-bar click. The buttons capture only the click, the frame's subtree union carrying the press, so the dispatch region-tests frame-local points: toggle row at y 22-42 (browse x 8-64, select x 66-122), nav at y 66-90, create at y 94-118, the presentation bands at y 122-200, edit at y 204-228, actions at y 232-256; a disabled button's region no-ops (its read fails -- nothing behind or ahead, or no selection)."
+            " (the pan gesture's shape). A press-release on the band moves nothing and navigates nowhere -- a title-bar click. The buttons capture only the click, the frame's subtree union carrying the press, so the dispatch region-tests frame-local points: toggle row at y 22-42 (browse x 8-64, select x 66-122), nav at y 66-90, create at y 94-118, the presentation bands at y 122-200, edit at y 204-228, actions at y 232-256; a disabled button's region no-ops (its read fails -- nothing behind or ahead, or no selection)."
         ])
     ])
     db.schema(ui.view())
@@ -2795,15 +2754,14 @@ demo.morph.text.card(
     ui.morph.value("a morph")
 )
 
+// Refs: adr/0060-stored-queries.md (ADR-0060)
 demo.query.label_value(
     db.id("01a23331-ba3a-705c-95ee-4c669a7772ad")
     db.doc([
         text.para([
             "The graphics query morph's row label: the row's ",
             text.code("ui.morph.value()"),
-            " string -- the db.query.label clause as a named predicate, the apply-dispatch reading (a 0-item ref on the morph calls this clause; ",
-            text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
-            "). Clause literals are not loader-writable attr values, so demo filter/label vocabulary rides named predicates."
+            " string -- the db.query.label clause as a named predicate, the apply-dispatch reading (a 0-item ref on the morph calls this clause). Clause literals are not loader-writable attr values, so demo filter/label vocabulary rides named predicates."
         ])
     ])
     db.schema(predicate())
@@ -3060,17 +3018,18 @@ demo.view.picker.row_sections(
 
 // The transform: the row click's command -- one fits-guarded transaction
 // turning the picker into the target's value under the chosen view. The
-// ADR-0054 type-compatibility invariant checkable at edit time: an unfitting
+// type-compatibility invariant checkable at edit time: an unfitting
 // chosen vetoes (failure -- the silent decline). The target is untouched;
 // selection needs no write (the mount's selection stands through the
 // transform, so view as iterates).
+// Refs: adr/0086-view-registry-view-as.md (ADR-0086)
+//   adr/0080-declared-morph-params.md (ADR-0080)
+//   adr/0079-view-local-layout.md (ADR-0079)
 demo.view.as.apply(
     db.id("01a24c2a-b6b4-7496-b703-53a7cdb2a7a9")
     db.doc([
         text.para([
-            "The view-as transform (",
-            text.link("adr/0086-view-registry-view-as.md", ["ADR-0086"]),
-            "): ",
+            "The view-as transform: ",
             text.code("demo.view.as.apply(picker, chosen)"),
             " -- one transaction retract/asserting the picker's ",
             text.code("ui.morph.value"),
@@ -3080,11 +3039,7 @@ demo.view.as.apply(
             text.code("demo.view.picker()"),
             " to the chosen view, ",
             text.code("ui.view.fits(chosen, v)"),
-            " guarding the batch (failure the silent decline -- the invariant checkable at edit time). Spawn-a-presentation, never re-pointing: the target keeps its value and view; the picker becomes a fresh presentation of the same value under the chosen view, selection staying on it (no write -- the mount's selection stands), so view as iterates: one value walked through its registry, each stop a stamped, undoable transaction. The transform carries value + view only -- the new view's params start absent and derive at render (",
-            text.link("adr/0080-declared-morph-params.md", ["ADR-0080"]),
-            "), and the transformed morph keeps the picker's geometry (standard views lay out to frame width, ",
-            text.link("adr/0079-view-local-layout.md", ["ADR-0079"]),
-            "; the ring resizes after)."
+            " guarding the batch (failure the silent decline -- the invariant checkable at edit time). Spawn-a-presentation, never re-pointing: the target keeps its value and view; the picker becomes a fresh presentation of the same value under the chosen view, selection staying on it (no write -- the mount's selection stands), so view as iterates: one value walked through its registry, each stop a stamped, undoable transaction. The transform carries value + view only -- the new view's params start absent and derive at render, and the transformed morph keeps the picker's geometry (standard views lay out to frame width; the ring resizes after)."
         ])
     ])
     db.schema(db.command())
@@ -3141,6 +3096,8 @@ demo.view.as.apply(
 // flips a morph's ui.morph.view between two named views. The general
 // change-any-morph's-view vocabulary waits for the inspector story
 // (browser.md's open question).
+// Refs: adr/0059-typed-commands.md (ADR-0059)
+//   adr/0009-explicit-retraction.md (ADR-0009)
 demo.view.toggle(
     db.id("01a2336d-b912-72f5-8d2e-01e5cbd508cc")
     db.doc([
@@ -3149,9 +3106,7 @@ demo.view.toggle(
             text.code("demo.view.toggle(m, a, b)"),
             " re-points morph m's ",
             text.code("ui.morph.view"),
-            " -- a to b, anything else to a -- one command, one transaction (",
-            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
-            "). The special case of the general morph-view editor to come: the graphics board's toggle button (a standard ",
+            " -- a to b, anything else to a -- one command, one transaction. The special case of the general morph-view editor to come: the graphics board's toggle button (a standard ",
             text.code("db.command"),
             " morph) carries the command complete -- no subject slot, the target is named -- flipping the query morph between its listing (",
             text.code("db.query()"),
@@ -3159,9 +3114,7 @@ demo.view.toggle(
             text.code("db.entity()"),
             "). The batch clause reads the checkout (",
             text.code("db.command.batch"),
-            "'s purity contract): the current view decides the flip, the retract/assert pair carries the cardinality-one update (",
-            text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
-            "), and a morph with no view vetoes the toggle (failure -- the silent decline)."
+            "'s purity contract): the current view decides the flip, the retract/assert pair carries the cardinality-one update, and a morph with no view vetoes the toggle (failure -- the silent decline)."
         ])
     ])
     db.schema(db.command())
@@ -3205,6 +3158,8 @@ demo.view.toggle(
 // gallery's three-way select rides it: three standard buttons, one
 // complete command per presentation. The general change-any-morph's-view
 // vocabulary waits for the inspector story (browser.md's open question).
+// Refs: adr/0059-typed-commands.md (ADR-0059)
+//   adr/0009-explicit-retraction.md (ADR-0009)
 demo.view.set(
     db.id("01a2416c-8708-76d5-9224-1397e2b60f32")
     db.doc([
@@ -3215,9 +3170,7 @@ demo.view.set(
             text.code("ui.morph.view"),
             " at v -- ",
             text.code("demo.view.toggle"),
-            "'s flip with one named target instead of a pair (",
-            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
-            "). The values gallery's three-way select is three standard ",
+            "'s flip with one named target instead of a pair. The values gallery's three-way select is three standard ",
             text.code("db.command"),
             " buttons, each carrying the command complete -- the specimen named, the presentation chosen -- walking one value through its source text (",
             text.link(value()),
@@ -3227,11 +3180,7 @@ demo.view.set(
             text.link(db.query()),
             "). The batch clause reads the checkout (",
             text.code("db.command.batch"),
-            "'s purity contract): the retract/assert pair carries the cardinality-one update (",
-            text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
-            "), and a morph with no view vetoes the set (failure -- the silent decline); a set to the view the morph already carries expands to the empty batch -- the no-op suppression (",
-            text.link("adr/0059-typed-commands.md", ["ADR-0059"]),
-            "'s rule, the resize precedent: the commit path sorts assert-first, so a same-EAV retract/assert pair nets to absence and a no-op must not be spelled -- ",
+            "'s purity contract): the retract/assert pair carries the cardinality-one update, and a morph with no view vetoes the set (failure -- the silent decline); a set to the view the morph already carries expands to the empty batch -- the no-op suppression (the resize precedent: the commit path sorts assert-first, so a same-EAV retract/assert pair nets to absence and a no-op must not be spelled -- ",
             text.code("ui.screen.move"),
             "'s shape)."
         ])
@@ -3278,15 +3227,14 @@ demo.view.set(
     end
 )
 
+// Refs: adr/0060-stored-queries.md (ADR-0060)
 demo.board_morphs.query(
     db.id("01a23330-5a60-72c6-bdea-c6fc84093f34")
     db.doc([
         text.para([
             "The demo's stored query: the morphs of a board -- ",
             text.code("demo.board_morphs.query(board)"),
-            " (",
-            text.link("adr/0060-stored-queries.md", ["ADR-0060"]),
-            "). The rows clause is the load-and-dispatch specimen beside ",
+            ". The rows clause is the load-and-dispatch specimen beside ",
             text.code("example.query"),
             "; the graphics board's query morph carries it complete, so the listing renders wherever the morph is placed, and a subject-open ",
             text.code("demo.board_morphs.query()"),
@@ -3400,13 +3348,12 @@ demo.morph.chrome(
 // repl gallery board's cell-8 variant is the shell's live surface.
 // Seeded once like every demo entry; the transcript grows from here as
 // transactions.
+// Refs: adr/0062-repl-session.md (ADR-0062)
 demo.repl.session(
     db.id("01a2378d-a5ae-74f8-8f3a-03614d55d4f7")
     db.doc([
         text.para([
-            "The demo's REPL session: the interactive surface's state entity -- the input line, the binding environment, the transcript counter (",
-            text.link("adr/0062-repl-session.md", ["ADR-0062"]),
-            "). Not stdlib vocabulary: demo.* entities are the demo scene's data."
+            "The demo's REPL session: the interactive surface's state entity -- the input line, the binding environment, the transcript counter. Not stdlib vocabulary: demo.* entities are the demo scene's data."
         ])
     ])
     db.schema(repl.session())
@@ -3417,6 +3364,7 @@ demo.repl.session(
     repl.session.seq(0)
 )
 
+// Refs: adr/0102-button-presets.md (ADR-0102)
 demo.gallery.preset(
     db.id("01a2539c-3efa-71bd-8f29-761c40578b59")
     db.doc([
@@ -3431,9 +3379,7 @@ demo.gallery.preset(
             text.code("demo.gallery.preset.label"),
             " extra data -- so the catalog page depicts the components themselves (the marked toggle, the disabled mini), not only ",
             text.link(db.command()),
-            " renderings of them (",
-            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
-            "). Static: the view carries no handle, so whatever the applied preset captures delivers nowhere -- a catalog picture, not a control (the values gallery's kinds-as-static-variants precedent)."
+            " renderings of them. Static: the view carries no handle, so whatever the applied preset captures delivers nowhere -- a catalog picture, not a control (the values gallery's kinds-as-static-variants precedent)."
         ])
     ])
     db.schema(ui.view())
@@ -3446,15 +3392,14 @@ demo.gallery.preset(
     end
 )
 
+// Refs: adr/0102-button-presets.md (ADR-0102)
 demo.gallery.preset.component(
     db.id("01a2539c-3efa-71bd-8f29-761d3955dd80")
     db.doc([
         text.para([
             "The preset exhibit's component: the ",
             text.link(ui.button.preset()),
-            " member the view applies (",
-            text.link("adr/0102-button-presets.md", ["ADR-0102"]),
-            "). The type is the schema ref -- ",
+            " member the view applies. The type is the schema ref -- ",
             text.link(db.command.button_style()),
             "'s reading."
         ])
@@ -3497,6 +3442,7 @@ demo.gallery.preset.label(
 // page depicts the variants themselves (the headline face, the body face, the
 // disabled spelling), not only the editors' renderings of them.
 
+// Refs: adr/0103-input-presets.md (ADR-0103)
 demo.gallery.input(
     db.id("01a256ae-9641-72da-a802-e543a0999f9d")
     db.doc([
@@ -3510,8 +3456,6 @@ demo.gallery.input(
             " / ",
             text.code("demo.gallery.input.state"),
             " extra data -- so the catalog page depicts the components themselves (the headline variant, the body variant, the disabled spelling), not only the editors' renderings of them (",
-            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
-            "; ",
             text.link(demo.gallery.preset()),
             "'s precedent). Static: the view carries no handle, so whatever the applied preset captures delivers nowhere -- a catalog picture, not a control."
         ])
@@ -3526,15 +3470,14 @@ demo.gallery.input(
     end
 )
 
+// Refs: adr/0103-input-presets.md (ADR-0103)
 demo.gallery.input.component(
     db.id("01a256ae-9641-72da-a802-e5445926dc8e")
     db.doc([
         text.para([
             "The input exhibit's component: the ",
             text.link(ui.input.preset()),
-            " member the view applies (",
-            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
-            "). The type is the schema ref -- ",
+            " member the view applies. The type is the schema ref -- ",
             text.link(db.command.button_style()),
             "'s reading, the assigned-style attr this exhibit foreshadows."
         ])
@@ -3544,6 +3487,7 @@ demo.gallery.input.component(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0103-input-presets.md (ADR-0103)
 demo.gallery.input.params(
     db.id("01a256ae-9641-72da-a802-e545ed694dcc")
     db.doc([
@@ -3552,9 +3496,7 @@ demo.gallery.input.params(
             text.code("ui.input.*"),
             " keys the stored component applies -- position and width; an absent ",
             text.code("ui.input.events()"),
-            " key exhibits the disabled convention (the captureless-disabled spelling, ",
-            text.link("adr/0103-input-presets.md", ["ADR-0103"]),
-            ")."
+            " key exhibits the disabled convention (the captureless-disabled spelling)."
         ])
     ])
     db.schema(db.attr())
@@ -4180,6 +4122,8 @@ demo.board.gallery.views(
 // ---- The test gallery (ADR-0071): the standard test view's catalog page --
 // the specimen's own tests running live in the view, reached from home.
 
+// Refs: adr/0072-test-description.md (ADR-0072)
+//   adr/0071-ui-test-runner.md (ADR-0071, amended)
 demo.test.specimen(
     db.id("01a23f14-56ac-7537-adc3-d4af1f7f3964")
     db.doc([
@@ -4188,11 +4132,7 @@ demo.test.specimen(
             text.code("test()"),
             " attrs -- two passing and one deliberately failing, the gallery's failing-row depiction (the tint swatch, the second band, the detail line). Each attr carries a description -- ",
             text.code("test(\"...\")::"),
-            " (",
-            text.link("adr/0072-test-description.md", ["ADR-0072"]),
-            ") -- and the rows render the descriptions in place of the clauses. The cargo gate runs its tests but pins the depicted verdicts and descriptions instead of the pass assertion (",
-            text.link("adr/0071-ui-test-runner.md", ["ADR-0071"]),
-            ", amended) -- an edit that changes the depicted outcome re-fails the gate. Deliberately small: every render of a ",
+            " -- and the rows render the descriptions in place of the clauses. The cargo gate runs its tests but pins the depicted verdicts and descriptions instead of the pass assertion -- an edit that changes the depicted outcome re-fails the gate. Deliberately small: every render of a ",
             text.link(test.view()),
             " morph re-runs the subject's tests, one machine rollback per test -- three is invisible; a whole-glossary subject would not be."
         ])
@@ -4506,13 +4446,12 @@ demo.morph.graphics.gallery.values(
 // across coalesced moves), the ink/eraser toggle, and a read-only
 // bitmap morph beside it.
 
+// Refs: adr/0075-bitmap-values.md (ADR-0075)
 demo.icon(
     db.id("01a242ba-0fa9-7197-b59b-61b24b9aa05e")
     db.doc([
         text.para([
-            "The pixel editor's specimen: a 32×32 mono1 bitmap -- a ring and a filled center block, room to draw around (",
-            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
-            ")."
+            "The pixel editor's specimen: a 32×32 mono1 bitmap -- a ring and a filled center block, room to draw around."
         ])
     ])
     db.schema(bitmap())
@@ -4570,30 +4509,28 @@ demo.bitmap.editor.tool.eraser(
     db.schema(demo.bitmap.editor.tool())
 )
 
+// Refs: adr/0075-bitmap-values.md (ADR-0075 decision 8)
 demo.bitmap.editor.last(
     db.id("01a242ba-0fa9-7197-b59b-61b745676eb5")
     db.doc([
         text.para([
             "The stroke cursor: the last pixel the current stroke touched, as ",
             text.code("[x, y]"),
-            " -- the Bresenham connect's anchor across coalesced moves (",
-            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
-            " decision 8). Absent between strokes: the advance command writes it, the lift command clears it."
+            " -- the Bresenham connect's anchor across coalesced moves. Absent between strokes: the advance command writes it, the lift command clears it."
         ])
     ])
     db.schema(db.attr())
     db.attr.type([int(), int()])
 )
 
+// Refs: adr/0075-bitmap-values.md (ADR-0075 decision 8)
 demo.bitmap.paint(
     db.id("01a242ba-0fa9-7197-b59b-61b82b116db3")
     db.doc([
         text.para([
             "The pixel editor's writer: one command per delivered press or move -- ",
             text.code("demo.bitmap.paint(bmp, pixels, v)"),
-            " subject-open, pixels the handler's Bresenham segment (",
-            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
-            " decision 8). The batch clause reads the current data once and computes the re-packed bytes through ",
+            " subject-open, pixels the handler's Bresenham segment. The batch clause reads the current data once and computes the re-packed bytes through ",
             text.code("bitmap.put"),
             " -- one transaction per stroke fragment, the durability work scaling with strokes, not pixels. The pair is guarded on the value so a segment of already-set pixels contributes an empty batch (the no-op suppression; the pan_screen lesson's guard); any out-of-bounds pixel fails the batch -- the veto is the off-canvas decline."
         ])
@@ -4715,13 +4652,12 @@ demo.bitmap.editor.stroke.end(
     end
 )
 
+// Refs: adr/0075-bitmap-values.md (ADR-0075 decision 8)
 demo.bitmap.editor.toggle(
     db.id("01a242ba-0fa9-7197-b59b-61bb7225e88a")
     db.doc([
         text.para([
-            "The tool toggle: the button command flipping the morph's tool between ink and eraser -- the attr write is itself a command, so the tool state is stored, stamped, and undoable with every stroke (",
-            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
-            " decision 8). The demo's button morph carries it complete, the subject the editor morph by name."
+            "The tool toggle: the button command flipping the morph's tool between ink and eraser -- the attr write is itself a command, so the tool state is stored, stamped, and undoable with every stroke. The demo's button morph carries it complete, the subject the editor morph by name."
         ])
     ])
     db.schema(db.command())
@@ -4755,15 +4691,14 @@ demo.bitmap.editor.toggle(
     end
 )
 
+// Refs: adr/0075-bitmap-values.md (ADR-0075 decision 8)
 demo.bitmap.editor.line(
     db.id("01a242ba-0fa9-7197-b59b-61bc0e645e78")
     db.doc([
         text.para([
             "The Bresenham walk's pixel list: ",
             text.code("demo.bitmap.editor.line(out, x0, y0, x1, y1)"),
-            " -- the handler's connect across coalesced moves (",
-            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
-            " decision 8): the standard integer walk, the start pixel plotted, each step advancing x and/or y by the error term until the target. Termination by construction -- the walk stops at the target, never past it."
+            " -- the handler's connect across coalesced moves: the standard integer walk, the start pixel plotted, each step advancing x and/or y by the error term until the target. Termination by construction -- the walk stops at the target, never past it."
         ])
     ])
     db.schema(predicate())
@@ -4832,13 +4767,14 @@ demo.bitmap.editor.line.walk(
     end
 )
 
+// Refs: adr/0002-color-and-patterns.md (ADR-0002)
 demo.bitmap.editor.grid.style(
     db.id("01a242ba-0fa9-7197-b59b-61be80037bb3")
     db.doc([
         text.para([
             "The canvas grid's line style: 1 logical pixel in the theme's tone slot -- visible but recessive under the ink (",
             text.code("color.tone()"),
-            " resolving at draw time, the ADR-0002 move)."
+            " resolving at draw time)."
         ])
     ])
     db.schema(ui.line.style())
@@ -4872,13 +4808,12 @@ demo.editor.bitmap.paint.at(
     end
 )
 
+// Refs: adr/0048-code-in-db-landing.md (ADR-0048, stage 2)
 demo.editor.bitmap.deliver(
     db.id("01a242ba-0fa9-7197-b59b-61c1e3b712c1")
     db.doc([
         text.para([
-            "The receiver-side dispatch: one clause, a try chain unifying the event against each shape the editor handles -- press, drag, release -- with the catch-all no-op (the click the grab commits, the focus pairs) as the final else. Single-solution like the reference field's dispatch: the writes are effects (",
-            text.link("adr/0048-code-in-db-landing.md", ["ADR-0048, stage 2"]),
-            "'s enumeration would multiply them). The canvas captures no click -- the press already painted."
+            "The receiver-side dispatch: one clause, a try chain unifying the event against each shape the editor handles -- press, drag, release -- with the catch-all no-op (the click the grab commits, the focus pairs) as the final else. Single-solution like the reference field's dispatch: the writes are effects -- enumeration would multiply them. The canvas captures no click -- the press already painted."
         ])
     ])
     db.schema(predicate())
@@ -4929,6 +4864,7 @@ demo.editor.bitmap.deliver(
     end
 )
 
+// Refs: adr/0075-bitmap-values.md (ADR-0075 decision 8)
 demo.editor.bitmap(
     db.id("01a242ba-0fa9-7197-b59b-61c2c5220adb")
     db.doc([
@@ -4937,9 +4873,7 @@ demo.editor.bitmap(
             text.code("ui.image"),
             " at the zoom and the drawn pixel grid (a line per cell edge in the recessive tone), the tool label on the band under it. The handle clause dispatches through ",
             text.code("demo.editor.bitmap.deliver"),
-            " the reference-field way: the press paints, the drag connects, the release lifts (",
-            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
-            " decision 8)."
+            " the reference-field way: the press paints, the drag connects, the release lifts."
         ])
         text.para([
             "A ",
@@ -5443,6 +5377,7 @@ demo.character.editor.scale(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0078-faces-as-database-content.md (ADR-0078 decision 5)
 demo.character.editor.codepoint(
     db.id("01a246a3-0196-704a-a4a5-fde4dabebfb2")
     db.doc([
@@ -5451,9 +5386,7 @@ demo.character.editor.codepoint(
             text.code("ui.morph.value"),
             " names the instance, this attr the codepoint -- the compound (instance, codepoint) resolved through ",
             text.link(font.glyph()),
-            " at render and at commit (",
-            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
-            " decision 5)."
+            " at render and at commit."
         ])
     ])
     db.schema(db.attr())
@@ -5760,7 +5693,7 @@ demo.editor.character.view(
         text.para([
             "The character editor's element tree: a canvas section -- the capture set naming press, drag, release -- holding the glyph's own bitmap at the zoom (",
             text.code("ui.image"),
-            ", the whole ADR-0075 pipeline), the pixel grid and the baseline row in the recessive tone, and the three margin carets in the heavier caret style: the advance at the pen position, the bearing at the bitmap's left edge, the baseline-offset bar at the bitmap's top. The label band reads the edited glyph and its metrics. The glyph resolves through ",
+            ", the whole bitmap pipeline), the pixel grid and the baseline row in the recessive tone, and the three margin carets in the heavier caret style: the advance at the pen position, the bearing at the bitmap's left edge, the baseline-offset bar at the bitmap's top. The label band reads the edited glyph and its metrics. The glyph resolves through ",
             text.link(font.glyph()),
             " -- a codepoint the instance does not draw renders nothing (the containment posture)."
         ])
@@ -5882,15 +5815,15 @@ demo.editor.character.view(
     end
 )
 
+// Refs: adr/0078-faces-as-database-content.md (ADR-0078 decision 5)
+//   adr/0075-bitmap-values.md (ADR-0075)
 demo.editor.character.paint.at(
     db.id("01a246a4-b74f-762e-b650-1962b98a0cfb")
     db.doc([
         text.para([
-            "One delivered press or move, pixelized into the glyph: the point divides by the zoom and floors, mapped through the glyph's placement (the bitmap sits at the left bearing, its top at ascent minus the baseline offset -- ",
-            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
-            " decision 5), out-of-glyph points decline (the no-op), in-glyph points advance the stroke cursor and paint the segment through ",
+            "One delivered press or move, pixelized into the glyph: the point divides by the zoom and floors, mapped through the glyph's placement (the bitmap sits at the left bearing, its top at ascent minus the baseline offset), out-of-glyph points decline (the no-op), in-glyph points advance the stroke cursor and paint the segment through ",
             text.link(demo.bitmap.paint()),
-            " -- the ADR-0075 command pair verbatim, ink-only (the drawing's value is 1; the bitmap editor owns the tool story)."
+            " -- the paint command pair verbatim, ink-only (the drawing's value is 1; the bitmap editor owns the tool story)."
         ])
     ])
     db.schema(predicate())
@@ -6019,15 +5952,15 @@ demo.editor.character.deliver(
     end
 )
 
+// Refs: adr/0075-bitmap-values.md (ADR-0075)
+//   adr/0078-faces-as-database-content.md (ADR-0078 decision 5)
 demo.editor.character(
     db.id("01a246a4-b74f-762e-b650-19667aa808da")
     db.doc([
         text.para([
             "The character editor: ",
             text.code("bitmap"),
-            "'s editing machinery plus margin carets -- the glyph at the zoom over a pixel grid and its baseline, the three carets at advance, left bearing, and bitmap top, and the pencil painting through the ADR-0075 command pair (",
-            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
-            " decision 5). A caret drag commits its attribute through the typed commands per delivered move, snapped to whole font pixels, no-op-suppressed; pixel drawing rides ",
+            "'s editing machinery plus margin carets -- the glyph at the zoom over a pixel grid and its baseline, the three carets at advance, left bearing, and bitmap top, and the pencil painting through the paint command pair. A caret drag commits its attribute through the typed commands per delivered move, snapped to whole font pixels, no-op-suppressed; pixel drawing rides ",
             text.link(demo.bitmap.paint()),
             " unchanged, ink-only. A ",
             text.code("ui.view()"),
