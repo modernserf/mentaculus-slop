@@ -314,8 +314,8 @@ fn text_editing_gesture_end_to_end() {
 
     // The state entity: one write of the boundary-internal path (test
     // setup, ADR-0049 decision 5's boundary-internal arm). ADR-0054's
-    // fold-in: the buffer lives as ui.morph.value, the cell width as extra
-    // data.
+    // fold-in: the buffer lives as ui.morph.value, the caret and anchor
+    // as extra data.
     let state = uuid::Uuid::now_v7();
     let attr = |name: &str| machine.idents.resolve(name).expect("attr resolved");
     machine
@@ -342,12 +342,6 @@ fn text_editing_gesture_end_to_end() {
                 (
                     crate::db::Op::Assert,
                     state,
-                    attr("demo.editor.cell"),
-                    crate::value::Value::float(8.0),
-                ),
-                (
-                    crate::db::Op::Assert,
-                    state,
                     crate::idents::DB_IDENT,
                     crate::value::Value::string("the editor gesture test's field".into()),
                 ),
@@ -357,13 +351,21 @@ fn text_editing_gesture_end_to_end() {
         .expect("setup commits");
     // Every later ask self-locates the state entity: exactly one entity
     // carries the field's ident record — the machine also carries the demo
-    // editor morph (demo.mnt), whose cell datom would otherwise match the
-    // old cell scan twice.
+    // editor morph (demo.mnt), whose caret datoms would otherwise match
+    // the old caret scan twice.
     const STATE: &str = "db.datom(e, db.ident(), \"the editor gesture test's field\")";
+
+    // The field's face: the doc view's body style at the standard field
+    // band (the measured walks the reference editor shares with the
+    // standard editors and the REPL, ADR-0107).
+    let field_metrics = crate::render::font::bundled_metrics("body", 14.0);
+    let measure = |text: &str| crate::render::font::measure(text, &field_metrics);
+    let band = 20.0_f64;
+    let line_height = 14.0_f64;
 
     // Emit the view (a fresh reconciler's first emission: the full log).
     let solve_tree = |machine: &mut crate::interp::machine::Machine| -> crate::value::Value {
-        let sols = run(machine, &format!("{STATE}, demo.editor.view(tree, e, 8.0)"));
+        let sols = run(machine, &format!("{STATE}, demo.editor.view(tree, e)"));
         bound(&sols[0], "tree")
     };
     let mut reconciler = crate::reconcile::Reconciler::new();
@@ -449,10 +451,12 @@ fn text_editing_gesture_end_to_end() {
     );
     assert_eq!(bound(&sols[0], "a").resolve_int().unwrap(), 5);
 
-    // 2. Click at cell 3's middle: the caret places there (round-to-
-    //    nearest over the monospace cell), the anchor collapses.
-    comp.pointer_down(Point::new(20.0, 4.0));
-    comp.pointer_up(Point::new(20.0, 4.0));
+    // 2. Click at the measured midpoint of 'l' #3: the caret places there
+    //    (round-to-nearest over the measured boundaries), the anchor
+    //    collapses.
+    let x3 = measure("hel");
+    comp.pointer_down(Point::new(x3, 4.0));
+    comp.pointer_up(Point::new(x3, 4.0));
     let events = comp.take_events();
     assert_eq!(
         events.iter().map(|ev| ev.kind.ident()).collect::<Vec<_>>(),
@@ -468,15 +472,17 @@ fn text_editing_gesture_end_to_end() {
     );
     assert_eq!(bound(&sols[0], "c").resolve_int().unwrap(), 3);
 
-    // 3. Drag-select cells 1..5: the press collapses the anchor, the
+    // 3. Drag-select graphemes 1..5: the press collapses the anchor, the
     //    moves stream under the grab (coalesced to the latest pending —
     //    the three fed moves deliver as fewer events), extending the
     //    selection; the release commits no click (it lands outside).
-    comp.pointer_down(Point::new(8.0, 4.0));
-    comp.pointer_move(Point::new(16.0, 4.0));
-    comp.pointer_move(Point::new(24.0, 4.0));
-    comp.pointer_move(Point::new(32.0, 4.0));
-    comp.pointer_move(Point::new(40.0, 4.0));
+    let x1 = measure("h") / 2.0;
+    let x5 = measure("hell") + measure("o") / 2.0;
+    comp.pointer_down(Point::new(x1, 4.0));
+    comp.pointer_move(Point::new(measure("he"), 4.0));
+    comp.pointer_move(Point::new(measure("hel"), 4.0));
+    comp.pointer_move(Point::new(measure("hell"), 4.0));
+    comp.pointer_move(Point::new(x5, 4.0));
     comp.pointer_up(Point::new(95.0, 4.0));
     let events = comp.take_events();
     assert_eq!(
@@ -527,17 +533,20 @@ fn text_editing_gesture_end_to_end() {
 
     // 5. The repaint: the caret bar sits after "hX" (focused) -- the field's
     //    4px gutter plus the measured "hX" advance in the field's face
-    //    (harness 8px: 4 + 16 = 20) -- the text reads hX, the selection
-    //    rect collapsed away.
+    //    (the body face at 14px) -- the text reads hX, the selection
+    //    rect collapsed away. The bar fills the line height, centered on
+    //    the 20px band (ty 3..17 logical).
     emit(&mut reconciler, &mut comp, &mut machine);
-    let fb = comp.paint(crate::render::Size::new(240.0, 8.0), 2);
-    // the caret bar: device column 40..42 (logical x 20), full height
-    for j in [2, 7, 13] {
-        let px = fb.pixel(40, j).unwrap();
+    let fb = comp.paint(crate::render::Size::new(240.0, band), 2);
+    // the caret bar: device column at logical x 4 + measure("hX"),
+    // full line height
+    let bx = ((4.0 + measure("hX")) * 2.0) as u32;
+    for j in [6, 16, 33] {
+        let px = fb.pixel(bx, j).unwrap();
         assert_eq!(px, [0, 0, 0, 255], "the caret bar paints after hX");
     }
-    // the text draws: the cell of 'h' has ink (the bundled face's h)
-    let ink = (0..16).any(|j| fb.pixel(8, j).unwrap()[0] < 255);
+    // the text draws: the stem column of 'h' has ink (the body face's h)
+    let ink = (0..fb.height).any(|j| fb.pixel(8, j).unwrap()[0] < 255);
     assert!(ink, "the buffer text paints");
 
     // 6. The reproducible-cache invariant holds for the delta path: a
@@ -550,7 +559,7 @@ fn text_editing_gesture_end_to_end() {
         crate::render::Theme::classic(),
     ));
     fresh.apply(&crate::render::Message::SetFocus(Some(root)));
-    let fb2 = fresh.paint(crate::render::Size::new(240.0, 8.0), 2);
+    let fb2 = fresh.paint(crate::render::Size::new(240.0, band), 2);
     assert_eq!(fb.data, fb2.data, "first emission + deltas == the full log");
 }
 
@@ -1442,10 +1451,10 @@ fn glossary_entry_count() {
     // attrs and the demo.doc/demo.shape/demo.inspector/demo.gallery views
     // (demo.selected since retired onto the ui.screen.selected vocabulary,
     // ADR-0060's follow-up)
-    // 1 more for ADR-0056: demo.style.field — the reference field's buffer
-    // style, decoupled from the body style so the field's monospace-cell
-    // arithmetic keeps the metric-trivial harness face while the app rides
-    // the proportional headline face
+    // the harness retirement removed the ADR-0056 ledger line: the
+    // reference field's buffer style was demo.style.field (the harness
+    // cell at 8px) -- retired with the face, ADR-0107; the field rides
+    // ui.doc.style.body
     // 3 more for ADR-0057: ui.pattern.dither50 and ui.style.shadow (the
     // driver's chrome-shadow resources) and demo.style.panel (the
     // inspector's full-bleed chrome style)
@@ -1590,13 +1599,16 @@ fn glossary_entry_count() {
     // the operator precedent)
     // 12 more for ADR-0082 stage 2, the single-line field family the two
     // standard editors share: ui.style.field and ui.style.field.select (the
-    // demo field's styles promoted beside the helpers), the promoted
+    // demo field's styles promoted beside the helpers; ui.style.field
+    // since retired by the ADR-0082 amendment -- the field text is
+    // ui.doc.style.body), the promoted
     // arithmetic ui.field.splice / index.at / mods.plain / insertable, the
     // computed edit-state walks ui.field.insert / backspace / delete /
     // move, ui.field.edit (the whole dispatch, computed -- the caller's
     // handler executes its own edit command with the triple), and
-    // ui.field.view (the field's element tree; demo.editor.view keeps its
-    // legacy tree until it migrates). demo.editor.splice / index.at /
+    // ui.field.view (the field's element tree; demo.editor.view kept its
+    // legacy tree until the harness retirement migrated it onto the
+    // measured walks, ADR-0107). demo.editor.splice / index.at /
     // mods.plain / insertable / insert / backspace / delete / move retire
     // with the promotion (the demo's key/down/drag/deliver rewrite onto
     // ui.field.edit in place, so the demo count carries no refactor line)
@@ -1652,9 +1664,15 @@ fn glossary_entry_count() {
     // tree shape, and both bands per member), the three params attrs
     // (position, width, events), the body and headline variants, and each
     // variant's chrome pair (rect style + disabled) and text style
+    // −4 for the harness retirement (ADR-0107): the harness face's glossary
+    // entries retire (font.harness, font.harness.regular -- the compiled
+    // face set is headline + body alone) and the REPL's monospace press
+    // vocabulary retires onto the shared measured walk (repl.session.cell,
+    // repl.session.index.at -- repl.session.down/drag ride
+    // ui.field.index.at over the input's text style)
     assert_eq!(
         entries.len(),
-        556,
+        552,
         "glossary entry count changed; update this test deliberately"
     );
 }

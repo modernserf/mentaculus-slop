@@ -162,23 +162,6 @@ demo.style.body(
     ui.style.text_color(color.foreground())
 )
 
-demo.style.field(
-    db.id("01a2f5e0-7f8c-779b-b487-35d5362a11d0")
-    db.doc([
-        text.para([
-            "The reference field's buffer style: the metric-trivial harness cell at 8px, foreground -- the field's caret, selection, and cell geometry are monospace-cell arithmetic over this face's uniform advance, so the buffer rides the same cell (",
-            text.link("adr/0056-proportional-bitmap-faces.md", ["ADR-0056"]),
-            "). Proportional editing waits for the in-language measurement primitives (8.7). Not stdlib vocabulary: ",
-            text.code("demo.*"),
-            " entities are the renderer demo scene's data."
-        ])
-    ])
-    db.schema(ui.text.style())
-    ui.style.font_face(font.harness.regular())
-    ui.style.font_size(8.0)
-    ui.style.text_color(color.foreground())
-)
-
 demo.style.rule(
     db.id("01a1f02b-1fe5-7088-a294-e2f3b447ae03")
     db.doc([
@@ -233,21 +216,6 @@ demo.style.select(
     ])
     db.schema(ui.rect.style())
     ui.style.fill_color(color.tint())
-)
-demo.editor.cell(
-    db.id("01a1fb3b-569b-719d-a96c-5c162cfdf019")
-    db.doc([
-        text.para([
-            "The reference field's cell width: the monospace cell the field's geometry arithmetic runs at, in logical pixels (",
-            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            "; the wrap-aware general helpers wait for the measurement primitives, 8.7). Extra data on the editor morph -- the view's own vocabulary riding the morph entity (",
-            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
-            ")."
-        ])
-    ])
-    db.schema(db.attr())
-    db.attr.type(float())
-    db.constraint(db.constraint.one())
 )
 demo.editor.caret(
     db.id("01a1f955-a7e1-7183-9972-6e9d0442179a")
@@ -458,7 +426,7 @@ demo.editor.key(
         db.datom(state, ui.morph.value(), s)
         db.datom(state, demo.editor.caret(), c)
         db.datom(state, demo.editor.anchor(), a)
-        ui.field.edit([nb, nc, na], s, c, a, ui.event.key(text, mods), demo.style.field())
+        ui.field.edit([nb, nc, na], s, c, a, ui.event.key(text, mods), ui.doc.style.body())
         db.command.execute(_, demo.editor.write(state, nb, nc, na))
     end
 
@@ -505,14 +473,15 @@ demo.editor.down(
         db.datom(state, ui.morph.value(), s)
         db.datom(state, demo.editor.caret(), c)
         db.datom(state, demo.editor.anchor(), a)
-        ui.field.edit([nb, nc, na], s, c, a, ui.event.pointer.down(ui.position(px, 0.0)), demo.style.field())
+        ui.field.edit([nb, nc, na], s, c, a, ui.event.pointer.down(ui.position(px, 0.0)), ui.doc.style.body())
         db.command.execute(_, demo.editor.write(state, nb, nc, na))
     end
 
     test()::
         uuid.now(e)
         db.command.execute(_, demo.editor.write(e, "hello world", 0, 0))
-        demo.editor.down(e, ui.position(10.0, 0.0))
+        font.measure(hw, "h", ui.doc.style.body())
+        demo.editor.down(e, ui.position(hw / 2, 0.0))
         db.datom(e, demo.editor.caret(), c)
         db.datom(e, demo.editor.anchor(), a)
         test.eq(c, 1)
@@ -535,15 +504,18 @@ demo.editor.drag(
         db.datom(state, ui.morph.value(), s)
         db.datom(state, demo.editor.caret(), c)
         db.datom(state, demo.editor.anchor(), a)
-        ui.field.edit([nb, nc, na], s, c, a, ui.event.pointer.move(ui.position(px, 0.0)), demo.style.field())
+        ui.field.edit([nb, nc, na], s, c, a, ui.event.pointer.move(ui.position(px, 0.0)), ui.doc.style.body())
         db.command.execute(_, demo.editor.write(state, nb, nc, na))
     end
 
     test()::
         uuid.now(e)
         db.command.execute(_, demo.editor.write(e, "hello world", 0, 0))
-        demo.editor.down(e, ui.position(4.0, 0.0))
-        demo.editor.drag(e, ui.position(36.0, 0.0))
+        font.measure(hw, "h", ui.doc.style.body())
+        demo.editor.down(e, ui.position(hw / 2, 0.0))
+        font.measure(mhell, "hell", ui.doc.style.body())
+        font.measure(mo, "o", ui.doc.style.body())
+        demo.editor.drag(e, ui.position(mhell + mo / 2, 0.0))
         db.datom(e, demo.editor.caret(), c)
         db.datom(e, demo.editor.anchor(), a)
         test.eq(c, 5)
@@ -625,9 +597,17 @@ demo.editor.view(
         text.para([
             "The reference field's element tree: one editing section -- the capture set naming what it handles, the ",
             text.code("ui.section.caret"),
-            " prop placing the compositor's caret bar at the caret index's cell -- with the selection rect (anchor ≠ caret) drawn under the buffer text. All geometry is monospace-cell arithmetic over the published metrics at the given ",
-            text.code("cell"),
-            " width; the prop rides unconditionally, the focus gate deciding visibility (",
+            " prop placing the compositor's caret bar at the caret index's measured x, vertically centered on the field's line height -- with the selection rect (anchor ≠ caret) drawn under the buffer text. All geometry is measurement arithmetic over the field's style face (",
+            text.link(font.measure()),
+            ") -- the shared ",
+            text.code("ui.field.*"),
+            " walks over ",
+            text.link(ui.doc.style.body()),
+            " at the standard field band (20px over the 14px line height, the body preset's field geometry; ",
+            text.link("adr/0082-basic-editors.md", ["ADR-0082"]),
+            ", ",
+            text.link("adr/0107-harness-face-retirement.md", ["ADR-0107"]),
+            "). The prop rides unconditionally, the focus gate deciding visibility (",
             text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
             ")."
         ])
@@ -635,8 +615,8 @@ demo.editor.view(
             "The field is a ",
             text.code("ui.view()"),
             " entity: its render clause wraps this ",
-            text.code("demo.editor.view(tree, morph, cell)"),
-            " spelling with the cell read from the morph's extra data, and its handle clause dispatches to ",
+            text.code("demo.editor.view(tree, morph)"),
+            " spelling, and its handle clause dispatches to ",
             text.code("demo.editor.deliver"),
             " the same way -- the ADR-0053 state entity folded into a morph, the buffer as ",
             text.code("ui.morph.value"),
@@ -648,30 +628,26 @@ demo.editor.view(
     db.schema(ui.view())
 
     ui.view.render(tree, morph)::
-        db.datom(morph, demo.editor.cell(), cell)
-        demo.editor.view(tree, morph, cell)
+        demo.editor.view(tree, morph)
     end
 
     ui.view.handle(morph, event)::
         demo.editor.deliver(morph, event)
     end
-    [out, state, cell]::
+    [out, state]::
         db.datom(state, ui.morph.value(), s)
         db.datom(state, demo.editor.caret(), c)
         db.datom(state, demo.editor.anchor(), a)
-        // the shared field walk over the harness cell's own styles: the
-        // cell doubles as the band height and the line height, and the
-        // measure arithmetic agrees cell-for-cell with the old monospace
-        // math (the harness face's uniform advance), so the field's look
-        // and its geometry pins survive the migration unchanged but the
-        // gutter
-        ui.field.view(out, s, c, a, 240.0, cell, cell, demo.style.field(), demo.style.select())
+        // the shared field walk over the doc view's body style at the
+        // standard field band -- the measured arithmetic the standard
+        // editors and the REPL ride, no monospace cell left to read
+        ui.field.view(out, s, c, a, 240.0, 20.0, 14.0, ui.doc.style.body(), demo.style.select())
     end
 
     test()::
         uuid.now(e)
         db.command.execute(_, demo.editor.write(e, "hello", 1, 3))
-        demo.editor.view(tree, e, 8.0)
+        demo.editor.view(tree, e)
         ui.section(props, children) = tree
         map.get(ok(ui.capture(kinds)), props, ui.section.capture())
         test.eq(
@@ -679,14 +655,16 @@ demo.editor.view(
             kinds
         )
         map.get(ok(ui.caret(cp, ch)), props, ui.section.caret())
-        test.eq(cp, ui.position(12.0, 0.0))
-        test.eq(ch, 8.0)
+        font.measure(mh, "h", ui.doc.style.body())
+        test.eq(cp, ui.position(4.0 + mh, 3.0))
+        test.eq(ch, 14.0)
         children = [sel, txt]
         ui.rect(rprops) = sel
-        map.get(ok(ui.position(12.0, 0.0)), rprops, ui.rect.position())
-        map.get(ok(ui.size(16.0, 8.0)), rprops, ui.rect.size())
+        map.get(ok(ui.position(4.0 + mh, 3.0)), rprops, ui.rect.position())
+        font.measure(mhel, "hel", ui.doc.style.body())
+        map.get(ok(ui.size(mhel - mh, 14.0)), rprops, ui.rect.size())
         ui.text(tprops2, s) = txt
-        map.get(ok(ui.position(4.0, 0.0)), tprops2, ui.text.position())
+        map.get(ok(ui.position(4.0, 3.0)), tprops2, ui.text.position())
         test.eq("hello", s)
     end
 )
@@ -2921,10 +2899,9 @@ demo.editor(
     db.schema(ui.morph())
     ui.morph.view(demo.editor.view())
     ui.morph.position(point(24.0, 400.0))
-    ui.morph.size(size(232.0, 16.0))
+    ui.morph.size(size(232.0, 20.0))
     ui.morph.parent(demo.board.text())
     ui.morph.value("morphs!")
-    demo.editor.cell(8.0)
     demo.editor.caret(7)
     demo.editor.anchor(7)
 )
@@ -4434,7 +4411,6 @@ demo.morph.gallery.repl.fresh(
     ui.morph.size(size(288.0, 144.0))
     ui.morph.parent(demo.board.gallery.repl())
     ui.morph.value(demo.repl.session())
-    repl.session.cell(8.0)
 )
 
 demo.morph.gallery.repl.live(
@@ -4464,7 +4440,6 @@ demo.morph.gallery.repl.live(
     ui.morph.size(size(288.0, 208.0))
     ui.morph.parent(demo.board.gallery.repl())
     ui.morph.value(demo.repl.session.live())
-    repl.session.cell(8.0)
 )
 
 demo.board.gallery.views(
@@ -6415,9 +6390,9 @@ demo.character.editor.caret.at(
     end
 
     test()::
-        // the harness cell at scale 8: advance 8, bearing 0, top at
-        // ascent 7 (oy 7): the width caret's snap center x = 64, the
-        // bearing's x = 0, the baseline caret's y = 0
+        // a glyph cell at scale 8 (advance 8, bearing 0, top at ascent 7
+        // -- oy 7): the width caret's snap center x = 64, the bearing's
+        // x = 0, the baseline caret's y = 0
         demo.character.editor.caret.at(c1, 66.0, 30.0, 8, 8, 0, 7, 7)
         test.eq(c1, demo.character.editor.caret.width())
         demo.character.editor.caret.at(c2, 2.0, 30.0, 8, 8, 0, 7, 7)

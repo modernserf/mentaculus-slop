@@ -13,15 +13,15 @@
 //!
 //! A **face** is a proportional bitmap font ([`Face`]): glyphs keyed by
 //! `char`, each with its own advance, left bearing, and baseline offset,
-//! plus face-level ascent/descent/gap. Three faces are compiled in: the
-//! app's two proportional faces — **headline**, the display face headings
-//! and buttons set (generated at build time from the checked-in
-//! Bits'n'Picas `.kbitx`, ADR-0056), and **body**, the prose face body text
-//! sets (ADR-0069) — plus the metric-trivial 8×8 **harness** cell the
-//! contract fixtures ride. `font_size` selects an integer zoom of the
-//! face's native line height ([`cell_scale`]); the published metrics are
-//! derived from the face and that zoom, so a golden test that pins
-//! [`metrics_for`] and [`advance`] pins every downstream measurement.
+//! plus face-level ascent/descent/gap. Two faces are compiled in, the
+//! app's pair (ADR-0069's pairing): **headline**, the display face
+//! headings and buttons set (generated at build time from the checked-in
+//! Bits'n'Picas `.kbitx`, ADR-0056), and **body**, the prose face body
+//! text sets (its own checked-in `.kbitx`). `font_size` selects an
+//! integer zoom of the face's native line height ([`cell_scale`]); the
+//! published metrics are derived from the face and that zoom, so a test
+//! that pins [`metrics_for`] and [`advance`] pins every downstream
+//! measurement.
 
 use super::scene::TextStyle;
 use unicode_segmentation::UnicodeSegmentation;
@@ -58,12 +58,10 @@ impl std::fmt::Debug for Glyph {
     }
 }
 
-/// One compiled bitmap face of the harness's small fixed font set
-/// (ADR-0056). The app faces are `headline` (display — headings, buttons)
-/// and `body` (prose); `harness` is the metric-trivial 8×8 reference face
-/// the contract fixtures ride. Faces are generated — harness from the
-/// public-domain 8×8 table, body and headline at build time from the
-/// checked-in `.kbitx` sources — never hand-edited.
+/// One compiled bitmap face of the small fixed font set (ADR-0056). The
+/// app faces are `headline` (display — headings, buttons) and `body`
+/// (prose). Faces are generated — at build time from the checked-in
+/// `.kbitx` sources — never hand-edited.
 pub struct Face {
     pub name: &'static str,
     /// Rows of the line box above the baseline (font pixels).
@@ -77,8 +75,7 @@ pub struct Face {
     pub x_height: u16,
     pub cap_height: u16,
     /// The advance for graphemes without a glyph: the space glyph's
-    /// advance. The blank rule — no glyph paints no ink — generalizes the
-    /// cell face's "blank cell at full advance".
+    /// advance. The blank rule — no glyph paints no ink.
     pub blank_advance: u16,
     /// Sorted by `char` for lookup.
     pub glyphs: &'static [(char, Glyph)],
@@ -173,7 +170,7 @@ impl DerivedFace {
 
 /// Where a measurement's glyph data comes from — the layout seam's two
 /// halves unified (ADR-0078 decision 3): the compiled statics (the paint
-/// half's Stage-1 bridge and the harness fixtures' measuring surface) or a
+/// half's Stage-1 bridge and the fixture scenes' measuring surface) or a
 /// derived face table entry (the layout half, decoded from the database).
 #[derive(Clone, Debug, PartialEq)]
 pub enum FaceSource {
@@ -231,8 +228,6 @@ mod body_face {
     use super::{Face, Glyph};
     include!(concat!(env!("OUT_DIR"), "/body_face.rs"));
 }
-#[path = "font_harness.rs"]
-mod font_harness;
 mod headline_face {
     use super::{Face, Glyph};
     include!(concat!(env!("OUT_DIR"), "/headline_face.rs"));
@@ -244,7 +239,6 @@ mod headline_face {
 pub fn face(name: &str) -> &'static Face {
     match name {
         "body" => &body_face::BODY,
-        "harness" => &font_harness::HARNESS,
         _ => &headline_face::HEADLINE,
     }
 }
@@ -272,10 +266,10 @@ pub struct FontMetrics {
 }
 
 /// The integer zoom of the face's native line height that `font_size` maps
-/// to: whole multiples render crisply (for the 8px harness cell, 8 → 1×,
-/// 16 → 2×, 24 → 3×; anything else rounds half away from zero, minimum 1).
-/// Pinned by the golden fixtures (`golden`, 7.6): the scales fixture renders
-/// the boundary sizes, so the rounding case and the minimum carry bytes.
+/// to: whole multiples render crisply (anything else rounds half away from
+/// zero, minimum 1). Pinned by [`cell_scale`]'s unit tests and the
+/// conformance suite's exact-rendering equality (`golden`, 7.6's
+/// programmatic half), which renders the boundary sizes.
 pub fn cell_scale(face: &Face, font_size: f64) -> u32 {
     scale_of_native(face.native_size(), font_size)
 }
@@ -294,9 +288,9 @@ pub fn scale_of_native(native: u16, font_size: f64) -> u32 {
     (font_size / native as f64).round().max(1.0) as u32
 }
 
-/// Convenience: metrics for a bundled face at `font_size` — the fixtures'
-/// measuring surface (they lay scenes by the published functions, then
-/// upload the same face as resources for paint).
+/// Convenience: metrics for a bundled face at `font_size` — the fixture
+/// scenes' measuring surface (they lay scenes by the published functions,
+/// then upload the same face as resources for paint).
 pub fn bundled_metrics(font_face: &str, font_size: f64) -> FontMetrics {
     metrics_for_source(FaceSource::Static(face(font_face)), font_size)
 }
@@ -304,11 +298,10 @@ pub fn bundled_metrics(font_face: &str, font_size: f64) -> FontMetrics {
 /// A compiled face as uploadable resources (ADR-0078's paint half, the
 /// fixture bridge): the [`FaceRes`] plus per-glyph mono1 bitmaps with
 /// deterministic ids — the face resource gets `base`, glyph `i` gets
-/// `base + 1 + i`. Harness-side scenes (the golden fixtures and demo
-/// boards) upload their faces exactly as the reconciler uploads DB
-/// instances, so the raster's text path is one path. The space never
-/// uploads (the blank rule — its advance is `blank_advance`), mirroring
-/// the DB seed.
+/// `base + 1 + i`. Harness-side scenes (demo boards and test scenes)
+/// upload their faces exactly as the reconciler uploads DB instances, so
+/// the raster's text path is one path. The space never uploads (the blank
+/// rule — its advance is `blank_advance`), mirroring the DB seed.
 pub fn compiled_face_resources(
     name: &str,
     base: super::scene::Id,
@@ -457,28 +450,40 @@ mod tests {
     }
 
     #[test]
-    fn harness_metrics_track_the_cell() {
-        // the reference face keeps its cell numbers exactly: uniform
-        // advances, the blank rule's "blank cell at full advance"
-        let m8 = m("harness", 8.0);
-        assert_eq!((m8.ascent, m8.descent, m8.line_height), (7.0, 1.0, 8.0));
-        assert_eq!(advance(&m8, "A"), 8.0);
-        assert_eq!(advance(&m8, " "), 8.0);
-        let m16 = m("harness", 16.0);
-        assert_eq!((advance(&m16, "A"), m16.line_height), (16.0, 16.0));
-        let m12 = m("harness", 12.0); // 12/8 = 1.5: ties round away from zero → 2× cell
-        assert_eq!(advance(&m12, "A"), 16.0);
-        let m3 = m("harness", 3.0); // minimum zoom 1
-        assert_eq!(advance(&m3, "A"), 8.0);
+    fn the_zoom_rule_rounds_half_away_and_clamps_to_one() {
+        // headline native = 12+3+1 = 16: exact multiples are exact, ties
+        // round away from zero, and below one native size clamps to 1×
+        let m1 = m("headline", 16.0);
+        assert_eq!((m1.ascent, m1.descent, m1.line_height), (12.0, 3.0, 16.0));
+        let adv = |size| advance(&m("headline", size), "i");
+        assert_eq!(adv(32.0), 2.0 * adv(16.0));
+        assert_eq!(m("headline", 32.0).line_height, 32.0);
+        let m_tie = m("headline", 24.0); // 24/16 = 1.5: ties round away from zero → 2×
+        assert_eq!(advance(&m_tie, "i"), 2.0 * adv(16.0));
+        let m_min = m("headline", 8.0); // 8/16 rounds to 1× (minimum)
+        assert_eq!(advance(&m_min, "i"), adv(16.0));
+        // body native = 10+2+0 = 12: same rule over the prose face
+        let b1 = m("body", 14.0); // 14/12 rounds to 1×
+        assert_eq!((b1.ascent, b1.descent, b1.line_height), (10.0, 2.0, 12.0));
+        let b2 = m("body", 18.0); // 18/12 = 1.5 → 2×
+        assert_eq!(advance(&b2, "i"), 2.0 * advance(&b1, "i"));
+        let b_min = m("body", 6.0); // minimum zoom 1
+        assert_eq!(advance(&b_min, "i"), advance(&b1, "i"));
     }
 
     #[test]
     fn headline_metrics_are_the_face_times_the_zoom() {
         let m1 = m("headline", 16.0); // native 12+3+1 = 16 → 1×
         assert_eq!((m1.ascent, m1.descent, m1.line_height), (12.0, 3.0, 16.0));
-        let face = face("headline");
-        assert_eq!(advance(&m1, "i"), face.glyph('i').unwrap().advance as f64);
-        assert_eq!(advance(&m1, "M"), face.glyph('M').unwrap().advance as f64);
+        let headline = face("headline");
+        assert_eq!(
+            advance(&m1, "i"),
+            headline.glyph('i').unwrap().advance as f64
+        );
+        assert_eq!(
+            advance(&m1, "M"),
+            headline.glyph('M').unwrap().advance as f64
+        );
         let m2 = m("headline", 24.0); // 24/16 = 1.5 → 2×
         assert_eq!(advance(&m2, "i"), 2.0 * advance(&m1, "i"));
         assert_eq!(m2.line_height, 32.0);
@@ -495,19 +500,25 @@ mod tests {
 
     #[test]
     fn measure_sums_grapheme_advances() {
-        let mh = m("harness", 8.0);
-        assert_eq!(measure("AB", &mh), 16.0);
-        assert_eq!(measure("", &mh), 0.0);
+        let mb = m("body", 14.0);
+        let body = face("body");
+        // the sum of the per-cluster advances, straight from the face
+        let expect: f64 = "AB"
+            .chars()
+            .map(|c| body.glyph(c).unwrap().advance as f64)
+            .sum();
+        assert_eq!(measure("AB", &mb), expect);
+        assert_eq!(measure("", &mb), 0.0);
         // one grapheme, however many chars
-        assert_eq!(measure("é", &mh), 8.0);
-        assert_eq!(measure("🄰", &mh), 8.0);
+        assert_eq!(measure("é", &mb), body.blank_advance as f64);
+        assert_eq!(measure("🄰", &mb), body.blank_advance as f64);
         // proportional: i vs M differ, and the sum is not count × anything
         let mp = m("headline", 16.0);
-        let face = face("headline");
+        let headline = face("headline");
         assert_ne!(advance(&mp, "i"), advance(&mp, "M"));
         let expect: f64 = "Mentaculus"
             .chars()
-            .map(|c| face.glyph(c).unwrap().advance as f64)
+            .map(|c| headline.glyph(c).unwrap().advance as f64)
             .sum();
         assert_eq!(measure("Mentaculus", &mp), expect);
     }
@@ -522,13 +533,17 @@ mod tests {
 
     #[test]
     fn wrap_is_greedy_on_spaces() {
-        let mh = m("harness", 8.0); // advance 8
-        // 40px fits 5 cells: "aa bb" (5 cells) fits, "aa bb c" does not.
-        assert_eq!(wrap("aa bb", &mh, 40.0), vec!["aa bb"]);
-        assert_eq!(wrap("aa bb c", &mh, 40.0), vec!["aa bb", "c"]);
-        // the fits rule is ≤: exactly max width joins.
-        assert_eq!(wrap("aaa b", &mh, 40.0), vec!["aaa b"]);
-        assert_eq!(wrap("aaaa b", &mh, 40.0), vec!["aaaa", "b"]);
+        // the boundary restated over the published measure: "aa bb" at its
+        // exact measured width joins (the ≤ rule), one pixel short splits
+        let mb = m("body", 14.0);
+        let whole = measure("aa bb", &mb);
+        assert_eq!(wrap("aa bb", &mb, whole), vec!["aa bb"]);
+        assert_eq!(wrap("aa bb", &mb, whole - 1.0), vec!["aa", "bb"]);
+        // and the joined check is the joined width: a third word needs the
+        // column to grow by a space plus the word
+        let three = measure("aa bb c", &mb);
+        assert_eq!(wrap("aa bb c", &mb, three), vec!["aa bb c"]);
+        assert_eq!(wrap("aa bb c", &mb, three - 1.0), vec!["aa bb", "c"]);
     }
 
     #[test]
@@ -544,35 +559,42 @@ mod tests {
 
     #[test]
     fn wrap_never_splits_an_overflowing_word() {
-        let mh = m("harness", 8.0);
-        assert_eq!(wrap("abcdefghij x", &mh, 40.0), vec!["abcdefghij", "x"]);
-        assert_eq!(wrap("x abcdefghij", &mh, 40.0), vec!["x", "abcdefghij"]);
+        let mp = m("body", 14.0);
+        let long = measure("abcdefghij", &mp);
+        assert_eq!(
+            wrap("abcdefghij x", &mp, long - 1.0),
+            vec!["abcdefghij", "x"]
+        );
+        assert_eq!(
+            wrap("x abcdefghij", &mp, long - 1.0),
+            vec!["x", "abcdefghij"]
+        );
     }
 
     #[test]
     fn wrap_collapses_space_runs_and_drops_empties() {
-        let mh = m("harness", 8.0);
-        assert_eq!(wrap("a  b", &mh, 80.0), vec!["a b"]);
-        assert_eq!(wrap("  a   ", &mh, 80.0), vec!["a"]);
-        assert_eq!(wrap("   ", &mh, 80.0), Vec::<String>::new());
-        assert_eq!(wrap("", &mh, 80.0), Vec::<String>::new());
+        let mp = m("body", 14.0);
+        assert_eq!(wrap("a  b", &mp, 500.0), vec!["a b"]);
+        assert_eq!(wrap("  a   ", &mp, 500.0), vec!["a"]);
+        assert_eq!(wrap("   ", &mp, 500.0), Vec::<String>::new());
+        assert_eq!(wrap("", &mp, 500.0), Vec::<String>::new());
     }
 
     #[test]
     fn wrap_stacks_lines_by_line_height() {
         // The classic use: lines stack one line height apart — assert the
-        // contract the demo and doc view will ride on. At 2× the harness
-        // advance is 16, so a 128px column fits 8 cells: "one two" (7
-        // cells) fits.
-        let m = m("harness", 16.0);
-        let lines = wrap("one two three four", &m, 128.0);
+        // contract the demo and doc view ride on. The wrapping column is
+        // the published boundary itself, so the split points are the
+        // greedy rule's, and each line's width is its own measure.
+        let m = m("body", 14.0);
+        let one = measure("one", &m);
+        let one_two = measure("one two", &m);
+        let lines = wrap("one two three four", &m, one_two);
         assert_eq!(lines, vec!["one two", "three", "four"]);
         for (i, line) in lines.iter().enumerate() {
             let top = 0.0 + i as f64 * m.line_height;
-            assert_eq!(
-                measure(line, &m) / advance(&m, "A"),
-                line.chars().count() as f64
-            );
+            assert!(measure(line, &m) <= one_two);
+            assert!(measure(line, &m) >= one);
             let _ = top; // stacked: top = y0 + i * line_height
         }
     }
@@ -582,7 +604,7 @@ mod tests {
         // the first Headline pass lacks % and & (pending in the drawn
         // correction); everything alphanumeric and the punctuation the app
         // text uses must be present
-        for fce in [face("harness"), face("headline")] {
+        for fce in [face("body"), face("headline")] {
             for cp in 0x21u32..0x7F {
                 let c = char::from_u32(cp).unwrap();
                 if c == '%' || c == '&' {

@@ -5273,12 +5273,12 @@ font.characters(
     db.schema(predicate.builtin())
 
     test()::
-        font.characters(cps, font.harness.regular())
+        font.characters(cps, font.body.regular())
         list.length(n, cps)
         test.ok(n > 90)
         list.at(first, cps, 0)
         test.ok(first < 97)
-        font.glyph(g, font.harness.regular(), 97)
+        font.glyph(g, font.body.regular(), 97)
         test.ok(db.datom(g, ui.font.character.codepoint(), 97))
         uuid.now(empty_inst)
         db.transact(_, [
@@ -5322,39 +5322,6 @@ font.glyph(
         catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "int"), test.eq(got2, "string") end,
             [font.glyph(badcp, font.body.regular(), "a")])
     end
-)
-
-font.harness(
-    db.id("01a2440a-be3a-7006-bb65-00b72a930d19")
-    db.doc([
-        text.para([
-            "The metric-trivial reference face's family (",
-            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"]),
-            "): the public-domain 8×8 monospace cell the contract fixtures ride, regenerated into the ADR-0056 face shape and seeded as database content at boot. Its metrics stay pinned -- the goldens keep meaning what they meant -- because the fixture suite's numbers ride exactly this cell."
-        ])
-    ])
-    db.schema(ui.font())
-)
-
-font.harness.regular(
-    db.id("01a2440a-be3a-7006-bb65-00b8f75ad12d")
-    db.doc([
-        text.para([
-            "The harness family's regular cut: the 8×8 cell itself (8px line height, every glyph a full cell wide). Seeded at boot from the compiled table -- one anonymous ",
-            text.link(ui.font.character()),
-            " entity per glyph, metrics per ",
-            text.link(ui.font.instance()),
-            " -- with its bytes pinned to the compiled cell exactly: the harness face's contract fixtures must keep meaning what they meant."
-        ])
-    ])
-    db.schema(ui.font.instance())
-    ui.font(font.harness())
-    ui.font.instance.ascent(7)
-    ui.font.instance.descent(1)
-    ui.font.instance.line_gap(0)
-    ui.font.instance.cap_height(7)
-    ui.font.instance.x_height(5)
-    ui.font.instance.blank_advance(8)
 )
 
 font.measure(
@@ -7159,9 +7126,13 @@ repl.session(
             text.link(repl.session.define()),
             ", incomplete keeps editing, invalid submits so the transcript records -- ADR-0063 decision 6), an empty buffer commits ",
             text.link(repl.session.next()),
-            ". Nothing here evaluates: the driver answers the stamped commands at the boundary (ADR-0062 decision 4), and the pure render re-runs per quiescent batch, so appended entries appear with no view-side knowledge of the driver. The cell width is the morph's ",
-            text.link(repl.session.cell()),
-            " extra data."
+            ". Nothing here evaluates: the driver answers the stamped commands at the boundary (ADR-0062 decision 4), and the pure render re-runs per quiescent batch, so appended entries appear with no view-side knowledge of the driver. The press arithmetic is the measured walk's -- ",
+            text.link(ui.field.index.at()),
+            " over the input's text style (",
+            text.link(ui.input.body.text()),
+            "), the monospace-cell stopgap retired with the harness face (",
+            text.link("adr/0107-harness-face-retirement.md", ["ADR-0107"]),
+            ")."
         ])
     ])
     db.schema(db.schema())
@@ -7177,17 +7148,15 @@ repl.session(
     ui.view.render(tree, morph)::
         db.datom(morph, ui.morph.value(), session)
         db.datom(morph, ui.morph.size(), size(w, h))
-        db.datom(morph, repl.session.cell(), cell)
-        repl.session(tree, morph, session, w, h, cell)
+        repl.session(tree, morph, session, w, h)
     end
 
     ui.view.handle(morph, event)::
         db.datom(morph, ui.morph.value(), session)
-        db.datom(morph, repl.session.cell(), cell)
-        repl.session.deliver(morph, session, event, cell)
+        repl.session.deliver(morph, session, event)
     end
 
-    [out, morph, session, w, h, cell]::
+    [out, morph, session, w, h]::
         db.datom(session, repl.session.input(), buffer)
         db.datom(session, repl.session.caret(), caret)
         try db.datom(session, repl.session.anchor(), anchor)
@@ -7289,7 +7258,6 @@ repl.session(
             [morph, ui.morph.position(), point(10.0, 10.0)]
             [morph, ui.morph.size(), size(280.0, 200.0)]
             [morph, ui.morph.value(), session]
-            [morph, repl.session.cell(), 8.0]
         ])
         db.datom(repl.session(), ui.view.render(), rclause)
         apply([tree, morph], rclause)
@@ -7897,22 +7865,6 @@ repl.session.backspace(
     end
 )
 
-repl.session.cell(
-    db.id("01a2373d-3687-71bd-a5be-97e00e240b98")
-    db.doc([
-        text.para([
-            "The REPL field's monospace cell width, in logical pixels -- the geometry arithmetic the input line's caret and caret math run at, as extra data on the morph (the ",
-            text.link("adr/0054-view-runtime-morph-presentation.md", ["ADR-0054"]),
-            " extra-data model; the demo editor's cell attr at vocabulary weight). The reference gesture's stopgap over the bundled face's fixed cell; the wrap-aware general helpers wait for the measurement primitives, 8.7 (",
-            text.link("adr/0053-text-editing-gesture.md", ["ADR-0053"]),
-            ")."
-        ])
-    ])
-    db.schema(db.attr())
-    db.attr.type(float())
-    db.constraint(db.constraint.one())
-)
-
 repl.session.delete(
     db.id("01a2373d-3687-71bd-a5be-97e8d828338b")
     db.doc([
@@ -7958,11 +7910,11 @@ repl.session.deliver(
             "The receiver-side dispatch: one clause, a try chain unifying the event against each shape the field handles -- press, drag, key -- with the catch-all no-op (the release inside the grab, the click it commits, the focus pairs) as the final else, because delivery is exactly what the view's context asked for and the grab's stream includes events the field ignores; the press already placed the caret, so a post-drag release commit must not collapse the selection. Single-solution like the key dispatch: the writes are effects."
         ])
     ])
-    [morph, session, ev, cell]::
+    [morph, session, ev]::
         try ev = ui.event.pointer.down(pt)
-        then repl.session.down(morph, session, pt, cell)
+        then repl.session.down(morph, session, pt)
         else try ev = ui.event.pointer.move(pt)
-             then repl.session.drag(morph, session, pt, cell)
+             then repl.session.drag(morph, session, pt)
              else try ev = ui.event.key(text, mods)
                   then repl.session.key(session, text, mods)
                   else ok()
@@ -7976,15 +7928,15 @@ repl.session.deliver(
         uuid.now(m)
         repl.session.write(s, "", 0, 0)
         provide(
-            evt1:: repl.session.deliver(m, s, evt1, 8.0) end,
+            evt1:: repl.session.deliver(m, s, evt1) end,
             [use(ui.event.key("h", {}))]
         )
         provide(
-            evt2:: repl.session.deliver(m, s, evt2, 8.0) end,
+            evt2:: repl.session.deliver(m, s, evt2) end,
             [use(ui.event.key("I", {ui.event.mod.shift()}))]
         )
         provide(
-            evt3:: repl.session.deliver(m, s, evt3, 8.0) end,
+            evt3:: repl.session.deliver(m, s, evt3) end,
             [use(ui.event.focus.gained())]
         )
         test.ok(db.datom(s, repl.session.input(), "hI"))
@@ -7995,7 +7947,9 @@ repl.session.down(
     db.id("01a2373d-3687-71bd-a5be-97ec4a1a4f9e")
     db.doc([
         text.para([
-            "The pointer press: places the caret at the point (the monospace index math) and collapses the anchor onto it, and sends ",
+            "The pointer press: places the caret at the point (the measured walk -- ",
+            text.link(ui.field.index.at()),
+            " over the input's text style) and collapses the anchor onto it, and sends ",
             text.code("ui.focus(morph)"),
             " -- click-to-focus is this handler's own policy (",
             text.link("adr/0052-capture-set-event-vocabulary.md", ["ADR-0052"]),
@@ -8004,10 +7958,10 @@ repl.session.down(
             " decision 6)."
         ])
     ])
-    [morph, session, ui.position(px, _), cell]::
+    [morph, session, ui.position(px, _)]::
         ui.focus(morph)
         db.datom(session, repl.session.input(), s)
-        repl.session.index.at(i, px, cell, s)
+        ui.field.index.at(i, px, ui.input.body.text(), s)
         repl.session.write(session, s, i, i)
     end
 
@@ -8015,11 +7969,18 @@ repl.session.down(
         uuid.now(s)
         uuid.now(m)
         repl.session.write(s, "hello world", 0, 0)
-        repl.session.down(m, s, ui.position(10.0, 0.0), 8.0)
+        font.measure(hw, "h", ui.input.body.text())
+        repl.session.down(m, s, ui.position(hw, 0.0))
         db.datom(s, repl.session.caret(), c)
         db.datom(s, repl.session.anchor(), a)
         test.eq(c, 1)
         test.eq(a, 1)
+        repl.session.down(m, s, ui.position(0.0, 0.0))
+        db.datom(s, repl.session.caret(), c0)
+        test.eq(c0, 0)
+        repl.session.down(m, s, ui.position(9999.0, 0.0))
+        db.datom(s, repl.session.caret(), cend)
+        test.eq(cend, 11)
     end
 )
 
@@ -8032,10 +7993,10 @@ repl.session.drag(
             ")."
         ])
     ])
-    [morph, session, ui.position(px, _), cell]::
+    [morph, session, ui.position(px, _)]::
         db.datom(session, repl.session.input(), s)
         db.datom(session, repl.session.anchor(), a)
-        repl.session.index.at(i, px, cell, s)
+        ui.field.index.at(i, px, ui.input.body.text(), s)
         repl.session.write(session, s, i, a)
     end
 
@@ -8043,8 +8004,12 @@ repl.session.drag(
         uuid.now(s)
         uuid.now(m)
         repl.session.write(s, "hello world", 0, 0)
-        repl.session.down(m, s, ui.position(4.0, 0.0), 8.0)
-        repl.session.drag(m, s, ui.position(36.0, 0.0), 8.0)
+        font.measure(hw, "h", ui.input.body.text())
+        repl.session.down(m, s, ui.position(hw, 0.0))
+        font.measure(mhell, "hell", ui.input.body.text())
+        font.measure(mo, "o", ui.input.body.text())
+        dfive = mhell + mo / 2
+        repl.session.drag(m, s, ui.position(dfive, 0.0))
         db.datom(s, repl.session.caret(), c)
         db.datom(s, repl.session.anchor(), a)
         test.eq(c, 5)
@@ -8236,38 +8201,6 @@ repl.session.error.line(
         test.ok(n > 0)
         repl.session.error.line(l2, "plain")
         test.eq("\"plain\"", l2)
-    end
-)
-
-repl.session.index.at(
-    db.id("01a2373d-3687-71bd-a5be-97e2fcdeac4e")
-    db.doc([
-        text.para([
-            "The monospace caret math: ",
-            text.code("repl.session.index.at(out, x, cell, s)"),
-            " binds out to the grapheme index whose cell x lands nearest -- the count of cell boundaries b in 0..",
-            text.code("string.length(s)"),
-            " with b·cell at-or-left of x plus half a cell (round-to-nearest), so it clamps to [0, length] by construction."
-        ])
-    ])
-    [out, x, cell, s]::
-        string.length(n, s)
-        limit = x + cell / 2
-        list.count(out, [b]::
-            range.to(b, 1, n + 1)
-            b * cell <= limit
-        end)
-    end
-
-    test()::
-        repl.session.index.at(i, 0.0, 8.0, "hello")
-        test.eq(i, 0)
-        repl.session.index.at(mid, 12.0, 8.0, "hello")
-        test.eq(mid, 2)
-        repl.session.index.at(left, 9.0, 8.0, "hello")
-        test.eq(left, 1)
-        repl.session.index.at(past, 999.0, 8.0, "hello")
-        test.eq(past, 5)
     end
 )
 
@@ -12413,7 +12346,7 @@ ui.font.instance(
             [morph, ui.morph.position(), point(10.0, 10.0)]
             [morph, ui.morph.size(), size(240.0, 96.0)]
             [morph, ui.morph.parent(), board]
-            [morph, ui.morph.value(), font.harness.regular()]
+            [morph, ui.morph.value(), font.body.regular()]
         ])
         db.datom(ui.font.instance(), ui.view.render(), rclause)
         apply([tree, morph], rclause)
@@ -12429,7 +12362,7 @@ ui.font.instance(
         swatch = ui.image(sp)
         map.get(ok(sp_img), sp, ui.image.image())
         test.ok(db.datom(sp_img, ui.font.character.codepoint(), 33))
-        label = ui.text(_, "33 x 8 @ [0, 7]")
+        label = ui.text(_, "33 x 2 @ [0, 8]")
     end
 )
 
@@ -17375,7 +17308,9 @@ ui.field.view(
             text.link("adr/0103-input-presets.md", ["ADR-0103"]),
             "); ",
             text.code("demo.editor.view"),
-            " passes its harness-cell styles."
+            " passes the doc view's body style over the standard field band (",
+            text.link("adr/0107-harness-face-retirement.md", ["ADR-0107"]),
+            ")."
         ])
     ])
     db.schema(predicate())

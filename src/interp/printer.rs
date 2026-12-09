@@ -818,18 +818,21 @@ mod tests {
 
     #[test]
     fn pretty_lays_out_pinned_shapes() {
-        // ADR-0077's pinned walk over the metric-trivial harness face (8px
-        // per grapheme, two-space indent = 16px): flat-first, one item per
-        // line, two-space indents, trailing commas, the dangling close —
-        // each case an exact string.
+        // ADR-0077's pinned walk over the body face's published measures:
+        // flat-first, one item per line, two-space indents, trailing
+        // commas, the dangling close — each case an exact string, the
+        // widths derived from `font::measure` so the pins ride the face.
         let mut idents = idents_with(&["string.concat"]);
-        let m = crate::render::font::bundled_metrics("harness", 8.0);
+        let m = crate::render::font::bundled_metrics("body", 14.0);
+        let measure = |s: &str| crate::render::font::measure(s, &m);
         let v = Value::box_(
             core_idents::id("string.concat"),
             vec![Value::string("alpha".into()), Value::string("beta".into())],
         );
         // flat-first: the whole node when it fits — identical to render
         let flat = "string.concat(\"alpha\", \"beta\")";
+        let w_flat = measure(flat);
+        let indent = measure("  ");
         assert_eq!(
             render_pretty(&v, &idents, f64::INFINITY, &m),
             flat,
@@ -837,25 +840,26 @@ mod tests {
         );
         assert_eq!(render(&v, &idents), flat);
         // the fits boundary is ≤: exact fit stays flat, one pixel less breaks
+        assert_eq!(render_pretty(&v, &idents, w_flat, &m), flat);
         assert_eq!(
-            render_pretty(&v, &idents, (flat.chars().count() * 8) as f64, &m),
-            flat
-        );
-        assert_eq!(
-            render_pretty(&v, &idents, (flat.chars().count() * 8 - 1) as f64, &m),
+            render_pretty(&v, &idents, w_flat - 1.0, &m),
             "string.concat(\n  \"alpha\",\n  \"beta\",\n)"
         );
         // minimal per node: the outer list breaks, and its item — fitting
-        // its reduced width — stays flat
+        // its reduced width — stays flat (a hair under the whole width; the
+        // item's reduced width still carries the item's flat form)
         let nested = Value::list(vec![v.clone(), Value::int(42)]);
+        let w_nested = measure("[string.concat(\"alpha\", \"beta\"), 42]");
+        assert!(w_nested - 1.0 - indent >= w_flat);
         assert_eq!(
-            render_pretty(&nested, &idents, 280.0, &m),
+            render_pretty(&nested, &idents, w_nested - 1.0, &m),
             "[\n  string.concat(\"alpha\", \"beta\"),\n  42,\n]"
         );
         // the item that no longer fits its reduced width breaks in turn,
         // its items indented two spaces deeper than its own head's column
+        // (the width just under the item-fits boundary)
         assert_eq!(
-            render_pretty(&nested, &idents, 200.0, &m),
+            render_pretty(&nested, &idents, w_flat + indent - 1.0, &m),
             "[\n  string.concat(\n    \"alpha\",\n    \"beta\",\n  ),\n  42,\n]"
         );
         // maps break one pair per line; a pair that fits stays flat, one
@@ -865,20 +869,21 @@ mod tests {
         map.insert(Value::int(1), Some(v.clone()));
         map.insert(Value::int(2), Some(Value::int(20)));
         let mv = Value::map(map);
+        let w_map = measure("{1 => string.concat(\"alpha\", \"beta\"), 2 => 20}");
         assert_eq!(
-            render_pretty(&mv, &idents, 400.0, &m),
+            render_pretty(&mv, &idents, w_map, &m),
             "{1 => string.concat(\"alpha\", \"beta\"), 2 => 20}"
         );
         assert_eq!(
-            render_pretty(&mv, &idents, 200.0, &m),
-            "{\n  1 => string.concat(\n         \"alpha\",\n         \"beta\",\n       ),\n  2 => 20,\n}"
+            render_pretty(&mv, &idents, w_flat + indent - 1.0, &m),
+            "{\n  1 => string.concat(\n        \"alpha\",\n        \"beta\",\n      ),\n  2 => 20,\n}"
         );
         // set-style pairs break the same way — the bare key is the whole item
         let mut set = im::OrdMap::new();
         set.insert(Value::int(3), None);
         set.insert(Value::int(4), Some(v.clone()));
         assert_eq!(
-            render_pretty(&Value::map(set), &idents, 160.0, &m),
+            render_pretty(&Value::map(set), &idents, w_flat + indent - 1.0, &m),
             "{\n  3,\n  4 => string.concat(\n         \"alpha\",\n         \"beta\",\n       ),\n}"
         );
     }
@@ -888,7 +893,7 @@ mod tests {
         // a string, a bytes literal, an atom — no legal break point, so a
         // too-wide token overflows past the width and never splits
         let mut idents = idents_with(&["foo.bar"]);
-        let m = crate::render::font::bundled_metrics("harness", 8.0);
+        let m = crate::render::font::bundled_metrics("body", 14.0);
         let long = "a very long string literal that cannot fit".to_string();
         let v = Value::list(vec![
             Value::string(long.clone()),
@@ -931,7 +936,7 @@ mod tests {
         // separators, so parse_top re-lowers to the same value — flat or
         // broken, at any width (ADR-0077 decision 3)
         let mut idents = idents_with(&["string.concat", "foo-bar", "ok"]);
-        let m = crate::render::font::bundled_metrics("harness", 8.0);
+        let m = crate::render::font::bundled_metrics("body", 14.0);
         let cases: Vec<Value> = vec![
             Value::int(-7),
             Value::float(2.5),

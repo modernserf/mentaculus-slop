@@ -3345,15 +3345,6 @@ mod tests {
         let live = id(&d.machine, "demo.repl.session.live").expect("live session");
         let repl_view = id(&d.machine, "repl.session").expect("repl.session");
         let morph = mount_editor(&mut d, repl_view, live, 40.0, 288.0, 176.0);
-        // the render reads the morph's cell extra data
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        let cell = id(&d.machine, "repl.session.cell").expect("cell attr");
-        d.machine
-            .transact(
-                vec![(crate::db::Op::Assert, morph, cell, Value::float(8.0))],
-                Value::string("the repl probe's cell".into()),
-            )
-            .expect("the cell commits");
         comp.apply_log(&d.render().expect("render"));
         let frame = d.frame_of[&morph];
         // the press focuses and places the caret (the empty buffer clamps
@@ -3403,6 +3394,102 @@ mod tests {
             }
             assert_eq!(hits, rows, "the caret bar reads over the chrome at {cx}");
         }
+    }
+
+    #[test]
+    fn the_repl_press_places_the_caret_measured() {
+        // ADR-0107's press migration, through the driver: a press into the
+        // REPL's input places the caret at the measured index —
+        // ui.field.index.at over ui.input.body.text(), the monospace cell
+        // arithmetic gone. The typing tests' fresh-session morph is the
+        // surface (the board's fresh variant); a buffer is committed
+        // boundary-side first so the press has something to index into.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        navigate_to_repl(&mut d, &seed);
+        let frame = d.frame_of[&seed.repl];
+        let session = seed.repl_session;
+        // a buffer to press into, committed boundary-side (the retracts
+        // carrying the seeded empty, ADR-0009's same-EAV netting)
+        let input_attr = id(&d.machine, "repl.session.input").expect("input attr");
+        d.machine
+            .transact(
+                vec![
+                    (
+                        crate::db::Op::Retract,
+                        session,
+                        input_attr,
+                        Value::string(String::new()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        session,
+                        input_attr,
+                        Value::string("hello world".into()),
+                    ),
+                ],
+                Value::string("the measured-press probe's buffer".into()),
+            )
+            .expect("the buffer commits");
+        d.render().expect("render the buffer");
+        // The press's handler reads the point in the input section's local
+        // frame (the machine-side routing translates along the hit path);
+        // the driver's direct path hands it over as sent, so the test sends
+        // the field-local value itself. The "hel" boundary — the "he"
+        // measure + half the l advance — is the third grapheme's midpoint:
+        // inside it, short of the fourth's, so the measured walk places
+        // the caret at 3.
+        let m = render::font::bundled_metrics("body", 14.0);
+        let press_x = render::font::measure("he", &m) + render::font::measure("l", &m) / 2.0 + 1.0;
+        let field_y = 176.0 - 24.0;
+        d.deliver(&Event {
+            section: frame,
+            kind: EventKind::PointerDown(render::Point::new(press_x, field_y + 8.0)),
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
+        let caret = d
+            .machine
+            .checkout
+            .attr_values(
+                session,
+                id(&d.machine, "repl.session.caret").expect("caret attr"),
+            )
+            .into_iter()
+            .next()
+            .expect("the session carries a caret");
+        assert_eq!(caret.resolve_int().unwrap(), 3, "the press measured hel");
+        let anchor = d
+            .machine
+            .checkout
+            .attr_values(
+                session,
+                id(&d.machine, "repl.session.anchor").expect("anchor attr"),
+            )
+            .into_iter()
+            .next()
+            .expect("the session carries an anchor");
+        assert_eq!(anchor.resolve_int().unwrap(), 3, "the press collapsed");
+        // and past the text clamps to the length (the press stays inside
+        // the field's right edge so routing still hits it)
+        d.deliver(&Event {
+            section: frame,
+            kind: EventKind::PointerDown(render::Point::new(200.0, field_y + 8.0)),
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
+        let caret = d
+            .machine
+            .checkout
+            .attr_values(
+                session,
+                id(&d.machine, "repl.session.caret").expect("caret attr"),
+            )
+            .into_iter()
+            .next()
+            .expect("the session carries a caret");
+        assert_eq!(caret.resolve_int().unwrap(), 11, "past the text clamps");
     }
 
     #[test]

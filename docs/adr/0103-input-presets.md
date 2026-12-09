@@ -35,6 +35,10 @@ The forces:
 
 **Follow-up work**: the assigned-style attr joins when a call site wants to name an input per morph (the `db.command.button_style` precedent); a multi-line or wrapping variant waits for a real editor need; the REPL's press arithmetic stays monospace (`repl.session.cell`) until a measured-press migration is worth its churn — the caret and selection already read honestly, the press approximation unchanged from today.
 
+## Amendment (2026-12-08, [ADR-0107](0107-harness-face-retirement.md)): the press goes measured
+
+This record's standing deferral — "the REPL's press arithmetic stays monospace (`repl.session.cell`) until a measured-press migration is worth its churn" — is closed by [ADR-0107](0107-harness-face-retirement.md), which retired the harness face and with it the last monospace-cell arithmetic: `repl.session.cell` and `repl.session.index.at` are retired, and `repl.session.down`/`drag` place the caret through `ui.field.index.at` over the input's own text style (`ui.input.body.text()` — the handlers' measurement faces follow the render face, this record's rule). The edit/submit semantics, the buffer attr, and the render are untouched — the boundary this record drew (render/geometry only) holds.
+
 ## Doc sync landed with this record
 
 DESIGN.md's ADR index and the glossary summary table's `ui.input.preset` row; browser.md's standard-editors paragraph and the REPL/session prose; WORKPLAN's unsequenced row; ADR-0082's amendment note closing the deferral.

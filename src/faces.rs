@@ -80,15 +80,13 @@ const BITMAP_ENCODING_MONO1: uuid::Uuid = uuid::uuid!("01a24298-ac53-7531-b0d0-1
 // from these; the paint bridge resolves faces by the ident's family segment.
 const FONT_HEADLINE_REGULAR: uuid::Uuid = uuid::uuid!("01a2440a-be3a-7006-bb65-00b428125e60");
 const FONT_BODY_REGULAR: uuid::Uuid = uuid::uuid!("01a2440a-be3a-7006-bb65-00b6e9e9fa08");
-const FONT_HARNESS_REGULAR: uuid::Uuid = uuid::uuid!("01a2440a-be3a-7006-bb65-00b8f75ad12d");
 
 /// The bundled instances (glossary seed entries) with their compiled faces,
 /// in seed order. The character ids derive from the instance ids; the
 /// faces are the build output the seed converts to datoms.
-const BUNDLED: [(uuid::Uuid, &'static str); 3] = [
+const BUNDLED: [(uuid::Uuid, &'static str); 2] = [
     (FONT_HEADLINE_REGULAR, "headline"),
     (FONT_BODY_REGULAR, "body"),
-    (FONT_HARNESS_REGULAR, "harness"),
 ];
 
 /// The ident name of `entity` — its `db.ident` datom, if it carries one.
@@ -648,11 +646,11 @@ mod tests {
 
     /// The packed bytes are the pinned mono1 packing of the compiled rows:
     /// row-major, MSB-first, stride-padded — decode the `!` glyph of the
-    /// harness face bit by bit.
+    /// body face bit by bit.
     #[test]
     fn packing_is_the_pinned_mono1_shape() {
-        let face = crate::render::font::face("harness");
-        let g = face.glyph('!').expect("the cell has !");
+        let face = crate::render::font::face("body");
+        let g = face.glyph('!').expect("the body face has !");
         let packed = pack_mono1(g);
         assert_eq!(
             packed.len(),
@@ -663,7 +661,7 @@ mod tests {
                 let word_bit = (g.rows[r] >> c) & 1;
                 let byte = packed[r * ((g.width as usize + 7) / 8) + c / 8];
                 let packed_bit = (byte >> (7 - c % 8)) & 1;
-                assert_eq!(packed_bit as u32, word_bit, "harness ! ({r},{c})");
+                assert_eq!(packed_bit as u32, word_bit, "body ! ({r},{c})");
             }
         }
     }
@@ -1009,7 +1007,7 @@ mod tests {
         let source = std::fs::read_to_string(crate::validator::GLOSSARY_PATH)
             .expect("the glossary readable from disk");
         let entries = crate::validator::parse_entries(&source).expect("the glossary parses");
-        let want: [(&str, uuid::Uuid); 17] = [
+        let want: [(&str, uuid::Uuid); 16] = [
             ("ui.font", UI_FONT),
             ("ui.font.default", UI_FONT_DEFAULT),
             ("ui.font.instance", UI_FONT_INSTANCE),
@@ -1028,7 +1026,6 @@ mod tests {
             ("ui.font.character.offset", UI_FONT_CHARACTER_OFFSET),
             ("font.headline.regular", FONT_HEADLINE_REGULAR),
             ("font.body.regular", FONT_BODY_REGULAR),
-            ("font.harness.regular", FONT_HARNESS_REGULAR),
             // the bitmap vocabulary the seed writes (ADR-0075's pinned ids)
             ("bitmap.encoding.mono1", BITMAP_ENCODING_MONO1),
         ];
@@ -1052,7 +1049,7 @@ mod tests {
     /// instances — the raster's one text path (ADR-0078's paint half).
     #[test]
     fn compiled_face_resources_bridge_the_fixtures() {
-        for name in ["headline", "body", "harness"] {
+        for name in ["headline", "body"] {
             let (res, bitmaps) = crate::render::font::compiled_face_resources(name, 900);
             let compiled = crate::render::font::face(name);
             assert_eq!(res.ascent, compiled.ascent);

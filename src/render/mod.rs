@@ -31,8 +31,10 @@
 //! - view execution (who *emits* these messages from view code) — 7.3;
 //! - transport and wire format — ADR-0001, undecided;
 //! - the real browser's pixels — `golden` (7.6) pins this module against
-//!   the published metrics with exact-buffer fixtures; the real browser
-//!   conforms to those goldens.
+//!   the published metrics with programmatic conformance assertions (its
+//!   byte-golden fixture suite retired with the harness face, ADR-0107);
+//!   the manifest goldens exercise the same rules through real views and
+//!   the real browser conforms to both.
 //!
 //! Nothing under `render/` depends on the interpreter: it consumes protocol
 //! messages exactly as the future JS compositor will.
@@ -1729,9 +1731,9 @@ fn fixture_log() -> Vec<Message> {
     let card = 1;
     let content = 2;
     let mut log = vec![Message::SetTheme(Theme::classic())];
-    // the harness face uploads before the styles that reference it (the
+    // the body face uploads before the styles that reference it (the
     // reconciler's nested-resource order; ADR-0078's paint half)
-    let (face_res, face_bitmaps) = font::compiled_face_resources("harness", 900);
+    let (face_res, face_bitmaps) = font::compiled_face_resources("body", 900);
     for (id, b) in face_bitmaps {
         log.push(Message::UploadBitmap(id, b));
     }
@@ -1749,8 +1751,8 @@ fn fixture_log() -> Vec<Message> {
     log.push(Message::UploadStyle(
         11,
         Style::Text(TextStyle {
-            font_face: 900, // the harness face, uploaded above
-            font_size: 8.0,
+            font_face: 900, // the body face, uploaded above
+            font_size: 14.0,
             font_style: vec![],
             text_color: Color::Foreground,
         }),
@@ -1818,7 +1820,7 @@ fn fixture_log() -> Vec<Message> {
     }));
     let body = "Mentaculus sends; the screen obeys.";
     let wrap_width = 112.0;
-    let metrics = font::bundled_metrics("harness", 8.0);
+    let metrics = font::bundled_metrics("body", 14.0);
     let lines = font::wrap(body, &metrics, wrap_width);
     let mut ops = vec![
         DrawOp::Text {

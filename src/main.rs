@@ -72,24 +72,18 @@ fn main() {
         }
         Some("render-demo") => match args.get(1).map(String::as_str) {
             Some("--bless") => {
-                // one decision, both suites: the manifest goldens and the
-                // metric-conformance fixtures (7.6)
-                let mut report = match emit::check_goldens(true) {
-                    Ok(report) => report,
+                // one decision: the manifest goldens (the metric-conformance
+                // byte fixtures retired with the harness face, ADR-0107)
+                match emit::check_goldens(true) {
+                    Ok(report) => {
+                        for line in report {
+                            println!("{line}");
+                        }
+                    }
                     Err(e) => {
                         eprintln!("mentaculus: {e}");
                         std::process::exit(1);
                     }
-                };
-                match render::golden::check_all(true) {
-                    Ok(rest) => report.extend(rest),
-                    Err(e) => {
-                        eprintln!("mentaculus: {e}");
-                        std::process::exit(1);
-                    }
-                }
-                for line in report {
-                    println!("{line}");
                 }
             }
             Some(other) => {

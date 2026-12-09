@@ -3,7 +3,7 @@
 //!
 //! Every rule here is a *provisional* harness contract — pinned in code and
 //! tests now so the real browser has something deterministic to conform to
-//! (and so 7.6's golden metric tests have a probe target). The rules:
+//! (and so the metric-conformance suite has a probe target). The rules:
 //!
 //! - **Pixel-center sampling.** A device pixel is painted iff its center,
 //!   at logical point `((i + 0.5)/scale, (j + 0.5)/scale)`, lies inside the
@@ -1171,12 +1171,12 @@ mod tests {
         assert_eq!(source_over(white, Rgba::new(9, 9, 9, 0.0)), white);
     }
 
-    /// A harness face uploaded as resources (the fixture bridge) — the
+    /// A bundled face uploaded as resources (the fixture bridge) — the
     /// blit path's only source of glyph data now. Direct resource inserts:
     /// the same state `Compositor::apply` builds from the upload messages.
-    fn uploaded_harness() -> Resources {
+    fn uploaded_body() -> Resources {
         let mut res = Resources::default();
-        let (face, bitmaps) = font::compiled_face_resources("harness", 900);
+        let (face, bitmaps) = font::compiled_face_resources("body", 900);
         for (id, b) in bitmaps {
             res.bitmaps.insert(id, b);
         }
@@ -1186,15 +1186,21 @@ mod tests {
 
     #[test]
     fn text_blits_the_bundled_glyph() {
-        // 'A' at 8px, 1:1, at (0,0): the glyph bitmap lands on the canvas.
-        let mut fb = Framebuffer::new(16, 8);
+        // 'A' at the body face's 1× (font size 14 over the native 12),
+        // 1:1, at (0,0): the glyph bitmap lands on the canvas at its
+        // baseline offset — data-driven off the compiled glyph, so the
+        // claim survives face re-exports.
+        let g = font::face("body").glyph('A').expect("the body face has A");
+        let fce = font::face("body");
+        let top = (fce.ascent - g.y) as i32; // the glyph's top row
+        let mut fb = Framebuffer::new(16, 16);
         let mut warns = Vec::new();
-        let res = uploaded_harness();
+        let res = uploaded_body();
         painter(&mut fb, 1, &mut warns).blit_text(
             Point::new(0.0, 0.0),
             &TextStyle {
                 font_face: 900,
-                font_size: 8.0,
+                font_size: 14.0,
                 font_style: Vec::new(),
                 text_color: Color::Rgba(BLACK),
             },
@@ -1202,26 +1208,48 @@ mod tests {
             &res,
         );
         let hits = mask(&fb, BLACK);
-        // row 2 of 'A' is 0x33 = ##..##.. → device x 0,1,4,5
-        assert!(hits.contains(&(0, 2)) && hits.contains(&(1, 2)));
-        assert!(hits.contains(&(4, 2)) && hits.contains(&(5, 2)));
-        assert!(!hits.contains(&(2, 2)));
-        // cap height spans rows 0..=6; row 7 blank
-        assert!(hits.iter().all(|(_, j)| *j < 7));
+        // the glyph's first inked row paints exactly its set bits, and a
+        // blank column inside the glyph's width stays blank
+        let r = (0..g.height as usize)
+            .find(|r| g.rows[*r] != 0)
+            .expect("the glyph has ink");
+        let j = top + r as i32;
+        let mut first_set = None;
+        for c in 0..g.width as usize {
+            if (g.rows[r] >> c) & 1 == 1 {
+                assert!(hits.contains(&(c as u32, j as u32)), "ink at ({c},{j})");
+                first_set = first_set.or(Some(c));
+            }
+        }
+        let first_set = first_set.expect("the row has a set bit");
+        let blank = (0..first_set).find(|c| (g.rows[r] >> c) & 1 == 0);
+        if let Some(c) = blank {
+            assert!(!hits.contains(&(c as u32, j as u32)));
+        }
+        // the glyph spans exactly rows top..top+height; everything else blank
+        assert!(hits.iter().all(|(_, jj)| *jj >= top as u32));
+        assert!(
+            hits.iter()
+                .all(|(_, jj)| *jj < (top + g.height as i32) as u32)
+        );
     }
 
     #[test]
     fn text_zooms_whole_cells() {
-        // 16px text at scale 2: zoom 2 → font pixel 2 logical = 4 device;
-        // one glyph cell is 32 device px wide.
-        let mut fb = Framebuffer::new(64, 32);
+        // 24px text (2× the native 12) at scale 2: zoom 2 → font pixel
+        // 2 logical = 4 device; the glyph is the exact k× expansion.
+        let g = font::face("body").glyph('A').expect("the body face has A");
+        let fce = font::face("body");
+        let k = 4i32; // zoom 2 (24px over the native 12) × scale 2
+        let gy0 = (fce.ascent as i32 - g.y as i32) * k;
+        let mut fb = Framebuffer::new(64, 48);
         let mut warns = Vec::new();
-        let res = uploaded_harness();
+        let res = uploaded_body();
         painter(&mut fb, 2, &mut warns).blit_text(
             Point::new(0.0, 0.0),
             &TextStyle {
                 font_face: 900,
-                font_size: 16.0,
+                font_size: 24.0,
                 font_style: Vec::new(),
                 text_color: Color::Rgba(BLACK),
             },
@@ -1229,17 +1257,31 @@ mod tests {
             &res,
         );
         let hits = mask(&fb, BLACK);
-        // 'A' row 0 is 0x0C = ..####.. → font-pixel cols 2,3 → device x 8..16
-        assert!(
-            hits.contains(&(8, 0)) && hits.contains(&(11, 3)),
-            "font pixel (2,0) is 4×4 device px"
-        );
-        assert!(
-            !hits.contains(&(4, 0)),
-            "font pixel (1,0) is blank in row 0"
-        );
-        // nothing past the 32px cell
-        assert!(hits.iter().all(|(i, _)| *i < 32));
+        // the glyph's first inked row's first set bit is a k×k device block
+        let r = (0..g.height as usize)
+            .find(|r| g.rows[*r] != 0)
+            .expect("the glyph has ink");
+        let c = (0..g.width as usize)
+            .find(|c| (g.rows[r] >> c) & 1 == 1)
+            .unwrap();
+        let (i0, j0) = (c as i32 * k, gy0 + r as i32 * k);
+        for dj in 0..k {
+            for di in 0..k {
+                assert!(
+                    hits.contains(&((i0 + di) as u32, (j0 + dj) as u32)),
+                    "font pixel ({c},{r}) is {k}×{k} device px"
+                );
+            }
+        }
+        // the font pixel just left of it is blank in the row
+        if c > 0 {
+            let c_prev = c - 1;
+            if (g.rows[r] >> c_prev) & 1 == 0 {
+                assert!(!hits.contains(&((c_prev as i32 * k) as u32, j0 as u32)));
+            }
+        }
+        // nothing past the k×-expanded glyph cell
+        assert!(hits.iter().all(|(i, _)| *i < (g.advance as i32 * k) as u32));
     }
 
     #[test]
@@ -1346,14 +1388,14 @@ mod tests {
         let mut fb = Framebuffer::new(64, 16);
         let mut warns = Vec::new();
         let mut res = Resources::default();
-        let (face, bitmaps) = font::compiled_face_resources("harness", 900);
+        let (face, bitmaps) = font::compiled_face_resources("body", 900);
         for (id, b) in &bitmaps {
             res.bitmaps.insert(*id, b.clone());
         }
         res.faces.insert(900, face);
         let style = TextStyle {
             font_face: 900,
-            font_size: 8.0,
+            font_size: 14.0,
             font_style: Vec::new(),
             text_color: Color::Rgba(BLACK),
         };
@@ -1367,7 +1409,20 @@ mod tests {
             }
         }
         hits.sort();
-        assert_eq!(hits.len(), 38, "c and o paint fully from resources");
+        // the ink count straight from the compiled glyphs: their set bits
+        let want: usize = "co"
+            .chars()
+            .map(|c| {
+                font::face("body")
+                    .glyph(c)
+                    .expect("compiled glyph")
+                    .rows
+                    .iter()
+                    .map(|r| r.count_ones() as usize)
+                    .sum::<usize>()
+            })
+            .sum();
+        assert_eq!(hits.len(), want, "c and o paint fully from resources");
         assert!(warns.is_empty());
     }
 
@@ -1396,17 +1451,17 @@ mod tests {
 
         // a missing glyph bitmap: that glyph warns and advances blank; the
         // rest of the line paints
-        let mut fb = Framebuffer::new(32, 8);
+        let mut fb = Framebuffer::new(32, 16);
         let mut warns = Vec::new();
         let mut res = Resources::default();
-        let (face, _) = font::compiled_face_resources("harness", 900);
+        let (face, _) = font::compiled_face_resources("body", 900);
         // drop every glyph ink: the face uploads, the bitmaps do not
         res.faces.insert(900, face);
         painter(&mut fb, 1, &mut warns).blit_text(
             Point::new(0.0, 0.0),
             &TextStyle {
                 font_face: 900,
-                font_size: 8.0,
+                font_size: 14.0,
                 font_style: Vec::new(),
                 text_color: Color::Rgba(BLACK),
             },
