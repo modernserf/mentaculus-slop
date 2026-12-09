@@ -5,7 +5,7 @@
 
 ## Context
 
-The splat `@` ([ADR-0013](0013-splat-desugaring.md)) and the pattern-in-output-slot form ([ADR-0031](0031-pattern-matching-grammar.md): patterns are ordinary expressions in unification positions) were both landed language with near-zero adoption in the corpus. A mechanical census — output variables bound in one call and read exactly once more — found roughly 72 candidates in `docs/demo.mnt` and 170 in `docs/glossary.mnt`:
+The splat `@` ([ADR-0013](0013-splat-desugaring.md)) and the pattern-in-output-slot form ([ADR-0031](0031-pattern-matching-grammar.md): patterns are ordinary expressions in unification positions) were both landed language with near-zero adoption in the corpus. A mechanical census — output variables bound in one call and read exactly once more — found roughly 72 candidates in `docs/demo.mnt` and 170 in `docs/glossary.mnt`; the pass this ADR records converted about 230 sites across both files.
 
 ```
 float.floor(snap, px / s + 0.5)

@@ -2063,30 +2063,8 @@ demo.inspector(
         end
     end
 
-    test()::
-        test.screen(screen, board, 136.0, 256.0)
-        uuid.now(home)
-        uuid.now(elsewhere)
-        uuid.now(shape)
-        uuid.now(insp)
-        db.retract(_, [[screen, ui.screen.board(), board], [screen, ui.screen.origin(), point(0.0, 0.0)]])
-        db.transact(_, [
-            [screen, ui.screen.board(), elsewhere]
-            [screen, ui.screen.origin(), point(12.0, 34.0)]
-            [screen, ui.screen.history(), [[home], 0]]
-            [elsewhere, demo.board.label(), "away"]
-            [home, demo.board.label(), "home"]
-            [insp, ui.morph.view(), demo.inspector()]
-            [insp, ui.morph.position(), point(336.0, 8.0)]
-            [insp, ui.morph.size(), size(136.0, 262.0)]
-            [insp, ui.morph.parent(), screen]
-            [insp, demo.inspector.home(), home]
-            [shape, ui.morph.view(), demo.shape()]
-            [shape, ui.morph.position(), point(112.0, 134.0)]
-            [shape, ui.morph.size(), size(96.0, 40.0)]
-            [shape, ui.morph.parent(), elsewhere]
-            [shape, ui.morph.value(), "alpha"]
-        ])
+    test("the ladder renders the fixed tiers in browse")::
+        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
         test.ok(demo.inspector.extra(demo.inspector.home()))
         apply([tree, insp], rclause)
@@ -2134,12 +2112,21 @@ demo.inspector(
         test.eq(ui.button.mini.style.disabled(), fstyle)
         ui.section(pickprops0, _) = pick1
         test.fail(map.get(ok(anycap0), pickprops0, ui.section.capture()))
+    end
+
+    test("the moved gesture places, no-op-suppressed")::
+        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
         test.deliver(insp, ui.event.moved(ui.position(360.0, 20.0)))
         db.datom(ui.morph.position(insp, here))
         test.eq(here, point(360.0, 20.0))
         test.deliver(insp, ui.event.moved(ui.position(360.0, 20.0)))
         db.datom(ui.morph.position(insp, unmoved))
         test.eq(unmoved, point(360.0, 20.0))
+    end
+
+    test("select mode arms the palette and disarms the actions")::
+        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        db.datom(demo.inspector(), ui.view.render(), rclause)
         test.deliver(insp, ui.event.click(ui.position(10.0, 4.0)))
         test.fail(db.datom(ui.screen.mode(screen, _)))
         test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
@@ -2177,6 +2164,12 @@ demo.inspector(
         test.fail(map.get(ok(anycap3), editprops2, ui.section.capture()))
         ui.section(pickprops, _) = pick
         test.fail(map.get(ok(anycap4), pickprops, ui.section.capture()))
+    end
+
+    test("the morph tier presents the selection")::
+        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        db.datom(demo.inspector(), ui.view.render(), rclause)
+        test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
         db.command.execute(_, ui.screen.select(screen, shape))
         apply([tree3, insp], rclause)
         ui.section(_, kids3) = tree3
@@ -2216,22 +2209,28 @@ demo.inspector(
         ui.section(_, pick_kids) = pick2
         pick_kids = [_, ptext]
         ui.text(_, "pick") = ptext
+    end
+
+    test("pick and put re-parent across the origin")::
+        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
+        db.command.execute(_, ui.screen.select(screen, shape))
         test.deliver(insp, ui.event.click(ui.position(28.0, 246.0)))
         db.datom(ui.morph.parent(shape, mounted_on))
         test.eq(mounted_on, screen)
         db.datom(ui.morph.position(shape, mounted_at))
         test.eq(mounted_at, point(100.0, 100.0))
-        apply([tree4, insp], rclause)
-        ui.section(_, kids4) = tree4
-        kids4 = [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, pick3, _, _]
-        ui.section(_, pick_kids3) = pick3
-        pick_kids3 = [_, ptext3]
-        ui.text(_, "put") = ptext3
         test.deliver(insp, ui.event.click(ui.position(28.0, 246.0)))
         db.datom(ui.morph.parent(shape, grounded_on))
         test.eq(grounded_on, elsewhere)
         db.datom(ui.morph.position(shape, grounded_at))
         test.eq(grounded_at, point(112.0, 134.0))
+    end
+
+    test("copy mounts on the screen converted and selected; close retracts both")::
+        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
+        db.command.execute(_, ui.screen.select(screen, shape))
         // the copy mounts on the screen: converted across the flip
         // (112-12, 134-34) then offset (+12, +12), and selected
         test.deliver(insp, ui.event.click(ui.position(60.0, 246.0)))
@@ -2244,14 +2243,11 @@ demo.inspector(
         test.deliver(insp, ui.event.click(ui.position(100.0, 246.0)))
         test.fail(db.datom(ui.morph.value(the_copy, _)))
         test.fail(db.datom(ui.screen.selected(screen, _)))
-        test.deliver(insp, ui.event.click(ui.position(30.0, 32.0)))
-        test.ok(db.datom(ui.screen.mode(screen, ui.screen.mode.browse())))
-        // A damaged selection degrades, it does not kill the palette: a
-        // morph with a value but no position/size/view renders "?" lines
-        // and keeps the actions enabled -- the fallback convention the old
-        // pick line carried, now per-line (ADR-0070 decision 9). The
-        // selection also stays visible in browse: displayed, not hidden
-        // (ADR-0083 decision 3).
+    end
+
+    test("a damaged selection degrades per line, not per palette")::
+        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        db.datom(ui.view.render(demo.inspector(), rclause))
         test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
         uuid.now(ghost)
         db.transact(_, [
@@ -2292,6 +2288,18 @@ demo.inspector(
         test.eq("x ?", txt_x5)
         ui.text(_, txt_w5) = g25
         test.eq("w ?", txt_w5)
+    end
+
+    test("browse displays the stale selection and keeps the actions live")::
+        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        db.datom(demo.inspector(), ui.view.render(), rclause)
+        test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
+        uuid.now(ghost)
+        db.transact(_, [
+            [ghost, ui.morph.parent(), elsewhere]
+            [ghost, ui.morph.value(), "ghost"]
+        ])
+        db.command.execute(_, ui.screen.select(screen, ghost))
         // browse disarms nothing: the stale selection's presentation still
         // renders and the actions stay live on it -- the pane acts on
         // exactly the selection it displays, whatever the mode (ADR-0085
@@ -2328,8 +2336,7 @@ demo.inspector(
         test.eq("data: \"ghost\"", txt_d6)
         ui.section(editprops6, _) = edit6
         test.ok(map.get(ok(anycap6), editprops6, ui.section.capture()))
-        // back to select for the walkthrough: its handoff needs a mode to
-        // retract -- and the browse close's execution pins through the
+        // back to select for the close: its execution pins through the
         // driver's delivery path (the runtime test); the headless apply
         // here pins the activeness half
         test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
@@ -2337,11 +2344,15 @@ demo.inspector(
         db.command.execute(_, demo.morph.close(ghost))
         test.fail(db.datom(ui.screen.selected(screen, _)))
         test.fail(db.datom(ui.morph.value(ghost, _)))
-        // the create walkthrough: the value gesture mounts a fresh editor
-        // morph on the screen, selects it, and hands off to browse -- in
-        // select mode the handoff IS the gesture (select masks view-bound
-        // events); the create tier is mode-independent now, and the handoff
-        // retracts whatever mode holds (ADR-0083 decision 3)
+    end
+
+    test("the create gesture mounts an editor and hands off to browse")::
+        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        // the value gesture mounts a fresh editor morph on the screen,
+        // selects it, and hands off to browse -- in select mode the handoff
+        // IS the gesture (select masks view-bound events); the create tier
+        // is mode-independent now, and the handoff retracts whatever mode
+        // holds (ADR-0083 decision 3)
         test.deliver(insp, ui.event.click(ui.position(30.0, 106.0)))
         test.fail(db.datom(ui.screen.mode(screen, _)))
         db.datom(ui.screen.selected(screen, fresh))
@@ -2351,6 +2362,10 @@ demo.inspector(
         test.eq(size(260.0, 22.0), size(fw, fh))
         test.deliver(insp, ui.event.click(ui.position(30.0, 32.0)))
         test.ok(db.datom(ui.screen.mode(screen, ui.screen.mode.browse())))
+    end
+
+    test("the nav tier walks history, disabled at the ends")::
+        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
         test.fail(test.deliver(insp, ui.event.click(ui.position(70.0, 78.0))))
         db.datom(ui.screen.board(screen, noback))
         test.eq(noback, elsewhere)
@@ -2372,6 +2387,50 @@ demo.inspector(
         test.eq(point(0.0, 0.0), at)
     end
 )
+
+// Refs: adr/0064-test-runner-rollback.md (ADR-0064); adr/0118-test-factoring.md (ADR-0118)
+demo.test.inspector.world(
+    db.id("01a25cda-fedd-7106-b6e7-c030e4a1f923")
+    db.doc([
+        text.para([
+            "The inspector tests' fixture: ",
+            text.code("demo.test.inspector.world(screen, home, elsewhere, shape, insp)"),
+            " mints the fixture screen (480x280, presenting a panned-away board labeled \"away\"), the home board, the inspector chrome at ",
+            text.code("point(336.0, 8.0)"),
+            " with its home extra data, and one shape morph (\"alpha\", 96x40 at ",
+            text.code("point(112.0, 134.0)"),
+            " on the away board). The interaction behaviors re-stage it per described test (ADR-0118: the runner's rollback makes the shared fixture free)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [screen, home, elsewhere, shape, insp]::
+        test.screen(screen, board, 136.0, 256.0)
+        uuid.now(home)
+        uuid.now(elsewhere)
+        uuid.now(shape)
+        uuid.now(insp)
+        db.retract(_, [[screen, ui.screen.board(), board], [screen, ui.screen.origin(), point(0.0, 0.0)]])
+        db.transact(_, [
+            [screen, ui.screen.board(), elsewhere]
+            [screen, ui.screen.origin(), point(12.0, 34.0)]
+            [screen, ui.screen.history(), [[home], 0]]
+            [elsewhere, demo.board.label(), "away"]
+            [home, demo.board.label(), "home"]
+            [insp, ui.morph.view(), demo.inspector()]
+            [insp, ui.morph.position(), point(336.0, 8.0)]
+            [insp, ui.morph.size(), size(136.0, 262.0)]
+            [insp, ui.morph.parent(), screen]
+            [insp, demo.inspector.home(), home]
+            [shape, ui.morph.view(), demo.shape()]
+            [shape, ui.morph.position(), point(112.0, 134.0)]
+            [shape, ui.morph.size(), size(96.0, 40.0)]
+            [shape, ui.morph.parent(), elsewhere]
+            [shape, ui.morph.value(), "alpha"]
+        ])
+    end
+)
+
 
 demo.gallery(
     db.id("01a20a17-7f8c-7667-8b7c-b586d864c1dd")
@@ -5677,7 +5736,60 @@ demo.character.editor.drag.move(
         end
     end
 
-    test()::
+    test("the advance caret's drag snaps to whole font pixels, no-op-suppressed")::
+        demo.test.character.editor.world(m, ch)
+        db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.width()))
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(42.0, 10.0), 8))
+        db.datom(ui.font.character.width(ch, w))
+        test.eq(w, 5)
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(44.0, 10.0), 8))
+        db.datom(ui.font.character.width(ch, w2))
+        test.eq(w2, 6)
+    end
+
+    test("the bearing caret's drag may pull the bitmap left of the pen")::
+        demo.test.character.editor.world(m, ch)
+        db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.bearing()))
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(6.0, 10.0), 8))
+        db.datom(ui.font.character.offset(ch, o1))
+        test.eq(o1, [1, 7])
+    end
+
+    test("the baseline caret's drag clamps at the ascent")::
+        demo.test.character.editor.world(m, ch)
+        db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.baseline()))
+        // the baseline clamps at the ascent: 62 snaps to 8 font pixels
+        // below the top, 12 to 2, 100 past the clamp
+        db.datom(ui.font.instance.ascent(font.headline.regular(), asc))
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(10.0, 62.0), 8))
+        db.datom(ui.font.character.offset(ch, o2))
+        test.eq(o2, [0, asc - 8])
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(10.0, 12.0), 8))
+        db.datom(ui.font.character.offset(ch, o3))
+        test.eq(o3, [0, asc - 2])
+        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(10.0, 100.0), 8))
+db.datom(ui.font.character.offset(ch, o4))
+        test.eq(o4, [0, 0])
+    end
+)
+
+// Refs: adr/0064-test-runner-rollback.md (ADR-0064); adr/0118-test-factoring.md (ADR-0118)
+demo.test.character.editor.world(
+    db.id("01a25cda-fedd-7106-b6e7-c031e7a33c58")
+    db.doc([
+        text.para([
+            "The character editor tests' fixture: ",
+            text.code("demo.test.character.editor.world(m, ch)"),
+            " mints an editor morph over a synthetic glyph -- codepoint 9, width 5, offset ",
+            text.code("[0, 7]"),
+            ", a 2x8 mono1 bitmap -- at zoom 8. The drag tests re-stage it per behavior (ADR-0118: the runner's rollback makes the shared fixture free); the glyph is fabricated rather than ",
+            text.link(font.glyph()),
+            "-resolved so the drag arithmetic pins against known metrics."
+        ])
+    ])
+    db.schema(predicate())
+
+    [m, ch]::
         uuid.now(m)
         uuid.now(ch)
         db.transact(_, [
@@ -5693,30 +5805,7 @@ demo.character.editor.drag.move(
             [ch, bitmap.encoding(), bitmap.encoding.mono1()]
             [ch, bitmap.data(), $C0_C0]
         ])
-        db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.width()))
-        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(42.0, 10.0), 8))
-        db.datom(ui.font.character.width(ch, w))
-        test.eq(w, 5)
-        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(44.0, 10.0), 8))
-        db.datom(ui.font.character.width(ch, w2))
-        test.eq(w2, 6)
-        db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.bearing()))
-        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(6.0, 10.0), 8))
-        db.datom(ui.font.character.offset(ch, o1))
-        test.eq(o1, [1, 7])
-        db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.baseline()))
-        // the baseline clamps at the ascent: 62 snaps to 8 font pixels
-        // below the top, 12 to 2, 100 past the clamp
-        db.datom(ui.font.instance.ascent(font.headline.regular(), asc))
-        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(10.0, 62.0), 8))
-        db.datom(ui.font.character.offset(ch, o2))
-        test.eq(o2, [1, asc - 8])
-        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(10.0, 12.0), 8))
-        db.datom(ui.font.character.offset(ch, o3))
-        test.eq(o3, [1, asc - 2])
-        db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(10.0, 100.0), 8))
-        db.datom(ui.font.character.offset(ch, o4))
-        test.eq(o4, [1, 0])
+>>>>>>> conflict 8 of 8 ends
     end
 )
 

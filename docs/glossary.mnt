@@ -3069,32 +3069,21 @@ db.entity.editor.submit(
         end
     end
 
-    test()::
-        uuid.now(subject)
-        uuid.now(editor)
-        db.transact(_, [
-            [subject, db.ident(), "subject"]
-            [subject, ui.morph.value(), "alpha"]
-            [subject, ui.morph.view(), db.entity()]
-            [subject, ui.morph.position(), point(12.0, 34.0)]
-            [subject, ui.morph.size(), size(96.0, 40.0)]
-            [subject, ui.morph.parent(), value()]
-        ])
-        db.transact(_, [
-            [editor, ui.morph.value(), subject]
-            [editor, ui.morph.view(), db.entity.editor()]
-            [editor, ui.morph.size(), size(320.0, 164.0)]
-        ])
-        // the untouched save: the derived rows parse to the subject's own
-        // datoms -- the datom moves empty; the disposal still commits, and
-        // the frame resizes to the committed row count (6 datoms: db.id row
-        // + 6*20 + bar)
+    test("the untouched save commits the disposal and nothing else")::
+        db.entity.editor.fixture(subject, editor)
+        // the derived rows parse to the subject's own datoms -- the datom
+        // moves empty; the disposal still commits, and the frame resizes
+        // to the committed row count (6 datoms: db.id row + 6*20 + bar)
         db.command.execute(_, db.entity.editor.submit(editor))
         test.fail(db.datom(db.entity.editor.rows(editor, _)))
         db.datom(ui.morph.size(editor, size(we, he)))
         test.eq(164.0, he)
-        // the workflow's edit: re-point the view row, add a label row -- the
-        // unnamed attrs (value, position, size, parent) untouched
+    end
+
+    test("the workflow's edit commits the spelled rows, unnamed attrs untouched")::
+        db.entity.editor.fixture(subject, editor)
+        // re-point the view row, add a label row -- the unnamed attrs
+        // (value, position, size, parent) untouched
         db.command.execute(_, db.entity.editor.edit(editor, [
             ["ui.morph.view(db.command())", 0, 0]
             ["db.command.label(\"Home\")", 0, 0]
@@ -3104,9 +3093,19 @@ db.entity.editor.submit(
         test.ok(db.datom(db.command.label(subject, "Home")))
         test.ok(db.datom(ui.morph.value(subject, "alpha")))
         test.ok(db.datom(ui.morph.position(subject, point(12.0, 34.0))))
-        // set-replace: card-many -- ui.screen.hidden (one datom per hidden
-        // layer, card-many, no schema membership): spell two members, then
-        // one -- the unspelled member retracts, the survivor stands
+    end
+
+    test("card-many attrs set-replace: the unspelled member retracts")::
+        db.entity.editor.fixture(subject, editor)
+        db.command.execute(_, db.entity.editor.edit(editor, [
+            ["ui.morph.view(db.command())", 0, 0]
+            ["db.command.label(\"Home\")", 0, 0]
+        ], 1))
+        db.command.execute(_, db.entity.editor.submit(editor))
+        // ui.screen.hidden (one datom per hidden layer, card-many, no
+        // schema membership): spell two members, then one -- the unspelled
+        // member retracts, the survivor stands
+>>>>>>> conflict 1 of 4 ends
         db.command.execute(_, db.entity.editor.edit(editor, [
             ["ui.screen.hidden(ui.screen.layer.board())", 0, 0]
             ["ui.screen.hidden(ui.screen.layer.chrome())", 0, 0]
@@ -3123,8 +3122,22 @@ db.entity.editor.submit(
         // the untouched rule: the first save's label and view survive
         test.ok(db.datom(db.command.label(subject, "Home")))
         test.ok(db.datom(ui.morph.view(subject, db.command())))
-        // a parse failure: the error recorded, the edit state KEPT, nothing
-        // committed -- the frame grows the error band
+    end
+
+    test("a parse failure keeps the edit state and commits nothing")::
+        db.entity.editor.fixture(subject, editor)
+        db.command.execute(_, db.entity.editor.edit(editor, [
+            ["ui.morph.view(db.command())", 0, 0]
+            ["db.command.label(\"Home\")", 0, 0]
+        ], 1))
+        db.command.execute(_, db.entity.editor.submit(editor))
+        db.command.execute(_, db.entity.editor.edit(editor, [
+            ["ui.screen.hidden(ui.screen.layer.chrome())", 0, 0]
+        ], 0))
+        db.command.execute(_, db.entity.editor.submit(editor))
+        // the error recorded, the edit state KEPT, nothing committed --
+        // the frame grows the error band
+>>>>>>> conflict 2 of 4 ends
         db.command.execute(_, db.entity.editor.edit(editor, [
             ["ui.morph.view(db.entity())", 0, 0]
             ["foo(", 0, 0]
@@ -3135,7 +3148,10 @@ db.entity.editor.submit(
         test.fail(db.datom(ui.morph.view(subject, db.entity())))
         db.datom(ui.morph.size(editor, size(w5, h5)))
         test.eq(222.0, h5)
-        // a non-box row declines: the execute throws, the catch records
+    end
+
+    test("a non-box row declines through the reject")::
+        db.entity.editor.fixture(subject, editor)
         db.command.execute(_, db.entity.editor.edit(editor, [["42", 0, 0]], 0))
         catch(db.error(err)::
             db.command.execute(_, db.entity.editor.reject(editor, err))
@@ -3143,7 +3159,26 @@ db.entity.editor.submit(
             db.command.execute(_, db.entity.editor.submit(editor))
         ])
         test.ok(db.datom(db.entity.editor.error(editor, _)))
-        // recovery: a clean save retracts the error, disposes the edit
+    end
+
+    test("a clean save retracts the error, disposes, resizes")::
+        db.entity.editor.fixture(subject, editor)
+        db.command.execute(_, db.entity.editor.edit(editor, [
+            ["ui.morph.view(db.command())", 0, 0]
+            ["db.command.label(\"Home\")", 0, 0]
+        ], 1))
+        db.command.execute(_, db.entity.editor.submit(editor))
+        db.command.execute(_, db.entity.editor.edit(editor, [
+            ["ui.screen.hidden(ui.screen.layer.chrome())", 0, 0]
+        ], 0))
+        db.command.execute(_, db.entity.editor.submit(editor))
+        db.command.execute(_, db.entity.editor.edit(editor, [
+            ["ui.morph.view(db.entity())", 0, 0]
+            ["foo(", 0, 0]
+        ], 1))
+        db.command.execute(_, db.entity.editor.submit(editor))
+        // recovery: the clean save retracts the error, disposes the edit
+>>>>>>> conflict 3 of 4 ends
         // state, and resizes to the committed row count -- the subject
         // carries 8 datoms here (ident, value, view, position, size,
         // parent, label, the surviving hidden layer)
@@ -3154,15 +3189,29 @@ db.entity.editor.submit(
         test.ok(db.datom(ui.morph.view(subject, db.entity())))
         db.datom(ui.morph.size(editor, size(w6, h6)))
         test.eq(204.0, h6)
-        // the blank-row deletion: a blank row at a derived position
-        // retracts the datom its position names (the rows.of
-        // correspondence). The full derivation re-spelled, row 0 blanked
-        // -- the first datom retracts, the other seven survive.
+    end
+
+    test("the blank-row deletion retracts the datom its position names")::
+        db.entity.editor.fixture(subject, editor)
+        db.command.execute(_, db.entity.editor.edit(editor, [
+            ["ui.morph.view(db.command())", 0, 0]
+            ["db.command.label(\"Home\")", 0, 0]
+        ], 1))
+        db.command.execute(_, db.entity.editor.submit(editor))
+        db.command.execute(_, db.entity.editor.edit(editor, [
+            ["ui.screen.hidden(ui.screen.layer.chrome())", 0, 0]
+        ], 0))
+        db.command.execute(_, db.entity.editor.submit(editor))
+        db.command.execute(_, db.entity.editor.edit(editor, [["ui.morph.view(db.entity())", 0, 0]], 0))
+        db.command.execute(_, db.entity.editor.submit(editor))
+        // a blank row at a derived position retracts the datom its
+        // position names (the rows.of correspondence). The full
+        // derivation re-spelled, row 0 blanked -- the first datom
+        // retracts, the other seven survive.
         pairs = [[a, v] for db.datom(subject, a, v)]
-        list.length(m_before, pairs)
         rows_full = [
             [buf, 0, 0]
-            for range.to(i, 0, m_before)
+            for range.to(i, 0, @list.length(pairs))
             , list.at(pair, pairs, i)
             , [a, v] = pair
             , box(b, a, [v])
@@ -3170,7 +3219,7 @@ db.entity.editor.submit(
         ]
         rows_blank0 = [
             nrow
-            for range.to(i, 0, m_before)
+            for range.to(i, 0, @list.length(pairs))
             , list.at(row, rows_full, i)
             , try i = 0
               then nrow = ["", 0, 0]
@@ -3181,18 +3230,25 @@ db.entity.editor.submit(
         db.command.execute(_, db.entity.editor.submit(editor))
         [a0, v0] = @list.at(pairs, 0)
         test.fail(db.datom(subject, a0, v0))
-        list.length(m_after_pairs, [[a, v] for db.datom(subject, a, v)])
-        test.eq(m_after_pairs, 7)
-        // the added-and-abandoned blank: add appends one row past the
-        // derivation -- save drops it and commits nothing
+        test.eq(@list.length([[a, v] for db.datom(subject, a, v)]), 7)
+    end
+
+    test("the added-and-abandoned blank row commits nothing")::
+        db.entity.editor.fixture(subject, editor)
+        // add appends one row past the derivation -- save drops it and
+        // commits nothing
         db.command.execute(_, db.entity.editor.add(editor))
         db.command.execute(_, db.entity.editor.submit(editor))
-        list.length(m_kept_pairs, [[a, v] for db.datom(subject, a, v)])
-        test.eq(m_kept_pairs, 7)
+        test.eq(@list.length([[a, v] for db.datom(subject, a, v)]), 6)
         test.fail(db.datom(db.entity.editor.rows(editor, _)))
-        // the requiredness rejection: retracting a required attr of a real
-        // schema member throws db.error.constraint from the base handler;
-        // the transaction commits nothing, the edit state stands
+    end
+
+    test("the requiredness rejection commits nothing")::
+        db.entity.editor.fixture(subject, editor)
+        // retracting a required attr of a real schema member throws
+        // db.error.constraint from the base handler; the transaction
+        // commits nothing, the edit state stands
+>>>>>>> conflict 4 of 4 ends
         uuid.now(board)
         uuid.now(real)
         db.transact(_, [
@@ -3217,6 +3273,49 @@ db.entity.editor.submit(
         // the transaction committed nothing: the size stands, the error stands
         test.ok(db.datom(ui.morph.size(real, size(96.0, 16.0))))
         test.ok(db.datom(db.entity.editor.error(editor, _)))
+    end
+)
+
+// Refs: adr/0064-test-runner-rollback.md (ADR-0064); adr/0118-test-factoring.md (ADR-0118)
+db.entity.editor.fixture(
+    db.id("01a25cdc-325b-7360-a697-974321cf97d8")
+    db.doc([
+        text.para([
+            "The entity editor tests' fixture: ",
+            text.code("db.entity.editor.fixture(subject, editor)"),
+            " mints the subject (named ",
+            text.code("\"subject\""),
+            ", valued ",
+            text.code("\"alpha\""),
+            ", viewed by ",
+            text.link(db.entity()),
+            ", 96x40 at ",
+            text.code("point(12.0, 34.0)"),
+            " under ",
+            text.code("value()"),
+            ") and the editor morph over it at ",
+            text.code("size(320.0, 164.0)"),
+            " -- the state the submit behaviors re-stage per described test (ADR-0118: the runner's rollback makes the shared fixture free)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [subject, editor]::
+        uuid.now(subject)
+        uuid.now(editor)
+        db.transact(_, [
+            [subject, db.ident(), "subject"]
+            [subject, ui.morph.value(), "alpha"]
+            [subject, ui.morph.view(), db.entity()]
+            [subject, ui.morph.position(), point(12.0, 34.0)]
+            [subject, ui.morph.size(), size(96.0, 40.0)]
+            [subject, ui.morph.parent(), value()]
+        ])
+        db.transact(_, [
+            [editor, ui.morph.value(), subject]
+            [editor, ui.morph.view(), db.entity.editor()]
+            [editor, ui.morph.size(), size(320.0, 164.0)]
+        ])
     end
 )
 

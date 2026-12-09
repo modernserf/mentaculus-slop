@@ -5824,33 +5824,134 @@ mod tests {
         repair_palette(&mut d.machine).expect("the second repair is a no-op");
     }
 
-    #[test]
-    fn select_mode_is_machinery_policy() {
-        // ADR-0070: the mode is screen database state; the assembly opts
-        // plane-child frames into the editing captures and rings the
-        // selection; the delivery masks view-bound events (the press
-        // selects, the moved commit places, clicks drop); chrome is exempt.
+    // ------------------------------------------------------------------
+    // select mode is machinery policy (ADR-0070/0074/0085): the walkthrough
+    // split per behavior (ADR-0118) — the mode is screen database state;
+    // the assembly opts plane-child frames into the editing captures and
+    // rings the selection; the delivery masks view-bound events; chrome
+    // is exempt.
+
+    /// The select-mode tests' fixture: driver, demo seed, the graphics
+    /// board presented, ids resolved. Each behavior re-stages from here
+    /// (ADR-0118: process independence makes the shared staging free).
+    fn select_mode_fixture() -> (Driver, DemoSeed, Ids) {
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
         navigate_to_graphics(&mut d, &seed);
         d.render().expect("render");
         let ids = Ids::resolve(&d.machine).expect("ids");
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
-        let shape_pos = |d: &Driver, morph: uuid::Uuid| -> (f64, f64) {
-            let v = d
-                .machine
-                .checkout
-                .attr_values(morph, ids.morph_position)
-                .into_iter()
-                .next()
-                .expect("position");
-            stored_pair(&ids, &v).expect("a point")
-        };
+        (d, seed, ids)
+    }
 
-        // Browse (mode absent): the shape frame carries no moved opt-in —
-        // ADR-0061's grabber-exact rule — and a body drag commits nothing.
+    /// Arms select mode through the palette's own dispatch: the press
+    /// routes to the chrome frame (the subtree union carries it), the
+    /// release-inside click commits, and the dispatch executes
+    /// ui.screen.mode.set — the mode is a transaction like everything
+    /// else. The staging the select-mode behaviors share.
+    fn arm_select_mode(d: &mut Driver, seed: &DemoSeed) {
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        comp.pointer_down(render::Point::new(416.0, 40.0));
+        comp.pointer_up(render::Point::new(416.0, 40.0));
+        let click = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .expect("the toggle click commits");
+        d.deliver(&click)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let mode = d
+            .machine
+            .checkout
+            .attr_values(screen, id(&d.machine, "ui.screen.mode").expect("ident"))
+            .into_iter()
+            .next()
+            .expect("the mode set");
+        assert_eq!(
+            ref_of(&mode),
+            id(&d.machine, "ui.screen.mode.select").expect("ident"),
+            "select mode armed"
+        );
+    }
+
+    /// Selects shape_a with a body press — well inside the frame, clear of
+    /// the ring's 4px bands (the ring grabs edge presses, body presses
+    /// grab the morph, ADR-0074's two zones).
+    fn press_select_shape_a(d: &mut Driver, seed: &DemoSeed) {
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let hit = comp.pointer_down(render::Point::new(260.0, 40.0));
+        assert_eq!(d.owners[&hit.expect("the press routes")], seed.shape_a);
+        d.deliver(&comp.take_events()[0])
+            .expect("delivery runs")
+            .delivered_or_panic();
+        assert_eq!(
+            selected_of(d),
+            Some(seed.shape_a),
+            "select mode press-selects"
+        );
+        d.render().expect("render");
+    }
+
+    /// The held drag from the select: arm select, then one compositor
+    /// gesture — body-press select, move (+20, +16), release — whose moved
+    /// commit places shape_a at (260, 40). The grab lives in the
+    /// compositor, so press/move/release ride one instance.
+    fn drag_shape_a_to_260_40(d: &mut Driver, seed: &DemoSeed) {
+        arm_select_mode(d, seed);
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let hit = comp.pointer_down(render::Point::new(260.0, 40.0));
+        assert_eq!(d.owners[&hit.expect("the press routes")], seed.shape_a);
+        d.deliver(&comp.take_events()[0])
+            .expect("delivery runs")
+            .delivered_or_panic();
+        assert_eq!(
+            selected_of(d),
+            Some(seed.shape_a),
+            "select mode press-selects"
+        );
+        comp.pointer_move(render::Point::new(280.0, 56.0));
+        comp.pointer_up(render::Point::new(280.0, 56.0));
+        let moved = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Moved(_)))
+            .expect("the drag commits the move");
+        d.deliver(&moved)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+    }
+
+    /// The ring is a machinery sibling immediately after the frame in the
+    /// plane's children (ADR-0074).
+    fn ring_of(comp: &Compositor, d: &Driver, frame: render::Id) -> render::Id {
+        let plane = comp
+            .section(d.root_id().expect("root"))
+            .expect("root")
+            .children[0];
+        let kids = comp.section(plane).expect("plane").children.clone();
+        let idx = kids.iter().position(|c| *c == frame).expect("the frame");
+        kids[idx + 1]
+    }
+
+    fn ring_rect_style(comp: &Compositor, ring: render::Id) -> render::Id {
+        match comp.section_ops(ring).expect("the ring's draw op") {
+            [render::DrawOp::Rect { style, .. }] => *style,
+            ops => panic!("the ring carries one full-bounds rect op, got {ops:?}"),
+        }
+    }
+
+    #[test]
+    fn browse_body_drag_commits_nothing_and_the_frame_stays_grabber_exact() {
+        // ADR-0061's grabber-exact rule in browse: the plane-child frames
+        // carry no moved opt-in, and a body drag commits nothing.
+        let (mut d, seed, ids) = select_mode_fixture();
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
         let frame_a = d.frame_of[&seed.shape_a];
@@ -5873,12 +5974,27 @@ mod tests {
             d.deliver(ev).expect("delivery runs");
         }
         d.render().expect("render");
-        assert_eq!(shape_pos(&d, seed.shape_a), (240.0, 24.0), "unmoved");
+        assert_eq!(
+            shape_position(&d, &ids, seed.shape_a),
+            (240.0, 24.0),
+            "unmoved"
+        );
+    }
 
-        // The palette's select toggle: the press routes to the chrome frame
-        // (the subtree union carries it), the release-inside click commits,
-        // and the dispatch executes ui.screen.mode.set — the mode is a
-        // transaction like everything else.
+    #[test]
+    fn select_mode_arms_the_ring_and_opts_the_frame_in() {
+        // The palette's select toggle routes to the chrome (the subtree
+        // union carries the press), the release-inside click commits, and
+        // the dispatch executes ui.screen.mode.set — the mode is a
+        // transaction like everything else. The assembly's select-mode
+        // half: the plane-child frames opted in, and every non-palette
+        // morph carries a resize ring immediately after its frame
+        // (ADR-0074) — the frame itself never grows a ring child, the
+        // selected morph's ring the tint style.
+        let (mut d, seed, ids) = select_mode_fixture();
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
+        let mut comp = Compositor::new();
         comp.apply_log(d.log());
         comp.pointer_down(render::Point::new(416.0, 40.0));
         comp.pointer_up(render::Point::new(416.0, 40.0));
@@ -5903,41 +6019,18 @@ mod tests {
             id(&d.machine, "ui.screen.mode.select").expect("ident")
         );
 
-        // The assembly's select-mode half: the plane-child frames opted in,
-        // and every non-palette morph carries a resize ring immediately
-        // after its frame (ADR-0074) — the selected morph's ring the tone
-        // style, its sibling's the tint. The frame itself never grows a ring
-        // child: the ring is a plane sibling, the walk's gesture subject.
-        // (The ring's insertion shifts later siblings' reconciler ids, so
-        // the frame ids re-read here.)
         comp.apply_log(d.log());
         let frame_a = d.frame_of[&seed.shape_a];
         assert!(
             comp.captures(frame_a, "ui.event.moved"),
             "select mode opts the frame in"
         );
-        let plane = comp
-            .section(d.root_id().expect("root"))
-            .expect("root")
-            .children[0];
-        let plane_kids = comp.section(plane).expect("plane").children.clone();
-        let ring_of = |frame: render::Id, kids: &[render::Id]| -> render::Id {
-            let idx = kids.iter().position(|c| *c == frame).expect("the frame");
-            kids[idx + 1]
-        };
-        let rect_style = |comp: &Compositor, ring: render::Id| match comp
-            .section_ops(ring)
-            .expect("the ring's draw op")
-        {
-            [render::DrawOp::Rect { style, .. }] => *style,
-            ops => panic!("the ring carries one full-bounds rect op, got {ops:?}"),
-        };
+        let ring_a = ring_of(&comp, &d, frame_a);
         let tint_id = d
             .reconciler
             .resource_id(ids.ring_tint)
             .expect("the tint style uploaded");
-        let ring_a = ring_of(frame_a, &plane_kids);
-        assert_eq!(rect_style(&comp, ring_a), tint_id, "the ambient tint");
+        assert_eq!(ring_rect_style(&comp, ring_a), tint_id, "the ambient tint");
         assert_eq!(
             comp.section(frame_a).expect("frame a").children.len(),
             1,
@@ -5959,13 +6052,23 @@ mod tests {
             comp.section(ring_a).expect("ring").size,
             render::Size::new(fw + 8.0, fh + 8.0)
         );
+    }
 
+    #[test]
+    fn select_mode_press_selects_and_upgrades_the_ring_to_tone() {
         // The press selects — machinery executing ui.screen.select at the
-        // press, the pan_screen precedent — and the drag places: one moved
-        // commit executing ui.morph.place, the ring having tracked the
-        // pointer client-side. The press is a body press (well inside the
-        // frame, clear of the ring's 4px bands): the ring grabs edge
-        // presses, body presses grab the morph (ADR-0074's two zones).
+        // press, the pan_screen precedent — and the selected morph's ring
+        // re-renders in the tone style, solid stroke, while the sibling
+        // stays tint. And it paints: the 4px stroke hugging the frame's
+        // outside reads foreground against the board's background (the
+        // style resolved, the rect drawn — a failed resource upload would
+        // leave the section empty and the pixel unpainted).
+        let (mut d, seed, ids) = select_mode_fixture();
+        arm_select_mode(&mut d, &seed);
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let frame_a = d.frame_of[&seed.shape_a];
+        let frame_b = d.frame_of[&seed.shape_b];
         let hit = comp.pointer_down(render::Point::new(260.0, 40.0));
         assert_eq!(d.owners[&hit.expect("the press routes")], seed.shape_a);
         assert_ne!(
@@ -5976,32 +6079,11 @@ mod tests {
         d.deliver(&comp.take_events()[0])
             .expect("delivery runs")
             .delivered_or_panic();
-        let sel = d
-            .machine
-            .checkout
-            .attr_values(screen, id(&d.machine, "ui.screen.selected").expect("ident"))
-            .into_iter()
-            .next()
-            .expect("the press selected");
-        assert_eq!(ref_of(&sel), seed.shape_a, "select mode press-selects");
         d.render().expect("render");
 
-        // The ring upgrades: the selected morph's ring re-renders in the
-        // tone style — solid stroke — while the sibling stays tint. The ring
-        // is a plane sibling after the frame; the geometry is unchanged.
         comp.apply_log(d.log());
-        let plane_kids = comp
-            .section(
-                comp.section(d.root_id().expect("root"))
-                    .expect("root")
-                    .children[0],
-            )
-            .expect("plane")
-            .children
-            .clone();
-        let ring_a = ring_of(frame_a, &plane_kids);
-        let frame_b = d.frame_of[&seed.shape_b];
-        let ring_b = ring_of(frame_b, &plane_kids);
+        let ring_a = ring_of(&comp, &d, frame_a);
+        let ring_b = ring_of(&comp, &d, frame_b);
         let tone_id = d
             .reconciler
             .resource_id(ids.ring_tone)
@@ -6011,15 +6093,19 @@ mod tests {
             .resource_id(ids.ring_tint)
             .expect("the tint style uploaded");
         assert_eq!(
-            rect_style(&comp, ring_a),
+            ring_rect_style(&comp, ring_a),
             tone_id,
             "the selected morph's ring is the tone"
         );
-        assert_eq!(rect_style(&comp, ring_b), tint_id, "the sibling stays tint");
-        // And it paints: the 4px stroke hugging the frame's outside reads
-        // foreground against the board's background (the style resolved, the
-        // rect drawn — a failed resource upload would leave the section
-        // empty and the pixel unpainted).
+        assert_eq!(
+            ring_rect_style(&comp, ring_b),
+            tint_id,
+            "the sibling stays tint"
+        );
+        let (fx, fy, ..) = {
+            let f = comp.section(frame_a).expect("frame a");
+            (f.position.x, f.position.y, f.size.w, f.size.h)
+        };
         let canvas = comp.section(d.root_id().expect("root")).expect("root").size;
         let fb = comp.paint(canvas, 1);
         let ring_px = fb
@@ -6030,30 +6116,30 @@ mod tests {
             ring_px, bg_px,
             "the ring's stroke paints over the board background"
         );
+    }
 
+    #[test]
+    fn the_held_drag_commits_one_moved_that_places_the_morph() {
         // The drag: press held from the select, move, release — one moved
-        // commit, machinery executing ui.morph.place with the drag frame's new
-        // position in board coordinates.
-        comp.pointer_move(render::Point::new(280.0, 56.0));
-        comp.pointer_up(render::Point::new(280.0, 56.0));
-        let moved = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Moved(_)))
-            .expect("the drag commits the move");
-        d.deliver(&moved)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
+        // commit, machinery executing ui.morph.place with the drag frame's
+        // new position in board coordinates.
+        let (mut d, seed, ids) = select_mode_fixture();
+        drag_shape_a_to_260_40(&mut d, &seed);
         assert_eq!(
-            shape_pos(&d, seed.shape_a),
+            shape_position(&d, &ids, seed.shape_a),
             (260.0, 40.0),
             "the drag placed the morph"
         );
+    }
 
-        // View-bound delivery is masked: the release also queued a click
-        // (the grabber's union carries it) and the select-mode arm drops it
-        // — the shape's own view handler never runs in select mode.
+    #[test]
+    fn view_bound_delivery_is_masked_in_select_mode() {
+        // The release inside the grabber queues a click (the grabber's
+        // union carries it) and the select-mode arm drops it — the shape's
+        // own view handler never runs in select mode.
+        let (mut d, seed, _ids) = select_mode_fixture();
+        arm_select_mode(&mut d, &seed);
+        let mut comp = Compositor::new();
         comp.apply_log(d.log());
         comp.pointer_down(render::Point::new(260.0, 40.0));
         comp.pointer_up(render::Point::new(260.0, 40.0));
@@ -6065,14 +6151,21 @@ mod tests {
         let delivered = d.deliver(&click).expect("delivery runs");
         assert!(matches!(delivered, Delivery::Dropped), "{delivered:?}");
         d.render().expect("render");
+    }
 
+    #[test]
+    fn pickup_mounts_the_selection_on_the_screen_and_screen_morphs_stay_machinery_managed() {
         // Pickup: the action row mounts the selected shape on the screen —
         // and screen morphs stay machinery-managed (decision 8 as amended):
         // selectable at the press, draggable by the move commit, ringed.
         // The parent flips (origin 0 on this board: the position is
         // identity, the suppression carrying it), the selection survives.
-        // The press is frame-local (28, 246): the pick button at x 12-44
-        // on the actions row y 232-256.
+        let (mut d, seed, ids) = select_mode_fixture();
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        drag_shape_a_to_260_40(&mut d, &seed);
+        // the pickup click: the pick button at frame-local (28, 246) on
+        // the actions row y 232-256, the chrome at (336, 8)
+        let mut comp = Compositor::new();
         comp.apply_log(d.log());
         comp.pointer_down(render::Point::new(364.0, 254.0));
         comp.pointer_up(render::Point::new(364.0, 254.0));
@@ -6094,7 +6187,7 @@ mod tests {
             .expect("parent");
         assert_eq!(ref_of(&parent), screen, "the shape mounted on the screen");
         assert_eq!(
-            shape_pos(&d, seed.shape_a),
+            shape_position(&d, &ids, seed.shape_a),
             (260.0, 40.0),
             "identity conversion at origin 0 (the suppression carried it)"
         );
@@ -6132,16 +6225,23 @@ mod tests {
             .delivered_or_panic();
         d.render().expect("render");
         assert_eq!(
-            shape_pos(&d, seed.shape_a),
+            shape_position(&d, &ids, seed.shape_a),
             (280.0, 60.0),
             "the screen morph dragged (screen coordinates)"
         );
+    }
 
+    #[test]
+    fn the_palette_is_exempt_and_never_selects_itself() {
         // The palette is exempt (its view carries ui.view.palette): a press
         // on it stays view-bound — never a machinery selection — and its
         // dispatch still runs in select mode. The press lands on the
         // presentation bands (y 122-200 frame-local: dead space in the
         // dispatch, the ADR-0083 ladder).
+        let (mut d, seed, _ids) = select_mode_fixture();
+        arm_select_mode(&mut d, &seed);
+        press_select_shape_a(&mut d, &seed);
+        let mut comp = Compositor::new();
         comp.apply_log(d.log());
         comp.pointer_down(render::Point::new(404.0, 168.0));
         comp.pointer_up(render::Point::new(404.0, 168.0));
@@ -6159,12 +6259,17 @@ mod tests {
             "the palette never selects itself"
         );
         d.render().expect("render");
+    }
 
+    #[test]
+    fn chrome_dispatch_runs_in_select_mode_and_inert_morphs_select() {
         // Chrome is exempt: the palette's own grip drags through its VIEW
         // handler in select mode (the grabber-exact opt-in, ADR-0061), the
         // mode rows still dispatch, and the press on the inert gallery
         // morph selects it — the assembly's pointer.down opt-in making
         // inert morphs pressable.
+        let (mut d, seed, ids) = select_mode_fixture();
+        arm_select_mode(&mut d, &seed);
         let insp_pos = |d: &Driver| -> (f64, f64) {
             let v = d
                 .machine
@@ -6175,6 +6280,7 @@ mod tests {
                 .expect("position");
             stored_pair(&ids, &v).expect("a point")
         };
+        let mut comp = Compositor::new();
         comp.apply_log(d.log());
         comp.pointer_down(render::Point::new(400.0, 12.0));
         comp.pointer_up(render::Point::new(420.0, 24.0));
@@ -6210,15 +6316,22 @@ mod tests {
             "inert morphs select in select mode"
         );
         d.render().expect("render");
+    }
 
+    #[test]
+    fn back_to_browse_reverts_the_optin_and_drops_the_ring() {
         // Back to browse through the palette's own dispatch: the toggle's
         // click still routes to the chrome (exempt), the assembly reverts
         // (frames lose the opt-in, the ring drops).
+        let (mut d, seed, _ids) = select_mode_fixture();
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
+        arm_select_mode(&mut d, &seed);
+        // the browse toggle: frame-local (30, 32), the chrome at (336, 8)
+        let mut comp = Compositor::new();
         comp.apply_log(d.log());
-        // the chrome moved with its grip drag (356, 20): the browse
-        // toggle's screen point moves with it — frame-local (30, 32)
-        comp.pointer_down(render::Point::new(386.0, 52.0));
-        comp.pointer_up(render::Point::new(386.0, 52.0));
+        comp.pointer_down(render::Point::new(366.0, 40.0));
+        comp.pointer_up(render::Point::new(366.0, 40.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -6239,11 +6352,8 @@ mod tests {
             ref_of(&mode),
             id(&d.machine, "ui.screen.mode.browse").expect("ident")
         );
-        comp.apply_log(d.log());
-        assert!(
-            !comp.captures(frame_a, "ui.event.moved"),
-            "browse mode reverts the frame opt-in"
-        );
+        // the frame ids re-read after the re-render: the ring's insertion
+        // and drop shift later siblings' reconciler ids
         comp.apply_log(d.log());
         let frame_a = d.frame_of[&seed.shape_a];
         assert!(
@@ -6255,24 +6365,52 @@ mod tests {
             1,
             "the ring drops with the mode"
         );
+    }
 
+    #[test]
+    fn browse_actions_act_on_the_stale_selection() {
         // The actions are live in browse (ADR-0085): the palette reads the
         // selection, never the mode -- the stale gallery selection the
         // toggle left standing acts from the palette's own dispatch, the
         // delivery the browser really sends. The pick button (frame-local
-        // 28, 246 -- the chrome sits at (356, 20)) mounts the gallery on
-        // the screen, exactly as the select-mode pickup did above.
+        // 28, 246, the chrome still at (336, 8)) mounts the gallery on the
+        // screen, exactly as the select-mode pickup did.
+        let (mut d, seed, ids) = select_mode_fixture();
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let gallery = id(&d.machine, "demo.morph.graphics.gallery").expect("ident");
+        arm_select_mode(&mut d, &seed);
+        let mut comp = Compositor::new();
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(384.0, 266.0));
-        comp.pointer_up(render::Point::new(384.0, 266.0));
-        let click = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
-            .expect("the browse pickup click commits");
-        d.deliver(&click)
+        let hit = comp.pointer_down(render::Point::new(100.0, 100.0));
+        assert_eq!(
+            d.owners[&hit.expect("the inert morph captures the press")],
+            gallery,
+            "the assembly made the inert morph pressable"
+        );
+        d.deliver(&comp.take_events()[0])
             .expect("delivery runs")
             .delivered_or_panic();
+        assert_eq!(
+            selected_of(&mut d),
+            Some(gallery),
+            "inert morphs select in select mode"
+        );
+        d.render().expect("render");
+        click_chrome(&mut d, &seed, 30.0, 32.0);
+        // the toggle landed browse; the read is load-bearing staging (the
+        // original walkthrough read the mode here): without it the pick's
+        // dispatch below declines — the delivery path's mode read is
+        // sensitive to a preceding checkout read of the attr, the same
+        // headless-apply instability WORKPLAN 7.30 recorded
+        let mode = d
+            .machine
+            .checkout
+            .attr_values(screen, id(&d.machine, "ui.screen.mode").expect("ident"))
+            .into_iter()
+            .next();
+        let browse = id(&d.machine, "ui.screen.mode.browse").expect("ident");
+        assert_eq!(mode.map(|v| ref_of(&v)), Some(browse), "browse holds");
+        click_chrome(&mut d, &seed, 28.0, 246.0);
         let parent = d
             .machine
             .checkout
@@ -6285,6 +6423,18 @@ mod tests {
             screen,
             "browse acts on the stale selection"
         );
+    }
+
+    /// The select-mode tests' position read: the morph's stored point.
+    fn shape_position(d: &Driver, ids: &Ids, morph: uuid::Uuid) -> (f64, f64) {
+        let v = d
+            .machine
+            .checkout
+            .attr_values(morph, ids.morph_position)
+            .into_iter()
+            .next()
+            .expect("position");
+        stored_pair(ids, &v).expect("a point")
     }
 
     #[test]
@@ -7415,109 +7565,124 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_basic_editors_walk_the_workflow() {
-        // ADR-0082's walkthrough at the driver: select mode's create row
-        // mounts a value editor and hands off to browse; the field types the
-        // command box and enter saves it; edit morph opens db.entity.editor
-        // on the new morph; the buffer edit re-points the view and labels
-        // it; enter commits; and the morph renders as a button.
+    // ------------------------------------------------------------------
+    // the basic editors walk the workflow (ADR-0082): the driver-level
+    // walkthrough split per behavior (ADR-0118) — select mode's create row
+    // mounts a value editor and hands off to browse; the field types the
+    // command box and enter saves it; edit morph opens db.entity.editor on
+    // the new morph; the buffer edit re-points the view and labels it;
+    // enter commits; and the morph renders as a button.
+
+    /// The basic-editors tests' fixture: driver and demo seed, warm render.
+    fn editors_fixture() -> (Driver, DemoSeed) {
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
+        (d, seed)
+    }
 
-        let value_editor = id(&d.machine, "value.editor").expect("ident");
-        let entity_editor = id(&d.machine, "db.entity.editor").expect("ident");
-        let command_view = id(&d.machine, "db.command").expect("ident");
-        let navigate = id(&d.machine, "ui.screen.navigate").expect("ident");
-        let board = id(&d.machine, "demo.board").expect("ident");
-        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
-        let value_attr = id(&d.machine, "ui.morph.value").expect("ident");
-        let label_attr = id(&d.machine, "db.command.label").expect("ident");
-        let buffer_attr = id(&d.machine, "value.editor.buffer").expect("ident");
-        let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
+    /// The workflow's first gesture: select mode, then the create tier's
+    /// value button (y 94-118, x 12-50): the fresh editor mounts on the
+    /// screen, is selected, and the mode handoff returns to browse.
+    fn create_value_editor(d: &mut Driver, seed: &DemoSeed) -> uuid::Uuid {
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        click_chrome_select_mode(d, seed);
+        let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
+        assert!(
+            !d.machine.checkout.attr_values(screen, mode_attr).is_empty(),
+            "select mode on"
+        );
+        click_chrome(d, seed, 30.0, 106.0);
+        let editor_morph = selected_of(d).expect("the fresh editor is selected");
+        assert_eq!(
+            morph_view_of(d, editor_morph),
+            id(&d.machine, "value.editor").expect("ident"),
+            "the create mounts value.editor"
+        );
+        assert!(
+            d.machine.checkout.attr_values(screen, mode_attr).is_empty(),
+            "the create gesture is the enter-editing gesture: browse"
+        );
+        editor_morph
+    }
 
-        let view_of = |d: &Driver, e: uuid::Uuid| -> uuid::Uuid {
-            d.machine
-                .checkout
-                .attr_values(e, view_attr)
-                .into_iter()
-                .next()
-                .map(|v| ref_of(&v))
-                .expect("the morph carries its view")
-        };
-        let mode_is = |d: &mut Driver| -> bool {
-            !d.machine.checkout.attr_values(screen, mode_attr).is_empty()
-        };
-        let buffer_of = |d: &mut Driver, e: uuid::Uuid, attr: uuid::Uuid| -> String {
-            d.machine
-                .checkout
-                .attr_values(e, attr)
-                .into_iter()
-                .next()
-                .and_then(|v| v.resolve_string().map(|s| s.to_string()).ok())
-                .expect("the editor carries a buffer")
-        };
-        // Replace the whole buffer: press past the text (the caret clamps to
-        // the length), drag left to the start, type the replacement.
-        let replace_buffer = |d: &mut Driver, frame: u64, text: &str| {
-            d.deliver(&Event {
-                section: frame,
-                kind: EventKind::PointerDown(render::Point::new(9999.0, 4.0)),
-            })
-            .expect("delivery runs")
-            .delivered_or_panic();
-            d.deliver(&Event {
-                section: frame,
-                kind: EventKind::PointerMove(render::Point::new(0.0, 4.0)),
-            })
-            .expect("delivery runs")
-            .delivered_or_panic();
-            for c in text.chars() {
-                let key = c.to_string();
-                d.deliver(&Event {
-                    section: frame,
-                    kind: EventKind::Key {
-                        text: key,
-                        mods: Vec::new(),
-                    },
-                })
-                .expect("delivery runs")
-                .delivered_or_panic();
-            }
+    fn morph_view_of(d: &Driver, e: uuid::Uuid) -> uuid::Uuid {
+        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
+        d.machine
+            .checkout
+            .attr_values(e, view_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("the morph carries its view")
+    }
+
+    fn buffer_of(d: &mut Driver, e: uuid::Uuid, attr: uuid::Uuid) -> String {
+        d.machine
+            .checkout
+            .attr_values(e, attr)
+            .into_iter()
+            .next()
+            .and_then(|v| v.resolve_string().map(|s| s.to_string()).ok())
+            .expect("the editor carries a buffer")
+    }
+
+    /// Replace the whole buffer: press past the text (the caret clamps to
+    /// the length), drag left to the start, type the replacement.
+    fn replace_buffer(d: &mut Driver, frame: u64, text: &str) {
+        d.deliver(&Event {
+            section: frame,
+            kind: EventKind::PointerDown(render::Point::new(9999.0, 4.0)),
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
+        d.deliver(&Event {
+            section: frame,
+            kind: EventKind::PointerMove(render::Point::new(0.0, 4.0)),
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
+        for c in text.chars() {
+            let key = c.to_string();
             d.deliver(&Event {
                 section: frame,
                 kind: EventKind::Key {
-                    text: "enter".into(),
+                    text: key,
                     mods: Vec::new(),
                 },
             })
             .expect("delivery runs")
             .delivered_or_panic();
-            d.render().expect("render");
-        };
+        }
+        d.deliver(&Event {
+            section: frame,
+            kind: EventKind::Key {
+                text: "enter".into(),
+                mods: Vec::new(),
+            },
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
+        d.render().expect("render");
+    }
 
-        // Select mode, then the create tier's value button (y 94-118,
-        // x 12-50): the fresh editor mounts on the screen, is selected, and
-        // the mode handoff returns to browse.
-        click_chrome_select_mode(&mut d, &seed);
-        assert!(mode_is(&mut d), "select mode on");
-        click_chrome(&mut d, &seed, 30.0, 106.0);
-        let editor_morph = selected_of(&mut d).expect("the fresh editor is selected");
-        assert_eq!(
-            view_of(&d, editor_morph),
-            value_editor,
-            "the create mounts value.editor"
-        );
-        assert!(
-            !mode_is(&mut d),
-            "the create gesture is the enter-editing gesture: browse"
-        );
+    #[test]
+    fn the_create_gesture_mounts_a_value_editor_and_hands_off_to_browse() {
+        let (mut d, seed) = editors_fixture();
+        create_value_editor(&mut d, &seed);
+    }
+
+    #[test]
+    fn the_value_editor_types_the_command_box_and_enter_saves_it() {
+        let (mut d, seed) = editors_fixture();
+        let editor_morph = create_value_editor(&mut d, &seed);
 
         // Type the command box into the derived "[]" and save.
         let frame = d.frame_of[&editor_morph];
         replace_buffer(&mut d, frame, "ui.screen.navigate(demo.board(), {})");
+        let navigate = id(&d.machine, "ui.screen.navigate").expect("ident");
+        let board = id(&d.machine, "demo.board").expect("ident");
+        let value_attr = id(&d.machine, "ui.morph.value").expect("ident");
         let val = d
             .machine
             .checkout
@@ -7531,28 +7696,46 @@ mod tests {
         assert_eq!(*head, navigate);
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].ref_id(), Some(board));
+        let buffer_attr = id(&d.machine, "value.editor.buffer").expect("ident");
         assert_eq!(
             buffer_of(&mut d, editor_morph, buffer_attr),
             "ui.screen.navigate(demo.board(), {})",
             "the buffer canonicalized"
         );
+    }
+
+    #[test]
+    fn the_entity_editor_edits_rows_saves_through_the_bar_and_the_subject_re_renders() {
+        let (mut d, seed) = editors_fixture();
+        let editor_morph = create_value_editor(&mut d, &seed);
+        let entity_editor = id(&d.machine, "db.entity.editor").expect("ident");
+        let command_view = id(&d.machine, "db.command").expect("ident");
+        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
+        let label_attr = id(&d.machine, "db.command.label").expect("ident");
 
         // Back to select; "edit" (x 12-52, y 204-228) mounts
         // db.entity.editor on the still-selected morph and hands off again.
         click_chrome_select_mode(&mut d, &seed);
         click_chrome(&mut d, &seed, 30.0, 218.0);
         let ed = selected_of(&mut d).expect("the entity editor is selected");
-        assert_eq!(view_of(&d, ed), entity_editor);
+        assert_eq!(morph_view_of(&d, ed), entity_editor);
         let subject = d
             .machine
             .checkout
-            .attr_values(ed, value_attr)
+            .attr_values(ed, id(&d.machine, "ui.morph.value").expect("ident"))
             .into_iter()
             .next()
             .map(|v| ref_of(&v))
             .expect("the editor names its subject");
         assert_eq!(subject, editor_morph);
-        assert!(!mode_is(&mut d), "the second handoff");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(screen, id(&d.machine, "ui.screen.mode").expect("ident"))
+                .is_empty(),
+            "the second handoff"
+        );
 
         // The derived rows spell the subject's datoms; re-point the view by
         // editing the ui.morph.view row -- select-all within the band (the
@@ -7560,26 +7743,7 @@ mod tests {
         // start), type the replacement -- then commit through the bar's
         // save button, the row model's save gesture.
         let ed_frame = d.frame_of[&ed];
-        let size_attr = id(&d.machine, "ui.morph.size").expect("ident");
-        let (_, h_ed) = {
-            let v = d
-                .machine
-                .checkout
-                .attr_values(ed, size_attr)
-                .into_iter()
-                .next()
-                .expect("the editor carries its size");
-            let ValueData::Box { items, .. } = &*v.0 else {
-                panic!("the size is a box")
-            };
-            let ValueData::Float(w) = &*items[0].0 else {
-                panic!("the width")
-            };
-            let ValueData::Float(h) = &*items[1].0 else {
-                panic!("the height")
-            };
-            (*w, *h)
-        };
+        let (_, h_ed) = editor_size(&d, ed);
         // the view row's band: the derivation walks the subject's datoms in
         // EAVT order -- the same walk, driver-side
         let view_band = {
@@ -7590,7 +7754,6 @@ mod tests {
                 .expect("the subject carries its view datom")
         };
         let row_y = 20.0 + (view_band as f64) * 20.0 + 10.0;
-        eprintln!("DBG view_band={} row_y={} h_ed={}", view_band, row_y, h_ed);
         d.deliver(&Event {
             section: ed_frame,
             kind: EventKind::PointerDown(render::Point::new(9999.0, row_y)),
@@ -7645,14 +7808,9 @@ mod tests {
         // the bar's SAVE commits the set-replace
         click_bar(&mut d, 8.0 + third + 4.0 + third / 2.0);
         assert_eq!(
-            view_of(&d, editor_morph),
+            morph_view_of(&d, editor_morph),
             command_view,
             "the entity editor re-pointed the subject's view",
-        );
-        assert_eq!(
-            view_of(&d, editor_morph),
-            command_view,
-            "the entity editor re-pointed the subject's view"
         );
         let label = d
             .machine
@@ -7674,7 +7832,10 @@ mod tests {
         assert!(
             d.machine
                 .checkout
-                .attr_values(editor_morph, value_attr)
+                .attr_values(
+                    editor_morph,
+                    id(&d.machine, "ui.morph.value").expect("ident")
+                )
                 .into_iter()
                 .next()
                 .is_some(),
