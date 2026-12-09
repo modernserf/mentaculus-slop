@@ -2296,8 +2296,7 @@ db.entity.row_sections(
         // form, measured in the body face
         collect_while(_, [widest, _], [0.0, rows], [st, _, st2]::
             [best, rest] = st
-            list.first(r, rest)
-            list.rest(rest2, rest)
+            list.cons(rest, r, rest2)
             [a_text, _] = r
             font.measure(aw, a_text, ui.doc.style.body())
             ord.max(best2, best, aw)
@@ -2309,8 +2308,7 @@ db.entity.row_sections(
         // count: the data lines a packed stack, the ident at the band top
         collect_while(secs, [[]], [rows], [st, sec, st2]::
             [rest] = st
-            list.first(r, rest)
-            list.rest(rest2, rest)
+            list.cons(rest, r, rest2)
             [a_text, v] = r
             string.render.pretty(pretty, v, v_w, ui.doc.style.body())
             string.split(v_lines, pretty, "\n")
@@ -4243,8 +4241,7 @@ db.query(
                 filtered,
                 n,
                 [l, item, rest]::
-                    list.first(item, l)
-                    list.rest(rest, l)
+                    list.cons(l, item, rest)
                 end
             )
         else limited = filtered
@@ -4618,9 +4615,8 @@ db.query.passes(
     db.schema(predicate())
 
     [row, filters]::
-        try list.first(f, filters)
+        try list.cons(filters, f, rest)
         then
-            list.rest(rest, filters)
             apply([row], f)
             db.query.passes(row, rest)
         else ok()
@@ -4651,8 +4647,7 @@ db.query.row_at(
     db.schema(predicate())
 
     [row, rows, y]::
-        list.first(r, rows)
-        list.rest(rest, rows)
+        list.cons(rows, r, rest)
         try y < 14.0
         then row = r
         else db.query.row_at(row, rest, y - 14.0)
@@ -4697,9 +4692,8 @@ db.query.row_sections(
     db.schema(predicate())
 
     [secs, rows, w, y, morph, picked]::
-        try list.first(r, rows)
+        try list.cons(rows, r, rest)
         then
-            list.rest(rest, rows)
             db.query.label_of(s, morph, r)
             db.query.row_sections(more, rest, w, y + 14.0, morph, picked)
             text = ui.text(
@@ -5551,6 +5545,40 @@ list.concat(
     end
 )
 
+// Refs: adr/0006-argument-order.md (ADR-0006); adr/0114-list-cons.md (ADR-0114);
+// stdlib.md § Lists
+list.cons(
+    db.doc([
+        text.para([
+            "The list structural view -- box/3's reading over lists: ", text.code("list.cons(c, h, t)"), " holds iff c unifies with the list whose first item is h and whose tail is t. A resolved c decomposes -- h unifies with the first item and t with the rest (unresolved slots bind, resolved ones check); an unresolved c constructs -- h must resolve to a value and t to a list, and the built list unifies into c. The paired spelling of ", text.link(list.first()), " + ", text.link(list.rest()), " in one predicate; lone first-item or tail-only access stays with them."
+        ])
+        text.para([
+            "The failure discipline is box/3's never-throws -- the structural-view family, not the list-operation family's strict inputs: a non-list c, a non-list t in construct mode, an unresolved h or t in construct mode -- construction needs concrete items -- all fail the predicate, zero solutions, never a throw. The empty list has no head: decomposition fails, the ", text.code("list.first"), " failure verbatim."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        list.cons(c, 1, [2, 3])
+        test.eq(c, [1, 2, 3])
+        list.cons([1, 2, 3], h, t)
+        test.eq(h, 1)
+        test.eq(t, [2, 3])
+        list.cons([1], h1, t1)
+        test.eq(h1, 1)
+        test.eq(t1, [])
+        list.cons([x, 2], 1, [2])
+        test.eq(x, 1)
+        test.fail(list.cons([9, 2], 1, [2]))
+        test.fail(list.cons([], h2, t2))
+        test.fail(list.cons(1, h3, t3))
+        test.fail(list.cons("s", h4, t4))
+        test.fail(list.cons(c5, u5, [2, 3]))
+        test.fail(list.cons(c6, 1, u6))
+        test.fail(list.cons(c7, 1, {2, 3}))
+    end
+)
+
 // Refs: adr/0025-db-resident-clauses.md (ADR-0025's Tier-M migration)
 list.count(
     db.doc([
@@ -5599,7 +5627,7 @@ list.filter(
 list.first(
     db.doc([
         text.para([
-            "The first item of a list: ", text.code("list.first(out, l)"), ". The empty list fails the predicate -- zero solutions, the ordinary signal; lift via option when a value is wanted."
+            "The first item of a list: ", text.code("list.first(out, l)"), ". The empty list fails the predicate -- zero solutions, the ordinary signal; lift via option when a value is wanted. The paired head+rest decomposition is ", text.code("list.cons"), "."
         ])
     ])
     db.schema(predicate.builtin())
@@ -5735,7 +5763,7 @@ list.of(
 list.rest(
     db.doc([
         text.para([
-            "All but the first item of a list: ", text.code("list.rest(out, l)"), ". The empty list fails the predicate; the rest of a one-item list is the empty list []."
+            "All but the first item of a list: ", text.code("list.rest(out, l)"), ". The empty list fails the predicate; the rest of a one-item list is the empty list []. The paired head+rest decomposition is ", text.code("list.cons"), "."
         ])
     ])
     db.schema(predicate.builtin())
@@ -10866,11 +10894,9 @@ type.check.items(
         try items = []
         then types = []
         else
-            list.first(x, items)
-            list.first(t, types)
+            list.cons(items, x, rest_i)
+            list.cons(types, t, rest_t)
             type.check(t, x)
-            list.rest(rest_i, items)
-            list.rest(rest_t, types)
             type.check.items(rest_i, rest_t)
         end
     end
@@ -12372,9 +12398,8 @@ ui.font(
         db.datom(ui.font(), ui.view.render(), rclause)
         apply([tree, morph], rclause)
         ui.section(_, kids) = tree
-        list.first(bg, kids)
+        list.cons(kids, bg, rest_kids)
         bg = ui.rect(_)
-        list.rest(rest_kids, kids)
         list.first(row_section, rest_kids)
         ui.section(rp, row_kids) = row_section
         map.get(ok(rp_at), rp, ui.section.position())
@@ -12383,10 +12408,9 @@ ui.font(
         // fixed guess: label line 18 + two wrapped body lines at 12 pitch
         map.get(ok(rp_size), rp, ui.section.size())
         test.eq(ui.size(240.0, 42.0), rp_size)
-        list.first(label_text, row_kids)
+        list.cons(row_kids, label_text, row_rest)
         ui.text(_, line) = label_text
-        list.rest(row_rest, row_kids)
-        list.first(sample_section, row_rest)
+        list.cons(row_rest, sample_section, _)
         ui.section(sprops, s_kids) = sample_section
         map.get(ok(sp_at), sprops, ui.section.position())
         test.eq(ui.position(4.0, 18.0), sp_at)
@@ -12533,8 +12557,7 @@ ui.font.instance(
         db.datom(ui.font.instance(), ui.view.render(), rclause)
         apply([tree, morph], rclause)
         ui.section(_, kids) = tree
-        list.first(bg, kids)
-        list.rest(rest_kids, kids)
+        list.cons(kids, bg, rest_kids)
         list.first(row0, rest_kids)
         bg = ui.rect(_)
         ui.section(p0, k0) = row0
@@ -12673,9 +12696,8 @@ ui.font.instance.rows(
     db.schema(predicate())
 
     [rows, inst, cps, pitch, y]::
-        try list.first(cp, cps)
+        try list.cons(cps, cp, rest)
         then
-            list.rest(rest, cps)
             ui.font.instance.row(row, inst, cp)
             ui.font.instance.rows(rest_rows, inst, rest, pitch, y + pitch)
             section = ui.section(
@@ -13104,9 +13126,8 @@ ui.font.specs(
     db.schema(predicate())
 
     [sections, specs, w, y]::
-        try list.first(sp, specs)
+        try list.cons(specs, sp, rest)
         then
-            list.rest(rest, specs)
             ui.font.place(section, y_next, sp, w, y)
             ui.font.specs(rest_sections, rest, w, y_next)
             list.append(sections, [section], rest_sections)
@@ -13396,8 +13417,7 @@ ui.layout(
         // gap after it, and the widest cross size
         collect_while(_, [summed, x_max, _], [0.0, 0.0, children], [st, _, st2]::
             [sum, xmax, rest] = st
-            list.first(c, rest)
-            list.rest(rest2, rest)
+            list.cons(rest, c, rest2)
             ui.element.size(sz, c)
             apply([main_len, sz], main_of)
             apply([cross_len, sz], cross_of)
@@ -13430,8 +13450,7 @@ ui.layout(
         // its own props untouched but the position
         collect_while(placed, [_, []], [leading, children], [st, kid, st2]::
             [cur, rest] = st
-            list.first(c, rest)
-            list.rest(rest2, rest)
+            list.cons(rest, c, rest2)
             ui.element.size(sz, c)
             apply([main_len, sz], main_of)
             apply([at, cur], pos_of)
@@ -14166,9 +14185,8 @@ ui.route.at(
     db.schema(predicate())
 
     [out, tree, path]::
-        try list.first(i0, path)
+        try list.cons(path, i0, rest)
         then
-            list.rest(rest, path)
             ui.section(_, children) = tree
             list.at(child, children, i0)
             ui.route.at(out, child, rest)
@@ -14688,12 +14706,11 @@ ui.route.origin(
     db.schema(predicate())
 
     [out, tree, path]::
-        try list.first(i0, path)
+        try list.cons(path, i0, rest)
         then
             ui.section(props, children) = tree
             map.get(ok(ui.position(x, y)), props, ui.section.position())
             list.at(child, children, i0)
-            list.rest(rest, path)
             ui.route.origin.at(out, child, rest, x, y)
         else
             ui.section(props0, _) = tree
@@ -14717,12 +14734,11 @@ ui.route.origin.at(
     db.schema(predicate())
 
     [out, tree, path, ax, ay]::
-        try list.first(i0, path)
+        try list.cons(path, i0, rest)
         then
             ui.section(props, children) = tree
             map.get(ok(ui.position(x, y)), props, ui.section.position())
             list.at(child, children, i0)
-            list.rest(rest, path)
             ui.route.origin.at(out, child, rest, ax + x, ay + y)
         else
             ui.section(props1, _) = tree

@@ -1674,9 +1674,11 @@ fn glossary_entry_count() {
     // vocabulary retires onto the shared measured walk (repl.session.cell,
     // repl.session.index.at -- repl.session.down/drag ride
     // ui.field.index.at over the input's text style)
+    // +1 for list.cons (ADR-0114): the list structural view -- box/3's
+    // head+tail reading over lists, the paired list.first + list.rest spelling
     assert_eq!(
         entries.len(),
-        552,
+        553,
         "glossary entry count changed; update this test deliberately"
     );
 }

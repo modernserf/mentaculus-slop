@@ -2078,6 +2078,7 @@ impl Machine {
             // strict input slots throw type_mismatch, absence/empty fail the
             // predicate, out slots unify.
             ("list.length", 2) => builtins::list_length(self, args, cont),
+            ("list.cons", 3) => builtins::list_cons(self, args, cont),
             ("list.first", 2) => builtins::list_first(self, args, cont),
             ("list.rest", 2) => builtins::list_rest(self, args, cont),
             ("list.append", 3) => builtins::list_append(self, args, cont),

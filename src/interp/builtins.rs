@@ -422,6 +422,7 @@ pub const HEAD_NAMES: &[&str] = &[
     // (Cont::ListItems/MapItems — the range/db.datom resume contract). All
     // feed the lowering collision check and seed the printer.
     "list.length",
+    "list.cons",
     "list.first",
     "list.rest",
     "list.append",
@@ -5502,6 +5503,75 @@ pub fn list_first(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
     match items.front() {
         Some(v) => unify_out(m, &args[0], v.clone()),
         None => Flow::Fail,
+    }
+}
+
+/// `list.cons/3` — the list structural view (box/3's reading over lists,
+/// ADR-0114): `list.cons(c, h, t)` holds iff `c` unifies with the list whose
+/// first item is `h` and whose tail is `t`. A resolved `c` decomposes — `h`
+/// unifies with the first item and `t` with the rest (unresolved slots bind,
+/// resolved ones check, plain unification either way); an unresolved `c`
+/// constructs — `h` must resolve to a value and `t` to a list, and the built
+/// list unifies into `c` (order-sensitive like box/3's construct mode:
+/// construction needs concrete items). The failure discipline is box/3's
+/// never-throws (the structural-view family, not the list-operation
+/// strict-throw): a non-list `c`, a non-list `t` in construct mode, an
+/// unresolved slot in construct mode, and empty-list decomposition (no head —
+/// the `list.first` failure verbatim) all fail the predicate — zero
+/// solutions, never a throw.
+pub fn list_cons(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let c = match materialize(&m.subst, &args[0]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail, // non-ground map key: predicate failure (ADR-0004)
+    };
+    match &*c.0 {
+        // Decompose/check: c's head item and tail unify into the h/t slots.
+        // Empty list: no head — zero solutions (the list.first failure).
+        ValueData::Box { id, items } if *id == crate::idents::LIST => {
+            let Some(head) = items.front() else {
+                return Flow::Fail;
+            };
+            let tail = Value::list(items.iter().skip(1).cloned().collect::<im::Vector<_>>());
+            if unify_term_value(&mut m.subst, &args[1], head)
+                && unify_term_value(&mut m.subst, &args[2], &tail)
+            {
+                Flow::Proceed
+            } else {
+                Flow::Fail
+            }
+        }
+        // Construct: c unresolved — the head slot must resolve to a value and
+        // the tail slot to a list; the built list unifies into c. The head is
+        // any value (deep-resolved, ADR-0004's ground discipline — an
+        // unresolved head fails silently, construction needs concrete items).
+        ValueData::Var { .. } => {
+            let hv = match materialize(&m.subst, &args[1]) {
+                Some(v) => deref_value(&m.subst, &v),
+                None => return Flow::Fail, // construction needs a concrete head
+            };
+            let hv = resolve_value(&m.subst, &hv);
+            if !resolved(&m.subst, &hv) {
+                return Flow::Fail;
+            }
+            let tv = match materialize(&m.subst, &args[2]) {
+                Some(v) => deref_value(&m.subst, &v),
+                None => return Flow::Fail, // construction needs a concrete tail
+            };
+            let ValueData::Box { id, items } = &*tv.0 else {
+                return Flow::Fail; // not a box → not a list
+            };
+            if *id != crate::idents::LIST {
+                return Flow::Fail; // lists are boxes, not vice versa
+            }
+            let cons = Value::list(
+                std::iter::once(hv)
+                    .chain(items.iter().cloned())
+                    .collect::<im::Vector<_>>(),
+            );
+            unify_out(m, &args[0], cons)
+        }
+        // Any other shape: not a list → the no answer, never a throw.
+        _ => Flow::Fail,
     }
 }
 

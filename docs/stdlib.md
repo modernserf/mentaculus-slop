@@ -347,6 +347,7 @@ A **producer** is a clause value of exactly three parameters `[state0, item, sta
 
 - `list.length(out, l)` — the item count.
 - `list.first(out, l)`, `list.rest(out, l)` — the first item and the rest; an empty list fails the predicate.
+- `list.cons(cons, head, tail)` — the list structural view, `box/3`'s head+tail reading ([ADR-0114](adr/0114-list-cons.md)): a resolved `cons` decomposes (unresolved slots bind, resolved ones check), an unresolved `cons` constructs `[head, ...tail]` (order-sensitive — construction needs concrete items); empty-list decomposition and any non-list operand fail the predicate, the `box/3` never-throws discipline, never a throw. The paired spelling of `list.first` + `list.rest`; lone accesses stay with them.
 - `list.append(out, a, b)` — `a` followed by `b`.
 - `list.at(out, l, i)` — the 0-based item; out of bounds or negative fails the predicate; a non-int index throws `type_mismatch("number", received)` (the range-predicate bound discipline).
 - `list.index(out, x, l)` — the 0-based position of the first item equal to `x` (exact value equality); absent fails the predicate — the reverse mode of `list.at`, deterministic, no choicepoint.

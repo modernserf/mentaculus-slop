@@ -2971,8 +2971,7 @@ demo.view.picker.row_sections(
         try views = []
         then secs = []
         else
-            list.first(view, views)
-            list.rest(rest, views)
+            list.cons(views, view, rest)
             try view = current
             then
                 kids = [
