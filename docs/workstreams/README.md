@@ -6,3 +6,4 @@ Parallel workstreams created with `bin/new-workstream`. Each charter lives at `d
 | ------------------------------------------- | ----------- | --------- | ---------- |
 | [embed](embed.md)                           | in progress | 0104-0106 | 2026-12-08 |
 | [harness-retirement](harness-retirement.md) | in progress | 0107-0108 | 2026-12-08 |
+| [anonymous-entries](anonymous-entries.md) | in progress | 0109-0110 | 2026-12-08 |
