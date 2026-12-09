@@ -23,6 +23,20 @@ fi
 name=$1
 adr_count=${2:-5}
 
+# Thread the host's jj identity into the workstream sandbox via JJ_USER/
+# JJ_EMAIL env vars (jj falls back to them for user.name/user.email). Sandboxes
+# have no jj config, so without this, commits created there get the empty
+# identity ("can't be pushed to remotes"). Fail fast rather than seed a
+# workstream whose sandbox will produce authorless commits.
+user_name=$(jj config get user.name 2>/dev/null) || user_name=
+user_email=$(jj config get user.email 2>/dev/null) || user_email=
+if [[ -z $user_name || -z $user_email ]]; then
+  echo "error: jj identity not configured on the host; set it first:" >&2
+  echo "  jj config set --user user.name 'Some One'" >&2
+  echo "  jj config set --user user.email 'someone@example.com'" >&2
+  exit 1
+fi
+
 # Workstream workspaces live outside the repo, in a sibling directory, so the
 # repo tree never contains nested checkouts or build artifacts. The base is
 # derived mechanically from the repo's location (sibling named <repo>-ws) so
@@ -123,7 +137,9 @@ echo "    --kit $PWD/sbx/mentaculus-toolchain \\"
 echo "    $PWD \\"
 echo "    $ws_dir \\"
 echo "    -w $ws_dir \\"
-echo "    -e PI_CLIPBOARD_OSC52=1"
+echo "    -e PI_CLIPBOARD_OSC52=1 \\"
+echo "    -e 'JJ_USER=$user_name' \\"
+echo "    -e 'JJ_EMAIL=$user_email'"
 echo
 echo "The mixin preinstalls the pinned nightly Rust toolchain + prettier;"
 echo "bin/setup-env is only the fallback for sandboxes created without it."
