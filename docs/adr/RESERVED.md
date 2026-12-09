@@ -18,3 +18,4 @@ DESIGN.md; rows here only reserve numbers.
 | 0107-0108 | harness-retirement  | 2026-12-08 |
 | 0109-0110 | anonymous-entries   | 2026-12-08 |
 | 0111-0113 | entity-editor-fixes | 2026-12-08 |
+| 0114-0115 | list-cons           | 2026-12-09 |

@@ -5,3 +5,4 @@ Parallel workstreams created with `bin/new-workstream`. Each charter lives at `d
 | Workstream                                    | Charter     | ADRs      | Seeded     |
 | --------------------------------------------- | ----------- | --------- | ---------- |
 | [entity-editor-fixes](entity-editor-fixes.md) | in progress | 0111-0113 | 2026-12-08 |
+| [list-cons](list-cons.md)                     | in progress | 0111-0112 | 2026-12-09 |
