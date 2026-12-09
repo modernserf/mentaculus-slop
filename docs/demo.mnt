@@ -609,13 +609,9 @@ demo.inspector.click(
                                 db.datom(demo.inspector.home(morph, home))
                                 db.command.execute(_, ui.screen.navigate(s, home, {}))
                             else try cx < 91.0
-                                 then
-                                     demo.nav.back(bt, s)
-                                     db.command.execute(_, ui.screen.back(s, bt, {}))
+                                 then db.command.execute(_, ui.screen.back(s, @demo.nav.back(s), {}))
                                  else try cx < 123.0
-                                      then
-                                          demo.nav.forward(ft, s)
-                                          db.command.execute(_, ui.screen.forward(s, ft, {}))
+                                      then db.command.execute(_, ui.screen.forward(s, @demo.nav.forward(s), {}))
                                       else ok()
                                       end
                                  end
@@ -773,33 +769,22 @@ demo.inspector.morph_half(
             // lines and keeps the actions enabled, per-line try/else, the
             // old pick line's fallback convention
             try db.datom(ui.morph.value(sel, v))
-            then
-                string.render(vstr, v)
-                string.concat(dataline, "data: ", vstr)
+            then string.concat(dataline, "data: ", @string.render(v))
             else dataline = "data: ?"
             end
             try db.datom(ui.morph.view(sel, vref))
-            then
-                demo.inspector.attr_name(vname, vref)
-                string.concat(viewline, "view: ", vname)
+            then string.concat(viewline, "view: ", @demo.inspector.attr_name(vref))
             else viewline = "view: ?"
             end
             extras = [pa for db.datom(sel, pa, pv), demo.inspector.extra(pa)]
             pnames = [nm for list.member(pa, extras), demo.inspector.attr_name(nm, pa)]
-            string.join(joined, pnames, ", ")
-            string.concat(paramline, "params: ", joined)
+            string.concat(paramline, "params: ", @string.join(pnames, ", "))
             try db.datom(ui.morph.position(sel, point(px, py)))
-            then
-                string.render(pxs, px)
-                string.render(pys, py)
-                string.join(geo1, ["x ", pxs, " y ", pys], "")
+            then string.join(geo1, ["x ", @string.render(px), " y ", @string.render(py)], "")
             else geo1 = "x ?"
             end
             try db.datom(ui.morph.size(sel, size(pw, ph)))
-            then
-                string.render(pws, pw)
-                string.render(phs, ph)
-                string.join(geo2, ["w ", pws, " h ", phs], "")
+            then string.join(geo2, ["w ", @string.render(pw), " h ", @string.render(ph)], "")
             else geo2 = "w ?"
             end
             // the parent is a screen when it carries ui.screen.board -- the
@@ -1056,9 +1041,7 @@ demo.morph.new.value(
     db.command.batch(batch, screen, new)::
         n1 = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, value.editor()))]
         n2 = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, db.entity.editor()))]
-        list.length(nv1, n1)
-        list.length(nv2, n2)
-        n = nv1 + nv2
+        n = @list.length(n1) + @list.length(n2)
         db.datom(ui.screen.origin(screen, point(ox, oy)))
         px = ox + 12.0 + 20.0 * n
         py = oy + 12.0 + 20.0 * n
@@ -1139,9 +1122,7 @@ demo.morph.new.entity(
     db.command.batch(batch, screen, subject, new)::
         n1 = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, value.editor()))]
         n2 = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, db.entity.editor()))]
-        list.length(nv1, n1)
-        list.length(nv2, n2)
-        n = nv1 + nv2
+        n = @list.length(n1) + @list.length(n2)
         db.datom(ui.screen.origin(screen, point(ox, oy)))
         px = ox + 12.0 + 20.0 * n
         py = oy + 12.0 + 20.0 * n
@@ -1227,8 +1208,7 @@ demo.morph.edit(
         px = ox + 12.0 + 20.0 * n
         py = oy + 12.0 + 20.0 * n
         keeps = [1 for db.datom(target, a, v)]
-        list.length(n_keeps, keeps)
-        base0 = n_keeps * 20.0 + 44.0
+        base0 = @list.length(keeps) * 20.0 + 44.0
         h0 = base0
         datoms = [
             [db.op.assert(), editor, ui.morph.value(), target]
@@ -1527,8 +1507,7 @@ demo.morph.view.as(
         ui.screen.of(screen, target)
         db.datom(ui.morph.value(target, v))
         cands = [view for db.datom(db.schema(view, ui.view())), db.datom(ui.view.of(view, _)), ui.view.fits(view, v)]
-        list.length(n, cands)
-        h = 8.0 + 14.0 * n
+        h = 8.0 + 14.0 * @list.length(cands)
         ns = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, demo.view.picker()))]
         list.length(np, ns)
         db.datom(ui.screen.origin(screen, point(ox, oy)))
@@ -1579,8 +1558,7 @@ demo.morph.view.as(
         // 14-pixel band per fitting view
         db.datom(ui.morph.size(pk, size(w, h)))
         cands = [view for db.datom(db.schema(view, ui.view())), db.datom(ui.view.of(view, _)), ui.view.fits(view, "hi")]
-        list.length(nc, cands)
-        h = 8.0 + 14.0 * nc
+        h = 8.0 + 14.0 * @list.length(cands)
     end
 )
 
@@ -1604,7 +1582,6 @@ demo.doc(
     ui.view.render(tree, morph)::
         db.datom(ui.morph.value(morph, doc))
         db.datom(ui.morph.size(morph, size(w, h)))
-        ui.doc.view(rendered, doc, w - 16.0)
         tree = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -1621,7 +1598,7 @@ demo.doc(
                         ui.section.position() => ui.position(8.0, 8.0)
                         ui.section.size() => ui.size(w - 16.0, h - 16.0)
                     },
-                    [rendered]
+                    [@ui.doc.view(doc, w - 16.0)]
                 )
             ]
         )
@@ -1676,7 +1653,6 @@ demo.doc.styled(
     ui.view.render(tree, morph)::
         db.datom(ui.morph.value(morph, doc))
         db.datom(ui.morph.size(morph, size(w, h)))
-        ui.doc.view(rendered, doc, w - 16.0, ui.button.label.style())
         tree = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -1693,7 +1669,7 @@ demo.doc.styled(
                         ui.section.position() => ui.position(8.0, 8.0)
                         ui.section.size() => ui.size(w - 16.0, h - 16.0)
                     },
-                    [rendered]
+                    [@ui.doc.view(doc, w - 16.0, ui.button.label.style())]
                 )
             ]
         )
@@ -1843,24 +1819,19 @@ demo.nav.back(
         // The base is the demo seed board -- the model replays the stamps
         // from boot, and a fixture screen's own pre-history is outside
         // them (ADR-0068 decision 3's accepted base).
-        demo.nav.back(bt, s)
-        test.eq(demo.board(), bt)
+        test.eq(demo.board(), @demo.nav.back(s))
         test.fail(demo.nav.forward(any_ft2, s))
         db.command.execute(_, ui.screen.navigate(s, b, {}))
-        demo.nav.back(bt2, s)
-        test.eq(a, bt2)
+        test.eq(a, @demo.nav.back(s))
         db.command.execute(_, ui.screen.back(s, a, {}))
         test.ok(db.datom(ui.screen.board(s, a)))
-        demo.nav.forward(ft, s)
-        test.eq(b, ft)
-        demo.nav.back(bt3, s)
-        test.eq(demo.board(), bt3)
+        test.eq(b, @demo.nav.forward(s))
+        test.eq(demo.board(), @demo.nav.back(s))
         db.command.execute(_, ui.screen.forward(s, b, {}))
         test.ok(db.datom(ui.screen.board(s, b)))
         test.fail(demo.nav.forward(any_ft3, s))
         db.command.execute(_, ui.screen.navigate(s, a, {}))
-        demo.nav.back(bt4, s)
-        test.eq(b, bt4)
+        test.eq(b, @demo.nav.back(s))
         test.fail(demo.nav.forward(any_ft4, s))
     end
 )
@@ -1883,9 +1854,8 @@ demo.nav.forward(
 
     [board, s]::
         db.datom(ui.screen.history(s, [H, p]))
-        list.length(n, H)
         np1 = p + 1
-        np1 < n
+        np1 < @list.length(H)
         list.at(board, H, np1)
     end
 
@@ -1899,14 +1869,11 @@ demo.nav.forward(
         db.command.execute(_, ui.screen.back(s, a, {}))
         db.command.execute(_, ui.screen.back(s, home, {}))
         test.ok(db.datom(ui.screen.board(s, home)))
-        demo.nav.forward(ft, s)
-        test.eq(a, ft)
+        test.eq(a, @demo.nav.forward(s))
         db.command.execute(_, ui.screen.forward(s, a, {}))
         test.ok(db.datom(ui.screen.board(s, a)))
-        demo.nav.forward(ft2, s)
-        test.eq(b, ft2)
-        demo.nav.back(bt, s)
-        test.eq(demo.board(), bt)
+        test.eq(b, @demo.nav.forward(s))
+        test.eq(demo.board(), @demo.nav.back(s))
     end
 )
 
@@ -4828,8 +4795,7 @@ demo.editor.bitmap.canvas.at(
     end
 
     test()::
-        demo.editor.bitmap.canvas.at(c)
-        test.eq(c, ui.position(4.0, 4.0))
+        test.eq(@demo.editor.bitmap.canvas.at(), ui.position(4.0, 4.0))
     end
 )
 
@@ -5692,15 +5658,12 @@ demo.character.editor.drag.move(
         db.datom(db.command.batch(ui.font.character.set.width(), wclause))
         db.datom(db.command.batch(ui.font.character.set.offset(), oclause))
         try caret = demo.character.editor.caret.width()
-        then
-            float.floor(snap, px / s + 0.5)
-            apply([batch, ch, snap], wclause)
+        then apply([batch, ch, @float.floor(px / s + 0.5)], wclause)
         else
             try caret = demo.character.editor.caret.bearing()
             then
-                float.floor(snap, px / s + 0.5)
                 db.datom(ui.font.character.offset(ch, [oldx, oldy]))
-                apply([batch, ch, [snap, oldy]], oclause)
+                apply([batch, ch, [@float.floor(px / s + 0.5), oldy]], oclause)
             else
                 db.datom(ui.font.instance.ascent(inst, a))
                 float.floor(snap, py / s + 0.5)
@@ -5905,8 +5868,7 @@ demo.editor.character.canvas.at(
     end
 
     test()::
-        demo.editor.character.canvas.at(c)
-        test.eq(c, ui.position(4.0, 4.0))
+        test.eq(@demo.editor.character.canvas.at(), ui.position(4.0, 4.0))
     end
 )
 

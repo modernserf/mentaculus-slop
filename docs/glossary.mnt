@@ -470,8 +470,7 @@ bitmap(
         ui.section(props, kids) = tree
         map.get(ok(nil), props, ui.section.size())
         test.eq(nil, ui.size(300.0, 200.0))
-        list.first(img, kids)
-        ui.image(img_props) = img
+        ui.image(img_props) = @list.first(kids)
         map.get(ok(img_ref), img_props, ui.image.image())
         test.eq(img_ref, bmp)
         map.get(ok(zoom), img_props, ui.image.scale())
@@ -485,8 +484,7 @@ bitmap(
         ])
         apply([tree_default, bare], clause)
         ui.section(_, kids_default) = tree_default
-        list.first(img_default, kids_default)
-        ui.image(default_props) = img_default
+        ui.image(default_props) = @list.first(kids_default)
         map.get(ok(default_zoom), default_props, ui.image.scale())
         test.eq(default_zoom, 1)
     end
@@ -997,8 +995,7 @@ bytes.base64.decode(
         test.eq(bits, fail())
         bytes.base64.decode(canonical, "Zh==")
         test.eq(canonical, fail())
-        bytes.base64.encode(e1, $68c3a96c6c6f20e28692)
-        bytes.base64.decode(rt1, e1)
+        bytes.base64.decode(rt1, @bytes.base64.encode($68c3a96c6c6f20e28692))
         test.eq(rt1, ok($68c3a96c6c6f20e28692))
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end,
             [bytes.base64.decode(probe1, 1)])
@@ -1021,14 +1018,10 @@ bytes.base64.encode(
     db.schema(predicate.builtin())
 
     test()::
-        bytes.base64.encode(whole, $666f6f)
-        test.eq(whole, "Zm9v")
-        bytes.base64.encode(one, $66)
-        test.eq(one, "Zg==")
-        bytes.base64.encode(two, $666f)
-        test.eq(two, "Zm8=")
-        bytes.base64.encode(none, $)
-        test.eq(none, "")
+        test.eq(@bytes.base64.encode($666f6f), "Zm9v")
+        test.eq(@bytes.base64.encode($66), "Zg==")
+        test.eq(@bytes.base64.encode($666f), "Zm8=")
+        test.eq(@bytes.base64.encode($), "")
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bytes"), test.eq(got1, "int") end,
             [bytes.base64.encode(probe1, 1)])
     end
@@ -1103,11 +1096,9 @@ bytes.hex.decode(
         test.eq(nondigit, fail())
         bytes.hex.decode(seps, "_6869_")
         test.eq(seps, fail())
-        bytes.hex.encode(e1, $68c3a96c6c6f)
-        bytes.hex.decode(rt1, e1)
+        bytes.hex.decode(rt1, @bytes.hex.encode($68c3a96c6c6f))
         test.eq(rt1, ok($68c3a96c6c6f))
-        bytes.hex.encode(e2, $)
-        bytes.hex.decode(rt2, e2)
+        bytes.hex.decode(rt2, @bytes.hex.encode($))
         test.eq(rt2, ok($))
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "bytes") end,
             [bytes.hex.decode(probe1, $68)])
@@ -1130,18 +1121,11 @@ bytes.hex.encode(
     db.schema(predicate.builtin())
 
     test()::
-        bytes.hex.encode(text, $6869)
-        test.eq(text, "6869")
-        bytes.hex.encode(padded, $00ff)
-        test.eq(padded, "00ff")
-        bytes.hex.encode(word, $a9f4f00f)
-        test.eq(word, "a9f4f00f")
-        bytes.hex.encode(none, $)
-        test.eq(none, "")
-        bytes.hex.encode(enc, $6869)
-        string.display(disp, $6869)
-        string.concat(expected, "$", enc)
-        test.eq(disp, expected)
+        test.eq(@bytes.hex.encode($6869), "6869")
+        test.eq(@bytes.hex.encode($00ff), "00ff")
+        test.eq(@bytes.hex.encode($a9f4f00f), "a9f4f00f")
+        test.eq(@bytes.hex.encode($), "")
+        test.eq(@string.display($6869), @string.concat("$", @bytes.hex.encode($6869)))
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bytes"), test.eq(got1, "string") end,
             [bytes.hex.encode(probe1, "68")])
     end
@@ -1160,10 +1144,8 @@ bytes.length(
     db.schema(predicate.builtin())
 
     test()::
-        bytes.length(n, $6869)
-        test.eq(n, 2)
-        bytes.length(zero, $)
-        test.eq(zero, 0)
+        test.eq(@bytes.length($6869), 2)
+        test.eq(@bytes.length($), 0)
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bytes"), test.eq(got1, "string") end,
             [bytes.length(probe1, "x")])
         catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "bytes"), test.eq(got2, "var") end,
@@ -1300,26 +1282,22 @@ collect.take(
     end
 
     test()::
-        collect.take(taken, rest, 0, 2, [s0, x, s]:: x = s0, s = s0 + 1 end)
-        test.eq(taken, [0, 1])
+        test.eq(@collect.take(rest, 0, 2, [s0, x, s]:: x = s0, s = s0 + 1 end), [0, 1])
         test.eq(rest, 2)
     end
 
     test()::
-        collect.take(resumed, rest2, 2, 2, [s0, x, s]:: x = s0, s = s0 + 1 end)
-        test.eq(resumed, [2, 3])
+        test.eq(@collect.take(rest2, 2, 2, [s0, x, s]:: x = s0, s = s0 + 1 end), [2, 3])
         test.eq(rest2, 4)
     end
 
     test()::
-        collect.take(taken, rest, 0, 5, [s0, x, s]:: x = s0, s = s0 + 1, x < 3 end)
-        test.eq(taken, [0, 1, 2])
+        test.eq(@collect.take(rest, 0, 5, [s0, x, s]:: x = s0, s = s0 + 1, x < 3 end), [0, 1, 2])
         test.eq(rest, 3)
     end
 
     test()::
-        collect.take(none, rest, 7, 0, [s0, x, s]:: x = s0, s = s0 + 1 end)
-        test.eq(none, [])
+        test.eq(@collect.take(rest, 7, 0, [s0, x, s]:: x = s0, s = s0 + 1 end), [])
         test.eq(rest, 7)
     end
 )
@@ -1798,9 +1776,7 @@ db.command.execute(
         else throw(db.error.type_mismatch("a db.command() value", cmd))
         end
         box(clause, _, [params, _, _])
-        list.length(n_params, params)
-        list.length(n_items, items)
-        try n_params = n_items + 1
+        try @list.length(params) = @list.length(items) + 1
         then ok()
         else throw(db.error.type_mismatch("the command's full item list", items))
         end
@@ -2068,8 +2044,7 @@ db.entity(
             list.collect(rows, [row]:: db.datom(e, a, v) string.render(at, a) row = [at, v] end)
             // the identity row: the entity's id displayed as if it were the
             // db.id attr -- the uuid in source form through uuid.format
-            uuid.format(id_text, e)
-            list.append(with_id, [["db.id", id_text]], rows)
+            list.append(with_id, [["db.id", @uuid.format(e)]], rows)
             db.entity.row_sections(sections, with_id, w)
             ui.layout(stacked, {ui.section.size() => ui.size(w, h)}, sections)
             wrapped = [stacked]
@@ -2128,8 +2103,7 @@ db.entity(
         // the ident column is measured -- db.doc() the widest (only) ident,
         // the data column one body gutter past it; the subject's three db.doc
         // values stream in value order, one 14-pixel row each, flat in its band
-        font.measure(a_w, "db.doc()", ui.doc.style.body())
-        v_x = 4.0 + a_w + 4.0
+        v_x = 4.0 + @font.measure("db.doc()", ui.doc.style.body()) + 4.0
         stacked = ui.section(sp, [row_id, row0, row1, row2])
         map.get(ok(sp_at), sp, ui.section.position())
         test.eq(ui.position(0.0, 0.0), sp_at)
@@ -2144,14 +2118,11 @@ db.entity(
         map.get(ok(ap_id_at), ap_id, ui.text.position())
         test.eq(ui.position(4.0, 2.0), ap_id_at)
         stack_id = ui.section(_, kids_id)
-        list.first(band_id, kids_id)
-        band_id = ui.section(_, [vid])
+        @list.first(kids_id) = ui.section(_, [vid])
         // the data cell renders the uuid in source form -- quoted, the
         // string convention (a wrapped uuid keeps its first band's text)
-        uuid.format(idd, subject)
-        string.concat(q1, "\"", idd)
-        string.concat(expected_id, q1, "\"")
-        vid = ui.text(vidp, expected_id)
+        string.concat(q1, "\"", @uuid.format(subject))
+        vid = ui.text(vidp, @string.concat(q1, "\""))
         row0 = ui.section(p0, k0)
         map.get(ok(p0_at), p0, ui.section.position())
         test.eq(ui.position(0.0, 14.0), p0_at)
@@ -2191,12 +2162,9 @@ db.entity(
         kid2 = [a_id2, stack_id2]
         a_id2 = ui.text(_, "db.id")
         stack_id2 = ui.section(_, kids_id2)
-        list.first(band_empty, kids_id2)
-        band_empty = ui.section(_, [vid_empty])
-        uuid.format(idd2, empty)
-        string.concat(q2, "\"", idd2)
-        string.concat(expected_id2, q2, "\"")
-        vid_empty = ui.text(_, expected_id2)
+        @list.first(kids_id2) = ui.section(_, [vid_empty])
+        string.concat(q2, "\"", @uuid.format(empty))
+        vid_empty = ui.text(_, @string.concat(q2, "\""))
         // a completed box names its head entity -- the vocabulary the value
         // invokes (the toggle-demo reading: a query box tables the query's
         // definition) -- string.concat's datoms in attr-uuid order: db.doc,
@@ -2328,19 +2296,16 @@ db.entity.row_sections(
             [best, rest] = st
             list.cons(rest, r, rest2)
             [a_text, _] = r
-            font.measure(aw, a_text, ui.doc.style.body())
-            ord.max(best2, best, aw)
-            st2 = [best2, rest2]
+            st2 = [@ord.max(best, @font.measure(a_text, ui.doc.style.body())), rest2]
         end)
         v_x = 4.0 + widest + 4.0
-        ord.max(v_w, w - v_x - 4.0, 96.0)
         // pass 2 -- one section per row, its height the pretty form's line
         // count: the data lines a packed stack, the ident at the band top
         collect_while(secs, [[]], [rows], [st, sec, st2]::
             [rest] = st
             list.cons(rest, r, rest2)
             [a_text, v] = r
-            string.render.pretty(pretty, v, v_w, ui.doc.style.body())
+            string.render.pretty(pretty, v, @ord.max(w - v_x - 4.0, 96.0), ui.doc.style.body())
             string.split(v_lines, pretty, "\n")
             list.length(n, v_lines)
             db.entity.data_lines(bands, v_lines, v_x, w)
@@ -2378,9 +2343,8 @@ db.entity.row_sections(
         v1 = ui.text(vp1, "\"alpha\"")
         // the ident column: db.schema() the widest ident, the data text one
         // body gutter past it
-        font.measure(a_w, "db.schema()", ui.doc.style.body())
         map.get(ok(vp1_at), vp1, ui.text.position())
-        test.eq(ui.position(4.0 + a_w + 4.0, 2.0), vp1_at)
+        test.eq(ui.position(4.0 + @font.measure("db.schema()", ui.doc.style.body()) + 4.0, 2.0), vp1_at)
         second = ui.section(p2, k2)
         map.get(ok(sz2), p2, ui.section.size())
         test.eq(ui.size(200.0, 14.0), sz2)
@@ -2599,8 +2563,7 @@ db.entity.editor.rows.of(
         // each buffer the attr(value) source form; count the value row's
         // occurrences through the spelled read on the parsed spec
         db.entity.editor.rows.of(derived, e)
-        list.length(dn, derived)
-        test.eq(3, dn)
+        test.eq(3, @list.length(derived))
         parsed = [
             sp
             for list.member(row, derived)
@@ -2608,14 +2571,12 @@ db.entity.editor.rows.of(
             , string.parse.value(sr, b)
             , ok(sp) = sr
         ]
-        list.length(pn, parsed)
-        test.eq(3, pn)
+        test.eq(3, @list.length(parsed))
         test.ok(db.entity.editor.spelled("alpha", ui.morph.value(), parsed))
         test.ok(db.entity.editor.spelled(db.entity(), ui.morph.view(), parsed))
         db.command.execute(_, db.entity.editor.edit(e, [["ui.morph.value(\"beta\")", 0, 0]], 0))
         db.entity.editor.rows.of(buffered, e)
-        list.length(bn, buffered)
-        test.eq(1, bn)
+        test.eq(1, @list.length(buffered))
     end
 )
 
@@ -2833,8 +2794,7 @@ db.entity.editor.add(
         ])
         db.command.execute(_, db.entity.editor.add(e))
         db.entity.editor.rows.of(rows, e)
-        list.length(n, rows)
-        test.eq(3, n)
+        test.eq(3, @list.length(rows))
         db.datom(db.entity.editor.focus(e, f))
         test.eq(2, f)
         db.datom(ui.morph.size(e, size(w, h)))
@@ -2859,8 +2819,7 @@ db.entity.editor.reset(
     db.command.batch(batch, morph)::
         db.datom(ui.morph.value(morph, subject))
         keeps = [1 for db.datom(subject, a, v)]
-        list.length(n, keeps)
-        db.entity.editor.height(h, n, fail())
+        db.entity.editor.height(h, @list.length(keeps), fail())
         try db.datom(db.entity.editor.rows(morph, old_rows))
         then moves = [[db.op.retract(), morph, db.entity.editor.rows(), old_rows]]
         else moves = []
@@ -2945,11 +2904,10 @@ db.entity.editor.submit(
     db.command.batch(batch, morph)::
         db.datom(ui.morph.value(morph, subject))
         db.entity.editor.rows.of(rows, morph)
-        list.length(nrows, rows)
         subject_pairs = [[a, v] for db.datom(subject, a, v)]
         blank_pairs = [
             [a, v]
-            for range.to(i, 0, nrows)
+            for range.to(i, 0, @list.length(rows))
             , list.at(row, rows, i)
             , [buf, _, _] = row
             , try buf = ""
@@ -2981,8 +2939,7 @@ db.entity.editor.submit(
             , string.parse.value(r, buf)
             , fail(e) = r
         ]
-        list.length(nb, bads)
-        try nb = 0
+        try @list.length(bads) = 0
         then
             boxes = [
                 b
@@ -2992,9 +2949,7 @@ db.entity.editor.submit(
                   else fail()
                   end
             ]
-            list.length(nok, oks)
-            list.length(nbox, boxes)
-            try nok = nbox
+            try @list.length(oks) = @list.length(boxes)
             then
                 retracts = [
                     [db.op.retract(), subject, a, v]
@@ -3025,7 +2980,6 @@ db.entity.editor.submit(
                     , box(item, a, vals)
                     , list.member(v, vals)
                 ]
-                list.length(nspelled, spelled)
                 keeps = [
                     1
                     for db.datom(subject, a, v)
@@ -3038,8 +2992,7 @@ db.entity.editor.submit(
                       else ok()
                       end
                 ]
-                list.length(nkeep, keeps)
-                n_after = nkeep + nspelled
+                n_after = @list.length(keeps) + @list.length(spelled)
                 db.entity.editor.height(h_after, n_after, fail())
                 blank_moves = [
                     [db.op.retract(), subject, a, v]
@@ -3226,8 +3179,7 @@ db.entity.editor.submit(
         ]
         db.command.execute(_, db.entity.editor.edit(editor, rows_blank0, 0))
         db.command.execute(_, db.entity.editor.submit(editor))
-        list.at(first_pair, pairs, 0)
-        [a0, v0] = first_pair
+        [a0, v0] = @list.at(pairs, 0)
         test.fail(db.datom(subject, a0, v0))
         list.length(m_after_pairs, [[a, v] for db.datom(subject, a, v)])
         test.eq(m_after_pairs, 7)
@@ -3369,8 +3321,7 @@ db.entity.editor.press(
         rows0 = [["ui.morph.value(\"alpha\")", 9, 9], ["ui.morph.view(value())", 0, 0]]
         db.entity.editor.press([rows1, f1], rows0, ui.position(60.0, 30.0), 60.0)
         test.eq(f1, 0)
-        list.at(r1, rows1, 0)
-        [b1, c1, a1] = r1
+        [b1, c1, a1] = @list.at(rows1, 0)
         test.eq(b1, "ui.morph.value(\"alpha\")")
         test.ok(c1 > 0)
         test.eq(c1, a1)
@@ -3402,10 +3353,9 @@ db.entity.editor.key(
         list.at(row, rows0, focus0)
         [buf, c, a] = row
         ui.field.edit([nb, nc, na], buf, c, a, ui.event.key(text, mods), ui.input.body.text())
-        list.length(n, rows0)
         out_rows = [
             nrow
-            for range.to(k, 0, n)
+            for range.to(k, 0, @list.length(rows0))
             , list.at(r1, rows0, k)
             , try k = focus0
               then nrow = [nb, nc, na]
@@ -3419,12 +3369,10 @@ db.entity.editor.key(
     test()::
         rows0 = [["ab", 2, 2], ["cd", 0, 0]]
         db.entity.editor.key([rows1, f1], rows0, 0, "x", {})
-        list.at(r1, rows1, 0)
-        [b1, c1, _] = r1
+        [b1, c1, _] = @list.at(rows1, 0)
         test.eq("abx", b1)
         test.eq(3, c1)
-        list.at(r2, rows1, 1)
-        [b2, _, _] = r2
+        [b2, _, _] = @list.at(rows1, 1)
         test.eq("cd", b2)
         test.eq(f1, 0)
     end
@@ -3474,8 +3422,7 @@ db.entity.editor.drag(
     test()::
         rows0 = [["hello", 5, 0]]
         db.entity.editor.drag([rows1, f1], rows0, ui.position(20.0, 30.0), 20.0)
-        list.at(r1, rows1, 0)
-        [b1, c1, a1] = r1
+        [b1, c1, a1] = @list.at(rows1, 0)
         test.eq("hello", b1)
         font.measure(mh, "h", ui.doc.style.body())
         test.ok(c1 >= 1)
@@ -3587,7 +3534,7 @@ db.entity.editor(
                 ui.text({
                     ui.text.position() => ui.position(4.0, 3.0)
                     ui.text.style() => ui.doc.style.body()
-                }, id_text)
+                }, @uuid.format(subject))
             ]
         )
         // the focused-row discipline (ADR-0111): exactly one caret in the
@@ -3646,7 +3593,6 @@ db.entity.editor(
         )
         try db.datom(db.entity.editor.error(morph, err))
         then
-            string.display(msg, err)
             band = ui.section(
                 {
                     ui.section.position() => ui.position(0.0, bar_y + 24.0)
@@ -3656,7 +3602,7 @@ db.entity.editor(
                     ui.text({
                         ui.text.position() => ui.position(4.0, 2.0)
                         ui.text.style() => ui.doc.style.body()
-                    }, msg)
+                    }, @string.display(err))
                 ]
             )
             list.append(kids1, [id_row], row_secs)
@@ -3840,11 +3786,9 @@ db.error.constraint(
     db.shape([value(), value(), value()])
 
     db.error.message(msg, db.error.constraint(_, at, c))::
-        string.display(c_text, c)
-        string.display(at_text, at)
-        string.concat(s1, "constraint violation: ", c_text)
+        string.concat(s1, "constraint violation: ", @string.display(c))
         string.concat(s2, s1, " on ")
-        string.concat(msg, s2, at_text)
+        string.concat(msg, s2, @string.display(at))
     end)
 
 // Refs: adr/0022-prototype-interpreter-scope.md (ADR-0022(d) as amended); stdlib.md § Errors
@@ -3867,9 +3811,8 @@ db.error.does_not_exist(
     db.shape([string(), int()])
 
     db.error.message(msg, db.error.does_not_exist(n, a))::
-        string.display(a_text, a)
         string.concat(s1, n, "/")
-        string.concat(s2, s1, a_text)
+        string.concat(s2, s1, @string.display(a))
         string.concat(msg, s2, " does not exist")
     end)
 
@@ -3931,8 +3874,7 @@ db.error.not_found(
     db.shape([value()])
 
     db.error.message(msg, db.error.not_found(v))::
-        string.display(v_text, v)
-        string.concat(msg, "not found: ", v_text)
+        string.concat(msg, "not found: ", @string.display(v))
     end)
 
 // Refs: adr/0011-effects-and-cancellation.md (ADR-0011); stdlib.md § Parsing
@@ -4033,8 +3975,7 @@ db.error.storage(
     db.shape([string()])
 
     db.error.message(msg, db.error.storage(what))::
-        string.display(w_text, what)
-        string.concat(msg, "storage: ", w_text)
+        string.concat(msg, "storage: ", @string.display(what))
     end)
 
 // Refs: stdlib.md § Errors
@@ -4574,9 +4515,7 @@ db.query.run(
         else throw(db.error.type_mismatch("a db.query() value", q))
         end
         box(clause, _, [params, _, _])
-        list.length(n_params, params)
-        list.length(n_items, items)
-        try n_params = n_items + 1
+        try @list.length(params) = @list.length(items) + 1
         then ok()
         else throw(db.error.type_mismatch("the query's full item list", items))
         end
@@ -5336,12 +5275,9 @@ float.floor(
     db.schema(predicate.builtin())
 
     test()::
-        float.floor(low, 12.5)
-        test.eq(low, 12)
-        float.floor(neg, -1.5)
-        test.eq(neg, -2)
-        float.floor(exact, 8.0)
-        test.eq(exact, 8)
+        test.eq(@float.floor(12.5), 12)
+        test.eq(@float.floor(-1.5), -2)
+        test.eq(@float.floor(8.0), 8)
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "float"), test.eq(got1, "string") end,
             [float.floor(probe1, "x")])
         catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "int-representable float"), test.eq(got2, "float") end,
@@ -5442,10 +5378,8 @@ font.characters(
 
     test()::
         font.characters(cps, font.body.regular())
-        list.length(n, cps)
-        test.ok(n > 90)
-        list.at(first, cps, 0)
-        test.ok(first < 97)
+        test.ok(@list.length(cps) > 90)
+        test.ok(@list.at(cps, 0) < 97)
         font.glyph(g, font.body.regular(), 97)
         test.ok(db.datom(ui.font.character.codepoint(g, 97)))
         uuid.now(empty_inst)
@@ -5510,12 +5444,9 @@ font.measure(
     test()::
         font.measure(w1, "sphinx of black quartz", ui.doc.style.body())
         test.ok(w1 > 0.0)
-        font.measure(w2, "sphinx of black quartz", ui.doc.style.body())
-        test.eq(w1, w2)
-        font.measure(zero, "", ui.doc.style.body())
-        test.eq(zero, 0.0)
-        font.measure(wide, "sphinx of black quartz, judge my vow", ui.doc.style.body())
-        test.ok(wide > w1)
+        test.eq(w1, @font.measure("sphinx of black quartz", ui.doc.style.body()))
+        test.eq(@font.measure("", ui.doc.style.body()), 0.0)
+        test.ok(@font.measure("sphinx of black quartz, judge my vow", ui.doc.style.body()) > w1)
         catch(db.error.type_mismatch(exp1, got1):: test.eq(got1, "int") end,
             [font.measure(w3, "x", 7)])
         catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string") end,
@@ -5605,8 +5536,7 @@ list.at(
     db.schema(predicate.builtin())
 
     test()::
-        list.at(x, [10, 20, 30], 1)
-        test.eq(x, 20)
+        test.eq(@list.at([10, 20, 30], 1), 20)
         list.at(30, [10, 20, 30], 2)
         test.fail(list.at(any_x, [10], 1))
         n = -1
@@ -5652,10 +5582,8 @@ list.concat(
     db.schema(predicate.builtin())
 
     test()::
-        list.concat(flat, [[1], [2, 3], []])
-        test.eq(flat, [1, 2, 3])
-        list.concat(none, [])
-        test.eq(none, [])
+        test.eq(@list.concat([[1], [2, 3], []]), [1, 2, 3])
+        test.eq(@list.concat([]), [])
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "int") end,
             [list.concat(probe1, [[1], 2])])
     end
@@ -5714,10 +5642,8 @@ list.count(
     test()::
         list.count(n, range.to(x, 0, 3))
         test.eq(n, 3)
-        list.count(zero, fail())
-        test.eq(zero, 0)
-        list.count(one, [p]:: range.to(p, 0, 2) end)
-        test.eq(one, 2)
+        test.eq(@list.count(fail()), 0)
+        test.eq(@list.count([p]:: range.to(p, 0, 2) end), 2)
     end
 )
 
@@ -5793,8 +5719,7 @@ list.length(
     db.schema(predicate.builtin())
 
     test()::
-        list.length(n, [1, 2, 3])
-        test.eq(n, 3)
+        test.eq(@list.length([1, 2, 3]), 3)
         list.length(2, [1, 2])
         test.fail(list.length(3, [1, 2]))
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "string") end,
@@ -5885,10 +5810,8 @@ list.rest(
     db.schema(predicate.builtin())
 
     test()::
-        list.rest(r23, [1, 2, 3])
-        test.eq(r23, [2, 3])
-        list.rest(r_empty, [1])
-        test.eq(r_empty, [])
+        test.eq(@list.rest([1, 2, 3]), [2, 3])
+        test.eq(@list.rest([1]), [])
         test.fail(list.rest(any_r, []))
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "int") end,
             [list.rest(probe1, 1)])
@@ -5904,10 +5827,8 @@ list.reverse(
     db.schema(predicate.builtin())
 
     test()::
-        list.reverse(r, [1, 2, 3])
-        test.eq(r, [3, 2, 1])
-        list.reverse(none, [])
-        test.eq(none, [])
+        test.eq(@list.reverse([1, 2, 3]), [3, 2, 1])
+        test.eq(@list.reverse([]), [])
     end
 )
 
@@ -5925,10 +5846,8 @@ list.sort(
     db.schema(predicate.builtin())
 
     test()::
-        list.sort(s, [3, 1, 2])
-        test.eq(s, [1, 2, 3])
-        list.sort(mixed, ["b", 1, "a", 2])
-        test.eq(mixed, [1, 2, "a", "b"])
+        test.eq(@list.sort([3, 1, 2]), [1, 2, 3])
+        test.eq(@list.sort(["b", 1, "a", 2]), [1, 2, "a", "b"])
         test.ok(list.sort([1, 2], [2, 1]))
     end
 )
@@ -6120,10 +6039,8 @@ map.keys(
     db.schema(predicate.builtin())
 
     test()::
-        map.keys(all, {2, 1 => 10})
-        test.eq(all, [1, 2])
-        map.keys(none, {})
-        test.eq(none, [])
+        test.eq(@map.keys({2, 1 => 10}), [1, 2])
+        test.eq(@map.keys({}), [])
     end
 )
 
@@ -6142,10 +6059,8 @@ map.length(
     db.schema(predicate.builtin())
 
     test()::
-        map.length(n, {1 => 10, 2})
-        test.eq(n, 2)
-        map.length(zero, {})
-        test.eq(zero, 0)
+        test.eq(@map.length({1 => 10, 2}), 2)
+        test.eq(@map.length({}), 0)
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "map"), test.eq(got1, "box") end,
             [map.length(probe1, [1])])
         catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "map"), test.eq(got2, "string") end,
@@ -6231,8 +6146,7 @@ map.values(
     db.schema(predicate.builtin())
 
     test()::
-        map.values(vs, {2, 1 => 10})
-        test.eq(vs, [10])
+        test.eq(@map.values({2, 1 => 10}), [10])
         m = {2, 1 => 10, 3 => 30}
         test.eq([10, 30], [v for map.item(k, v, m)])
     end
@@ -6565,12 +6479,9 @@ ord.max(
 
     test()::
         test.fail(ord.max(_, _, 1))
-        ord.max(m1, 2, 1)
-        test.eq(m1, 2)
-        ord.max(m2, "a", 1)
-        test.eq(m2, "a")
-        ord.max(m3, 7, 7)
-        test.eq(m3, 7)
+        test.eq(@ord.max(2, 1), 2)
+        test.eq(@ord.max("a", 1), "a")
+        test.eq(@ord.max(7, 7), 7)
         test.fail(ord.max(any_m, unbound, 1))
         test.ok(ord.max(2, 1, 2))
     end
@@ -6602,12 +6513,9 @@ ord.min(
 
     test()::
         test.fail(ord.min(_, _, 1))
-        ord.min(m1, 2, 1)
-        test.eq(m1, 1)
-        ord.min(m2, "a", 1)
-        test.eq(m2, 1)
-        ord.min(m3, 7, 7)
-        test.eq(m3, 7)
+        test.eq(@ord.min(2, 1), 1)
+        test.eq(@ord.min("a", 1), 1)
+        test.eq(@ord.min(7, 7), 7)
         test.fail(ord.min(any_m, unbound, 1))
         test.ok(ord.min(1, 1, 2))
     end
@@ -7510,8 +7418,7 @@ repl.session(
         end
         entry_pairs = [[sq, en] for db.datom(repl.entry.session(en, session)), db.datom(repl.entry.seq(en, sq))]
         list.sort(sorted, entry_pairs)
-        list.length(n, sorted)
-        repl.session.lines(lines, sorted, 0, n)
+        repl.session.lines(lines, sorted, 0, @list.length(sorted))
         list.length(nl, lines)
         fw = w - 8.0
         area = h - 28.0
@@ -7534,8 +7441,7 @@ repl.session(
         // the prompt beside the field: ui.input stays prompt-free (ADR-0103)
         field_y = h - 24.0
         repl.session.field.inset(ix)
-        font.measure(pw, "> ", ui.doc.style.body())
-        iw = fw - pw - 4.0
+        iw = fw - @font.measure("> ", ui.doc.style.body()) - 4.0
         ui.input.body(input, {
             ui.input.position() => ui.position(ix, field_y)
             ui.input.width() => iw
@@ -7609,8 +7515,7 @@ repl.session(
         ui.section(_, children) = tree
         children = [_, prompt, transcript, input]
         ui.section(_, bands) = transcript
-        list.length(nb, bands)
-        test.eq(2, nb)
+        test.eq(2, @list.length(bands))
         bands = [first_band, second_band]
         ui.text(_, line1) = first_band
         test.eq("> 1 + 2", line1)
@@ -7714,8 +7619,7 @@ repl.session.define(
              head_move = [[db.op.assert(), head, db.ident(), name]]
         end
         string.split(parts, name, ".")
-        list.length(np, parts)
-        repl.session.define.prefix.moves(pmoves, parts, 1, np)
+        repl.session.define.prefix.moves(pmoves, parts, 1, @list.length(parts))
         clause(params_list, _, _) = definition
         list.length(arity, params_list)
         family = [
@@ -7726,8 +7630,7 @@ repl.session.define(
                 fa = arity
                 existing != definition
         ]
-        list.count(sc, [_]:: db.datom(predicate(head, definition)) end)
-        try sc = 0
+        try @list.count([_]:: db.datom(predicate(head, definition)) end) = 0
         then clause_move = [[db.op.assert(), head, predicate(), definition]]
         else clause_move = []
         end
@@ -7743,8 +7646,7 @@ repl.session.define(
         test.eq("define.test.thing", tn)
         db.datom(db.command.batch(repl.session.define(), batch_clause))
         apply([batch, s, tn, td], batch_clause)
-        list.length(bl, batch)
-        test.eq(4, bl)
+        test.eq(4, @list.length(batch))
         db.command.execute(_, repl.session.define(s, tn, td))
         test.ok(db.datom(_, db.ident(), "define.test.thing"))
         test.ok(db.datom(_, db.ident(), "define.test"))
@@ -8230,14 +8132,12 @@ repl.session.field.inset(
     db.schema(predicate())
 
     [out]::
-        font.measure(pw, "> ", ui.doc.style.body())
-        out = 4.0 + pw + 4.0
+        out = 4.0 + @font.measure("> ", ui.doc.style.body()) + 4.0
     end
 
     test()::
         repl.session.field.inset(ix)
-        font.measure(pw, "> ", ui.doc.style.body())
-        test.eq(ix, 4.0 + pw + 4.0)
+        test.eq(ix, 4.0 + @font.measure("> ", ui.doc.style.body()) + 4.0)
     end
 )
 
@@ -8345,9 +8245,8 @@ repl.session.down(
         uuid.now(s)
         uuid.now(m)
         repl.session.write(s, "hello world", 0, 0)
-        font.measure(hw, "h", ui.input.body.text())
         repl.session.field.inset(inset)
-        repl.session.down(m, s, ui.position(inset + hw, 0.0))
+        repl.session.down(m, s, ui.position(inset + @font.measure("h", ui.input.body.text()), 0.0))
         db.datom(repl.session.caret(s, c))
         db.datom(repl.session.anchor(s, a))
         test.eq(c, 1)
@@ -8383,11 +8282,8 @@ repl.session.drag(
         uuid.now(m)
         repl.session.write(s, "hello world", 0, 0)
         repl.session.field.inset(inset)
-        font.measure(hw, "h", ui.input.body.text())
-        repl.session.down(m, s, ui.position(inset + hw, 0.0))
-        font.measure(mhell, "hell", ui.input.body.text())
-        font.measure(mo, "o", ui.input.body.text())
-        dfive = mhell + mo / 2
+        repl.session.down(m, s, ui.position(inset + @font.measure("h", ui.input.body.text()), 0.0))
+        dfive = @font.measure("hell", ui.input.body.text()) + @font.measure("o", ui.input.body.text()) / 2
         repl.session.drag(m, s, ui.position(inset + dfive, 0.0))
         db.datom(repl.session.caret(s, c))
         db.datom(repl.session.anchor(s, a))
@@ -8545,8 +8441,7 @@ repl.session.entry.lines(
             [eerr, repl.entry.value(), db.error.unhandled("boom")]
         ])
         repl.session.entry.lines(lerr, eerr)
-        list.length(nerr, lerr)
-        test.eq(1, nerr)
+        test.eq(1, @list.length(lerr))
     end
 )
 
@@ -8592,10 +8487,9 @@ repl.session.insert(
         db.datom(repl.session.caret(session, c))
         db.datom(repl.session.input(session, s))
         ord.min(lo, a, c)
-        ord.max(hi, a, c)
         string.length(w, text)
         caret = lo + w
-        repl.session.splice(spliced, s, lo, hi, text)
+        repl.session.splice(spliced, s, lo, @ord.max(a, c), text)
         repl.session.write(session, spliced, caret, caret)
     end
 
@@ -8822,10 +8716,8 @@ repl.session.splice(
         string.length(n, s)
         before = [g for range.to(k, 0, i), list.at(g, gs, k)]
         after = [g for range.to(k, j, n), list.at(g, gs, k)]
-        string.join(head, before, "")
-        string.join(tail, after, "")
-        string.concat(left, head, insertion)
-        string.concat(out, left, tail)
+        string.concat(left, @string.join(before, ""), insertion)
+        string.concat(out, left, @string.join(after, ""))
     end
 
     test()::
@@ -9074,14 +8966,12 @@ string.concat(
     db.schema(predicate.builtin())
 
     test()::
-        string.concat(greeting, "hello, ", "world")
-        test.eq(greeting, "hello, world")
+        test.eq(@string.concat("hello, ", "world"), "hello, world")
         test.fail(string.concat("nope", "hello, ", "world"))
         test.ok(string.concat("foobar", "foo", "bar"))
         s1 = "x"
         s2 = s1
-        string.concat(chained, s2, "y")
-        test.eq(chained, "xy")
+        test.eq(@string.concat(s2, "y"), "xy")
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end,
             [string.concat(probe1, 1, "b")])
         catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "box") end,
@@ -9108,10 +8998,8 @@ string.display(
     db.schema(predicate.builtin())
 
     test()::
-        string.display(s, 42)
-        test.eq(s, "42")
-        string.display(t, [1, 2])
-        test.eq(t, "[1, 2]")
+        test.eq(@string.display(42), "42")
+        test.eq(@string.display([1, 2]), "[1, 2]")
     end
 )
 
@@ -9144,8 +9032,7 @@ string.graphemes(
         string.graphemes(crlf, "a\u{d}\u{a}b")
         test.eq(crlf, ["a", "\u{d}\u{a}", "b"])
         string.graphemes(gs2, "日本"), list.at(g1, gs2, 0), list.at(g2, gs2, 1)
-        string.concat(back, g1, g2)
-        test.eq(back, "日本")
+        test.eq(@string.concat(g1, g2), "日本")
         catch(db.error.type_mismatch(expected, received):: test.eq(expected, "string"), test.eq(received, "int") end,
             [string.graphemes(gs, 1)])
     end
@@ -9172,19 +9059,12 @@ string.join(
     db.schema(predicate.builtin())
 
     test()::
-        string.join(s, ["a", "b", "c"], ",")
-        test.eq(s, "a,b,c")
-        string.join(single, ["abc"], ",")
-        test.eq(single, "abc")
-        string.join(empty, [], ",")
-        test.eq(empty, "")
-        string.join(nosep, ["a", "b"], "")
-        test.eq(nosep, "ab")
-        string.join(mids, ["a", "", "b"], ",")
-        test.eq(mids, "a,,b")
-        string.split(parts, "a,b,c", ",")
-        string.join(back, parts, ",")
-        test.eq(back, "a,b,c")
+        test.eq(@string.join(["a", "b", "c"], ","), "a,b,c")
+        test.eq(@string.join(["abc"], ","), "abc")
+        test.eq(@string.join([], ","), "")
+        test.eq(@string.join(["a", "b"], ""), "ab")
+        test.eq(@string.join(["a", "", "b"], ","), "a,,b")
+        test.eq(@string.join(@string.split("a,b,c", ","), ","), "a,b,c")
         test.ok(string.join("a,b", ["a", "b"], ","))
         test.fail(string.join("nope", ["a", "b"], ","))
         test.fail(string.join(2, ["a"], ","))
@@ -9257,16 +9137,11 @@ string.pad_end(
     db.schema(predicate.builtin())
 
     test()::
-        string.pad_end(e, "abc", 5, "xy")
-        test.eq(e, "abcxy")
-        string.pad_end(cycle, "a", 5, "xy")
-        test.eq(cycle, "axyxy")
-        string.pad_end(flag, "🇺🇸", 3, "ab")
-        test.eq(flag, "🇺🇸ab")
-        string.pad_end(negative, "abc", -3, "xy")
-        test.eq(negative, "abc")
-        string.pad_end(nogap, "abc", 3, "")
-        test.eq(nogap, "abc")
+        test.eq(@string.pad_end("abc", 5, "xy"), "abcxy")
+        test.eq(@string.pad_end("a", 5, "xy"), "axyxy")
+        test.eq(@string.pad_end("🇺🇸", 3, "ab"), "🇺🇸ab")
+        test.eq(@string.pad_end("abc", -3, "xy"), "abc")
+        test.eq(@string.pad_end("abc", 3, ""), "abc")
         test.fail(string.pad_end(gap, "a", 3, ""))
         test.fail(string.pad_end(2, "a", 3, "xy"))
         test.ok(string.pad_end("abcxy", "abc", 5, "xy"))
@@ -9293,20 +9168,13 @@ string.pad_start(
     db.schema(predicate.builtin())
 
     test()::
-        string.pad_start(p, "abc", 5, "xy")
-        test.eq(p, "xyabc")
-        string.pad_start(exact, "abc", 3, "xy")
-        test.eq(exact, "abc")
-        string.pad_start(over, "abcdef", 2, "xy")
-        test.eq(over, "abcdef")
-        string.pad_start(cycle, "a", 5, "xy")
-        test.eq(cycle, "xyxya")
-        string.pad_start(flag, "🇺🇸", 3, "ab")
-        test.eq(flag, "ab🇺🇸")
-        string.pad_start(negative, "abc", -3, "xy")
-        test.eq(negative, "abc")
-        string.pad_start(nogap, "abc", 3, "")
-        test.eq(nogap, "abc")
+        test.eq(@string.pad_start("abc", 5, "xy"), "xyabc")
+        test.eq(@string.pad_start("abc", 3, "xy"), "abc")
+        test.eq(@string.pad_start("abcdef", 2, "xy"), "abcdef")
+        test.eq(@string.pad_start("a", 5, "xy"), "xyxya")
+        test.eq(@string.pad_start("🇺🇸", 3, "ab"), "ab🇺🇸")
+        test.eq(@string.pad_start("abc", -3, "xy"), "abc")
+        test.eq(@string.pad_start("abc", 3, ""), "abc")
         test.fail(string.pad_start(gap, "a", 3, ""))
         test.fail(string.pad_start(2, "a", 3, "xy"))
         test.ok(string.pad_start("xyabc", "abc", 5, "xy"))
@@ -9449,19 +9317,12 @@ string.parse.value(
         string.parse.value(r, "ui.screen.navigate(value(), {})")
         ok(v) = r
         box(v)
-        string.render(src, v)
-        string.parse.value(rp, src)
-        ok(v) = rp
-        string.parse.value(ri, "foo(")
-        fail(db.error.parse.incomplete(_, _)) = ri
-        string.parse.value(rinv, "foo(1))")
-        fail(db.error.parse.invalid(_, _)) = rinv
-        string.parse.value(rc, "1 + 2")
-        fail(db.error.parse.invalid(_, _)) = rc
-        string.parse.value(rg, "some.free.name")
-        fail(db.error.parse.invalid(_, _)) = rg
-        string.parse.value(rt, "1 2")
-        fail(db.error.parse.invalid(_, _)) = rt
+        ok(v) = @string.parse.value(@string.render(v))
+        fail(db.error.parse.incomplete(_, _)) = @string.parse.value("foo(")
+        fail(db.error.parse.invalid(_, _)) = @string.parse.value("foo(1))")
+        fail(db.error.parse.invalid(_, _)) = @string.parse.value("1 + 2")
+        fail(db.error.parse.invalid(_, _)) = @string.parse.value("some.free.name")
+        fail(db.error.parse.invalid(_, _)) = @string.parse.value("1 2")
     end
 )
 
@@ -9497,14 +9358,10 @@ string.render(
     db.schema(predicate.builtin())
 
     test()::
-        string.render(s, 42)
-        test.eq(s, "42")
-        string.render(t, [1, 2])
-        test.eq(t, "[1, 2]")
-        string.render(q, "hi")
-        test.eq(q, "\"hi\"")
-        string.render(b, string.concat())
-        test.eq(b, "string.concat()")
+        test.eq(@string.render(42), "42")
+        test.eq(@string.render([1, 2]), "[1, 2]")
+        test.eq(@string.render("hi"), "\"hi\"")
+        test.eq(@string.render(string.concat()), "string.concat()")
     end
 )
 
@@ -9610,30 +9467,19 @@ string.split(
     db.schema(predicate.builtin())
 
     test()::
-        string.split(parts, "a,b,c", ",")
-        test.eq(parts, ["a", "b", "c"])
-        string.split(adjacent, "a,,b", ",")
-        test.eq(adjacent, ["a", "", "b"])
-        string.split(leading, ",a", ",")
-        test.eq(leading, ["", "a"])
-        string.split(trailing, "a,", ",")
-        test.eq(trailing, ["a", ""])
-        string.split(whole, "abc", ",")
-        test.eq(whole, ["abc"])
-        string.split(multi, "a::b", "::")
-        test.eq(multi, ["a", "b"])
-        string.split(overlap, "aaa", "aa")
-        test.eq(overlap, ["", "a"])
-        string.split(graphs, "日本", "")
-        test.eq(graphs, ["日", "本"])
-        string.split(flag, "🇺🇸", "")
-        test.eq(flag, ["🇺🇸"])
-        string.split(none, "", "")
-        test.eq(none, [])
+        test.eq(@string.split("a,b,c", ","), ["a", "b", "c"])
+        test.eq(@string.split("a,,b", ","), ["a", "", "b"])
+        test.eq(@string.split(",a", ","), ["", "a"])
+        test.eq(@string.split("a,", ","), ["a", ""])
+        test.eq(@string.split("abc", ","), ["abc"])
+        test.eq(@string.split("a::b", "::"), ["a", "b"])
+        test.eq(@string.split("aaa", "aa"), ["", "a"])
+        test.eq(@string.split("日本", ""), ["日", "本"])
+        test.eq(@string.split("🇺🇸", ""), ["🇺🇸"])
+        test.eq(@string.split("", ""), [])
         test.fail(string.split(2, "a,b", ","))
         test.ok(string.split(["a", "b"], "a,b", ","))
-        string.split(check, "a,b", ",")
-        test.eq(check, ["a", "b"])
+        test.eq(@string.split("a,b", ","), ["a", "b"])
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end,
             [string.split(probe1, 1, ",")])
         catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "box") end,
@@ -9700,12 +9546,9 @@ string.trim_end(
     db.schema(predicate.builtin())
 
     test()::
-        string.trim_end(en, "  hi  ")
-        test.eq(en, "  hi")
-        string.trim_end(empty, "")
-        test.eq(empty, "")
-        string.trim_end(clean, "hi")
-        test.eq(clean, "hi")
+        test.eq(@string.trim_end("  hi  "), "  hi")
+        test.eq(@string.trim_end(""), "")
+        test.eq(@string.trim_end("hi"), "hi")
     end
 )
 
@@ -9721,12 +9564,9 @@ string.trim_start(
     db.schema(predicate.builtin())
 
     test()::
-        string.trim_start(st, "  hi  ")
-        test.eq(st, "hi  ")
-        string.trim_start(empty, "")
-        test.eq(empty, "")
-        string.trim_start(clean, "hi")
-        test.eq(clean, "hi")
+        test.eq(@string.trim_start("  hi  "), "hi  ")
+        test.eq(@string.trim_start(""), "")
+        test.eq(@string.trim_start("hi"), "hi")
     end
 )
 
@@ -9770,15 +9610,11 @@ string.utf8.encode(
     db.schema(predicate.builtin())
 
     test()::
-        string.utf8.encode(bytes, "hi")
-        test.eq(bytes, $6869)
-        string.utf8.encode(empty, "")
-        test.eq(empty, $)
-        string.utf8.encode(text, "héllo → 世界")
-        test.eq(text, $68c3a96c6c6f20e2869220e4b896e7958c)
+        test.eq(@string.utf8.encode("hi"), $6869)
+        test.eq(@string.utf8.encode(""), $)
+        test.eq(@string.utf8.encode("héllo → 世界"), $68c3a96c6c6f20e2869220e4b896e7958c)
         s1 = "x"
-        string.utf8.encode(via, s1)
-        test.eq(via, $78)
+        test.eq(@string.utf8.encode(s1), $78)
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end,
             [string.utf8.encode(probe1, 1)])
         catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "var") end,
@@ -9949,8 +9785,7 @@ test.eq(
             string.display(r, received)
             string.concat(m1, "test.eq: expected ", e)
             string.concat(m2, m1, ", received ")
-            string.concat(m3, m2, r)
-            throw(report(m3, span(0, 0, 0)))
+            throw(report(@string.concat(m2, r), span(0, 0, 0)))
         end
     end
 
@@ -9981,11 +9816,9 @@ test.fail(
         list.count(n, predicate)
         try n > 0
         then
-            string.display(lbl, predicate)
-            string.display(ns, n)
-            string.concat(m1, "test.fail: ", lbl)
+            string.concat(m1, "test.fail: ", @string.display(predicate))
             string.concat(m2, m1, " had ")
-            string.concat(m3, m2, ns)
+            string.concat(m3, m2, @string.display(n))
             string.concat(m4, m3, " ")
             try n = 1
             then
@@ -10023,14 +9856,11 @@ test.ok(
     db.schema(predicate())
 
     [predicate]::
-        list.count(n, predicate)
-        try n > 0
+        try @list.count(predicate) > 0
         then ok()
         else
-            string.display(lbl, predicate)
-            string.concat(m1, "test.ok: ", lbl)
-            string.concat(m2, m1, " had no solutions")
-            throw(report(m2, span(0, 0, 0)))
+            string.concat(m1, "test.ok: ", @string.display(predicate))
+            throw(report(@string.concat(m1, " had no solutions"), span(0, 0, 0)))
         end
     end
 
@@ -11000,8 +10830,7 @@ type.check.union(
     ])
     [parts, v]::
         hits = [1 for list.member(p, parts), type.check(p, v)]
-        list.length(nh, hits)
-        nh > 0
+        @list.length(hits) > 0
     end
 )
 
@@ -12548,8 +12377,7 @@ ui.font(
         ui.section(_, kids) = tree
         list.cons(kids, bg, rest_kids)
         bg = ui.rect(_)
-        list.first(row_section, rest_kids)
-        ui.section(rp, row_kids) = row_section
+        ui.section(rp, row_kids) = @list.first(rest_kids)
         map.get(ok(rp_at), rp, ui.section.position())
         test.eq(ui.position(0.0, 4.0), rp_at)
         // the row's height rides the doc view's measured extent, not a
@@ -12562,10 +12390,8 @@ ui.font(
         ui.section(sprops, s_kids) = sample_section
         map.get(ok(sp_at), sprops, ui.section.position())
         test.eq(ui.position(4.0, 18.0), sp_at)
-        list.first(doc_el, s_kids)
-        ui.section(_, blocks) = doc_el
-        list.first(para_sec, blocks)
-        ui.section(_, frags) = para_sec
+        ui.section(_, blocks) = @list.first(s_kids)
+        ui.section(_, frags) = @list.first(blocks)
         // the wrap: 360.0 of pangram in a 240.0 column rides two fragment
         // lines, each in the picked style -- body's first native-zoom
         // referencing style in entity order (the demo scene's body style;
@@ -12580,10 +12406,7 @@ ui.font(
         // the readout measures the whole pangram unwrapped in the picked
         // style
         sample = "sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890"
-        font.measure(px, sample, st1)
-        string.render(px_text, px)
-        string.concat(l1, "font.body.regular  --  native 12  blank 4  --  ", px_text)
-        test.eq(l1, line)
+        test.eq(@string.concat("font.body.regular  --  native 12  blank 4  --  ", @string.render(@font.measure(sample, st1))), line)
     end
 )
 
@@ -12706,9 +12529,8 @@ ui.font.instance(
         apply([tree, morph], rclause)
         ui.section(_, kids) = tree
         list.cons(kids, bg, rest_kids)
-        list.first(row0, rest_kids)
         bg = ui.rect(_)
-        ui.section(p0, k0) = row0
+        ui.section(p0, k0) = @list.first(rest_kids)
         map.get(ok(p0_at), p0, ui.section.position())
         test.eq(ui.position(0.0, 4.0), p0_at)
         k0 = [swatch, label]
@@ -12807,15 +12629,12 @@ ui.font.instance.row(
 
     [kids, inst, cp]::
         font.glyph(ch, inst, cp)
-        string.render(cp_text, cp)
         db.datom(ui.font.character.width(ch, wd))
-        string.render(wd_text, wd)
         db.datom(ui.font.character.offset(ch, off))
-        string.render(off_text, off)
-        string.concat(c1, cp_text, " x ")
-        string.concat(c2, c1, wd_text)
+        string.concat(c1, @string.render(cp), " x ")
+        string.concat(c2, c1, @string.render(wd))
         string.concat(c3, c2, " @ ")
-        string.concat(label, c3, off_text)
+        string.concat(label, c3, @string.render(off))
         kids = [
             ui.image(
                 {
@@ -13161,8 +12980,7 @@ ui.font.zoom1(
         db.datom(ui.font.instance.descent(inst, d))
         db.datom(ui.font.instance.line_gap(inst, g))
         native = a + d + g
-        float.floor(zoom, sz / native + 0.5)
-        zoom = 1
+        @float.floor(sz / native + 0.5) = 1
     end
 
     test()::
@@ -13188,11 +13006,9 @@ ui.font.metrics(
         db.datom(ui.font.instance.line_gap(inst, g))
         db.datom(ui.font.instance.blank_advance(inst, b))
         native = a + d + g
-        string.render(nat_text, native)
-        string.render(b_text, b)
-        string.concat(m1, "native ", nat_text)
+        string.concat(m1, "native ", @string.render(native))
         string.concat(m2, m1, "  blank ")
-        string.concat(meta, m2, b_text)
+        string.concat(meta, m2, @string.render(b))
     end
 )
 
@@ -13216,10 +13032,8 @@ ui.font.place(
         sample = "sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890"
         try ok(st) = sample_opt
         then
-            font.measure(px, sample, st)
-            string.render(px_text, px)
             string.concat(j1, label, "  --  ")
-            string.concat(line, j1, px_text)
+            string.concat(line, j1, @string.render(@font.measure(sample, st)))
             ui.doc.view(doc_el, [text.para([sample])], w, st)
             ui.element.size(sz, doc_el)
             ui.size(_, doc_h) = sz
@@ -13570,8 +13384,7 @@ ui.layout(
             apply([main_len, sz], main_of)
             apply([cross_len, sz], cross_of)
             sum2 = sum + main_len + gap
-            ord.max(xmax2, xmax, cross_len)
-            st2 = [sum2, xmax2, rest2]
+            st2 = [sum2, @ord.max(xmax, cross_len), rest2]
         end)
         ord.max(total, summed - gap, 0.0)
         map.get(e_hit, params, ui.section.size())
@@ -14360,11 +14173,9 @@ ui.route.frame(
     [out, gpath]::
         try list.first(c0, gpath)
         then
-            list.length(n, gpath)
-            try apply([c0, n], [a, b]:: a = 0 2 <= b end)
+            try apply([c0, @list.length(gpath)], [a, b]:: a = 0 2 <= b end)
             then
-                list.at(c1, gpath, 1)
-                out = [c0, c1]
+                out = [c0, @list.at(gpath, 1)]
             else
                 out = [c0]
             end
@@ -14428,8 +14239,7 @@ ui.route.hit(
             cands,
             [rp]:: ui.route.hit.walk(rp, tree, ui.position(0.0, 0.0), [], point, kind) end
         )
-        list.reverse(rcands, cands)
-        list.first(path, rcands)
+        list.first(path, @list.reverse(cands))
     end
 
     test()::
@@ -14831,8 +14641,7 @@ ui.route.local.frame.origin(
         try path = []
         then out = ui.position(0.0, 0.0)
         else
-            list.length(n, path)
-            parent = [item for range.to(k, 0, n - 1), list.at(item, path, k)]
+            parent = [item for range.to(k, 0, @list.length(path) - 1), list.at(item, path, k)]
             try parent = []
             then ui.route.origin(out, tree, path)
             else
@@ -15925,8 +15734,7 @@ ui.screen.advance(
                   i = p - 1
                   out = [H, i]
              else kind = ui.screen.forward()
-                  list.length(n, H)
-                  p + 1 < n
+                  p + 1 < @list.length(H)
                   i = p + 1
                   out = [H, i]
              end
@@ -17024,8 +16832,7 @@ ui.view.fits(
     [view, v]::
         try
             hits = [1 for db.datom(ui.view.of(view, e)), type.check(e, v)]
-            list.length(n, hits)
-            n > 0
+            @list.length(hits) > 0
         then ok()
         else
             // the box leg: a box value fits a declaration by id alone --
@@ -17037,8 +16844,7 @@ ui.view.fits(
                 box(e, ehead, _)
                 type.check.reaches(vid, ehead)
             ]
-            list.length(nr, relaxed)
-            nr > 0
+            @list.length(relaxed) > 0
         end
     end
 
@@ -17326,10 +17132,8 @@ ui.field.splice(
         string.length(n, s)
         before = [g for range.to(k, 0, i), list.at(g, gs, k)]
         after = [g for range.to(k, j, n), list.at(g, gs, k)]
-        string.join(head, before, "")
-        string.join(tail, after, "")
-        string.concat(left, head, insertion)
-        string.concat(out, left, tail)
+        string.concat(left, @string.join(before, ""), insertion)
+        string.concat(out, left, @string.join(after, ""))
     end
 
     test()::
@@ -17370,10 +17174,8 @@ ui.field.index.at(
         list.count(out, [b]::
             range.to(b, 1, n + 1)
             ui.field.splice(pre, s, b - 1, n, "")
-            font.measure(w0, pre, style)
             list.at(g, gs, b - 1)
-            font.measure(gw, g, style)
-            w0 + gw / 2.0 <= x
+            @font.measure(pre, style) + @font.measure(g, style) / 2.0 <= x
         end)
     end
 
@@ -17383,8 +17185,7 @@ ui.field.index.at(
         // the length
         ui.field.index.at(i0, 0.0, ui.doc.style.body(), "hello world")
         test.eq(i0, 0)
-        font.measure(hw, "h", ui.doc.style.body())
-        ui.field.index.at(i1, hw + 1.0, ui.doc.style.body(), "hello world")
+        ui.field.index.at(i1, @font.measure("h", ui.doc.style.body()) + 1.0, ui.doc.style.body(), "hello world")
         test.eq(i1, 1)
         ui.field.index.at(ipast, 9999.0, ui.doc.style.body(), "hello world")
         test.eq(ipast, 11)
@@ -17465,10 +17266,9 @@ ui.field.insert(
 
     [out, s, c, a, text]::
         ord.min(lo, a, c)
-        ord.max(hi, a, c)
         string.length(w, text)
         caret = lo + w
-        ui.field.splice(spliced, s, lo, hi, text)
+        ui.field.splice(spliced, s, lo, @ord.max(a, c), text)
         out = [spliced, caret, caret]
     end
 
@@ -17709,18 +17509,14 @@ ui.field.view(
     db.schema(predicate())
 
     [out, s, c, a, w, h, lh, text_style, sel_style]::
-        ord.min(lo, a, c)
-        ord.max(hi, a, c)
         string.length(n2, s)
         ui.field.splice(cpre, s, c, n2, "")
-        font.measure(cw, cpre, text_style)
-        cx = 4.0 + cw
-        ui.field.splice(lpre, s, lo, n2, "")
+        cx = 4.0 + @font.measure(cpre, text_style)
+        ui.field.splice(lpre, s, @ord.min(a, c), n2, "")
         font.measure(lw, lpre, text_style)
-        ui.field.splice(hpre, s, hi, n2, "")
-        font.measure(hw2, hpre, text_style)
+        ui.field.splice(hpre, s, @ord.max(a, c), n2, "")
         sx = 4.0 + lw
-        sw = hw2 - lw
+        sw = @font.measure(hpre, text_style) - lw
         dy = h - lh
         ty = dy / 2
         out = ui.section(
@@ -17768,10 +17564,9 @@ ui.field.view(
         test.eq(ch, 14.0)
         children = [sel, txt]
         ui.rect(rprops) = sel
-        font.measure(mhel, "hel", ui.doc.style.body())
         sx1 = 4.0 + mh
         map.get(ok(ui.position(sx1, 3.0)), rprops, ui.rect.position())
-        map.get(ok(ui.size(mhel - mh, 14.0)), rprops, ui.rect.size())
+        map.get(ok(ui.size(@font.measure("hel", ui.doc.style.body()) - mh, 14.0)), rprops, ui.rect.size())
         ui.text(tprops, ts) = txt
         test.eq("hello", ts)
         map.get(ok(ui.position(4.0, 3.0)), tprops, ui.text.position())
@@ -18107,9 +17902,8 @@ ui.input.body(
         test.eq(cp, ui.position(4.0 + mh, 3.0))
         fkids2 = [sel, txt]
         ui.rect(sprops2) = sel
-        font.measure(mhel, "hel", ui.input.body.text())
         map.get(ok(ui.position(4.0 + mh, 3.0)), sprops2, ui.rect.position())
-        map.get(ok(ui.size(mhel - mh, 14.0)), sprops2, ui.rect.size())
+        map.get(ok(ui.size(@font.measure("hel", ui.input.body.text()) - mh, 14.0)), sprops2, ui.rect.size())
         ui.text(_, "hello") = txt
         // the selection over "el" hugs its measures; the walk's capture is
         // gone -- the preset's own events key the one capture
@@ -18446,8 +18240,7 @@ uuid.format(
 
     test()::
         uuid.now(u)
-        uuid.format(t, u)
-        uuid.parse(rd, t)
+        uuid.parse(rd, @uuid.format(u))
         ok(u) = rd
         catch(db.error.type_mismatch(exp, got):: test.eq(got, "int") end, [uuid.format(t2, 7)])
     end
@@ -18476,8 +18269,7 @@ uuid.parse(
     test()::
         uuid.parse(rd, "019736d3-5781-76ba-abcd-ef123456789a")
         ok(u) = rd
-        uuid.format(t, u)
-        test.eq(t, "019736d3-5781-76ba-abcd-ef123456789a")
+        test.eq(@uuid.format(u), "019736d3-5781-76ba-abcd-ef123456789a")
         // case-insensitive: the value normalizes
         uuid.parse(ru, "019736D3-5781-76BA-ABCD-EF123456789A")
         ok(u2) = ru
@@ -19150,7 +18942,6 @@ value.editor(
         ui.view.param.of(a, morph, value.editor.anchor())
         try db.datom(value.editor.error(morph, err))
         then
-            string.display(msg, err)
             ui.input.headline(
                 field,
                 {
@@ -19171,7 +18962,7 @@ value.editor(
                     ui.text({
                         ui.text.position() => ui.position(4.0, 2.0)
                         ui.text.style() => ui.doc.style.body()
-                    }, msg)
+                    }, @string.display(err))
                 ]
             )
             tree = ui.section(

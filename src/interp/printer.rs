@@ -417,16 +417,14 @@ db.error.type_mismatch(
 )
 db.error.does_not_exist(
     db.error.message(msg, db.error.does_not_exist(n, a))::
-        string.display(a_text, a)
         string.concat(s1, n, "/")
-        string.concat(s2, s1, a_text)
+        string.concat(s2, s1, @string.display(a))
         string.concat(msg, s2, " does not exist")
     end
 )
 db.error.not_found(
     db.error.message(msg, db.error.not_found(v))::
-        string.display(v_text, v)
-        string.concat(msg, "not found: ", v_text)
+        string.concat(msg, "not found: ", @string.display(v))
     end
 )
 db.error.parse(
@@ -436,11 +434,9 @@ db.error.parse(
 )
 db.error.constraint(
     db.error.message(msg, db.error.constraint(_, at, c))::
-        string.display(c_text, c)
-        string.display(at_text, at)
-        string.concat(s1, "constraint violation: ", c_text)
+        string.concat(s1, "constraint violation: ", @string.display(c))
         string.concat(s2, s1, " on ")
-        string.concat(msg, s2, at_text)
+        string.concat(msg, s2, @string.display(at))
     end
 )
 db.error.wrapped(
@@ -467,8 +463,7 @@ db.error.unhandled(
 )
 db.error.storage(
     db.error.message(msg, db.error.storage(what))::
-        string.display(w_text, what)
-        string.concat(msg, "storage: ", w_text)
+        string.concat(msg, "storage: ", @string.display(what))
     end
 )
 "#;
