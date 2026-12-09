@@ -15234,7 +15234,7 @@ ui.screen(
 )
 
 // Refs: adr/0068-screen-history-navigation.md (ADR-0068); adr/0059-typed-commands.md (ADR-0059)
-//   DESIGN.md row #66 (tx-datom-read surface)
+//   DESIGN.md item #66 (tx-datom-read surface)
 ui.screen.back(
     db.id("01a23309-f93a-76ee-898c-3c730d3ac002")
     db.doc([
@@ -16467,7 +16467,7 @@ ui.section.size(
 )
 
 // Refs: adr/0002-color-and-patterns.md (ADR-0002); adr/0100-screen-theme.md (ADR-0100)
-//   DESIGN.md row #28 (screen theme decision)
+//   DESIGN.md item #28 (screen theme decision)
 ui.section.theme(
     db.id("01a1f02b-1fe5-7088-a294-e2e026acf511")
     db.doc([

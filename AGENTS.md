@@ -7,10 +7,11 @@ Mentaculus is a retrofantastical virtual computing environment: a Prolog-inspire
 ## Documentation Conventions
 
 - Subsystem docs live in `docs/`: `DESIGN.md` (overview hub), `language.md`, `database.md`, `browser.md`. Cross-cutting docs also live in `docs/` and follow the same conventions; currently: `stdlib.md` (the standard library value types).
-- The glossary is a data file, not a doc: `docs/glossary.mnt` holds the authoritative DB-notation entry definitions (`cargo test` validates it). When a definition changes, edit `glossary.mnt` first; `DESIGN.md`'s table is only a summary gloss.
+- The glossary is a data file, not a doc: `docs/glossary.mnt` holds the authoritative DB-notation entry definitions (`cargo test` validates it). When a definition changes, edit `glossary.mnt` first; `DESIGN.md`'s list is only a summary gloss.
 - Each subsystem and cross-cutting doc has four sections: **Purpose**, **Core Concepts**, **Invariants**, **Open Questions**.
-- **Open questions** stay in the owning doc's Open Questions section until resolved. When resolved, either answer them in place or promote them to an ADR, and update the summary table in `DESIGN.md`.
-- The consolidated open-questions table in `DESIGN.md` must stay in sync with the subsystem and cross-cutting docs — every open question appears in both.
+- **Open questions** stay in the owning doc's Open Questions section until resolved. When resolved, either answer them in place or promote them to an ADR, and update the summary list in `DESIGN.md`.
+- The consolidated open-questions list in `DESIGN.md` must stay in sync with the subsystem and cross-cutting docs — every open question appears in both.
+- **Markdown tables are not for prose.** Never put sentence-length content in table cells — use a definition list instead (`- **term** — definition`); prose-in-cells tables force prettier to re-pad every line on any edit, which manufactures merge conflicts, and the wide cells are unreadable in plain text. Tables that remain (short, genuinely tabular, stable — e.g. `docs/adr/RESERVED.md`) carry a `<!-- prettier-ignore -->` comment directly above and are written unaligned, so prettier never re-pads them and a new row touches only its own line. This applies to new ADRs; already-landed ADRs keep their tables as written.
 - Markdown is soft-wrapped (paragraphs are single logical lines) and formatted with prettier; see `.editorconfig` and `.prettierrc.json`.
 
 ## ADR Process

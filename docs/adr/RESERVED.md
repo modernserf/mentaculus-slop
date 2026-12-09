@@ -4,18 +4,19 @@ Ranges are allocated at workstream creation (in the primary workspace, which
 serializes allocation) and are burned even if unused. The ADR index lives in
 DESIGN.md; rows here only reserve numbers.
 
-| Range     | Workstream          | Date       |
-| --------- | ------------------- | ---------- |
-| 0087-0088 | test-performance    | 2026-12-06 |
-| 0089-0089 | home-board          | 2026-12-06 |
-| 0091-0092 | font-gallery        | 2026-12-06 |
-| 0093-0093 | punning-docs        | 2026-12-07 |
-| 0094-0098 | repaint-perf        | 2026-12-07 |
-| 0100-0101 | screen-theme        | 2026-12-07 |
-| 0102-0102 | button-presets      | 2026-12-07 |
-| 0103-0103 | input-presets       | 2026-12-08 |
-| 0104-0106 | embed               | 2026-12-08 |
-| 0107-0108 | harness-retirement  | 2026-12-08 |
-| 0109-0110 | anonymous-entries   | 2026-12-08 |
+<!-- prettier-ignore -->
+| Range | Workstream | Date |
+| --- | --- | --- |
+| 0087-0088 | test-performance | 2026-12-06 |
+| 0089-0089 | home-board | 2026-12-06 |
+| 0091-0092 | font-gallery | 2026-12-06 |
+| 0093-0093 | punning-docs | 2026-12-07 |
+| 0094-0098 | repaint-perf | 2026-12-07 |
+| 0100-0101 | screen-theme | 2026-12-07 |
+| 0102-0102 | button-presets | 2026-12-07 |
+| 0103-0103 | input-presets | 2026-12-08 |
+| 0104-0106 | embed | 2026-12-08 |
+| 0107-0108 | harness-retirement | 2026-12-08 |
+| 0109-0110 | anonymous-entries | 2026-12-08 |
 | 0111-0113 | entity-editor-fixes | 2026-12-08 |
-| 0114-0115 | list-cons           | 2026-12-09 |
+| 0114-0115 | list-cons | 2026-12-09 |

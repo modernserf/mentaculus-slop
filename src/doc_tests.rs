@@ -4,7 +4,7 @@
 //!
 //! - doc examples must parse (`parses_language_doc_examples`,
 //!   `parses_db_notation_examples`);
-//! - the consolidated open-questions table must stay in sync with the owning
+//! - the consolidated open-questions list must stay in sync with the owning
 //!   docs, and the ADR index must list every ADR file
 //!   (`open_questions_table_sync`, `design_open_questions_sync`);
 //! - decided ADRs must be recorded and their terminology retired / required
@@ -28,53 +28,33 @@ fn read_doc(rel: &str) -> String {
     std::fs::read_to_string(repo_path(rel)).unwrap_or_else(|e| panic!("failed to read {rel}: {e}"))
 }
 
-/// True if the line is the header of a 4-column open-questions table
-/// (`| # | Question | ... |`). Tolerant of column padding, since prettier
-/// aligns table pipes.
-fn is_open_question_header(line: &str) -> bool {
-    let cells: Vec<&str> = line.split('|').map(str::trim).collect();
-    cells.len() >= 4 && cells[1] == "#" && cells[2] == "Question"
+/// Splits a numbered open-questions list item (`- **#N** — question text —
+/// _owning doc; decision path_`) into its number, question text, and owner
+/// segment. Returns None for lines in another shape.
+fn parse_open_question_item(line: &str) -> Option<(u32, &str, &str)> {
+    let rest = line.strip_prefix("- **#")?;
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let num = digits.parse::<u32>().ok()?;
+    let after = rest.strip_prefix(&format!("{digits}** — "))?;
+    let body = after.strip_suffix('_').unwrap_or(after);
+    let (question, owner) = body.rsplit_once(" — _")?;
+    Some((num, question.trim(), owner))
 }
 
-/// True if the line is a markdown table separator row (`|---|---|` or the
-/// prettier-aligned `| --- | ... |` form).
-fn is_table_separator(line: &str) -> bool {
-    let cells: Vec<&str> = line.split('|').map(str::trim).collect();
-    cells.len() > 2
-        && cells[1..cells.len() - 1]
-            .iter()
-            .all(|c| !c.is_empty() && c.chars().all(|ch| ch == '-' || ch == ':'))
-}
-
-/// Rows of DESIGN.md's consolidated open-questions table as
+/// Items of DESIGN.md's consolidated open-questions list as
 /// (number, text, resolved?) in order.
 fn design_open_question_rows(design: &str) -> Vec<(u32, String, bool)> {
     let mut rows = Vec::new();
-    let mut in_table = false;
-    for line in design.lines() {
-        if is_open_question_header(line) {
-            in_table = true;
+    let section = design
+        .split("## Open Questions")
+        .nth(1)
+        .and_then(|rest| rest.split("## Architecture Decision Summary").next())
+        .expect("DESIGN.md Open Questions section found");
+    for line in section.lines() {
+        let Some((num, text, _owner)) = parse_open_question_item(line) else {
             continue;
-        }
-        if !in_table {
-            continue;
-        }
-        if !line.starts_with("|") {
-            break; // table ended
-        }
-        if is_table_separator(line) {
-            continue; // separator row
-        }
-        let cells: Vec<&str> = line.split('|').collect();
-        // split on '|' yields ["", " N ", " Question ", " doc ", " path ", ""]
-        if cells.len() < 5 {
-            continue;
-        }
-        let num: u32 = match cells[1].trim().parse() {
-            Ok(n) => n,
-            Err(_) => continue,
         };
-        let text = cells[2].trim().to_string();
+        let text = text.to_string();
         let resolved = text.contains("**Resolved**")
             || text.contains("partially decided")
             || text.contains("partially landed")
@@ -131,7 +111,7 @@ fn push_ref(refs: &mut Vec<(u32, String, bool)>, entry: &str) {
         // a sub-question — not that the whole question is resolved. Entries
         // routinely stay open for a remainder ("stays open for the
         // unimplemented remainder") while a sub-question is ADR'd; the
-        // DESIGN.md row is expected to carry a matching marker ("partially
+        // DESIGN.md item is expected to carry a matching marker ("partially
         // decided", "shaped by ADR") so the two heuristics agree.
         let decided = entry.contains("**Resolved**")
             || entry.contains(": decided in [ADR-")
@@ -721,7 +701,10 @@ fn open_questions_table_sync() {
     let language = read_doc("docs/language.md");
 
     let rows = design_open_question_rows(&design);
-    assert!(!rows.is_empty(), "no open-question rows found in DESIGN.md");
+    assert!(
+        !rows.is_empty(),
+        "no open-question items found in DESIGN.md"
+    );
     let mut numbers: Vec<u32> = rows.iter().map(|(n, _, _)| *n).collect();
     numbers.sort_unstable();
     numbers.dedup();
@@ -738,11 +721,11 @@ fn open_questions_table_sync() {
             .iter()
             .find(|(num, _, _)| *num == n)
             .unwrap_or_else(|| {
-                panic!("language.md cites question {n} but DESIGN.md has no row {n}: {entry}")
+                panic!("language.md cites question {n} but DESIGN.md has no item {n}: {entry}")
             });
         assert_eq!(
             decided, row.2,
-            "resolved-status disagreement on question {n}: language.md says decided={decided}, DESIGN.md row says resolved={}: {entry}",
+            "resolved-status disagreement on question {n}: language.md says decided={decided}, DESIGN.md item says resolved={}: {entry}",
             row.2
         );
     }
@@ -866,7 +849,7 @@ fn doc_drift_terms() {
         );
     }
 
-    // (c) DESIGN.md's glossary table must not define index as a constraint
+    // (c) DESIGN.md's glossary list must not define index as a constraint
     let design = &sources
         .iter()
         .find(|(p, _)| p.ends_with("DESIGN.md"))
@@ -876,36 +859,33 @@ fn doc_drift_terms() {
         .split("## Glossary")
         .nth(1)
         .and_then(|rest| rest.split("## Subsystem Docs").next())
-        .expect("DESIGN.md glossary table found");
+        .expect("DESIGN.md glossary list found");
     for banned in ["a constraint attached", "constraint attached to an attr"] {
         assert!(
             !glossary_table.contains(banned),
-            "DESIGN.md glossary table contains index-as-constraint language {banned:?}"
+            "DESIGN.md glossary list contains index-as-constraint language {banned:?}"
         );
     }
 
-    // (d) required decision marker in DESIGN.md's open-questions table:
-    // row 35 (undo under branching) must reflect the ADR-0009 decision.
+    // (d) required decision marker in DESIGN.md's open-questions list:
+    // item 35 (undo under branching) must reflect the ADR-0009 decision.
     let design_open = design
         .split("## Open Questions")
         .nth(1)
         .and_then(|rest| rest.split("## Architecture Decision Summary").next())
-        .expect("DESIGN.md Open Questions table found");
-    let row_35 = design_open
+        .expect("DESIGN.md Open Questions section found");
+    let item_35 = design_open
         .lines()
-        .find(|l| {
-            let cells: Vec<&str> = l.split('|').collect();
-            cells.len() >= 3 && cells[1].trim() == "35"
-        })
-        .expect("DESIGN.md open-questions row 35 present");
+        .find(|l| l.starts_with("- **#35** "))
+        .expect("DESIGN.md open-questions item 35 present");
     assert!(
-        row_35.contains("ADR-0009"),
-        "DESIGN.md open-questions row 35 does not reference ADR-0009"
+        item_35.contains("ADR-0009"),
+        "DESIGN.md open-questions item 35 does not reference ADR-0009"
     );
-    let row_35_question = row_35.split('|').nth(2).unwrap().trim();
+    let item_35_question = parse_open_question_item(item_35).unwrap().1;
     assert!(
-        row_35_question.starts_with("Undo under branching:"),
-        "DESIGN.md open-questions row 35 must keep its title"
+        item_35_question.starts_with("Undo under branching:"),
+        "DESIGN.md open-questions item 35 must keep its title"
     );
 
     // (e) required decision markers in docs/stdlib.md: the strings section
@@ -1530,10 +1510,10 @@ fn glossary_prose_redistributed() {
     );
 }
 
-/// AC.4 — DESIGN.md's consolidated open-questions table stays in sync with
+/// AC.4 — DESIGN.md's consolidated open-questions list stays in sync with
 /// docs/database.md's Open Questions section, checked by key-phrase
 /// matching in both directions (database.md questions must appear in the
-/// table; table rows owned by database.md must appear in database.md).
+/// list; list items owned by database.md must appear in database.md).
 #[test]
 fn design_open_questions_sync() {
     let design = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/DESIGN.md"))
@@ -1542,7 +1522,7 @@ fn design_open_questions_sync() {
         .split("## Open Questions")
         .nth(1)
         .and_then(|rest| rest.split("## Architecture Decision Summary").next())
-        .expect("DESIGN.md Open Questions table found");
+        .expect("DESIGN.md Open Questions list found");
 
     // First two words of a question, lowercased: the key phrase.
     let key = |s: &str| -> String {
@@ -1559,8 +1539,8 @@ fn design_open_questions_sync() {
     };
 
     // Each owning doc's Open Questions section must agree with the
-    // consolidated table in both directions: (a) every doc open question
-    // appears in the DESIGN.md table; (b) every non-resolved DESIGN.md row
+    // consolidated list in both directions: (a) every doc open question
+    // appears in the DESIGN.md list; (b) every non-resolved DESIGN.md item
     // owned by the doc appears in the doc's Open Questions.
     let owned = [
         ("docs/database.md", "database.md"),
@@ -1582,68 +1562,48 @@ fn design_open_questions_sync() {
             let k = key(title);
             assert!(
                 design_open.to_lowercase().contains(&k),
-                "DESIGN.md open-questions table is missing {owner} question {title:?}"
+                "DESIGN.md open-questions list is missing {owner} question {title:?}"
             );
         }
 
-        for line in design_open
-            .lines()
-            .filter(|l| l.starts_with("|") && !is_table_separator(l))
-        {
-            let cells: Vec<&str> = line.split('|').collect();
-            if cells.len() < 4 {
+        for line in design_open.lines().filter(|l| l.starts_with("- **#")) {
+            let Some((_, question, owner_seg)) = parse_open_question_item(line) else {
                 continue;
-            }
-            let question = cells[2].trim();
+            };
             if question.starts_with("**Resolved**") {
                 continue;
             }
-            if cells[3].trim() != owner {
+            if owner_seg.split(';').next().unwrap_or("").trim() != owner {
                 continue;
             }
             let k = key(question);
             assert!(
                 doc_open.to_lowercase().contains(&k),
-                "{owner} Open Questions is missing DESIGN.md table row {question:?}"
+                "{owner} Open Questions is missing DESIGN.md item {question:?}"
             );
         }
     }
 }
 
-/// Rows of a doc's 4-column open-questions table as (number, question, path)
-/// in order.
+/// Items of a doc's numbered open-questions list (`- **#N** — question —
+/// _owning doc; decision path_`) as (number, question, decision path) in
+/// order. Docs whose open-questions lists are unnumbered yield no items.
 fn table_open_question_rows(doc: &str) -> Vec<(u32, String, String)> {
-    let mut rows = Vec::new();
-    let mut in_table = false;
-    for line in doc.lines() {
-        if is_open_question_header(line) {
-            in_table = true;
-            continue;
-        }
-        if !in_table {
-            continue;
-        }
-        if !line.starts_with("|") {
-            break; // table ended
-        }
-        if is_table_separator(line) {
-            continue; // separator row
-        }
-        let cells: Vec<&str> = line.split('|').collect();
-        if cells.len() < 5 {
-            continue;
-        }
-        let num: u32 = match cells[1].trim().parse() {
-            Ok(n) => n,
-            Err(_) => continue,
-        };
-        rows.push((
-            num,
-            cells[2].trim().to_string(),
-            cells[4].trim().to_string(),
-        ));
-    }
-    rows
+    doc.lines()
+        .filter_map(|l| {
+            parse_open_question_item(l).map(|(n, q, owner)| {
+                (
+                    n,
+                    q.to_string(),
+                    owner
+                        .split_once(';')
+                        .map_or(owner, |(_, p)| p)
+                        .trim()
+                        .to_string(),
+                )
+            })
+        })
+        .collect()
 }
 
 /// AC.1 — docs/stdlib.md exists with the four standard sections and
@@ -1697,8 +1657,8 @@ fn stdlib_doc_structure() {
     }
 }
 
-/// AC.2 — DESIGN.md's consolidated open-questions table contains rows #40–#49
-/// exactly matching stdlib.md's table (question text and decision path), with
+/// AC.2 — DESIGN.md's consolidated open-questions list contains items #40–#49
+/// exactly matching stdlib.md's list (question text and decision path), with
 /// no collision with #1–#39.
 #[test]
 fn stdlib_design_sync() {
@@ -1707,18 +1667,18 @@ fn stdlib_design_sync() {
     let stdlib_rows = table_open_question_rows(&stdlib);
     assert!(
         !stdlib_rows.is_empty(),
-        "stdlib.md open-questions table not found or unparsable"
+        "stdlib.md open-questions list not found or unparsable"
     );
     let design_rows = table_open_question_rows(&design);
     assert!(
         !design_rows.is_empty(),
-        "DESIGN.md open-questions table not found or unparsable"
+        "DESIGN.md open-questions list not found or unparsable"
     );
     for (n, question, path) in &stdlib_rows {
         let row = design_rows
             .iter()
             .find(|(num, _, _)| num == n)
-            .unwrap_or_else(|| panic!("DESIGN.md table is missing stdlib.md question {n}"));
+            .unwrap_or_else(|| panic!("DESIGN.md list is missing stdlib.md question {n}"));
         assert_eq!(
             &row.1, question,
             "DESIGN.md question {n} text disagrees with stdlib.md"
@@ -1726,37 +1686,34 @@ fn stdlib_design_sync() {
         let design_row = design
             .lines()
             .find(|l| {
-                // tolerate prettier's column padding: match on the
-                // trimmed first cell, not the exact "| N | " prefix
-                let cells: Vec<&str> = l.split('|').collect();
-                cells.len() >= 4 && cells[1].trim().parse::<u32>() == Ok(*n)
+                l.strip_prefix("- **#")
+                    .map(|r| {
+                        r.chars()
+                            .take_while(|c| c.is_ascii_digit())
+                            .collect::<String>()
+                            .parse::<u32>()
+                            == Ok(*n)
+                    })
+                    .unwrap_or(false)
             })
             .unwrap_or_default();
+        let (_, _, owner) = parse_open_question_item(design_row)
+            .unwrap_or_else(|| panic!("DESIGN.md question {n} item unparsable"));
         assert_eq!(
-            design_row
-                .split('|')
-                .nth(3)
-                .unwrap_or("")
-                .trim()
-                .to_string(),
+            owner.split(';').next().unwrap_or("").trim(),
             "stdlib.md",
             "DESIGN.md question {n} must be owned by stdlib.md"
         );
+        let design_path = owner.split_once(';').map(|(_, p)| p.trim()).unwrap_or("");
         assert_eq!(
-            design_row
-                .split('|')
-                .nth(4)
-                .unwrap_or("")
-                .trim()
-                .to_string(),
-            *path,
+            design_path, *path,
             "DESIGN.md question {n} decision path disagrees with stdlib.md"
         );
     }
 }
 
 /// AC.2 — stdlib.md's questions occupy exactly #40–#49 plus #56 and #58
-/// (both resolved rows, kept for numbering stability) with no gaps or
+/// (both resolved items, kept for numbering stability) with no gaps or
 /// duplicates, and no collision with DESIGN.md's #1–#39.
 #[test]
 fn stdlib_question_numbers() {
@@ -1770,6 +1727,7 @@ fn stdlib_question_numbers() {
         "stdlib.md owns open questions #40–#49, #56, and #58 (50–51 and 57 are language.md's, 52–55 database.md's); no gaps or duplicates within stdlib's set"
     );
     // no other doc (language.md, database.md, browser.md) may claim #40+
+    // (their open-questions lists are unnumbered, so they yield no items)
     for doc in ["docs/language.md", "docs/database.md", "docs/browser.md"] {
         for (n, _, _) in table_open_question_rows(&read_doc(doc)) {
             assert!(

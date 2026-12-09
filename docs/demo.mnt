@@ -745,7 +745,7 @@ demo.inspector.create_row(
 
 // Refs: adr/0083-inspector-ladder-pane.md (ADR-0083)
 //   adr/0085-mode-free-palette.md (ADR-0085, amending ADR-0083 decision 3)
-//   DESIGN.md row #62 (the morph-view editor)
+//   DESIGN.md item #62 (the morph-view editor)
 //   adr/0086-view-registry-view-as.md (ADR-0086)
 demo.inspector.morph_half(
     db.id("01a2400a-0000-7000-8000-0000000000db")
