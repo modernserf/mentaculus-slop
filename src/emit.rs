@@ -10,7 +10,7 @@
 //! The demo views live in `docs/demo.mnt`: a view entry's clause solution
 //! is one nested element value — `ui.section(props, children)` per
 //! ADR-0036's per-arity shapes, props maps keyed by property attrs
-//! (`ui.section.position() => ui.position(...)`), children in painter's
+//! (`ui.section.position() => point(...)`), children in painter's
 //! order. Shared resources (styles, patterns, themes, images) stay
 //! entities, referenced by ref from the tree; the elements themselves are
 //! values, never stored per-element. Geometry is the core vocabulary's
