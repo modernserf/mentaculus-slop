@@ -48,3 +48,5 @@ Three overlapping debts in the geometry vocabulary (stdlib.md § Geometry, the #
 - `docs/browser.md` — the ADR-0054 sentence about stored geometry converted at the frame.
 - `docs/database.md` — the matching-rules sentence, if the ADR decides one.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or other workstreams' charters.
+
+Status: merged into main on 2026-12-10.
