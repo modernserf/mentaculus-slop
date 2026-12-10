@@ -26,3 +26,4 @@ DESIGN.md; rows here only reserve numbers.
 | 0126-0127 | section-tags | 2026-12-09 |
 | 0128-0130 | bitmap-primitives | 2026-12-10 |
 | 0131-0132 | geometry-shapes | 2026-12-10 |
+| 0133-0134 | inspector-actions | 2026-12-10 |
