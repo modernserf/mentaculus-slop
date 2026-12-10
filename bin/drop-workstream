@@ -8,7 +8,6 @@
 #   1. Refuses if another workstream descends from the chain (abandoning
 #      shared seed history would break it) unless --force.
 #   2. Abandons main..NAME@ — the workstream's commits beyond main.
-#   3. Drops the workstream's row from docs/workstreams/README.md.
 #
 # RESERVED.md rows are never touched: ADR ranges are burned, not freed.
 #
@@ -67,11 +66,6 @@ else
 
   echo "abandoning the '$name' chain (commits beyond main)"
   jj abandon "$chain" >/dev/null
-fi
-
-if [[ -f docs/workstreams/README.md ]]; then
-  grep -v "^| \[$name\]" docs/workstreams/README.md > docs/workstreams/README.md.tmp || true
-  mv docs/workstreams/README.md.tmp docs/workstreams/README.md
 fi
 
 echo

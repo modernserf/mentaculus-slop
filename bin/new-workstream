@@ -100,25 +100,6 @@ EOF
 fi
 printf '| %s | %s | %s |\n' "$range" "$name" "$(date +%F)" >> docs/adr/RESERVED.md
 
-# Active-workstreams index (only the primary workspace's scripts edit this).
-if [[ ! -f docs/workstreams/README.md ]]; then
-  cat > docs/workstreams/README.md <<'EOF'
-# Active workstreams
-
-Parallel workstreams created with `bin/new-workstream`. Each charter lives at
-`docs/workstreams/NAME.md` and stays there after merge — the archive is the
-record. ADR number ranges are reserved in `docs/adr/RESERVED.md` at creation
-and are burned even if unused. Merge finished workstreams with
-`bin/merge-workstream NAME`; abandon dead ones with `bin/drop-workstream NAME`
-(both run in the primary workspace).
-
-| Workstream | Charter | ADRs | Seeded |
-| ---------- | ------- | ---- | ------ |
-EOF
-fi
-grep -q "^| \[$name\]" docs/workstreams/README.md ||
-  printf '| [%s](%s.md) | in progress | %s | %s |\n' "$name" "$name" "$range" "$(date +%F)" >> docs/workstreams/README.md
-
 # Seed commit: everything currently in @ (triage content + reservation).
 jj describe -m "workstream $name: triage + reserve ADRs $range"
 jj new
@@ -146,8 +127,8 @@ echo "bin/setup-env is only the fallback for sandboxes created without it."
 echo "A kit launch always creates a fresh sandbox; re-attach later with:"
 echo "  sbx run --name $name"
 echo
-echo "To integrate later (in the primary workspace):"
-echo "  bin/merge-workstream $name                    # merge into main + archive the charter"
-echo "  bin/merge-workstream $name --remove-workspace # …and remove the workspace (stop the sandbox first)"
-echo "  bin/drop-workstream $name                     # or abandon it instead"
-echo "  jj git push                                   # after merging"
+echo "To integrate later (in the workstream's sandbox, after human review):"
+echo "  bin/submit-workstream main                    # rebase onto main, run gates, move main"
+echo "To abandon instead (in the primary workspace):"
+echo "  bin/drop-workstream $name [--remove-workspace]"
+echo "Pushing to the remote is the human's job; scripts never push."

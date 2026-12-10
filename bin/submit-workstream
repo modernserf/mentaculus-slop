@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# Submit the current workstream to a branch (normally main).
+#
+# Usage: bin/submit-workstream BRANCH [--no-gates]
+#
+# Run from the workstream workspace, AFTER human review of the work. The
+# script:
+#   1. Refuses to run in the primary workspace, refuses undescribed
+#      non-empty commits (describe them first), and refuses if another
+#      workspace descends from the chain (submit the descendant first —
+#      rebasing shared history would duplicate it).
+#   2. Rebases the workstream chain onto BRANCH (no-op when it already
+#      descends from it). Conflicts stop the process: resolve them in this
+#      workspace and re-run. BRANCH has not moved.
+#   3. Runs the gates on the rebased chain (fmt --check, cargo test,
+#      prettier) — this tests the merged result, since the chain now sits
+#      on BRANCH's tip. Failures stop the process: fix in this workspace
+#      and re-run. BRANCH has not moved.
+#   4. Re-checks BRANCH (another submission may have landed while the gates
+#      ran) and moves BRANCH to the workstream head.
+#   5. Marks the charter merged (docs/workstreams/NAME.md) in a follow-up
+#      commit and moves BRANCH to include it.
+#
+# Failure at any point leaves BRANCH untouched; resolving and re-running is
+# the retry. Pushing to the remote is deliberately out of scope: the human
+# pushes manually from the primary workspace.
+#
+# On success the script prints the teardown commands (sandbox removal on
+# the host, workspace removal in the primary) for the user to run at their
+# discretion.
+#
+# RESERVED.md rows are never touched: ADR ranges are burned, not freed.
+set -euo pipefail
+
+if [[ $# -lt 1 ]]; then
+  echo "usage: bin/submit-workstream BRANCH [--no-gates]" >&2
+  exit 2
+fi
+branch=$1
+shift
+gates=1
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --no-gates) gates=0 ;;
+    *) echo "error: unknown option '$1'" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+# Refuse the primary workspace (default's working copy shares @ there).
+if [[ -n $(jj log -r '@ & default@' --no-graph -T 'change_id' 2>/dev/null) ]]; then
+  echo "error: run bin/submit-workstream from the workstream workspace, not the primary (default) workspace" >&2
+  exit 1
+fi
+
+# Identify the current workspace by matching @'s commit against each
+# workspace's working-copy commit (empty @ commits are still distinct).
+my_commit=$(jj log -r @ --no-graph -T 'commit_id')
+name=
+while IFS= read -r w; do
+  w_commit=$(jj log -r "\"$w\"@" --no-graph -T 'commit_id' 2>/dev/null || true)
+  if [[ $w_commit == "$my_commit" ]]; then
+    name=$w
+    break
+  fi
+done < <(jj workspace list | cut -d: -f1)
+if [[ -z $name ]]; then
+  echo "error: could not determine the current workspace" >&2
+  exit 1
+fi
+[[ $name == default ]] && {
+  echo "error: run bin/submit-workstream from the workstream workspace, not the primary (default) workspace" >&2
+  exit 1
+}
+
+# Workspace directory lives outside the repo; see bin/new-workstream.
+repo_root=$(jj workspace root)
+ws_base=${MENTACULUS_WS_BASE:-"$(dirname "$repo_root")/$(basename "$repo_root")-ws"}
+ws_dir="$ws_base/$name"
+
+jj bookmark list | cut -d: -f1 | xargs | tr ' ' '\n' | grep -qx "$branch" || {
+  echo "error: no bookmark '$branch'" >&2
+  exit 1
+}
+
+wsrev="\"$name\"@"
+chain="$branch..$wsrev"
+
+# Resolve the head: walk down past empty, undescribed working-copy commits.
+head=""
+rev=$wsrev
+while true; do
+  info=$(jj log -r "$rev" --no-graph -T 'if(empty,"e","n") ++ if(description,"d","u")')
+  if [[ ${info:0:1} == n || ${info:1:1} == d ]]; then
+    head=$rev
+    break
+  fi
+  # Empty and undescribed: keep walking unless the parent is already in the branch.
+  if [[ -n $(jj log -r "($rev)- & $branch" --no-graph -T 'change_id' 2>/dev/null) ]]; then
+    break
+  fi
+  rev="($rev)-"
+done
+
+if [[ -z $head ]]; then
+  echo "nothing to submit: '$name' has no described or non-empty commits beyond $branch"
+  exit 0
+fi
+
+hdesc=$(jj log -r "$head" --no-graph -T 'description')
+if [[ $hdesc == "workstream $name: triage"* ]]; then
+  echo "error: '$name' has no work commits yet (head is the seed)." >&2
+  echo "continue the workstream, or abandon it with bin/drop-workstream $name" >&2
+  exit 1
+fi
+
+if [[ -z $(jj log -r "$chain" --no-graph -T 'change_id' 2>/dev/null) ]]; then
+  echo "nothing to submit: '$name' is already merged (or empty)"
+  exit 0
+fi
+
+bad=$(jj log -r "$chain" --no-graph \
+  -T 'if(description,"","D") ++ if(empty,"","N") ++ change_id.short(8) ++ " " ++ description.first_line() ++ "\n"' \
+  | grep '^DN' || true)
+if [[ -n $bad ]]; then
+  echo "error: undescribed, non-empty commits in the '$name' chain:" >&2
+  echo "$bad" >&2
+  echo "describe them first (jj describe -r <change>), then re-run." >&2
+  exit 1
+fi
+
+strict_desc=$(jj log -r "($chain):: ~ ($chain)" --no-graph -T 'change_id.short(32)' 2>/dev/null || true)
+while IFS= read -r w; do
+  [[ $w == default || $w == "$name" ]] && continue
+  wchange=$(jj log -r "\"$w\"@" --no-graph -T 'change_id.short(32)' 2>/dev/null || true)
+  if [[ -n $wchange ]] && grep -qx "$wchange" <<<"$strict_desc"; then
+    echo "error: workspace '$w' descends from the '$name' chain; rebasing now would" >&2
+    echo "duplicate shared history. Submit the descendant first, or drop it." >&2
+    exit 1
+  fi
+done < <(jj workspace list | cut -d: -f1)
+
+ff=0
+if [[ -n $(jj log -r "$branch::$wsrev" --no-graph -T 'change_id' 2>/dev/null) ]]; then
+  ff=1
+  echo "'$name' already descends from $branch — no rebase needed"
+else
+  echo "rebasing the '$name' chain onto $branch"
+  jj rebase -d "$branch" -s "roots($chain)" >/dev/null
+  conflicted=$(jj log -r "$chain" --no-graph -T 'if(conflict,"C",".")' | grep -c C || true)
+  if [[ ${conflicted:-0} != 0 ]]; then
+    echo "error: the rebase produced conflicts in the '$name' chain." >&2
+    echo "Resolve them in this workspace (the files on disk), then re-run" >&2
+    echo "bin/submit-workstream $branch. $branch has not moved." >&2
+    exit 1
+  fi
+fi
+
+pre_move=$(jj log -r "$branch" --no-graph -T 'change_id.short(32)')
+
+gate_fail=0
+if [[ $gates == 1 ]]; then
+  echo "running gates on the merged result (fmt --check, cargo test, prettier)…"
+  if ! out=$(cargo +nightly fmt --check 2>&1); then
+    gate_fail=1
+    echo "gate failed: cargo +nightly fmt --check"; [[ -n $out ]] && sed 's/^/  /' <<<"$out"
+  fi
+  if [[ $gate_fail == 0 ]] && ! out=$(cargo test --quiet 2>&1); then
+    gate_fail=1
+    echo "gate failed: cargo test"; [[ -n $out ]] && sed 's/^/  /' <<<"$out" | tail -30
+  fi
+  if [[ $gate_fail == 0 ]] && ! out=$(npx prettier --check "**/*.md" 2>&1); then
+    gate_fail=1
+    echo "gate failed: npx prettier --check \"**/*.md\""; [[ -n $out ]] && sed 's/^/  /' <<<"$out"
+  fi
+  if [[ $gate_fail == 1 ]]; then
+    echo "$branch has not moved. Fix the failures in this workspace, then re-run bin/submit-workstream $branch."
+    exit 1
+  fi
+fi
+
+post_move=$(jj log -r "$branch" --no-graph -T 'change_id.short(32)')
+if [[ $post_move != "$pre_move" ]]; then
+  echo "error: $branch moved while the gates ran (another submission landed)." >&2
+  echo "Re-run bin/submit-workstream $branch to rebase onto the new tip and retry." >&2
+  exit 1
+fi
+
+echo "moving $branch to the '$name' head"
+jj bookmark set "$branch" -r "$head" >/dev/null
+
+# Mark the charter merged. Old-convention seeds carry a root WORKSTREAM.md;
+# archive it the way merges used to.
+if [[ ! -f docs/workstreams/$name.md && -f WORKSTREAM.md ]]; then
+  mkdir -p docs/workstreams
+  if [[ -f docs/workstreams/$name.md ]]; then
+    rm WORKSTREAM.md
+  else
+    mv WORKSTREAM.md docs/workstreams/$name.md
+  fi
+fi
+charter="docs/workstreams/$name.md"
+if [[ -f $charter ]]; then
+  if grep -q '^Status:' "$charter"; then
+    sed -i "s/^Status: .*/Status: merged into $branch on $(date +%F)./" "$charter"
+  else
+    printf '\nStatus: merged into %s on %s.\n' "$branch" "$(date +%F)" >> "$charter"
+  fi
+  npx prettier --write "$charter" >/dev/null 2>&1 || true
+fi
+
+jj new "$branch" -m "merge workstream $name: mark charter merged" >/dev/null
+if [[ -z $(jj diff --stat) ]]; then
+  jj abandon @ >/dev/null
+else
+  jj bookmark set "$branch" -r @ >/dev/null
+fi
+
+echo
+echo "workstream '$name' submitted to $branch."
+echo "ADR reservations in docs/adr/RESERVED.md stay (ranges are burned, not freed)."
+echo "Pushing is deliberately not done here; the remote is updated manually."
+echo
+echo "Teardown, at your discretion (run from the host, not from this sandbox):"
+echo "  1. remove the sandbox:       sbx rm $name"
+echo "     (prompts to confirm; sbx stop $name instead to keep it around)"
+echo "  2. in the primary workspace: jj workspace update-stale"
+echo "  3. after the sandbox is gone:"
+echo "       (cd $ws_dir && jj workspace update-stale)"
+echo "       jj workspace remove $name"

@@ -54,4 +54,4 @@ What does **not** translate, and should be recorded as such in the ADR: the grap
 - `docs/DESIGN.md` — the ADR index lines (+ any open-question rows the ADR resolves).
 - `docs/WORKPLAN.md` — an unsequenced row recording the landed slices.
 - `docs/stdlib.md` — the Bitmaps section's predicate list grows beside the landed vocabulary.
-- Workstream must not touch `bin/`, `docs/workstreams/README.md`, `docs/adr/RESERVED.md`, or other workstreams' charters.
+- Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or other workstreams' charters.

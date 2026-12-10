@@ -20,12 +20,12 @@ When a design fork is decided, record it as an architecture decision record at `
 
 ## Workstreams
 
-Parallel lines of work run in jj workspaces at `<repo>-ws/NAME` — a sibling of the repo directory, outside it (`MENTACULUS_WS_BASE` overrides the base) — created with `bin/new-workstream NAME` from the primary workspace after triage. Each workstream's charter is `docs/workstreams/NAME.md` (authored during triage); its ADR range is reserved in `docs/adr/RESERVED.md` at creation and burned even if unused. Active workstreams are indexed in `docs/workstreams/README.md`.
+Parallel lines of work run in jj workspaces at `<repo>-ws/NAME` — a sibling of the repo directory, outside it (`MENTACULUS_WS_BASE` overrides the base) — created with `bin/new-workstream NAME` from the primary workspace after triage. Each workstream's charter is `docs/workstreams/NAME.md` (authored during triage); its ADR range is reserved in `docs/adr/RESERVED.md` at creation and burned even if unused. A workstream's status lives in its charter (`docs/workstreams/NAME.md`); there is no separate index — `jj workspace list` names the active workstreams.
 
 - Work happens in the workstream's sandbox (its workspace checkout lives at `<repo>-ws/NAME`, outside the repo); the primary workspace's `@` stays parked on an empty commit on `main`.
 - **Triage and execution are separate sessions.** The triage session (primary workspace) authors the charter, runs `bin/new-workstream`, and stops — the script's printed `sbx run` command is the handoff: the workstream's slices are executed by a fresh session in the workstream's own sandbox, not by the triage session in place. Running slices on the primary thread blocks the parallelism workstreams exist for; hand off even when the work looks small.
-- Workstreams must not edit shared files — `bin/`, `docs/workstreams/README.md`, `docs/adr/RESERVED.md`, or another workstream's charter — so rebases at merge time stay conflict-free.
-- Finished workstreams merge with `bin/merge-workstream NAME` (run in the primary workspace: fast-forwards or rebases onto main, runs the gates, archives the charter); abandon dead ones with `bin/drop-workstream NAME`. Merge in seed order: a workstream seeded from another's triage shares its history, and merging out of order forces a rebase that duplicates shared seed commits.
+- Workstreams must not edit shared files — `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter — so rebases at merge time stay conflict-free.
+- Finished workstreams are submitted to main with `bin/submit-workstream main` (run in the workstream's sandbox, after the human has reviewed the work: rebases onto main, runs the gates, moves main, marks the charter merged); abandon dead ones with `bin/drop-workstream NAME`. Submit in seed order: a workstream seeded from another's triage shares its history, and submitting out of order forces a rebase that duplicates shared seed commits. Pushing to GitHub is the human's job alone — no workstream script runs `jj git push` or tells the user to.
 
 ## Build & Test
 
