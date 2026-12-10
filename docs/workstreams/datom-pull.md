@@ -38,3 +38,5 @@ ADR-0120's sugar removed the positional-attr noise from single-fact reads, but t
 - `docs/DESIGN.md` — glossary gloss bullet for `db.pull` is already in the seed; ADR index lines for any ADRs landed from the reserved range.
 - `docs/WORKPLAN.md` — an unsequenced row recording the landed slices.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or other workstreams' charters.
+
+Status: merged into main on 2026-12-10.
