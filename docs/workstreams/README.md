@@ -6,3 +6,4 @@ Parallel workstreams created with `bin/new-workstream`. Each charter lives at `d
 | Workstream | Charter | ADRs | Seeded |
 | --- | --- | --- | --- |
 | [datom-pull](datom-pull.md) | in progress | 0124-0125 | 2026-12-09 |
+| [bitmap-primitives](bitmap-primitives.md) | in progress | 0128-0130 | 2026-12-10 |

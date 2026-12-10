@@ -24,3 +24,4 @@ DESIGN.md; rows here only reserve numbers.
 | 0121-0122 | attr-patterns | 2026-12-09 |
 | 0123-0125 | datom-pull | 2026-12-09 |
 | 0126-0127 | section-tags | 2026-12-09 |
+| 0128-0130 | bitmap-primitives | 2026-12-10 |
