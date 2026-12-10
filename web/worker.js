@@ -356,6 +356,8 @@ async function openStore(name) {
 let session = null;
 let store = null;
 let wasmMod = null;
+let coreStamp = 0; // this module's build (unix seconds; build.rs) — shipped in every catch-up so a window can name a stale worker
+let closing = false; // a restart was requested: this worker is draining toward close()
 let catchupJson = '[]';
 let rootId = 0;
 let bootError = null;
@@ -391,6 +393,7 @@ async function resetSession() {
     for (const port of ports) {
       port.postMessage({
         type: 'reset',
+        stamp: coreStamp,
         root: rootId,
         plane: session.plane(),
         json: catchupJson,
@@ -438,9 +441,9 @@ async function boot() {
   // keeps running whatever module it loaded at spawn — across page reloads
   // while any other tab holds it — so the boot log names the module's
   // build, and an old stamp is a fact to read, not a mystery to debug.
-  const stamp = Number(mod.exports.ment_build_stamp());
+  coreStamp = Number(mod.exports.ment_build_stamp());
   console.log(
-    `[mentaculus] core built ${new Date(stamp * 1000).toISOString()}`,
+    `[mentaculus] core built ${new Date(coreStamp * 1000).toISOString()}`,
   );
   const sources = await fetchBootSources();
   const logBytes = store.load();
@@ -466,7 +469,15 @@ function sendCatchup(port) {
   const plane = session ? session.plane() : 0n;
   const rects = session ? session.rects() : '[]';
   const embeds = session ? session.embeds() : '[]';
-  port.postMessage({ type: 'catchup', root: rootId, plane, json, rects, embeds });
+  port.postMessage({
+    type: 'catchup',
+    stamp: coreStamp,
+    root: rootId,
+    plane,
+    json,
+    rects,
+    embeds,
+  });
 }
 
 function broadcast(json) {
@@ -485,6 +496,15 @@ function broadcast(json) {
 
 onconnect = (e) => {
   const port = e.ports[0];
+  if (closing) {
+    // A join while this worker drains toward close(): the SharedWorker
+    // constructor reuses a live worker by origin+name, so the reconnecting
+    // client can land right back here. Greet it with the same goodbye so
+    // its retry loop moves on instead of adopting a dying worker (the
+    // close-and-dead-port race the retry contract exists for).
+    port.postMessage({ type: 'restarting', stamp: coreStamp });
+    return;
+  }
   ports.add(port);
   port.onmessage = (ev) => {
     try {
@@ -534,6 +554,21 @@ function handleInner(port, m) {
     broadcast(session.springSelect(m.on ? 1 : 0));
   } else if (m.type === 'reset') {
     resetSession();
+  } else if (m.type === 'restart') {
+    // The restart-worker affordance (the stale-worker remedy): the worker
+    // replaces itself — the substrate is untouched, so the fresh spawn
+    // replays the same log. Every window, told first, drops its cache and
+    // reconnects on a short timer; the retry contract converges because a
+    // join while this worker still drains is greeted with another
+    // `restarting` (the onconnect guard). The deferral lets the goodbye
+    // fan out and the durable echo drain before close() discards the task
+    // queue; where a browser does not honor close(), the outcome is the
+    // same a beat later — every client has dropped its port by then, and
+    // the machine dies with the last port (decision 6).
+    console.log('[mentaculus] restart requested — closing for a fresh spawn');
+    closing = true;
+    for (const port of ports) port.postMessage({ type: 'restarting', stamp: coreStamp });
+    setTimeout(() => close(), 100);
   } else {
     console.warn('[mentaculus] unknown message type:', m.type);
   }

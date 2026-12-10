@@ -50,7 +50,8 @@
       color: #6f6a88;
     }
 
-    #reset {
+    #reset,
+    #restart {
       font: inherit;
       font-size: 11px;
       background: none;
@@ -60,7 +61,8 @@
       cursor: pointer;
     }
 
-    #reset:hover {
+    #reset:hover,
+    #restart:hover {
       color: black;
     }
   </style>
@@ -71,15 +73,9 @@
   <div id="frame"><canvas id="screen" width="280" height="140"></canvas></div>
   <div id="status">booting…</div>
   <button id="reset" type="button" title="Clear the stored session log and boot fresh">reset session</button>
+  <button id="restart" type="button" title="Close the SharedWorker so a fresh one spawns over the same log — fresh code without closing the window">restart worker</button>
   <script src="mentaculus-wasm.js"></script>
   <script src="client.js"></script>
-  <script>
-    document.getElementById('reset').addEventListener('click', () => {
-      // The SharedWorker is shared across windows: the reset message is
-      // how the page asks it to clear the substrate and re-boot.
-      new SharedWorker('worker.js').port.postMessage({ type: 'reset' });
-    });
-  </script>
 </body>
 
 </html>

@@ -1,7 +1,9 @@
 // Persistence over the substrate (ADR-0051 decision 2): a pan committed as
-// database state survives a reload by log replay, and the page's reset
-// button boots a fresh timeline — the original canvas back, typed state
-// and pan gone. One window; convergence across windows is windows.cjs's.
+// database state survives a reload by log replay and survives a worker
+// restart the same way (the restart is a fresh spawn over the same log),
+// and the page's reset button boots a fresh timeline — the original canvas
+// back, typed state and pan gone. One window; convergence across windows
+// is windows.cjs's.
 'use strict';
 
 const {
@@ -39,6 +41,25 @@ const {
     await waitForReady(page);
     const dataReloaded = await waitForCanvasMatch(page, dataScrolled);
     check(state, 'reload replays the stored log — pan included', dataReloaded === dataScrolled);
+
+    // Restart: the worker closes itself and a fresh one spawns over the
+    // same log (the stale-worker remedy, in the UI) — the catch-up is a
+    // new full replay, the pan survives. Gated on the catch-up counter:
+    // the canvas already matches, so only a fresh replay proves the
+    // replacement happened.
+    const catchupsBefore = await page.evaluate(() => window.__mentaculusCatchups || 0);
+    await page.click('#restart');
+    await page.waitForFunction(
+      (n) => (window.__mentaculusCatchups || 0) > n,
+      catchupsBefore,
+      { timeout: 20000 },
+    );
+    const dataRestarted = await waitForCanvasMatch(page, dataScrolled, 20000);
+    check(
+      state,
+      'restart worker respawns over the same log (pan survives)',
+      dataRestarted === dataScrolled,
+    );
 
     // Reset: the worker clears the substrate and re-boots; every window
     // catches up on the fresh timeline — the original boot's canvas back.

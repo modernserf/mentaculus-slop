@@ -19,7 +19,18 @@ const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d');
 const statusEl = document.getElementById('status');
 
-const worker = new SharedWorker('worker.js');
+// The SharedWorker connection is replaceable: the worker can close itself
+// for a fresh module (the restart-worker affordance), and every window
+// reconnects by constructing a new SharedWorker — the close-and-reopen-
+// the-window dance, in place. The substrate is untouched by a restart, so
+// the fresh worker's catch-up is the same log replayed.
+let worker = null;
+let workerStamp = 0; // the connected worker's build (unix seconds; its catch-up ships it)
+function connect() {
+  worker = new SharedWorker('worker.js');
+  worker.port.onmessage = onWorkerMessage;
+}
+connect();
 
 // The repaint-perf workstream's timeline (the window side of the browser
 // reproduction): `pmarks` are this realm's paint spans (paint() per call,
@@ -264,10 +275,11 @@ async function ensureCompositor() {
     ment_host_now: () => Date.now(),
   });
   comp = mod.compositor();
-  // The build stamp in the status line: the worker's log has it too, but
-  // the canvas is where eyes are — a stale SharedWorker's old core reads
-  // as an old stamp here, not as a missing feature.
+  // The build stamp in the status line: the worker ships its own in the
+  // catch-up, and the two stamps disagree exactly when a rebuilt core is
+  // running under a stale worker — updateStatus names the verdict.
   coreStamp = Number(mod.exports.ment_build_stamp());
+  updateStatus();
 }
 
 function applyBatch(json) {
@@ -367,41 +379,68 @@ function paint() {
   });
   if (!painted) {
     painted = true;
-    statusEl.textContent = `live · core ${new Date(coreStamp * 1000)
-      .toISOString()
-      .replace('.000Z', 'Z')}`;
+    updateStatus();
     window.__mentaculusReady = true; // the harness's readiness probe
   }
 }
 
-worker.port.onmessage = async (ev) => {
+/// The client's reproducible cache plus its browser-local gesture state,
+/// dropped wholesale when the worker side starts a timeline this window has
+/// no cache of (a reset) or closes itself for a fresh module (a restart —
+/// the reconciler ids restart in both cases, so the compositor goes; the
+/// next catch-up rebuilds it from the fresh log). The wasm module stays:
+/// each realm fetched its own copy (no-store), and recompiling it per
+/// reset buys nothing.
+function dropClient() {
+  comp = null;
+  plane = 0n;
+  embeds = new Map();
+  pan.dragging = false;
+  pan.anchor = 0n;
+  pan.commitPending = false;
+  pan.wheelBase = null;
+  clearTimeout(pan.wheelTimer);
+  drag.active = false;
+  drag.commitPending = false;
+  drag.frame = 0;
+  drag.ring = 0;
+  drag.resize = null;
+  drag.startRect = null;
+  if (drag.repaint) {
+    cancelAnimationFrame(drag.repaint);
+    drag.repaint = 0;
+  }
+}
+
+async function onWorkerMessage(ev) {
   const m = ev.data;
   if (m.marks) window.__perf.wmarks.push(...m.marks);
+  if (m.type === 'restarting') {
+    // The worker closed itself for a fresh module (the restart-worker
+    // affordance): drop the client cache and reconnect — a fresh module
+    // fetch (no-store) picks up the new core, and the fresh worker's
+    // catch-up is a full replay into the fresh compositor. The substrate
+    // is untouched, so the replay is the same log: nothing is lost.
+    //
+    // The reconnect is a retry, not a single hop: the SharedWorker
+    // constructor reuses a live worker by origin+name, so a hop that lands
+    // while the dying worker still drains joins IT (its deferred close()
+    // then strands the port — the dead-port race). A closing worker greets
+    // every join with another `restarting` (worker.js's onconnect guard),
+    // so the loop converges on the first worker that catches up silently.
+    dropClient();
+    setTimeout(connect, 100);
+    return;
+  }
   if (m.type === 'reset') {
     // The worker re-booted over a cleared substrate: this window's cache
-    // is the old log's state, so drop the compositor (the reconciler ids
-    // restart) and catch up on the fresh timeline. Gesture state goes too.
-    comp = null;
-    plane = 0n;
-    embeds = new Map();
-    pan.dragging = false;
-    pan.anchor = 0n;
-    pan.commitPending = false;
-    pan.wheelBase = null;
-    clearTimeout(pan.wheelTimer);
-    drag.active = false;
-    drag.commitPending = false;
-    drag.frame = 0;
-    drag.ring = 0;
-    drag.resize = null;
-    drag.startRect = null;
-    if (drag.repaint) {
-      cancelAnimationFrame(drag.repaint);
-      drag.repaint = 0;
-    }
+    // is the old log's state — drop it and catch up on the fresh timeline.
+    dropClient();
   }
   if (m.type === 'catchup' || m.type === 'reset') {
     try {
+      workerStamp = m.stamp || 0; // the connected worker's build — the stale-worker verdict's input
+      window.__mentaculusCatchups = (window.__mentaculusCatchups || 0) + 1; // the probes' catch-up counter
       await ensureCompositor();
       root = m.root; // u64 across the ABI — BigInt in, BigInt out
       plane = m.plane || 0n; // the board plane (0 = no board presented)
@@ -413,6 +452,7 @@ worker.port.onmessage = async (ev) => {
       // canvas-relative — the test driver clicks by ident, not geometry.
       window.__mentaculusRects = JSON.parse(m.rects || '[]');
       sessionUp = true;
+      updateStatus();
       reportViewport();
     } catch (err) {
       statusEl.textContent = 'render failed';
@@ -433,7 +473,24 @@ worker.port.onmessage = async (ev) => {
     statusEl.textContent = 'boot failed';
     console.error('[mentaculus]', m.message);
   }
-};
+}
+
+// ---- the status line: live vs stale ---------------------------------------
+
+const fmtStamp = (s) => new Date(s * 1000).toISOString().replace('.000Z', 'Z');
+
+/// The status line names the connected worker's build, and names staleness
+/// outright: a stale SharedWorker keeps its spawn-time module across page
+/// reloads while any window holds it, so a fresh page over an old worker
+/// reads `stale worker` here — a fact to act on with the restart-worker
+/// button, not a mystery to debug.
+function updateStatus() {
+  if (!painted) return;
+  statusEl.textContent =
+    workerStamp && coreStamp && workerStamp !== coreStamp
+      ? `stale worker · core ${fmtStamp(workerStamp)} — restart worker`
+      : `live · core ${fmtStamp(coreStamp)}`;
+}
 
 // ---- input: browser events → routed wire events ---------------------------
 
@@ -711,3 +768,14 @@ function reportViewport() {
   worker.port.postMessage({ type: 'resize', w, h });
 }
 window.addEventListener('resize', reportViewport);
+
+// The shell's dev affordances: reset clears the substrate and re-boots the
+// session in place; restart closes the worker so a fresh one spawns over
+// the same log — the stale-worker remedy, exposed instead of the
+// close-and-reopen-the-window workaround.
+document.getElementById('reset')?.addEventListener('click', () => {
+  worker.port.postMessage({ type: 'reset' });
+});
+document.getElementById('restart')?.addEventListener('click', () => {
+  worker.port.postMessage({ type: 'restart' });
+});

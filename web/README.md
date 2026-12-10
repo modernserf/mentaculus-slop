@@ -62,7 +62,12 @@ converged (decision 1). Reload: the IndexedDB/OPFS log replays (decision 2).
   screen attrs (a recorded frame — it runs once and replays
   deterministically). Repaired sessions keep their data but predate the
   current demo seed; the page's **reset session** button clears the
-  substrate and re-boots every window onto a fresh timeline. Real schema
+  substrate and re-boots every window onto a fresh timeline, and the page's
+  **restart worker** button closes the SharedWorker so a fresh one spawns
+  over the same log — the stale-worker remedy (a stale worker keeps its
+  spawn-time module across reloads while any window holds it; the status
+  line names the verdict `stale worker` when the worker's build stamp
+  predates the window's core). Real schema
   migration over logs is unsolved (the retention/GC future, DESIGN.md #7).
 - **Boot sources (ADR-0088)**: the worker fetches `docs/glossary.mnt` and
   `docs/demo.mnt` from the serving origin at every session creation — boot
@@ -98,7 +103,7 @@ batch) — a single probe's rows:
 - `boot-input.cjs`: boot + catch-up + paint · input loop: click → type → deltas → repaint · layer chord: chrome hides · layer chord: chrome returns · spring chord: hold arms select · spring chord: release restores browse
 - `inspector.cjs`: mode toggle arms select · select-mode press selects and rings · mode and selection converge by log replay · toggle back to browse; window 2 converges by replay · browse acts on the selection: close commits · the browse close converges by replay
 - `windows.cjs`: window 2 catches up by log replay · window 2 input; window 1 converges · wheel pan commits as database state; window 2 converges · drag-pan commits as database state; window 2 converges
-- `persistence.cjs`: wheel pans the board · reload replays the stored log — pan included · reset boots a fresh timeline (the original canvas, fresh log)
+- `persistence.cjs`: wheel pans the board · reload replays the stored log — pan included · restart worker respawns over the same log (pan survives) · reset boots a fresh timeline (the original canvas, fresh log)
 - `migration.cjs`: fresh v2 boot stores per-unit records (magic first) · v1 shape seeded (one whole-blob record) · migrated replay matches the fresh boot canvas · post-migration shape: v2 records, the logs store gone · probe threw
 - `repl.cjs`: repl: click → type → enter → the transcript commits · repl entries commit as database state; window 2 converges · repl: enter-again walks the parked stream to fail() · repl fail() converges across windows · repl: a definition buffer defines through the command flow · repl: the defined predicate dispatches and prints · repl define + call converge across windows
 - `repaint.cjs`: boot paints · gallery present: deliver + paint · drag commits land · probe threw
