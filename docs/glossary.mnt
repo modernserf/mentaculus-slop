@@ -2247,24 +2247,26 @@ db.datom(
     db.schema(predicate.builtin())
 )
 
-// Refs: adr/0123-datom-pull.md (ADR-0123); adr/0120-attr-headed-datom-patterns.md (ADR-0120)
-//   adr/0121-attr-pattern-head-validation.md (ADR-0121); database.md § Queries
+// Refs: adr/0123-datom-pull.md (ADR-0123); adr/0125-db-pull-clauses.md (ADR-0125)
+//   adr/0120-attr-headed-datom-patterns.md (ADR-0120); database.md § Queries
 db.pull(
     db.id("01a1f02b-1fe5-7088-a294-db04a11a5e01")
     db.doc([
         text.para([
             "The row read: ",
             text.code("db.pull(entity, [pattern, ...])"),
-            " reads one entity's attributes as a struct -- the second argument a literal list of attr-headed patterns with the entity slot elided, the first argument supplying it for every member. The members lower to successive ",
+            " reads one entity's attributes as a struct -- the second argument a list of attr-headed patterns with the entity slot elided, the first argument supplying it for every member. The members are read as successive ",
             text.code("db.datom/3"),
             " calls in written order, so the form is exactly the conjunction of the members' own ",
             text.code("db.datom/1"),
-            " spellings -- one read of one entity, the entity named once instead of once per attr."
+            " spellings -- one read of one entity, the entity named once instead of once per attr. Implemented as this entry's own clauses, recursing over the member list into ",
+            text.code("db.datom/3"),
+            " calls -- a dispatched predicate, no compiler involvement (ADR-0125)."
         ])
         text.para([
             "The read family's division of labor: ",
             text.code("db.datom/3"),
-            " for the head-wildcard shapes (a bound or free attr position the sugar cannot name), ",
+            " for the head-wildcard shapes (a bound or free attr position the pattern cannot name), ",
             text.code("db.datom/1"),
             " for the single fact whose attr is bound, and ",
             text.code("db.pull"),
@@ -2277,29 +2279,46 @@ db.pull(
         text.para([
             "Member shapes: the one-slot form is the core (the value pattern), the zero-slot form the ",
             text.code("(e, a)"),
-            " presence probe; a two-slot member -- an explicit entity inside the member -- is a load error, the shared entity being the point. Member heads validate like ",
+            " presence probe; a two-slot member -- an explicit entity inside the member -- matches no clause, so the pull fails (the shared entity being the point, mixed-entity groups stay on ",
             text.code("db.datom/1"),
-            "'s argument: the head must resolve to a recorded attr at load, an unknown or non-attr ident or a variable head failing the load; the pattern list must be a literal, a variable or computed list having nothing to validate statically. Absence of any member fails the whole predicate -- the ordinary read discipline, consumed by control flow; optional reads stay on ",
+            " and ",
+            text.code("db.query"),
+            "). Member heads ride ",
+            text.code("db.datom/3"),
+            "'s fail-never reading: the head is used as the attr directly, so an unknown or non-attr ident yields zero solutions -- silent, the known gap loud head validation will close. The pattern list is an ordinary list value: computed lists are admitted, the members' variables unifying through the caller's scope. Absence of any member fails the whole predicate -- the ordinary read discipline, consumed by control flow; optional reads stay on ",
             text.code("try"),
             " with ",
             text.code("db.datom/1"),
             ". A multi-valued member is a generator: one solution per datom, in index order, no new reorder rules."
         ])
         text.para([
-            "The entity slot is an ordinary pattern: a variable entity unifies across the members -- the constrained-enumeration reading, entities carrying all of the listed attrs -- which is what successive ",
-            text.code("db.datom/3"),
-            " calls with a shared variable already do; documented here as the secondary reading, never special-cased. The sugar is one position only -- the ",
+            "The entity slot is an ordinary pattern: a variable entity unifies across the members -- the constrained-enumeration reading, entities carrying all of the listed attrs. The form is one position only -- the ",
             text.code("db.pull"),
             " argument list, never a ",
             text.link(db.query()),
-            " member shape -- and never reaches storage: stored clause values, ",
-            text.code("db.tx.command"),
-            " stamps, and batch lists carry only the canonical ",
-            text.code("db.datom/3"),
-            " calls (the splat/comprehension discipline). Writes stay explicit: a read, so the command channel is untouched."
+            " member shape, where the unit-entry validation throws ",
+            text.code("db.error.does_not_exist"),
+            ". The call box is a stored value like any predicate call: clause values carry it verbatim, dispatch resolves it against this entry's clauses. Writes stay explicit: a read, so the command channel is untouched."
         ])
     ])
     db.schema(predicate())
+
+    [e, members]::
+        try list.cons(members, p, rest)
+        then
+            try box(p, a, [v])
+            then
+                db.datom(e, a, v)
+                db.pull(e, rest)
+            else
+                box(p, a, [])
+                db.datom(e, a, _)
+                db.pull(e, rest)
+            end
+        else
+            members = []
+        end
+    end
 
     test()::
         uuid.now(state)
@@ -2310,7 +2329,7 @@ db.pull(
             [state, db.doc(), "second value"]
         ])
         // the core equivalence: one pull binds the whole row -- the entity
-        // named once, the members lowering to the conjoined db.datom/1 calls
+        // named once, the members read as the conjoined db.datom/1 calls
         db.pull(state, [ui.morph.value("row read"), ui.morph.size(size(w, h))])
         test.eq(240.0, w)
         test.eq(64.0, h)
@@ -2325,6 +2344,10 @@ db.pull(
         db.pull(state, [ui.morph.value(v), db.doc()])
         list.collect(docs, [d]:: db.pull(state, [db.doc(d)]) end)
         test.eq(["first value", "second value"], docs)
+        // the pattern list is an ordinary value: computed lists are admitted
+        ps = [ui.morph.size(size(w, h))]
+        db.pull(state, ps)
+        test.eq(64.0, h)
     end
 )
 

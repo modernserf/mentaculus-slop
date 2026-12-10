@@ -1,6 +1,6 @@
 # ADR-0124: `db.pull` lowering — the goal-position splice, the literal-list gate, no runtime arm
 
-- **Status**: Accepted
+- **Status**: Superseded by [ADR-0125](0125-db-pull-clauses.md)
 - **Date**: 2026-12-10
 
 ## Context

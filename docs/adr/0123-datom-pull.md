@@ -1,7 +1,9 @@
 # ADR-0123: Datom pull — `db.pull(entity, patterns)`, the row read
 
-- **Status**: Accepted
+- **Status**: Accepted — mechanism amended by [ADR-0125](0125-db-pull-clauses.md)
 - **Date**: 2026-12-10
+
+> **Amendment (ADR-0125).** The decision bullets below describe `db.pull` as a lowering with load-error member validation, a literal-only pattern list, and the no-storage discipline. ADR-0125 supersedes exactly that mechanism layer: `db.pull` ships as a DB-resident predicate (one recursive clause, member-shape dispatch inside it), computed pattern lists are admitted, member heads ride `db.datom/3`'s fail-never reading (unknown and non-attr heads yield zero solutions silently, loud validation deferred), and the call box is the stored shape. The semantics this ADR pins — strictness, written order, generator members, the variable-entity reading, one position only, writes stay explicit, the read-family division of labor — stand as written.
 
 ## Context
 

@@ -97,17 +97,6 @@ pub enum LoadError {
         span: Span,
         detail: String,
     },
-    /// A `db.pull` argument-list shape error (ADR-0123, mechanism in the
-    /// reserved range): the second argument is not a **literal** list —
-    /// the loader's mirror of the lowering's strict shape errors, loud at
-    /// load because there is no runtime arm to interpret the sugar — or a
-    /// member is not an attr-headed box, or a member carries two slots (an
-    /// explicit entity) where the shared entity is `db.pull`'s first
-    /// argument.
-    PullShape {
-        span: Span,
-        detail: String,
-    },
     /// A non-reserved entry carries no `db.id` — every non-reserved entry
     /// must state its entity id explicitly in source (ADR-0050 decision 5).
     MissingDbId {
@@ -188,7 +177,6 @@ impl LoadError {
             LoadError::AttrPatternHeadNotAttr { name, .. } => format!(
                 "datom pattern head `{name}` resolves but is not a recorded attr"
             ),
-            LoadError::PullShape { detail, .. } => format!("malformed db.pull: {detail}"),
             LoadError::AttrPatternShape { detail, .. } => {
                 format!("malformed datom pattern: {detail}")
             }
@@ -242,7 +230,6 @@ impl LoadError {
             | LoadError::AttrPatternHeadUnknown { span, .. }
             | LoadError::AttrPatternHeadNotAttr { span, .. }
             | LoadError::AttrPatternShape { span, .. }
-            | LoadError::PullShape { span, .. }
             | LoadError::MissingDbId { span, .. }
             | LoadError::ForbiddenDbId { span, .. }
             | LoadError::BadDbId { span, .. }
@@ -918,20 +905,24 @@ fn compile_clause(
         // first, then the predicate itself. Siblings accumulate left-to-right;
         // a comprehension nested inside this item's own clause bodies
         // splices innermost-first (its compile_clause call applies the same
-        // rule recursively). The db.pull row read splices its N datom calls
-        // here — see compile_goal_item_values.
-        for v in compile_goal_item_values(
+        // rule recursively).
+        let mut hoisted = Vec::new();
+        let predicate = compile_clause_term(
             db,
             pending,
             attrs,
             &mut scope,
             counter,
+            &mut hoisted,
             outer_scopes,
             captures,
-            g,
-        )? {
-            preds_v.push_back(v);
+            &g.node,
+            g.span,
+        )?;
+        for h in hoisted {
+            preds_v.push_back(h);
         }
+        preds_v.push_back(predicate);
     }
     // End placement: the params' computing hoists run after the body
     // predicates (the interpreter's clause-head application order).
@@ -1050,175 +1041,6 @@ fn compile_datom_pattern_args(
         None => args.push(fresh(counter)),
     }
     Ok(args)
-}
-
-/// One `db.pull` member's three stored values (ADR-0123, mechanism in the
-/// reserved range): the shared entity first, the 0-item attr box in the
-/// middle, the value last — the identical predicate value the member's own
-/// `db.datom/1` spelling stores, with the entity slot supplied. Slot count
-/// 0–1: the value pattern is the core, the 0-slot member the `(e, a)`
-/// presence probe (a fresh unnamed value var); two slots — an explicit
-/// entity — is the load error, the mixed-entity group that stays on
-/// `db.datom`/`db.query`. The head validates through the recorded-attr
-/// table exactly as [`compile_datom_pattern_args`] does; strict, because a
-/// pull member has no other reading — the whole form desugars away.
-#[allow(clippy::too_many_arguments)]
-fn compile_pull_member_args(
-    db: &Db,
-    pending: &HashMap<String, uuid::Uuid>,
-    attrs: &std::collections::HashSet<uuid::Uuid>,
-    scope: &mut HashMap<String, crate::value::VarId>,
-    counter: &mut u64,
-    hoisted: &mut Vec<Value>,
-    outer_scopes: &[HashMap<String, crate::value::VarId>],
-    captures: &mut Vec<(Value, Value)>,
-    member: &Spanned<Ast>,
-    entity: Value,
-) -> Result<Vec<Value>, LoadError> {
-    let Ast::Box { head, items } = &member.node else {
-        // Box-pattern heads are idents (ADR-0031): a variable or literal
-        // member is not a pattern — the db.datom/1 vocabulary
-        // (AttrPatternShape), not a pull-specific shape error.
-        return Err(LoadError::AttrPatternShape {
-            span: member.span,
-            detail:
-                "the pattern must be an attr-headed box (no head wildcards — those stay on db.datom/3)"
-                    .into(),
-        });
-    };
-    if items.len() > 1 {
-        return Err(LoadError::PullShape {
-            span: member.span,
-            detail: "a pull member carries no entity slot — the shared entity is db.pull's first argument (mixed-entity groups stay on db.datom)".into(),
-        });
-    }
-    let attr_id = match id_existing(db, pending, head) {
-        Some(id) if attrs.contains(&id) => id,
-        Some(_) => {
-            return Err(LoadError::AttrPatternHeadNotAttr {
-                name: head.clone(),
-                span: member.span,
-            });
-        }
-        None => {
-            return Err(LoadError::AttrPatternHeadUnknown {
-                name: head.clone(),
-                span: member.span,
-            });
-        }
-    };
-    let value = match items.first() {
-        Some(v) => compile_clause_term(
-            db,
-            pending,
-            attrs,
-            scope,
-            counter,
-            hoisted,
-            outer_scopes,
-            captures,
-            &v.node,
-            v.span,
-        )?,
-        None => {
-            let id = crate::value::VarId::scoped(*counter);
-            *counter += 1;
-            Value::var_trail("_".into(), id)
-        }
-    };
-    Ok(vec![entity, Value::box_(attr_id, Vec::new()), value])
-}
-
-/// One goal item of a clause body compiled to its stored values — the
-/// shared splice step of the loader's two goal-position loops
-/// ([`compile_clause`]'s body loop and [`compile_goal_list`]). This is the
-/// loader's **goal position**: the `db.pull` row read (ADR-0123)
-/// intercepts here and splices to the N canonical `db.datom/3` box values
-/// in list order, the interpreter's `lower_pull` shape-for-shape
-/// (ADR-0121's two-compilers rule); anywhere else a `db.pull` box compiles
-/// as inert data. Hoists splice immediately before their owning predicate
-/// — the entity's and member i's own slot hoists before member i's call —
-/// the ADR-0013 discipline per member. A non-literal pattern list rejects
-/// at load: there is no runtime arm to interpret the sugar (the ADR-0120
-/// error posture); wrong arity compiles as an ordinary call box and
-/// dispatch-misses at runtime (the db.datom/2 precedent).
-#[allow(clippy::too_many_arguments)]
-fn compile_goal_item_values(
-    db: &Db,
-    pending: &HashMap<String, uuid::Uuid>,
-    attrs: &std::collections::HashSet<uuid::Uuid>,
-    scope: &mut HashMap<String, crate::value::VarId>,
-    counter: &mut u64,
-    outer_scopes: &[HashMap<String, crate::value::VarId>],
-    captures: &mut Vec<(Value, Value)>,
-    g: &Spanned<Ast>,
-) -> Result<Vec<Value>, LoadError> {
-    if let Ast::Box { head, items } = &g.node {
-        if head == "db.pull" && items.len() == 2 {
-            // The literal-list gate first — the interpreter's lower_pull
-            // checks the same shape before the entity lowers, so both
-            // compilers report the non-literal list before any other error
-            // on the form.
-            let Ast::List(members) = &items[1].node else {
-                return Err(LoadError::PullShape {
-                    span: items[1].span,
-                    detail: "the pattern list must be a literal list — patterns are compile-time shapes, so a variable or computed list cannot be validated at lowering".into(),
-                });
-            };
-            let mut hoisted = Vec::new();
-            let entity = compile_clause_term(
-                db,
-                pending,
-                attrs,
-                scope,
-                counter,
-                &mut hoisted,
-                outer_scopes,
-                captures,
-                &items[0].node,
-                items[0].span,
-            )?;
-            let datom_id = resolve_clause_head(db, pending, "db.datom")?;
-            let mut out = Vec::new();
-            for member in members {
-                let args = compile_pull_member_args(
-                    db,
-                    pending,
-                    attrs,
-                    scope,
-                    counter,
-                    &mut hoisted,
-                    outer_scopes,
-                    captures,
-                    member,
-                    entity.clone(),
-                )?;
-                out.extend(hoisted.drain(..));
-                out.push(Value::box_(datom_id, args));
-            }
-            // An empty member list contributes no calls — the entity's
-            // hoists (if any) still splice, and the goal succeeds once.
-            out.extend(hoisted.drain(..));
-            return Ok(out);
-        }
-    }
-    let mut hoisted = Vec::new();
-    let predicate = compile_clause_term(
-        db,
-        pending,
-        attrs,
-        scope,
-        counter,
-        &mut hoisted,
-        outer_scopes,
-        captures,
-        &g.node,
-        g.span,
-    )?;
-    let mut out = Vec::with_capacity(hoisted.len() + 1);
-    out.extend(hoisted.drain(..));
-    out.push(predicate);
-    Ok(out)
 }
 
 fn compile_clause_term(
@@ -2111,9 +1933,8 @@ fn compile_clause_term(
 /// A predicate list compiled in the given scope — the catch special form's
 /// handler-body and body lists: each predicate's own hoists splice immediately
 /// before it (the enclosing-predicate splice discipline), the predicates themselves
-/// in order. `compile_goal_item_values` per element — the goal position, so
-/// the db.pull row read splices there too; the caller's `hoisted` stays
-/// untouched (pattern hoists flush there, never body hoists).
+/// in order. `compile_clause_term` per element; the caller's `hoisted`
+/// stays untouched (pattern hoists flush there, never body hoists).
 fn compile_goal_list(
     db: &Db,
     pending: &HashMap<String, uuid::Uuid>,
@@ -2126,18 +1947,23 @@ fn compile_goal_list(
 ) -> Result<Value, LoadError> {
     let mut body_v = im::Vector::new();
     for g in body {
-        for v in compile_goal_item_values(
+        let mut inner = Vec::new();
+        let predicate = compile_clause_term(
             db,
             pending,
             attrs,
             scope,
             counter,
+            &mut inner,
             outer_scopes,
             captures,
-            g,
-        )? {
-            body_v.push_back(v);
+            &g.node,
+            g.span,
+        )?;
+        for h in inner {
+            body_v.push_back(h);
         }
+        body_v.push_back(predicate);
     }
     Ok(Value::list(body_v))
 }
@@ -3879,34 +3705,69 @@ splat.param(
         assert!(matches!(err, LoadError::AttrPatternShape { .. }), "{err:?}");
     }
 
-    // ---- the row read: db.pull in the loader (ADR-0123) ----
+    // ---- the row read: db.pull as DB-resident clauses (ADR-0123, ADR-0125) ----
 
-    /// The attr-pattern fixture plus a data row and a reader entry that
-    /// reads its row through the pull — the storage-shape test's source.
-    fn pull_reader_entry(id: &str, clause_body: &str) -> String {
+    /// A standalone twin of the shipped db.pull entry (the real one lives
+    /// in glossary.mnt and needs the full vocabulary): the attr-pattern
+    /// fixture, data rows, and the clause implementation under probe.pull.
+    fn pull_fixture() -> String {
         format!(
-            "{}\nprobe.row(db.id(\"{}\") db.doc(\"row reader\") [e]:: {} end)\n",
-            ATTR_PATTERN_FIXTURE, id, clause_body
+            "{}{}",
+            ATTR_PATTERN_FIXTURE,
+            concat!(
+                "test(db.id(\"a1400000-0000-4000-8000-0000000000da\") db.doc(\"t\") db.schema(db.attr()))\n",
+                "probe.mark(db.id(\"a1400000-0000-4000-8000-0000000000f1\") db.doc(\"m\") db.schema(db.attr()))\n",
+                "probe.a(db.id(\"a1400000-0000-4000-8000-0000000000eb\") db.doc(\"a\") probe.count(10) probe.count(30) probe.mark(\"here\"))\n",
+                "probe.b(db.id(\"a1400000-0000-4000-8000-0000000000ec\") db.doc(\"b\") probe.count(20))\n",
+                "probe.pull(\n",
+                "    db.id(\"a1400000-0000-4000-8000-0000000000fa\")\n",
+                "    db.doc(\"the row read\")\n",
+                "    db.schema(predicate())\n",
+                "    [e, members]::\n",
+                "        try list.cons(members, p, rest)\n",
+                "        then\n",
+                "            try box(p, a, [v])\n",
+                "            then\n",
+                "                db.datom(e, a, v)\n",
+                "                probe.pull(e, rest)\n",
+                "            else\n",
+                "                box(p, a, [])\n",
+                "                db.datom(e, a, _)\n",
+                "                probe.pull(e, rest)\n",
+                "            end\n",
+                "        else\n",
+                "            members = []\n",
+                "        end\n",
+                "    end\n",
+                ")\n",
+                "probe.row(db.id(\"a1400000-0000-4000-8000-0000000000ed\") db.doc(\"row reader\") [e, v]:: probe.pull(e, [probe.count(v), probe.mark()]) end\n",
+                "    test():: probe.row(probe.a(), x), x = 10 end\n",
+                "    test():: try probe.row(probe.b(), v) then 1 = 2 else 1 = 1 end end)\n",
+                "probe.gen(db.id(\"a1400000-0000-4000-8000-0000000000ee\") db.doc(\"generator reader\") [vs]:: vs = [c for probe.pull(probe.a(), [probe.count(c)])] end\n",
+                "    test():: probe.gen(vs), vs = [10, 30] end)\n",
+                "probe.any(db.id(\"a1400000-0000-4000-8000-0000000000ef\") db.doc(\"enumeration reader\") [e]:: probe.pull(e, [probe.count(10), probe.mark()]) end\n",
+                "    test():: probe.any(e), e = probe.a() end)\n",
+            )
         )
     }
 
     #[test]
-    fn pull_clauses_store_canonical_datom_calls() {
-        // The loader face of the storage discipline (ADR-0123): a pull
-        // compiles to the identical db.datom/3 predicate values in list
-        // order — the shared entity slot filled, 0-slot members a fresh
-        // unnamed value var — shape-for-shape with the interpreter's
-        // lowering (ADR-0121's two-compilers rule).
-        let text = pull_reader_entry(
-            "a1400000-0000-4000-8000-0000000000e4",
-            "db.pull(e, [probe.count(v), probe.count()])",
-        );
+    fn pull_entry_stores_clauses_and_the_call_box() {
+        // ADR-0125's inverted storage story: db.pull is a dispatched
+        // predicate, so the call box IS the stored shape — a caller clause
+        // stores the probe.pull box verbatim (no rewrite), and the entry
+        // carries its clause family as predicate() attrs.
         let mut db = Db::new();
-        load(&mut db, &text);
-        let reader = id_of(&db, "probe.row");
+        load(&mut db, &pull_fixture());
+        let pull = id_of(&db, "probe.pull");
         let predicate_attr = id_of(&db, "predicate");
-        let count = id_of(&db, "probe.count");
-        let datom = crate::idents::id("db.datom");
+        let clauses = db.attr_values(pull, predicate_attr);
+        assert_eq!(
+            clauses.len(),
+            1,
+            "one clause: the member-shape dispatch lives inside it"
+        );
+        let reader = id_of(&db, "probe.row");
         let clause = db.attr_values(reader, predicate_attr).remove(0);
         let (_, items) = clause.resolve_box().unwrap();
         let ValueData::Box {
@@ -3917,106 +3778,67 @@ splat.param(
             panic!("clause predicates list");
         };
         assert_eq!(*list_id, crate::idents::LIST);
-        assert_eq!(preds.len(), 2, "two members, two canonical calls");
-        // The params list holds the one variable; it fills every call's
-        // entity slot (the shared entity, one VarId).
-        let params = items[0].resolve_box().unwrap().1;
-        assert_eq!(params.len(), 1);
-        let entity_var = &params[0];
-        for (i, pred) in preds.iter().enumerate() {
-            let (head, call) = pred.resolve_box().unwrap();
-            assert_eq!(head, datom, "canonical head");
-            assert_eq!(call.len(), 3, "canonical arity");
-            assert_eq!(&call[0], entity_var, "the shared entity slot");
-            let (attr_head, attr_items) = call[1].resolve_box().unwrap();
-            assert_eq!(attr_head, count, "the attr box rides in the middle");
-            assert!(attr_items.is_empty(), "0-item attr box");
-            if i == 1 {
-                // The 0-slot member: a fresh unnamed value var.
-                let (name, _) = call[2].resolve_var().unwrap();
-                assert_eq!(name, "_", "the presence probe's free value");
-            }
-        }
-        // The named value slot binds the clause's v: the first member's
-        // value var carries the name.
-        let bound = preds[0].resolve_box().unwrap();
-        let (name, _) = bound.1[2].resolve_var().unwrap();
-        assert_eq!(name, "v");
-        // ...and the pull box itself appears nowhere in the stored value.
-        let rendered = crate::interp::printer::render_display(&clause, &ident_table_of(&db));
-        assert!(!rendered.contains("db.pull"), "{rendered}");
+        assert_eq!(preds.len(), 1, "the pull call survives as the goal");
+        let (head, call) = preds[0].resolve_box().unwrap();
+        assert_eq!(head, pull, "the db.pull box stored verbatim");
+        assert_eq!(call.len(), 2, "the two-argument call shape");
     }
 
     #[test]
-    fn pull_load_errors_are_loud() {
-        let err = |body: &str, id: &str| {
-            let mut db = Db::new();
-            load_glossary(&mut db, &pull_reader_entry(id, body)).unwrap_err()
-        };
-        // A 2-slot member: an explicit entity inside the member.
-        assert!(matches!(
-            err(
-                "db.pull(e, [probe.count(probe.thing(), v)])",
-                "a1400000-0000-4000-8000-0000000000e5"
-            ),
-            LoadError::PullShape { .. }
-        ));
-        // A non-literal pattern list: nothing to validate statically, and
-        // no runtime arm to interpret it — the load refuses.
-        assert!(matches!(
-            err("db.pull(e, ps)", "a1400000-0000-4000-8000-0000000000e6"),
-            LoadError::PullShape { .. }
-        ));
-        // A member that is not a box: the db.datom/1 vocabulary.
-        assert!(matches!(
-            err("db.pull(e, [7])", "a1400000-0000-4000-8000-0000000000e7"),
-            LoadError::AttrPatternShape { .. }
-        ));
-        // Member heads ride the ADR-0121 table: unknown and
-        // recorded-non-attr.
-        match err(
-            "db.pull(e, [probe.nosuch(v)])",
-            "a1400000-0000-4000-8000-0000000000e8",
-        ) {
-            LoadError::AttrPatternHeadUnknown { name, .. } => assert_eq!(name, "probe.nosuch"),
-            other => panic!("expected AttrPatternHeadUnknown, got {other:?}"),
-        }
-        match err(
-            "db.pull(e, [probe.thing(v)])",
-            "a1400000-0000-4000-8000-0000000000e9",
-        ) {
-            LoadError::AttrPatternHeadNotAttr { name, .. } => assert_eq!(name, "probe.thing"),
-            other => panic!("expected AttrPatternHeadNotAttr, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn pull_loaded_clauses_run_like_lowered_ones() {
-        // The two-compilers rule's runtime face: a pull compiled by the
-        // loader runs exactly like one lowered by the interpreter — the
-        // core equivalence, strict absence, the generator's index order,
-        // and the variable-entity enumeration, all through stored clauses.
+    fn pull_behavior_pins() {
+        // The clause implementation's behavior face, run through the
+        // glossary test runner: the core equivalence, strict absence, the
+        // generator's index order, the variable-entity enumeration, and —
+        // new with the clause shape — computed member lists.
         let text = format!(
             "{}{}",
-            ATTR_PATTERN_FIXTURE,
+            pull_fixture(),
             concat!(
-                "test(db.id(\"a1400000-0000-4000-8000-0000000000da\") db.doc(\"a test attr\") db.schema(db.attr()))\n",
-                "probe.mark(db.id(\"a1400000-0000-4000-8000-0000000000f1\") db.doc(\"mark attr\") db.schema(db.attr()))\n",
-                "probe.a(db.id(\"a1400000-0000-4000-8000-0000000000eb\") db.doc(\"carrier one\") probe.count(10) probe.mark(\"here\"))\n",
-                "probe.b(db.id(\"a1400000-0000-4000-8000-0000000000ec\") db.doc(\"carrier two\") probe.count(20))\n",
-                "probe.row(db.id(\"a1400000-0000-4000-8000-0000000000ed\") db.doc(\"row reader\") [e, v]:: db.pull(e, [probe.count(v), probe.mark()]) end\n",
-                "    test():: probe.row(probe.a(), row), row = 10 end\n",
-                "    test():: try probe.row(probe.b(), v) then 1 = 2 else 1 = 1 end end)\n",
-                "probe.multi(db.id(\"a1400000-0000-4000-8000-0000000000ee\") db.doc(\"generator reader\") [vs]:: vs = [v for db.pull(probe.a(), [probe.count(v)])] end\n",
-                "    test():: probe.multi(vs), vs = [10] end)\n",
-                "probe.any(db.id(\"a1400000-0000-4000-8000-0000000000ef\") db.doc(\"enumeration reader\") [e]:: db.pull(e, [probe.count(10), probe.mark()]) end\n",
-                "    test():: probe.any(e), e = probe.a() end)\n",
+                "probe.comp(db.id(\"a1400000-0000-4000-8000-0000000000f2\") db.doc(\"computed list\")\n",
+                "    test():: ps = [probe.count(10)], probe.pull(probe.a(), ps) end)\n",
             )
         );
         let outcomes = crate::glossary::test_runner::run_test_attrs(&[&text]);
-        assert_eq!(outcomes.len(), 4, "all four pins ran");
+        assert_eq!(outcomes.len(), 5, "all pins ran");
         for o in &outcomes {
             assert!(o.passed, "{}: {:?}", o.entity, o.detail);
+        }
+    }
+
+    #[test]
+    fn pull_member_failures_are_silent() {
+        // ADR-0125's honest error posture (the deferred loudness work
+        // starts from this baseline): member heads ride db.datom/3's
+        // fail-never reading, and a member that matches no clause shape
+        // fails the clause family — so an unknown head, a recorded
+        // non-attr head, a two-slot member (an explicit entity), and a
+        // non-box member all yield zero solutions with no throw. The load
+        // does not warn: the defined-entry lint does not reach inside
+        // call-argument list literals.
+        let text = format!(
+            "{}{}",
+            pull_fixture(),
+            concat!(
+                "probe.typo(db.id(\"a1400000-0000-4000-8000-0000000001a1\") db.doc(\"t\")\n",
+                "    test():: try probe.pull(probe.a(), [probe.nosuch(c)]) then 1 = 2 else 1 = 1 end end)\n",
+                "probe.notattr(db.id(\"a1400000-0000-4000-8000-0000000001a2\") db.doc(\"n\")\n",
+                "    test():: try probe.pull(probe.a(), [probe.thing(c)]) then 1 = 2 else 1 = 1 end end)\n",
+                "probe.twoslot(db.id(\"a1400000-0000-4000-8000-0000000001a3\") db.doc(\"2\")\n",
+                "    test():: try probe.pull(probe.a(), [probe.count(probe.b(), c)]) then 1 = 2 else 1 = 1 end end)\n",
+                "probe.notbox(db.id(\"a1400000-0000-4000-8000-0000000001a4\") db.doc(\"x\")\n",
+                "    test():: try probe.pull(probe.a(), [7]) then 1 = 2 else 1 = 1 end end)\n",
+            )
+        );
+        let outcomes = crate::glossary::test_runner::run_test_attrs(&[&text]);
+        // the fixture's own four pins plus the four silent-fail probes
+        assert_eq!(outcomes.len(), 8, "all pins ran");
+        for o in &outcomes {
+            assert!(
+                o.passed && o.detail.is_none(),
+                "{}: silent fail expected, got {:?}",
+                o.entity,
+                o.detail
+            );
         }
     }
 }
