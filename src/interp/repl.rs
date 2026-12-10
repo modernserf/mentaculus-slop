@@ -115,7 +115,8 @@ fn evaluate(
             return Ok(());
         }
     };
-    let (predicate, named) = match lower::lower(&items, &mut machine.idents) {
+    let attrs = machine.checkout.recorded_attr_ids();
+    let (predicate, named) = match lower::lower_with_attrs(&items, &mut machine.idents, &attrs) {
         Ok(result) => result,
         Err(e) => {
             writeln!(out, "Error: {e}")?;

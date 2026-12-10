@@ -74,6 +74,29 @@ pub enum LoadError {
     SplatNotACall {
         span: Span,
     },
+    /// A `db.datom/1` pattern head (or a `db.query` pattern-list member
+    /// head taken as one, ADR-0120) with no recorded ident — the loader's
+    /// mirror of the lowering's strict attr-head errors (ADR-0121): the
+    /// sugar's only reading is the datom pattern, so an unknown head fails
+    /// the load.
+    AttrPatternHeadUnknown {
+        name: String,
+        span: Span,
+    },
+    /// A `db.datom/1` pattern head that resolves to a recorded ident whose
+    /// entity is not a recorded attr. Same strict reading as
+    /// [`LoadError::AttrPatternHeadUnknown`].
+    AttrPatternHeadNotAttr {
+        name: String,
+        span: Span,
+    },
+    /// A `db.datom/1` argument that is not an attr-headed box (a variable,
+    /// a literal — box-pattern heads are idents, ADR-0031), or an attr
+    /// pattern with more than the two slots (entity, value).
+    AttrPatternShape {
+        span: Span,
+        detail: String,
+    },
     /// A non-reserved entry carries no `db.id` — every non-reserved entry
     /// must state its entity id explicitly in source (ADR-0050 decision 5).
     MissingDbId {
@@ -148,6 +171,15 @@ impl LoadError {
                     .to_string()
             }
             LoadError::SplatNotACall { .. } => "splat (@) must wrap a predicate call".to_string(),
+            LoadError::AttrPatternHeadUnknown { name, .. } => format!(
+                "datom pattern head `{name}` does not resolve to a recorded ident"
+            ),
+            LoadError::AttrPatternHeadNotAttr { name, .. } => format!(
+                "datom pattern head `{name}` resolves but is not a recorded attr"
+            ),
+            LoadError::AttrPatternShape { detail, .. } => {
+                format!("malformed datom pattern: {detail}")
+            }
             LoadError::MissingDbId { head, .. } => format!(
                 "entry {head} carries no db.id — every non-reserved entry must state its entity id in source (ADR-0050); run `mentaculus mint <file>` to assign ids"
             ),
@@ -195,6 +227,9 @@ impl LoadError {
             | LoadError::UnknownIdent { span, .. }
             | LoadError::UnsupportedExpr { span }
             | LoadError::SplatNotACall { span }
+            | LoadError::AttrPatternHeadUnknown { span, .. }
+            | LoadError::AttrPatternHeadNotAttr { span, .. }
+            | LoadError::AttrPatternShape { span, .. }
             | LoadError::MissingDbId { span, .. }
             | LoadError::ForbiddenDbId { span, .. }
             | LoadError::BadDbId { span, .. }
@@ -381,6 +416,29 @@ pub fn load_glossary_into(
         }
     }
 
+    // The attr-pattern head table (ADR-0121): the load target's recorded
+    // attrs (the basis's `db.schema(db.attr())` entities) plus this file's
+    // own declarations — position-independent, since a pass-2 clause may sit
+    // before the entry that declares the attr it reads, and the file's
+    // staged datoms are not yet in the basis the compilation resolves
+    // against. Threaded into compile_clause_term so both compilers (this
+    // one and interp/lower.rs) validate pattern heads against the same
+    // shape of table.
+    let mut attr_ids = checkout.recorded_attr_ids();
+    for (i, entry) in entries.iter().enumerate() {
+        for item in &entry.items {
+            if let Ast::Box { head, items } = &item.node {
+                let is_attr_marker = head == "db.schema"
+                    && matches!(&items[..], [only]
+                        if matches!(&only.node,
+                            Ast::Box { head: ah, items: ai } if ah == "db.attr" && ai.is_empty()));
+                if is_attr_marker {
+                    attr_ids.insert(entity_ids[i]);
+                }
+            }
+        }
+    }
+
     // Pass 2: compile each attr item into a staged (entity, attr, value)
     // triple; the idempotence diff below turns the staged set into datoms.
     let mut staged: Vec<(uuid::Uuid, uuid::Uuid, Value)> = Vec::new();
@@ -417,6 +475,7 @@ pub fn load_glossary_into(
                         compile_clause(
                             db,
                             &pending,
+                            &attr_ids,
                             params,
                             body,
                             &mut counter,
@@ -432,6 +491,7 @@ pub fn load_glossary_into(
                         compile_clause(
                             db,
                             &pending,
+                            &attr_ids,
                             params,
                             body,
                             &mut counter,
@@ -792,6 +852,9 @@ fn compile_value(
 fn compile_clause(
     db: &Db,
     pending: &HashMap<String, uuid::Uuid>,
+    // The attr-pattern head table (ADR-0121): the load target's recorded
+    // attrs plus this file's own declarations — the pass-1 prepass built it.
+    attrs: &std::collections::HashSet<uuid::Uuid>,
     params: &[Spanned<Ast>],
     body: &[Spanned<Ast>],
     counter: &mut u64,
@@ -825,6 +888,7 @@ fn compile_clause(
         params_v.push_back(compile_clause_term(
             db,
             pending,
+            attrs,
             &mut scope,
             counter,
             &mut param_hoists,
@@ -846,6 +910,7 @@ fn compile_clause(
         let predicate = compile_clause_term(
             db,
             pending,
+            attrs,
             &mut scope,
             counter,
             &mut hoisted,
@@ -885,9 +950,104 @@ fn compile_clause(
 /// A term inside a clause literal: a value with variables allowed and
 /// clause-scope resolution (see [`compile_clause`]).
 #[allow(clippy::too_many_arguments)]
+/// The attr-headed datom pattern's three stored values (ADR-0120, mechanism
+/// ADR-0121): entity first, the 0-item attr box in the middle, value last —
+/// exactly the predicate value the three-arg spelling stores, so the sugar
+/// never reaches storage (the splat/comprehension discipline). Slot count
+/// 0–2; an absent slot is a fresh unnamed variable of this clause's scope
+/// (`db.datom(width())` stores `db.datom(_, width(), _)`). Strict: the
+/// one-argument position has no other reading, so unknown and non-attr
+/// heads fail the load, mirroring the interpreter's lowering errors.
+#[allow(clippy::too_many_arguments)]
+fn compile_datom_pattern_args(
+    db: &Db,
+    pending: &HashMap<String, uuid::Uuid>,
+    attrs: &std::collections::HashSet<uuid::Uuid>,
+    scope: &mut HashMap<String, crate::value::VarId>,
+    counter: &mut u64,
+    hoisted: &mut Vec<Value>,
+    outer_scopes: &[HashMap<String, crate::value::VarId>],
+    captures: &mut Vec<(Value, Value)>,
+    pattern: &Spanned<Ast>,
+    span: Span,
+) -> Result<Vec<Value>, LoadError> {
+    let Ast::Box { head, items } = &pattern.node else {
+        // Box-pattern heads are idents (ADR-0031): a variable or literal
+        // argument is not a pattern — the head-wildcard shapes stay on
+        // `db.datom/3`.
+        return Err(LoadError::AttrPatternShape {
+            span,
+            detail:
+                "the pattern must be an attr-headed box (no head wildcards — those stay on db.datom/3)"
+                    .into(),
+        });
+    };
+    if items.len() > 2 {
+        return Err(LoadError::AttrPatternShape {
+            span,
+            detail: "an attr pattern has at most two slots: entity, then value".into(),
+        });
+    }
+    let attr_id = match id_existing(db, pending, head) {
+        Some(id) if attrs.contains(&id) => id,
+        Some(_) => {
+            return Err(LoadError::AttrPatternHeadNotAttr {
+                name: head.clone(),
+                span,
+            });
+        }
+        None => {
+            return Err(LoadError::AttrPatternHeadUnknown {
+                name: head.clone(),
+                span,
+            });
+        }
+    };
+    let fresh = |counter: &mut u64| {
+        let id = crate::value::VarId::scoped(*counter);
+        *counter += 1;
+        Value::var_trail("_".into(), id)
+    };
+    let mut args = Vec::with_capacity(3);
+    match items.first() {
+        Some(e) => args.push(compile_clause_term(
+            db,
+            pending,
+            attrs,
+            scope,
+            counter,
+            hoisted,
+            outer_scopes,
+            captures,
+            &e.node,
+            e.span,
+        )?),
+        None => args.push(fresh(counter)),
+    }
+    args.push(Value::box_(attr_id, Vec::new()));
+    match items.get(1) {
+        Some(v) => args.push(compile_clause_term(
+            db,
+            pending,
+            attrs,
+            scope,
+            counter,
+            hoisted,
+            outer_scopes,
+            captures,
+            &v.node,
+            v.span,
+        )?),
+        None => args.push(fresh(counter)),
+    }
+    Ok(args)
+}
+
 fn compile_clause_term(
     db: &Db,
     pending: &HashMap<String, uuid::Uuid>,
+    // The attr-pattern head table (ADR-0121) — see compile_clause.
+    attrs: &std::collections::HashSet<uuid::Uuid>,
     scope: &mut HashMap<String, crate::value::VarId>,
     counter: &mut u64,
     hoisted: &mut Vec<Value>,
@@ -966,6 +1126,7 @@ fn compile_clause_term(
                         pat_items.push_back(compile_clause_term(
                             db,
                             pending,
+                            attrs,
                             scope,
                             counter,
                             hoisted,
@@ -982,6 +1143,7 @@ fn compile_clause_term(
                             compile_goal_list(
                                 db,
                                 pending,
+                                attrs,
                                 scope,
                                 counter,
                                 outer_scopes,
@@ -1011,6 +1173,7 @@ fn compile_clause_term(
                             compile_goal_list(
                                 db,
                                 pending,
+                                attrs,
                                 scope,
                                 counter,
                                 outer_scopes,
@@ -1038,6 +1201,7 @@ fn compile_clause_term(
                     compile_goal_list(
                         db,
                         pending,
+                        attrs,
                         scope,
                         counter,
                         outer_scopes,
@@ -1071,6 +1235,7 @@ fn compile_clause_term(
                         pat_items.push_back(compile_clause_term(
                             db,
                             pending,
+                            attrs,
                             scope,
                             counter,
                             hoisted,
@@ -1087,6 +1252,7 @@ fn compile_clause_term(
                             compile_goal_list(
                                 db,
                                 pending,
+                                attrs,
                                 scope,
                                 counter,
                                 outer_scopes,
@@ -1113,6 +1279,7 @@ fn compile_clause_term(
                             compile_goal_list(
                                 db,
                                 pending,
+                                attrs,
                                 scope,
                                 counter,
                                 outer_scopes,
@@ -1145,6 +1312,7 @@ fn compile_clause_term(
                     compile_goal_list(
                         db,
                         pending,
+                        attrs,
                         scope,
                         counter,
                         outer_scopes,
@@ -1169,6 +1337,7 @@ fn compile_clause_term(
                 compiled.push_back(compile_goal_list(
                     db,
                     pending,
+                    attrs,
                     scope,
                     counter,
                     outer_scopes,
@@ -1192,6 +1361,7 @@ fn compile_clause_term(
                     compile_goal_list(
                         db,
                         pending,
+                        attrs,
                         scope,
                         counter,
                         outer_scopes,
@@ -1201,6 +1371,7 @@ fn compile_clause_term(
                     compile_goal_list(
                         db,
                         pending,
+                        attrs,
                         scope,
                         counter,
                         outer_scopes,
@@ -1210,6 +1381,7 @@ fn compile_clause_term(
                     compile_goal_list(
                         db,
                         pending,
+                        attrs,
                         scope,
                         counter,
                         outer_scopes,
@@ -1219,6 +1391,96 @@ fn compile_clause_term(
                 ],
             ))
         }
+        // The attr-headed datom pattern (ADR-0120, mechanism ADR-0121):
+        // `db.datom(p)` with p an attr-headed box lowers to the identical
+        // three-arg stored predicate value — the loader compiles to values,
+        // so this is where the interpreter's lowering rewrite lands on the
+        // storage side. Strict: unknown and non-attr heads fail the load.
+        Ast::Box { head, items } if head == "db.datom" && items.len() == 1 => {
+            let args = compile_datom_pattern_args(
+                db,
+                pending,
+                attrs,
+                scope,
+                counter,
+                hoisted,
+                outer_scopes,
+                captures,
+                &items[0],
+                items[0].span,
+            )?;
+            let id = resolve_clause_head(db, pending, head)?;
+            Ok(Value::box_(id, args))
+        }
+        // `db.query` pattern lists admit attr-headed members by the same
+        // rewrite (ADR-0120): a member whose head resolves to a recorded
+        // attr compiles to the canonical db.datom/3 box; a `db.datom` box
+        // is already canonical; anything else compiles as data and the
+        // unit-entry validation keeps its strictness (ADR-0041's "wrong
+        // heads throw", which filter patterns will extend — the
+        // disambiguation stays static, attr resolution wins). A non-literal
+        // pattern argument has nothing to classify statically — the generic
+        // arm compiles it as data.
+        Ast::Box { head, items }
+            if head == "db.query" && items.len() == 2 && matches!(&items[1].node, Ast::List(_)) =>
+        {
+            let out = compile_clause_term(
+                db,
+                pending,
+                attrs,
+                scope,
+                counter,
+                hoisted,
+                outer_scopes,
+                captures,
+                &items[0].node,
+                items[0].span,
+            )?;
+            let Ast::List(members) = &items[1].node else {
+                unreachable!("guard matched a list literal");
+            };
+            let mut compiled = im::Vector::new();
+            for member in members {
+                let attr_headed = matches!(&member.node,
+                    Ast::Box { head: mh, .. }
+                        if mh != "db.datom"
+                            && id_existing(db, pending, mh)
+                                .is_some_and(|id| attrs.contains(&id)));
+                if attr_headed {
+                    let args = compile_datom_pattern_args(
+                        db,
+                        pending,
+                        attrs,
+                        scope,
+                        counter,
+                        hoisted,
+                        outer_scopes,
+                        captures,
+                        member,
+                        member.span,
+                    )?;
+                    compiled.push_back(Value::box_(
+                        resolve_clause_head(db, pending, "db.datom")?,
+                        args,
+                    ));
+                } else {
+                    compiled.push_back(compile_clause_term(
+                        db,
+                        pending,
+                        attrs,
+                        scope,
+                        counter,
+                        hoisted,
+                        outer_scopes,
+                        captures,
+                        &member.node,
+                        member.span,
+                    )?);
+                }
+            }
+            let id = resolve_clause_head(db, pending, head)?;
+            Ok(Value::box_(id, im::vector![out, Value::list(compiled)]))
+        }
         Ast::Box { head, items } => {
             let id = resolve_clause_head(db, pending, head)?;
             let mut compiled = im::Vector::new();
@@ -1226,6 +1488,7 @@ fn compile_clause_term(
                 compiled.push_back(compile_clause_term(
                     db,
                     pending,
+                    attrs,
                     scope,
                     counter,
                     hoisted,
@@ -1243,6 +1506,7 @@ fn compile_clause_term(
                 compiled.push_back(compile_clause_term(
                     db,
                     pending,
+                    attrs,
                     scope,
                     counter,
                     hoisted,
@@ -1268,6 +1532,7 @@ fn compile_clause_term(
             let l = compile_clause_term(
                 db,
                 pending,
+                attrs,
                 scope,
                 counter,
                 hoisted,
@@ -1279,6 +1544,7 @@ fn compile_clause_term(
             let r = compile_clause_term(
                 db,
                 pending,
+                attrs,
                 scope,
                 counter,
                 hoisted,
@@ -1320,6 +1586,7 @@ fn compile_clause_term(
                     args.push_back(compile_clause_term(
                         db,
                         pending,
+                        attrs,
                         scope,
                         counter,
                         hoisted,
@@ -1336,6 +1603,7 @@ fn compile_clause_term(
                 compile_clause_term(
                     db,
                     pending,
+                    attrs,
                     scope,
                     counter,
                     hoisted,
@@ -1352,6 +1620,7 @@ fn compile_clause_term(
             let t = compile_clause_term(
                 db,
                 pending,
+                attrs,
                 scope,
                 counter,
                 hoisted,
@@ -1397,6 +1666,7 @@ fn compile_clause_term(
             let clause = compile_clause(
                 db,
                 pending,
+                attrs,
                 std::slice::from_ref(&**binding),
                 predicates,
                 counter,
@@ -1421,6 +1691,7 @@ fn compile_clause_term(
             let clause = compile_clause(
                 db,
                 pending,
+                attrs,
                 std::slice::from_ref(&**binding),
                 predicates,
                 counter,
@@ -1449,6 +1720,7 @@ fn compile_clause_term(
             let clause = compile_clause(
                 db,
                 pending,
+                attrs,
                 &params,
                 predicates,
                 counter,
@@ -1475,6 +1747,7 @@ fn compile_clause_term(
                             compile_clause_term(
                                 db,
                                 pending,
+                                attrs,
                                 scope,
                                 counter,
                                 hoisted,
@@ -1491,6 +1764,7 @@ fn compile_clause_term(
                             compile_clause_term(
                                 db,
                                 pending,
+                                attrs,
                                 scope,
                                 counter,
                                 hoisted,
@@ -1502,6 +1776,7 @@ fn compile_clause_term(
                             Some(compile_clause_term(
                                 db,
                                 pending,
+                                attrs,
                                 scope,
                                 counter,
                                 hoisted,
@@ -1534,6 +1809,7 @@ fn compile_clause_term(
             compile_clause(
                 db,
                 pending,
+                attrs,
                 params,
                 body,
                 counter,
@@ -1555,6 +1831,7 @@ fn compile_clause_term(
                 head_items.push_back(compile_clause_term(
                     db,
                     pending,
+                    attrs,
                     &mut scope2,
                     counter,
                     &mut head_hoists,
@@ -1571,6 +1848,7 @@ fn compile_clause_term(
                 let predicate = compile_clause_term(
                     db,
                     pending,
+                    attrs,
                     &mut scope2,
                     counter,
                     &mut hoisted2,
@@ -1621,6 +1899,7 @@ fn compile_clause_term(
                 let predicate = compile_clause_term(
                     db,
                     pending,
+                    attrs,
                     &mut scope2,
                     counter,
                     &mut hoisted2,
@@ -1659,6 +1938,7 @@ fn compile_clause_term(
 fn compile_goal_list(
     db: &Db,
     pending: &HashMap<String, uuid::Uuid>,
+    attrs: &std::collections::HashSet<uuid::Uuid>,
     scope: &mut HashMap<String, crate::value::VarId>,
     counter: &mut u64,
     outer_scopes: &[HashMap<String, crate::value::VarId>],
@@ -1671,6 +1951,7 @@ fn compile_goal_list(
         let predicate = compile_clause_term(
             db,
             pending,
+            attrs,
             scope,
             counter,
             &mut inner,
@@ -1910,7 +2191,7 @@ pub(crate) mod test_runner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::value::VarId;
+    use crate::value::{ValueData, VarId};
 
     /// The message-table drift test (ADR-0048): the boot-seeded message
     /// clauses (printer.rs's MESSAGE_CLAUSES_SOURCE, loaded by
@@ -3265,5 +3546,162 @@ splat.param(
         }
         let zero = &by_entity("zero")[0];
         assert_eq!(zero.detail.as_deref(), Some("test clause had no solutions"));
+    }
+
+    // ---- the attr-headed datom pattern in the loader (ADR-0120/0121) ----
+
+    /// A fixture in the tests' house style: a pinned `db.attr` entity, a
+    /// recorded attr `probe.count`, and two plain entities.
+    const ATTR_PATTERN_FIXTURE: &str = concat!(
+        "db.doc(db.id(\"a1400000-0000-4000-8000-0000000000d9\") db.doc(\"doc attr\") db.schema(db.attr()))\n",
+        "db.attr(db.id(\"a1400000-0000-4000-8000-0000000000d1\") db.doc(\"attr schema\") db.schema(db.schema()))\n",
+        "probe.count(db.id(\"a1400000-0000-4000-8000-0000000000e1\") db.doc(\"count attr\") db.schema(db.attr()))\n",
+        "probe.thing(db.id(\"a1400000-0000-4000-8000-0000000000e2\") db.doc(\"thing\"))\n",
+    );
+
+    #[test]
+    fn attr_pattern_clauses_store_canonical_datom_calls() {
+        // The sugar compiles to the identical db.datom/3 predicate values —
+        // the loader side of the storage discipline (ADR-0120). The clause
+        // references the attr BEFORE its declaring entry is irrelevant here
+        // (the fixture precedes), but the position-independence of the
+        // prepass still holds: the clause sits in the reader entry, the
+        // declarations in the fixture's first entries. Two-slot and one-slot
+        // forms plus an attr-headed db.query member, one mixed member.
+        let text = format!(
+            "{}{}",
+            ATTR_PATTERN_FIXTURE,
+            concat!(
+                "probe.reader(db.id(\"a1400000-0000-4000-8000-0000000000e3\")\n",
+                "    db.doc(\"reads the count attr\")\n",
+                "    [w, v]::\n",
+                "        db.datom(probe.count(w, v))\n",
+                "        db.datom(probe.count(w))\n",
+                "        db.query(out, [probe.count(w, v), db.datom(w, probe.count(), v)])\n",
+                "    end\n",
+                ")\n",
+            )
+        );
+        let mut db = Db::new();
+        load(&mut db, &text);
+        let reader = id_of(&db, "probe.reader");
+        let predicate_attr = id_of(&db, "predicate");
+        let count = id_of(&db, "probe.count");
+        // db.datom is a reserved head: its id is the pinned derivation
+        // (no ident datom exists in this fixture — registration rides the
+        // glossary's own db.datom entry, absent here).
+        let datom = crate::idents::id("db.datom");
+        let clause = db.attr_values(reader, predicate_attr).remove(0);
+        let (_, items) = clause.resolve_box().unwrap();
+        let ValueData::Box {
+            id: list_id,
+            items: preds,
+        } = &*items[1].0
+        else {
+            panic!("clause predicates list");
+        };
+        assert_eq!(*list_id, crate::idents::LIST);
+        let mut canonical = 0;
+        let mut query_members = 0;
+        let query_id = crate::idents::id("db.query");
+        let check_datom = |id: &uuid::Uuid, items: &im::Vector<Value>| {
+            assert_eq!(*id, datom, "canonical head");
+            assert_eq!(items.len(), 3, "canonical arity");
+            let ValueData::Box {
+                id: attr_id,
+                items: attr_items,
+            } = &*items[1].0
+            else {
+                panic!("attr slot is a box");
+            };
+            assert_eq!(*attr_id, count, "the attr box rides in the middle");
+            assert!(attr_items.is_empty(), "0-item attr box");
+        };
+        for pred in preds {
+            if let ValueData::Box { id, items } = &*pred.0 {
+                if *id == datom {
+                    canonical += 1;
+                    check_datom(id, items);
+                } else if *id == query_id {
+                    // the pattern list is the query box's second item; its
+                    // attr-headed member lowered to the canonical box too
+                    let ValueData::Box {
+                        id: list_id,
+                        items: members,
+                    } = &*items[1].0
+                    else {
+                        panic!("query pattern list");
+                    };
+                    assert_eq!(*list_id, crate::idents::LIST);
+                    let ValueData::Box { id, items } = &*members[0].0 else {
+                        panic!("member is a box");
+                    };
+                    check_datom(id, items);
+                    query_members += 1;
+                }
+            }
+        }
+        assert_eq!(canonical, 2, "the two sugar goals");
+        assert_eq!(query_members, 1, "the attr-headed query member");
+        // ...and the head table resolves through the same marker the
+        // compilation used (the fixture's pinned db.attr entity).
+        let attrs = db.recorded_attr_ids();
+        assert!(attrs.contains(&count), "probe.count is a recorded attr");
+    }
+
+    #[test]
+    fn attr_pattern_head_errors_fail_the_load() {
+        let mut db = Db::new();
+        load(&mut db, ATTR_PATTERN_FIXTURE);
+        // Unknown head: strict load error.
+        let err = load_glossary(
+            &mut db,
+            &format!(
+                "{}{}",
+                ATTR_PATTERN_FIXTURE,
+                "probe.reader(db.id(\"a1400000-0000-4000-8000-0000000000e3\") db.doc(\"x\") [w]:: db.datom(probe.nosuch(w)) end)\n"
+            ),
+        )
+        .unwrap_err();
+        match err {
+            LoadError::AttrPatternHeadUnknown { name, .. } => assert_eq!(name, "probe.nosuch"),
+            other => panic!("expected AttrPatternHeadUnknown, got {other:?}"),
+        }
+        // Recorded ident, not a recorded attr.
+        let err = load_glossary(
+            &mut db,
+            &format!(
+                "{}{}",
+                ATTR_PATTERN_FIXTURE,
+                "probe.reader(db.id(\"a1400000-0000-4000-8000-0000000000e3\") db.doc(\"x\") [w]:: db.datom(probe.thing(w)) end)\n"
+            ),
+        )
+        .unwrap_err();
+        match err {
+            LoadError::AttrPatternHeadNotAttr { name, .. } => assert_eq!(name, "probe.thing"),
+            other => panic!("expected AttrPatternHeadNotAttr, got {other:?}"),
+        }
+        // Variable head: not a pattern (no head wildcards on the sugar).
+        let err = load_glossary(
+            &mut db,
+            &format!(
+                "{}{}",
+                ATTR_PATTERN_FIXTURE,
+                "probe.reader(db.id(\"a1400000-0000-4000-8000-0000000000e3\") db.doc(\"x\") [w]:: db.datom(p) end)\n"
+            ),
+        )
+        .unwrap_err();
+        assert!(matches!(err, LoadError::AttrPatternShape { .. }), "{err:?}");
+        // Slot count 0-2.
+        let err = load_glossary(
+            &mut db,
+            &format!(
+                "{}{}",
+                ATTR_PATTERN_FIXTURE,
+                "probe.reader(db.id(\"a1400000-0000-4000-8000-0000000000e3\") db.doc(\"x\") [w]:: db.datom(probe.count(a, b, c)) end)\n"
+            ),
+        )
+        .unwrap_err();
+        assert!(matches!(err, LoadError::AttrPatternShape { .. }), "{err:?}");
     }
 }

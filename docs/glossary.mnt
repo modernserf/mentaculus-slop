@@ -430,9 +430,9 @@ bitmap(
     ui.view.param(ui.view.param(bitmap.scale(), 1))
 
     ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(fw, fh))
-        db.datom(morph, ui.morph.value(), bmp)
-        db.datom(bmp, bitmap.size(), [w, h])
+        db.datom(ui.morph.size(morph, size(fw, fh)))
+        db.datom(ui.morph.value(morph, bmp))
+        db.datom(bitmap.size(bmp, [w, h]))
         ui.view.param.of(s, morph, bitmap.scale())
         tree = ui.section(
             {
@@ -465,7 +465,7 @@ bitmap(
             [morph, ui.morph.size(), size(300.0, 200.0)]
             [morph, bitmap.scale(), 4]
         ])
-        db.datom(bitmap(), ui.view.render(), clause)
+        db.datom(ui.view.render(bitmap(), clause))
         apply([tree, morph], clause)
         ui.section(props, kids) = tree
         map.get(ok(nil), props, ui.section.size())
@@ -1636,17 +1636,17 @@ db.command(
     ui.view.param(ui.view.param(db.command.label()))
 
     ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(w, _))
-        try db.datom(morph, db.command.label(), s)
+        db.datom(ui.morph.size(morph, size(w, _)))
+        try db.datom(db.command.label(morph, s))
         then ok()
         else
-            db.datom(morph, ui.morph.value(), cmd)
+            db.datom(ui.morph.value(morph, cmd))
             box(cmd, head, _)
             db.datom(head, db.ident(), name)
             s = name
         end
 
-        try db.datom(morph, db.command.button_style(), component)
+        try db.datom(db.command.button_style(morph, component))
         then ok()
         else component = ui.button.large()
         end
@@ -1663,7 +1663,7 @@ db.command(
     ui.view.handle(morph, event)::
         try event = ui.event.click(_)
         then
-            db.datom(morph, ui.morph.value(), cmd)
+            db.datom(ui.morph.value(morph, cmd))
             db.command(morph, cmd)
         else ok()
         end
@@ -1686,7 +1686,7 @@ db.command(
             [morph, ui.morph.value(), ui.screen.navigate(target, {})]
             [morph, db.command.label(), "go"]
         ])
-        db.datom(db.command(), ui.view.render(), rclause)
+        db.datom(ui.view.render(db.command(), rclause))
         apply([tree, morph], rclause)
         ui.section(props, children) = tree
         map.get(ok(ui.capture(kinds)), props, ui.section.capture())
@@ -1695,8 +1695,8 @@ db.command(
         ui.text(_, s) = label
         test.eq("go", s)
         test.deliver(morph, ui.event.click(ui.position(10.0, 10.0)))
-        test.ok(db.datom(screen, ui.screen.board(), target))
-        test.ok(db.datom(screen, ui.screen.origin(), point(0.0, 0.0)))
+        test.ok(db.datom(ui.screen.board(screen, target)))
+        test.ok(db.datom(ui.screen.origin(screen, point(0.0, 0.0))))
     end
 )
 
@@ -1793,7 +1793,7 @@ db.command.execute(
 
     [tx, cmd]::
         box(cmd, head, items)
-        try db.datom(head, db.command.batch(), clause)
+        try db.datom(db.command.batch(head, clause))
         then ok()
         else throw(db.error.type_mismatch("a db.command() value", cmd))
         end
@@ -1828,8 +1828,8 @@ db.command.execute(
             [screen, ui.screen.origin(), point(12.0, 34.0)]
         ])
         db.command.execute(tx, ui.screen.navigate(screen, target, {}))
-        test.ok(db.datom(screen, ui.screen.board(), target))
-        test.ok(db.datom(screen, ui.screen.origin(), point(0.0, 0.0)))
+        test.ok(db.datom(ui.screen.board(screen, target)))
+        test.ok(db.datom(ui.screen.origin(screen, point(0.0, 0.0))))
         db.datom(tx, db.tx.command(), stamp)
         test.eq(ui.screen.navigate(screen, target, {}), stamp)
         test.fail(db.command.execute(_, `not-a-command`))
@@ -1954,7 +1954,7 @@ db.datom(
             "Slots are fully-ground-or-free: a partially-ground value term plans as a free slot and unifies per solution, ordinary unification; the attribute slot is the attr uuid (idents resolve at the caller)."
         ])
         text.para([
-            "Attr-headed form (ADR-0120): ",
+            "Attr-headed form (ADR-0120, mechanism ADR-0121): ",
             text.code("db.datom(p)"),
             " with p a box whose head ident resolves to a recorded attr reads entity-first, value-last and lowers to the identical three-arg call -- ",
             text.code("db.datom(ui.morph.size(m, size(w, h)))"),
@@ -1962,13 +1962,32 @@ db.datom(
             text.code("db.datom(m, ui.morph.size(), size(w, h))"),
             "; an absent value slot is a free value, an absent entity slot a free entity (",
             text.code("db.datom(width())"),
-            " enumerates everything carrying the attr -- the AEVT shape). Slot count 0--2; the attr reading applies to the outermost head only, never to the slots. The head must resolve at load -- unknown, non-attr, or variable heads are load errors -- and the head-wildcard shapes stay on this three-arg form, which is unchanged. Planning is untouched: both spellings are the same call."
+            " enumerates everything carrying the attr -- the AEVT shape). Slot count 0--2; the attr reading applies to the outermost head only, never to the slots. The head must resolve at load -- unknown, non-attr, or variable heads are load errors -- and the head-wildcard shapes stay on this three-arg form, which is unchanged. The same shape is admitted as a db.query pattern-list member, validated at the same seam; members that are not datom patterns ride the unit-entry validation. Planning is untouched: both spellings are the same call."
         ])
         text.para([
             "Unknown attrs and plain misses alike yield zero solutions -- fail, never an error. The attribute+value shape reads AVET only from the attr's declaration on (question #55). The low-level index API stays engine-internal; this predicate and db.query are its language surface."
         ])
     ])
     db.schema(predicate.builtin())
+
+    test("attr-headed datom patterns lower to the identical db.datom/3 calls")::
+        uuid.now(e)
+        db.transact(tx, [[e, db.doc(), "attr-pattern pin"]])
+        db.datom(db.doc(e, v))
+        test.eq(v, "attr-pattern pin")
+        test.ok(db.datom(db.doc(e, "attr-pattern pin")))
+        test.ok(db.datom(db.doc(e, _)))
+        test.ok(try db.datom(db.doc(c)) then c = e end)
+        db.datom(db.doc(e2, "attr-pattern pin"))
+        test.eq(e2, e)
+        db.query(out, [db.doc(e, "attr-pattern pin")])
+        list.collect(solns, [o]:: db.query(o, [db.doc(e, "attr-pattern pin")]) end)
+        list.length(n, solns)
+        test.eq(n, 1)
+        list.collect(joins, [o]:: db.query(o, [db.doc(e, "attr-pattern pin"), db.datom(db.doc(e, w))]) end)
+        list.length(nj, joins)
+        test.eq(nj, 1)
+    end
 )
 
 // Refs: adr/0035-structured-text.md (ADR-0035)
@@ -2042,8 +2061,8 @@ db.entity(
     ui.view.of(value())
 
     ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(w, h))
-        db.datom(morph, ui.morph.value(), val)
+        db.datom(ui.morph.size(morph, size(w, h)))
+        db.datom(ui.morph.value(morph, val))
         try box(val, e, _)
         then
             list.collect(rows, [row]:: db.datom(e, a, v) string.render(at, a) row = [at, v] end)
@@ -2099,7 +2118,7 @@ db.entity(
             [m2, ui.morph.parent(), board]
             [m2, ui.morph.value(), empty]
         ])
-        db.datom(db.entity(), ui.view.render(), rclause)
+        db.datom(ui.view.render(db.entity(), rclause))
         apply([tree, morph], rclause)
         ui.section(props, kids) = tree
         kids = [bg, stacked]
@@ -2551,10 +2570,10 @@ db.entity.editor.rows.of(
     db.schema(predicate())
 
     [out, morph]::
-        try db.datom(morph, db.entity.editor.rows(), out)
+        try db.datom(db.entity.editor.rows(morph, out))
         then ok()
         else
-            db.datom(morph, ui.morph.value(), subject)
+            db.datom(ui.morph.value(morph, subject))
             out = [
                 [t, 0, 0]
                 for db.datom(subject, a, v)
@@ -2701,7 +2720,7 @@ db.entity.editor.edit(
     db.shape([ui.morph(), list.of(list.of(value())), int()])
 
     db.command.batch(batch, morph, rows, focus)::
-        try db.datom(morph, db.entity.editor.rows(), old_rows)
+        try db.datom(db.entity.editor.rows(morph, old_rows))
         then try old_rows = rows
              then rows_moves = []
              else rows_moves = [
@@ -2711,7 +2730,7 @@ db.entity.editor.edit(
              end
         else rows_moves = [[db.op.assert(), morph, db.entity.editor.rows(), rows]]
         end
-        try db.datom(morph, db.entity.editor.focus(), old_focus)
+        try db.datom(db.entity.editor.focus(morph, old_focus))
         then try old_focus = focus
              then focus_moves = []
              else focus_moves = [
@@ -2727,10 +2746,10 @@ db.entity.editor.edit(
     test()::
         uuid.now(e)
         db.command.execute(_, db.entity.editor.edit(e, [["hello", 3, 1]], 0))
-        test.ok(db.datom(e, db.entity.editor.rows(), [["hello", 3, 1]]))
-        db.datom(e, db.entity.editor.focus(), f)
+        test.ok(db.datom(db.entity.editor.rows(e, [["hello", 3, 1]])))
+        db.datom(db.entity.editor.focus(e, f))
         test.eq(0, f)
-        db.datom(db.entity.editor.edit(), db.command.batch(), clause)
+        db.datom(db.command.batch(db.entity.editor.edit(), clause))
         apply([batch, e, [["hello", 3, 1]], 0], clause)
         test.eq([], batch)
     end
@@ -2758,7 +2777,7 @@ db.entity.editor.add(
         list.length(n, rows2)
         db.entity.editor.height(h, n, fail())
         focus2 = n - 1
-        try db.datom(morph, db.entity.editor.rows(), old_rows)
+        try db.datom(db.entity.editor.rows(morph, old_rows))
         then
             list.append(
                 rows_moves,
@@ -2775,7 +2794,7 @@ db.entity.editor.add(
                 []
             )
         end
-        try db.datom(morph, db.entity.editor.focus(), old_focus)
+        try db.datom(db.entity.editor.focus(morph, old_focus))
         then
             list.append(
                 moves,
@@ -2787,7 +2806,7 @@ db.entity.editor.add(
             )
         else list.append(moves, rows_moves, [[db.op.assert(), morph, db.entity.editor.focus(), focus2]])
         end
-        try db.datom(morph, ui.morph.size(), size(w, hh))
+        try db.datom(ui.morph.size(morph, size(w, hh)))
         then try hh = h
              then size_moves = []
              else size_moves = [
@@ -2816,9 +2835,9 @@ db.entity.editor.add(
         db.entity.editor.rows.of(rows, e)
         list.length(n, rows)
         test.eq(3, n)
-        db.datom(e, db.entity.editor.focus(), f)
+        db.datom(db.entity.editor.focus(e, f))
         test.eq(2, f)
-        db.datom(e, ui.morph.size(), size(w, h))
+        db.datom(ui.morph.size(e, size(w, h)))
         test.eq(104.0, h)
     end
 )
@@ -2838,23 +2857,23 @@ db.entity.editor.reset(
     db.shape([ui.morph()])
 
     db.command.batch(batch, morph)::
-        db.datom(morph, ui.morph.value(), subject)
+        db.datom(ui.morph.value(morph, subject))
         keeps = [1 for db.datom(subject, a, v)]
         list.length(n, keeps)
         db.entity.editor.height(h, n, fail())
-        try db.datom(morph, db.entity.editor.rows(), old_rows)
+        try db.datom(db.entity.editor.rows(morph, old_rows))
         then moves = [[db.op.retract(), morph, db.entity.editor.rows(), old_rows]]
         else moves = []
         end
-        try db.datom(morph, db.entity.editor.focus(), old_focus)
+        try db.datom(db.entity.editor.focus(morph, old_focus))
         then list.append(moves2, moves, [[db.op.retract(), morph, db.entity.editor.focus(), old_focus]])
         else moves2 = moves
         end
-        try db.datom(morph, db.entity.editor.error(), old_error)
+        try db.datom(db.entity.editor.error(morph, old_error))
         then list.append(moves3, moves2, [[db.op.retract(), morph, db.entity.editor.error(), old_error]])
         else moves3 = moves2
         end
-        try db.datom(morph, ui.morph.size(), size(w, hh))
+        try db.datom(ui.morph.size(morph, size(w, hh)))
         then try hh = h
              then batch = moves3
              else list.append(batch, moves3, [
@@ -2881,12 +2900,12 @@ db.entity.editor.reset(
             [e, db.entity.editor.focus(), 2]
         ])
         db.command.execute(_, db.entity.editor.reset(e))
-        test.fail(db.datom(e, db.entity.editor.rows(), _))
-        test.fail(db.datom(e, db.entity.editor.focus(), _))
-        db.datom(e, ui.morph.size(), size(w, h))
+        test.fail(db.datom(db.entity.editor.rows(e, _)))
+        test.fail(db.datom(db.entity.editor.focus(e, _)))
+        db.datom(ui.morph.size(e, size(w, h)))
         test.eq(84.0, h)
         // the subject untouched: reset commits nothing
-        test.ok(db.datom(subject, ui.morph.value(), "alpha"))
+        test.ok(db.datom(ui.morph.value(subject, "alpha")))
     end
 )
 
@@ -2924,7 +2943,7 @@ db.entity.editor.submit(
     db.shape([ui.morph()])
 
     db.command.batch(batch, morph)::
-        db.datom(morph, ui.morph.value(), subject)
+        db.datom(ui.morph.value(morph, subject))
         db.entity.editor.rows.of(rows, morph)
         list.length(nrows, rows)
         subject_pairs = [[a, v] for db.datom(subject, a, v)]
@@ -3029,12 +3048,12 @@ db.entity.editor.submit(
                 ]
                 list.append(datom_moves, retracts, asserts)
                 list.append(datom_moves2, datom_moves, blank_moves)
-                try db.datom(morph, db.entity.editor.rows(), old_rows)
+                try db.datom(db.entity.editor.rows(morph, old_rows))
                 then moves = [[db.op.retract(), morph, db.entity.editor.rows(), old_rows]]
                 else moves = []
                 end
                 list.append(moves_f, datom_moves2, moves)
-                try db.datom(morph, db.entity.editor.focus(), old_focus)
+                try db.datom(db.entity.editor.focus(morph, old_focus))
                 then
                     list.append(
                         moves2,
@@ -3043,7 +3062,7 @@ db.entity.editor.submit(
                     )
                 else moves2 = moves_f
                 end
-                try db.datom(morph, db.entity.editor.error(), old_error)
+                try db.datom(db.entity.editor.error(morph, old_error))
                 then
                     list.append(
                         moves3,
@@ -3052,7 +3071,7 @@ db.entity.editor.submit(
                     )
                 else moves3 = moves2
                 end
-                try db.datom(morph, ui.morph.size(), size(w, hh))
+                try db.datom(ui.morph.size(morph, size(w, hh)))
                 then try hh = h_after
                      then batch = moves3
                      else
@@ -3071,7 +3090,7 @@ db.entity.editor.submit(
             end
         else
             list.first(err, bads)
-            try db.datom(morph, db.entity.editor.error(), old_error)
+            try db.datom(db.entity.editor.error(morph, old_error))
             then try old_error = err
                  then error_moves = []
                  else error_moves = [
@@ -3081,7 +3100,7 @@ db.entity.editor.submit(
                  end
             else error_moves = [[db.op.assert(), morph, db.entity.editor.error(), err]]
             end
-            try db.datom(morph, ui.morph.size(), size(w, hh))
+            try db.datom(ui.morph.size(morph, size(w, hh)))
             then
                 grown = hh + 18.0
                 try hh = grown
@@ -3118,8 +3137,8 @@ db.entity.editor.submit(
         // the frame resizes to the committed row count (6 datoms: db.id row
         // + 6*20 + bar)
         db.command.execute(_, db.entity.editor.submit(editor))
-        test.fail(db.datom(editor, db.entity.editor.rows(), _))
-        db.datom(editor, ui.morph.size(), size(we, he))
+        test.fail(db.datom(db.entity.editor.rows(editor, _)))
+        db.datom(ui.morph.size(editor, size(we, he)))
         test.eq(164.0, he)
         // the workflow's edit: re-point the view row, add a label row -- the
         // unnamed attrs (value, position, size, parent) untouched
@@ -3128,10 +3147,10 @@ db.entity.editor.submit(
             ["db.command.label(\"Home\")", 0, 0]
         ], 1))
         db.command.execute(_, db.entity.editor.submit(editor))
-        test.ok(db.datom(subject, ui.morph.view(), db.command()))
-        test.ok(db.datom(subject, db.command.label(), "Home"))
-        test.ok(db.datom(subject, ui.morph.value(), "alpha"))
-        test.ok(db.datom(subject, ui.morph.position(), point(12.0, 34.0)))
+        test.ok(db.datom(ui.morph.view(subject, db.command())))
+        test.ok(db.datom(db.command.label(subject, "Home")))
+        test.ok(db.datom(ui.morph.value(subject, "alpha")))
+        test.ok(db.datom(ui.morph.position(subject, point(12.0, 34.0))))
         // set-replace: card-many -- ui.screen.hidden (one datom per hidden
         // layer, card-many, no schema membership): spell two members, then
         // one -- the unspelled member retracts, the survivor stands
@@ -3140,17 +3159,17 @@ db.entity.editor.submit(
             ["ui.screen.hidden(ui.screen.layer.chrome())", 0, 0]
         ], 0))
         db.command.execute(_, db.entity.editor.submit(editor))
-        test.ok(db.datom(subject, ui.screen.hidden(), ui.screen.layer.board()))
-        test.ok(db.datom(subject, ui.screen.hidden(), ui.screen.layer.chrome()))
+        test.ok(db.datom(ui.screen.hidden(subject, ui.screen.layer.board())))
+        test.ok(db.datom(ui.screen.hidden(subject, ui.screen.layer.chrome())))
         db.command.execute(_, db.entity.editor.edit(editor, [
             ["ui.screen.hidden(ui.screen.layer.chrome())", 0, 0]
         ], 0))
         db.command.execute(_, db.entity.editor.submit(editor))
-        test.ok(db.datom(subject, ui.screen.hidden(), ui.screen.layer.chrome()))
-        test.fail(db.datom(subject, ui.screen.hidden(), ui.screen.layer.board()))
+        test.ok(db.datom(ui.screen.hidden(subject, ui.screen.layer.chrome())))
+        test.fail(db.datom(ui.screen.hidden(subject, ui.screen.layer.board())))
         // the untouched rule: the first save's label and view survive
-        test.ok(db.datom(subject, db.command.label(), "Home"))
-        test.ok(db.datom(subject, ui.morph.view(), db.command()))
+        test.ok(db.datom(db.command.label(subject, "Home")))
+        test.ok(db.datom(ui.morph.view(subject, db.command())))
         // a parse failure: the error recorded, the edit state KEPT, nothing
         // committed -- the frame grows the error band
         db.command.execute(_, db.entity.editor.edit(editor, [
@@ -3158,10 +3177,10 @@ db.entity.editor.submit(
             ["foo(", 0, 0]
         ], 1))
         db.command.execute(_, db.entity.editor.submit(editor))
-        test.ok(db.datom(editor, db.entity.editor.error(), _))
-        test.ok(db.datom(editor, db.entity.editor.rows(), _))
-        test.fail(db.datom(subject, ui.morph.view(), db.entity()))
-        db.datom(editor, ui.morph.size(), size(w5, h5))
+        test.ok(db.datom(db.entity.editor.error(editor, _)))
+        test.ok(db.datom(db.entity.editor.rows(editor, _)))
+        test.fail(db.datom(ui.morph.view(subject, db.entity())))
+        db.datom(ui.morph.size(editor, size(w5, h5)))
         test.eq(222.0, h5)
         // a non-box row declines: the execute throws, the catch records
         db.command.execute(_, db.entity.editor.edit(editor, [["42", 0, 0]], 0))
@@ -3170,17 +3189,17 @@ db.entity.editor.submit(
         end, [
             db.command.execute(_, db.entity.editor.submit(editor))
         ])
-        test.ok(db.datom(editor, db.entity.editor.error(), _))
+        test.ok(db.datom(db.entity.editor.error(editor, _)))
         // recovery: a clean save retracts the error, disposes the edit
         // state, and resizes to the committed row count -- the subject
         // carries 8 datoms here (ident, value, view, position, size,
         // parent, label, the surviving hidden layer)
         db.command.execute(_, db.entity.editor.edit(editor, [["ui.morph.view(db.entity())", 0, 0]], 0))
         db.command.execute(_, db.entity.editor.submit(editor))
-        test.fail(db.datom(editor, db.entity.editor.error(), _))
-        test.fail(db.datom(editor, db.entity.editor.rows(), _))
-        test.ok(db.datom(subject, ui.morph.view(), db.entity()))
-        db.datom(editor, ui.morph.size(), size(w6, h6))
+        test.fail(db.datom(db.entity.editor.error(editor, _)))
+        test.fail(db.datom(db.entity.editor.rows(editor, _)))
+        test.ok(db.datom(ui.morph.view(subject, db.entity())))
+        db.datom(ui.morph.size(editor, size(w6, h6)))
         test.eq(204.0, h6)
         // the blank-row deletion: a blank row at a derived position
         // retracts the datom its position names (the rows.of
@@ -3218,7 +3237,7 @@ db.entity.editor.submit(
         db.command.execute(_, db.entity.editor.submit(editor))
         list.length(m_kept_pairs, [[a, v] for db.datom(subject, a, v)])
         test.eq(m_kept_pairs, 7)
-        test.fail(db.datom(editor, db.entity.editor.rows(), _))
+        test.fail(db.datom(db.entity.editor.rows(editor, _)))
         // the requiredness rejection: retracting a required attr of a real
         // schema member throws db.error.constraint from the base handler;
         // the transaction commits nothing, the edit state stands
@@ -3244,8 +3263,8 @@ db.entity.editor.submit(
             db.command.execute(_, db.entity.editor.submit(editor))
         ])
         // the transaction committed nothing: the size stands, the error stands
-        test.ok(db.datom(real, ui.morph.size(), size(96.0, 16.0)))
-        test.ok(db.datom(editor, db.entity.editor.error(), _))
+        test.ok(db.datom(ui.morph.size(real, size(96.0, 16.0))))
+        test.ok(db.datom(db.entity.editor.error(editor, _)))
     end
 )
 
@@ -3264,7 +3283,7 @@ db.entity.editor.reject(
     db.shape([ui.morph(), value()])
 
     db.command.batch(batch, morph, err)::
-        try db.datom(morph, db.entity.editor.error(), old_error)
+        try db.datom(db.entity.editor.error(morph, old_error))
         then try old_error = err
              then error_moves = []
              else error_moves = [
@@ -3274,7 +3293,7 @@ db.entity.editor.reject(
              end
         else error_moves = [[db.op.assert(), morph, db.entity.editor.error(), err]]
         end
-        try db.datom(morph, ui.morph.size(), size(w, hh))
+        try db.datom(ui.morph.size(morph, size(w, hh)))
         then
             grown = hh + 18.0
             try hh = grown
@@ -3293,8 +3312,8 @@ db.entity.editor.reject(
         uuid.now(e)
         db.transact(_, [[e, ui.morph.size(), size(320.0, 124.0)]])
         db.command.execute(_, db.entity.editor.reject(e, db.error.parse.invalid("no", [0, 3])))
-        test.ok(db.datom(e, db.entity.editor.error(), _))
-        db.datom(e, ui.morph.size(), size(w, grown))
+        test.ok(db.datom(db.entity.editor.error(e, _)))
+        db.datom(ui.morph.size(e, size(w, grown)))
         test.eq(142.0, grown)
     end
 )
@@ -3488,7 +3507,7 @@ db.entity.editor.bar(
     db.schema(predicate())
 
     [out, morph, ui.position(px, py)]::
-        db.datom(morph, ui.morph.size(), size(w, hh))
+        db.datom(ui.morph.size(morph, size(w, hh)))
         bar_y = hh - 24.0
         try py < bar_y
         then fail()
@@ -3554,8 +3573,8 @@ db.entity.editor(
     ui.view.param(ui.view.param(db.entity.editor.error()))
 
     ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(w, h))
-        db.datom(morph, ui.morph.value(), subject)
+        db.datom(ui.morph.size(morph, size(w, h)))
+        db.datom(ui.morph.value(morph, subject))
         uuid.format(id_text, subject)
         db.entity.editor.rows.of(rows, morph)
         list.length(n, rows)
@@ -3625,7 +3644,7 @@ db.entity.editor(
             },
             [add_sec, save_sec, reset_sec]
         )
-        try db.datom(morph, db.entity.editor.error(), err)
+        try db.datom(db.entity.editor.error(morph, err))
         then
             string.display(msg, err)
             band = ui.section(
@@ -4068,7 +4087,7 @@ db.error.unhandled(
     db.error.message(msg, db.error.unhandled(payload))::
         try
             box(payload, phead, _)
-            db.datom(phead, db.error.message(), pc)
+            db.datom(db.error.message(phead, pc))
             apply([m, payload], pc)
         then msg = m
         else string.display(msg, payload)
@@ -4106,7 +4125,7 @@ db.error.wrapped(
     db.error.message(msg, db.error.wrapped(_, inner))::
         try
             box(inner, ihead, _)
-            db.datom(ihead, db.error.message(), ic)
+            db.datom(db.error.message(ihead, ic))
             apply([m, inner], ic)
         then msg = m
         else string.display(msg, inner)
@@ -4324,13 +4343,13 @@ db.query(
     ui.view.param(ui.view.param(db.query.select()))
 
     ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(w, h))
-        db.datom(morph, ui.morph.value(), q)
+        db.datom(ui.morph.size(morph, size(w, h)))
+        db.datom(ui.morph.value(morph, q))
         ui.view.complete(rq, q, db.query.rows(), morph)
         db.query.run(all_rows, rq)
-        list.collect(filters, [f]:: db.datom(morph, db.query.filter(), f) end)
+        list.collect(filters, [f]:: db.datom(db.query.filter(morph, f)) end)
         list.filter(filtered, all_rows, [r]:: db.query.passes(r, filters) end)
-        try db.datom(morph, db.query.limit(), n)
+        try db.datom(db.query.limit(morph, n))
         then
             collect.take(
                 limited,
@@ -4344,7 +4363,7 @@ db.query(
         else limited = filtered
         end
         try ui.screen.of(scr, morph)
-        then option(picked, [v]:: db.datom(scr, ui.screen.selected(), v) end)
+        then option(picked, [v]:: db.datom(ui.screen.selected(scr, v)) end)
         else picked = fail()
         end
         db.query.row_sections(sections, limited, w, 0.0, morph, picked)
@@ -4376,14 +4395,14 @@ db.query(
     ui.view.handle(morph, event)::
         try event = ui.event.click(p)
         then
-            try db.datom(morph, db.query.select(), head)
+            try db.datom(db.query.select(morph, head))
             then ok()
             else head = ui.screen.select()
             end
-            db.datom(morph, ui.morph.value(), q)
+            db.datom(ui.morph.value(morph, q))
             ui.view.complete(rq, q, db.query.rows(), morph)
             db.query.run(all_rows, rq)
-            list.collect(filters, [f]:: db.datom(morph, db.query.filter(), f) end)
+            list.collect(filters, [f]:: db.datom(db.query.filter(morph, f)) end)
             list.filter(rows, all_rows, [r]:: db.query.passes(r, filters) end)
             ui.position(_, y) = p
             db.query.row_at(r, rows, y)
@@ -4423,7 +4442,7 @@ db.query(
             [morph_so, ui.morph.parent(), board]
             [morph_so, ui.morph.value(), example.query()]
         ])
-        db.datom(db.query(), ui.view.render(), rclause)
+        db.datom(ui.view.render(db.query(), rclause))
         apply([tree, morph], rclause)
         ui.section(props, children) = tree
         map.get(ok(ui.capture(kinds)), props, ui.section.capture())
@@ -4474,11 +4493,11 @@ db.query(
         // clicked row's band executes it -- example.select writes the row as
         // the screen's doc.
         test.deliver(morph, ui.event.click(ui.position(10.0, 0.0)))
-        test.ok(db.datom(screen, ui.screen.selected(), a))
-        test.fail(db.datom(screen, db.doc(), a))
+        test.ok(db.datom(ui.screen.selected(screen, a)))
+        test.fail(db.datom(db.doc(screen, a)))
         db.transact(_, [[morph, db.query.select(), example.select()]])
         test.deliver(morph, ui.event.click(ui.position(10.0, 0.0)))
-        test.ok(db.datom(screen, db.doc(), a))
+        test.ok(db.datom(db.doc(screen, a)))
     end
 )
 
@@ -4550,7 +4569,7 @@ db.query.run(
 
     [rows, q]::
         box(q, head, items)
-        try db.datom(head, db.query.rows(), clause)
+        try db.datom(db.query.rows(head, clause))
         then ok()
         else throw(db.error.type_mismatch("a db.query() value", q))
         end
@@ -4643,9 +4662,9 @@ db.query.label_of(
     db.schema(predicate())
 
     [s, morph, row]::
-        try db.datom(morph, db.query.label(), lf)
+        try db.datom(db.query.label(morph, lf))
         then apply([s, row], lf)
-        else try db.datom(row, db.doc(), d)
+        else try db.datom(db.doc(row, d))
              then
                  try string(d)
                  then s = d
@@ -5184,7 +5203,7 @@ example.query(
     db.shape([value()])
 
     db.query.rows(row, parent)::
-        db.datom(row, ui.morph.parent(), parent)
+        db.datom(ui.morph.parent(row, parent))
     end
 
     test()::
@@ -5231,7 +5250,7 @@ example.select(
         uuid.now(scr)
         uuid.now(row)
         db.command.execute(tx, example.select(scr, row))
-        test.ok(db.datom(scr, db.doc(), row))
+        test.ok(db.datom(db.doc(scr, row)))
         db.datom(tx, db.tx.command(), stamp)
         test.eq(example.select(scr, row), stamp)
     end
@@ -5428,7 +5447,7 @@ font.characters(
         list.at(first, cps, 0)
         test.ok(first < 97)
         font.glyph(g, font.body.regular(), 97)
-        test.ok(db.datom(g, ui.font.character.codepoint(), 97))
+        test.ok(db.datom(ui.font.character.codepoint(g, 97)))
         uuid.now(empty_inst)
         db.transact(_, [
             [empty_inst, db.schema(), ui.font.instance()]
@@ -5460,8 +5479,8 @@ font.glyph(
 
     test()::
         font.glyph(g, font.body.regular(), 97)
-        test.ok(db.datom(g, ui.font.character.codepoint(), 97))
-        test.ok(db.datom(g, ui.font.instance(), font.body.regular()))
+        test.ok(db.datom(ui.font.character.codepoint(g, 97)))
+        test.ok(db.datom(ui.font.instance(g, font.body.regular())))
         test.fail(font.glyph(miss, font.body.regular(), 128169))
         test.fail(font.glyph(neg, font.body.regular(), -1))
         uuid.now(ghost)
@@ -6242,7 +6261,7 @@ ok(
         uuid.now(scr)
         uuid.now(row)
         db.command.execute(tx, example.select(scr, row))
-        test.ok(db.datom(scr, db.doc(), row))
+        test.ok(db.datom(db.doc(scr, row)))
         db.datom(tx, db.tx.command(), stamp)
         test.eq(example.select(scr, row), stamp)
     end
@@ -6622,14 +6641,14 @@ ord.ordering(
     db.schema.extends(db.type())
 
     test()::
-        test.ok(db.datom(ord.lt(), db.schema(), ord.ordering()))
-        test.ok(db.datom(ord.lt(), db.schema.extends(), ord.ordering()))
-        test.ok(db.datom(ord.eq(), db.schema(), ord.ordering()))
-        test.ok(db.datom(ord.eq(), db.schema.extends(), ord.ordering()))
-        test.ok(db.datom(ord.gt(), db.schema(), ord.ordering()))
-        test.ok(db.datom(ord.gt(), db.schema.extends(), ord.ordering()))
-        test.ok(db.datom(ord.ordering(), db.schema(), db.schema()))
-        test.ok(db.datom(ord.ordering(), db.schema.extends(), db.type()))
+        test.ok(db.datom(db.schema(ord.lt(), ord.ordering())))
+        test.ok(db.datom(db.schema.extends(ord.lt(), ord.ordering())))
+        test.ok(db.datom(db.schema(ord.eq(), ord.ordering())))
+        test.ok(db.datom(db.schema.extends(ord.eq(), ord.ordering())))
+        test.ok(db.datom(db.schema(ord.gt(), ord.ordering())))
+        test.ok(db.datom(db.schema.extends(ord.gt(), ord.ordering())))
+        test.ok(db.datom(db.schema(ord.ordering(), db.schema())))
+        test.ok(db.datom(db.schema.extends(ord.ordering(), db.type())))
     end
 )
 
@@ -7472,24 +7491,24 @@ repl.session(
     ui.view.of(repl.session())
 
     ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.value(), session)
-        db.datom(morph, ui.morph.size(), size(w, h))
+        db.datom(ui.morph.value(morph, session))
+        db.datom(ui.morph.size(morph, size(w, h)))
         repl.session(tree, morph, session, w, h)
     end
 
     ui.view.handle(morph, event)::
-        db.datom(morph, ui.morph.value(), session)
+        db.datom(ui.morph.value(morph, session))
         repl.session.deliver(morph, session, event)
     end
 
     [out, morph, session, w, h]::
-        db.datom(session, repl.session.input(), buffer)
-        db.datom(session, repl.session.caret(), caret)
-        try db.datom(session, repl.session.anchor(), anchor)
+        db.datom(repl.session.input(session, buffer))
+        db.datom(repl.session.caret(session, caret))
+        try db.datom(repl.session.anchor(session, anchor))
         then ok()
         else anchor = 0
         end
-        entry_pairs = [[sq, en] for db.datom(en, repl.entry.session(), session), db.datom(en, repl.entry.seq(), sq)]
+        entry_pairs = [[sq, en] for db.datom(repl.entry.session(en, session)), db.datom(repl.entry.seq(en, sq))]
         list.sort(sorted, entry_pairs)
         list.length(n, sorted)
         repl.session.lines(lines, sorted, 0, n)
@@ -7585,7 +7604,7 @@ repl.session(
             [morph, ui.morph.size(), size(280.0, 200.0)]
             [morph, ui.morph.value(), session]
         ])
-        db.datom(repl.session(), ui.view.render(), rclause)
+        db.datom(ui.view.render(repl.session(), rclause))
         apply([tree, morph], rclause)
         ui.section(_, children) = tree
         children = [_, prompt, transcript, input]
@@ -7615,20 +7634,20 @@ repl.session(
         test.eq("", field_text)
         test.deliver(morph, ui.event.key("1", {}))
         test.deliver(morph, ui.event.key("enter", {}))
-        test.ok(db.datom(session, repl.session.input(), ""))
-        db.datom(session, repl.session.seq(), sq)
+        test.ok(db.datom(repl.session.input(session, "")))
+        db.datom(repl.session.seq(session, sq))
         test.eq(3, sq)
-        fresh = [en for db.datom(en, repl.entry.session(), session), db.datom(en, repl.entry.seq(), 3)]
+        fresh = [en for db.datom(repl.entry.session(en, session)), db.datom(repl.entry.seq(en, 3))]
         fresh = [e3]
-        test.ok(db.datom(e3, repl.entry.kind(), repl.entry.input()))
+        test.ok(db.datom(repl.entry.kind(e3, repl.entry.input())))
         test.deliver(morph, ui.event.key("enter", {}))
-        test.ok(db.datom(session, repl.session.seq(), 3))
+        test.ok(db.datom(repl.session.seq(session, 3)))
         test.deliver(morph, ui.event.key("f", {}))
         test.deliver(morph, ui.event.key("o", {}))
         test.deliver(morph, ui.event.key("o", {}))
         test.deliver(morph, ui.event.key("(", {}))
         test.deliver(morph, ui.event.key("enter", {}))
-        test.ok(db.datom(session, repl.session.input(), "foo(\n"))
+        test.ok(db.datom(repl.session.input(session, "foo(\n")))
     end
 )
 
@@ -7701,13 +7720,13 @@ repl.session.define(
         list.length(arity, params_list)
         family = [
             [db.op.retract(), head, predicate(), existing]
-            for db.datom(head, predicate(), existing)
+            for db.datom(predicate(head, existing))
                 clause(fparams, _, _) = existing
                 list.length(fa, fparams)
                 fa = arity
                 existing != definition
         ]
-        list.count(sc, [_]:: db.datom(head, predicate(), definition) end)
+        list.count(sc, [_]:: db.datom(predicate(head, definition)) end)
         try sc = 0
         then clause_move = [[db.op.assert(), head, predicate(), definition]]
         else clause_move = []
@@ -7722,7 +7741,7 @@ repl.session.define(
         string.parse(rd, "define.test.thing(n, out):: out = n + 1 end")
         ok(string.parse.definition(tn, td)) = rd
         test.eq("define.test.thing", tn)
-        db.datom(repl.session.define(), db.command.batch(), batch_clause)
+        db.datom(db.command.batch(repl.session.define(), batch_clause))
         apply([batch, s, tn, td], batch_clause)
         list.length(bl, batch)
         test.eq(4, bl)
@@ -7732,18 +7751,18 @@ repl.session.define(
         // the stored clause dispatches: reconstruct through the ident
         // record and call it via apply
         db.datom(head2, db.ident(), tn)
-        db.datom(head2, predicate(), stored)
+        db.datom(predicate(head2, stored))
         apply([1, out], stored)
         test.eq(2, out)
-        list.count(before, [_]:: db.datom(head2, predicate(), td) end)
+        list.count(before, [_]:: db.datom(predicate(head2, td)) end)
         db.command.execute(_, repl.session.define(s, tn, td))
-        list.count(after, [_]:: db.datom(head2, predicate(), td) end)
+        list.count(after, [_]:: db.datom(predicate(head2, td)) end)
         test.eq(before, after)
         string.parse(r2, "define.test.thing(n, out):: out = n + 10 end")
         ok(string.parse.definition(_, td2)) = r2
         db.command.execute(_, repl.session.define(s, tn, td2))
-        test.fail(db.datom(head2, predicate(), td))
-        db.datom(head2, predicate(), stored2)
+        test.fail(db.datom(predicate(head2, td)))
+        db.datom(predicate(head2, stored2))
         apply([1, out2], stored2)
         test.eq(11, out2)
     end
@@ -7808,7 +7827,7 @@ repl.session.edit(
     db.shape([repl.session(), string(), int(), int()])
 
     db.command.batch(batch, session, buffer, caret, anchor)::
-        try db.datom(session, repl.session.input(), old_buffer)
+        try db.datom(repl.session.input(session, old_buffer))
         then try old_buffer = buffer
              then buffer_moves = []
              else buffer_moves = [
@@ -7818,7 +7837,7 @@ repl.session.edit(
              end
         else buffer_moves = [[db.op.assert(), session, repl.session.input(), buffer]]
         end
-        try db.datom(session, repl.session.caret(), old_caret)
+        try db.datom(repl.session.caret(session, old_caret))
         then try old_caret = caret
              then caret_moves = []
              else caret_moves = [
@@ -7828,7 +7847,7 @@ repl.session.edit(
              end
         else caret_moves = [[db.op.assert(), session, repl.session.caret(), caret]]
         end
-        try db.datom(session, repl.session.anchor(), old_anchor)
+        try db.datom(repl.session.anchor(session, old_anchor))
         then try old_anchor = anchor
              then anchor_moves = []
              else anchor_moves = [
@@ -7851,7 +7870,7 @@ repl.session.edit(
             [s, repl.session.env(), {}]
             [s, repl.session.seq(), 0]
         ])
-        db.datom(repl.session.edit(), db.command.batch(), clause)
+        db.datom(db.command.batch(repl.session.edit(), clause))
         apply([batch, s, "he!", 3, 3], clause)
         test.eq([
             [db.op.retract(), s, repl.session.input(), "hello"]
@@ -7862,11 +7881,11 @@ repl.session.edit(
             [db.op.assert(), s, repl.session.anchor(), 3]
         ], batch)
         db.command.execute(_, repl.session.edit(s, "he!", 3, 3))
-        test.ok(db.datom(s, repl.session.input(), "he!"))
+        test.ok(db.datom(repl.session.input(s, "he!")))
         uuid.now(fresh)
         db.command.execute(_, repl.session.edit(fresh, "x", 1, 1))
-        test.ok(db.datom(fresh, repl.session.input(), "x"))
-        db.datom(fresh, repl.session.caret(), c)
+        test.ok(db.datom(repl.session.input(fresh, "x")))
+        db.datom(repl.session.caret(fresh, c))
         test.eq(c, 1)
     end
 )
@@ -7919,7 +7938,7 @@ repl.session.eval(
     test()::
         uuid.now(s)
         uuid.now(e)
-        db.datom(repl.session.eval(), db.command.batch(), clause)
+        db.datom(db.command.batch(repl.session.eval(), clause))
         apply([batch, s, e], clause)
         test.eq([], batch)
     end
@@ -7968,12 +7987,12 @@ repl.session.next(
             [s, repl.session.env(), {}]
             [s, repl.session.seq(), 0]
         ])
-        db.datom(repl.session.next(), db.command.batch(), clause)
+        db.datom(db.command.batch(repl.session.next(), clause))
         apply([batch, s], clause)
         test.eq([], batch)
         db.command.execute(_, repl.session.next(s))
-        test.ok(db.datom(s, repl.session.input(), ""))
-        test.ok(db.datom(s, repl.session.seq(), 0))
+        test.ok(db.datom(repl.session.input(s, "")))
+        test.ok(db.datom(repl.session.seq(s, 0)))
     end
 )
 
@@ -8033,7 +8052,7 @@ repl.session.submit(
     db.shape([repl.session(), repl.entry(), repl.entry()])
 
     db.command.batch(batch, session, entry, error_entry)::
-        try db.datom(session, repl.session.input(), src)
+        try db.datom(repl.session.input(session, src))
         then try src = ""
              then input_moves = []
              else input_moves = [
@@ -8044,7 +8063,7 @@ repl.session.submit(
         else src = ""
              input_moves = [[db.op.assert(), session, repl.session.input(), ""]]
         end
-        try db.datom(session, repl.session.caret(), old_caret)
+        try db.datom(repl.session.caret(session, old_caret))
         then try old_caret = 0
              then caret_moves = []
              else caret_moves = [
@@ -8054,7 +8073,7 @@ repl.session.submit(
              end
         else caret_moves = [[db.op.assert(), session, repl.session.caret(), 0]]
         end
-        try db.datom(session, repl.session.anchor(), old_anchor)
+        try db.datom(repl.session.anchor(session, old_anchor))
         then try old_anchor = 0
              then anchor_moves = []
              else anchor_moves = [
@@ -8064,7 +8083,7 @@ repl.session.submit(
              end
         else anchor_moves = [[db.op.assert(), session, repl.session.anchor(), 0]]
         end
-        try db.datom(session, repl.session.seq(), base)
+        try db.datom(repl.session.seq(session, base))
         then ok()
         else base = 0
         end
@@ -8075,7 +8094,7 @@ repl.session.submit(
         end
         next = base + 1
         last = base + 1 + ec
-        try db.datom(session, repl.session.seq(), base)
+        try db.datom(repl.session.seq(session, base))
         then seq_moves = [
             [db.op.retract(), session, repl.session.seq(), base]
             [db.op.assert(), session, repl.session.seq(), last]
@@ -8115,7 +8134,7 @@ repl.session.submit(
         ])
         uuid.now(e)
         uuid.now(er)
-        db.datom(repl.session.submit(), db.command.batch(), clause)
+        db.datom(db.command.batch(repl.session.submit(), clause))
         apply([batch, s, e, er], clause)
         next = 2 + 1
         test.eq([
@@ -8133,11 +8152,11 @@ repl.session.submit(
             [db.op.assert(), s, repl.session.seq(), next]
         ], batch)
         db.command.execute(_, repl.session.submit(s, e, er))
-        test.ok(db.datom(e, repl.entry.value(), "1 + 2"))
-        test.ok(db.datom(e, repl.entry.kind(), repl.entry.input()))
-        db.datom(s, repl.session.seq(), sn)
+        test.ok(db.datom(repl.entry.value(e, "1 + 2")))
+        test.ok(db.datom(repl.entry.kind(e, repl.entry.input())))
+        db.datom(repl.session.seq(s, sn))
         test.eq(3, sn)
-        test.ok(db.datom(s, repl.session.caret(), 0))
+        test.ok(db.datom(repl.session.caret(s, 0)))
         // a parse-invalid buffer: the input entry plus the structured error
         // entry, the counter advancing past both (the no-veto rule)
         uuid.now(e2)
@@ -8145,11 +8164,11 @@ repl.session.submit(
         db.retract(_, [[s, repl.session.input(), ""], [s, repl.session.caret(), 0]])
         db.transact(_, [[s, repl.session.input(), "x = )"], [s, repl.session.caret(), 5]])
         db.command.execute(_, repl.session.submit(s, e2, er2))
-        test.ok(db.datom(e2, repl.entry.value(), "x = )"))
-        test.ok(db.datom(er2, repl.entry.kind(), repl.entry.error()))
-        db.datom(er2, repl.entry.value(), ev)
+        test.ok(db.datom(repl.entry.value(e2, "x = )")))
+        test.ok(db.datom(repl.entry.kind(er2, repl.entry.error())))
+        db.datom(repl.entry.value(er2, ev))
         db.error.parse.invalid(_, _) = ev
-        db.datom(s, repl.session.seq(), sn2)
+        db.datom(repl.session.seq(s, sn2))
         test.eq(5, sn2)
     end
 )
@@ -8162,9 +8181,9 @@ repl.session.backspace(
         ])
     ])
     [session]::
-        db.datom(session, repl.session.anchor(), a)
-        db.datom(session, repl.session.caret(), c)
-        db.datom(session, repl.session.input(), s)
+        db.datom(repl.session.anchor(session, a))
+        db.datom(repl.session.caret(session, c))
+        db.datom(repl.session.input(session, s))
         ord.min(lo, a, c)
         ord.max(hi, a, c)
         try hi > lo
@@ -8184,13 +8203,13 @@ repl.session.backspace(
         uuid.now(s)
         repl.session.write(s, "hello", 5, 5)
         repl.session.backspace(s)
-        test.ok(db.datom(s, repl.session.input(), "hell"))
+        test.ok(db.datom(repl.session.input(s, "hell")))
         repl.session.write(s, "hello", 0, 0)
         repl.session.backspace(s)
-        test.ok(db.datom(s, repl.session.input(), "hello"))
+        test.ok(db.datom(repl.session.input(s, "hello")))
         repl.session.write(s, "hello", 1, 4)
         repl.session.backspace(s)
-        test.ok(db.datom(s, repl.session.input(), "ho"))
+        test.ok(db.datom(repl.session.input(s, "ho")))
     end
 )
 
@@ -8230,9 +8249,9 @@ repl.session.delete(
         ])
     ])
     [session]::
-        db.datom(session, repl.session.anchor(), a)
-        db.datom(session, repl.session.caret(), c)
-        db.datom(session, repl.session.input(), s)
+        db.datom(repl.session.anchor(session, a))
+        db.datom(repl.session.caret(session, c))
+        db.datom(repl.session.input(session, s))
         ord.min(lo, a, c)
         ord.max(hi, a, c)
         string.length(n, s)
@@ -8250,13 +8269,13 @@ repl.session.delete(
         uuid.now(s)
         repl.session.write(s, "hello", 0, 0)
         repl.session.delete(s)
-        test.ok(db.datom(s, repl.session.input(), "ello"))
+        test.ok(db.datom(repl.session.input(s, "ello")))
         repl.session.write(s, "hello", 5, 5)
         repl.session.delete(s)
-        test.ok(db.datom(s, repl.session.input(), "hello"))
+        test.ok(db.datom(repl.session.input(s, "hello")))
         repl.session.write(s, "hello", 1, 4)
         repl.session.delete(s)
-        test.ok(db.datom(s, repl.session.input(), "ho"))
+        test.ok(db.datom(repl.session.input(s, "ho")))
     end
 )
 
@@ -8296,7 +8315,7 @@ repl.session.deliver(
             evt3:: repl.session.deliver(m, s, evt3) end,
             [use(ui.event.focus.gained())]
         )
-        test.ok(db.datom(s, repl.session.input(), "hI"))
+        test.ok(db.datom(repl.session.input(s, "hI")))
     end
 )
 
@@ -8316,7 +8335,7 @@ repl.session.down(
     ])
     [morph, session, ui.position(px, _)]::
         ui.focus(morph)
-        db.datom(session, repl.session.input(), s)
+        db.datom(repl.session.input(session, s))
         repl.session.field.inset(inset)
         ui.field.index.at(i, px - inset, ui.input.body.text(), s)
         repl.session.write(session, s, i, i)
@@ -8329,15 +8348,15 @@ repl.session.down(
         font.measure(hw, "h", ui.input.body.text())
         repl.session.field.inset(inset)
         repl.session.down(m, s, ui.position(inset + hw, 0.0))
-        db.datom(s, repl.session.caret(), c)
-        db.datom(s, repl.session.anchor(), a)
+        db.datom(repl.session.caret(s, c))
+        db.datom(repl.session.anchor(s, a))
         test.eq(c, 1)
         test.eq(a, 1)
         repl.session.down(m, s, ui.position(0.0, 0.0))
-        db.datom(s, repl.session.caret(), c0)
+        db.datom(repl.session.caret(s, c0))
         test.eq(c0, 0)
         repl.session.down(m, s, ui.position(9999.0, 0.0))
-        db.datom(s, repl.session.caret(), cend)
+        db.datom(repl.session.caret(s, cend))
         test.eq(cend, 11)
     end
 )
@@ -8352,8 +8371,8 @@ repl.session.drag(
         ])
     ])
     [morph, session, ui.position(px, _)]::
-        db.datom(session, repl.session.input(), s)
-        db.datom(session, repl.session.anchor(), a)
+        db.datom(repl.session.input(session, s))
+        db.datom(repl.session.anchor(session, a))
         repl.session.field.inset(inset)
         ui.field.index.at(i, px - inset, ui.input.body.text(), s)
         repl.session.write(session, s, i, a)
@@ -8370,8 +8389,8 @@ repl.session.drag(
         font.measure(mo, "o", ui.input.body.text())
         dfive = mhell + mo / 2
         repl.session.drag(m, s, ui.position(inset + dfive, 0.0))
-        db.datom(s, repl.session.caret(), c)
-        db.datom(s, repl.session.anchor(), a)
+        db.datom(repl.session.caret(s, c))
+        db.datom(repl.session.anchor(s, a))
         test.eq(c, 5)
         test.eq(a, 1)
     end
@@ -8399,7 +8418,7 @@ repl.session.enter(
         ])
     ])
     [session]::
-        try db.datom(session, repl.session.input(), s)
+        try db.datom(repl.session.input(session, s))
         then ok()
         else s = ""
         end
@@ -8427,28 +8446,28 @@ repl.session.enter(
         uuid.now(s)
         repl.session.write(s, "1 + 2", 5, 5)
         repl.session.enter(s)
-        test.ok(db.datom(s, repl.session.input(), ""))
-        db.datom(s, repl.session.seq(), n)
+        test.ok(db.datom(repl.session.input(s, "")))
+        db.datom(repl.session.seq(s, n))
         test.eq(1, n)
         repl.session.enter(s)
-        test.ok(db.datom(s, repl.session.seq(), 1))
+        test.ok(db.datom(repl.session.seq(s, 1)))
         // an incomplete buffer keeps editing
         repl.session.write(s, "foo(", 4, 4)
         repl.session.enter(s)
-        test.ok(db.datom(s, repl.session.input(), "foo(\n"))
+        test.ok(db.datom(repl.session.input(s, "foo(\n")))
         // an invalid buffer submits: the transcript records input + error
         repl.session.write(s, "foo(1))", 7, 7)
         repl.session.enter(s)
-        db.datom(s, repl.session.seq(), n2)
+        db.datom(repl.session.seq(s, n2))
         test.eq(3, n2)
-        test.ok(db.datom(_, repl.entry.kind(), repl.entry.input()))
-        test.ok(db.datom(_, repl.entry.kind(), repl.entry.error()))
+        test.ok(db.datom(repl.entry.kind(_, repl.entry.input())))
+        test.ok(db.datom(repl.entry.kind(_, repl.entry.error())))
         // a definition buffer executes the define command: the ident record
         // lands, the stored clause reconstructs and calls
         repl.session.write(s, "enter.test.def(n, out):: out = n end", 34, 34)
         repl.session.enter(s)
         db.datom(def_head, db.ident(), "enter.test.def")
-        db.datom(def_head, predicate(), def_stored)
+        db.datom(predicate(def_head, def_stored))
         apply([7, D], def_stored)
         test.eq(7, D)
     end
@@ -8466,8 +8485,8 @@ repl.session.entry.lines(
         ])
     ])
     [out, entry]::
-        db.datom(entry, repl.entry.kind(), k)
-        db.datom(entry, repl.entry.value(), v)
+        db.datom(repl.entry.kind(entry, k))
+        db.datom(repl.entry.value(entry, v))
         try k = repl.entry.input()
         then string.concat(line, "> ", v)
              out = [line]
@@ -8544,7 +8563,7 @@ repl.session.error.line(
     ])
     [out, err]::
         try box(err, head, _)
-        then try db.datom(head, db.error.message(), mclause)
+        then try db.datom(db.error.message(head, mclause))
              then apply([out, err], mclause)
              else string.render(out, err)
              end
@@ -8569,9 +8588,9 @@ repl.session.insert(
         ])
     ])
     [session, text]::
-        db.datom(session, repl.session.anchor(), a)
-        db.datom(session, repl.session.caret(), c)
-        db.datom(session, repl.session.input(), s)
+        db.datom(repl.session.anchor(session, a))
+        db.datom(repl.session.caret(session, c))
+        db.datom(repl.session.input(session, s))
         ord.min(lo, a, c)
         ord.max(hi, a, c)
         string.length(w, text)
@@ -8584,13 +8603,13 @@ repl.session.insert(
         uuid.now(s)
         repl.session.write(s, "hello", 2, 2)
         repl.session.insert(s, "X")
-        test.ok(db.datom(s, repl.session.input(), "heXllo"))
-        db.datom(s, repl.session.caret(), c)
+        test.ok(db.datom(repl.session.input(s, "heXllo")))
+        db.datom(repl.session.caret(s, c))
         test.eq(c, 3)
         repl.session.write(s, "hello", 1, 3)
         repl.session.insert(s, "!")
-        test.ok(db.datom(s, repl.session.input(), "h!lo"))
-        db.datom(s, repl.session.anchor(), a)
+        test.ok(db.datom(repl.session.input(s, "h!lo")))
+        db.datom(repl.session.anchor(s, a))
         test.eq(a, 2)
     end
 )
@@ -8658,15 +8677,15 @@ repl.session.key(
         repl.session.key(s, "l", {})
         repl.session.key(s, "l", {})
         repl.session.key(s, "o", {})
-        test.ok(db.datom(s, repl.session.input(), "hello"))
+        test.ok(db.datom(repl.session.input(s, "hello")))
         repl.session.key(s, "backspace", _)
-        test.ok(db.datom(s, repl.session.input(), "hell"))
+        test.ok(db.datom(repl.session.input(s, "hell")))
         repl.session.key(s, "arrow_left", _)
         repl.session.key(s, "delete", _)
-        test.ok(db.datom(s, repl.session.input(), "hel"))
+        test.ok(db.datom(repl.session.input(s, "hel")))
         repl.session.key(s, "c", {ui.event.mod.control()})
         repl.session.key(s, "escape", {})
-        test.ok(db.datom(s, repl.session.input(), "hel"))
+        test.ok(db.datom(repl.session.input(s, "hel")))
     end
 )
 
@@ -8751,8 +8770,8 @@ repl.session.move(
         ])
     ])
     [session, delta]::
-        db.datom(session, repl.session.caret(), c)
-        db.datom(session, repl.session.input(), s)
+        db.datom(repl.session.caret(session, c))
+        db.datom(repl.session.input(session, s))
         string.length(n, s)
         moved = c + delta
         try moved < 0
@@ -8769,16 +8788,16 @@ repl.session.move(
         uuid.now(s)
         repl.session.write(s, "hello", 2, 4)
         repl.session.move(s, -1)
-        db.datom(s, repl.session.caret(), c)
-        db.datom(s, repl.session.anchor(), a)
+        db.datom(repl.session.caret(s, c))
+        db.datom(repl.session.anchor(s, a))
         test.eq(c, 1)
         test.eq(a, 1)
         repl.session.write(s, "hello", 2, 2)
         repl.session.move(s, -9)
-        db.datom(s, repl.session.caret(), c0)
+        db.datom(repl.session.caret(s, c0))
         test.eq(c0, 0)
         repl.session.move(s, 99)
-        db.datom(s, repl.session.caret(), cn)
+        db.datom(repl.session.caret(s, cn))
         test.eq(cn, 5)
     end
 )
@@ -8841,8 +8860,8 @@ repl.session.write(
     test()::
         uuid.now(s)
         repl.session.write(s, "hi", 2, 2)
-        test.ok(db.datom(s, repl.session.input(), "hi"))
-        db.datom(s, repl.session.caret(), c)
+        test.ok(db.datom(repl.session.input(s, "hi")))
+        db.datom(repl.session.caret(s, c))
         test.eq(c, 2)
     end
 )
@@ -9884,8 +9903,8 @@ test.deliver(
     db.schema(predicate())
 
     [morph, event]::
-        db.datom(morph, ui.morph.view(), v)
-        db.datom(v, ui.view.handle(), hclause)
+        db.datom(ui.morph.view(morph, v))
+        db.datom(ui.view.handle(v, hclause))
         provide(evt:: apply([morph, evt], hclause) end, [use(event)])
     end
 
@@ -9902,7 +9921,7 @@ test.deliver(
             [morph, db.command.label(), "go"]
         ])
         test.deliver(morph, ui.event.click(ui.position(10.0, 10.0)))
-        test.ok(db.datom(s, ui.screen.board(), target))
+        test.ok(db.datom(ui.screen.board(s, target)))
     end
 )
 
@@ -10073,11 +10092,11 @@ test.run(
         test.run(r5, >(1, 2))
         test.eq(r5, fail("test clause had no solutions"))
         // a stored test clause of this file's own vocabulary: fail()'s
-        db.datom(fail(), test(), c6)
+        db.datom(test(fail(), c6))
         test.run(r6, c6)
         test.eq(r6, ok())
         // a parameterized stored clause is not runnable as written
-        db.datom(db.entity(), ui.view.render(), c7)
+        db.datom(ui.view.render(db.entity(), c7))
         test.run(r7, c7)
         test.eq(
             r7,
@@ -10101,10 +10120,10 @@ test.run(
         // the rollback: a test's writes leave no residue (the fixture
         // mints a screen and transacts its attrs; ui.screen.root's own
         // ui.screen.size datom is the count the run must not change)
-        list.count(n0, db.datom(_, ui.screen.size(), _))
-        db.datom(test.screen(), test(), c8)
+        list.count(n0, db.datom(ui.screen.size(_, _)))
+        db.datom(test(test.screen(), c8))
         test.run(_, c8)
-        list.count(n1, db.datom(_, ui.screen.size(), _))
+        list.count(n1, db.datom(ui.screen.size(_, _)))
         test.eq(n1, n0)
     end
 )
@@ -10132,9 +10151,9 @@ test.screen(
 
     test()::
         test.screen(s, b, 280.0, 140.0)
-        test.ok(db.datom(s, ui.screen.size(), size(280.0, 140.0)))
-        test.ok(db.datom(s, ui.screen.board(), b))
-        test.ok(db.datom(s, ui.screen.origin(), point(0.0, 0.0)))
+        test.ok(db.datom(ui.screen.size(s, size(280.0, 140.0))))
+        test.ok(db.datom(ui.screen.board(s, b)))
+        test.ok(db.datom(ui.screen.origin(s, point(0.0, 0.0))))
     end
 )
 
@@ -10219,12 +10238,12 @@ test.view(
     ui.view.of(value())
 
     ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(w, h))
-        db.datom(morph, ui.morph.value(), val)
+        db.datom(ui.morph.size(morph, size(w, h)))
+        db.datom(ui.morph.value(morph, val))
         try box(val, e, _)
         then
             list.collect(results, [r]::
-                db.datom(e, test(), clause)
+                db.datom(test(e, clause))
                 test.run(outcome, clause)
                 r = [clause, outcome]
             end)
@@ -10264,7 +10283,7 @@ test.view(
             [morph, ui.morph.parent(), board]
             [morph, ui.morph.value(), test.eq()]
         ])
-        db.datom(test.view(), ui.view.render(), rclause)
+        db.datom(ui.view.render(test.view(), rclause))
         apply([tree, morph], rclause)
         ui.section(props, kids) = tree
         kids = [bg, stacked]
@@ -11001,7 +11020,7 @@ type.check.schema(
             try vitems = []
             then ok()
             else
-                db.datom(vid, db.shape(), sh)
+                db.datom(db.shape(vid, sh))
                 list.length(ns, sh)
                 list.length(nv, vitems)
                 ns = nv
@@ -11055,7 +11074,7 @@ type.check.reaches.walk(
         e = t
     end
     [e, t, seen]::
-        db.datom(e, db.schema(), m),
+        db.datom(db.schema(e, m)),
         try map.member(m, seen)
         then fail()
         else
@@ -11064,7 +11083,7 @@ type.check.reaches.walk(
         end
     end
     [e, t, seen]::
-        db.datom(e, db.schema.extends(), m),
+        db.datom(db.schema.extends(e, m)),
         try map.member(m, seen)
         then fail()
         else
@@ -11102,7 +11121,7 @@ ui.board(
     ui.view.param(ui.view.param(ui.board.viewport(), point(0.0, 0.0)))
 
     ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(w, h))
+        db.datom(ui.morph.size(morph, size(w, h)))
         ui.view.param.of(v, morph, ui.board.viewport())
         border = ui.rect({
             ui.rect.position() => ui.position(0.0, 0.0)
@@ -11144,7 +11163,7 @@ ui.board(
             [m, ui.morph.parent(), sub]
             [m, ui.morph.value(), sub]
         ])
-        db.datom(ui.board(), ui.view.render(), rclause)
+        db.datom(ui.view.render(ui.board(), rclause))
         apply([tree, m], rclause)
         ui.section(props, [border]) = tree
         map.get(ok(st), props, ui.section.size())
@@ -11160,7 +11179,7 @@ ui.board(
         ui.rect(mprops) = mark
         map.get(ok(mstyle), mprops, ui.rect.style())
         test.eq(ui.board.window.mark.style(), mstyle)
-        test.ok(db.datom(m, ui.board.viewport(), point(30.0, 20.0)))
+        test.ok(db.datom(ui.board.viewport(m, point(30.0, 20.0))))
     end
 )
 
@@ -11584,8 +11603,8 @@ ui.button.preset(
     test()::
         members = [
             [component, clause]
-            for db.datom(component, db.schema(), ui.button.preset())
-            , db.datom(component, predicate(), clause)
+            for db.datom(db.schema(component, ui.button.preset()))
+            , db.datom(predicate(component, clause))
         ]
         list.length(3, members)
         enabled = {
@@ -11826,12 +11845,12 @@ ui.direction(
     db.schema.extends(db.type())
 
     test()::
-        test.ok(db.datom(ui.direction.x(), db.schema(), ui.direction()))
-        test.ok(db.datom(ui.direction.x(), db.schema.extends(), ui.direction()))
-        test.ok(db.datom(ui.direction.y(), db.schema(), ui.direction()))
-        test.ok(db.datom(ui.direction.y(), db.schema.extends(), ui.direction()))
-        test.ok(db.datom(ui.direction(), db.schema(), db.schema()))
-        test.ok(db.datom(ui.direction(), db.schema.extends(), db.type()))
+        test.ok(db.datom(db.schema(ui.direction.x(), ui.direction())))
+        test.ok(db.datom(db.schema.extends(ui.direction.x(), ui.direction())))
+        test.ok(db.datom(db.schema(ui.direction.y(), ui.direction())))
+        test.ok(db.datom(db.schema.extends(ui.direction.y(), ui.direction())))
+        test.ok(db.datom(db.schema(ui.direction(), db.schema())))
+        test.ok(db.datom(db.schema.extends(ui.direction(), db.type())))
         test.fail(ui.direction.x() = ui.direction.y())
     end
 )
@@ -12487,9 +12506,9 @@ ui.font(
 
     db.schema(ui.view())
     ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(w, h))
-        db.datom(morph, ui.morph.value(), family)
-        list.collect(specs, [row]:: db.datom(inst, ui.font(), family) ui.font.spec(row, inst) end)
+        db.datom(ui.morph.size(morph, size(w, h)))
+        db.datom(ui.morph.value(morph, family))
+        list.collect(specs, [row]:: db.datom(ui.font(inst, family)) ui.font.spec(row, inst) end)
         ui.font.specs(sections, specs, w, 4.0)
         list.append(
             kids,
@@ -12524,7 +12543,7 @@ ui.font(
             [morph, ui.morph.parent(), board]
             [morph, ui.morph.value(), font.body()]
         ])
-        db.datom(ui.font(), ui.view.render(), rclause)
+        db.datom(ui.view.render(ui.font(), rclause))
         apply([tree, morph], rclause)
         ui.section(_, kids) = tree
         list.cons(kids, bg, rest_kids)
@@ -12555,8 +12574,8 @@ ui.font(
         frags = [f1, f2]
         ui.text(fp1, _) = f1
         map.get(ok(st1), fp1, ui.text.style())
-        test.ok(db.datom(st1, ui.style.font_face(), font.body.regular()))
-        db.datom(st1, ui.style.font_size(), sz1)
+        test.ok(db.datom(ui.style.font_face(st1, font.body.regular())))
+        db.datom(ui.style.font_size(st1, sz1))
         test.eq(14.0, sz1)
         // the readout measures the whole pangram unwrapped in the picked
         // style
@@ -12645,8 +12664,8 @@ ui.font.instance(
     ui.view.of(ui.font.instance())
 
     ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(w, h))
-        db.datom(morph, ui.morph.value(), inst)
+        db.datom(ui.morph.size(morph, size(w, h)))
+        db.datom(ui.morph.value(morph, inst))
         ui.font.instance.pitch(pitch, inst)
         font.characters(cps, inst)
         ui.font.instance.rows(rows, inst, cps, pitch, 4.0)
@@ -12683,7 +12702,7 @@ ui.font.instance(
             [morph, ui.morph.parent(), board]
             [morph, ui.morph.value(), font.body.regular()]
         ])
-        db.datom(ui.font.instance(), ui.view.render(), rclause)
+        db.datom(ui.view.render(ui.font.instance(), rclause))
         apply([tree, morph], rclause)
         ui.section(_, kids) = tree
         list.cons(kids, bg, rest_kids)
@@ -12695,7 +12714,7 @@ ui.font.instance(
         k0 = [swatch, label]
         swatch = ui.image(sp)
         map.get(ok(sp_img), sp, ui.image.image())
-        test.ok(db.datom(sp_img, ui.font.character.codepoint(), 33))
+        test.ok(db.datom(ui.font.character.codepoint(sp_img, 33)))
         label = ui.text(_, "33 x 2 @ [0, 8]")
     end
 )
@@ -12769,9 +12788,9 @@ ui.font.instance.pitch(
     db.schema(predicate())
 
     [pitch, inst]::
-        db.datom(inst, ui.font.instance.ascent(), a)
-        db.datom(inst, ui.font.instance.descent(), d)
-        db.datom(inst, ui.font.instance.line_gap(), g)
+        db.datom(ui.font.instance.ascent(inst, a))
+        db.datom(ui.font.instance.descent(inst, d))
+        db.datom(ui.font.instance.line_gap(inst, g))
         pitch = a + d + g + 6.0
     end
 )
@@ -12789,9 +12808,9 @@ ui.font.instance.row(
     [kids, inst, cp]::
         font.glyph(ch, inst, cp)
         string.render(cp_text, cp)
-        db.datom(ch, ui.font.character.width(), wd)
+        db.datom(ui.font.character.width(ch, wd))
         string.render(wd_text, wd)
-        db.datom(ch, ui.font.character.offset(), off)
+        db.datom(ui.font.character.offset(ch, off))
         string.render(off_text, off)
         string.concat(c1, cp_text, " x ")
         string.concat(c2, c1, wd_text)
@@ -12945,10 +12964,10 @@ ui.font.character.set.offset(
     db.shape([ui.font.character(), [int(), int()]])
 
     db.command.batch(batch, ch, offset)::
-        try db.datom(ch, ui.font.character.offset(), offset)
+        try db.datom(ui.font.character.offset(ch, offset))
         then batch = []
         else
-            try db.datom(ch, ui.font.character.offset(), old)
+            try db.datom(ui.font.character.offset(ch, old))
             then batch = [
                 [db.op.retract(), ch, ui.font.character.offset(), old]
                 [db.op.assert(), ch, ui.font.character.offset(), offset]
@@ -12971,14 +12990,14 @@ ui.font.character.set.offset(
             [ch, bitmap.data(), $80]
         ])
         db.command.execute(_, ui.font.character.set.offset(ch, [1, 11]))
-        test.ok(db.datom(ch, ui.font.character.offset(), [1, 11]))
+        test.ok(db.datom(ui.font.character.offset(ch, [1, 11])))
         db.command.execute(_, ui.font.character.set.offset(ch, [1, 11]))
-        test.ok(db.datom(ch, ui.font.character.offset(), [1, 11]))
-        db.datom(ui.font.character.set.offset(), db.command.batch(), clause)
+        test.ok(db.datom(ui.font.character.offset(ch, [1, 11])))
+        db.datom(db.command.batch(ui.font.character.set.offset(), clause))
         apply([batch, ch, [1, 11]], clause)
         test.eq([], batch)
         db.command.execute(_, ui.font.character.set.offset(ch, [0, 8]))
-        test.ok(db.datom(ch, ui.font.character.offset(), [0, 8]))
+        test.ok(db.datom(ui.font.character.offset(ch, [0, 8])))
     end
 )
 
@@ -13001,10 +13020,10 @@ ui.font.character.set.width(
     db.shape([ui.font.character(), int()])
 
     db.command.batch(batch, ch, width)::
-        try db.datom(ch, ui.font.character.width(), width)
+        try db.datom(ui.font.character.width(ch, width))
         then batch = []
         else
-            try db.datom(ch, ui.font.character.width(), old)
+            try db.datom(ui.font.character.width(ch, old))
             then batch = [
                 [db.op.retract(), ch, ui.font.character.width(), old]
                 [db.op.assert(), ch, ui.font.character.width(), width]
@@ -13027,10 +13046,10 @@ ui.font.character.set.width(
             [ch, bitmap.data(), $80]
         ])
         db.command.execute(_, ui.font.character.set.width(ch, 6))
-        test.ok(db.datom(ch, ui.font.character.width(), 6))
+        test.ok(db.datom(ui.font.character.width(ch, 6)))
         db.command.execute(_, ui.font.character.set.width(ch, 6))
-        test.ok(db.datom(ch, ui.font.character.width(), 6))
-        db.datom(ui.font.character.set.width(), db.command.batch(), clause)
+        test.ok(db.datom(ui.font.character.width(ch, 6)))
+        db.datom(db.command.batch(ui.font.character.set.width(), clause))
         apply([batch, ch, 6], clause)
         test.eq([], batch)
     end
@@ -13086,9 +13105,9 @@ ui.font.spec(
         // referencing styles (db.datom streams entity order), the
         // native-zoom ones first -- list.first takes the head of whichever
         // list has one
-        list.collect(styles, [s]:: db.datom(s, ui.style.font_face(), inst) end)
+        list.collect(styles, [s]:: db.datom(ui.style.font_face(s, inst)) end)
         list.collect(native, [s]::
-            db.datom(s, ui.style.font_face(), inst)
+            db.datom(ui.style.font_face(s, inst))
             ui.font.zoom1(s, inst)
         end)
         try list.first(st, native)
@@ -13111,8 +13130,8 @@ ui.font.spec(
         // face and size as the doc view's body style)
         ui.font.spec(row_b, font.body.regular())
         row_b = [_, ok(st_b)]
-        test.ok(db.datom(st_b, ui.style.font_face(), font.body.regular()))
-        db.datom(st_b, ui.style.font_size(), sz_b)
+        test.ok(db.datom(ui.style.font_face(st_b, font.body.regular())))
+        db.datom(ui.style.font_size(st_b, sz_b))
         test.eq(14.0, sz_b)
     end
 )
@@ -13137,10 +13156,10 @@ ui.font.zoom1(
     db.schema(predicate())
 
     [style, inst]::
-        db.datom(style, ui.style.font_size(), sz)
-        db.datom(inst, ui.font.instance.ascent(), a)
-        db.datom(inst, ui.font.instance.descent(), d)
-        db.datom(inst, ui.font.instance.line_gap(), g)
+        db.datom(ui.style.font_size(style, sz))
+        db.datom(ui.font.instance.ascent(inst, a))
+        db.datom(ui.font.instance.descent(inst, d))
+        db.datom(ui.font.instance.line_gap(inst, g))
         native = a + d + g
         float.floor(zoom, sz / native + 0.5)
         zoom = 1
@@ -13164,10 +13183,10 @@ ui.font.metrics(
     db.schema(predicate())
 
     [meta, inst]::
-        db.datom(inst, ui.font.instance.ascent(), a)
-        db.datom(inst, ui.font.instance.descent(), d)
-        db.datom(inst, ui.font.instance.line_gap(), g)
-        db.datom(inst, ui.font.instance.blank_advance(), b)
+        db.datom(ui.font.instance.ascent(inst, a))
+        db.datom(ui.font.instance.descent(inst, d))
+        db.datom(ui.font.instance.line_gap(inst, g))
+        db.datom(ui.font.instance.blank_advance(inst, b))
         native = a + d + g
         string.render(nat_text, native)
         string.render(b_text, b)
@@ -13376,12 +13395,12 @@ ui.justify(
     db.schema.extends(db.type())
 
     test()::
-        test.ok(db.datom(ui.justify.start(), db.schema(), ui.justify()))
-        test.ok(db.datom(ui.justify.middle(), db.schema.extends(), ui.justify()))
-        test.ok(db.datom(ui.justify.end(), db.schema(), ui.justify()))
-        test.ok(db.datom(ui.justify.end(), db.schema.extends(), ui.justify()))
-        test.ok(db.datom(ui.justify(), db.schema(), db.schema()))
-        test.ok(db.datom(ui.justify(), db.schema.extends(), db.type()))
+        test.ok(db.datom(db.schema(ui.justify.start(), ui.justify())))
+        test.ok(db.datom(db.schema.extends(ui.justify.middle(), ui.justify())))
+        test.ok(db.datom(db.schema(ui.justify.end(), ui.justify())))
+        test.ok(db.datom(db.schema.extends(ui.justify.end(), ui.justify())))
+        test.ok(db.datom(db.schema(ui.justify(), db.schema())))
+        test.ok(db.datom(db.schema.extends(ui.justify(), db.type())))
         test.fail(ui.justify.start() = ui.justify.end())
     end
 )
@@ -13942,10 +13961,10 @@ ui.morph.place(
     db.shape([ui.morph(), ui.position()])
 
     db.command.batch(batch, morph, ui.position(nx, ny))::
-        try db.datom(morph, ui.morph.position(), point(nx, ny))
+        try db.datom(ui.morph.position(morph, point(nx, ny)))
         then batch = []
         else
-            db.datom(morph, ui.morph.position(), previous)
+            db.datom(ui.morph.position(morph, previous))
             batch = [
                 [db.op.retract(), morph, ui.morph.position(), previous]
                 [db.op.assert(), morph, ui.morph.position(), point(nx, ny)]
@@ -13957,13 +13976,13 @@ ui.morph.place(
         uuid.now(m)
         db.transact(_, [[m, ui.morph.position(), point(10.0, 10.0)]])
         db.command.execute(_, ui.morph.place(m, ui.position(30.0, 20.0)))
-        test.ok(db.datom(m, ui.morph.position(), point(30.0, 20.0)))
-        db.datom(ui.morph.place(), db.command.batch(), clause)
+        test.ok(db.datom(ui.morph.position(m, point(30.0, 20.0))))
+        db.datom(db.command.batch(ui.morph.place(), clause))
         apply([batch, m, ui.position(30.0, 20.0)], clause)
         test.eq([], batch)
         db.command.execute(_, ui.morph.place(m, ui.position(31.0, 20.0)))
-        test.ok(db.datom(m, ui.morph.position(), point(31.0, 20.0)))
-        test.fail(db.datom(m, ui.morph.position(), point(30.0, 20.0)))
+        test.ok(db.datom(ui.morph.position(m, point(31.0, 20.0))))
+        test.fail(db.datom(ui.morph.position(m, point(30.0, 20.0))))
     end
 )
 
@@ -13993,7 +14012,7 @@ ui.morph.mount(
     db.shape([ui.morph(), ui.board(), ui.position()])
 
     db.command.batch(batch, morph, board, ui.position(nx, ny))::
-        db.datom(morph, ui.morph.parent(), old_parent)
+        db.datom(ui.morph.parent(morph, old_parent))
         try old_parent = board
         then parent_batch = []
         else parent_batch = [
@@ -14001,10 +14020,10 @@ ui.morph.mount(
             [db.op.assert(), morph, ui.morph.parent(), board]
         ]
         end
-        try db.datom(morph, ui.morph.position(), point(nx, ny))
+        try db.datom(ui.morph.position(morph, point(nx, ny)))
         then position_batch = []
         else
-            db.datom(morph, ui.morph.position(), old_pt)
+            db.datom(ui.morph.position(morph, old_pt))
             position_batch = [
                 [db.op.retract(), morph, ui.morph.position(), old_pt]
                 [db.op.assert(), morph, ui.morph.position(), point(nx, ny)]
@@ -14022,15 +14041,15 @@ ui.morph.mount(
             [m, ui.morph.position(), point(10.0, 10.0)]
         ])
         db.command.execute(_, ui.morph.mount(m, b, ui.position(30.0, 20.0)))
-        test.ok(db.datom(m, ui.morph.parent(), b))
-        test.ok(db.datom(m, ui.morph.position(), point(30.0, 20.0)))
-        db.datom(ui.morph.mount(), db.command.batch(), clause)
+        test.ok(db.datom(ui.morph.parent(m, b)))
+        test.ok(db.datom(ui.morph.position(m, point(30.0, 20.0))))
+        db.datom(db.command.batch(ui.morph.mount(), clause))
         apply([batch, m, b, ui.position(30.0, 20.0)], clause)
         test.eq([], batch)
         db.command.execute(_, ui.morph.mount(m, a, ui.position(30.0, 20.0)))
-        test.ok(db.datom(m, ui.morph.parent(), a))
-        test.ok(db.datom(m, ui.morph.position(), point(30.0, 20.0)))
-        test.fail(db.datom(m, ui.morph.parent(), b))
+        test.ok(db.datom(ui.morph.parent(m, a)))
+        test.ok(db.datom(ui.morph.position(m, point(30.0, 20.0))))
+        test.fail(db.datom(ui.morph.parent(m, b)))
     end
 )
 
@@ -14058,19 +14077,19 @@ ui.morph.resize(
     db.shape([ui.morph(), ui.position(), ui.size()])
 
     db.command.batch(batch, morph, ui.position(nx, ny), ui.size(nw, nh))::
-        try db.datom(morph, ui.morph.position(), point(nx, ny))
+        try db.datom(ui.morph.position(morph, point(nx, ny)))
         then b1 = []
         else
-            db.datom(morph, ui.morph.position(), previous_pt)
+            db.datom(ui.morph.position(morph, previous_pt))
             list.append(b1, [], [
                 [db.op.retract(), morph, ui.morph.position(), previous_pt]
                 [db.op.assert(), morph, ui.morph.position(), point(nx, ny)]
             ])
         end
-        try db.datom(morph, ui.morph.size(), size(nw, nh))
+        try db.datom(ui.morph.size(morph, size(nw, nh)))
         then b2 = b1
         else
-            db.datom(morph, ui.morph.size(), previous_size)
+            db.datom(ui.morph.size(morph, previous_size))
             list.append(b2, b1, [
                 [db.op.retract(), morph, ui.morph.size(), previous_size]
                 [db.op.assert(), morph, ui.morph.size(), size(nw, nh)]
@@ -14083,14 +14102,14 @@ ui.morph.resize(
         uuid.now(m)
         db.transact(_, [[m, ui.morph.position(), point(10.0, 10.0)], [m, ui.morph.size(), size(96.0, 40.0)]])
         db.command.execute(_, ui.morph.resize(m, ui.position(30.0, 20.0), ui.size(120.0, 48.0)))
-        test.ok(db.datom(m, ui.morph.position(), point(30.0, 20.0)))
-        test.ok(db.datom(m, ui.morph.size(), size(120.0, 48.0)))
-        db.datom(ui.morph.resize(), db.command.batch(), clause)
+        test.ok(db.datom(ui.morph.position(m, point(30.0, 20.0))))
+        test.ok(db.datom(ui.morph.size(m, size(120.0, 48.0))))
+        db.datom(db.command.batch(ui.morph.resize(), clause))
         apply([batch, m, ui.position(30.0, 20.0), ui.size(120.0, 48.0)], clause)
         test.eq([], batch)
         db.command.execute(_, ui.morph.resize(m, ui.position(31.0, 20.0), ui.size(120.0, 48.0)))
-        test.ok(db.datom(m, ui.morph.position(), point(31.0, 20.0)))
-        test.fail(db.datom(m, ui.morph.position(), point(30.0, 20.0)))
+        test.ok(db.datom(ui.morph.position(m, point(31.0, 20.0))))
+        test.fail(db.datom(ui.morph.position(m, point(30.0, 20.0))))
     end
 )
 
@@ -15284,7 +15303,7 @@ ui.screen.back(
     test()::
         test.screen(screen, board, 100.0, 100.0)
         uuid.now(target)
-        db.datom(ui.screen.back(), db.command.batch(), clause)
+        db.datom(db.command.batch(ui.screen.back(), clause))
         apply([batch, screen, target, {}], clause)
         test.eq(
             [
@@ -15295,8 +15314,8 @@ ui.screen.back(
         )
         db.command.execute(_, ui.screen.navigate(screen, target, {ui.screen.origin() => point(5.0, 6.0)}))
         db.command.execute(_, ui.screen.back(screen, board, {}))
-        test.ok(db.datom(screen, ui.screen.board(), board))
-        test.ok(db.datom(screen, ui.screen.origin(), point(0.0, 0.0)))
+        test.ok(db.datom(ui.screen.board(screen, board)))
+        test.ok(db.datom(ui.screen.origin(screen, point(0.0, 0.0))))
         db.datom(tx, db.tx.command(), ui.screen.back(screen, board, {}))
     end
 )
@@ -15348,7 +15367,7 @@ ui.screen.forward(
     test()::
         test.screen(screen, board, 100.0, 100.0)
         uuid.now(target)
-        db.datom(ui.screen.forward(), db.command.batch(), clause)
+        db.datom(db.command.batch(ui.screen.forward(), clause))
         apply([batch, screen, target, {}], clause)
         test.eq(
             [
@@ -15359,8 +15378,8 @@ ui.screen.forward(
         )
         db.command.execute(_, ui.screen.navigate(screen, target, {ui.screen.origin() => point(5.0, 6.0)}))
         db.command.execute(_, ui.screen.forward(screen, board, {}))
-        test.ok(db.datom(screen, ui.screen.board(), board))
-        test.ok(db.datom(screen, ui.screen.origin(), point(0.0, 0.0)))
+        test.ok(db.datom(ui.screen.board(screen, board)))
+        test.ok(db.datom(ui.screen.origin(screen, point(0.0, 0.0))))
         db.datom(tx, db.tx.command(), ui.screen.forward(screen, board, {}))
     end
 )
@@ -15439,10 +15458,10 @@ ui.screen.mode.set(
     db.shape([ui.screen(), value()])
 
     db.command.batch(batch, scr, mode)::
-        try db.datom(scr, ui.screen.mode(), mode)
+        try db.datom(ui.screen.mode(scr, mode))
         then batch = []
         else
-            try db.datom(scr, ui.screen.mode(), old)
+            try db.datom(ui.screen.mode(scr, old))
             then batch = [
                 [db.op.retract(), scr, ui.screen.mode(), old]
                 [db.op.assert(), scr, ui.screen.mode(), mode]
@@ -15455,14 +15474,14 @@ ui.screen.mode.set(
     test()::
         test.screen(s, b, 280.0, 140.0)
         db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
-        test.ok(db.datom(s, ui.screen.mode(), ui.screen.mode.select()))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
-        test.ok(db.datom(s, ui.screen.mode(), ui.screen.mode.select()))
-        db.datom(ui.screen.mode.set(), db.command.batch(), clause)
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
+        db.datom(db.command.batch(ui.screen.mode.set(), clause))
         apply([batch, s, ui.screen.mode.select()], clause)
         test.eq([], batch)
         db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.browse()))
-        test.ok(db.datom(s, ui.screen.mode(), ui.screen.mode.browse()))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.browse())))
     end
 )
 
@@ -15492,8 +15511,8 @@ ui.screen.spring(
     test()::
         uuid.now(v)
         db.transact(_, [[v, ui.screen.spring(), ui.screen.spring()]])
-        test.ok(db.datom(v, ui.screen.spring(), ui.screen.spring()))
-        test.fail(db.datom(ui.screen.mode(), ui.screen.spring(), _))
+        test.ok(db.datom(ui.screen.spring(v, ui.screen.spring())))
+        test.fail(db.datom(ui.screen.spring(ui.screen.mode(), _)))
     end
 )
 
@@ -15514,10 +15533,10 @@ ui.screen.spring.hold(
     db.shape([ui.screen()])
 
     db.command.batch(batch, scr)::
-        try db.datom(scr, ui.screen.mode(), ui.screen.mode.select())
+        try db.datom(ui.screen.mode(scr, ui.screen.mode.select()))
         then batch = []
         else
-            try db.datom(scr, ui.screen.mode(), old)
+            try db.datom(ui.screen.mode(scr, old))
             then batch = [
                 [db.op.assert(), scr, ui.screen.spring(), ui.screen.spring()]
                 [db.op.retract(), scr, ui.screen.mode(), old]
@@ -15534,11 +15553,11 @@ ui.screen.spring.hold(
     test()::
         test.screen(s, b, 280.0, 140.0)
         db.command.execute(_, ui.screen.spring.hold(s))
-        test.ok(db.datom(s, ui.screen.mode(), ui.screen.mode.select()))
-        test.ok(db.datom(s, ui.screen.spring(), ui.screen.spring()))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
+        test.ok(db.datom(ui.screen.spring(s, ui.screen.spring())))
         db.command.execute(_, ui.screen.spring.hold(s))
-        test.ok(db.datom(s, ui.screen.spring(), ui.screen.spring()))
-        db.datom(ui.screen.spring.hold(), db.command.batch(), clause)
+        test.ok(db.datom(ui.screen.spring(s, ui.screen.spring())))
+        db.datom(db.command.batch(ui.screen.spring.hold(), clause))
         apply([batch, s], clause)
         test.eq([], batch)
     end
@@ -15559,9 +15578,9 @@ ui.screen.spring.release(
     db.shape([ui.screen()])
 
     db.command.batch(batch, scr)::
-        try db.datom(scr, ui.screen.spring(), ui.screen.spring())
+        try db.datom(ui.screen.spring(scr, ui.screen.spring()))
         then
-            try db.datom(scr, ui.screen.mode(), ui.screen.mode.select())
+            try db.datom(ui.screen.mode(scr, ui.screen.mode.select()))
             then batch = [
                 [db.op.retract(), scr, ui.screen.spring(), ui.screen.spring()]
                 [db.op.retract(), scr, ui.screen.mode(), ui.screen.mode.select()]
@@ -15575,15 +15594,15 @@ ui.screen.spring.release(
     test()::
         test.screen(s, b, 280.0, 140.0)
         db.command.execute(_, ui.screen.spring.release(s))
-        test.fail(db.datom(s, ui.screen.spring(), ui.screen.spring()))
+        test.fail(db.datom(ui.screen.spring(s, ui.screen.spring())))
         db.command.execute(_, ui.screen.spring.hold(s))
         db.command.execute(_, ui.screen.spring.release(s))
-        test.fail(db.datom(s, ui.screen.spring(), ui.screen.spring()))
-        test.fail(db.datom(s, ui.screen.mode(), ui.screen.mode.select()))
+        test.fail(db.datom(ui.screen.spring(s, ui.screen.spring())))
+        test.fail(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
         db.command.execute(_, ui.screen.spring.release(s))
-        test.ok(db.datom(s, ui.screen.mode(), ui.screen.mode.select()))
-        db.datom(ui.screen.spring.release(), db.command.batch(), clause)
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
+        db.datom(db.command.batch(ui.screen.spring.release(), clause))
         apply([batch, s], clause)
         test.eq([], batch)
     end
@@ -15704,7 +15723,7 @@ ui.screen.layer.hide(
     db.shape([ui.screen(), ui.screen.layer()])
 
     db.command.batch(batch, scr, layer)::
-        try db.datom(scr, ui.screen.hidden(), layer)
+        try db.datom(ui.screen.hidden(scr, layer))
         then batch = []
         else batch = [[db.op.assert(), scr, ui.screen.hidden(), layer]]
         end
@@ -15713,14 +15732,14 @@ ui.screen.layer.hide(
     test()::
         test.screen(s, b, 280.0, 140.0)
         db.command.execute(_, ui.screen.layer.hide(s, ui.screen.layer.board()))
-        test.ok(db.datom(s, ui.screen.hidden(), ui.screen.layer.board()))
+        test.ok(db.datom(ui.screen.hidden(s, ui.screen.layer.board())))
         db.command.execute(_, ui.screen.layer.hide(s, ui.screen.layer.board()))
-        test.ok(db.datom(s, ui.screen.hidden(), ui.screen.layer.board()))
-        db.datom(ui.screen.layer.hide(), db.command.batch(), clause)
+        test.ok(db.datom(ui.screen.hidden(s, ui.screen.layer.board())))
+        db.datom(db.command.batch(ui.screen.layer.hide(), clause))
         apply([batch, s, ui.screen.layer.board()], clause)
         test.eq([], batch)
         db.command.execute(_, ui.screen.layer.show(s, ui.screen.layer.board()))
-        test.fail(db.datom(s, ui.screen.hidden(), ui.screen.layer.board()))
+        test.fail(db.datom(ui.screen.hidden(s, ui.screen.layer.board())))
     end
 )
 
@@ -15741,7 +15760,7 @@ ui.screen.layer.show(
     db.shape([ui.screen(), ui.screen.layer()])
 
     db.command.batch(batch, scr, layer)::
-        try db.datom(scr, ui.screen.hidden(), layer)
+        try db.datom(ui.screen.hidden(scr, layer))
         then batch = [[db.op.retract(), scr, ui.screen.hidden(), layer]]
         else batch = []
         end
@@ -15750,14 +15769,14 @@ ui.screen.layer.show(
     test()::
         test.screen(s, b, 280.0, 140.0)
         db.command.execute(_, ui.screen.layer.show(s, ui.screen.layer.chrome()))
-        test.fail(db.datom(s, ui.screen.hidden(), ui.screen.layer.chrome()))
-        db.datom(ui.screen.layer.show(), db.command.batch(), clause)
+        test.fail(db.datom(ui.screen.hidden(s, ui.screen.layer.chrome())))
+        db.datom(db.command.batch(ui.screen.layer.show(), clause))
         apply([batch, s, ui.screen.layer.chrome()], clause)
         test.eq([], batch)
         db.command.execute(_, ui.screen.layer.hide(s, ui.screen.layer.chrome()))
-        test.ok(db.datom(s, ui.screen.hidden(), ui.screen.layer.chrome()))
+        test.ok(db.datom(ui.screen.hidden(s, ui.screen.layer.chrome())))
         db.command.execute(_, ui.screen.layer.show(s, ui.screen.layer.chrome()))
-        test.fail(db.datom(s, ui.screen.hidden(), ui.screen.layer.chrome()))
+        test.fail(db.datom(ui.screen.hidden(s, ui.screen.layer.chrome())))
     end
 )
 
@@ -15785,7 +15804,7 @@ ui.screen.layer.toggle(
     db.shape([ui.screen(), ui.screen.layer()])
 
     db.command.batch(batch, scr, layer)::
-        try db.datom(scr, ui.screen.hidden(), layer)
+        try db.datom(ui.screen.hidden(scr, layer))
         then batch = [[db.op.retract(), scr, ui.screen.hidden(), layer]]
         else batch = [[db.op.assert(), scr, ui.screen.hidden(), layer]]
         end
@@ -15794,12 +15813,12 @@ ui.screen.layer.toggle(
     test()::
         test.screen(s, b, 280.0, 140.0)
         db.command.execute(_, ui.screen.layer.toggle(s, ui.screen.layer.board()))
-        test.ok(db.datom(s, ui.screen.hidden(), ui.screen.layer.board()))
-        db.datom(ui.screen.layer.toggle(), db.command.batch(), clause)
+        test.ok(db.datom(ui.screen.hidden(s, ui.screen.layer.board())))
+        db.datom(db.command.batch(ui.screen.layer.toggle(), clause))
         apply([batch, s, ui.screen.layer.board()], clause)
         test.eq([[db.op.retract(), s, ui.screen.hidden(), ui.screen.layer.board()]], batch)
         db.command.execute(_, ui.screen.layer.toggle(s, ui.screen.layer.board()))
-        test.fail(db.datom(s, ui.screen.hidden(), ui.screen.layer.board()))
+        test.fail(db.datom(ui.screen.hidden(s, ui.screen.layer.board())))
     end
 )
 
@@ -15983,7 +16002,7 @@ ui.screen.move(
         then origin = forced
         else origin = point(0.0, 0.0)
         end
-        try db.datom(screen, ui.screen.board(), old_board)
+        try db.datom(ui.screen.board(screen, old_board))
         then try old_board = board
              then board_moves = []
              else board_moves = [
@@ -15993,7 +16012,7 @@ ui.screen.move(
              end
         else board_moves = [[db.op.assert(), screen, ui.screen.board(), board]]
         end
-        try db.datom(screen, ui.screen.origin(), old_origin)
+        try db.datom(ui.screen.origin(screen, old_origin))
         then try old_origin = origin
              then origin_moves = []
              else origin_moves = [
@@ -16011,7 +16030,7 @@ ui.screen.move(
         then kind = kind
         else kind = ui.screen.navigate()
         end
-        try db.datom(screen, ui.screen.history(), hist)
+        try db.datom(ui.screen.history(screen, hist))
         then try ui.screen.advance(new, hist, kind, board)
              then try new = hist
                   then hist_moves = []
@@ -16122,12 +16141,12 @@ ui.screen.navigate(
             [screen, ui.screen.origin(), point(12.0, 34.0)]
         ])
         db.command.execute(_, ui.screen.navigate(screen, target, {}))
-        test.ok(db.datom(screen, ui.screen.board(), target))
-        test.ok(db.datom(screen, ui.screen.origin(), point(0.0, 0.0)))
-        test.ok(db.datom(screen, ui.screen.history(), [[target], 0]))
+        test.ok(db.datom(ui.screen.board(screen, target)))
+        test.ok(db.datom(ui.screen.origin(screen, point(0.0, 0.0))))
+        test.ok(db.datom(ui.screen.history(screen, [[target], 0])))
         db.command.execute(_, ui.screen.navigate(screen, target, {}))
-        test.ok(db.datom(screen, ui.screen.origin(), point(0.0, 0.0)))
-        test.ok(db.datom(screen, ui.screen.history(), [[target, target], 1]))
+        test.ok(db.datom(ui.screen.origin(screen, point(0.0, 0.0))))
+        test.ok(db.datom(ui.screen.history(screen, [[target, target], 1])))
         db.datom(tx, db.tx.command(), ui.screen.navigate(screen, target, {}))
     end
 )
@@ -16154,11 +16173,11 @@ ui.screen.of(
     db.schema(predicate())
 
     [out, entity]::
-        try db.datom(out, ui.screen.board(), entity)
+        try db.datom(ui.screen.board(out, entity))
         then ok()
-        else try db.datom(entity, ui.screen.board(), _)
+        else try db.datom(ui.screen.board(entity, _))
              then out = entity
-             else try db.datom(entity, ui.morph.parent(), parent)
+             else try db.datom(ui.morph.parent(entity, parent))
                   then ui.screen.of(out, parent)
                   else fail()
                   end
@@ -16227,7 +16246,7 @@ ui.screen.select(
     db.shape([ui.screen(), value()])
 
     db.command.batch(batch, scr, picked)::
-        try db.datom(scr, ui.screen.selected(), old)
+        try db.datom(ui.screen.selected(scr, old))
         then try old = picked
              then batch = []
              else batch = [
@@ -16243,7 +16262,7 @@ ui.screen.select(
         uuid.now(scr)
         uuid.now(a)
         uuid.now(b)
-        db.datom(ui.screen.select(), db.command.batch(), clause)
+        db.datom(db.command.batch(ui.screen.select(), clause))
         apply([batch, scr, a], clause)
         test.eq([[db.op.assert(), scr, ui.screen.selected(), a]], batch)
         db.transact(_, [[scr, ui.screen.selected(), a]])
@@ -16258,7 +16277,7 @@ ui.screen.select(
             batch3
         )
         db.command.execute(tx, ui.screen.select(scr, b))
-        test.ok(db.datom(scr, ui.screen.selected(), b))
+        test.ok(db.datom(ui.screen.selected(scr, b)))
         db.datom(tx, db.tx.command(), stamp)
         test.eq(ui.screen.select(scr, b), stamp)
     end
@@ -16304,10 +16323,10 @@ ui.screen.set_theme(
     db.shape([ui.screen(), color.theme()])
 
     db.command.batch(batch, scr, theme)::
-        try db.datom(scr, ui.screen.theme(), theme)
+        try db.datom(ui.screen.theme(scr, theme))
         then batch = []
         else
-            try db.datom(scr, ui.screen.theme(), old)
+            try db.datom(ui.screen.theme(scr, old))
             then batch = [
                 [db.op.retract(), scr, ui.screen.theme(), old]
                 [db.op.assert(), scr, ui.screen.theme(), theme]
@@ -16327,10 +16346,10 @@ ui.screen.set_theme(
             [t, color.foreground(), color.rgba(0, 0, 0, 1.0)]
         ])
         db.command.execute(_, ui.screen.set_theme(s, t))
-        test.ok(db.datom(s, ui.screen.theme(), t))
+        test.ok(db.datom(ui.screen.theme(s, t)))
         db.command.execute(_, ui.screen.set_theme(s, t))
-        test.ok(db.datom(s, ui.screen.theme(), t))
-        db.datom(ui.screen.set_theme(), db.command.batch(), clause)
+        test.ok(db.datom(ui.screen.theme(s, t)))
+        db.datom(db.command.batch(ui.screen.set_theme(), clause))
         apply([batch, s, t], clause)
         test.eq([], batch)
     end
@@ -17004,7 +17023,7 @@ ui.view.fits(
 
     [view, v]::
         try
-            hits = [1 for db.datom(view, ui.view.of(), e), type.check(e, v)]
+            hits = [1 for db.datom(ui.view.of(view, e)), type.check(e, v)]
             list.length(n, hits)
             n > 0
         then ok()
@@ -17014,7 +17033,7 @@ ui.view.fits(
             box(v, vid, _)
             relaxed = [
                 1
-                for db.datom(view, ui.view.of(), e)
+                for db.datom(ui.view.of(view, e))
                 box(e, ehead, _)
                 type.check.reaches(vid, ehead)
             ]
@@ -17101,9 +17120,9 @@ ui.view.of(
             [v, ui.view.of(), db.command()]
             [v, ui.view.of(), value()]
         ])
-        test.ok(db.datom(v, ui.view.of(), db.command()))
-        test.ok(db.datom(v, ui.view.of(), value()))
-        test.fail(db.datom(v, ui.view.of(), int()))
+        test.ok(db.datom(ui.view.of(v, db.command())))
+        test.ok(db.datom(ui.view.of(v, value())))
+        test.fail(db.datom(ui.view.of(v, int())))
     end
 )
 
@@ -17130,8 +17149,8 @@ ui.view.palette(
     test()::
         uuid.now(v)
         db.transact(_, [[v, ui.view.palette(), ui.view.palette()]])
-        test.ok(db.datom(v, ui.view.palette(), ui.view.palette()))
-        test.fail(db.datom(db.command(), ui.view.palette(), _))
+        test.ok(db.datom(ui.view.palette(v, ui.view.palette())))
+        test.fail(db.datom(ui.view.palette(db.command(), _)))
     end
 )
 
@@ -17173,11 +17192,11 @@ ui.view.param(
             [v, ui.view.param(), ui.view.param(db.query.filter())]
             [v, ui.view.param(), ui.view.param(bitmap.scale(), 1)]
         ])
-        test.ok(db.datom(v, ui.view.param(), ui.view.param(db.query.filter())))
-        test.ok(db.datom(v, ui.view.param(), ui.view.param(bitmap.scale(), 1)))
+        test.ok(db.datom(ui.view.param(v, ui.view.param(db.query.filter()))))
+        test.ok(db.datom(ui.view.param(v, ui.view.param(bitmap.scale(), 1))))
         // arity separates the shapes: the no-default declaration is not a
         // defaulted one
-        test.fail(db.datom(v, ui.view.param(), ui.view.param(db.query.filter(), _)))
+        test.fail(db.datom(ui.view.param(v, ui.view.param(db.query.filter(), _))))
     end
 )
 
@@ -17215,8 +17234,8 @@ ui.view.param.of(
         try db.datom(morph, attr, value)
         then ok()
         else
-            db.datom(morph, ui.morph.view(), view)
-            db.datom(view, ui.view.param(), ui.view.param(attr, default))
+            db.datom(ui.morph.view(morph, view))
+            db.datom(ui.view.param(view, ui.view.param(attr, default)))
             value = default
         end
     end
@@ -17801,8 +17820,8 @@ ui.input.preset(
     test()::
         members = [
             [component, clause]
-            for db.datom(component, db.schema(), ui.input.preset())
-            , db.datom(component, predicate(), clause)
+            for db.datom(db.schema(component, ui.input.preset()))
+            , db.datom(predicate(component, clause))
         ]
         list.length(2, members)
         enabled = {
@@ -18594,8 +18613,8 @@ value(
     ui.view.of(value())
 
     ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(w, h))
-        db.datom(morph, ui.morph.value(), val)
+        db.datom(ui.morph.size(morph, size(w, h)))
+        db.datom(ui.morph.value(morph, val))
         string.render.pretty(pretty, val, w - 8.0, ui.doc.style.body())
         string.split(lines, pretty, "\n")
         value.lines(line_secs, lines, w)
@@ -18632,7 +18651,7 @@ value(
             [morph, ui.morph.parent(), board]
             [morph, ui.morph.value(), "just a string"]
         ])
-        db.datom(value(), ui.view.render(), rclause)
+        db.datom(ui.view.render(value(), rclause))
         apply([tree, morph], rclause)
         ui.section(props, kids) = tree
         kids = [bg, stacked]
@@ -18875,10 +18894,10 @@ value.editor.text(
     db.schema(predicate())
 
     [text, morph]::
-        try db.datom(morph, value.editor.buffer(), text)
+        try db.datom(value.editor.buffer(morph, text))
         then ok()
         else
-            db.datom(morph, ui.morph.value(), v)
+            db.datom(ui.morph.value(morph, v))
             string.render(text, v)
         end
     end
@@ -18913,7 +18932,7 @@ value.editor.edit(
     db.shape([ui.morph(), string(), int(), int()])
 
     db.command.batch(batch, morph, buffer, caret, anchor)::
-        try db.datom(morph, value.editor.buffer(), old_buffer)
+        try db.datom(value.editor.buffer(morph, old_buffer))
         then try old_buffer = buffer
              then buffer_moves = []
              else buffer_moves = [
@@ -18923,7 +18942,7 @@ value.editor.edit(
              end
         else buffer_moves = [[db.op.assert(), morph, value.editor.buffer(), buffer]]
         end
-        try db.datom(morph, value.editor.caret(), old_caret)
+        try db.datom(value.editor.caret(morph, old_caret))
         then try old_caret = caret
              then caret_moves = []
              else caret_moves = [
@@ -18933,7 +18952,7 @@ value.editor.edit(
              end
         else caret_moves = [[db.op.assert(), morph, value.editor.caret(), caret]]
         end
-        try db.datom(morph, value.editor.anchor(), old_anchor)
+        try db.datom(value.editor.anchor(morph, old_anchor))
         then try old_anchor = anchor
              then anchor_moves = []
              else anchor_moves = [
@@ -18950,12 +18969,12 @@ value.editor.edit(
     test()::
         uuid.now(e)
         db.command.execute(_, value.editor.edit(e, "hi", 2, 2))
-        test.ok(db.datom(e, value.editor.buffer(), "hi"))
-        db.datom(e, value.editor.caret(), c)
+        test.ok(db.datom(value.editor.buffer(e, "hi")))
+        db.datom(value.editor.caret(e, c))
         test.eq(2, c)
-        db.datom(e, value.editor.anchor(), a)
+        db.datom(value.editor.anchor(e, a))
         test.eq(2, a)
-        db.datom(value.editor.edit(), db.command.batch(), clause)
+        db.datom(db.command.batch(value.editor.edit(), clause))
         apply([batch, e, "hi", 2, 2], clause)
         test.eq([], batch)
     end
@@ -18991,7 +19010,7 @@ value.editor.submit(
         try ok(v) = r
         then
             string.render(canonical, v)
-            try db.datom(morph, ui.morph.value(), old)
+            try db.datom(ui.morph.value(morph, old))
             then try old = v
                  then value_moves = []
                  else value_moves = [
@@ -19001,7 +19020,7 @@ value.editor.submit(
                  end
             else value_moves = [[db.op.assert(), morph, ui.morph.value(), v]]
             end
-            try db.datom(morph, value.editor.buffer(), old_buffer)
+            try db.datom(value.editor.buffer(morph, old_buffer))
             then try old_buffer = canonical
                  then buffer_moves = []
                  else buffer_moves = [
@@ -19011,10 +19030,10 @@ value.editor.submit(
                  end
             else buffer_moves = [[db.op.assert(), morph, value.editor.buffer(), canonical]]
             end
-            try db.datom(morph, value.editor.error(), old_error)
+            try db.datom(value.editor.error(morph, old_error))
             then
                 error_moves = [[db.op.retract(), morph, value.editor.error(), old_error]]
-                try db.datom(morph, ui.morph.size(), size(w, hh))
+                try db.datom(ui.morph.size(morph, size(w, hh)))
                 then
                     shrunk = hh - 18.0
                     size_moves = [
@@ -19032,7 +19051,7 @@ value.editor.submit(
             list.append(batch, y, size_moves)
         else
             fail(err) = r
-            try db.datom(morph, value.editor.error(), old_error)
+            try db.datom(value.editor.error(morph, old_error))
             then try old_error = err
                  then error_moves = []
                  else error_moves = [
@@ -19042,7 +19061,7 @@ value.editor.submit(
                  end
             else error_moves = [[db.op.assert(), morph, value.editor.error(), err]]
             end
-            try db.datom(morph, ui.morph.size(), size(w, hh))
+            try db.datom(ui.morph.size(morph, size(w, hh)))
             then
                 grown = hh + 18.0
                 try hh = grown
@@ -19069,24 +19088,24 @@ value.editor.submit(
         // canonicalizes
         db.command.execute(_, value.editor.edit(e, "[1, [2], \"x\"]", 0, 0))
         db.command.execute(_, value.editor.submit(e))
-        test.ok(db.datom(e, ui.morph.value(), [1, [2], "x"]))
-        test.ok(db.datom(e, value.editor.buffer(), "[1, [2], \"x\"]"))
-        test.fail(db.datom(e, value.editor.error(), _))
+        test.ok(db.datom(ui.morph.value(e, [1, [2], "x"])))
+        test.ok(db.datom(value.editor.buffer(e, "[1, [2], \"x\"]")))
+        test.fail(db.datom(value.editor.error(e, _)))
         // the no-veto fail: the error recorded, the value untouched, the
         // frame grown one error band (the input's 22 stays the field's)
         db.command.execute(_, value.editor.edit(e, "foo(", 0, 0))
         db.command.execute(_, value.editor.submit(e))
-        test.ok(db.datom(e, value.editor.error(), _))
-        test.ok(db.datom(e, ui.morph.value(), [1, [2], "x"]))
-        db.datom(e, ui.morph.size(), size(w, grown))
+        test.ok(db.datom(value.editor.error(e, _)))
+        test.ok(db.datom(ui.morph.value(e, [1, [2], "x"])))
+        db.datom(ui.morph.size(e, size(w, grown)))
         test.eq(40.0, grown)
         // recovery: a clean submit retracts the error and shrinks the band
         db.command.execute(_, value.editor.edit(e, "42", 0, 0))
         db.command.execute(_, value.editor.submit(e))
-        test.ok(db.datom(e, ui.morph.value(), 42))
-        test.ok(db.datom(e, value.editor.buffer(), "42"))
-        test.fail(db.datom(e, value.editor.error(), _))
-        db.datom(e, ui.morph.size(), size(w2, shrunk))
+        test.ok(db.datom(ui.morph.value(e, 42)))
+        test.ok(db.datom(value.editor.buffer(e, "42")))
+        test.fail(db.datom(value.editor.error(e, _)))
+        db.datom(ui.morph.size(e, size(w2, shrunk)))
         test.eq(22.0, shrunk)
     end
 )
@@ -19125,11 +19144,11 @@ value.editor(
     ui.view.param(ui.view.param(value.editor.error()))
 
     ui.view.render(tree, morph)::
-        db.datom(morph, ui.morph.size(), size(w, h))
+        db.datom(ui.morph.size(morph, size(w, h)))
         value.editor.text(s, morph)
         ui.view.param.of(c, morph, value.editor.caret())
         ui.view.param.of(a, morph, value.editor.anchor())
-        try db.datom(morph, value.editor.error(), err)
+        try db.datom(value.editor.error(morph, err))
         then
             string.display(msg, err)
             ui.input.headline(
@@ -19202,7 +19221,7 @@ value.editor(
         ])
         // render: the input IS the tree -- the preset's chrome + field; the
         // derived buffer shows the value
-        db.datom(value.editor(), ui.view.render(), rclause)
+        db.datom(ui.view.render(value.editor(), rclause))
         apply([tree, e], rclause)
         ui.section(props, kids) = tree
         map.get(ok(ui.size(260.0, 22.0)), props, ui.section.size())
@@ -19227,9 +19246,9 @@ value.editor(
         ])
         test.deliver(e, ui.event.pointer.move(ui.position(0.0, 4.0)))
         test.deliver(e, ui.event.key("7", {}))
-        test.ok(db.datom(e, value.editor.buffer(), "7"))
+        test.ok(db.datom(value.editor.buffer(e, "7")))
         test.deliver(e, ui.event.key("enter", {}))
-        test.ok(db.datom(e, ui.morph.value(), 7))
-        test.fail(db.datom(e, value.editor.error(), _))
+        test.ok(db.datom(ui.morph.value(e, 7)))
+        test.fail(db.datom(value.editor.error(e, _)))
     end
 )

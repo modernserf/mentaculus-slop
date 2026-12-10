@@ -3174,13 +3174,18 @@ pub fn string_parse(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flo
     }
     // 3. Lower against the ident snapshot; lowering errors are invalid-class
     //    parse failures (builtin-head collisions, splat misuse, catch shape).
+    //    The attr-pattern head table rides the task's read view (ADR-0121):
+    //    reads ride the view, so the sugar validates against what this
+    //    task's reads would serve, not the session writer's newer basis.
+    let attrs = m.view.recorded_attr_ids();
     let mut idents = m.idents.clone();
-    let (predicate, named) = match crate::interp::lower::lower(&items, &mut idents) {
-        Ok(pair) => pair,
-        Err(e) => {
-            return unify_out(m, &args[0], invalid(e.to_string()));
-        }
-    };
+    let (predicate, named) =
+        match crate::interp::lower::lower_with_attrs(&items, &mut idents, &attrs) {
+            Ok(pair) => pair,
+            Err(e) => {
+                return unify_out(m, &args[0], invalid(e.to_string()));
+            }
+        };
     let mut map: HashMap<VarId, VarId> = HashMap::new();
     let mut counter = 0u64;
     let result = if defs == 1 {
@@ -7879,5 +7884,278 @@ mod tests {
         let rendered = printer::render(&pm, &machine.idents);
         assert!(rendered.starts_with("parser("), "{rendered}");
         assert!(rendered.contains("span.of"), "{rendered}");
+    }
+
+    // ---- the attr-headed datom pattern (ADR-0120, mechanism ADR-0121) ----
+
+    use crate::interp::lower::lower_with_attrs;
+
+    /// One entry through the real seam: parse, lower against the machine's
+    /// recorded-attr snapshot (the REPL path's exact discipline), ask.
+    fn run_attr_entry(m: &mut Machine, src: &str) -> Vec<Result<Vec<(String, Value)>, Value>> {
+        let items = parse_top(src).expect("parse failed");
+        let attrs = m.checkout.recorded_attr_ids();
+        let (predicate, named) =
+            lower_with_attrs(&items, &mut m.idents, &attrs).expect("lower failed");
+        m.ask(predicate, named)
+            .map(|s| s.map(|sol| sol.bindings))
+            .collect()
+    }
+
+    /// A machine with recorded attrs `ap.width()`/`ap.height()` carrying
+    /// data on two entities — the fixture every equivalence pin reads.
+    fn attr_fixture() -> Machine {
+        let mut m = Machine::new();
+        let runs = run_attr_entry(
+            &mut m,
+            "db.transact(_, \
+             [[ap.a(), ap.width(), 10], \
+             [ap.b(), ap.width(), 20], \
+             [ap.a(), ap.height(), size(3, 4)], \
+             [ap.width(), db.schema(), db.attr()], \
+             [ap.height(), db.schema(), db.attr()]])",
+        );
+        assert!(runs[0].is_ok(), "fixture transact: {:?}", runs[0]);
+        m
+    }
+
+    fn bindings(runs: &[Result<Vec<(String, Value)>, Value>], name: &str) -> Vec<Value> {
+        let mut vs: Vec<Value> = runs
+            .iter()
+            .filter_map(|r| r.as_ref().ok())
+            .map(|b| {
+                b.iter()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_else(|| panic!("no binding for {name}"))
+            })
+            .collect();
+        vs.sort();
+        vs
+    }
+
+    #[test]
+    fn attr_pattern_slots_map_entity_first_value_last() {
+        let mut m = attr_fixture();
+        // Two-slot form ≡ db.datom(e, ap.width(), v) — the identical call.
+        let sugared = run_attr_entry(&mut m, "db.datom(ap.width(e, v))");
+        let threearg = run_attr_entry(&mut m, "db.datom(e, ap.width(), v)");
+        assert_eq!(sugared.len(), 2, "both ap.a@10 and ap.b@20");
+        assert_eq!(bindings(&sugared, "e"), bindings(&threearg, "e"));
+        assert_eq!(bindings(&sugared, "v"), bindings(&threearg, "v"));
+        // One-slot form (entity bound): free value slot.
+        let sugared = run_attr_entry(&mut m, "db.datom(ap.width(ap.a(), v))");
+        let threearg = run_attr_entry(&mut m, "db.datom(ap.a(), ap.width(), v)");
+        assert_eq!(bindings(&sugared, "v"), bindings(&threearg, "v"));
+        assert_eq!(bindings(&sugared, "v"), vec![Value::int(10)]);
+        // Zero-slot form: the AEVT enumeration shape — everything carrying
+        // the attr (`db.datom(width())` ≡ `db.datom(_, width(), _)`).
+        let sugared = run_attr_entry(&mut m, "db.datom(ap.width(e))");
+        let threearg = run_attr_entry(&mut m, "db.datom(e, ap.width(), _)");
+        assert_eq!(bindings(&sugared, "e"), bindings(&threearg, "e"));
+        // All-bound probe: membership, like the three-arg spelling.
+        let sugared = run_attr_entry(&mut m, "db.datom(ap.width(ap.a(), 10))");
+        assert_eq!(sugared.len(), 1, "probe hit");
+        let sugared = run_attr_entry(&mut m, "db.datom(ap.width(ap.a(), 11))");
+        assert!(sugared.is_empty(), "probe miss: fail-never-error");
+    }
+
+    #[test]
+    fn attr_pattern_wildcards_and_box_values() {
+        let mut m = attr_fixture();
+        // `_` in either slot is the ordinary anonymous wildcard.
+        let runs = run_attr_entry(&mut m, "db.datom(ap.width(_, 20))");
+        assert_eq!(runs.len(), 1, "the _-entity form matches ap.b@20");
+        let runs = run_attr_entry(&mut m, "db.datom(ap.width(ap.b(), _))");
+        assert_eq!(runs.len(), 1, "the _-value form matches ap.b@20");
+        // A box-valued match sits in the value slot as today — the attr
+        // reading applies to the outermost head only, never recursively.
+        let runs = run_attr_entry(&mut m, "db.datom(ap.height(ap.a(), size(w, h)))");
+        assert_eq!(runs.len(), 1);
+        assert_eq!(bindings(&runs, "w"), vec![Value::int(3)]);
+        assert_eq!(bindings(&runs, "h"), vec![Value::int(4)]);
+    }
+
+    #[test]
+    fn attr_pattern_in_clause_body_and_comprehension() {
+        let mut m = attr_fixture();
+        // A clause literal's body lowers through the same goal seam.
+        let runs = run_attr_entry(
+            &mut m,
+            "wide(w):: db.datom(ap.width(w, v)) v > 15 end, wide(x)",
+        );
+        assert_eq!(
+            bindings(&runs, "x"),
+            vec![Value::box_(crate::idents::id("ap.b"), vec![])]
+        );
+        // Comprehension bodies are goal lists too.
+        let runs = run_attr_entry(&mut m, "xs = [e for db.datom(ap.width(e))]");
+        let xs = bindings(&runs, "xs");
+        assert_eq!(xs.len(), 1);
+        let (_, items) = xs[0].resolve_box().unwrap();
+        assert_eq!(
+            items.len(),
+            2,
+            "the AEVT enumeration shape lists both carriers"
+        );
+    }
+
+    #[test]
+    fn attr_query_pattern_list_lowers_members() {
+        let mut m = attr_fixture();
+        // Attr-headed members lower to the same db.datom/3 boxes; `out`
+        // stays output-first (ADR-0006) — only the members change shape.
+        // (Out maps are keyed by id-carrying varrefs whose VarIds are
+        // per-lowering, so equivalence compares the solutions' bound
+        // values, not the maps whole.)
+        let flat = |runs: &[Result<Vec<(String, Value)>, Value>]| -> Vec<Vec<Value>> {
+            let mut rs: Vec<Vec<Value>> = runs
+                .iter()
+                .filter_map(|r| r.as_ref().ok())
+                .map(|b| {
+                    let out = &b.iter().find(|(n, _)| n == "out").unwrap().1;
+                    let mut vs: Vec<Value> = out
+                        .resolve_map()
+                        .unwrap()
+                        .values()
+                        .filter_map(|v| v.clone())
+                        .collect();
+                    vs.sort();
+                    vs
+                })
+                .collect();
+            rs.sort();
+            rs
+        };
+        let sugared = run_attr_entry(&mut m, "db.query(out, [ap.width(e, v)])");
+        let threearg = run_attr_entry(&mut m, "db.query(out, [db.datom(e, ap.width(), v)])");
+        assert_eq!(sugared.len(), 2);
+        assert_eq!(flat(&sugared), flat(&threearg));
+        // Mixed list: the sugar and the canonical spelling join.
+        let out_field = |b: &[(String, Value)], var: &str| -> Value {
+            let out = &b.iter().find(|(n, _)| n == "out").unwrap().1;
+            let map = out.resolve_map().unwrap();
+            for (k, v) in map.iter() {
+                let (name, _) = k.resolve_var().expect("varref key");
+                if name == var {
+                    return v.clone().expect("bound");
+                }
+            }
+            panic!("no {var} key in out");
+        };
+        let runs = run_attr_entry(
+            &mut m,
+            "db.query(out, [ap.width(e, v), db.datom(e, ap.height(), s)])",
+        );
+        assert_eq!(runs.len(), 1, "only ap.a carries ap.height");
+        assert_eq!(
+            out_field(runs[0].as_ref().unwrap(), "v"),
+            Value::int(10),
+            "the shared entity variable joined across the sugar and the canonical spelling"
+        );
+        // A canonical member that is not a pattern box still throws at unit
+        // entry — the rewrite only admits attr heads, it does not relax the
+        // existing validation.
+        let runs = run_attr_entry(&mut m, "db.query(out, [ap.width(e, v), 7])");
+        assert!(runs[0].is_err(), "non-box member throws type_mismatch");
+    }
+
+    #[test]
+    fn attr_pattern_head_errors_are_loud_at_lowering() {
+        let mut m = attr_fixture();
+        let attrs = m.checkout.recorded_attr_ids();
+        // Unknown head: strict load error at the db.datom/1 argument.
+        let items = parse_top("db.datom(ap.nosuch.attr(e))").unwrap();
+        let err = lower_with_attrs(&items, &mut m.idents, &attrs).unwrap_err();
+        assert!(matches!(
+            err,
+            crate::interp::lower::LowerError::AttrPatternUnknown { .. }
+        ));
+        // Recorded ident, not a recorded attr.
+        let items = parse_top("db.datom(ap.a(e))").unwrap();
+        let err = lower_with_attrs(&items, &mut m.idents, &attrs).unwrap_err();
+        assert!(matches!(
+            err,
+            crate::interp::lower::LowerError::AttrPatternNotAttr { .. }
+        ));
+        // Variable head: box-pattern heads are idents (ADR-0031) — no head
+        // wildcards on the sugar; those shapes stay on db.datom/3.
+        let items = parse_top("db.datom(p)").unwrap();
+        let err = lower_with_attrs(&items, &mut m.idents, &attrs).unwrap_err();
+        assert!(matches!(
+            err,
+            crate::interp::lower::LowerError::AttrPatternShape(_)
+        ));
+        // Slot count 0–2.
+        let items = parse_top("db.datom(ap.width(a, b, c))").unwrap();
+        let err = lower_with_attrs(&items, &mut m.idents, &attrs).unwrap_err();
+        assert!(matches!(
+            err,
+            crate::interp::lower::LowerError::AttrPatternShape(_)
+        ));
+        // The db.query member seam rides the unit-entry validation for
+        // non-pattern heads (ADR-0041's "wrong heads throw"): a recorded
+        // non-attr head member lowers as data and throws does_not_exist at
+        // unit entry — the classification is static, the strictness stays
+        // where the unit's own vocabulary is validated (one mechanism, two
+        // positions, ADR-0121).
+        let items = parse_top("db.query(out, [ap.a(e)])").unwrap();
+        let (predicate, named) = lower_with_attrs(&items, &mut m.idents, &attrs).unwrap();
+        let thrown: Value = m.ask(predicate, named).find_map(|s| s.err()).unwrap();
+        let (head, items_) = thrown.resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.does_not_exist"));
+        assert_eq!(items_[0], Value::string("ap.a".into()));
+        assert_eq!(items_[1], Value::int(1));
+        // The bare `lower` entry has an empty table: the sugar cannot sneak
+        // through a caller that cannot see the database.
+        let items = parse_top("db.datom(ap.width(e))").unwrap();
+        let err = lower(&items, &mut m.idents).unwrap_err();
+        assert!(matches!(
+            err,
+            crate::interp::lower::LowerError::AttrPatternNotAttr { .. }
+        ));
+        // The head-wildcard shapes stay on db.datom/3, unchanged — and the
+        // arity dispatch is untouched: db.datom/2 still dispatch-misses.
+        let runs = run_attr_entry(&mut m, "db.datom(e, a, v)");
+        assert!(!runs.is_empty(), "the scan shape still works");
+        let items = parse_top("db.datom(e, a)").unwrap();
+        let (predicate, named) = lower_with_attrs(&items, &mut m.idents, &attrs).unwrap();
+        let thrown: Value = m.ask(predicate, named).find_map(|s| s.err()).unwrap();
+        let (head, items_) = thrown.resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.does_not_exist"));
+        assert_eq!(items_[1], Value::int(2));
+    }
+
+    #[test]
+    fn attr_pattern_lowering_stores_only_canonical_calls() {
+        // Storage discipline (ADR-0120): the IR after lowering carries only
+        // canonical db.datom/3 calls — a definition built from the sugar
+        // stores the three-arg shape, so the sugar never reaches storage.
+        let mut m = attr_fixture();
+        let attrs = m.checkout.recorded_attr_ids();
+        let items = parse_top("ap.read(w):: db.datom(ap.width(w, v)) end").unwrap();
+        let (Predicate::Conj(preds), _) = lower_with_attrs(&items, &mut m.idents, &attrs).unwrap()
+        else {
+            panic!("lower returns a conjunction");
+        };
+        let mut found = 0;
+        for p in &preds {
+            let Predicate::Define { clause, .. } = p else {
+                continue;
+            };
+            let Term::Clause { body, .. } = clause else {
+                panic!("definition carries a clause term");
+            };
+            for g in body {
+                let Predicate::Call { head, args } = g else {
+                    continue;
+                };
+                if head == "db.datom" {
+                    found += 1;
+                    assert_eq!(args.len(), 3, "canonical arity in the IR");
+                }
+            }
+        }
+        assert_eq!(found, 1, "the sugar lowered to exactly one db.datom/3 call");
     }
 }

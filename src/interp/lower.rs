@@ -35,6 +35,18 @@
 //! phase ④; the float deferral (ADR-0022(c) amendment) retired with
 //! ADR-0026 and the bytes deferral with ADR-0027 — lowering no longer
 //! rejects any parsed literal.
+//!
+//! The attr-headed datom pattern (ADR-0120, mechanism ADR-0121) is a
+//! lowering rewrite too: `db.datom(p)` with `p` a box whose head ident
+//! resolves to a **recorded attr** reads entity-first, value-last and
+//! lowers to the identical three-arg call, and the same shape is admitted
+//! as a `db.query` pattern-list member. The runtime sees only `db.datom/3`
+//! — the desugaring never reaches dispatch, storage, or the printer. The
+//! head table (the recorded attr ids) is threaded into lowering from the
+//! caller's read snapshot (`lower_with_attrs`); the bare [`lower`] entry
+//! lowers with an empty table, so a caller that cannot see the database
+//! rejects the sugar rather than silently passing it through (errors are
+//! loud at load/define, ADR-0120's semantics).
 
 use crate::ast::{Ast, MapItem, Spanned};
 use crate::interp::builtins;
@@ -84,6 +96,20 @@ pub enum LowerError {
     /// values. The operator box's data spelling is the prefix box-head form
     /// (`+(1, 2)` — the printer's canonical rendering), not the infix one.
     ComputingTerm,
+    /// A `db.datom/1` pattern head (or a `db.query` pattern-list member head
+    /// taken as one, ADR-0120) that is unknown to the session ident table.
+    /// Strict at lowering: the sugar's only reading is the datom pattern, so
+    /// a head that resolves to nothing is a load/define error — the
+    /// typo-becomes-empty-query failure mode stays out (ADR-0120).
+    AttrPatternUnknown { head: String },
+    /// A `db.datom/1` pattern head that resolves to a recorded ident whose
+    /// entity is not a recorded attr (`db.schema(db.attr())`). Same strict
+    /// reading as [`LowerError::AttrPatternUnknown`].
+    AttrPatternNotAttr { head: String },
+    /// A `db.datom/1` argument that is not a box at all (a variable, a
+    /// literal — box-pattern heads are idents, ADR-0031: no head wildcards),
+    /// or an attr pattern with more than the two slots (entity, value).
+    AttrPatternShape(&'static str),
 }
 
 impl std::fmt::Display for LowerError {
@@ -105,6 +131,15 @@ impl std::fmt::Display for LowerError {
                     "the expression computes rather than denotes: operator arithmetic, comprehensions, and splats are not values"
                 )
             }
+            Self::AttrPatternUnknown { head } => write!(
+                f,
+                "datom pattern head `{head}` does not resolve to a recorded ident"
+            ),
+            Self::AttrPatternNotAttr { head } => write!(
+                f,
+                "datom pattern head `{head}` resolves but is not a recorded attr"
+            ),
+            Self::AttrPatternShape(reason) => write!(f, "malformed datom pattern: {reason}"),
         }
     }
 }
@@ -126,7 +161,27 @@ pub fn lower(
     items: &[Spanned<Ast>],
     idents: &mut Idents,
 ) -> Result<(Predicate, Vec<(String, VarId)>), LowerError> {
-    let mut lw = Lowerer::new(idents);
+    // The empty attr table: every attr-headed head is then not a recorded
+    // attr, so the sugar is rejected loudly. Callers that read a database
+    // snapshot thread their table through [`lower_with_attrs`] — the real
+    // seams (REPL evaluate, the runtime submit path, string.parse's
+    // definition form, the glossary loader's compile) all do.
+    let attrs = std::collections::HashSet::new();
+    lower_with_attrs(items, idents, &attrs)
+}
+
+/// [`lower`] against a **recorded-attr table** — the attr-pattern head
+/// validation's mechanism (ADR-0121): the caller snapshots the attr ids its
+/// read view knows (`Checkout::recorded_attr_ids` — entities carrying
+/// `db.schema(db.attr())`) and lowering resolves pattern heads against that
+/// snapshot. Errors stay loud at load/define, ADR-0120's semantics as
+/// written.
+pub fn lower_with_attrs(
+    items: &[Spanned<Ast>],
+    idents: &mut Idents,
+    attrs: &std::collections::HashSet<uuid::Uuid>,
+) -> Result<(Predicate, Vec<(String, VarId)>), LowerError> {
+    let mut lw = Lowerer::new(idents, attrs);
     let mut predicates = Vec::new();
     for item in items {
         predicates.extend(lw.lower_goal_item(item)?);
@@ -139,7 +194,11 @@ pub fn lower(
 /// predicate-level entry discards lone data terms, which contribute no predicate).
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn lower_term(item: &Spanned<Ast>, idents: &mut Idents) -> Result<Term, LowerError> {
-    let mut lw = Lowerer::new(idents);
+    // Expression position: the attr reading applies to goal position only —
+    // no attr table here (an inert `db.datom(box)` *value* stays a box
+    // value; only goal calls and pattern-list members desugar).
+    let attrs = std::collections::HashSet::new();
+    let mut lw = Lowerer::new(idents, &attrs);
     lw.lower_expr(item)
 }
 
@@ -155,7 +214,8 @@ pub fn lower_term(item: &Spanned<Ast>, idents: &mut Idents) -> Result<Term, Lowe
 /// the materialized value — a clause literal's internal variables are its
 /// own, the clause value itself ground).
 pub fn lower_value_term(item: &Spanned<Ast>, idents: &mut Idents) -> Result<Term, LowerError> {
-    let mut lw = Lowerer::new(idents);
+    let attrs = std::collections::HashSet::new();
+    let mut lw = Lowerer::new(idents, &attrs);
     let term = lw.lower_expr(item)?;
     if !lw.hoisted.is_empty() {
         return Err(LowerError::ComputingTerm);
@@ -163,8 +223,14 @@ pub fn lower_value_term(item: &Spanned<Ast>, idents: &mut Idents) -> Result<Term
     Ok(term)
 }
 
-struct Lowerer<'t> {
+struct Lowerer<'a, 't> {
     idents: &'t mut Idents,
+    /// The recorded attr ids this lowering validates datom-pattern heads
+    /// against (ADR-0121): the caller's read snapshot — the session basis at
+    /// REPL define time, the task's read view inside a running machine, the
+    /// load target's basis plus the file's own declarations in the glossary
+    /// loader.
+    attrs: &'a std::collections::HashSet<uuid::Uuid>,
     /// Ident scopes. Scope 0 is the top-level entry (its variables are the
     /// named solution variables); each clause literal pushes a fresh scope so
     /// its parameters bind independently (phase 2 will consume them).
@@ -205,10 +271,11 @@ enum ClauseHead {
     Var(String),
 }
 
-impl<'t> Lowerer<'t> {
-    fn new(idents: &'t mut Idents) -> Self {
+impl<'a, 't> Lowerer<'a, 't> {
+    fn new(idents: &'t mut Idents, attrs: &'a std::collections::HashSet<uuid::Uuid>) -> Self {
         Self {
             idents,
+            attrs,
             scopes: vec![HashMap::new()],
             named: Vec::new(),
             hoisted: Vec::new(),
@@ -508,6 +575,54 @@ impl<'t> Lowerer<'t> {
             // catch handler consumes `err::` (as `Predicate::Catch`'s pattern).
             Ast::VarClause(_, _) => Err(LowerError::BareHeadDefinition),
             Ast::Box { head, items } => {
+                // The attr-headed datom pattern (ADR-0120, mechanism
+                // ADR-0121): `db.datom(p)` with `p` an attr-headed box — and
+                // `db.query` pattern lists with attr-headed members — lower
+                // to the identical `db.datom/3` forms here; the runtime sees
+                // only the three-arg call. Everything else is the generic
+                // goal call below.
+                if head == "db.datom" && items.len() == 1 {
+                    let args = self.datom_pattern_args(
+                        &items[0],
+                        // Strict: the one-argument position has no other
+                        // reading, so unknown and non-attr heads are load
+                        // errors (ADR-0120).
+                        true,
+                    )?;
+                    self.register(head);
+                    let mut out: Vec<Predicate> = self.hoisted.drain(..).collect();
+                    out.push(Predicate::Call {
+                        head: head.to_string(),
+                        args,
+                    });
+                    return Ok(out);
+                }
+                if head == "db.query" && items.len() == 2 {
+                    if let Ast::List(members) = &items[1].node {
+                        let out_term = self.lower_expr(&items[0])?;
+                        let mut member_terms = Vec::with_capacity(members.len());
+                        for member in members {
+                            member_terms.push(self.lower_query_pattern_member(member)?);
+                        }
+                        self.register(head);
+                        let mut out: Vec<Predicate> = self.hoisted.drain(..).collect();
+                        out.push(Predicate::Call {
+                            head: head.to_string(),
+                            args: vec![
+                                out_term,
+                                Term::Box {
+                                    head: crate::idents::LIST,
+                                    items: member_terms,
+                                },
+                            ],
+                        });
+                        return Ok(out);
+                    }
+                    // A pattern list that is not a literal (a variable bound
+                    // later) has nothing to classify statically — the generic
+                    // arm lowers it as data and the unit-entry validation
+                    // stays the strict gate (ADR-0041's "wrong heads throw").
+                }
                 let mut args = Vec::with_capacity(items.len());
                 for arg in items {
                     args.push(self.lower_expr(arg)?);
@@ -561,6 +676,114 @@ impl<'t> Lowerer<'t> {
                 Ok(self.hoisted.drain(..).collect())
             }
         }
+    }
+
+    /// ADR-0121's attr resolution — the single classification mechanism
+    /// behind both admitted positions (ADR-0120). `head` is a datom-pattern
+    /// candidate: `Some(id)` when the name resolves (ADR-0023, forward hit
+    /// only — derivation is not recordedness) to a recorded ident whose
+    /// entity is a recorded attr (`db.schema(db.attr())`); `None` when it is
+    /// anything else. `strict` picks the failure surface: the `db.datom/1`
+    /// argument has no other reading, so unknown and non-attr heads are
+    /// load/define errors (ADR-0120's semantics as written); a `db.query`
+    /// pattern-list member that is not a datom pattern stays data for the
+    /// unit-entry validation (ADR-0041's "wrong heads throw", which filter
+    /// patterns will extend — the disambiguation stays static at lowering,
+    /// attr resolution wins).
+    fn resolve_attr_head(
+        &mut self,
+        head: &str,
+        strict: bool,
+    ) -> Result<Option<uuid::Uuid>, LowerError> {
+        let Some(id) = self.idents.resolve(head) else {
+            if strict {
+                return Err(LowerError::AttrPatternUnknown {
+                    head: head.to_string(),
+                });
+            }
+            return Ok(None);
+        };
+        if self.attrs.contains(&id) {
+            return Ok(Some(id));
+        }
+        if strict {
+            return Err(LowerError::AttrPatternNotAttr {
+                head: head.to_string(),
+            });
+        }
+        Ok(None)
+    }
+
+    /// The attr-headed pattern's slots, entity-first value-last (ADR-0120's
+    /// stated ADR-0006 exception): slot count 0–2, an absent slot a fresh
+    /// unnamed variable (`db.datom(width())` ≡ `db.datom(_, width(), _)`),
+    /// the slots ordinary patterns — the attr reading applies to the
+    /// outermost head only, never recursively; a box-valued match sits in
+    /// the value slot as today. Returns the three `db.datom/3` argument
+    /// terms; the 0-item attr box rides in the middle exactly as the
+    /// three-arg spelling writes it.
+    fn datom_pattern_args(
+        &mut self,
+        pattern: &Spanned<Ast>,
+        strict: bool,
+    ) -> Result<Vec<Term>, LowerError> {
+        let Ast::Box { head, items } = &pattern.node else {
+            // Box-pattern heads are idents (ADR-0031): a variable or literal
+            // argument is not a pattern — the head-wildcard shapes stay on
+            // `db.datom/3`.
+            return Err(LowerError::AttrPatternShape(
+                "the pattern must be an attr-headed box (no head wildcards — those stay on db.datom/3)",
+            ));
+        };
+        if items.len() > 2 {
+            return Err(LowerError::AttrPatternShape(
+                "an attr pattern has at most two slots: entity, then value",
+            ));
+        }
+        let Some(attr_id) = self.resolve_attr_head(head, strict)? else {
+            // Unreachable from both callers: strict resolution already
+            // errored above; lenient callers route only resolved attrs here.
+            return Err(LowerError::AttrPatternNotAttr {
+                head: head.to_string(),
+            });
+        };
+        self.register(head);
+        let entity = match items.first() {
+            Some(e) => self.lower_expr(e)?,
+            None => self.fresh_unnamed(),
+        };
+        let value = match items.get(1) {
+            Some(v) => self.lower_expr(v)?,
+            None => self.fresh_unnamed(),
+        };
+        Ok(vec![
+            entity,
+            Term::Box {
+                head: attr_id,
+                items: Vec::new(),
+            },
+            value,
+        ])
+    }
+
+    /// One `db.query` pattern-list member (ADR-0120): an attr-headed box
+    /// reads as the datom pattern — the same lowering as `db.datom/1`'s
+    /// argument, one mechanism in two positions (ADR-0121). A `db.datom`
+    /// box is already canonical; anything else lowers as data and the
+    /// unit-entry validation keeps its existing strictness (ADR-0041's
+    /// "wrong heads and arities throw" — filter patterns extend that
+    /// vocabulary, not this rewrite).
+    fn lower_query_pattern_member(&mut self, member: &Spanned<Ast>) -> Result<Term, LowerError> {
+        if let Ast::Box { head, .. } = &member.node {
+            if head != "db.datom" && self.resolve_attr_head(head, false)?.is_some() {
+                let args = self.datom_pattern_args(member, false)?;
+                return Ok(Term::Box {
+                    head: crate::idents::id("db.datom"),
+                    items: args,
+                });
+            }
+        }
+        self.lower_expr(member)
     }
 
     /// Clause literal: parameters and body lower in a fresh scope (the

@@ -59,6 +59,15 @@ pub const DB_INDEX_AVET: uuid::Uuid = uuid::uuid!("d578464f-0a8f-59d3-9d6d-ba909
 /// `db.attr.type` — attribute holding the attr's type expression. Added so
 /// metadata reads are uniform; *enforcement* of types stays out of scope.
 pub const DB_ATTR_TYPE: uuid::Uuid = uuid::uuid!("9c8caff9-e814-51c1-878c-5ca8675837d6");
+/// `db.attr` — the schema marker box's head: `db.schema(db.attr())` on an
+/// entity is what makes it a recorded attr (the schema machinery's reading,
+/// and — ADR-0121 — the attr-pattern lowering's head table). The derivation
+/// id is the *bare-session* fallback: `db.attr` is not a reserved ident, so
+/// a glossary that pins its id in source re-points resolution through the
+/// `db.ident` record — the marker probe (`Checkout::recorded_attr_ids`)
+/// follows that record and falls back to this constant only when none
+/// exists.
+pub const DB_ATTR: uuid::Uuid = uuid::uuid!("3bd1e7b7-e562-5355-abc5-65f79b7d6332");
 /// `db.schema` — attribute holding schema-membership values on an entity:
 /// `db.schema(color.theme())` makes the entity a member of the `color.theme`
 /// schema.
@@ -187,6 +196,7 @@ mod tests {
         assert_eq!(id("db.index"), DB_INDEX);
         assert_eq!(id("db.index.avet"), DB_INDEX_AVET);
         assert_eq!(id("db.attr.type"), DB_ATTR_TYPE);
+        assert_eq!(id("db.attr"), DB_ATTR);
         assert_eq!(id("db.schema"), DB_SCHEMA);
         assert_eq!(id("db.schema.extends"), DB_SCHEMA_EXTENDS);
         assert_eq!(id("db.schema.attr_required"), DB_SCHEMA_ATTR_REQUIRED);

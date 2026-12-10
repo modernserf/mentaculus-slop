@@ -1201,7 +1201,11 @@ impl Driver {
         };
         let lowered = {
             let m = &mut self.machine;
-            crate::interp::lower::lower(&items, &mut m.idents)
+            // The attr-pattern head table (ADR-0121): the session basis is
+            // the live read at define time — the same snapshot the ask's
+            // reads will serve.
+            let attrs = m.checkout.recorded_attr_ids();
+            crate::interp::lower::lower_with_attrs(&items, &mut m.idents, &attrs)
         };
         let (predicate, named) = match lowered {
             Ok(pair) => pair,

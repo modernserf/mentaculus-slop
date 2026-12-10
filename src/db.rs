@@ -723,6 +723,34 @@ impl Checkout {
         ents
     }
 
+    /// The recorded attr ids: every entity carrying `db.schema(db.attr())` —
+    /// the attr-pattern lowering's head table (ADR-0121). The marker entity
+    /// is whatever `db.attr` resolves to in this checkout — the log's
+    /// `db.ident` record when one is minted (the glossary pins
+    /// `db.attr`'s id in source), the UUIDv5 derivation otherwise (the
+    /// bare-session fallback, where no record exists and resolution
+    /// derives). Callers snapshot this once per lowering (the REPL per
+    /// buffer, the loader per file compile) and thread it through
+    /// `lower::lower_with_attrs`; the loader unions the file's own
+    /// declarations into the returned set (a load sees its declared attrs
+    /// position-independently — its datoms are not yet in this basis).
+    pub fn recorded_attr_ids(&self) -> std::collections::HashSet<uuid::Uuid> {
+        let mut markers = self.entities_by_value(
+            crate::idents::DB_IDENT,
+            &Value::string("db.attr".to_string()),
+        );
+        if markers.is_empty() {
+            markers.push(crate::idents::DB_ATTR);
+        }
+        let mut attrs = std::collections::HashSet::new();
+        for marker in markers {
+            attrs.extend(
+                self.entities_by_value(crate::idents::DB_SCHEMA, &Value::box_(marker, Vec::new())),
+            );
+        }
+        attrs
+    }
+
     /// The planned datom-pattern lookup (ADR-0021's middle layer): one
     /// lookup implementation serving every engine-internal consumer, and the
     /// substrate under the future `db.datom` predicate. Solutions stream in the
@@ -1212,6 +1240,11 @@ impl Db {
     /// Entities whose `attr` currently equals `value`.
     pub fn entities_by_value(&self, attr: uuid::Uuid, value: &Value) -> Vec<uuid::Uuid> {
         self.checkout().entities_by_value(attr, value)
+    }
+
+    /// The recorded attr ids (see [`Checkout::recorded_attr_ids`]).
+    pub fn recorded_attr_ids(&self) -> std::collections::HashSet<uuid::Uuid> {
+        self.checkout().recorded_attr_ids()
     }
 
     /// Resolve a name to its id via the log's `db.ident` datoms (the
