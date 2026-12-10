@@ -270,11 +270,17 @@ pub(crate) fn caret_of(m: &Machine, v: &Value, what: &str) -> Result<Caret, Stri
     })
 }
 
-/// A plain two-int list (`[width, height]`) — `pattern.size`, `image.size`.
-pub(crate) fn ints2(v: &Value, what: &str) -> Result<[i64; 2], String> {
+/// The pixel dims value — the punned `bitmap.size(w, h)` box (ADR-0131; the
+/// canonical spelling) or the legacy two-int list the bare-attr data may
+/// still hold — `bitmap.size`, `pattern.size`.
+pub(crate) fn dims2(m: &Machine, v: &Value, what: &str) -> Result<[i64; 2], String> {
     let (id, items) = box_parts(v)?;
-    if id != crate::idents::LIST || items.len() != 2 {
-        return Err(format!("{what}: expected a two-item list"));
+    let pun = ident_of(m, "bitmap.size")?;
+    if id != crate::idents::LIST && id != pun {
+        return Err(format!("{what}: expected a bitmap.size(w, h) value"));
+    }
+    if items.len() != 2 {
+        return Err(format!("{what}: expected a bitmap.size(w, h) value"));
     }
     Ok([int_of(&items[0], what)?, int_of(&items[1], what)?])
 }

@@ -159,10 +159,15 @@ fn character_datoms(instance: uuid::Uuid, face: &'static Face) -> Vec<Datom> {
         push(
             e,
             BITMAP_SIZE,
-            Value::list(vec![
-                Value::int(glyph.width as i64),
-                Value::int(glyph.height as i64),
-            ]),
+            // The punned value (ADR-0131): the attr entity is the value
+            // constructor, so the box head is the attr's own id.
+            Value::box_(
+                BITMAP_SIZE,
+                vec![
+                    Value::int(glyph.width as i64),
+                    Value::int(glyph.height as i64),
+                ],
+            ),
         );
         push(
             e,

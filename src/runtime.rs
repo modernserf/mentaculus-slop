@@ -1058,10 +1058,7 @@ impl Driver {
             // machinery mask above handles them first.
             EventKind::Resized(r) => Value::box_(
                 id(m, "ui.event.resized")?,
-                vec![
-                    geometry(ids.point, r.x, r.y),
-                    geometry(ids.size, r.w, r.h),
-                ],
+                vec![geometry(ids.point, r.x, r.y), geometry(ids.size, r.w, r.h)],
             ),
         };
 
@@ -2101,10 +2098,7 @@ fn frame_caret(m: &Machine, ids: &Ids, tree: &Value) -> Result<Option<Value>, St
     let (cx, cy) = stored_point(ids, &items[0])?;
     Ok(Some(Value::box_(
         ids.ui_caret,
-        vec![
-            geometry(ids.point, cx + ox, cy + oy),
-            items[1].clone(),
-        ],
+        vec![geometry(ids.point, cx + ox, cy + oy), items[1].clone()],
     )))
 }
 
@@ -2194,10 +2188,7 @@ fn ring_section(m: &Machine, ids: &Ids, morph: uuid::Uuid, tone: bool) -> Result
     let style = if tone { ids.ring_tone } else { ids.ring_tint };
     let mut props = PropBuilder::new();
     props.set(ids.sec_position, geometry(ids.point, x - s, y - s));
-    props.set(
-        ids.sec_size,
-        geometry(ids.size, w + 2.0 * s, h + 2.0 * s),
-    );
+    props.set(ids.sec_size, geometry(ids.size, w + 2.0 * s, h + 2.0 * s));
     let mut kinds = im::OrdMap::new();
     kinds.insert(Value::box_(ids.event_pointer_down, Vec::new()), None);
     kinds.insert(Value::box_(ids.event_resized, Vec::new()), None);
@@ -2207,10 +2198,7 @@ fn ring_section(m: &Machine, ids: &Ids, morph: uuid::Uuid, tone: bool) -> Result
     );
     let mut rect = PropBuilder::new();
     rect.set(ids.rect_position, geometry(ids.point, 0.0, 0.0));
-    rect.set(
-        ids.rect_size,
-        geometry(ids.size, w + 2.0 * s, h + 2.0 * s),
-    );
+    rect.set(ids.rect_size, geometry(ids.size, w + 2.0 * s, h + 2.0 * s));
     rect.set(ids.rect_style, Value::box_(style, Vec::new()));
     Ok(Value::box_(
         ids.ui_section,

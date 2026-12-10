@@ -4272,14 +4272,21 @@ fn bitmap_encoding_of(m: &Machine, v: &Value) -> Result<(uuid::Uuid, usize), Flo
     }
 }
 
-/// The `[width, height]` dims value — a 2-item int list, non-negative.
-fn bitmap_dims(v: &Value) -> Result<(usize, usize), Flow> {
+/// The `[width, height]` dims value — the punned `bitmap.size(w, h)` box
+/// (ADR-0131's attr+shape pun; the canonical spelling) or the legacy 2-item
+/// int list the bare-attr data may still hold. Non-negative ints; the
+/// machine stays permissive on the read — strictness is `type.check`'s.
+fn bitmap_dims(m: &Machine, v: &Value) -> Result<(usize, usize), Flow> {
     let (id, items) = match &*v.0 {
         ValueData::Box { id, items } => (*id, items),
-        _ => return Err(Flow::Throw(type_mismatch("[int, int]", v.type_name()))),
+        _ => return Err(Flow::Throw(type_mismatch("bitmap.size", v.type_name()))),
     };
-    if id != crate::idents::LIST || items.len() != 2 {
-        return Err(Flow::Throw(type_mismatch("[int, int]", "box")));
+    let pun = bitmap_ident(m, "bitmap.size")?;
+    if id != crate::idents::LIST && id != pun {
+        return Err(Flow::Throw(type_mismatch("bitmap.size", "box")));
+    }
+    if items.len() != 2 {
+        return Err(Flow::Throw(type_mismatch("bitmap.size", "box")));
     }
     let mut dims = [0i64; 2];
     for (slot, item) in dims.iter_mut().zip(items.iter()) {
@@ -4314,7 +4321,7 @@ fn bitmap_parts(m: &Machine, bmp: uuid::Uuid) -> Result<(usize, usize, uuid::Uui
     ) else {
         return Err(Flow::Fail);
     };
-    let (w, h) = bitmap_dims(&size_v)?;
+    let (w, h) = bitmap_dims(m, &size_v)?;
     let (case, bpp) = bitmap_encoding_of(m, &enc_v)?;
     let data = match &*data_v.0 {
         ValueData::Bytes(b) => b.clone(),
@@ -4400,7 +4407,7 @@ pub fn bitmap_of(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
         Ok(b) => b,
         Err(f) => return f,
     };
-    let (w, h) = match bitmap_dims(&size_v) {
+    let (w, h) = match bitmap_dims(m, &size_v) {
         Ok(dims) => dims,
         Err(f) => return f,
     };
@@ -4486,7 +4493,7 @@ pub fn bitmap_put(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
         Ok(b) => b,
         Err(f) => return f,
     };
-    let (w, h) = match bitmap_dims(&size_v) {
+    let (w, h) = match bitmap_dims(m, &size_v) {
         Ok(dims) => dims,
         Err(f) => return f,
     };
@@ -4660,7 +4667,7 @@ pub fn bitmap_fill(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
         Some(v) => deref_value(&m.subst, &v),
         None => return Flow::Fail,
     };
-    let (w, h) = match bitmap_dims(&size_v) {
+    let (w, h) = match bitmap_dims(m, &size_v) {
         Ok(dims) => dims,
         Err(f) => return f,
     };
@@ -4803,11 +4810,11 @@ fn bitmap_blit_run(m: &mut Machine, args: &[Term], mode: BlitMode) -> Flow {
         Ok(b) => b,
         Err(f) => return f,
     };
-    let (sw, sh) = match bitmap_dims(&ssize_v) {
+    let (sw, sh) = match bitmap_dims(m, &ssize_v) {
         Ok(dims) => dims,
         Err(f) => return f,
     };
-    let (dw, dh) = match bitmap_dims(&dsize_v) {
+    let (dw, dh) = match bitmap_dims(m, &dsize_v) {
         Ok(dims) => dims,
         Err(f) => return f,
     };

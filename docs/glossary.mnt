@@ -431,7 +431,7 @@ bitmap(
 
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(fw, fh)), ui.morph.value(bmp)])
-        db.datom(bitmap.size(bmp, [w, h]))
+        db.datom(bitmap.size(bmp, bitmap.size(w, h)))
         ui.view.param.of(s, morph, bitmap.scale())
         tree = ui.section(
             {
@@ -453,7 +453,7 @@ bitmap(
     test()::
         uuid.now(bmp)
         db.transact(_, [
-            [bmp, bitmap.size(), [3, 2]]
+            [bmp, bitmap.size(), bitmap.size(3, 2)]
             [bmp, bitmap.encoding(), bitmap.encoding.mono1()]
             [bmp, bitmap.data(), $A0_80]
         ])
@@ -496,17 +496,39 @@ bitmap.size(
             "The pixel dimensions of a ",
             text.code("bitmap"),
             " as ",
-            text.code("[width, height]"),
-            " -- pixel counts are ints, the ",
-            text.code("pattern.size"),
-            " precedent, not the float ",
+            text.code("bitmap.size(width, height)"),
+            " -- pixel counts are ints, never the float ",
             text.code("size()"),
-            " geometry type."
+            " geometry type. The attr is punned with its own value type (ADR-0131): one ident in three roles -- the attr, the type expression, and the value constructor -- the ",
+            text.link(bitmap.encoding()),
+            " spelling extended from the enum-schema case to the shape case: ",
+            text.code("db.shape([int(), int()])"),
+            " makes instances box values, so the stored value is self-describing. The bare ",
+            text.code("[w, h]"),
+            " list spelling is retired from write sites."
+        ])
+        text.para([
+            "Conformity rides the matching walk's identity base case: ",
+            text.code("type.check(bitmap.size(), bitmap.size(3, 2))"),
+            " succeeds -- the box value matches the type expression by the head itself plus the head's shape -- while the bare list does not reach the head and the float spelling fails the int slots. The engine's dim reads accept the legacy list too; strictness is ",
+            text.link(type.check()),
+            "'s, not the reader's."
         ])
     ])
     db.schema(db.attr())
-    db.attr.type([int(), int()])
+    db.attr.type(bitmap.size())
+    db.shape([int(), int()])
     db.constraint(db.constraint.one())
+
+    test()::
+        // the pun pinned: the box value conforms to the ident's own type
+        // expression -- identity base case plus the shape -- the list and
+        // the float spellings do not
+        test.ok(type.check(bitmap.size(), bitmap.size(3, 2)))
+        test.fail(type.check(bitmap.size(), [3, 2]))
+        test.fail(type.check(bitmap.size(), bitmap.size(3.0, 2)))
+        test.fail(type.check(bitmap.size(), bitmap.size(3, 2, 1)))
+    end
 )
 
 bitmap.data(
@@ -637,11 +659,11 @@ bitmap.of(
     db.schema(predicate.builtin())
 
     test()::
-        bitmap.of(data, [3, 2], bitmap.encoding.mono1(), $A0_80)
+        bitmap.of(data, bitmap.size(3, 2), bitmap.encoding.mono1(), $A0_80)
         test.eq(data, $A0_80)
-        test.fail(bitmap.of($01, [3, 2], bitmap.encoding.mono1(), $A0_80))
+        test.fail(bitmap.of($01, bitmap.size(3, 2), bitmap.encoding.mono1(), $A0_80))
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bitmap.data of length 24"), test.eq(got1, "bytes of length 2") end,
-            [bitmap.of(probe1, [3, 2], bitmap.encoding.rgba8(), $A0_80)])
+            [bitmap.of(probe1, bitmap.size(3, 2), bitmap.encoding.rgba8(), $A0_80)])
     end
 )
 
@@ -673,15 +695,15 @@ bitmap.put(
     db.schema(predicate.builtin())
 
     test()::
-        bitmap.put(next, [3, 2], bitmap.encoding.mono1(), $80_80, [bitmap.position(2, 1), bitmap.position(0, 0)], 1)
+        bitmap.put(next, bitmap.size(3, 2), bitmap.encoding.mono1(), $80_80, [bitmap.position(2, 1), bitmap.position(0, 0)], 1)
         test.eq(next, $80_A0)
-        bitmap.put(same, [3, 2], bitmap.encoding.mono1(), $80_80, [], 1)
+        bitmap.put(same, bitmap.size(3, 2), bitmap.encoding.mono1(), $80_80, [], 1)
         test.eq(same, $80_80)
-        bitmap.put(erase, [3, 2], bitmap.encoding.mono1(), $A0_A0, [bitmap.position(0, 0)], 0)
+        bitmap.put(erase, bitmap.size(3, 2), bitmap.encoding.mono1(), $A0_A0, [bitmap.position(0, 0)], 0)
         test.eq(erase, $20_A0)
-        test.fail(bitmap.put(x, [3, 2], bitmap.encoding.mono1(), $80_80, [bitmap.position(9, 9)], 1))
+        test.fail(bitmap.put(x, bitmap.size(3, 2), bitmap.encoding.mono1(), $80_80, [bitmap.position(9, 9)], 1))
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0 or 1"), test.eq(got1, "int") end,
-            [bitmap.put(probe1, [3, 2], bitmap.encoding.mono1(), $80_80, [[0, 0]], 7)])
+            [bitmap.put(probe1, bitmap.size(3, 2), bitmap.encoding.mono1(), $80_80, [[0, 0]], 7)])
     end
 )
 
@@ -714,34 +736,34 @@ bitmap.fill(
     db.schema(predicate.builtin())
 
     test()::
-        bitmap.fill(blank, [3, 2], bitmap.encoding.mono1(), 0)
+        bitmap.fill(blank, bitmap.size(3, 2), bitmap.encoding.mono1(), 0)
         test.eq(blank, $00_00)
-        bitmap.fill(ink, [3, 2], bitmap.encoding.mono1(), 1)
+        bitmap.fill(ink, bitmap.size(3, 2), bitmap.encoding.mono1(), 1)
         test.eq(ink, $E0_E0)
-        bitmap.of(gate, [3, 2], bitmap.encoding.mono1(), ink)
+        bitmap.of(gate, bitmap.size(3, 2), bitmap.encoding.mono1(), ink)
         test.eq(gate, $E0_E0)
-        bitmap.fill(whole, [8, 1], bitmap.encoding.mono1(), 1)
+        bitmap.fill(whole, bitmap.size(8, 1), bitmap.encoding.mono1(), 1)
         test.eq(whole, $FF)
-        bitmap.fill(nine, [9, 1], bitmap.encoding.mono1(), 1)
+        bitmap.fill(nine, bitmap.size(9, 1), bitmap.encoding.mono1(), 1)
         test.eq(nine, $FF_80)
-        bitmap.fill(sixteen, [16, 1], bitmap.encoding.mono1(), 1)
+        bitmap.fill(sixteen, bitmap.size(16, 1), bitmap.encoding.mono1(), 1)
         test.eq(sixteen, $FF_FF)
-        bitmap.put(touched, [3, 2], bitmap.encoding.mono1(), @bitmap.fill([3, 2], bitmap.encoding.mono1(), 0), [bitmap.position(1, 0)], 1)
+        bitmap.put(touched, bitmap.size(3, 2), bitmap.encoding.mono1(), @bitmap.fill(bitmap.size(3, 2), bitmap.encoding.mono1(), 0), [bitmap.position(1, 0)], 1)
         test.eq(touched, $40_00)
         uuid.now(canvas)
         db.transact(_, [
-            [canvas, bitmap.size(), [3, 2]]
+            [canvas, bitmap.size(), bitmap.size(3, 2)]
             [canvas, bitmap.encoding(), bitmap.encoding.mono1()]
             [canvas, bitmap.data(), ink]
         ])
         bitmap.get(filled, canvas, 2, 1)
         test.eq(filled, 1)
-        bitmap.fill(color, [2, 1], bitmap.encoding.rgba8(), [10, 20, 30, 40])
+        bitmap.fill(color, bitmap.size(2, 1), bitmap.encoding.rgba8(), [10, 20, 30, 40])
         test.eq(color, $0A_14_1E_28_0A_14_1E_28)
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0 or 1"), test.eq(got1, "int") end,
-            [bitmap.fill(probe1, [3, 2], bitmap.encoding.mono1(), 7)])
+            [bitmap.fill(probe1, bitmap.size(3, 2), bitmap.encoding.mono1(), 7)])
         catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "0-255"), test.eq(got2, "int") end,
-            [bitmap.fill(probe2, [2, 1], bitmap.encoding.rgba8(), [0, 0, 300, 255])])
+            [bitmap.fill(probe2, bitmap.size(2, 1), bitmap.encoding.rgba8(), [0, 0, 300, 255])])
     end
 )
 
@@ -872,30 +894,30 @@ bitmap.blit(
     db.schema(predicate.builtin())
 
     test()::
-        bitmap.blit(full, [4, 2], bitmap.encoding.mono1(), $F0_F0, [4, 2], $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
+        bitmap.blit(full, bitmap.size(4, 2), bitmap.encoding.mono1(), $F0_F0 , bitmap.size(4, 2), $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
         test.eq(full, $F0_F0)
-        bitmap.blit(replace, [4, 2], bitmap.encoding.mono1(), $30_30, [4, 2], $C0_C0, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
+        bitmap.blit(replace, bitmap.size(4, 2), bitmap.encoding.mono1(), $30_30 , bitmap.size(4, 2), $C0_C0, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
         test.eq(replace, $30_30)
-        bitmap.blit(same, [4, 2], bitmap.encoding.mono1(), $F0_F0, [4, 2], $AB_CD, bitmap.position(2, 1), bitmap.position(2, 3), bitmap.position(0, 0))
+        bitmap.blit(same, bitmap.size(4, 2), bitmap.encoding.mono1(), $F0_F0 , bitmap.size(4, 2), $AB_CD, bitmap.position(2, 1), bitmap.position(2, 3), bitmap.position(0, 0))
         test.eq(same, $AB_CD)
-        bitmap.blit(clip_src, [4, 2], bitmap.encoding.mono1(), $F0_F0, [4, 2], $00_00, bitmap.position(2, 1), bitmap.position(9, 4), bitmap.position(0, 0))
+        bitmap.blit(clip_src, bitmap.size(4, 2), bitmap.encoding.mono1(), $F0_F0 , bitmap.size(4, 2), $00_00, bitmap.position(2, 1), bitmap.position(9, 4), bitmap.position(0, 0))
         test.eq(clip_src, $C0_00)
-        bitmap.blit(clip_dst, [4, 2], bitmap.encoding.mono1(), $F0_F0, [4, 2], $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(3, 1))
+        bitmap.blit(clip_dst, bitmap.size(4, 2), bitmap.encoding.mono1(), $F0_F0 , bitmap.size(4, 2), $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(3, 1))
         test.eq(clip_dst, $00_10)
-        bitmap.blit(out_both, [4, 2], bitmap.encoding.mono1(), $F0_F0, [4, 2], $AB_CD, bitmap.position(9, 9), bitmap.position(12, 12), bitmap.position(0, 0))
+        bitmap.blit(out_both, bitmap.size(4, 2), bitmap.encoding.mono1(), $F0_F0 , bitmap.size(4, 2), $AB_CD, bitmap.position(9, 9), bitmap.position(12, 12), bitmap.position(0, 0))
         test.eq(out_both, $AB_CD)
-        bitmap.blit(neg_dst, [4, 2], bitmap.encoding.mono1(), $F0_F0, [4, 2], $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(-3, -1))
+        bitmap.blit(neg_dst, bitmap.size(4, 2), bitmap.encoding.mono1(), $F0_F0 , bitmap.size(4, 2), $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(-3, -1))
         test.eq(neg_dst, $80_00)
-        bitmap.blit(stride, [10, 2], bitmap.encoding.mono1(), $FF_C0_FF_C0, [4, 2], $00_00, bitmap.position(6, 0), bitmap.position(10, 2), bitmap.position(0, 0))
+        bitmap.blit(stride, bitmap.size(10, 2), bitmap.encoding.mono1(), $FF_C0_FF_C0 , bitmap.size(4, 2), $00_00, bitmap.position(6, 0), bitmap.position(10, 2), bitmap.position(0, 0))
         test.eq(stride, $F0_F0)
-        bitmap.blit(red, [1, 1], bitmap.encoding.rgba8(), $FF_00_00_FF, [1, 1], $00_00_FF_FF, bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(0, 0))
+        bitmap.blit(red, bitmap.size(1, 1), bitmap.encoding.rgba8(), $FF_00_00_FF , bitmap.size(1, 1), $00_00_FF_FF, bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(0, 0))
         test.eq(red, $FF_00_00_FF)
-        bitmap.blit(veil, [1, 1], bitmap.encoding.rgba8(), $FF_00_00_80, [1, 1], $00_00_FF_FF, bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(0, 0))
+        bitmap.blit(veil, bitmap.size(1, 1), bitmap.encoding.rgba8(), $FF_00_00_80 , bitmap.size(1, 1), $00_00_FF_FF, bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(0, 0))
         test.eq(veil, $80_00_7F_FF)
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bitmap.data of length 2"), test.eq(got1, "bytes of length 1") end,
-            [bitmap.blit(probe1, [4, 2], bitmap.encoding.mono1(), $F0, [4, 2], $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))])
+            [bitmap.blit(probe1, bitmap.size(4, 2), bitmap.encoding.mono1(), $F0 , bitmap.size(4, 2), $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))])
         catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "bitmap.data of length 2"), test.eq(got2, "bytes of length 2") end,
-            [bitmap.blit(probe2, [4, 2], bitmap.encoding.mono1(), $F0_F0, [4, 2], $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))])
+            [bitmap.blit(probe2, bitmap.size(4, 2), bitmap.encoding.mono1(), $F0_F0 , bitmap.size(4, 2), $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))])
     end
 )
 
@@ -914,12 +936,12 @@ bitmap.blit.or(
     db.schema(predicate.builtin())
 
     test()::
-        bitmap.blit.or(paint, [4, 2], bitmap.encoding.mono1(), $60_60, [4, 2], $A0_A0, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
+        bitmap.blit.or(paint, bitmap.size(4, 2), bitmap.encoding.mono1(), $60_60 , bitmap.size(4, 2), $A0_A0, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
         test.eq(paint, $E0_E0)
-        bitmap.blit.or(kept, [4, 2], bitmap.encoding.mono1(), $60_60, [4, 2], $80_80, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
+        bitmap.blit.or(kept, bitmap.size(4, 2), bitmap.encoding.mono1(), $60_60 , bitmap.size(4, 2), $80_80, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
         test.eq(kept, $E0_E0)
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bitmap.encoding.mono1"), test.eq(got1, "bitmap.encoding.rgba8") end,
-            [bitmap.blit.or(probe1, [1, 1], bitmap.encoding.rgba8(), $FF_00_00_FF, [1, 1], $00_00_FF_FF, bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(0, 0))])
+            [bitmap.blit.or(probe1, bitmap.size(1, 1), bitmap.encoding.rgba8(), $FF_00_00_FF , bitmap.size(1, 1), $00_00_FF_FF, bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(0, 0))])
     end
 )
 
@@ -938,12 +960,12 @@ bitmap.blit.xor(
     db.schema(predicate.builtin())
 
     test()::
-        bitmap.blit.xor(invert, [4, 2], bitmap.encoding.mono1(), $60_60, [4, 2], $A0_A0, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
+        bitmap.blit.xor(invert, bitmap.size(4, 2), bitmap.encoding.mono1(), $60_60 , bitmap.size(4, 2), $A0_A0, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
         test.eq(invert, $C0_C0)
-        bitmap.blit.xor(paper, [4, 2], bitmap.encoding.mono1(), $F0_F0, [4, 2], $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
+        bitmap.blit.xor(paper, bitmap.size(4, 2), bitmap.encoding.mono1(), $F0_F0 , bitmap.size(4, 2), $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
         test.eq(paper, $F0_F0)
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bitmap.encoding.mono1"), test.eq(got1, "bitmap.encoding.rgba8") end,
-            [bitmap.blit.xor(probe1, [1, 1], bitmap.encoding.rgba8(), $FF_00_00_FF, [1, 1], $00_00_FF_FF, bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(0, 0))])
+            [bitmap.blit.xor(probe1, bitmap.size(1, 1), bitmap.encoding.rgba8(), $FF_00_00_FF , bitmap.size(1, 1), $00_00_FF_FF, bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(0, 0))])
     end
 )
 
@@ -962,12 +984,12 @@ bitmap.blit.bic(
     db.schema(predicate.builtin())
 
     test()::
-        bitmap.blit.bic(erase, [4, 2], bitmap.encoding.mono1(), $60_60, [4, 2], $A0_A0, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
+        bitmap.blit.bic(erase, bitmap.size(4, 2), bitmap.encoding.mono1(), $60_60 , bitmap.size(4, 2), $A0_A0, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
         test.eq(erase, $80_80)
-        bitmap.blit.bic(partial, [4, 2], bitmap.encoding.mono1(), $C0_00, [4, 2], $FF_00, bitmap.position(0, 0), bitmap.position(4, 1), bitmap.position(0, 0))
+        bitmap.blit.bic(partial, bitmap.size(4, 2), bitmap.encoding.mono1(), $C0_00 , bitmap.size(4, 2), $FF_00, bitmap.position(0, 0), bitmap.position(4, 1), bitmap.position(0, 0))
         test.eq(partial, $3F_00)
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bitmap.encoding.mono1"), test.eq(got1, "bitmap.encoding.rgba8") end,
-            [bitmap.blit.bic(probe1, [1, 1], bitmap.encoding.rgba8(), $FF_00_00_FF, [1, 1], $00_00_FF_FF, bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(0, 0))])
+            [bitmap.blit.bic(probe1, bitmap.size(1, 1), bitmap.encoding.rgba8(), $FF_00_00_FF , bitmap.size(1, 1), $00_00_FF_FF, bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(0, 0))])
     end
 )
 
@@ -998,7 +1020,7 @@ bitmap.get(
     test()::
         uuid.now(b)
         db.transact(_, [
-            [b, bitmap.size(), [3, 2]]
+            [b, bitmap.size(), bitmap.size(3, 2)]
             [b, bitmap.encoding(), bitmap.encoding.mono1()]
             [b, bitmap.data(), $A0_80]
         ])
@@ -1015,7 +1037,7 @@ bitmap.get(
         test.fail(bitmap.get(x, b, -1, 0))
         uuid.now(bad)
         db.transact(_, [
-            [bad, bitmap.size(), [3, 2]]
+            [bad, bitmap.size(), bitmap.size(3, 2)]
             [bad, bitmap.encoding(), bitmap.encoding.mono1()]
             [bad, bitmap.data(), $A0]
         ])
@@ -1047,7 +1069,7 @@ bitmap.set(
     test()::
         uuid.now(b)
         db.transact(_, [
-            [b, bitmap.size(), [3, 2]]
+            [b, bitmap.size(), bitmap.size(3, 2)]
             [b, bitmap.encoding(), bitmap.encoding.mono1()]
             [b, bitmap.data(), $A0_80]
         ])
@@ -1063,7 +1085,7 @@ bitmap.set(
             [bitmap.set(probe1, b, 0, 0, 7)])
         uuid.now(px)
         db.transact(_, [
-            [px, bitmap.size(), [2, 1]]
+            [px, bitmap.size(), bitmap.size(2, 1)]
             [px, bitmap.encoding(), bitmap.encoding.rgba8()]
             [px, bitmap.data(), $FF_00_00_FF_00_FF_00_FF]
         ])
@@ -7319,11 +7341,17 @@ pattern.size(
     db.id("01a1f02b-1fe5-7088-a294-e29e51e49e60")
     db.doc([
         text.para([
-            "The width and height of the pattern."
+            "The width and height of the pattern, spelled ",
+            text.code("bitmap.size(w, h)"),
+            " -- the punned pixel-dims value (",
+            text.link(bitmap.size()),
+            "), the pattern the 1-bit special case of the pixel-grid values (ADR-0075's one-convention framing; ADR-0131 retargeted the attr type from the bare ",
+            text.code("[w, h]"),
+            " list)."
         ])
     ])
     db.schema(db.attr())
-    db.attr.type([int(), int()])
+    db.attr.type(bitmap.size())
     db.constraint(db.constraint.one())
 )
 
@@ -13199,7 +13227,7 @@ ui.font.character.set.offset(
             [ch, ui.font.character.codepoint(), 1]
             [ch, ui.font.character.width(), 2]
             [ch, ui.font.character.offset(), [0, 8]]
-            [ch, bitmap.size(), [1, 8]]
+            [ch, bitmap.size(), bitmap.size(1, 8)]
             [ch, bitmap.encoding(), bitmap.encoding.mono1()]
             [ch, bitmap.data(), $80]
         ])
@@ -13255,7 +13283,7 @@ ui.font.character.set.width(
             [ch, ui.font.character.codepoint(), 2]
             [ch, ui.font.character.width(), 3]
             [ch, ui.font.character.offset(), [0, 8]]
-            [ch, bitmap.size(), [1, 8]]
+            [ch, bitmap.size(), bitmap.size(1, 8)]
             [ch, bitmap.encoding(), bitmap.encoding.mono1()]
             [ch, bitmap.data(), $80]
         ])
@@ -14410,7 +14438,7 @@ ui.pattern.dither50(
         ])
     ])
     db.schema(pattern())
-    pattern.size([8, 8])
+    pattern.size(bitmap.size(8, 8))
     pattern.data($55AA55AA55AA55AA)
 )
 

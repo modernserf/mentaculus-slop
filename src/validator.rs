@@ -62,6 +62,9 @@ pub const MUST_HAVE_SHAPE: &[&str] = &[
     "color.rgba",
     "point",
     "size",
+    // The bitmap.size pun (ADR-0131): the attr's value-constructor reading
+    // rides the shape, so its presence is pinned.
+    "bitmap.size",
     // The structured-text block/inline cases (ADR-0035).
     "text.para",
     "text.heading",
@@ -1041,6 +1044,7 @@ mod tests {
             "color.rgba(db.doc(\"rgba\") db.schema(color()) db.shape([int(), int(), int(), float()]))\n",
             "point(db.doc(\"pos\") db.shape([float(), float()]))\n",
             "size(db.doc(\"sz\") db.shape([float(), float()]))\n",
+            "bitmap.size(db.doc(\"bs\") db.schema(db.attr()) db.attr.type(bitmap.size()) db.shape([int(), int()]))\n",
             "db.doc(db.doc(\"doc\") db.schema(db.attr()))\n",
             "db.attr(db.doc(\"attr\") db.schema(db.schema()))\n",
             "db.attr.type(db.doc(\"at\") db.schema(db.attr()))\n",

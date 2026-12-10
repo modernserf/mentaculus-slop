@@ -65,7 +65,7 @@
 //! of the reorder signature, so a capture-only change never reorders.
 
 use crate::emit::{
-    box_parts, capture_of, caret_of, color_of, float_of, floats2, ident_of, int_of, ints2, list_of,
+    box_parts, capture_of, caret_of, color_of, dims2, float_of, floats2, ident_of, int_of, list_of,
     one, point_of, prop, ref_id, require, size_of, string_of,
 };
 use crate::interp::machine::Machine;
@@ -613,7 +613,8 @@ impl<'m> Resolver<'m> {
 
     fn pattern_uncached(&self, entity: uuid::Uuid) -> Result<ShadowRes, String> {
         let m = self.m;
-        let [w, h] = ints2(
+        let [w, h] = dims2(
+            m,
             &require(m, entity, "pattern.size", "pattern")?,
             "pattern size",
         )?;
@@ -699,7 +700,8 @@ impl<'m> Resolver<'m> {
         if crate::perf::phases_enabled() {
             crate::perf::resolves::BITMAP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-        let [width, height] = ints2(
+        let [width, height] = dims2(
+            m,
             &require(m, entity, "bitmap.size", "bitmap size")?,
             "bitmap size",
         )?;

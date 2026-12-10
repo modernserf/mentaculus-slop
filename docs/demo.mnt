@@ -29,7 +29,7 @@ demo.theme.dark(
 demo.pattern.gray50(
     db.id("01a1f02b-1fe5-7088-a294-e2efd3d3d26f")
     db.schema(pattern())
-    pattern.size([8, 8])
+    pattern.size(bitmap.size(8, 8))
     pattern.data($55AA55AA55AA55AA)
 )
 
@@ -100,7 +100,7 @@ demo.style.example(
 demo.gradient(
     db.id("01a1f02b-1fe5-7088-a294-e2f52037f545")
     db.schema(bitmap())
-    bitmap.size([8, 6])
+    bitmap.size(bitmap.size(8, 6))
     bitmap.encoding(bitmap.encoding.rgba8())
     bitmap.data($004B82FF244B82FF484B82FF6D4B82FF914B82FFB64B82FFDA4B82FFFF4B82FF_004B96FF244B96FF484B96FF6D4B96FF914B96FFB64B96FFDA4B96FFFF4B96FF_004BAAFF244BAAFF484BAAFF6D4BAAFF914BAAFFB64BAAFFDA4BAAFFFF4BAAFF_004BBEFF244BBEFF484BBEFF6D4BBEFF914BBEFFB64BBEFFDA4BBEFFFF4BBEFF_004BD2FF244BD2FF484BD2FF6D4BD2FF914BD2FFB64BD2FFDA4BD2FFFF4BD2FF_004BE6FF244BE6FF484BE6FF6D4BE6FF914BE6FFB64BE6FFDA4BE6FFFF4BE6FF)
 )
@@ -4506,7 +4506,7 @@ demo.icon(
         ])
     ])
     db.schema(bitmap())
-    bitmap.size([32, 32])
+    bitmap.size(bitmap.size(32, 32))
     bitmap.encoding(bitmap.encoding.mono1())
     bitmap.data($FF_FF_FF_FF_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_0F_F0_01_80_0F_F0_01_80_0F_F0_01_80_0F_F0_01_80_0F_F0_01_80_0F_F0_01_80_0F_F0_01_80_0F_F0_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_80_00_00_01_FF_FF_FF_FF)
 )
@@ -4608,7 +4608,7 @@ demo.bitmap.paint(
     test()::
         uuid.now(b)
         db.transact(_, [
-            [b, bitmap.size(), [3, 2]]
+            [b, bitmap.size(), bitmap.size(3, 2)]
             [b, bitmap.encoding(), bitmap.encoding.mono1()]
             [b, bitmap.data(), $80_80]
         ])
@@ -4791,7 +4791,7 @@ demo.editor.bitmap.paint.at(
     ])
     db.schema(predicate())
     [morph, bmp, point(pxf, pyf), s, v]::
-        db.datom(bitmap.size(bmp, [w, h]))
+        db.datom(bitmap.size(bmp, bitmap.size(w, h)))
         float.floor(fx, pxf / s)
         float.floor(fy, pyf / s)
         try fx >= 0, fx < w, fy >= 0, fy < h
@@ -4909,7 +4909,7 @@ demo.editor.bitmap(
             ui.morph.value(bmp)
             demo.bitmap.editor.scale(s)
         ])
-        db.datom(bitmap.size(bmp, [w, h]))
+        db.datom(bitmap.size(bmp, bitmap.size(w, h)))
         db.datom(demo.bitmap.editor.tool(morph, tool))
         try tool = demo.bitmap.editor.tool.ink()
         then label = "ink"
@@ -5724,7 +5724,7 @@ demo.test.character.editor.world(
             [ch, ui.font.character.codepoint(), 9]
             [ch, ui.font.character.width(), 5]
             [ch, ui.font.character.offset(), [0, 7]]
-            [ch, bitmap.size(), [2, 8]]
+            [ch, bitmap.size(), bitmap.size(2, 8)]
             [ch, bitmap.encoding(), bitmap.encoding.mono1()]
             [ch, bitmap.data(), $C0_C0]
         ])
@@ -5903,7 +5903,7 @@ demo.editor.character.paint.at(
         top_f = top * 1.0
         float.floor(fx, pxf / s - ox_f)
         float.floor(fy, pyf / s - top_f)
-        db.datom(bitmap.size(ch, [w, h]))
+        db.datom(bitmap.size(ch, bitmap.size(w, h)))
         try fx >= 0, fx < w, fy >= 0, fy < h
         then
             cell = bitmap.position(fx, fy)

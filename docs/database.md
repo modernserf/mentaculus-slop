@@ -120,6 +120,8 @@ How a value matches a type expression depends on the kind of value:
 
 The two rules compose: matching `value` against `T` succeeds when `T = value()`, when `T` is a schema ref and `value` is a member (or a conforming box member), when `T` is a constructor/`union(...)` and the item-wise or membership-wise rules apply, or when `T` is a type variable (unifying it).
 
+One evidence form needs naming: rule 2's membership datom is not required when the box value's head **is** the schema ref itself — the self-referential spelling a punned attr uses (`bitmap.size(3, 2)` against `bitmap.size()`, [ADR-0131](adr/0131-geometry-shape-cleanup.md)). The membership walk's identity base case (the head reaches itself) is the evidence, and the head's own `db.shape` — `bitmap.size`'s `db.shape([int(), int()])` — walks the items. No membership datom, no new rule; the bare `[3, 2]` list, headed by `list`, reaches nothing and fails.
+
 #### Schema / `db.shape` / interface vocabulary
 
 The three concepts are distinct and deliberately so:
