@@ -242,6 +242,8 @@ Cross-cutting docs:
 - [0127 - The click commit retargets to the deepest click-capturing section](adr/0127-click-commit-retargeting.md)
 - [0128 — Bitmap primitives — `bitmap.fill`, `bitmap.line`, and the `bitmap.blit` family, the drawing vocabulary over the `(size, encoding, data)` triple](adr/0128-bitmap-primitives.md)
 - [0131 - The geometry shape cleanup — one coordinate vocabulary](adr/0131-geometry-shape-cleanup.md)
+- [0133 — Inspector actions across embeds — pick and copy resolve the presenting screen outward through presentation](adr/0133-inspector-actions-across-embeds.md)
+- [0134 — Put as the drop gesture's twin — the palette verb executes the decision-4 target rule](adr/0134-put-as-the-drop-twin.md)
 
 ## Open Questions
 

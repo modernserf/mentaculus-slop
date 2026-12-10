@@ -589,7 +589,7 @@ demo.inspector.dispatch(
             text.link(demo.inspector.button()),
             "), and the handler's ",
             text.code("ui.event.click(_, tag)"),
-            " pattern hands the tag here, unification picking the clause. The region ladder this entry replaces stated every button's geometry twice -- once in the preset call sites, once in frame-local pixel bands -- and emulated the disabled convention by a guard read failing inside the selected band; the tag table states the geometry once (the presets') and the guard reads stay as each clause's headline read, so a disabled control's region no-ops because no click ever carries its tag (captureless -- the retarget finds nothing), and the stale-control race (render showed enabled, history moved on) no-ops the same clause one read deep. Dispatch order is the clause order: browse, select, home, back, fwd, value, entity, edit, view as, pick, copy, close."
+            " pattern hands the tag here, unification picking the clause. The region ladder this entry replaces stated every button's geometry twice -- once in the preset call sites, once in frame-local pixel bands -- and emulated the disabled convention by a guard read failing inside the selected band; the tag table states the geometry once (the presets') and the guard reads stay as each clause's headline read, so a disabled control's region no-ops because no click ever carries its tag (captureless -- the retarget finds nothing), and the stale-control race (render showed enabled, history moved on) no-ops the same clause one read deep. Dispatch order is the clause order: browse, select, home, back, fwd, value, entity, edit, view as, pick, put, copy, close. Pick and put are one action painted two ways -- the pickup button's label reads the selection's parent (demo.inspector.morph_half: put from the screen, pick from the board), and the label stamps the tag (ADR-0126) -- so the dispatch carries a clause per painted tag, both executing the same demo.morph.pickup(sel). One action, two painted labels, two tags is the pane's truth: a dispatch keyed on painted state must accept every tag its paint can mint."
         ])
     ])
     db.schema(predicate())
@@ -639,6 +639,14 @@ demo.inspector.dispatch(
     end
 
     [_, s, "pick"]::
+        db.datom(ui.screen.selected(s, sel))
+        db.command.execute(_, demo.morph.pickup(sel))
+    end
+
+    // the twin tag: the same button paints "put" when the selection is
+    // screen-parented -- the label is the tag (ADR-0126), so the dispatch
+    // must carry both spellings of the one pickup action
+    [_, s, "put"]::
         db.datom(ui.screen.selected(s, sel))
         db.command.execute(_, demo.morph.pickup(sel))
     end
@@ -893,6 +901,7 @@ demo.inspector.attr_name(
 
 // Refs: adr/0070-interaction-modes.md (ADR-0070)
 //   adr/0059-typed-commands.md (ADR-0059)
+//   adr/0133-inspector-actions-across-embeds.md (ADR-0133)
 demo.morph.copy(
     db.id("01a2400a-0000-7000-8000-0000000000d1")
     db.doc([
@@ -903,11 +912,11 @@ demo.morph.copy(
             text.code("ui.morph.position"),
             " and ",
             text.code("ui.morph.parent"),
-            ", the two attrs copy writes -- and mounts it on the presenting screen (",
+            ", the two attrs copy writes -- and mounts it on the presenting screen through the outward walk (demo.morph.presenting, ADR-0133: the structural ",
             text.code("ui.screen.of"),
-            "), the copy's position the source's converted across the flip (screen = board - ",
+            " climb extended through presentation), the copy's position the source's converted across the flip (screen = board - ",
             text.code("ui.screen.origin"),
-            ") then offset 12 logical pixels down-right; a screen-parented source skips the conversion, the offset only. The copy is selected (the ",
+            ") then offset 12 logical pixels down-right; a screen-parented source skips the conversion, the offset only; a sub-board source converts through the embed chain (the decision-4 arithmetic), so the duplicate of a morph inside an embed lands on the screen without jumping. The copy is selected (the ",,
             text.code("ui.screen.selected"),
             " write riding the same transaction, retract-carried), so the next press drags the copy into place. The screen is the one plane always presented: a board-source copy would land wherever the source is -- possibly panned outside the viewport, selected but unseen -- while the mount puts the duplicate where the user is looking; put down returns it to the board. The palette's select half executes it."
         ])
@@ -931,12 +940,21 @@ demo.morph.copy(
             , demo.morph.kept(A)
         ]
         db.datom(ui.morph.position(src, point(x, y)))
-        ui.screen.of(s, src)
-        try db.datom(ui.morph.parent(src, s))
-        then pos = point(x + 12.0, y + 12.0)
-        else
-            db.datom(ui.screen.origin(s, point(ox, oy)))
-            pos = point(x - ox + 12.0, y - oy + 12.0)
+        // the presenting plane through the outward walk (ADR-0133): the
+        // screen-parented source converts at zero and the base-board
+        // source at -origin -- both exactly as the ui.screen.of walk
+        // spelled it -- and the sub-board source through the embed chain.
+        // An unpresented source declines: the walk fails, the command
+        // fails, absence never a throw.
+        try list.first([s, off], [[s, off] for demo.morph.presenting(s, off, src, [])])
+        then
+            try db.datom(ui.morph.parent(src, s))
+            then pos = point(x + 12.0, y + 12.0)
+            else
+                point(dx, dy) = off
+                pos = point(x + dx + 12.0, y + dy + 12.0)
+            end
+        else fail()
         end
         list.append(
             mounted,
@@ -1004,6 +1022,33 @@ demo.morph.copy(
         db.command.execute(_, demo.morph.copy(src, dst3))
         test.ok(db.datom(ui.morph.parent(dst3, s)))
         test.ok(db.datom(ui.morph.position(dst3, point(112.0, 112.0))))
+        // the nested-board source (ADR-0133): the copy mounts on the
+        // screen through the embed chain, the offset riding the converted
+        // root -- the mount-on-screen contract unchanged, the conversion
+        // now the chain's
+        db.retract(_, [[s, ui.screen.origin(), point(12.0, 34.0)]])
+        db.transact(_, [[s, ui.screen.origin(), point(0.0, 0.0)]])
+        uuid.now(subc)
+        uuid.now(innerc)
+        uuid.now(embedc)
+        uuid.now(dst4)
+        db.transact(_, [
+            [innerc, ui.morph.view(), demo.shape()]
+            [innerc, ui.morph.position(), point(150.0, 100.0)]
+            [innerc, ui.morph.size(), size(40.0, 30.0)]
+            [innerc, ui.morph.parent(), subc]
+            [innerc, ui.morph.value(), "nested"]
+            [embedc, ui.morph.view(), ui.board()]
+            [embedc, ui.morph.position(), point(40.0, 50.0)]
+            [embedc, ui.morph.size(), size(200.0, 160.0)]
+            [embedc, ui.morph.parent(), b]
+            [embedc, ui.morph.value(), subc]
+        ])
+        db.command.execute(_, demo.morph.copy(innerc, dst4))
+        test.ok(db.datom(ui.morph.parent(dst4, s)))
+        test.ok(db.datom(ui.morph.value(dst4, "nested")))
+        test.ok(db.datom(ui.morph.position(dst4, point(203.0, 163.0))))
+        test.ok(db.datom(ui.screen.selected(s, dst4)))
     end
 )
 
@@ -1349,8 +1394,414 @@ demo.morph.close(
     end
 )
 
+// The outward screen walk: the inspector actions' presenting-plane
+// resolution across embeds. Refs: adr/0133-inspector-actions-across-embeds.md
+//   (ADR-0133); adr/0104-the-embed.md (ADR-0104 decisions 2, 3, 6)
+//   adr/0059-typed-commands.md (ADR-0059)
+demo.morph.presenting(
+    db.id("01a25cda-0000-7000-8000-0000000000a1")
+    db.doc([
+        text.para([
+            "The outward screen walk: ",
+            text.code("demo.morph.presenting(screen, offset, entity, seen)"),
+            " binds screen to the screen presenting entity's plane and offset to the chain offset converting the entity's parent's coordinates to root coordinates -- ",
+            text.link(ui.screen.of()),
+            "'s structural climb extended, when the chain ends on an unpresented board, through presentation: to an embed morph presenting that board (",
+            text.link(ui.board()),
+            "'s pun: view ui.board, value the board ref), then outward from the embed. The offset is the move commit's chain arithmetic (ADR-0104 decision 4, ADR-0133): a presented board converts at -",
+            text.link(ui.screen.origin()),
+            ", a screen at zero, an embed-presented board at the container's offset plus the frame position plus the 1-logical-pixel border inset minus the ",
+            text.link(ui.board.viewport()),
+            " (read through ",
+            text.link(ui.view.param.of()),
+            ", the declared default the assembly itself resolves). The border inset is machinery's constant, mirrored here as the window chrome mirrors it -- one truth in the engine, every consumer spelled to match."
+        ])
+        text.para([
+            "Cycles decline: seen carries the boards the walk has entered through, and a board already on it fails -- absence, never a throw, the assembly's own ancestor walk (ADR-0104 decision 6). Multi-embed boards resolve first-found: the walk yields one solution per embed whose own outward resolution succeeds, in datom order (entity ascending -- the painter's sort at every level the walk shares with the assembly), and callers collect the solutions and bind the first. Demo-level by the second-consumer rule: ui.screen.of's structural reading stands -- its consumers keep it -- and the palette's pick and copy are this walk's consumers (ADR-0133). Callers pass the empty list as seen."
+        ])
+    ])
+    db.schema(predicate())
+
+    [screen, offset, entity, seen]::
+        try db.datom(ui.screen.board(screen, entity))
+        then
+            db.datom(ui.screen.origin(screen, point(ox, oy)))
+            offset = point(-ox, -oy)
+        else try db.datom(ui.screen.board(entity, _))
+             then
+                 screen = entity
+                 offset = point(0.0, 0.0)
+             else try list.member(entity, seen)
+                  then fail()
+                  else try db.datom(ui.morph.parent(entity, parent))
+                       then demo.morph.presenting(screen, offset, parent, seen)
+                       else
+                           list.cons(seen2, entity, seen)
+                           db.datom(e, ui.morph.view(), ui.board())
+                           db.datom(e, ui.morph.value(), entity)
+                           db.datom(ui.morph.parent(e, container))
+                           db.datom(ui.morph.position(e, point(ex, ey)))
+                           ui.view.param.of(point(vx, vy), e, ui.board.viewport())
+                           demo.morph.presenting(screen, point(cx, cy), container, seen2)
+                           offset = point(cx + ex + 1.0 - vx, cy + ey + 1.0 - vy)
+                       end
+                  end
+             end
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        db.retract(_, [[s, ui.screen.origin(), point(0.0, 0.0)]])
+        uuid.now(m)
+        uuid.now(sub)
+        uuid.now(inner)
+        uuid.now(embed)
+        db.transact(_, [
+            [s, ui.screen.origin(), point(10.0, 20.0)]
+            [m, ui.morph.view(), demo.shape()]
+            [m, ui.morph.position(), point(12.0, 34.0)]
+            [m, ui.morph.size(), size(96.0, 40.0)]
+            [m, ui.morph.parent(), s]
+            [m, ui.morph.value(), "screen"]
+            [inner, ui.morph.view(), demo.shape()]
+            [inner, ui.morph.position(), point(150.0, 100.0)]
+            [inner, ui.morph.size(), size(40.0, 30.0)]
+            [inner, ui.morph.parent(), sub]
+            [inner, ui.morph.value(), "nested"]
+            [embed, ui.morph.view(), ui.board()]
+            [embed, ui.morph.position(), point(40.0, 50.0)]
+            [embed, ui.morph.size(), size(200.0, 160.0)]
+            [embed, ui.morph.parent(), b]
+            [embed, ui.morph.value(), sub]
+        ])
+        // the screen-parented morph: the screen at zero offset
+        demo.morph.presenting(pres, off1, m, [])
+        test.eq(pres, s)
+        test.eq(off1, point(0.0, 0.0))
+        // the screen itself: also zero
+        demo.morph.presenting(pres2, off2, s, [])
+        test.eq(pres2, s)
+        test.eq(off2, point(0.0, 0.0))
+        // the base board: -origin
+        demo.morph.presenting(pres3, off3, b, [])
+        test.eq(pres3, s)
+        test.eq(off3, point(-10.0, -20.0))
+        // the sub-board: through the embed chain -- container offset plus
+        // frame position plus the border inset, the viewport absent so the
+        // declared default rides
+        demo.morph.presenting(pres4, off4, sub, [])
+        test.eq(pres4, s)
+        test.eq(off4, point(31.0, 31.0))
+        // the viewport rides the conversion: panning the embed moves the
+        // sub-board's coordinates one level out
+        db.transact(_, [[embed, ui.board.viewport(), point(5.0, 7.0)]])
+        demo.morph.presenting(pres5, off5, sub, [])
+        test.eq(off5, point(26.0, 24.0))
+        // an unpresented board fails: absence, never a throw
+        uuid.now(lonely)
+        test.fail(demo.morph.presenting(_, _, lonely, []))
+        // a cyclic pair fails: the seen guard stops the walk where the
+        // assembly's ancestor walk degrades the presentation
+        uuid.now(ca)
+        uuid.now(cb)
+        uuid.now(ea)
+        uuid.now(eb)
+        db.transact(_, [
+            [ea, ui.morph.view(), ui.board()]
+            [ea, ui.morph.position(), point(0.0, 0.0)]
+            [ea, ui.morph.size(), size(40.0, 40.0)]
+            [ea, ui.morph.parent(), ca]
+            [ea, ui.morph.value(), cb]
+            [eb, ui.morph.view(), ui.board()]
+            [eb, ui.morph.position(), point(0.0, 0.0)]
+            [eb, ui.morph.size(), size(40.0, 40.0)]
+            [eb, ui.morph.parent(), cb]
+            [eb, ui.morph.value(), ca]
+        ])
+        test.fail(demo.morph.presenting(_, _, ca, []))
+        test.fail(demo.morph.presenting(_, _, cb, []))
+        // multi-embed: two windows presenting the same sub-board -- the
+        // walk yields one solution per embed whose chain resolves, and the
+        // caller's first binding takes the datom-order first (the embed
+        // minted first); here the second embed's chain would name a
+        // different offset, so the pin is the choice itself
+        uuid.now(embed2)
+        db.transact(_, [
+            [embed2, ui.morph.view(), ui.board()]
+            [embed2, ui.morph.position(), point(400.0, 300.0)]
+            [embed2, ui.morph.size(), size(200.0, 160.0)]
+            [embed2, ui.morph.parent(), b]
+            [embed2, ui.morph.value(), sub]
+            [embed2, ui.board.viewport(), point(5.0, 7.0)]
+        ])
+        lifts = [[sc, of] for demo.morph.presenting(sc, of, sub, [])]
+        list.length(nlifts, lifts)
+        test.eq(2, nlifts)
+        list.first([pf, poff], lifts)
+        test.eq(s, pf)
+        test.eq(poff, point(26.0, 24.0))
+    end
+)
+
+// The drop-target walk and its fold: put's presented-embed enumeration
+// and the deepest-containing-frame selection. Refs:
+//   adr/0134-put-as-the-drop-twin.md (ADR-0134)
+//   adr/0104-the-embed.md (ADR-0104 decisions 2, 4, 6)
+demo.morph.embeds(
+    db.id("01a25cda-0000-7000-8000-0000000000a2")
+    db.doc([
+        text.para([
+            "The presented embed tree: ",
+            text.code("demo.morph.embeds(rows, container, offset, depth, seen)"),
+            " enumerates the embed windows presented under container, pre-order (the container's embeds in datom order -- entity ascending, the painter's sort -- each followed by its sub-board's tree), one row per spliced window: [board, rect-x, rect-y, width, height, offset-x, offset-y, depth] -- the frame rect in root coordinates (the embed morph's own stored geometry chain-converted; the derived extent sizes the plane, not the frame) and the board's chain offset, the same arithmetic the assembly runs and the move commit reads (ADR-0133's offset record). The walk is stored-geometry-only: no assembly product, no machinery publication -- per-render geometry is not state (ADR-0134)."
+        ])
+        text.para([
+            "Mirrors of the assembly, case by case: an embed is a morph whose view is ",
+            text.link(ui.board()),
+            " and whose value a board ref (a 0-item box -- the box/3 structural view's reading); a cyclic-degraded embed contributes no row and no recursion (the seen chain, initialized with the container -- the assembly's ancestor walk, ADR-0104 decision 6: the degraded frame is in no release table either, so drops pass through it); an ill-formed embed (position or size absent) contributes no row, absence the ordinary signal. Callers pass the container's own chain offset, depth 0, and the container as seen. Demo-level by the second-consumer rule (ADR-0134); the put target rule is the consumer."
+        ])
+    ])
+    db.schema(predicate())
+
+    [rows, container, offset, depth, seen]::
+        kids = [
+            e
+            for db.datom(ui.morph.parent(e, container))
+            , db.datom(ui.morph.view(e, ui.board()))
+            , db.datom(ui.morph.value(e, ref))
+            , box(ref, _, [])
+        ]
+        demo.morph.embeds_rest(rows, kids, container, offset, depth, seen)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        db.retract(_, [[s, ui.screen.origin(), point(0.0, 0.0)]])
+        db.transact(_, [[s, ui.screen.origin(), point(10.0, 20.0)]])
+        uuid.now(sub)
+        uuid.now(inner)
+        uuid.now(embed)
+        uuid.now(nested)
+        uuid.now(deep)
+        uuid.now(other)
+        db.transact(_, [
+            [embed, ui.morph.view(), ui.board()]
+            [embed, ui.morph.position(), point(40.0, 50.0)]
+            [embed, ui.morph.size(), size(200.0, 160.0)]
+            [embed, ui.morph.parent(), b]
+            [embed, ui.morph.value(), sub]
+            [nested, ui.morph.view(), ui.board()]
+            [nested, ui.morph.position(), point(8.0, 8.0)]
+            [nested, ui.morph.size(), size(80.0, 60.0)]
+            [nested, ui.morph.parent(), sub]
+            [nested, ui.morph.value(), deep]
+            [inner, ui.morph.view(), demo.shape()]
+            [inner, ui.morph.position(), point(150.0, 100.0)]
+            [inner, ui.morph.size(), size(40.0, 30.0)]
+            [inner, ui.morph.parent(), sub]
+            [inner, ui.morph.value(), "plain morph, no row"]
+            [other, ui.morph.view(), ui.board()]
+            [other, ui.morph.position(), point(0.0, 0.0)]
+            [other, ui.morph.size(), size(30.0, 30.0)]
+            [other, ui.morph.parent(), b]
+            [other, ui.morph.value(), "a string is no board ref"]
+        ])
+        // the tree: embed's row (depth 0) then nested's (depth 1), the
+        // plain morph and the string-valued window contributing nothing;
+        // the rects are the stored geometry chain-converted, the offsets
+        // the O-chain (origin -10,-20; the border inset; the absent
+        // viewport at its default)
+        demo.morph.embeds(rows, b, point(-10.0, -20.0), 0, [b])
+        test.eq(rows, [
+            [sub, 30.0, 30.0, 200.0, 160.0, 31.0, 31.0, 0]
+            [deep, 39.0, 39.0, 80.0, 60.0, 40.0, 40.0, 1]
+        ])
+        // the viewport rides the offset, never the window's own rect --
+        // but a window INSIDE the panned plane moves with it
+        db.transact(_, [[embed, ui.board.viewport(), point(5.0, 7.0)]])
+        demo.morph.embeds(rows2, b, point(-10.0, -20.0), 0, [b])
+        test.eq(rows2, [
+            [sub, 30.0, 30.0, 200.0, 160.0, 26.0, 24.0, 0]
+            [deep, 34.0, 32.0, 80.0, 60.0, 35.0, 33.0, 1]
+        ])
+        // the degraded embed: a self-embedding window is no row (seen
+        // initialized with the presented board, the assembly's ancestor
+        // walk), and a cycle past it contributes nothing further
+        uuid.now(cyc)
+        db.transact(_, [
+            [cyc, ui.morph.view(), ui.board()]
+            [cyc, ui.morph.position(), point(12.0, 12.0)]
+            [cyc, ui.morph.size(), size(50.0, 50.0)]
+            [cyc, ui.morph.parent(), b]
+            [cyc, ui.morph.value(), b]
+        ])
+        demo.morph.embeds(rows3, b, point(-10.0, -20.0), 0, [b])
+        test.eq(rows3, [
+            [sub, 30.0, 30.0, 200.0, 160.0, 26.0, 24.0, 0]
+            [deep, 34.0, 32.0, 80.0, 60.0, 35.0, 33.0, 1]
+        ])
+    end
+)
+
+// The walk's fold over one board's candidate embeds: the list walk
+// behind demo.morph.embeds -- one row per spliced window, the sub-tree
+// recursed in place, the degraded and ill-formed skipped.
+demo.morph.embeds_rest(
+    db.id("01a25cda-0000-7000-8000-0000000000a4")
+    db.doc([
+        text.para([
+            "The embed walk's list fold: ",
+            text.code("demo.morph.embeds_rest(rows, kids, container, offset, depth, seen)"),
+            " consumes the candidate embeds one head at a time -- ",
+            text.code("list.cons"),
+            " decomposes, a cyclic-degraded target (already on seen) or an ill-formed embed (position or size absent) contributes nothing, and a spliced embed contributes its row, recurses into its sub-board at depth + 1, and continues on the rest. Internal to ",
+            text.link(demo.morph.embeds()),
+            "'s contract -- callers pass its enumeration; see that entry for the row shape and the mirror cases."
+        ])
+    ])
+    db.schema(predicate())
+
+    [rows, kids, container, offset, depth, seen]::
+        try kids = []
+        then rows = []
+        else
+            list.cons(kids, e, rest)
+            try db.datom(ui.morph.value(e, target))
+                , db.datom(ui.morph.position(e, point(px, py)))
+                , db.datom(ui.morph.size(e, size(w, h)))
+                , try list.member(target, seen)
+                  then fail()
+                  else ok()
+                  end
+            then
+                list.cons(seen2, target, seen)
+                ui.view.param.of(point(vx, vy), e, ui.board.viewport())
+                point(ox, oy) = offset
+                nx = ox + px + 1.0 - vx
+                ny = oy + py + 1.0 - vy
+                demo.morph.embeds(deeper, target, point(nx, ny), depth + 1, seen2)
+                demo.morph.embeds_rest(later, rest, container, offset, depth, seen)
+                list.append(with_kids, [[target, ox + px, oy + py, w, h, nx, ny, depth]], deeper)
+                list.append(rows, with_kids, later)
+            else demo.morph.embeds_rest(rows, rest, container, offset, depth, seen)
+            end
+        end
+    end
+
+    test()::
+        // the fold's skip arms, pinned through the head entry's tests --
+        // this attr pins the empty-kids arm and one skip directly
+        uuid.now(x)
+        demo.morph.embeds_rest(rows, [], x, point(0.0, 0.0), 0, [x])
+        test.eq(rows, [])
+        uuid.now(t)
+        uuid.now(win)
+        db.transact(_, [
+            [win, ui.morph.view(), ui.board()]
+            [win, ui.morph.position(), point(1.0, 1.0)]
+            [win, ui.morph.size(), size(10.0, 10.0)]
+            [win, ui.morph.parent(), x]
+            [win, ui.morph.value(), t]
+        ])
+        // the degraded arm: the target already on seen -- no row, no
+        // recursion, the rest consumed
+        demo.morph.embeds_rest(skipped, [win], x, point(0.0, 0.0), 0, [x, t])
+        test.eq(skipped, [])
+    end
+)
+
+// The target fold: deepest containing frame wins, first in walk order
+// breaks depth ties -- the release test's fold over the assembly's table,
+// mirrored row for row (ADR-0104 decision 4, ADR-0134).
+demo.morph.best(
+    db.id("01a25cda-0000-7000-8000-0000000000a3")
+    db.doc([
+        text.para([
+            "The drop-target fold: ",
+            text.code("demo.morph.best(best, rows, pt, acc)"),
+            " binds best to the row of ",
+            text.code("demo.morph.embeds"),
+            " whose rect contains pt -- half-open, the top-left decides -- at the greatest depth, the FIRST row of that depth in walk order when rows tie: the fold carries the best-so-far and replaces only on strictly deeper, exactly the driver's fold over its release table, so put and the drag cannot disagree on which window receives a drop. A recursive fold, not a sort: sorting by depth would re-order depth ties by entity id, which diverges from table order across disjoint subtrees. No containing row: best binds the empty list -- the caller's zero-delta case. Callers pass the empty list as acc."
+        ])
+    ])
+    db.schema(predicate())
+
+    [best, rows, pt, acc]::
+        try rows = []
+        then best = acc
+        else
+            list.cons(rows, row, rest)
+            point(x, y) = pt
+            [_, rx, ry, w, h, _, _, depth] = row
+            try x >= rx, x < rx + w, y >= ry, y < ry + h
+            then try acc = []
+                 then demo.morph.best(best, rest, pt, row)
+                 else
+                     [_, _, _, _, _, _, _, accd] = acc
+                     try depth > accd
+                     then demo.morph.best(best, rest, pt, row)
+                     else demo.morph.best(best, rest, pt, acc)
+                     end
+                 end
+            else demo.morph.best(best, rest, pt, acc)
+            end
+        end
+    end
+
+    test()::
+        uuid.now(a)
+        uuid.now(b)
+        uuid.now(c)
+        // nothing containing: the empty list
+        demo.morph.best(hit, [], point(5.0, 5.0), [])
+        test.eq([], hit)
+        demo.morph.best(
+            miss,
+            [[a, 0.0, 0.0, 4.0, 4.0, 1.0, 1.0, 0]],
+            point(5.0, 5.0),
+            []
+        )
+        test.eq([], miss)
+        // the half-open top-left test: the boundary column is outside
+        demo.morph.best(
+            edge,
+            [[a, 0.0, 0.0, 4.0, 4.0, 1.0, 1.0, 0]],
+            point(4.0, 2.0),
+            []
+        )
+        test.eq([], edge)
+        // deepest wins: the outer window and the nested one both contain
+        // the point, the nested row takes it
+        demo.morph.best(
+            deep_hit,
+            [
+                [a, 0.0, 0.0, 10.0, 10.0, 1.0, 1.0, 0]
+                [b, 2.0, 2.0, 4.0, 4.0, 3.0, 3.0, 1]
+            ],
+            point(5.0, 5.0),
+            []
+        )
+        test.eq(deep_hit, [b, 2.0, 2.0, 4.0, 4.0, 3.0, 3.0, 1])
+        // the depth tie keeps the first row in walk order
+        demo.morph.best(
+            tied,
+            [
+                [a, 0.0, 0.0, 10.0, 10.0, 0.0, 0.0, 1]
+                [b, 2.0, 2.0, 10.0, 10.0, 0.0, 0.0, 1]
+                [c, 20.0, 20.0, 10.0, 10.0, 0.0, 0.0, 2]
+            ],
+            point(5.0, 5.0),
+            []
+        )
+        test.eq(tied, [a, 0.0, 0.0, 10.0, 10.0, 0.0, 0.0, 1])
+    end
+)
+
 // Refs: adr/0009-explicit-retraction.md (ADR-0009)
 //   adr/0070-interaction-modes.md (ADR-0070)
+//   adr/0133-inspector-actions-across-embeds.md (ADR-0133)
+//   adr/0134-put-as-the-drop-twin.md (ADR-0134)
 demo.morph.pickup(
     db.id("01a2400a-0000-7000-8000-0000000000d5")
     db.doc([
@@ -1359,13 +1810,13 @@ demo.morph.pickup(
             text.code("demo.morph.pickup(morph)"),
             " flips the morph's ",
             text.code("ui.morph.parent"),
-            " between the presenting screen and the board it presents, converting the position across the flip so the morph does not jump -- board = screen + ",
+            " between the presenting screen and a presented board, converting the position across the flip so the morph does not jump -- root = position + the chain offset, board = screen + ",
             text.code("ui.screen.origin"),
-            " and back. Direction reads off the current parent: a screen-parented morph (the parent carries ",
+            " and back. Direction reads off the current parent. A screen-parented morph (the parent carries ",
             text.code("ui.screen.board"),
-            ") lands on that board; a board-parented morph mounts on the presenting screen (",
-            text.code("ui.screen.of"),
-            "). An entity on no presented plane vetoes -- the command fails, the silent decline. Unchanged values write nothing -- a zero origin makes the converted position equal the stored one, and writing it anyway would net the same-EAV retract/assert pair to absence (the position would vanish; the no-op suppression every writer carries) -- so the batch probes the computed position against the checkout before carrying it. The palette's select half executes it; the button's label reads the direction."
+            ") is PUT -- the drop gesture's twin (ADR-0134): the presented board's embed tree is walked from stored geometry (demo.morph.embeds, the frame rects the assembly's release table carries), the deepest window whose root rect contains the selection's stored top-left receives the morph through ",
+            text.code("ui.morph.mount"),
+            " -- the batch the writer's own clause, the point converted down the target's chain -- and a walk that finds nothing lands on the base board at position + origin, exactly the pre-embed put. A board-parented morph is PICK -- it mounts on the presenting screen through the outward walk (demo.morph.presenting, ADR-0133), the chain offset converting the stored position to root coordinates, so a base-board source converts across the origin as always and a sub-board source lifts out of its embed without jumping. An entity on no presented plane vetoes -- the command fails, the silent decline (the outward walk's seen guard stops where the assembly's ancestor walk degrades, so an unpresented cyclic chain declines too). Unchanged values write nothing -- a zero origin makes the converted position equal the stored one, and writing it anyway would net the same-EAV retract/assert pair to absence (the position would vanish; the no-op suppression every writer carries) -- pick probes the computed position against the checkout before carrying it, and put's suppression rides mount's own batch. The palette's select half executes it; the button's label reads the direction (put from the screen, pick from the board), and the label stamps the dispatch tag -- the dispatch carries both spellings of the one action."
         ])
     ])
     db.schema(db.command())
@@ -1373,51 +1824,64 @@ demo.morph.pickup(
 
     db.command.batch(batch, morph)::
         db.pull(morph, [ui.morph.parent(parent), ui.morph.position(point(x, y))])
-        try db.datom(ui.screen.board(parent, b))
+        try db.datom(ui.screen.board(parent, base))
         then
+            // PUT: the drop gesture's twin (ADR-0134). The presented
+            // board's embed tree walked from stored geometry; the
+            // selection's stored top-left is the probe point (a
+            // screen-parented morph's position IS root coordinates -- the
+            // chrome has no presented-board chain); the deepest window
+            // under it receives the morph at the point converted down the
+            // target's chain, the batch ui.morph.mount's own clause -- one
+            // writer, one truth. Nothing under it: the base board at
+            // position + origin, exactly the pre-embed put.
             db.datom(ui.screen.origin(parent, point(ox, oy)))
-            list.append(
-                rep,
-                [
-                    [db.op.retract(), morph, ui.morph.parent(), parent]
-                    [db.op.assert(), morph, ui.morph.parent(), b]
-                ],
-                []
-            )
-            try db.datom(ui.morph.position(morph, point(x + ox, y + oy)))
-            then batch = rep
+            demo.morph.embeds(rows, base, point(-ox, -oy), 0, [base])
+            demo.morph.best(hit, rows, point(x, y), [])
+            try hit = []
+            then
+                tx = base
+                nx = x + ox
+                ny = y + oy
             else
-                list.append(
-                    batch,
-                    rep,
-                    [
-                        [db.op.retract(), morph, ui.morph.position(), point(x, y)]
-                        [db.op.assert(), morph, ui.morph.position(), point(x + ox, y + oy)]
-                    ]
-                )
+                [tx, _, _, _, _, offx, offy, _] = hit
+                nx = x - offx
+                ny = y - offy
             end
+            db.datom(db.command.batch(ui.morph.mount(), mclause))
+            apply([batch, morph, tx, point(nx, ny)], mclause)
         else
-            ui.screen.of(s, parent)
-            db.datom(ui.screen.origin(s, point(ox, oy)))
-            list.append(
-                rep,
-                [
-                    [db.op.retract(), morph, ui.morph.parent(), parent]
-                    [db.op.assert(), morph, ui.morph.parent(), s]
-                ],
-                []
-            )
-            try db.datom(ui.morph.position(morph, point(x - ox, y - oy)))
-            then batch = rep
-            else
+            // PICK: the presenting plane through the outward walk
+            // (ADR-0133). The chain offset converts the stored position to
+            // root coordinates: a base-board source converts exactly as
+            // the ui.screen.of walk did (offset -origin), a sub-board
+            // source lifts through the embed chain without jumping. An
+            // entity on no presented plane declines: the walk fails, the
+            // command fails, absence never a throw.
+            try list.first([s, off], [[s, off] for demo.morph.presenting(s, off, parent, [])])
+            then
+                point(dx, dy) = off
                 list.append(
-                    batch,
                     rep,
                     [
-                        [db.op.retract(), morph, ui.morph.position(), point(x, y)]
-                        [db.op.assert(), morph, ui.morph.position(), point(x - ox, y - oy)]
-                    ]
+                        [db.op.retract(), morph, ui.morph.parent(), parent]
+                        [db.op.assert(), morph, ui.morph.parent(), s]
+                    ],
+                    []
                 )
+                try db.datom(ui.morph.position(morph, point(x + dx, y + dy)))
+                then batch = rep
+                else
+                    list.append(
+                        batch,
+                        rep,
+                        [
+                            [db.op.retract(), morph, ui.morph.position(), point(x, y)]
+                            [db.op.assert(), morph, ui.morph.position(), point(x + dx, y + dy)]
+                        ]
+                    )
+                end
+            else fail()
             end
         end
     end
@@ -1462,6 +1926,114 @@ demo.morph.pickup(
         db.command.execute(_, demo.morph.pickup(m2))
         test.ok(db.datom(ui.morph.parent(m2, b)))
         test.ok(db.datom(ui.morph.position(m2, point(48.0, 40.0))))
+        // the nested-board fixture (ADR-0133): the presented board embeds
+        // a sub-board; a morph on the sub-board lifts to the screen
+        // through the embed chain -- root = position + O(sub), O(sub) =
+        // -origin + frame position + the border inset, the viewport at its
+        // declared default -- so the lift does not jump
+        uuid.now(subp)
+        uuid.now(innerp)
+        uuid.now(embedp)
+        db.transact(_, [
+            [innerp, ui.morph.view(), demo.shape()]
+            [innerp, ui.morph.position(), point(150.0, 100.0)]
+            [innerp, ui.morph.size(), size(40.0, 30.0)]
+            [innerp, ui.morph.parent(), subp]
+            [innerp, ui.morph.value(), "nested"]
+            [embedp, ui.morph.view(), ui.board()]
+            [embedp, ui.morph.position(), point(40.0, 50.0)]
+            [embedp, ui.morph.size(), size(200.0, 160.0)]
+            [embedp, ui.morph.parent(), b]
+            [embedp, ui.morph.value(), subp]
+        ])
+        db.command.execute(_, demo.morph.pickup(innerp))
+        test.ok(db.datom(ui.morph.parent(innerp, s)))
+        test.ok(db.datom(ui.morph.position(innerp, point(191.0, 151.0))))
+        // the drop twin (ADR-0134): the embed window sits under the
+        // lifted morph's stored position, so put rides the target rule
+        // back down the chain -- the same point in the sub-board's
+        // coordinates, the round trip exact, the visual position never
+        // jumping
+        db.command.execute(_, demo.morph.pickup(innerp))
+        test.ok(db.datom(ui.morph.parent(innerp, subp)))
+        test.ok(db.datom(ui.morph.position(innerp, point(150.0, 100.0))))
+        // the zero-delta case: nothing under the selection lands on the
+        // base board at position + origin -- here the origin is zero, so
+        // the converted position equals the stored one and the parent
+        // flip carries alone (mount's own suppression)
+        db.command.execute(_, demo.morph.pickup(innerp))
+        db.retract(_, [[innerp, ui.morph.position(), point(191.0, 151.0)]])
+        db.transact(_, [[innerp, ui.morph.position(), point(10.0, 10.0)]])
+        db.command.execute(_, demo.morph.pickup(innerp))
+        test.ok(db.datom(ui.morph.parent(innerp, b)))
+        test.ok(db.datom(ui.morph.position(innerp, point(10.0, 10.0))))
+        // a non-zero origin rides the base-board landing: the put point
+        // plus the origin, the drag's conversion mirrored
+        db.command.execute(_, demo.morph.pickup(innerp))
+        db.retract(_, [
+            [s, ui.screen.origin(), point(0.0, 0.0)]
+            [innerp, ui.morph.position(), point(10.0, 10.0)]
+        ])
+        db.transact(_, [
+            [s, ui.screen.origin(), point(7.0, 9.0)]
+            [innerp, ui.morph.position(), point(20.0, 30.0)]
+        ])
+        db.command.execute(_, demo.morph.pickup(innerp))
+        test.ok(db.datom(ui.morph.parent(innerp, b)))
+        test.ok(db.datom(ui.morph.position(innerp, point(27.0, 39.0))))
+        // the cycle exhibit: the rig for the decline pin and the
+        // degraded-window pin below -- an unpresented chain declines (the
+        // walk's seen guard stops where the assembly's ancestor walk
+        // degrades, the command fails, absence never a throw)
+        uuid.now(cyc_a)
+        uuid.now(cyc_b)
+        uuid.now(cyc_ea)
+        uuid.now(cyc_eb)
+        uuid.now(victim)
+        db.transact(_, [
+            [cyc_ea, ui.morph.view(), ui.board()]
+            [cyc_ea, ui.morph.position(), point(0.0, 0.0)]
+            [cyc_ea, ui.morph.size(), size(40.0, 40.0)]
+            [cyc_ea, ui.morph.parent(), cyc_a]
+            [cyc_ea, ui.morph.value(), cyc_b]
+            [cyc_eb, ui.morph.view(), ui.board()]
+            [cyc_eb, ui.morph.position(), point(0.0, 0.0)]
+            [cyc_eb, ui.morph.size(), size(40.0, 40.0)]
+            [cyc_eb, ui.morph.parent(), cyc_b]
+            [cyc_eb, ui.morph.value(), cyc_a]
+            [victim, ui.morph.view(), demo.shape()]
+            [victim, ui.morph.position(), point(1.0, 1.0)]
+            [victim, ui.morph.size(), size(10.0, 10.0)]
+            [victim, ui.morph.parent(), cyc_a]
+            [victim, ui.morph.value(), "cyclic"]
+        ])
+        test.fail(db.command.execute(_, demo.morph.pickup(victim)))
+        // the degraded window is no target: the screen presents cyc_a,
+        // whose window embeds cyc_b, whose window embeds cyc_a -- the
+        // inner window degrades (no plane, no row in the walk, exactly as
+        // in no release table), so a put whose point falls inside it
+        // lands on the OUTER window's board
+        db.retract(_, [
+            [s, ui.screen.board(), b]
+            [s, ui.screen.origin(), point(7.0, 9.0)]
+            [cyc_ea, ui.morph.size(), size(40.0, 40.0)]
+            [cyc_eb, ui.morph.position(), point(0.0, 0.0)]
+            [cyc_eb, ui.morph.size(), size(40.0, 40.0)]
+            [victim, ui.morph.parent(), cyc_a]
+            [victim, ui.morph.position(), point(1.0, 1.0)]
+        ])
+        db.transact(_, [
+            [s, ui.screen.board(), cyc_a]
+            [s, ui.screen.origin(), point(0.0, 0.0)]
+            [cyc_ea, ui.morph.size(), size(100.0, 100.0)]
+            [cyc_eb, ui.morph.position(), point(10.0, 10.0)]
+            [cyc_eb, ui.morph.size(), size(50.0, 50.0)]
+            [victim, ui.morph.parent(), s]
+            [victim, ui.morph.position(), point(20.0, 20.0)]
+        ])
+        db.command.execute(_, demo.morph.pickup(victim))
+        test.ok(db.datom(ui.morph.parent(victim, cyc_b)))
+        test.ok(db.datom(ui.morph.position(victim, point(19.0, 19.0))))
     end
 )
 
@@ -1969,7 +2541,7 @@ demo.inspector(
             text.code("ui.morph.position"),
             " (the pan gesture's shape). A press-release on the band moves nothing and navigates nowhere -- a title-bar click. The buttons capture only the click, the frame's subtree union carrying the press, so the click commits to the frame -- and retargets (ADR-0127) to the deepest click-capturing section under it containing the release point: the pressed button, its tag riding (ADR-0126). The dispatch (",
             text.link(demo.inspector.dispatch()),
-            ") is unification, not geometry: one clause per tag -- browse, select, home, back, fwd, value, entity, edit, view as, pick, copy, close -- the presets' labels the single statement of each button's extent; a disabled button's region no-ops because its card is captureless and the retarget finds nothing, a stale control's clause no-ops on its headline read."
+            ") is unification, not geometry: one clause per tag -- browse, select, home, back, fwd, value, entity, edit, view as, pick, put, copy, close -- the presets' labels the single statement of each button's extent (pick and put the one pickup action's two painted tags); a disabled button's region no-ops because its card is captureless and the retarget finds nothing, a stale control's clause no-ops on its headline read."
         ])
     ])
     db.schema(ui.view())
@@ -2209,6 +2781,12 @@ demo.inspector(
     end
 
     test("pick and put re-parent across the origin")::
+        // the painted tags, both legs: the button's label reads the
+        // selection's parent, and the label is the tag (ADR-0126) -- the
+        // board-parented selection paints "pick", the screen-parented one
+        // paints "put". Delivering the tag the button would really paint
+        // is the point: a synthetic "pick" on the return leg would bypass
+        // the dispatch clause the real retargeted click carries.
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
         test.deliver(insp, ui.event.click(_, "select"))
         db.command.execute(_, ui.screen.select(screen, shape))
@@ -2217,7 +2795,16 @@ demo.inspector(
         test.eq(mounted_on, screen)
         db.datom(ui.morph.position(shape, mounted_at))
         test.eq(mounted_at, point(100.0, 100.0))
-        test.deliver(insp, ui.event.click(_, "pick"))
+        // the paint side pins too: the action row's first button now
+        // reads "put" -- the label the return click will carry
+        db.datom(ui.view.render(demo.inspector(), rclause))
+        apply([tree, insp], rclause)
+        ui.section(_, kids) = tree
+        kids = [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, put_row, _, _]
+        ui.section(_, put_kids) = put_row
+        put_kids = [_, put_text]
+        ui.text(_, "put") = put_text
+        test.deliver(insp, ui.event.click(_, "put"))
         db.datom(ui.morph.parent(shape, grounded_on))
         test.eq(grounded_on, elsewhere)
         db.datom(ui.morph.position(shape, grounded_at))

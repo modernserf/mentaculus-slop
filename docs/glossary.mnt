@@ -16522,7 +16522,7 @@ ui.screen.of(
         ])
         text.para([
             "Single-solution under the presentation model: exactly one screen presents at a time",
-            ", so the walk yields one screen; multi-screen presentation reopens this clause. An entity on no presented plane -- an unpresented board, an orphan -- fails: absence, never a throw. Effectful callers (view handlers) rest on the single-solution reading: every solution's writes would commit."
+            ", so the walk yields one screen; multi-screen presentation reopens this clause. An entity on no presented plane -- an unpresented board, an orphan -- fails: absence, never a throw. Effectful callers (view handlers) rest on the single-solution reading: every solution's writes would commit. The walk is structural only -- a sub-board presented through an embed is on no presented plane by this reading; the actions that climb outward through presentation (the demo palette's pick and copy) run their own walk, not this clause."
         ])
     ])
     db.schema(predicate())

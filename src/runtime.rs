@@ -2967,6 +2967,7 @@ pub(crate) fn render_screen(
 }
 
 #[cfg(test)]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::emit::expect;
@@ -6432,6 +6433,121 @@ mod tests {
         );
     }
 
+    #[test]
+    fn put_clicks_through_the_painted_tag_in_both_modes() {
+        // The section-tags migration's lesson, pinned: a dispatch keyed on
+        // painted state needs at least one test that goes through the
+        // paint. The pickup button's label reads the selection's parent
+        // (demo.inspector.morph_half), the label stamps the tag (ADR-0126),
+        // and the retargeted click carries it (ADR-0127) — so the SAME
+        // pixels at the SAME button dispatch both tags: "pick" while the
+        // selection is board-parented, "put" once it is screen-parented.
+        // Both legs ride the compositor's real press/release path — not
+        // test.deliver, and not a synthetic tagged click (click_chrome
+        // hands the handler its tag; only the retargeted click proves the
+        // paint agrees with the dispatch). The round trip runs in select
+        // mode and again in browse (the actions are mode-free, ADR-0085).
+        let (mut d, seed, ids) = select_mode_fixture();
+        let graphics = seed.graphics_board;
+        arm_select_mode(&mut d, &seed);
+        press_select_shape_a(&mut d, &seed);
+
+        // The pick leg: the button at chrome-local (28, 246) — the chrome
+        // at (336, 8) — paints "pick" for the board-parented selection.
+        let click_at = |d: &mut Driver, x: f64, y: f64| -> render::Event {
+            let mut comp = Compositor::new();
+            comp.apply_log(d.log());
+            comp.pointer_down(render::Point::new(x, y));
+            comp.pointer_up(render::Point::new(x, y));
+            comp.take_events()
+                .into_iter()
+                .find(|e| matches!(e.kind, EventKind::Click { .. }))
+                .expect("the palette click commits")
+        };
+        let pick = click_at(&mut d, 364.0, 254.0);
+        assert!(
+            matches!(&pick.kind, EventKind::Click { tag: Some(t), .. } if t == "pick"),
+            "the board-parented selection paints pick: {:?}",
+            pick.kind
+        );
+        d.deliver(&pick).expect("delivery").delivered_or_panic();
+        d.render().expect("render");
+        let parent = d
+            .machine
+            .checkout
+            .attr_values(seed.shape_a, ids.morph_parent)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v));
+        assert_eq!(parent, Some(seed.screen), "pick mounted on the screen");
+
+        // The put leg: same pixels, the label now painted "put" — the
+        // dispatch's put clause executes the same pickup, landing back on
+        // the presented board (the pan is at the origin, so the stored
+        // position round-trips exactly).
+        let put = click_at(&mut d, 364.0, 254.0);
+        assert!(
+            matches!(&put.kind, EventKind::Click { tag: Some(t), .. } if t == "put"),
+            "the screen-parented selection paints put: {:?}",
+            put.kind
+        );
+        d.deliver(&put).expect("delivery").delivered_or_panic();
+        d.render().expect("render");
+        let parent = d
+            .machine
+            .checkout
+            .attr_values(seed.shape_a, ids.morph_parent)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v));
+        let pos = shape_position(&d, &ids, seed.shape_a);
+        assert_eq!(parent, Some(graphics), "put landed on the presented board");
+        assert_eq!(pos, (240.0, 24.0), "the position round-trips");
+
+        // Browse: the stale selection stays a standing target (ADR-0085);
+        // the same two-leg round trip dispatches through the paint with no
+        // mode standing.
+        click_chrome(&mut d, &seed, "browse");
+        let pick = click_at(&mut d, 364.0, 254.0);
+        assert!(
+            matches!(&pick.kind, EventKind::Click { tag: Some(t), .. } if t == "pick"),
+            "browse paints pick for the board-parented selection: {:?}",
+            pick.kind
+        );
+        d.deliver(&pick).expect("delivery").delivered_or_panic();
+        d.render().expect("render");
+        let parent = d
+            .machine
+            .checkout
+            .attr_values(seed.shape_a, ids.morph_parent)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v));
+        assert_eq!(
+            parent,
+            Some(seed.screen),
+            "browse pick mounted on the screen"
+        );
+        let put = click_at(&mut d, 364.0, 254.0);
+        assert!(
+            matches!(&put.kind, EventKind::Click { tag: Some(t), .. } if t == "put"),
+            "browse paints put for the screen-parented selection: {:?}",
+            put.kind
+        );
+        d.deliver(&put).expect("delivery").delivered_or_panic();
+        d.render().expect("render");
+        let parent = d
+            .machine
+            .checkout
+            .attr_values(seed.shape_a, ids.morph_parent)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v));
+        let pos = shape_position(&d, &ids, seed.shape_a);
+        assert_eq!(parent, Some(graphics), "browse put landed on the board");
+        assert_eq!(pos, (240.0, 24.0), "the browse position round-trips");
+    }
+
     /// The select-mode tests' position read: the morph's stored point.
     fn shape_position(d: &Driver, ids: &Ids, morph: uuid::Uuid) -> (f64, f64) {
         let v = d
@@ -7185,6 +7301,128 @@ mod tests {
     }
 
     #[test]
+    fn put_follows_the_drop_rule_through_the_dispatch() {
+        // ADR-0134: put is the drop gesture's twin. The palette verb's
+        // target rule walks the presented board's embed tree from stored
+        // geometry — the same rects the release test's table carries — so
+        // a put whose selection sits over the window re-parents inward
+        // with the position converted down the target's chain, and a put
+        // with nothing under it lands on the base board exactly as the
+        // pre-embed put did. Through the real dispatch: the click's "put"
+        // tag (the painted label, ADR-0126) rides into demo.morph.pickup.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        let (embed, sub, inner) = embed_rig(&mut d);
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let select = id(&d.machine, "ui.screen.mode.select").expect("ident");
+        let host = {
+            let p = d
+                .machine
+                .checkout
+                .attr_values(embed, ids.morph_parent)
+                .into_iter()
+                .next()
+                .expect("the embed's parent");
+            ref_of(&p)
+        };
+        d.machine
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    screen,
+                    ids.screen_mode,
+                    Value::box_(select, Vec::new()),
+                )],
+                Value::string("test: select mode".into()),
+            )
+            .expect("the mode set");
+        d.render().expect("render");
+        let parent = |d: &Driver, m: uuid::Uuid| -> uuid::Uuid {
+            let v = d
+                .machine
+                .checkout
+                .attr_values(m, ids.morph_parent)
+                .into_iter()
+                .next()
+                .expect("parent");
+            ref_of(&v)
+        };
+        let pos = |d: &Driver, m: uuid::Uuid| -> (f64, f64) {
+            let v = d
+                .machine
+                .checkout
+                .attr_values(m, ids.morph_position)
+                .into_iter()
+                .next()
+                .expect("position");
+            stored_pair(&ids, &v).expect("a point")
+        };
+
+        // Select the inner morph (press-select recurses into embeds), then
+        // pick: the lift mounts it on the screen at the root point through
+        // the chain — the machinery's own numbers: O(sub) = (21, 21), so
+        // sub-board (150, 100) lands at root (171, 121).
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let sub_frame = d.frame_of[&inner];
+        let hit = comp.pointer_down(render::Point::new(176.0, 126.0));
+        assert_eq!(hit, Some(sub_frame), "the body press grabs the sub-frame");
+        d.deliver(&comp.take_events()[0])
+            .expect("delivery")
+            .delivered_or_panic();
+        assert_eq!(selected_of(&mut d), Some(inner), "the press selects");
+        d.render().expect("render");
+        click_chrome(&mut d, &seed, "pick");
+        assert_eq!(parent(&d, inner), screen, "pick lifted to the screen");
+        assert_eq!(
+            pos(&d, inner),
+            (171.0, 121.0),
+            "converted through the chain"
+        );
+
+        // Put: the selection's stored top-left (171, 121) sits inside the
+        // window's root rect (20..180, 20..140) — the deepest frame under
+        // it is the embed, so the drop re-parents inward at the point
+        // converted back down the target's chain: the round trip is exact.
+        click_chrome(&mut d, &seed, "put");
+        assert_eq!(parent(&d, inner), sub, "put dropped onto the embed");
+        assert_eq!(pos(&d, inner), (150.0, 100.0), "converted down the chain");
+        d.render().expect("render");
+
+        // The zero-delta case: pick again, move the stored position
+        // outside the window (raw state write — the test stages the
+        // selection), and put: no frame contains (400, 300), so the base
+        // board takes it at position + origin, the origin at zero.
+        click_chrome(&mut d, &seed, "pick");
+        assert_eq!(parent(&d, inner), screen, "pick lifted again");
+        let old = d
+            .machine
+            .checkout
+            .attr_values(inner, ids.morph_position)
+            .into_iter()
+            .next()
+            .expect("position");
+        d.machine
+            .transact(
+                vec![
+                    (crate::db::Op::Retract, inner, ids.morph_position, old),
+                    (
+                        crate::db::Op::Assert,
+                        inner,
+                        ids.morph_position,
+                        geometry(ids.point, 400.0, 300.0),
+                    ),
+                ],
+                Value::string("test: stage the put point outside the window".into()),
+            )
+            .expect("the re-stage");
+        d.render().expect("render");
+        click_chrome(&mut d, &seed, "put");
+        assert_eq!(parent(&d, inner), host, "nothing under it: the base board");
+        assert_eq!(pos(&d, inner), (400.0, 300.0), "position + origin");
+    }
+
     fn the_cyclic_embed_degrades_to_the_bordered_card() {
         // ADR-0104 decision 6: A embeds B embeds A must not overflow — the
         // ancestor walk degrades the cyclic embed to the bordered empty
