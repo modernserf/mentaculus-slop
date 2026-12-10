@@ -1495,6 +1495,7 @@ mod tests {
                 capture: vec![],
                 children: vec![],
                 caret: None,
+                tag: None,
             },
         ));
         comp.apply(&crate::render::scene::Message::Draw {

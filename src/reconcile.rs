@@ -286,6 +286,9 @@ pub(crate) struct ShadowSection {
     /// The text caret (ADR-0053): protocol-final content, part of the
     /// section's own props — a caret-only change is one upsert.
     pub(crate) caret: Option<Caret>,
+    /// The section's tag (ADR-0126): protocol-final content like the
+    /// caret — a tag-only change is one upsert. Absent = untagged.
+    pub(crate) tag: Option<String>,
     /// Root-only (`ui.section.theme`): resolved slots; refreshed like any
     /// resource, riding `SetTheme`.
     pub(crate) theme: Option<ShadowRes>,
@@ -462,6 +465,13 @@ impl<'m> Resolver<'m> {
             Some(v) => Some(caret_of(m, &v, "ui.section.caret")?),
             None => None,
         };
+        // ADR-0126: the section's identity rides the props as ui.section.tag —
+        // an opaque string the compositor carries verbatim and the click
+        // commit reports. Absent = untagged, the default.
+        let tag = match prop(m, &props, "ui.section.tag")? {
+            Some(v) => Some(string_of(&v, "ui.section.tag")?),
+            None => None,
+        };
         let children = list_of(&items[1], "ui.section children")?;
         let mut out = ShadowSection {
             id: 0,
@@ -469,6 +479,7 @@ impl<'m> Resolver<'m> {
             size,
             capture,
             caret,
+            tag,
             theme: None,
             children: Vec::with_capacity(children.len()),
         };
@@ -1149,6 +1160,7 @@ impl<'a> Walk<'a> {
                     || new.size != p.size
                     || new.capture != p.capture
                     || new.caret != p.caret
+                    || new.tag != p.tag
             }
             None => true,
         };
@@ -1161,6 +1173,7 @@ impl<'a> Walk<'a> {
                 capture: new.capture.clone(),
                 children: new_ids.clone(),
                 caret: new.caret,
+                tag: new.tag.clone(),
             }));
         } else if reorder {
             self.msgs.push(Message::ReorderChildren {

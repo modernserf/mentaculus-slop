@@ -470,12 +470,14 @@ pub unsafe extern "C" fn ment_deliver_batch(
     for ev in events {
         match session.driver.deliver(&ev) {
             Ok(Delivery::Dropped) => outcomes.push(format!(
-                "view runtime: event at section {} dropped (no owning frame or no handler)\n",
-                ev.section
+                "view runtime: event at section {} ({}) dropped (no owning frame or no handler)\n",
+                ev.section,
+                ev.kind.ident()
             )),
             Ok(Delivery::Delivered(n)) => outcomes.push(format!(
-                "view runtime: event at section {} delivered ({} solution{})\n",
+                "view runtime: event at section {} ({}) delivered ({} solution{})\n",
                 ev.section,
+                ev.kind.ident(),
                 n,
                 if n == 1 { "" } else { "s" }
             )),

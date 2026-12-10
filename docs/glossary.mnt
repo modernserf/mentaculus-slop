@@ -3517,61 +3517,10 @@ db.entity.editor.drag(
     end
 )
 
-// Refs: adr/0102-button-presets.md (ADR-0102); adr/0079-view-local-layout.md (ADR-0079)
-db.entity.editor.bar(
-    db.id("01a24882-9b92-77be-90bb-31253577cdd6")
-    db.doc([
-        text.para([
-            "The bar's dispatch, computed: ",
-            text.code("db.entity.editor.bar(out, morph, pt)"),
-            " -- out the button the click lands on: ",
-            text.code("\"add\""),
-            " / ",
-            text.code("\"save\""),
-            " / ",
-            text.code("\"reset\""),
-            " -- three equal-width buttons across the bar band (the frame's bottom 24 pixels, 8-pixel gutters, 4-pixel gaps), the region test the render's layout formula, the chrome three ",
-            text.link(ui.button.mini()),
-            " presets mounted at the formula's positions (",
-            "the computed widths the stretch question's customer until ",
-            "absorbs it). Pure."
-        ])
-    ])
-    db.schema(predicate())
-
-    [out, morph, ui.position(px, py)]::
-        db.datom(ui.morph.size(morph, size(w, hh)))
-        bar_y = hh - 24.0
-        try py < bar_y
-        then fail()
-        else
-            dw = w - 16.0
-        third = dw / 3.0
-            try px < 8.0 + third
-            then out = "add"
-            else try px < 8.0 + third * 2.0 + 4.0
-                 then out = "save"
-                 else out = "reset"
-                 end
-            end
-        end
-    end
-
-    test()::
-        uuid.now(e)
-        db.transact(_, [[e, ui.morph.size(), size(320.0, 124.0)]])
-        db.entity.editor.bar(b1, e, ui.position(30.0, 112.0))
-        test.eq(b1, "add")
-        db.entity.editor.bar(b2, e, ui.position(150.0, 112.0))
-        test.eq(b2, "save")
-        db.entity.editor.bar(b3, e, ui.position(280.0, 112.0))
-        test.eq(b3, "reset")
-        // above the bar: no button
-        test.fail(db.entity.editor.bar(_, e, ui.position(150.0, 60.0)))
-    end
-)
-
 // Refs: adr/0103-input-presets.md (ADR-0103); adr/0082-basic-editors.md (ADR-0082)
+//   adr/0127-click-commit-retargeting.md (ADR-0127 -- the region formula
+//   retired: the bar's buttons stamp tags and the handle unifies them, the
+//   geometry no longer stated twice)
 db.entity.editor(
     db.id("01a24882-9b92-77be-90bb-312611c95c53")
     db.doc([
@@ -3657,16 +3606,19 @@ db.entity.editor(
             ui.button.position() => ui.position(8.0, 3.0)
             ui.button.width() => third
             ui.button.events() => ui.capture({ui.event.click()})
+            ui.button.tag() => "add"
         }, "add")
         ui.button.mini(save_sec, {
             ui.button.position() => ui.position(8.0 + third + 4.0, 3.0)
             ui.button.width() => third
             ui.button.events() => ui.capture({ui.event.click()})
+            ui.button.tag() => "save"
         }, "save")
         ui.button.mini(reset_sec, {
             ui.button.position() => ui.position(8.0 + third * 2.0 + 8.0, 3.0)
             ui.button.width() => third
             ui.button.events() => ui.capture({ui.event.click()})
+            ui.button.tag() => "reset"
         }, "reset")
         bar = ui.section(
             {
@@ -3717,46 +3669,41 @@ db.entity.editor(
     end
 
     ui.view.handle(morph, event)::
-        try event = ui.event.click(pt)
-        then
-            try db.entity.editor.bar(btn, morph, pt)
-            then
-                try btn = "add"
-                then db.command.execute(_, db.entity.editor.add(morph))
-                else try btn = "save"
-                     then
-                         catch(db.error(err)::
-                             db.command.execute(_, db.entity.editor.reject(morph, err))
-                         end, [db.command.execute(_, db.entity.editor.submit(morph))])
-                     else db.command.execute(_, db.entity.editor.reset(morph))
-                     end
-                end
-            else ok()
-            end
-        else try event = ui.event.pointer.down(pt)
+        try event = ui.event.click(_, "add")
+        then db.command.execute(_, db.entity.editor.add(morph))
+        else try event = ui.event.click(_, "save")
              then
-                 ui.focus(morph)
-                 db.entity.editor.rows.of(rows0, morph)
-                 ui.position(px, _) = pt
-                 try db.entity.editor.press([rows, focus], rows0, pt, px)
-                 then db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
-                 else ok()
-                 end
-             else try event = ui.event.pointer.move(pt)
-                  then
-                      db.entity.editor.rows.of(rows0, morph)
-                      ui.position(px2, _) = pt
-                      try db.entity.editor.drag([rows, focus], rows0, pt, px2)
-                      then db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
-                      else ok()
-                      end
-                  else try event = ui.event.key(text, mods)
+                 catch(db.error(err)::
+                     db.command.execute(_, db.entity.editor.reject(morph, err))
+                 end, [db.command.execute(_, db.entity.editor.submit(morph))])
+             else try event = ui.event.click(_, "reset")
+                  then db.command.execute(_, db.entity.editor.reset(morph))
+                  else try event = ui.event.pointer.down(pt)
                        then
-                           ui.view.param.of(f0, morph, db.entity.editor.focus())
+                           ui.focus(morph)
                            db.entity.editor.rows.of(rows0, morph)
-                           db.entity.editor.key([rows, focus], rows0, f0, text, mods)
-                           db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
-                       else ok()
+                           ui.position(px, _) = pt
+                           try db.entity.editor.press([rows, focus], rows0, pt, px)
+                           then db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
+                           else ok()
+                           end
+                       else try event = ui.event.pointer.move(pt)
+                            then
+                                db.entity.editor.rows.of(rows0, morph)
+                                ui.position(px2, _) = pt
+                                try db.entity.editor.drag([rows, focus], rows0, pt, px2)
+                                then db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
+                                else ok()
+                                end
+                            else try event = ui.event.key(text, mods)
+                                 then
+                                     ui.view.param.of(f0, morph, db.entity.editor.focus())
+                                     db.entity.editor.rows.of(rows0, morph)
+                                     db.entity.editor.key([rows, focus], rows0, f0, text, mods)
+                                     db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
+                                 else ok()
+                                 end
+                            end
                        end
                   end
              end
@@ -11176,6 +11123,23 @@ ui.button.events(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0126-section-tags.md (ADR-0126); adr/0102-button-presets.md (ADR-0102)
+ui.button.tag(
+    db.id("01a26f6f-a7e1-7000-8000-0000000000a2")
+    db.doc([
+        text.para([
+            "The button preset's identity: the tag string the card's section stamps as its ",
+            text.link(ui.section.tag()),
+            " prop -- the author-chosen dispatch name the click handler unifies against (",
+            text.code("ui.event.click(_, \"home\")"),
+            "). Optional, absent = untagged: a button that names nothing delivers the one-slot click, and the frame-addressed handlers read unchanged. The presets stamp the tag in both the enabled and disabled branches -- the tag is identity, stable across enable/disable -- and the disabled card still never commits a tagged click: no capture, no retarget target, the disabled convention enforced by routing (ADR-0127), not by the tag's absence."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+
 // Refs: adr/0069-body-headline-face-pairing.md (ADR-0069)
 ui.button.label.style(
     db.id("01a23cda-a70e-77e8-86b8-1998902d78b1")
@@ -11237,18 +11201,24 @@ ui.button.large(
         h = 30.0
         try map.get(ok(events), params, ui.button.events())
         then
-            props = {
+            props0 = {
                 ui.section.position() => pos
                 ui.section.size() => ui.size(w, h)
                 ui.section.capture() => events
             }
             st = ui.button.large.style()
         else
-            props = {
+            props0 = {
                 ui.section.position() => pos
                 ui.section.size() => ui.size(w, h)
             }
             st = ui.button.large.style.disabled()
+        end
+        try map.get(ok(tag), params, ui.button.tag())
+        then
+            map.put(props, props0, ui.section.tag(), tag)
+        else
+            props = props0
         end
         sec = ui.section(props, [
             ui.rect({
@@ -11353,18 +11323,24 @@ ui.button.mini(
         h = 18.0
         try map.get(ok(events), params, ui.button.events())
         then
-            props = {
+            props0 = {
                 ui.section.position() => pos
                 ui.section.size() => ui.size(w, h)
                 ui.section.capture() => events
             }
             st = ui.button.mini.style()
         else
-            props = {
+            props0 = {
                 ui.section.position() => pos
                 ui.section.size() => ui.size(w, h)
             }
             st = ui.button.mini.style.disabled()
+        end
+        try map.get(ok(tag), params, ui.button.tag())
+        then
+            map.put(props, props0, ui.section.tag(), tag)
+        else
+            props = props0
         end
         sec = ui.section(
             props,
@@ -11505,7 +11481,9 @@ ui.button.preset(
             text.link(ui.button.width()),
             " required, ",
             text.link(ui.button.events()),
-            " optional -- absent spells captureless-disabled -- plus member-specific keys such as the toggle's ",
+            " optional -- absent spells captureless-disabled -- ",
+            text.link(ui.button.tag()),
+            " optional -- the dispatch name the click handler unifies against (ADR-0126) -- plus member-specific keys such as the toggle's ",
             text.link(ui.button.toggled()),
             "), and the label string. The preset owns its height band and its chrome; the test attr pins the signature and the tree shape per member."
         ])
@@ -11591,12 +11569,19 @@ ui.button.toggle(
             rect_style = ui.button.mini.style.togglable()
             label_style = ui.button.label.style()
         end
+        props0 = {
+            ui.section.position() => pos
+            ui.section.size() => ui.size(w, h)
+            ui.section.capture() => ui.capture({ui.event.click()})
+        }
+        try map.get(ok(tag), params, ui.button.tag())
+        then
+            map.put(props, props0, ui.section.tag(), tag)
+        else
+            props = props0
+        end
         sec = ui.section(
-            {
-                ui.section.position() => pos
-                ui.section.size() => ui.size(w, h)
-                ui.section.capture() => ui.capture({ui.event.click()})
-            },
+            props,
             [
                 ui.rect({
                     ui.rect.position() => ui.position(0.0, 0.0)
@@ -12052,15 +12037,31 @@ ui.event.click(
             "A click: press and release inside one section, no movement threshold -- a grab that leaves and returns is still a click; drag semantics belong to the gesture machinery. The 0-item case is the capture-set member; the delivered value carries the point of the release in the owning frame's frame-local coordinates",
             "."
         ])
+        text.para([
+            "The click commit addresses the deepest click-capturing section within the grabber's subtree that contains the release point -- ADR-0127's retarget; none, the grabber (ADR-0052's grabber-addressed commit stays the back-compat floor). The delivered value is arity-overloaded by the source's tag (ADR-0126): an untagged section's click is the one-slot ",
+            text.code("ui.event.click(pt)"),
+            ", a tagged section's click the two-slot ",
+            text.code("ui.event.click(pt, tag)"),
+            " -- the tag verbatim off ",
+            text.link(ui.section.tag()),
+            ". The tag identifies, the point still addresses."
+        ])
     ])
     db.schema(ui.event())
     db.schema.extends(ui.event())
     db.shape([ui.position()])
+    db.shape([ui.position(), string()])
 
     test()::
         ui.event.click(pt) = ui.event.click(ui.position(3.0, 4.0))
         test.eq(pt, ui.position(3.0, 4.0))
         test.fail(ui.event.click(ui.position(3.0, 4.0)) = ui.event.click(ui.position(4.0, 3.0)))
+        // the tagged arity: the tag binds, the untagged value does not match
+        // the two-slot shape (ADR-0126's added slot, overloaded by arity)
+        ui.event.click(pt2, tag) = ui.event.click(ui.position(3.0, 4.0), "home")
+        test.eq(pt2, ui.position(3.0, 4.0))
+        test.eq(tag, "home")
+        test.fail(ui.event.click(ui.position(3.0, 4.0)) = ui.event.click(ui.position(3.0, 4.0), "home"))
     end
 )
 
@@ -14939,7 +14940,9 @@ ui.route.release(
             text.code("ui.event.click()"),
             " commits when the release lands inside the grabber's bounds -- the frame-local payload against the grabber's own accumulated origin and size -- and the grabber captures ",
             text.code("ui.event.click()"),
-            " -- a press-and-release on the spot is a click, not a move. Order is up, moved, click. Without a grab the release hit-tests for ",
+            " -- a press-and-release on the spot is a click, not a move. The commit addresses the deepest click-capturing section within the grabber's subtree that contains the release point -- ",
+            text.link(ui.route.release.click()),
+            ", ADR-0127's retarget; none, the grabber itself. Order is up, moved, click. Without a grab the release hit-tests for ",
             text.code("ui.event.pointer.up()"),
             " like a press. The grab always ends."
         ])
@@ -14988,7 +14991,8 @@ ui.route.release(
                 then
                     try ui.route.hit.captures(grabber, ui.event.click())
                     then
-                        click = [[gpath, ui.event.click(local)]]
+                        ui.route.release.click(click0, tree, gpath, local, point)
+                        click = click0
                     else
                         click = []
                     end
@@ -15067,6 +15071,152 @@ ui.route.release.moved(
         ui.section(fprops, _) = frame
         map.get(ok(ui.position(fx, fy)), fprops, ui.section.position())
         out = [[gpath, ui.event.moved(ui.position(fx + dx, fy + dy))]]
+    end
+)
+
+// Refs: adr/0127-click-commit-retargeting.md (ADR-0127)
+//   adr/0126-section-tags.md (ADR-0126)
+ui.route.release.click(
+    db.id("01a26f6f-a7e1-7000-8000-0000000000a3")
+    db.doc([
+        text.para([
+            "The click commit's retarget (",
+            text.link(ui.route.release()),
+            "): ",
+            text.code("ui.route.release.click(delivery, tree, gpath, local, point)"),
+            " holds with the one-item delivery when the release-inside gates hold (the caller checks them: the grabber's bounds contain the release point and the grabber captures ",
+            text.code("ui.event.click()"),
+            "). The delivery addresses the deepest click-capturing section within the grabber's subtree that contains the release point -- ",
+            text.link(ui.route.hit.walk()),
+            "'s candidates topmost-first, filtered to paths descending from the grabber's -- and builds the click through the target's tag: the two-slot ",
+            text.code("ui.event.click(local, tag)"),
+            " when the target carries ",
+            text.link(ui.section.tag()),
+            ", the one-slot ",
+            text.code("ui.event.click(local)"),
+            " when not (ADR-0126's arity overload). No target within the subtree: the grabber itself, untagged or tagged as it is -- the pre-retarget behavior, the back-compat floor. The payload stays frame-local: the target's owning frame is the grabber's own, so ",
+            text.code("local"),
+            " already names it (ADR-0111)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, tree, gpath, local, point]::
+        ui.route.at(subtree, tree, gpath)
+        ui.route.origin(gorigin, tree, gpath)
+        ui.position(ox, oy) = gorigin
+        ui.position(px, py) = point
+        // the release point in the subtree's own coordinates: the published
+        // hit scan runs there, topmost-first, capture-gated -- the
+        // compositor's rule restricted to the grabber's subtree
+        try ui.route.hit(spath, subtree, ui.position(px - ox, py - oy), ui.event.click())
+        then
+            list.append(rpath, gpath, spath)
+            ui.route.at(target, tree, rpath)
+            ui.section(tprops, _) = target
+            try map.get(ok(tag), tprops, ui.section.tag())
+            then out = [[rpath, ui.event.click(local, tag)]]
+            else out = [[rpath, ui.event.click(local)]]
+            end
+        else
+            // the subtree scan declines: the grabber itself, untagged or
+            // tagged as it is (the back-compat floor)
+            out = [[gpath, ui.event.click(local)]]
+        end
+    end
+
+    test()::
+        // a tagged button inside a capturing frame: the release over the
+        // button retargets -- the button's path, the tag riding
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(100.0, 100.0)
+            },
+            [
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(0.0, 0.0)
+                        ui.section.size() => ui.size(100.0, 100.0)
+                        ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                    },
+                    [
+                        ui.section(
+                            {
+                                ui.section.position() => ui.position(10.0, 10.0)
+                                ui.section.size() => ui.size(30.0, 18.0)
+                                ui.section.capture() => ui.capture({ui.event.click()})
+                                ui.section.tag() => "home"
+                            },
+                            []
+                        )
+                        ui.section(
+                            {
+                                ui.section.position() => ui.position(10.0, 32.0)
+                                ui.section.size() => ui.size(30.0, 18.0)
+                                ui.section.capture() => ui.capture({ui.event.click()})
+                            },
+                            []
+                        )
+                        ui.section(
+                            {
+                                ui.section.position() => ui.position(10.0, 54.0)
+                                ui.section.size() => ui.size(30.0, 18.0)
+                                ui.section.tag() => "ghost"
+                            },
+                            []
+                        )
+                    ]
+                )
+            ]
+        )
+        // the tagged button wins over the frame: the retargeted path, tag
+        // riding, payload frame-local (the frame is at (0, 0))
+        ui.route.release.click(d1, tree, [0], ui.position(20.0, 20.0), ui.position(20.0, 20.0))
+        d1 = [[[0, 0], ui.event.click(ui.position(20.0, 20.0), "home")]]
+        // the untagged button: the retarget finds it, one-slot click
+        ui.route.release.click(d2, tree, [0], ui.position(20.0, 40.0), ui.position(20.0, 40.0))
+        d2 = [[[0, 1], ui.event.click(ui.position(20.0, 40.0))]]
+        // the captureless tagged section (the disabled shape): the retarget
+        // finds nothing -- the click lands on the grabber untagged, the
+        // back-compat floor
+        ui.route.release.click(d3, tree, [0], ui.position(20.0, 60.0), ui.position(20.0, 60.0))
+        d3 = [[[0], ui.event.click(ui.position(20.0, 60.0))]]
+        // the frame's own empty area: same floor
+        ui.route.release.click(d4, tree, [0], ui.position(80.0, 80.0), ui.position(80.0, 80.0))
+        d4 = [[[0], ui.event.click(ui.position(80.0, 80.0))]]
+    end
+
+    test()::
+        // the subtree restriction: a sibling frame's tagged button is not a
+        // retarget target -- the scan cannot escape the grab
+        tree = ui.section(
+            {
+                ui.section.position() => ui.position(0.0, 0.0)
+                ui.section.size() => ui.size(200.0, 100.0)
+            },
+            [
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(0.0, 0.0)
+                        ui.section.size() => ui.size(100.0, 100.0)
+                        ui.section.capture() => ui.capture({ui.event.pointer.down()})
+                    },
+                    []
+                )
+                ui.section(
+                    {
+                        ui.section.position() => ui.position(100.0, 0.0)
+                        ui.section.size() => ui.size(30.0, 18.0)
+                        ui.section.capture() => ui.capture({ui.event.click()})
+                        ui.section.tag() => "other"
+                    },
+                    []
+                )
+            ]
+        )
+        ui.route.release.click(d5, tree, [0], ui.position(120.0, 8.0), ui.position(120.0, 8.0))
+        d5 = [[[0], ui.event.click(ui.position(120.0, 8.0))]]
     end
 )
 
@@ -16310,6 +16460,27 @@ ui.section(
     ])
     db.schema(db.schema())
     db.shape([map(), list.of(value())])
+)
+
+// Refs: adr/0126-section-tags.md (ADR-0126)
+ui.section.tag(
+    db.id("01a26f6f-a7e1-7000-8000-0000000000a1")
+    db.doc([
+        text.para([
+            "The tag of a ",
+            text.code("ui.section"),
+            " entity: an author-chosen identity string, carried verbatim -- the emitter decodes it onto the protocol section, the compositor never reads it, and the click commit reports it on the delivered event as the two-slot ",
+            text.code("ui.event.click(pt, tag)"),
+            " (ADR-0126's added slot). A section with no tag attr is untagged: its clicks deliver the one-slot ",
+            text.code("ui.event.click(pt)"),
+            ". Not unique -- the dispatch that unifies a tag runs inside one view's own subtree (ADR-0127's retarget), so collisions stay local. The presets stamp it through ",
+            text.link(ui.button.tag()),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
 )
 
 // Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)

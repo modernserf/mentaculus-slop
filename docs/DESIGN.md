@@ -239,6 +239,8 @@ Cross-cutting docs:
 - [0120 — Attr-headed datom patterns — `db.datom/1` and the attr-first reading](adr/0120-attr-headed-datom-patterns.md)
 - [0121 — Attr-pattern head validation — the compiled seam's attr table](adr/0121-attr-pattern-head-validation.md)
 - [0123 — Datom pull — `db.pull(entity, patterns)`, the row read](adr/0123-datom-pull.md)
+- [0126 - The section tag and the tagged click event](adr/0126-section-tags.md)
+- [0127 - The click commit retargets to the deepest click-capturing section](adr/0127-click-commit-retargeting.md)
 
 ## Open Questions
 

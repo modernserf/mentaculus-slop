@@ -93,6 +93,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         log.push(Message::Draw { section: 1, ops });
         log

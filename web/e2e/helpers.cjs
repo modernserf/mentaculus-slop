@@ -162,12 +162,13 @@ async function rectOf(page, ident, timeoutMs = 8000) {
   }
 }
 
-/// CSS px per logical px — the canvas paints at PAINT_SCALE (3) device px
-/// per logical px and scales to the CSS box.
+/// CSS px per logical px — the canvas paints at PAINT_SCALE (2) device px
+/// per logical px (client.js's constant; keep the two in step) and scales
+/// to the CSS box.
 async function pxPerLogical(page) {
   const box = await page.locator('#screen').boundingBox();
   const devW = await page.evaluate(() => document.getElementById('screen').width);
-  return { box, scale: box.width / (devW / 3) };
+  return { box, scale: box.width / (devW / 2) };
 }
 
 /// Clicks inside a morph by ident: the morph frame's canvas-relative rect

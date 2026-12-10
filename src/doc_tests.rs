@@ -553,7 +553,10 @@ fn event_use_source(ev: &crate::render::Event) -> String {
         EventKind::PointerDown(p) => format!("use(ui.event.pointer.down({}))", point(*p)),
         EventKind::PointerMove(p) => format!("use(ui.event.pointer.move({}))", point(*p)),
         EventKind::PointerUp(p) => format!("use(ui.event.pointer.up({}))", point(*p)),
-        EventKind::Click(p) => format!("use(ui.event.click({}))", point(*p)),
+        EventKind::Click { at, tag } => match tag {
+            None => format!("use(ui.event.click({}))", point(*at)),
+            Some(t) => format!("use(ui.event.click({}, {:?}))", point(*at), t),
+        },
         EventKind::Key { text, mods } => {
             let mods = mods
                 .iter()
@@ -1330,7 +1333,7 @@ fn glossary_entry_count() {
         .unwrap_or_else(|e| panic!("glossary.mnt failed to parse: {e:?}"));
     assert_eq!(
         entries.len(),
-        558,
+        560,
         "glossary entry count changed; update this test deliberately"
     );
 }

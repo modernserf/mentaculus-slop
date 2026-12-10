@@ -141,6 +141,7 @@ mod tests {
                 capture: vec!["ui.event.pointer.down".to_string()],
                 children: vec![child],
                 caret: None,
+                tag: None,
             }),
             Message::UpsertSection(Section {
                 id: child,
@@ -156,6 +157,7 @@ mod tests {
                     position: Point::new(2.0, 3.0),
                     height: 8.0,
                 }),
+                tag: Some("home".to_string()),
             }),
             Message::ReorderChildren {
                 parent: 1,
@@ -204,7 +206,10 @@ mod tests {
             },
             Event {
                 section: 1,
-                kind: EventKind::Click(Point::new(12.0, 4.0)),
+                kind: EventKind::Click {
+                    at: Point::new(12.0, 4.0),
+                    tag: Some("home".to_string()),
+                },
             },
             Event {
                 section: 1,

@@ -1028,7 +1028,7 @@ impl Driver {
             EventKind::PointerDown(p) => event_box(m, "ui.event.pointer.down", p)?,
             EventKind::PointerMove(p) => event_box(m, "ui.event.pointer.move", p)?,
             EventKind::PointerUp(p) => event_box(m, "ui.event.pointer.up", p)?,
-            EventKind::Click(p) => event_box(m, "ui.event.click", p)?,
+            EventKind::Click { at, tag } => click_box(m, at, tag.as_deref())?,
             EventKind::Key { text, mods } => {
                 let mut set = im::OrdMap::new();
                 for name in mods {
@@ -1651,6 +1651,24 @@ fn event_box(m: &Machine, name: &str, p: &render::Point) -> Result<Value, String
         id(m, name)?,
         vec![geometry(id(m, "ui.position")?, p.x, p.y)],
     ))
+}
+
+/// The click's delivered value (ADR-0126): the one-slot
+/// `ui.event.click(point)` untagged — byte-for-byte the pre-tag value, so
+/// the untagged handlers read unchanged — and the two-slot
+/// `ui.event.click(point, tag)` when the retargeted section (ADR-0127)
+/// carries a tag.
+fn click_box(m: &Machine, p: &render::Point, tag: Option<&str>) -> Result<Value, String> {
+    match tag {
+        None => event_box(m, "ui.event.click", p),
+        Some(t) => Ok(Value::box_(
+            id(m, "ui.event.click")?,
+            vec![
+                geometry(id(m, "ui.position")?, p.x, p.y),
+                Value::string(t.to_string()),
+            ],
+        )),
+    }
 }
 
 pub(crate) fn term(m: &Machine, v: &Value) -> Result<crate::interp::ir::Term, String> {
@@ -3019,47 +3037,50 @@ mod tests {
         let delivered = d
             .deliver(&Event {
                 section: frame,
-                kind: EventKind::Click(render::Point::new(10.0, 10.0)),
+                kind: EventKind::Click {
+                    at: render::Point::new(10.0, 10.0),
+                    tag: None,
+                },
             })
             .expect("delivery runs");
         delivered.delivered_or_panic();
         d.render().expect("render")
     }
 
-    /// A synthetic click on the chrome at frame-local (x, y) — the dispatch
-    /// region-tests frame-local points (the buttons capture only the click;
-    /// the frame's subtree union carries the press).
-    fn click_chrome(d: &mut Driver, seed: &DemoSeed, x: f64, y: f64) -> Vec<Message> {
+    /// A synthetic tagged click on the chrome — the dispatch unifies the
+    /// click's tag (ADR-0126): the retargeted click's section field is the
+    /// pressed button (ADR-0127), whose owner resolves to the same inspector
+    /// morph this frame names, so the frame address delivers identically;
+    /// the tag is what the handler reads.
+    fn click_chrome(d: &mut Driver, seed: &DemoSeed, tag: &str) -> Vec<Message> {
         let frame = d.frame_of[&seed.inspector];
         let delivered = d
             .deliver(&Event {
                 section: frame,
-                kind: EventKind::Click(render::Point::new(x, y)),
+                kind: EventKind::Click {
+                    at: render::Point::new(0.0, 0.0),
+                    tag: Some(tag.to_string()),
+                },
             })
             .expect("delivery runs");
         delivered.delivered_or_panic();
         d.render().expect("render")
     }
 
-    /// The chrome's ladder bands in frame-local coordinates (ADR-0083):
-    /// the toggle row at y 22-42 (browse 8-64, select 66-122), the nav row
-    /// at y 66-90 (home 12-52, back 54-90, forward 92-124), create at
-    /// y 94-118 (value 12-50, entity 52-94), edit at y 204-228, the
-    /// actions at y 232-256 (pick 12-44, copy 46-82, close 84-124).
     fn click_chrome_back(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        click_chrome(d, seed, 70.0, 78.0)
+        click_chrome(d, seed, "back")
     }
 
     fn click_chrome_forward(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        click_chrome(d, seed, 108.0, 78.0)
+        click_chrome(d, seed, "fwd")
     }
 
     fn click_chrome_home(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        click_chrome(d, seed, 30.0, 78.0)
+        click_chrome(d, seed, "home")
     }
 
     fn click_chrome_select_mode(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        click_chrome(d, seed, 80.0, 32.0)
+        click_chrome(d, seed, "select")
     }
 
     fn navigate_to_text(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
@@ -3651,7 +3672,7 @@ mod tests {
         // select mode, then the create tier's value button (y 94-118,
         // x 12-50): the fresh editor mounts on the screen, selected, browse.
         click_chrome_select_mode(&mut d, &seed);
-        click_chrome(&mut d, &seed, 30.0, 106.0);
+        click_chrome(&mut d, &seed, "value");
         let editor = selected_of(&mut d).expect("the fresh editor is selected");
         comp.apply_log(&d.render().expect("render after create"));
         let frame = d.frame_of[&editor];
@@ -4103,7 +4124,10 @@ mod tests {
         let dropped = d
             .deliver(&Event {
                 section: 99_999,
-                kind: EventKind::Click(render::Point::new(1.0, 1.0)),
+                kind: EventKind::Click {
+                    at: render::Point::new(1.0, 1.0),
+                    tag: None,
+                },
             })
             .expect("delivery runs");
         assert!(matches!(dropped, Delivery::Dropped));
@@ -4119,7 +4143,10 @@ mod tests {
         let dropped = d
             .deliver(&Event {
                 section: plane,
-                kind: EventKind::Click(render::Point::new(1.0, 1.0)),
+                kind: EventKind::Click {
+                    at: render::Point::new(1.0, 1.0),
+                    tag: None,
+                },
             })
             .expect("delivery runs");
         assert!(matches!(dropped, Delivery::Dropped));
@@ -4438,7 +4465,10 @@ mod tests {
         let delivered = d
             .deliver(&Event {
                 section: frame,
-                kind: EventKind::Click(render::Point::new(10.0, 10.0)),
+                kind: EventKind::Click {
+                    at: render::Point::new(10.0, 10.0),
+                    tag: None,
+                },
             })
             .expect("delivery runs");
         assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
@@ -4876,7 +4906,7 @@ mod tests {
         let evs = comp.take_events();
         let click = evs
             .iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
             .expect("the release inside the grab commits the click");
         d.deliver(click)
             .expect("delivery runs")
@@ -4903,7 +4933,7 @@ mod tests {
         let evs = comp.take_events();
         let click = evs
             .iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
             .expect("click");
         d.deliver(click)
             .expect("delivery runs")
@@ -4945,7 +4975,7 @@ mod tests {
         let evs = comp.take_events();
         let click = evs
             .iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
             .expect("the click commits");
         d.deliver(click)
             .expect("delivery runs")
@@ -4989,8 +5019,11 @@ mod tests {
             ref_of(&b)
         };
 
-        // Back at boot: nothing behind — the click no-ops (Delivered(0):
-        // the dispatch's demo.nav read fails, the branch produces nothing).
+        // Back at boot: nothing behind — the button renders captureless, so
+        // the retarget finds no click-capturing section at the point and the
+        // click lands untagged on the grabber. The handler's catch-all
+        // absorbs it: one no-op solution, zero state change (the disabled
+        // tag's guard read is pinned in-language, demo.mnt's dispatch test).
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
         comp.pointer_down(render::Point::new(406.0, 86.0));
@@ -4998,10 +5031,14 @@ mod tests {
         let click = comp
             .take_events()
             .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
             .expect("the click commits (the frame union carries it)");
+        assert!(
+            matches!(&click.kind, EventKind::Click { tag: None, .. }),
+            "the disabled region's click is untagged: {click:?}"
+        );
         let delivered = d.deliver(&click).expect("delivery runs");
-        assert!(matches!(delivered, Delivery::Delivered(0)), "{delivered:?}");
+        assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
         d.render().expect("render");
         assert_eq!(presented(&d), seed.board, "nothing behind: home");
 
@@ -5016,7 +5053,7 @@ mod tests {
         let click = comp
             .take_events()
             .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
             .expect("back commits");
         d.deliver(&click)
             .expect("delivery runs")
@@ -5032,7 +5069,7 @@ mod tests {
         let click = comp
             .take_events()
             .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
             .expect("forward commits");
         d.deliver(&click)
             .expect("delivery runs")
@@ -5045,10 +5082,12 @@ mod tests {
         let click = comp
             .take_events()
             .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
-            .expect("the second forward still commits (the frame union)");
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
+            .expect("the spent forward still commits (the frame union)");
+        // the spent forward renders captureless: the click lands untagged on
+        // the grabber and the catch-all absorbs it — one no-op solution
         let delivered = d.deliver(&click).expect("delivery runs");
-        assert!(matches!(delivered, Delivery::Delivered(0)), "{delivered:?}");
+        assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
         d.render().expect("render");
         assert_eq!(presented(&d), seed.text_board, "the future is spent");
 
@@ -5061,7 +5100,7 @@ mod tests {
         let click = comp
             .take_events()
             .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
             .expect("back commits");
         d.deliver(&click)
             .expect("delivery runs")
@@ -5076,10 +5115,10 @@ mod tests {
         let click = comp
             .take_events()
             .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
-            .expect("the second forward still commits (the frame union)");
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
+            .expect("the spent forward still commits (the frame union)");
         let delivered = d.deliver(&click).expect("delivery runs");
-        assert!(matches!(delivered, Delivery::Delivered(0)), "{delivered:?}");
+        assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
         d.render().expect("render");
         assert_eq!(presented(&d), seed.graphics_board, "the future is spent");
     }
@@ -5153,7 +5192,8 @@ mod tests {
             "frame position + delta"
         );
         assert!(
-            !evs.iter().any(|e| matches!(e.kind, EventKind::Click(_))),
+            !evs.iter()
+                .any(|e| matches!(e.kind, EventKind::Click { .. })),
             "no click on a band release"
         );
         d.deliver(moved)
@@ -5857,7 +5897,7 @@ mod tests {
         let click = comp
             .take_events()
             .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
             .expect("the toggle click commits");
         d.deliver(&click)
             .expect("delivery runs")
@@ -6001,7 +6041,7 @@ mod tests {
         let click = comp
             .take_events()
             .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
             .expect("the toggle click commits");
         d.deliver(&click)
             .expect("delivery runs")
@@ -6146,7 +6186,7 @@ mod tests {
         let click = comp
             .take_events()
             .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
             .expect("the release-inside click commits");
         let delivered = d.deliver(&click).expect("delivery runs");
         assert!(matches!(delivered, Delivery::Dropped), "{delivered:?}");
@@ -6172,7 +6212,7 @@ mod tests {
         let click = comp
             .take_events()
             .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
             .expect("the pickup click commits");
         d.deliver(&click)
             .expect("delivery runs")
@@ -6248,7 +6288,7 @@ mod tests {
         let click = comp
             .take_events()
             .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
             .expect("the palette click commits");
         d.deliver(&click)
             .expect("delivery runs")
@@ -6335,7 +6375,7 @@ mod tests {
         let click = comp
             .take_events()
             .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
             .expect("the browse-row click commits");
         d.deliver(&click)
             .expect("delivery runs")
@@ -6396,7 +6436,7 @@ mod tests {
             "inert morphs select in select mode"
         );
         d.render().expect("render");
-        click_chrome(&mut d, &seed, 30.0, 32.0);
+        click_chrome(&mut d, &seed, "browse");
         // the toggle landed browse; the read is load-bearing staging (the
         // original walkthrough read the mode here): without it the pick's
         // dispatch below declines — the delivery path's mode read is
@@ -6410,7 +6450,7 @@ mod tests {
             .next();
         let browse = id(&d.machine, "ui.screen.mode.browse").expect("ident");
         assert_eq!(mode.map(|v| ref_of(&v)), Some(browse), "browse holds");
-        click_chrome(&mut d, &seed, 28.0, 246.0);
+        click_chrome(&mut d, &seed, "pick");
         let parent = d
             .machine
             .checkout
@@ -7023,7 +7063,10 @@ mod tests {
         let dropped = d
             .deliver(&render::Event {
                 section: nested,
-                kind: render::EventKind::Click(render::Point::new(1.0, 1.0)),
+                kind: render::EventKind::Click {
+                    at: render::Point::new(1.0, 1.0),
+                    tag: None,
+                },
             })
             .expect("delivery");
         assert!(matches!(dropped, Delivery::Dropped));
@@ -7298,7 +7341,7 @@ mod tests {
         let evs = comp.take_events();
         let click = evs
             .iter()
-            .find(|e| matches!(e.kind, EventKind::Click(_)))
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
             .expect("the release inside the grab commits the click");
         d.deliver(click)
             .expect("delivery runs")
@@ -7499,7 +7542,7 @@ mod tests {
         // View as: the chrome button at x 54-124, y 204-228. The picker
         // mounts on the presenting screen, selected, browse returned (the
         // handoff — the rows must receive clicks), the target untouched.
-        click_chrome(&mut d, &seed, 90.0, 216.0);
+        click_chrome(&mut d, &seed, "view as");
         let picker_morph = selected_of(&mut d).expect("the picker is selected");
         assert_ne!(picker_morph, target, "a fresh picker morph");
         assert_eq!(view_of(&d, picker_morph), picker_view, "the picker view");
@@ -7534,7 +7577,10 @@ mod tests {
         let delivered = d
             .deliver(&Event {
                 section: frame,
-                kind: EventKind::Click(render::Point::new(100.0, y)),
+                kind: EventKind::Click {
+                    at: render::Point::new(100.0, y),
+                    tag: None,
+                },
             })
             .expect("delivery runs");
         delivered.delivered_or_panic();
@@ -7592,7 +7638,7 @@ mod tests {
             !d.machine.checkout.attr_values(screen, mode_attr).is_empty(),
             "select mode on"
         );
-        click_chrome(d, seed, 30.0, 106.0);
+        click_chrome(d, seed, "value");
         let editor_morph = selected_of(d).expect("the fresh editor is selected");
         assert_eq!(
             morph_view_of(d, editor_morph),
@@ -7716,7 +7762,7 @@ mod tests {
         // Back to select; "edit" (x 12-52, y 204-228) mounts
         // db.entity.editor on the still-selected morph and hands off again.
         click_chrome_select_mode(&mut d, &seed);
-        click_chrome(&mut d, &seed, 30.0, 218.0);
+        click_chrome(&mut d, &seed, "edit");
         let ed = selected_of(&mut d).expect("the entity editor is selected");
         assert_eq!(morph_view_of(&d, ed), entity_editor);
         let subject = d
@@ -7780,19 +7826,22 @@ mod tests {
         }
 
         // the label: the bar's ADD appends a blank row and focuses it; type
-        // the attr, then the bar's SAVE commits -- one third over per button
-        let third = (320.0 - 16.0) / 3.0;
-        let click_bar = |d: &mut Driver, x: f64| {
-            let (_, hh) = editor_size(d, ed);
+        // the attr, then the bar's SAVE commits -- the bar dispatches by tag
+        // now (ADR-0126/0127), the retargeted click carrying the pressed
+        // button's tag
+        let click_bar = |d: &mut Driver, tag: &str| {
             d.deliver(&Event {
                 section: ed_frame,
-                kind: EventKind::Click(render::Point::new(x, hh - 24.0 + 12.0)),
+                kind: EventKind::Click {
+                    at: render::Point::new(0.0, 0.0),
+                    tag: Some(tag.to_string()),
+                },
             })
             .expect("delivery runs")
             .delivered_or_panic();
             d.render().expect("render");
         };
-        click_bar(&mut d, 8.0 + third / 2.0);
+        click_bar(&mut d, "add");
         for c in "db.command.label(\"Home\")".chars() {
             let key = c.to_string();
             d.deliver(&Event {
@@ -7806,7 +7855,7 @@ mod tests {
             .delivered_or_panic();
         }
         // the bar's SAVE commits the set-replace
-        click_bar(&mut d, 8.0 + third + 4.0 + third / 2.0);
+        click_bar(&mut d, "save");
         assert_eq!(
             morph_view_of(&d, editor_morph),
             command_view,

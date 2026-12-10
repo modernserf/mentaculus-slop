@@ -367,6 +367,11 @@ pub struct Caret {
 ///
 /// The caret (ADR-0053 decision 4) is the section's annotation for the text
 /// gesture: the compositor paints it iff this section holds keyboard focus.
+/// The tag (ADR-0126) is the section's author-chosen identity: an opaque
+/// string carried verbatim — the emitter decodes it from the
+/// `ui.section.tag` prop, the compositor never interprets it, and the click
+/// commit reports it on the event. Absent = untagged; not unique, the
+/// subtree scoping keeps collisions local (ADR-0126).
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Section {
     pub id: Id,
@@ -379,6 +384,13 @@ pub struct Section {
     #[cfg_attr(not(test), allow(dead_code))]
     // painted by paint_section; the JS compositor reads it too
     pub caret: Option<Caret>,
+    /// The section's author-chosen tag (ADR-0126), carried verbatim;
+    /// reported on the click commit. `serde(default)` so persisted logs
+    /// from before the field replay as all-untagged.
+    #[serde(default)]
+    #[cfg_attr(not(test), allow(dead_code))]
+    // read by the click commit (pointer_up); nothing else
+    pub tag: Option<String>,
 }
 
 impl Section {
@@ -527,13 +539,22 @@ pub struct Event {
 /// compositor produces it yet (ADR-0053 decision 2's deferral, the
 /// `resized` precedent). `Scrolled` carries the clamped absolute origin in
 /// BOARD coordinates (the addressed section — the board plane —
-/// machinery-owned; the driver pans, ADR-0055 decision 6).
+/// machinery-owned; the driver pans, ADR-0055 decision 6). `Click` carries
+/// the addressed section's tag (ADR-0126) verbatim, `None` untagged — the
+/// in-language value is the one-slot `ui.event.click(point)` untagged and
+/// the two-slot `ui.event.click(point, tag)` tagged (ADR-0126's
+/// added-slot reading of ADR-0052).
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum EventKind {
     PointerDown(#[cfg_attr(not(test), allow(dead_code))] Point),
     PointerMove(#[cfg_attr(not(test), allow(dead_code))] Point),
     PointerUp(#[cfg_attr(not(test), allow(dead_code))] Point),
-    Click(#[cfg_attr(not(test), allow(dead_code))] Point),
+    Click {
+        #[cfg_attr(not(test), allow(dead_code))]
+        at: Point,
+        #[cfg_attr(not(test), allow(dead_code))]
+        tag: Option<String>,
+    },
     Key {
         #[cfg_attr(not(test), allow(dead_code))]
         text: String,
@@ -555,7 +576,7 @@ impl EventKind {
             EventKind::PointerDown(_) => "ui.event.pointer.down",
             EventKind::PointerMove(_) => "ui.event.pointer.move",
             EventKind::PointerUp(_) => "ui.event.pointer.up",
-            EventKind::Click(_) => "ui.event.click",
+            EventKind::Click { .. } => "ui.event.click",
             EventKind::Key { .. } => "ui.event.key",
             EventKind::FocusGained => "ui.event.focus.gained",
             EventKind::FocusLost => "ui.event.focus.lost",

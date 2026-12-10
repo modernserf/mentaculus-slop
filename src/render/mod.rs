@@ -752,11 +752,59 @@ impl Compositor {
                 .get(&grab)
                 .is_some_and(|s| s.captures("ui.event.click"))
         {
+            // The click commit's retarget (ADR-0127): the click addresses
+            // the deepest click-capturing section within the grabber's
+            // subtree that contains the release point — the press hit-test's
+            // own scan restricted to the subtree, reading the release-time
+            // flatten so a button that moved between press and release is
+            // found where it now paints. No deeper target (a captureless
+            // disabled button's area, the frame's own empty areas): the
+            // grabber, exactly the pre-retarget behavior. The tag (ADR-0126)
+            // rides off the target; the payload stays frame-local
+            // (ADR-0111) — the target's owning frame is the grabber's own,
+            // so `local` already names it.
+            let target = self.retarget_click(&flats, grab, world);
+            let tag = self.sections.get(&target).and_then(|s| s.tag.clone());
             self.events.push(Event {
-                section: grab,
-                kind: EventKind::Click(local),
+                section: target,
+                kind: EventKind::Click { at: local, tag },
             });
         }
+    }
+
+    /// The click commit's re-resolution (ADR-0127): the deepest
+    /// click-capturing section within `grabber`'s subtree whose bounds
+    /// contain `world` — the press hit-test's own rule (reverse paint
+    /// order, ancestor clip, capture set, the ring's band rule) restricted
+    /// to the grabber's descendants — falling back to the grabber itself
+    /// when the subtree holds no such section containing the point.
+    /// `flats` is the release's flatten, the walk the delivery already
+    /// paid for; the release-time tree is what the scan reads.
+    fn retarget_click(&self, flats: &[FlatSection], grabber: Id, world: Point) -> Id {
+        let in_subtree = |f: &FlatSection| {
+            let mut cur = Some(f.id);
+            while let Some(c) = cur {
+                if c == grabber {
+                    return true;
+                }
+                cur = flats.iter().find(|g| g.id == c).and_then(|g| g.parent);
+            }
+            false
+        };
+        flats
+            .iter()
+            .rev()
+            .find(|f| {
+                in_subtree(f)
+                    && f.ancestor_clip.contains(world.x, world.y)
+                    && f.bounds.contains(world.x, world.y)
+                    && self
+                        .sections
+                        .get(&f.id)
+                        .is_some_and(|s| s.captures("ui.event.click"))
+            })
+            .map(|f| f.id)
+            .unwrap_or(grabber)
     }
 
     /// Delivers a keyboard event to the focused section — iff it captures
@@ -1844,6 +1892,7 @@ fn fixture_log() -> Vec<Message> {
         capture: vec![],
         children: vec![card],
         caret: None,
+        tag: None,
     }));
     log.push(Message::UpsertSection(Section {
         id: card,
@@ -1852,6 +1901,7 @@ fn fixture_log() -> Vec<Message> {
         capture: vec!["click".into()],
         children: vec![content],
         caret: None,
+        tag: None,
     }));
     log.push(Message::UpsertSection(Section {
         id: content,
@@ -1860,6 +1910,7 @@ fn fixture_log() -> Vec<Message> {
         capture: vec![],
         children: vec![],
         caret: None,
+        tag: None,
     }));
     let body = "Mentaculus sends; the screen obeys.";
     let wrap_width = 112.0;
@@ -2006,6 +2057,7 @@ mod tests {
                 capture: vec![],
                 children: vec![CARD],
                 caret: None,
+                tag: None,
             }),
         ];
         let mut comp = Compositor::new();
@@ -2023,6 +2075,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2059,6 +2112,7 @@ mod tests {
             ],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2090,6 +2144,7 @@ mod tests {
             capture: vec!["ui.event.pointer.down".to_string()],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.scroll_commit(Point::new(12.0, 12.0), Point::new(10.0, 0.0), Some(CARD));
         assert_eq!(comp.take_events().len(), 1, "through to the plane");
@@ -2103,6 +2158,7 @@ mod tests {
             capture: vec!["ui.event.any".to_string()],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.scroll_commit(Point::new(12.0, 12.0), Point::new(10.0, 0.0), Some(CARD));
         let evs = comp.take_events();
@@ -2135,6 +2191,7 @@ mod tests {
             ],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2213,6 +2270,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2303,6 +2361,7 @@ mod tests {
                 capture: capture.iter().map(|s| s.to_string()).collect(),
                 children: children.to_vec(),
                 caret: None,
+                tag: None,
             };
         comp.apply(&Message::UpsertSection(sec(
             1,
@@ -2454,6 +2513,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2486,6 +2546,7 @@ mod tests {
             capture: vec!["ui.event.pointer.down".into()],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         assert_eq!(
             comp.pointer_down(Point::new(18.0, 8.0)),
@@ -2577,6 +2638,7 @@ mod tests {
             capture: vec![],
             children: vec![CARD, BADGE],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: CARD,
@@ -2585,6 +2647,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: BADGE,
@@ -2593,6 +2656,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2624,6 +2688,7 @@ mod tests {
             capture: vec![],
             children: vec![BADGE],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2637,6 +2702,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::Draw {
             section: BADGE,
@@ -2663,6 +2729,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2678,6 +2745,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2699,6 +2767,7 @@ mod tests {
             capture: vec![],
             children: vec![BADGE],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: BADGE,
@@ -2707,6 +2776,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2745,6 +2815,7 @@ mod tests {
             capture: vec![],
             children: vec![99],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2778,6 +2849,7 @@ mod tests {
             capture: vec![],
             children: vec![BADGE],
             caret: None,
+            tag: None,
         }));
         // unknown id dropped; omitted child appended
         comp.apply(&Message::ReorderChildren {
@@ -2868,6 +2940,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2918,6 +2991,7 @@ mod tests {
             capture: capture.iter().map(|s| s.to_string()).collect(),
             children: vec![],
             caret: None,
+            tag: None,
         };
         comp.apply(&Message::UpsertSection(Section {
             id: 1,
@@ -2926,6 +3000,7 @@ mod tests {
             capture: vec![],
             children: vec![2, 3],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::UpsertSection(section(
             2,
@@ -2987,6 +3062,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.pointer_down(Point::new(35.0, 35.0));
         assert_eq!(
@@ -3001,6 +3077,7 @@ mod tests {
             capture: vec!["ui.event.any".into()],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.pointer_down(Point::new(35.0, 35.0));
         assert_eq!(
@@ -3021,6 +3098,7 @@ mod tests {
             capture: vec![],
             children: vec![2],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: 2,
@@ -3029,6 +3107,7 @@ mod tests {
             capture: vec!["ui.event.pointer.down".into(), "ui.event.click".into()],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         // inside the child's bounds but outside the root's (the root covers
         // [10,30), half-open): clipped out — unpainted and unhit
@@ -3065,6 +3144,168 @@ mod tests {
         assert_eq!(
             kinds(&comp.take_events()),
             vec![("ui.event.pointer.up", 3), ("ui.event.click", 3)]
+        );
+    }
+
+    #[test]
+    fn the_click_commit_retargets_to_the_deepest_click_capturing_section() {
+        // ADR-0127's unit pin: a frame grabbing the press (its subtree union
+        // carries it) re-resolves the click to the deepest click-capturing
+        // section within its subtree containing the release point; no such
+        // section, the frame — exactly the pre-retarget commit.
+        let mut comp = Compositor::new();
+        // the frame at (0,0) capturing {pointer.down} — the union ride is
+        // assembly work; this fixture unions by hand: the frame itself also
+        // captures the click so the commit gate holds, the buttons capture
+        // click-only beneath it
+        comp.apply(&Message::UpsertSection(Section {
+            id: 1,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(100.0, 100.0),
+            capture: vec![
+                "ui.event.pointer.down".to_string(),
+                "ui.event.click".to_string(),
+            ],
+            children: vec![2, 3, 4],
+            caret: None,
+            tag: None,
+        }));
+        let button = |id: Id, x: f64, y: f64, capture: bool, tag: Option<&str>| Section {
+            id,
+            position: Point::new(x, y),
+            size: Size::new(30.0, 18.0),
+            capture: if capture {
+                vec!["ui.event.click".to_string()]
+            } else {
+                vec![]
+            },
+            children: vec![],
+            caret: None,
+            tag: tag.map(str::to_string),
+        };
+        comp.apply(&Message::UpsertSection(button(
+            2,
+            10.0,
+            10.0,
+            true,
+            Some("home"),
+        )));
+        comp.apply(&Message::UpsertSection(button(3, 10.0, 32.0, true, None)));
+        // the captureless tagged section — the disabled shape (ADR-0102's
+        // convention; ADR-0127 makes the no-op routing-enforced)
+        comp.apply(&Message::UpsertSection(button(
+            4,
+            10.0,
+            54.0,
+            false,
+            Some("ghost"),
+        )));
+
+        // the press on a button area lands on the frame (the buttons capture
+        // no pointer.down); the release-inside click re-resolves — button
+        // wins over frame, the tag riding verbatim, the payload frame-local
+        // (the frame is at (0,0), so the point reads through unchanged)
+        comp.pointer_down(Point::new(20.0, 20.0));
+        assert_eq!(comp.grab(), Some(1), "the frame grabs the press");
+        comp.pointer_up(Point::new(20.0, 20.0));
+        let evs = comp.take_events();
+        assert_eq!(
+            evs.last().map(|e| (e.section, e.kind.clone())),
+            Some((
+                2,
+                EventKind::Click {
+                    at: Point::new(20.0, 20.0),
+                    tag: Some("home".to_string()),
+                }
+            )),
+            "the tagged button wins over the frame"
+        );
+
+        // the untagged button: retargeted the same way, one-slot shape (no
+        // tag in the payload — the arity the untagged handlers match)
+        comp.pointer_down(Point::new(20.0, 40.0));
+        comp.take_events();
+        comp.pointer_up(Point::new(20.0, 40.0));
+        let evs = comp.take_events();
+        assert_eq!(
+            evs.last().map(|e| (e.section, e.kind.clone())),
+            Some((
+                3,
+                EventKind::Click {
+                    at: Point::new(20.0, 40.0),
+                    tag: None,
+                }
+            )),
+            "the untagged button wins, one-slot"
+        );
+
+        // the captureless ghost and the frame's own empty areas: no deeper
+        // click-capturing section at the point — the frame, untagged (the
+        // back-compat floor)
+        comp.pointer_down(Point::new(20.0, 60.0));
+        comp.take_events();
+        comp.pointer_up(Point::new(20.0, 60.0));
+        let evs = comp.take_events();
+        assert_eq!(
+            evs.last().map(|e| (e.section, e.kind.clone())),
+            Some((
+                1,
+                EventKind::Click {
+                    at: Point::new(20.0, 60.0),
+                    tag: None,
+                }
+            )),
+            "the disabled region drops to the grabber"
+        );
+        comp.pointer_down(Point::new(80.0, 80.0));
+        comp.take_events();
+        comp.pointer_up(Point::new(80.0, 80.0));
+        let evs = comp.take_events();
+        assert_eq!(
+            evs.last().map(|e| (e.section, e.kind.clone())),
+            Some((
+                1,
+                EventKind::Click {
+                    at: Point::new(80.0, 80.0),
+                    tag: None
+                }
+            )),
+            "the frame's own area stays the frame"
+        );
+
+        // the moved button: the retarget reads the release-time tree — a
+        // button re-rendered between press and release is found where it
+        // now paints, not where it was pressed
+        comp.apply(&Message::UpsertSection(button(
+            2,
+            10.0,
+            10.0,
+            true,
+            Some("home"),
+        )));
+        comp.apply(&Message::Draw {
+            section: 2,
+            ops: vec![],
+        });
+        let moved = Section {
+            position: Point::new(50.0, 10.0),
+            ..button(2, 10.0, 10.0, true, Some("home"))
+        };
+        comp.apply(&Message::UpsertSection(moved));
+        comp.pointer_down(Point::new(20.0, 20.0)); // the button's OLD spot
+        comp.take_events();
+        comp.pointer_up(Point::new(60.0, 20.0)); // the button's NEW spot
+        let evs = comp.take_events();
+        assert_eq!(
+            evs.last().map(|e| (e.section, e.kind.clone())),
+            Some((
+                2,
+                EventKind::Click {
+                    at: Point::new(60.0, 20.0),
+                    tag: Some("home".to_string()),
+                }
+            )),
+            "the moved button is found at its release-time position"
         );
     }
 
@@ -3168,6 +3409,7 @@ mod tests {
             ],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.pointer_move(Point::new(16.0, 16.0));
         assert_eq!(
@@ -3220,6 +3462,7 @@ mod tests {
             capture: vec![],
             children: vec![2, 5],
             caret: None,
+            tag: None,
         }));
         // the plane: the root's first child, capturing the pan opt-in
         comp.apply(&Message::UpsertSection(Section {
@@ -3229,6 +3472,7 @@ mod tests {
             capture: vec!["ui.event.scrolled".into()],
             children: vec![3],
             caret: None,
+            tag: None,
         }));
         // the morph frame on the plane, carrying the subtree's capture union
         comp.apply(&Message::UpsertSection(Section {
@@ -3238,6 +3482,7 @@ mod tests {
             capture: vec!["ui.event.pointer.down".into()],
             children: vec![4],
             caret: None,
+            tag: None,
         }));
         // a field inside the frame, with its own capture set
         comp.apply(&Message::UpsertSection(Section {
@@ -3247,6 +3492,7 @@ mod tests {
             capture: vec!["ui.event.pointer.down".into()],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         // a chrome frame beside the plane: a root child, its own frame
         comp.apply(&Message::UpsertSection(Section {
@@ -3256,6 +3502,7 @@ mod tests {
             capture: vec!["ui.event.pointer.down".into()],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         // the field wins: the payload names the FRAME's coordinates
         comp.pointer_down(Point::new(115.0, 65.0));
@@ -3301,6 +3548,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         };
         comp.apply(&Message::UpsertSection(section.clone()));
         comp.apply(&Message::Draw {
@@ -3382,6 +3630,7 @@ mod tests {
                 position: Point::new(4.0, 3.0),
                 height: 16.0,
             }),
+            tag: None,
         };
         comp.apply(&Message::UpsertSection(frame.clone()));
         let chrome = Section {
@@ -3391,6 +3640,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         };
         comp.apply(&Message::UpsertSection(chrome));
         comp.apply(&Message::Draw {
@@ -3480,6 +3730,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::Draw {
             section: BADGE,
@@ -3508,6 +3759,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         check_delta(&mut comp, canvas, "morph move");
 
@@ -3531,6 +3783,7 @@ mod tests {
             capture: vec![],
             children: vec![CARD, BADGE],
             caret: None,
+            tag: None,
         }));
         check_delta(&mut comp, canvas, "screen move");
 
@@ -3549,6 +3802,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         comp.apply(&Message::Draw {
             section: BADGE,
@@ -3578,6 +3832,7 @@ mod tests {
                 position: Point::new(2.0, 2.0),
                 height: 8.0,
             }),
+            tag: None,
         }));
         comp.apply(&Message::SetFocus(Some(CARD)));
         check_delta(&mut comp, canvas, "focus + caret");
@@ -3605,6 +3860,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         check_delta(&mut comp, canvas, "section moved under live outline");
         comp.set_gesture_outline(CARD, Point::default());
@@ -3648,6 +3904,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            tag: None,
         }));
         let delta = comp.paint_delta(canvas, 3);
         assert!(!delta.rects.is_empty());
@@ -3710,6 +3967,19 @@ mod route_publication {
         captures: &[&str],
         children: Vec<Value>,
     ) -> Value {
+        tagged_section(m, pos, size, captures, None, children)
+    }
+
+    /// One `ui.section` value with an optional `ui.section.tag` prop
+    /// (ADR-0126) — the tagged trees the retarget sweeps exercise.
+    fn tagged_section(
+        m: &Machine,
+        pos: (f64, f64),
+        size: (f64, f64),
+        captures: &[&str],
+        tag: Option<&str>,
+        children: Vec<Value>,
+    ) -> Value {
         let mut props = im::OrdMap::new();
         props.insert(
             key(m, "ui.section.position"),
@@ -3731,6 +4001,9 @@ mod route_publication {
                     vec![Value::map(members)],
                 )),
             );
+        }
+        if let Some(t) = tag {
+            props.insert(key(m, "ui.section.tag"), Some(Value::string(t.to_string())));
         }
         Value::box_(
             head(m, "ui.section"),
@@ -4035,6 +4308,47 @@ mod route_publication {
             ],
         );
         sweep(&mut m, &clause, &assembled, "assembled");
+
+        // tagged: a capturing frame over tagged, untagged, and captureless
+        // buttons — the click retargets within the grabber's subtree
+        // (ADR-0127) and the tag rides (ADR-0126); both restatements bound.
+        // The sweep's press grabs the frame (the buttons capture click-only,
+        // the union carries the press), the release-inside click re-resolves
+        // — over the tagged button a tagged click, over the untagged one a
+        // one-slot click, over the captureless ghost and the frame's own
+        // areas the frame itself.
+        let tagged = section(
+            &m,
+            (0.0, 0.0),
+            (100.0, 80.0),
+            &[],
+            vec![section(
+                &m,
+                (0.0, 0.0),
+                (100.0, 80.0),
+                &["ui.event.pointer.down"],
+                vec![
+                    tagged_section(
+                        &m,
+                        (10.0, 10.0),
+                        (30.0, 18.0),
+                        &["ui.event.click"],
+                        Some("home"),
+                        vec![],
+                    ),
+                    tagged_section(
+                        &m,
+                        (10.0, 32.0),
+                        (30.0, 18.0),
+                        &["ui.event.click"],
+                        None,
+                        vec![],
+                    ),
+                    tagged_section(&m, (10.0, 54.0), (30.0, 18.0), &[], Some("ghost"), vec![]),
+                ],
+            )],
+        );
+        sweep(&mut m, &clause, &tagged, "tagged");
     }
 
     /// Real view-produced trees: the demo's morphs rendered in isolation,
@@ -4066,6 +4380,10 @@ mod route_publication {
     #[derive(Debug, Clone, PartialEq)]
     enum Shape {
         Point(String, f64, f64),
+        /// The tagged click (ADR-0126): the two-slot `ui.event.click(point,
+        /// tag)` value, its own shape so the sweep can tell a tagged
+        /// delivery from an untagged one.
+        TaggedClick(String, f64, f64, String),
         Key(String, Vec<String>),
     }
 
@@ -4077,10 +4395,26 @@ mod route_publication {
             .expect("event head resolves")
             .to_string();
         match name.as_str() {
+            "ui.event.click" => {
+                let (_, p) = items[0].resolve_box().expect("point");
+                let x = p[0].resolve_float().expect("x");
+                let y = p[1].resolve_float().expect("y");
+                match items.len() {
+                    // the one-slot untagged value, the two-slot tagged one
+                    // (ADR-0126); other arities are not delivered values
+                    1 => Shape::Point(name, x, y),
+                    2 => Shape::TaggedClick(
+                        name,
+                        x,
+                        y,
+                        items[1].resolve_string().expect("tag").to_string(),
+                    ),
+                    n => panic!("ui.event.click arity {n} is no delivered value"),
+                }
+            }
             "ui.event.pointer.down"
             | "ui.event.pointer.up"
             | "ui.event.pointer.move"
-            | "ui.event.click"
             | "ui.event.moved"
             | "ui.event.scrolled" => {
                 let (_, p) = items[0].resolve_box().expect("point");
@@ -4114,7 +4448,10 @@ mod route_publication {
             EventKind::PointerDown(p) => Shape::Point("ui.event.pointer.down".into(), p.x, p.y),
             EventKind::PointerMove(p) => Shape::Point("ui.event.pointer.move".into(), p.x, p.y),
             EventKind::PointerUp(p) => Shape::Point("ui.event.pointer.up".into(), p.x, p.y),
-            EventKind::Click(p) => Shape::Point("ui.event.click".into(), p.x, p.y),
+            EventKind::Click { at, tag } => match tag {
+                None => Shape::Point("ui.event.click".into(), at.x, at.y),
+                Some(t) => Shape::TaggedClick("ui.event.click".into(), at.x, at.y, t.clone()),
+            },
             EventKind::Moved(p) => Shape::Point("ui.event.moved".into(), p.x, p.y),
             // The resize commit's machinery routes it before any view sees
             // it (the delivery mask), so the sweeps never produce one; the

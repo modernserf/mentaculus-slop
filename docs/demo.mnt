@@ -575,95 +575,82 @@ demo.inspector.home(
     db.constraint(db.constraint.one())
 )
 
-// Refs: adr/0083-inspector-ladder-pane.md (ADR-0083, ADR-0083 decision 3)
-//   adr/0085-mode-free-palette.md (ADR-0085, amending ADR-0083 decision 3)
-//   adr/0068-screen-history-navigation.md (ADR-0068)
-demo.inspector.click(
+// Refs: adr/0126-section-tags.md (ADR-0126)
+//   adr/0127-click-commit-retargeting.md (ADR-0127)
+demo.inspector.dispatch(
     db.id("01a23397-1f7b-77a0-85d9-2e0ad5338285")
     db.doc([
         text.para([
-            "The click dispatch: the machine only ever delivers clicks addressed to the chrome's frame (the frame's subtree union carries the press; the buttons capture only the click), so the point is frame-local and the dispatch region-tests it against the fixed ladder -- the 18-pixel grip band is a title-bar click (the band captures no ",
-            text.code("ui.event.click"),
-            ", so the real machine never delivers one there; the guard keeps the synthetic deliveries honest), the 20-pixel toggle row executes ",
-            text.code("ui.screen.mode.set"),
-            " (browse at x 8-64, select at x 66-122), the nav row runs home/back/forward (y 66-90: home x 12-52, back x 54-90, forward x 92-124), the create row mints (y 94-118: value x 12-50, entity x 52-94), the edit row acts on the selection (y 204-228: edit x 12-52, view as x 54-124), and the actions row closes it (y 232-256: pick x 12-44, copy x 46-82, close x 84-124). The nav and create tiers are mode-independent; the morph tier's buttons render captureless-disabled without a selection, whatever the mode (the mode is the machinery's contract, the palette reads selection), so the machine never delivers there -- and the dispatcher carries the same guard (the selection read headlining the branch), so a synthetic delivery fails honestly too. A disabled nav button's region no-ops the same way -- its read fails, the branch produces nothing; the stale-button race (the render showed enabled, history moved on) resolves the same way."
+            "The click dispatch: one clause per tagged control, the tag the clause's third slot -- the click commits to the deepest click-capturing section under the grabber (ADR-0127's retarget), the preset cards stamp their labels as tags (ADR-0126, ",
+            text.link(demo.inspector.button()),
+            "), and the handler's ",
+            text.code("ui.event.click(_, tag)"),
+            " pattern hands the tag here, unification picking the clause. The region ladder this entry replaces stated every button's geometry twice -- once in the preset call sites, once in frame-local pixel bands -- and emulated the disabled convention by a guard read failing inside the selected band; the tag table states the geometry once (the presets') and the guard reads stay as each clause's headline read, so a disabled control's region no-ops because no click ever carries its tag (captureless -- the retarget finds nothing), and the stale-control race (render showed enabled, history moved on) no-ops the same clause one read deep. Dispatch order is the clause order: browse, select, home, back, fwd, value, entity, edit, view as, pick, copy, close."
         ])
     ])
     db.schema(predicate())
 
-    [morph, ui.position(cx, cy)]::
-        db.datom(ui.morph.size(morph, size(_, h)))
-        db.datom(ui.morph.parent(morph, s))
-        try cy < 22.0
-        then ok()
-        else try cy < 42.0
-             then try cx < 65.0
-                  then db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.browse()))
-                  else db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
-                  end
-             else try cy < 66.0
-                  then ok()
-                  else try cy < 90.0
-                       then try cx < 53.0
-                            then
-                                db.datom(demo.inspector.home(morph, home))
-                                db.command.execute(_, ui.screen.navigate(s, home, {}))
-                            else try cx < 91.0
-                                 then db.command.execute(_, ui.screen.back(s, @demo.nav.back(s), {}))
-                                 else try cx < 123.0
-                                      then db.command.execute(_, ui.screen.forward(s, @demo.nav.forward(s), {}))
-                                      else ok()
-                                      end
-                                 end
-                            end
-                       else try cy < 118.0
-                            then try cx < 50.0
-                                 then
-                                     uuid.now(n)
-                                     db.command.execute(_, demo.morph.new.value(s, n))
-                                 else try cx < 94.0
-                                      then
-                                          uuid.now(subject)
-                                          uuid.now(n)
-                                          db.command.execute(_, demo.morph.new.entity(s, subject, n))
-                                      else ok()
-                                      end
-                                 end
-                            else try cy < 232.0
-                                 then try cy < 204.0
-                                      then ok()
-                                      else try db.datom(ui.screen.selected(s, sel))
-                                           then try cx < 52.0
-                                                then
-                                                    uuid.now(n)
-                                                    db.command.execute(_, demo.morph.edit(sel, n))
-                                                else
-                                                    uuid.now(n)
-                                                    db.command.execute(_, demo.morph.view.as(sel, n))
-                                                end
-                                           else fail()
-                                           end
-                                      end
-                                 else try db.datom(ui.screen.selected(s, sel))
-                                      then try cx < 45.0
-                                           then db.command.execute(_, demo.morph.pickup(sel))
-                                           else try cx < 83.0
-                                                then
-                                                    uuid.now(n)
-                                                    db.command.execute(_, demo.morph.copy(sel, n))
-                                                else db.command.execute(_, demo.morph.close(sel))
-                                                end
-                                           end
-                                      else fail()
-                                      end
-                                 end
-                            end
-                       end
-                  end
-             end
-        end
+    [_, s, "browse"]::
+        db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.browse()))
+    end
+
+    [_, s, "select"]::
+        db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
+    end
+
+    [morph, s, "home"]::
+        db.datom(demo.inspector.home(morph, home))
+        db.command.execute(_, ui.screen.navigate(s, home, {}))
+    end
+
+    [_, s, "back"]::
+        db.command.execute(_, ui.screen.back(s, @demo.nav.back(s), {}))
+    end
+
+    [_, s, "fwd"]::
+        db.command.execute(_, ui.screen.forward(s, @demo.nav.forward(s), {}))
+    end
+
+    [_, s, "value"]::
+        uuid.now(n)
+        db.command.execute(_, demo.morph.new.value(s, n))
+    end
+
+    [_, s, "entity"]::
+        uuid.now(subject)
+        uuid.now(n)
+        db.command.execute(_, demo.morph.new.entity(s, subject, n))
+    end
+
+    [_, s, "edit"]::
+        db.datom(ui.screen.selected(s, sel))
+        uuid.now(n)
+        db.command.execute(_, demo.morph.edit(sel, n))
+    end
+
+    [_, s, "view as"]::
+        db.datom(ui.screen.selected(s, sel))
+        uuid.now(n)
+        db.command.execute(_, demo.morph.view.as(sel, n))
+    end
+
+    [_, s, "pick"]::
+        db.datom(ui.screen.selected(s, sel))
+        db.command.execute(_, demo.morph.pickup(sel))
+    end
+
+    [_, s, "copy"]::
+        db.datom(ui.screen.selected(s, sel))
+        uuid.now(n)
+        db.command.execute(_, demo.morph.copy(sel, n))
+    end
+
+    [_, s, "close"]::
+        db.datom(ui.screen.selected(s, sel))
+        db.command.execute(_, demo.morph.close(sel))
     end
 )
+
 
 // Refs: adr/0083-inspector-ladder-pane.md (ADR-0083)
 //   adr/0102-button-presets.md (ADR-0102)
@@ -687,6 +674,7 @@ demo.inspector.toggle(
             ui.button.position() => ui.position(x, y)
             ui.button.width() => w
             ui.button.toggled() => marked
+            ui.button.tag() => label
         }, label)
     end
 )
@@ -1891,9 +1879,13 @@ demo.inspector.button(
             text.link(ui.button.events()),
             " carries ",
             text.code("ui.capture({ui.event.click()})"),
-            " -- click-only, the frame's subtree union carrying the press, so every click the machine delivers is frame-local and the dispatch region-tests it. Disabled: the key absent -- the captureless-disabled convention, the ",
+            " -- click-only, the frame's subtree union carrying the press. Disabled: the key absent -- the captureless-disabled convention, the ",
             text.code("ui.button.mini.style.disabled"),
-            " chrome for the visual cue."
+            " chrome for the visual cue. Either way the card stamps ",
+            text.link(ui.button.tag()),
+            " with the label -- in this pane the labels already are the action names, so the dispatch (",
+            text.link(demo.inspector.dispatch()),
+            ") unifies the click's tag against them and no geometry is stated twice (ADR-0126, ADR-0127)."
         ])
     ])
     db.schema(predicate())
@@ -1904,10 +1896,12 @@ demo.inspector.button(
                 ui.button.position() => ui.position(x, y)
                 ui.button.width() => w
                 ui.button.events() => ui.capture({ui.event.click()})
+                ui.button.tag() => label
             }, label)
         else ui.button.mini(sec, {
                 ui.button.position() => ui.position(x, y)
                 ui.button.width() => w
+                ui.button.tag() => label
             }, label)
         end
     end
@@ -1973,7 +1967,9 @@ demo.inspector(
             text.code("ui.morph.place"),
             " writes as ",
             text.code("ui.morph.position"),
-            " (the pan gesture's shape). A press-release on the band moves nothing and navigates nowhere -- a title-bar click. The buttons capture only the click, the frame's subtree union carrying the press, so the dispatch region-tests frame-local points: toggle row at y 22-42 (browse x 8-64, select x 66-122), nav at y 66-90, create at y 94-118, the presentation bands at y 122-200, edit at y 204-228, actions at y 232-256; a disabled button's region no-ops (its read fails -- nothing behind or ahead, or no selection)."
+            " (the pan gesture's shape). A press-release on the band moves nothing and navigates nowhere -- a title-bar click. The buttons capture only the click, the frame's subtree union carrying the press, so the click commits to the frame -- and retargets (ADR-0127) to the deepest click-capturing section under it containing the release point: the pressed button, its tag riding (ADR-0126). The dispatch (",
+            text.link(demo.inspector.dispatch()),
+            ") is unification, not geometry: one clause per tag -- browse, select, home, back, fwd, value, entity, edit, view as, pick, copy, close -- the presets' labels the single statement of each button's extent; a disabled button's region no-ops because its card is captureless and the retarget finds nothing, a stale control's clause no-ops on its headline read."
         ])
     ])
     db.schema(ui.view())
@@ -2056,8 +2052,10 @@ demo.inspector(
     ui.view.handle(morph, event)::
         try event = ui.event.moved(pt)
         then db.command.execute(_, ui.morph.place(morph, pt))
-        else try event = ui.event.click(pt)
-             then demo.inspector.click(morph, pt)
+        else try event = ui.event.click(_, tag)
+             then
+                 db.datom(morph, ui.morph.parent(), s)
+                 demo.inspector.dispatch(morph, s, tag)
              else ok()
              end
         end
@@ -2129,7 +2127,7 @@ demo.inspector(
         db.datom(ui.view.render(demo.inspector(), rclause))
         test.deliver(insp, ui.event.click(ui.position(10.0, 4.0)))
         test.fail(db.datom(ui.screen.mode(screen, _)))
-        test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
+        test.deliver(insp, ui.event.click(_, "select"))
         test.ok(db.datom(ui.screen.mode(screen, ui.screen.mode.select())))
         apply([tree2, insp], rclause)
         ui.section(_, kids2) = tree2
@@ -2169,7 +2167,7 @@ demo.inspector(
     test("the morph tier presents the selection")::
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
-        test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
+        test.deliver(insp, ui.event.click(_, "select"))
         db.command.execute(_, ui.screen.select(screen, shape))
         apply([tree3, insp], rclause)
         ui.section(_, kids3) = tree3
@@ -2213,14 +2211,14 @@ demo.inspector(
 
     test("pick and put re-parent across the origin")::
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
-        test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
+        test.deliver(insp, ui.event.click(_, "select"))
         db.command.execute(_, ui.screen.select(screen, shape))
-        test.deliver(insp, ui.event.click(ui.position(28.0, 246.0)))
+        test.deliver(insp, ui.event.click(_, "pick"))
         db.datom(ui.morph.parent(shape, mounted_on))
         test.eq(mounted_on, screen)
         db.datom(ui.morph.position(shape, mounted_at))
         test.eq(mounted_at, point(100.0, 100.0))
-        test.deliver(insp, ui.event.click(ui.position(28.0, 246.0)))
+        test.deliver(insp, ui.event.click(_, "pick"))
         db.datom(ui.morph.parent(shape, grounded_on))
         test.eq(grounded_on, elsewhere)
         db.datom(ui.morph.position(shape, grounded_at))
@@ -2229,18 +2227,18 @@ demo.inspector(
 
     test("copy mounts on the screen converted and selected; close retracts both")::
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
-        test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
+        test.deliver(insp, ui.event.click(_, "select"))
         db.command.execute(_, ui.screen.select(screen, shape))
         // the copy mounts on the screen: converted across the flip
         // (112-12, 134-34) then offset (+12, +12), and selected
-        test.deliver(insp, ui.event.click(ui.position(60.0, 246.0)))
+        test.deliver(insp, ui.event.click(_, "copy"))
         db.datom(ui.screen.selected(screen, the_copy))
         test.fail(the_copy = shape)
         db.datom(ui.morph.value(the_copy, "alpha"))
         db.datom(ui.morph.parent(the_copy, screen))
         db.datom(ui.morph.position(the_copy, copy_at))
         test.eq(copy_at, point(112.0, 112.0))
-        test.deliver(insp, ui.event.click(ui.position(100.0, 246.0)))
+        test.deliver(insp, ui.event.click(_, "close"))
         test.fail(db.datom(ui.morph.value(the_copy, _)))
         test.fail(db.datom(ui.screen.selected(screen, _)))
     end
@@ -2248,7 +2246,7 @@ demo.inspector(
     test("a damaged selection degrades per line, not per palette")::
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
-        test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
+        test.deliver(insp, ui.event.click(_, "select"))
         uuid.now(ghost)
         db.transact(_, [
             [ghost, ui.morph.parent(), elsewhere]
@@ -2293,7 +2291,7 @@ demo.inspector(
     test("browse displays the stale selection and keeps the actions live")::
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
-        test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
+        test.deliver(insp, ui.event.click(_, "select"))
         uuid.now(ghost)
         db.transact(_, [
             [ghost, ui.morph.parent(), elsewhere]
@@ -2306,7 +2304,7 @@ demo.inspector(
         // amended ADR-0083 decision 3). The actions' capture state pins
         // the activeness half here; the browse close's execution pins
         // through the driver's delivery path (the runtime test).
-        test.deliver(insp, ui.event.click(ui.position(30.0, 32.0)))
+        test.deliver(insp, ui.event.click(_, "browse"))
         apply([tree6, insp], rclause)
         ui.section(_, kids6) = tree6
         kids6 = [
@@ -2339,7 +2337,7 @@ demo.inspector(
         // back to select for the close: its execution pins through the
         // driver's delivery path (the runtime test); the headless apply
         // here pins the activeness half
-        test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
+        test.deliver(insp, ui.event.click(_, "select"))
         test.ok(db.datom(ui.screen.mode(screen, ui.screen.mode.select())))
         db.command.execute(_, demo.morph.close(ghost))
         test.fail(db.datom(ui.screen.selected(screen, _)))
@@ -2353,34 +2351,34 @@ demo.inspector(
         // IS the gesture (select masks view-bound events); the create tier
         // is mode-independent now, and the handoff retracts whatever mode
         // holds (ADR-0083 decision 3)
-        test.deliver(insp, ui.event.click(ui.position(30.0, 106.0)))
+        test.deliver(insp, ui.event.click(_, "value"))
         test.fail(db.datom(ui.screen.mode(screen, _)))
         db.datom(ui.screen.selected(screen, fresh))
         test.ok(db.datom(ui.morph.view(fresh, value.editor())))
         test.ok(db.datom(ui.morph.parent(fresh, screen)))
         db.datom(ui.morph.size(fresh, size(fw, fh)))
         test.eq(size(260.0, 22.0), size(fw, fh))
-        test.deliver(insp, ui.event.click(ui.position(30.0, 32.0)))
+        test.deliver(insp, ui.event.click(_, "browse"))
         test.ok(db.datom(ui.screen.mode(screen, ui.screen.mode.browse())))
     end
 
     test("the nav tier walks history, disabled at the ends")::
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
-        test.fail(test.deliver(insp, ui.event.click(ui.position(70.0, 78.0))))
+        test.fail(test.deliver(insp, ui.event.click(_, "back")))
         db.datom(ui.screen.board(screen, noback))
         test.eq(noback, elsewhere)
-        test.fail(test.deliver(insp, ui.event.click(ui.position(108.0, 78.0))))
+        test.fail(test.deliver(insp, ui.event.click(_, "fwd")))
         db.datom(ui.screen.board(screen, nofwd))
         test.eq(nofwd, elsewhere)
         uuid.now(away2)
         db.command.execute(_, ui.screen.navigate(screen, away2, {}))
-        test.deliver(insp, ui.event.click(ui.position(70.0, 78.0)))
+        test.deliver(insp, ui.event.click(_, "back"))
         db.datom(ui.screen.board(screen, went_back))
         test.eq(went_back, home)
-        test.deliver(insp, ui.event.click(ui.position(108.0, 78.0)))
+        test.deliver(insp, ui.event.click(_, "fwd"))
         db.datom(ui.screen.board(screen, went_fwd))
         test.eq(went_fwd, away2)
-        test.deliver(insp, ui.event.click(ui.position(30.0, 78.0)))
+        test.deliver(insp, ui.event.click(_, "home"))
         db.datom(ui.screen.board(screen, presented))
         test.eq(home, presented)
         db.datom(ui.screen.origin(screen, at))

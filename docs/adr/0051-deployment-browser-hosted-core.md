@@ -94,3 +94,7 @@ storage hop) is left as an open follow-up riding the same seam. Safari proper wa
 Safari tracked as WORKPLAN follow-up 7.11 before relying on the primary binding there.
 `navigator.storage.persist` is absent from worker navigators and Chrome's page-side request
 returned `granted=false` — eviction protection is a deployment-time item to revisit.
+
+## Amendment (2026-12-09, the tagged click and the section tag): the pinned wire grows two optional fields
+
+[ADR-0126](0126-section-tags.md) extends the pinned serialization in place, serde's-default discipline unchanged: `Section` gains `tag: Option<String>` (serde-defaulted, so persisted message logs from before the field replay as all-untagged — the reproducible-cache invariant holds across the vocabulary's own growth), and `EventKind::Click` becomes `{ at, tag: Option<String> }`. The tag rides verbatim: the emitter sets it from the `ui.section.tag` prop, the compositor reports it on the click commit ([ADR-0127](0127-click-commit-retargeting.md)'s retarget naming the section), and the runtime lowers it into the delivered event value's added slot. No transport change, no version negotiation — the same JSON shapes, two more optional fields.
