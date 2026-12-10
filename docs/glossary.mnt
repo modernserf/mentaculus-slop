@@ -2238,6 +2238,11 @@ db.datom(
         text.para([
             "Unknown attrs and plain misses alike yield zero solutions -- fail, never an error. The attribute+value shape reads AVET only from the attr's declaration on (question #55). The low-level index API stays engine-internal; this predicate and db.query are its language surface."
         ])
+        text.para([
+            "The read family's division of labor: this three-arg form for the head-wildcard shapes (a bound or free attr position the sugar cannot name), the one-argument attr-headed form (ADR-0120) for the single fact whose attr is bound, and ",
+            text.link(db.pull()),
+            " for the same-entity group -- attr-headed when the attr is bound and the read is one fact, the pull when one entity's attrs cluster."
+        ])
     ])
     db.schema(predicate.builtin())
 )
@@ -4590,7 +4595,9 @@ db.query(
             "Solution order is planner-deterministic, not programmer-predictable; sort afterwards when order matters."
         ])
         text.para([
-            "Patterns are ordinary boxes, so no new concrete syntax."
+            "Patterns are ordinary boxes, so no new concrete syntax: a member whose head resolves to a recorded attr reads as the attr-headed datom pattern (ADR-0120), lowered like db.datom/1's argument. The row read ",
+            text.link(db.pull()),
+            " is not a member shape -- a shared-entity conjunction inside a unit stays spelled with db.datom members, where the planner's permutation contract governs."
         ])
         text.para([
             "The ident is punned as the stored-query schema",

@@ -1155,6 +1155,16 @@ fn compile_goal_item_values(
 ) -> Result<Vec<Value>, LoadError> {
     if let Ast::Box { head, items } = &g.node {
         if head == "db.pull" && items.len() == 2 {
+            // The literal-list gate first — the interpreter's lower_pull
+            // checks the same shape before the entity lowers, so both
+            // compilers report the non-literal list before any other error
+            // on the form.
+            let Ast::List(members) = &items[1].node else {
+                return Err(LoadError::PullShape {
+                    span: items[1].span,
+                    detail: "the pattern list must be a literal list — patterns are compile-time shapes, so a variable or computed list cannot be validated at lowering".into(),
+                });
+            };
             let mut hoisted = Vec::new();
             let entity = compile_clause_term(
                 db,
@@ -1168,12 +1178,6 @@ fn compile_goal_item_values(
                 &items[0].node,
                 items[0].span,
             )?;
-            let Ast::List(members) = &items[1].node else {
-                return Err(LoadError::PullShape {
-                    span: items[1].span,
-                    detail: "the pattern list must be a literal list — patterns are compile-time shapes, so a variable or computed list cannot be validated at lowering".into(),
-                });
-            };
             let datom_id = resolve_clause_head(db, pending, "db.datom")?;
             let mut out = Vec::new();
             for member in members {
@@ -3951,7 +3955,10 @@ splat.param(
         };
         // A 2-slot member: an explicit entity inside the member.
         assert!(matches!(
-            err("db.pull(e, [probe.count(probe.thing(), v)])", "a1400000-0000-4000-8000-0000000000e5"),
+            err(
+                "db.pull(e, [probe.count(probe.thing(), v)])",
+                "a1400000-0000-4000-8000-0000000000e5"
+            ),
             LoadError::PullShape { .. }
         ));
         // A non-literal pattern list: nothing to validate statically, and
@@ -3967,11 +3974,17 @@ splat.param(
         ));
         // Member heads ride the ADR-0121 table: unknown and
         // recorded-non-attr.
-        match err("db.pull(e, [probe.nosuch(v)])", "a1400000-0000-4000-8000-0000000000e8") {
+        match err(
+            "db.pull(e, [probe.nosuch(v)])",
+            "a1400000-0000-4000-8000-0000000000e8",
+        ) {
             LoadError::AttrPatternHeadUnknown { name, .. } => assert_eq!(name, "probe.nosuch"),
             other => panic!("expected AttrPatternHeadUnknown, got {other:?}"),
         }
-        match err("db.pull(e, [probe.thing(v)])", "a1400000-0000-4000-8000-0000000000e9") {
+        match err(
+            "db.pull(e, [probe.thing(v)])",
+            "a1400000-0000-4000-8000-0000000000e9",
+        ) {
             LoadError::AttrPatternHeadNotAttr { name, .. } => assert_eq!(name, "probe.thing"),
             other => panic!("expected AttrPatternHeadNotAttr, got {other:?}"),
         }
@@ -4025,4 +4038,3 @@ fn ident_table_of(db: &Db) -> crate::interp::printer::Idents {
     }
     idents
 }
-

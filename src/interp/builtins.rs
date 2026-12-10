@@ -8611,10 +8611,7 @@ mod tests {
         // A second width datom on ap.a: the multi-valued member yields one
         // solution per datom, in index order — the ordinary db.datom
         // reading, no new reorder rules.
-        let runs = run_attr_entry(
-            &mut m,
-            "db.transact(_, [[ap.a(), ap.width(), 20]])",
-        );
+        let runs = run_attr_entry(&mut m, "db.transact(_, [[ap.a(), ap.width(), 20]])");
         assert!(runs[0].is_ok());
         let runs = run_attr_entry(&mut m, "db.pull(ap.a(), [ap.width(v)])");
         assert_eq!(
@@ -8637,8 +8634,10 @@ mod tests {
         // all of the listed attrs — never special-cased: it is what
         // successive db.datom/3 calls with a shared variable already do.
         let pulled = run_attr_entry(&mut m, "db.pull(e, [ap.width(v), ap.height()])");
-        let spelled =
-            run_attr_entry(&mut m, "db.datom(e, ap.width(), v), db.datom(e, ap.height(), _)");
+        let spelled = run_attr_entry(
+            &mut m,
+            "db.datom(e, ap.width(), v), db.datom(e, ap.height(), _)",
+        );
         assert_eq!(pulled.len(), 1, "only ap.a carries both attrs");
         assert_eq!(bindings(&pulled, "e"), bindings(&spelled, "e"));
         assert_eq!(
