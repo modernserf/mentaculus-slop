@@ -686,6 +686,292 @@ bitmap.put(
     end
 )
 
+// Refs: adr/0128-bitmap-primitives.md (ADR-0128 decision 1)
+bitmap.fill(
+    db.doc([
+        text.para([
+            "The uniform-fill constructor: ",
+            text.code("bitmap.fill(out, size, encoding, v)"),
+            " unifies out with the packed bytes of a size × encoding bitmap every pixel of which is v -- the creation story: a blank or filled bitmap derived from a size and a fill value, no hand-written bytes (the stride arithmetic is out-of-language by ADR-0075 decision 5's ruling, so the constructor is a builtin, not a glossary composition over the bytes vocabulary)."
+        ])
+        text.para([
+            "The bytes are built to exactly stride × height -- the packing invariant by construction, the check ",
+            text.code("bitmap.of"),
+            " runs one fill cannot fail -- and every in-bounds pixel reads v while every pad bit reads 0 (",
+            text.code("bitmap.encoding.mono1()"),
+            "'s row tail byte carries only the row's width bits), so ",
+            text.code("bitmap.get"),
+            " and ",
+            text.code("bitmap.put"),
+            " round-trips preserve a fill exactly. The value slot is per encoding (mono1 the int 0 or 1, rgba8 the ",
+            text.code("[r, g, b, a]"),
+            " channel list); malformed inputs throw ",
+            text.code("db.error.type_mismatch"),
+            " -- a constructor has no absence to decline. The value-level ",
+            text.code("bitmap.blit"),
+            " composites fills onto existing bitmaps; a region-fill variant (QuickDraw's FillRect proper) waits on a consumer."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        bitmap.fill(blank, [3, 2], bitmap.encoding.mono1(), 0)
+        test.eq(blank, $00_00)
+        bitmap.fill(ink, [3, 2], bitmap.encoding.mono1(), 1)
+        test.eq(ink, $E0_E0)
+        bitmap.of(gate, [3, 2], bitmap.encoding.mono1(), ink)
+        test.eq(gate, $E0_E0)
+        bitmap.fill(whole, [8, 1], bitmap.encoding.mono1(), 1)
+        test.eq(whole, $FF)
+        bitmap.fill(nine, [9, 1], bitmap.encoding.mono1(), 1)
+        test.eq(nine, $FF_80)
+        bitmap.fill(sixteen, [16, 1], bitmap.encoding.mono1(), 1)
+        test.eq(sixteen, $FF_FF)
+        bitmap.put(touched, [3, 2], bitmap.encoding.mono1(), @bitmap.fill([3, 2], bitmap.encoding.mono1(), 0), [bitmap.position(1, 0)], 1)
+        test.eq(touched, $40_00)
+        uuid.now(canvas)
+        db.transact(_, [
+            [canvas, bitmap.size(), [3, 2]]
+            [canvas, bitmap.encoding(), bitmap.encoding.mono1()]
+            [canvas, bitmap.data(), ink]
+        ])
+        bitmap.get(filled, canvas, 2, 1)
+        test.eq(filled, 1)
+        bitmap.fill(color, [2, 1], bitmap.encoding.rgba8(), [10, 20, 30, 40])
+        test.eq(color, $0A_14_1E_28_0A_14_1E_28)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0 or 1"), test.eq(got1, "int") end,
+            [bitmap.fill(probe1, [3, 2], bitmap.encoding.mono1(), 7)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "0-255"), test.eq(got2, "int") end,
+            [bitmap.fill(probe2, [2, 1], bitmap.encoding.rgba8(), [0, 0, 300, 255])])
+    end
+)
+
+// Refs: adr/0128-bitmap-primitives.md (ADR-0128 decision 2)
+//   adr/0075-bitmap-values.md (ADR-0075 decision 8); adr/0119-bitmap-position.md (ADR-0119)
+bitmap.line(
+    db.id("01a260e1-dbb5-779b-bd5f-a33b46f9db8c")
+    db.doc([
+        text.para([
+            "The Bresenham walk's pixel list: ",
+            text.code("bitmap.line(out, from, to)"),
+            " -- the cells ",
+            text.code("bitmap.position(x, y)"),
+            " -- the bitmap family's line primitive beside ",
+            text.code("bitmap.put"),
+            " (promoted from the demo pixel editor's stroke pipeline): the standard integer walk, the start cell plotted, each step advancing x and/or y by the error term until the target. Termination by construction -- the walk stops at the target, never past it. The pixel list feeds ",
+            text.code("bitmap.put"),
+            " directly -- the stroke handler's connect across coalesced moves is one line call, and a line between in-bounds endpoints stays in bounds (the veto is the decline)."
+        ])
+    ])
+    db.schema(predicate())
+    [out, from, to]::
+        bitmap.position(x0, y0) = from
+        bitmap.position(x1, y1) = to
+        ord.max(mx, x0, x1)
+        ord.min(mn, x0, x1)
+        dx = mx - mn
+        ord.max(my, y0, y1)
+        ord.min(ny, y0, y1)
+        dy = ny - my
+        try x0 < x1
+        then sx = 1
+        else sx = -1
+        end
+        try y0 < y1
+        then sy = 1
+        else sy = -1
+        end
+        bitmap.line.walk(out, [from], from, to, dx, dy, sx, sy, dx + dy)
+    end
+
+    test()::
+        bitmap.line(px, bitmap.position(2, 2), bitmap.position(2, 2))
+        test.eq(px, [bitmap.position(2, 2)])
+        bitmap.line(hline, bitmap.position(0, 0), bitmap.position(3, 0))
+        test.eq(hline, [bitmap.position(0, 0), bitmap.position(1, 0), bitmap.position(2, 0), bitmap.position(3, 0)])
+        bitmap.line(diag, bitmap.position(0, 0), bitmap.position(3, 3))
+        test.eq(diag, [bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(2, 2), bitmap.position(3, 3)])
+        bitmap.line(shallow, bitmap.position(0, 0), bitmap.position(4, 2))
+        test.eq(shallow, [bitmap.position(0, 0), bitmap.position(1, 0), bitmap.position(2, 1), bitmap.position(3, 1), bitmap.position(4, 2)])
+        bitmap.line(back, bitmap.position(4, 2), bitmap.position(0, 0))
+        test.eq(back, [bitmap.position(4, 2), bitmap.position(3, 2), bitmap.position(2, 1), bitmap.position(1, 1), bitmap.position(0, 0)])
+    end
+)
+
+bitmap.line.walk(
+    db.id("01a260e1-dbb5-779b-bd5f-a33cf05ee5a5")
+    db.doc([
+        text.para([
+            "The walk behind ",
+            text.code("bitmap.line"),
+            ": one clause, the try/then/else split -- the cursor and target ride as cells, the terminal case unifies them (",
+            text.code("try c = t"),
+            ") and binds the accumulator, the step case advances x when the error term says so, y likewise, recurses. The accumulator carries the pixels in walk order -- each step's cell appended after (",
+            text.code("list.append"),
+            ") -- so the caller reads the start-first order directly."
+        ])
+    ])
+    db.schema(predicate())
+    [out, acc, c, t, dx, dy, sx, sy, err]::
+        try c = t
+        then out = acc
+        else
+            bitmap.position(x, y) = c
+            e2 = 2 * err
+            try e2 > dy
+            then nx = x + sx
+                 e1 = err + dy
+            else nx = x
+                 e1 = err
+            end
+            try e2 < dx
+            then ny = y + sy
+                 ne = e1 + dx
+            else ny = y
+                 ne = e1
+            end
+            nc = bitmap.position(nx, ny)
+            list.append(acc2, acc, [nc])
+            bitmap.line.walk(out, acc2, nc, t, dx, dy, sx, sy, ne)
+        end
+    end
+
+    test()::
+        bitmap.line.walk(tail, [], bitmap.position(0, 1), bitmap.position(2, 1), 2, 0, 1, 1, 2)
+        test.eq(tail, [bitmap.position(1, 1), bitmap.position(2, 1)])
+    end
+)
+
+// Refs: adr/0128-bitmap-primitives.md (ADR-0128 decisions 3-4)
+bitmap.blit(
+    db.doc([
+        text.para([
+            "The plain CopyBits: ",
+            text.code("bitmap.blit(out, ssize, senc, sdata, dsize, ddata, from, to, dst)"),
+            " unifies out with ddata re-packed with the source region copied in -- the value-level region blit over two raw ",
+            text.code("(size, encoding, data)"),
+            " triples (the ",
+            text.code("bitmap.put"),
+            " shape; reading the entities' attrs into slots stays the caller's job). The region is the two ",
+            text.code("bitmap.position"),
+            " corners from and to -- top-left inclusive, bottom-right exclusive, the QuickDraw rect corner convention -- and dst the destination origin; the single encoding slot names both triples, so encodings must match (cross-encoding blits wait for their consumer)."
+        ])
+        text.para([
+            "Clipping is the semantic: the source region clips to source bounds, the destination placement to destination bounds -- a fully out-of-bounds region or placement, or a degenerate region (from at or past to on either axis), is a no-op, out unifying with ddata unchanged. ",
+            text.code("bitmap.put"),
+            "'s out-of-bounds veto stands for the pixel-list path -- put declines, blit clips. The mode: mono1 the bit replace (d ← s, paper writes too), rgba8 source-over -- the compositor's paint convention, byte-identical arithmetic. Both triples' packing invariant is checked; a violation throws ",
+            text.code("db.error.type_mismatch"),
+            ". The siblings ",
+            text.code("bitmap.blit.or"),
+            ", ",
+            text.code("bitmap.blit.xor"),
+            ", and ",
+            text.code("bitmap.blit.bic"),
+            " carry QuickDraw's other 1-bit transfer modes."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        bitmap.blit(full, [4, 2], bitmap.encoding.mono1(), $F0_F0, [4, 2], $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
+        test.eq(full, $F0_F0)
+        bitmap.blit(replace, [4, 2], bitmap.encoding.mono1(), $30_30, [4, 2], $C0_C0, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
+        test.eq(replace, $30_30)
+        bitmap.blit(same, [4, 2], bitmap.encoding.mono1(), $F0_F0, [4, 2], $AB_CD, bitmap.position(2, 1), bitmap.position(2, 3), bitmap.position(0, 0))
+        test.eq(same, $AB_CD)
+        bitmap.blit(clip_src, [4, 2], bitmap.encoding.mono1(), $F0_F0, [4, 2], $00_00, bitmap.position(2, 1), bitmap.position(9, 4), bitmap.position(0, 0))
+        test.eq(clip_src, $C0_00)
+        bitmap.blit(clip_dst, [4, 2], bitmap.encoding.mono1(), $F0_F0, [4, 2], $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(3, 1))
+        test.eq(clip_dst, $00_10)
+        bitmap.blit(out_both, [4, 2], bitmap.encoding.mono1(), $F0_F0, [4, 2], $AB_CD, bitmap.position(9, 9), bitmap.position(12, 12), bitmap.position(0, 0))
+        test.eq(out_both, $AB_CD)
+        bitmap.blit(neg_dst, [4, 2], bitmap.encoding.mono1(), $F0_F0, [4, 2], $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(-3, -1))
+        test.eq(neg_dst, $80_00)
+        bitmap.blit(stride, [10, 2], bitmap.encoding.mono1(), $FF_C0_FF_C0, [4, 2], $00_00, bitmap.position(6, 0), bitmap.position(10, 2), bitmap.position(0, 0))
+        test.eq(stride, $F0_F0)
+        bitmap.blit(red, [1, 1], bitmap.encoding.rgba8(), $FF_00_00_FF, [1, 1], $00_00_FF_FF, bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(0, 0))
+        test.eq(red, $FF_00_00_FF)
+        bitmap.blit(veil, [1, 1], bitmap.encoding.rgba8(), $FF_00_00_80, [1, 1], $00_00_FF_FF, bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(0, 0))
+        test.eq(veil, $80_00_7F_FF)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bitmap.data of length 2"), test.eq(got1, "bytes of length 1") end,
+            [bitmap.blit(probe1, [4, 2], bitmap.encoding.mono1(), $F0, [4, 2], $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "bitmap.data of length 2"), test.eq(got2, "bytes of length 2") end,
+            [bitmap.blit(probe2, [4, 2], bitmap.encoding.mono1(), $F0_F0, [4, 2], $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))])
+    end
+)
+
+bitmap.blit.or(
+    db.doc([
+        text.para([
+            "srcOr: ",
+            text.code("bitmap.blit.or(out, ssize, senc, sdata, dsize, ddata, from, to, dst)"),
+            " -- the source ink paints over the destination (d ← d ∨ s), destination ink surviving under source paper. ",
+            text.code("bitmap.blit"),
+            "'s clip and shape discipline verbatim; mono1 only -- the transfer modes are 1-bit's, and a non-mono1 encoding throws ",
+            text.code("db.error.type_mismatch"),
+            "."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        bitmap.blit.or(paint, [4, 2], bitmap.encoding.mono1(), $60_60, [4, 2], $A0_A0, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
+        test.eq(paint, $E0_E0)
+        bitmap.blit.or(kept, [4, 2], bitmap.encoding.mono1(), $60_60, [4, 2], $80_80, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
+        test.eq(kept, $E0_E0)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bitmap.encoding.mono1"), test.eq(got1, "bitmap.encoding.rgba8") end,
+            [bitmap.blit.or(probe1, [1, 1], bitmap.encoding.rgba8(), $FF_00_00_FF, [1, 1], $00_00_FF_FF, bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(0, 0))])
+    end
+)
+
+bitmap.blit.xor(
+    db.doc([
+        text.para([
+            "srcXor: ",
+            text.code("bitmap.blit.xor(out, ssize, senc, sdata, dsize, ddata, from, to, dst)"),
+            " -- the source ink inverts the destination (d ← d ⊕ s): ink over ink clears, ink over paper paints. ",
+            text.code("bitmap.blit"),
+            "'s clip and shape discipline verbatim; mono1 only, a non-mono1 encoding throwing ",
+            text.code("db.error.type_mismatch"),
+            "."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        bitmap.blit.xor(invert, [4, 2], bitmap.encoding.mono1(), $60_60, [4, 2], $A0_A0, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
+        test.eq(invert, $C0_C0)
+        bitmap.blit.xor(paper, [4, 2], bitmap.encoding.mono1(), $F0_F0, [4, 2], $00_00, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
+        test.eq(paper, $F0_F0)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bitmap.encoding.mono1"), test.eq(got1, "bitmap.encoding.rgba8") end,
+            [bitmap.blit.xor(probe1, [1, 1], bitmap.encoding.rgba8(), $FF_00_00_FF, [1, 1], $00_00_FF_FF, bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(0, 0))])
+    end
+)
+
+bitmap.blit.bic(
+    db.doc([
+        text.para([
+            "srcBic: ",
+            text.code("bitmap.blit.bic(out, ssize, senc, sdata, dsize, ddata, from, to, dst)"),
+            " -- the source ink erases the destination (d ← d ∧ ¬s): the eraser mode, destination ink surviving under source paper. ",
+            text.code("bitmap.blit"),
+            "'s clip and shape discipline verbatim; mono1 only, a non-mono1 encoding throwing ",
+            text.code("db.error.type_mismatch"),
+            "."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        bitmap.blit.bic(erase, [4, 2], bitmap.encoding.mono1(), $60_60, [4, 2], $A0_A0, bitmap.position(0, 0), bitmap.position(4, 2), bitmap.position(0, 0))
+        test.eq(erase, $80_80)
+        bitmap.blit.bic(partial, [4, 2], bitmap.encoding.mono1(), $C0_00, [4, 2], $FF_00, bitmap.position(0, 0), bitmap.position(4, 1), bitmap.position(0, 0))
+        test.eq(partial, $3F_00)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bitmap.encoding.mono1"), test.eq(got1, "bitmap.encoding.rgba8") end,
+            [bitmap.blit.bic(probe1, [1, 1], bitmap.encoding.rgba8(), $FF_00_00_FF, [1, 1], $00_00_FF_FF, bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(0, 0))])
+    end
+)
+
 // Refs: adr/0075-bitmap-values.md (ADR-0075)
 bitmap.get(
     db.doc([

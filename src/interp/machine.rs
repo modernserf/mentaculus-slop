@@ -2010,6 +2010,15 @@ impl Machine {
             ("bitmap.get", 4) => builtins::bitmap_get(self, args, cont),
             ("bitmap.set", 5) => builtins::bitmap_set(self, args, cont),
             ("bitmap.put", 6) => builtins::bitmap_put(self, args, cont),
+            // The drawing family (ADR-0128): the uniform-fill constructor
+            // and the CopyBits-style blit family over raw triples — the
+            // packing invariant checked on both sides, blit clipping (the
+            // render-tolerant ethos) where put vetoes.
+            ("bitmap.fill", 4) => builtins::bitmap_fill(self, args, cont),
+            ("bitmap.blit", 9) => builtins::bitmap_blit(self, args, cont),
+            ("bitmap.blit.or", 9) => builtins::bitmap_blit_or(self, args, cont),
+            ("bitmap.blit.xor", 9) => builtins::bitmap_blit_xor(self, args, cont),
+            ("bitmap.blit.bic", 9) => builtins::bitmap_blit_bic(self, args, cont),
             // The parsing family (stdlib.md "Parsing", #43): span.of computes
             // the span value; parse.run invokes a parser value's wrapped
             // clause through call_clause (the store-clause splice mechanism);

@@ -368,6 +368,16 @@ pub const HEAD_NAMES: &[&str] = &[
     "bitmap.get",
     "bitmap.set",
     "bitmap.put",
+    // The drawing family (stdlib.md "Bitmaps", ADR-0128): the uniform-fill
+    // constructor, the CopyBits-style region blit and its mono1-only bit-op
+    // siblings — value-level over the (size, encoding, data) triple, the
+    // packing arithmetic out-of-language like the per-pixel pair. All feed
+    // the lowering collision check and seed the printer.
+    "bitmap.fill",
+    "bitmap.blit",
+    "bitmap.blit.or",
+    "bitmap.blit.xor",
+    "bitmap.blit.bic",
     // The parsing family (stdlib.md "Parsing", #43): the span computation
     // and the parser-value combinators. The combinators are native by
     // necessity, not just by the ADR-0025 audit: a glossary-clause
@@ -4625,6 +4635,346 @@ pub fn bitmap_set(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
         out[o..o + 4].copy_from_slice(&channels);
     }
     unify_out(m, &args[0], Value::bytes(out))
+}
+
+/// `bitmap.fill/4` — the uniform-fill constructor (ADR-0128 decision 1):
+/// `bitmap.fill(out, size, encoding, v)` unifies out with the packed bytes
+/// of a size × encoding bitmap every pixel of which is v — the creation
+/// story: a blank or filled bitmap derived from a size and a fill value,
+/// no hand-written bytes (the stride arithmetic is out-of-language by
+/// ADR-0075 decision 5's ruling, so the constructor is a builtin, not a
+/// glossary composition over the bytes vocabulary). The bytes are built to
+/// exactly stride × height — the packing invariant by construction, the
+/// check `bitmap.of` runs one fill cannot fail — and every in-bounds pixel
+/// reads v while every pad bit reads 0 (mono1's row tail byte carries only
+/// the row's width bits), so get/put round-trips preserve a fill exactly.
+/// The value slot is per encoding (mono1 the int 0 or 1, rgba8 the
+/// `[r, g, b, a]` channel list); malformed inputs throw
+/// `db.error.type_mismatch` — a constructor has no absence to decline.
+pub fn bitmap_fill(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let size_v = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let enc_v = match materialize(&m.subst, &args[2]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let (w, h) = match bitmap_dims(&size_v) {
+        Ok(dims) => dims,
+        Err(f) => return f,
+    };
+    let (case, bpp) = match bitmap_encoding_of(m, &enc_v) {
+        Ok(enc) => enc,
+        Err(f) => return f,
+    };
+    let stride = bitmap_stride(w, bpp);
+    let total = match stride.checked_mul(h) {
+        Some(n) => n,
+        None => {
+            return Flow::Throw(type_mismatch(
+                "a bitmap.size the packing can express",
+                "int",
+            ));
+        }
+    };
+    let mono1 = match bitmap_ident(m, "bitmap.encoding.mono1") {
+        Ok(id) => id,
+        Err(f) => return f,
+    };
+    let data = if case == mono1 {
+        let v = match bitmap_int_operand(m, &args[3]) {
+            Ok(0) => 0u8,
+            Ok(1) => 1,
+            Ok(_) => return Flow::Throw(type_mismatch("0 or 1", "int")),
+            Err(f) => return f,
+        };
+        // One uniform row, then h copies: the full bytes ride the fill
+        // value, the tail byte only the row's width bits (pad bits read 0).
+        let full = w / 8;
+        let rem = w % 8;
+        let mut row = vec![if v == 1 { 0xFF } else { 0x00 }; full];
+        if rem > 0 {
+            row.push(if v == 1 { 0xFFu8 << (8 - rem) } else { 0x00 });
+        }
+        let mut out = Vec::with_capacity(total);
+        for _ in 0..h {
+            out.extend_from_slice(&row);
+        }
+        out
+    } else {
+        let channels = match bitmap_channels_operand(m, &args[3]) {
+            Ok(px) => px,
+            Err(f) => return f,
+        };
+        let pixels = match (w as u64).checked_mul(h as u64) {
+            Some(n) if n <= total as u64 / 4 => n as usize,
+            _ => {
+                return Flow::Throw(type_mismatch(
+                    "a bitmap.size the packing can express",
+                    "int",
+                ));
+            }
+        };
+        let mut out = Vec::with_capacity(pixels * 4);
+        for _ in 0..pixels {
+            out.extend_from_slice(&channels);
+        }
+        out
+    };
+    unify_out(m, &args[0], Value::bytes(data))
+}
+
+// The blit family (ADR-0128 decisions 3-4): CopyBits as value-level
+// predicates over two raw triples — `bitmap.blit` (srcCopy, each
+// encoding's landed paint semantic: mono1 the bit replace, rgba8
+// source-over), and the mono1-only bit-op siblings `.or`/`.xor`/`.bic`
+// (srcOr/srcXor/srcBic, QuickDraw's exact four 1-bit transfer modes).
+
+/// The transfer modes: copy (d ← s), or (d ← d ∨ s), xor (d ← d ⊕ s),
+/// bic (d ← d ∧ ¬s — the eraser). rgba8 blits are copy-only (source-over);
+/// the bit ops are mono1's.
+#[derive(Clone, Copy, PartialEq)]
+enum BlitMode {
+    Copy,
+    Or,
+    Xor,
+    Bic,
+}
+
+/// One `bitmap.position(x, y)` cell — any ints, negatives included: the
+/// blit's region corners and destination origin are geometry, and clipping
+/// owns the bounds (the `bitmap_pixel_of` non-negative reading is the
+/// put-path's veto discipline, not the blit's).
+fn bitmap_point_operand(m: &Machine, t: &Term) -> Result<(i64, i64), Flow> {
+    let v = match materialize(&m.subst, t) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Err(Flow::Fail),
+    };
+    let (id, items) = match &*v.0 {
+        ValueData::Box { id, items } => (*id, items),
+        _ => {
+            return Err(Flow::Throw(type_mismatch(
+                "bitmap.position(x, y)",
+                v.type_name(),
+            )));
+        }
+    };
+    let position = bitmap_ident(m, "bitmap.position")?;
+    if id != position || items.len() != 2 {
+        return Err(Flow::Throw(type_mismatch("bitmap.position(x, y)", "box")));
+    }
+    let mut xy = [0i64; 2];
+    for (slot, item) in xy.iter_mut().zip(items.iter()) {
+        match &*item.0 {
+            ValueData::Int(i) => *slot = *i,
+            _ => return Err(Flow::Throw(type_mismatch("int", item.type_name()))),
+        }
+    }
+    Ok((xy[0], xy[1]))
+}
+
+/// The blit family's shared walk: parse the two triples (the `bitmap.of`
+/// packing invariant checked on both — readers must not mis-decode), clip
+/// the source region to source bounds, the placement to destination
+/// bounds, and copy the surviving rectangle per mode (ADR-0128 decision
+/// 3). A degenerate region or a fully out-of-bounds region/placement is a
+/// no-op — out unifies with the destination bytes unchanged, never a
+/// failure (blit clips; `bitmap.put`'s veto stands for the pixel-list
+/// path).
+fn bitmap_blit_run(m: &mut Machine, args: &[Term], mode: BlitMode) -> Flow {
+    let ssize_v = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let senc_v = match materialize(&m.subst, &args[2]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let sdata = match bytes_operand(m, &args[3]) {
+        Ok(b) => b,
+        Err(f) => return f,
+    };
+    let dsize_v = match materialize(&m.subst, &args[4]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let mut ddata = match bytes_operand(m, &args[5]) {
+        Ok(b) => b,
+        Err(f) => return f,
+    };
+    let (sw, sh) = match bitmap_dims(&ssize_v) {
+        Ok(dims) => dims,
+        Err(f) => return f,
+    };
+    let (dw, dh) = match bitmap_dims(&dsize_v) {
+        Ok(dims) => dims,
+        Err(f) => return f,
+    };
+    let (case, bpp) = match bitmap_encoding_of(m, &senc_v) {
+        Ok(enc) => enc,
+        Err(f) => return f,
+    };
+    let mono1 = match bitmap_ident(m, "bitmap.encoding.mono1") {
+        Ok(id) => id,
+        Err(f) => return f,
+    };
+    let rgba8 = match bitmap_ident(m, "bitmap.encoding.rgba8") {
+        Ok(id) => id,
+        Err(f) => return f,
+    };
+    if mode != BlitMode::Copy && case != mono1 {
+        return Flow::Throw(type_mismatch(
+            "bitmap.encoding.mono1",
+            if case == rgba8 {
+                "bitmap.encoding.rgba8"
+            } else {
+                "bitmap.encoding"
+            },
+        ));
+    }
+    let sstride = bitmap_stride(sw, bpp);
+    let dstride = bitmap_stride(dw, bpp);
+    let (s_len, d_len) = match (sstride.checked_mul(sh), dstride.checked_mul(dh)) {
+        (Some(s), Some(d)) => (s, d),
+        _ => {
+            return Flow::Throw(type_mismatch(
+                "a bitmap.size the packing can express",
+                "int",
+            ));
+        }
+    };
+    if sdata.len() != s_len {
+        return Flow::Throw(type_mismatch(
+            &format!("bitmap.data of length {s_len}"),
+            &format!("bytes of length {}", sdata.len()),
+        ));
+    }
+    if ddata.len() != d_len {
+        return Flow::Throw(type_mismatch(
+            &format!("bitmap.data of length {d_len}"),
+            &format!("bytes of length {}", ddata.len()),
+        ));
+    }
+    let (fx, fy) = match bitmap_point_operand(m, &args[6]) {
+        Ok(p) => p,
+        Err(f) => return f,
+    };
+    let (tx, ty) = match bitmap_point_operand(m, &args[7]) {
+        Ok(p) => p,
+        Err(f) => return f,
+    };
+    let (dstx, dsty) = match bitmap_point_operand(m, &args[8]) {
+        Ok(p) => p,
+        Err(f) => return f,
+    };
+    // Degenerate region: nothing to copy. The geometry rides i128 — corner
+    // and origin slots are unconstrained ints, and the clip arithmetic must
+    // throw on nothing (the bounds do the constraining).
+    let (fx, fy, tx, ty, dstx, dsty) = (
+        fx as i128,
+        fy as i128,
+        tx as i128,
+        ty as i128,
+        dstx as i128,
+        dsty as i128,
+    );
+    if fx >= tx || fy >= ty {
+        return unify_out(m, &args[0], Value::bytes(ddata));
+    }
+    // Clip the source region to the source bounds.
+    let (sw_i, sh_i) = (sw as i128, sh as i128);
+    let sx0 = fx.max(0);
+    let sy0 = fy.max(0);
+    let sx1 = tx.min(sw_i);
+    let sy1 = ty.min(sh_i);
+    if sx0 >= sx1 || sy0 >= sy1 {
+        return unify_out(m, &args[0], Value::bytes(ddata));
+    }
+    // The placement: destination origin + the clipped region's offset into
+    // the (pre-clip) source region — then clip to the destination bounds.
+    let dx0 = dstx + (sx0 - fx);
+    let dy0 = dsty + (sy0 - fy);
+    let cx0 = dx0.max(0);
+    let cy0 = dy0.max(0);
+    let cx1 = (dx0 + (sx1 - sx0)).min(dw as i128);
+    let cy1 = (dy0 + (sy1 - sy0)).min(dh as i128);
+    if cx0 >= cx1 || cy0 >= cy1 {
+        return unify_out(m, &args[0], Value::bytes(ddata));
+    }
+    // Clipped to both bounds, the loop bounds are plain in-bounds cells.
+    let (cx0, cy0, cx1, cy1) = (cx0 as i64, cy0 as i64, cx1 as i64, cy1 as i64);
+    let (dx0, dy0, sx0, sy0) = (dx0 as i64, dy0 as i64, sx0 as i64, sy0 as i64);
+    for y in cy0..cy1 {
+        for x in cx0..cx1 {
+            // The source pixel the destination cell maps to: the placement
+            // keeps the region's interior correspondence fixed.
+            let sxp = sx0 + (x - dx0);
+            let syp = sy0 + (y - dy0);
+            if case == mono1 {
+                let (sxu, syu) = (sxp as usize, syp as usize);
+                let (xu, yu) = (x as usize, y as usize);
+                let bit = (sdata[syu * sstride + sxu / 8] >> (7 - sxu % 8)) & 1;
+                let di = yu * dstride + xu / 8;
+                let mask = 1u8 << (7 - xu % 8);
+                ddata[di] = match mode {
+                    // copy: d ← s (paper writes too — the plain replace)
+                    BlitMode::Copy => {
+                        if bit == 1 {
+                            ddata[di] | mask
+                        } else {
+                            ddata[di] & !mask
+                        }
+                    }
+                    // or/xor/bic: the source ink writes, paper leaves d
+                    BlitMode::Or if bit == 1 => ddata[di] | mask,
+                    BlitMode::Xor if bit == 1 => ddata[di] ^ mask,
+                    BlitMode::Bic if bit == 1 => ddata[di] & !mask,
+                    _ => ddata[di],
+                };
+            } else if mode == BlitMode::Copy {
+                let so = (syp as usize * sw + sxp as usize) * 4;
+                let doo = (y as usize * dw + x as usize) * 4;
+                if mode == BlitMode::Copy {
+                    // Source-over, the compositor's paint convention —
+                    // byte-identical arithmetic (the same
+                    // raster::source_over the rasterizer paints with).
+                    let color = crate::render::scene::Rgba::new(
+                        sdata[so],
+                        sdata[so + 1],
+                        sdata[so + 2],
+                        sdata[so + 3] as f64 / 255.0,
+                    );
+                    let dst = [ddata[doo], ddata[doo + 1], ddata[doo + 2], ddata[doo + 3]];
+                    ddata[doo..doo + 4]
+                        .copy_from_slice(&crate::render::raster::source_over(dst, color));
+                }
+            }
+        }
+    }
+    unify_out(m, &args[0], Value::bytes(ddata))
+}
+
+/// `bitmap.blit/9` — the plain CopyBits (ADR-0128 decision 4): mono1 the
+/// bit replace (d ← s), rgba8 source-over. See [`bitmap_blit_run`].
+pub fn bitmap_blit(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    bitmap_blit_run(m, args, BlitMode::Copy)
+}
+
+/// `bitmap.blit.or/9` — srcOr (d ← d ∨ s); mono1 only. See [`bitmap_blit_run`].
+pub fn bitmap_blit_or(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    bitmap_blit_run(m, args, BlitMode::Or)
+}
+
+/// `bitmap.blit.xor/9` — srcXor (d ← d ⊕ s); mono1 only. See [`bitmap_blit_run`].
+pub fn bitmap_blit_xor(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    bitmap_blit_run(m, args, BlitMode::Xor)
+}
+
+/// `bitmap.blit.bic/9` — srcBic (d ← d ∧ ¬s, the eraser); mono1 only. See
+/// [`bitmap_blit_run`].
+pub fn bitmap_blit_bic(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    bitmap_blit_run(m, args, BlitMode::Bic)
 }
 
 // ---- stdlib.md "Parsing" (#43): the span value, the parser-value ----

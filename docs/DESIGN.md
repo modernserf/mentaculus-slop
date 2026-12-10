@@ -241,6 +241,7 @@ Cross-cutting docs:
 - [0123 — Datom pull — `db.pull(entity, patterns)`, the row read](adr/0123-datom-pull.md)
 - [0126 - The section tag and the tagged click event](adr/0126-section-tags.md)
 - [0127 - The click commit retargets to the deepest click-capturing section](adr/0127-click-commit-retargeting.md)
+- [0128 — Bitmap primitives — `bitmap.fill`, `bitmap.line`, and the `bitmap.blit` family, the drawing vocabulary over the `(size, encoding, data)` triple](adr/0128-bitmap-primitives.md)
 
 ## Open Questions
 

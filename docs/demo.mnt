@@ -4739,90 +4739,6 @@ demo.bitmap.editor.toggle(
     end
 )
 
-// Refs: adr/0075-bitmap-values.md (ADR-0075 decision 8)
-demo.bitmap.editor.line(
-    db.id("01a242ba-0fa9-7197-b59b-61bc0e645e78")
-    db.doc([
-        text.para([
-            "The Bresenham walk's pixel list: ",
-            text.code("demo.bitmap.editor.line(out, from, to)"),
-            " -- the cells ",
-            text.code("bitmap.position(x, y)"),
-            " -- the handler's connect across coalesced moves: the standard integer walk, the start cell plotted, each step advancing x and/or y by the error term until the target. Termination by construction -- the walk stops at the target, never past it."
-        ])
-    ])
-    db.schema(predicate())
-    [out, from, to]::
-        bitmap.position(x0, y0) = from
-        bitmap.position(x1, y1) = to
-        ord.max(mx, x0, x1)
-        ord.min(mn, x0, x1)
-        dx = mx - mn
-        ord.max(my, y0, y1)
-        ord.min(ny, y0, y1)
-        dy = ny - my
-        try x0 < x1
-        then sx = 1
-        else sx = -1
-        end
-        try y0 < y1
-        then sy = 1
-        else sy = -1
-        end
-        demo.bitmap.editor.line.walk(out, [from], from, to, dx, dy, sx, sy, dx + dy)
-    end
-
-    test()::
-        demo.bitmap.editor.line(px, bitmap.position(2, 2), bitmap.position(2, 2))
-        test.eq(px, [bitmap.position(2, 2)])
-        demo.bitmap.editor.line(hline, bitmap.position(0, 0), bitmap.position(3, 0))
-        test.eq(hline, [bitmap.position(0, 0), bitmap.position(1, 0), bitmap.position(2, 0), bitmap.position(3, 0)])
-        demo.bitmap.editor.line(diag, bitmap.position(0, 0), bitmap.position(3, 3))
-        test.eq(diag, [bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(2, 2), bitmap.position(3, 3)])
-        demo.bitmap.editor.line(shallow, bitmap.position(0, 0), bitmap.position(4, 2))
-        test.eq(shallow, [bitmap.position(0, 0), bitmap.position(1, 0), bitmap.position(2, 1), bitmap.position(3, 1), bitmap.position(4, 2)])
-        demo.bitmap.editor.line(back, bitmap.position(4, 2), bitmap.position(0, 0))
-        test.eq(back, [bitmap.position(4, 2), bitmap.position(3, 2), bitmap.position(2, 1), bitmap.position(1, 1), bitmap.position(0, 0)])
-    end
-)
-
-demo.bitmap.editor.line.walk(
-    db.id("01a242ba-0fa9-7197-b59b-61bd0500131b")
-    db.doc([
-        text.para([
-            "The walk behind ",
-            text.code("demo.bitmap.editor.line"),
-            ": one clause, the try/then/else split -- the cursor and target ride as cells, the terminal case unifies them (",
-            text.code("try c = t"),
-            ") and binds the accumulator, the step case advances x when the error term says so, y likewise, recurses. The accumulator carries the pixels reversed (append-at-front); the caller reads the start-first order."
-        ])
-    ])
-    db.schema(predicate())
-    [out, acc, c, t, dx, dy, sx, sy, err]::
-        try c = t
-        then out = acc
-        else
-            bitmap.position(x, y) = c
-            e2 = 2 * err
-            try e2 > dy
-            then nx = x + sx
-                 e1 = err + dy
-            else nx = x
-                 e1 = err
-            end
-            try e2 < dx
-            then ny = y + sy
-                 ne = e1 + dx
-            else ny = y
-                 ne = e1
-            end
-            nc = bitmap.position(nx, ny)
-            list.append(acc2, acc, [nc])
-            demo.bitmap.editor.line.walk(out, acc2, nc, t, dx, dy, sx, sy, ne)
-        end
-    end
-)
-
 // Refs: adr/0002-color-and-patterns.md (ADR-0002)
 demo.bitmap.editor.grid.style(
     db.id("01a242ba-0fa9-7197-b59b-61be80037bb3")
@@ -4877,7 +4793,7 @@ demo.editor.bitmap.paint.at(
         then
             cell = bitmap.position(fx, fy)
             try db.datom(demo.bitmap.editor.last(morph, last))
-            then demo.bitmap.editor.line(pixels, last, cell)
+            then bitmap.line(pixels, last, cell)
             else pixels = [cell]
             end
             db.command.execute(_, demo.bitmap.editor.stroke(morph, cell))
@@ -5985,7 +5901,7 @@ demo.editor.character.paint.at(
         then
             cell = bitmap.position(fx, fy)
             try db.datom(demo.bitmap.editor.last(morph, last))
-            then demo.bitmap.editor.line(pixels, last, cell)
+            then bitmap.line(pixels, last, cell)
             else pixels = [cell]
             end
             db.command.execute(_, demo.bitmap.editor.stroke(morph, cell))
