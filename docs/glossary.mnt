@@ -600,6 +600,25 @@ bitmap.encoding.rgba8(
     db.schema(bitmap.encoding())
 )
 
+// Refs: adr/0075-bitmap-values.md (ADR-0075); adr/0119-bitmap-position.md (ADR-0119)
+bitmap.position(
+    db.id("01a25d98-d29c-72b0-8517-2bd7dc3cedf5")
+    db.doc([
+        text.para([
+            "A cell address on the bitmap plane: ",
+            text.code("bitmap.position(x, y)"),
+            " integers, origin top-left, y-down -- the address a pixel lives at, not the pixel's value. The type says the plane (integers, the ",
+            text.code("bitmap.size"),
+            " convention -- not the float logical-pixel geometry), the name the role: the bitmap family's own position value beside the display plane's ",
+            text.link(ui.position()),
+            ". The cell pipeline's unit: the stroke cursor's stored value, the stroke/line commands' cell slots, the walk's cursor and target, and ",
+            text.code("bitmap.put"),
+            "'s pixels list all carry it."
+        ])
+    ])
+    db.shape([int(), int()])
+)
+
 // Refs: adr/0075-bitmap-values.md (ADR-0075 decision 2)
 bitmap.of(
     db.doc([
@@ -635,8 +654,10 @@ bitmap.put(
             text.code("bitmap.put(out, size, encoding, data, pixels, v)"),
             " unifies out with data re-packed with every pixel in pixels set to v -- the fold a segment-stroke command rides, so a multi-pixel batch never hand-packs byte arithmetic."
             "Pixels are ",
-            text.code("[x, y]"),
-            " int pairs; the value slot is per encoding (mono1 the int 0 or 1, rgba8 the ",
+            text.code("bitmap.position(x, y)"),
+            " cell addresses (",
+            text.link(bitmap.position()),
+            "); the value slot is per encoding (mono1 the int 0 or 1, rgba8 the ",
             text.code("[r, g, b, a]"),
             " channel list)."
         ])
@@ -653,13 +674,13 @@ bitmap.put(
     db.schema(predicate.builtin())
 
     test()::
-        bitmap.put(next, [3, 2], bitmap.encoding.mono1(), $80_80, [[2, 1], [0, 0]], 1)
+        bitmap.put(next, [3, 2], bitmap.encoding.mono1(), $80_80, [bitmap.position(2, 1), bitmap.position(0, 0)], 1)
         test.eq(next, $80_A0)
         bitmap.put(same, [3, 2], bitmap.encoding.mono1(), $80_80, [], 1)
         test.eq(same, $80_80)
-        bitmap.put(erase, [3, 2], bitmap.encoding.mono1(), $A0_A0, [[0, 0]], 0)
+        bitmap.put(erase, [3, 2], bitmap.encoding.mono1(), $A0_A0, [bitmap.position(0, 0)], 0)
         test.eq(erase, $20_A0)
-        test.fail(bitmap.put(x, [3, 2], bitmap.encoding.mono1(), $80_80, [[9, 9]], 1))
+        test.fail(bitmap.put(x, [3, 2], bitmap.encoding.mono1(), $80_80, [bitmap.position(9, 9)], 1))
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0 or 1"), test.eq(got1, "int") end,
             [bitmap.put(probe1, [3, 2], bitmap.encoding.mono1(), $80_80, [[0, 0]], 7)])
     end
@@ -1806,7 +1827,7 @@ db.command.execute(
         db.command.execute(tx, ui.screen.navigate(screen, target, {}))
         test.ok(db.datom(ui.screen.board(screen, target)))
         test.ok(db.datom(ui.screen.origin(screen, point(0.0, 0.0))))
-        db.datom(tx, db.tx.command(), stamp)
+        db.datom(db.tx.command(tx, stamp))
         test.eq(ui.screen.navigate(screen, target, {}), stamp)
         test.fail(db.command.execute(_, `not-a-command`))
         catch(
@@ -1930,40 +1951,10 @@ db.datom(
             "Slots are fully-ground-or-free: a partially-ground value term plans as a free slot and unifies per solution, ordinary unification; the attribute slot is the attr uuid (idents resolve at the caller)."
         ])
         text.para([
-            "Attr-headed form (ADR-0120, mechanism ADR-0121): ",
-            text.code("db.datom(p)"),
-            " with p a box whose head ident resolves to a recorded attr reads entity-first, value-last and lowers to the identical three-arg call -- ",
-            text.code("db.datom(ui.morph.size(m, size(w, h)))"),
-            " is ",
-            text.code("db.datom(m, ui.morph.size(), size(w, h))"),
-            "; an absent value slot is a free value, an absent entity slot a free entity (",
-            text.code("db.datom(width())"),
-            " enumerates everything carrying the attr -- the AEVT shape). Slot count 0--2; the attr reading applies to the outermost head only, never to the slots. The head must resolve at load -- unknown, non-attr, or variable heads are load errors -- and the head-wildcard shapes stay on this three-arg form, which is unchanged. The same shape is admitted as a db.query pattern-list member, validated at the same seam; members that are not datom patterns ride the unit-entry validation. Planning is untouched: both spellings are the same call."
-        ])
-        text.para([
             "Unknown attrs and plain misses alike yield zero solutions -- fail, never an error. The attribute+value shape reads AVET only from the attr's declaration on (question #55). The low-level index API stays engine-internal; this predicate and db.query are its language surface."
         ])
     ])
     db.schema(predicate.builtin())
-
-    test("attr-headed datom patterns lower to the identical db.datom/3 calls")::
-        uuid.now(e)
-        db.transact(tx, [[e, db.doc(), "attr-pattern pin"]])
-        db.datom(db.doc(e, v))
-        test.eq(v, "attr-pattern pin")
-        test.ok(db.datom(db.doc(e, "attr-pattern pin")))
-        test.ok(db.datom(db.doc(e, _)))
-        test.ok(try db.datom(db.doc(c)) then c = e end)
-        db.datom(db.doc(e2, "attr-pattern pin"))
-        test.eq(e2, e)
-        db.query(out, [db.doc(e, "attr-pattern pin")])
-        list.collect(solns, [o]:: db.query(o, [db.doc(e, "attr-pattern pin")]) end)
-        list.length(n, solns)
-        test.eq(n, 1)
-        list.collect(joins, [o]:: db.query(o, [db.doc(e, "attr-pattern pin"), db.datom(db.doc(e, w))]) end)
-        list.length(nj, joins)
-        test.eq(nj, 1)
-    end
 )
 
 // Refs: adr/0035-structured-text.md (ADR-0035)
@@ -3105,7 +3096,6 @@ db.entity.editor.submit(
         // ui.screen.hidden (one datom per hidden layer, card-many, no
         // schema membership): spell two members, then one -- the unspelled
         // member retracts, the survivor stands
->>>>>>> conflict 1 of 4 ends
         db.command.execute(_, db.entity.editor.edit(editor, [
             ["ui.screen.hidden(ui.screen.layer.board())", 0, 0]
             ["ui.screen.hidden(ui.screen.layer.chrome())", 0, 0]
@@ -3137,7 +3127,6 @@ db.entity.editor.submit(
         db.command.execute(_, db.entity.editor.submit(editor))
         // the error recorded, the edit state KEPT, nothing committed --
         // the frame grows the error band
->>>>>>> conflict 2 of 4 ends
         db.command.execute(_, db.entity.editor.edit(editor, [
             ["ui.morph.view(db.entity())", 0, 0]
             ["foo(", 0, 0]
@@ -3178,7 +3167,6 @@ db.entity.editor.submit(
         ], 1))
         db.command.execute(_, db.entity.editor.submit(editor))
         // recovery: the clean save retracts the error, disposes the edit
->>>>>>> conflict 3 of 4 ends
         // state, and resizes to the committed row count -- the subject
         // carries 8 datoms here (ident, value, view, position, size,
         // parent, label, the surviving hidden layer)
@@ -3248,7 +3236,6 @@ db.entity.editor.submit(
         // retracting a required attr of a real schema member throws
         // db.error.constraint from the base handler; the transaction
         // commits nothing, the edit state stands
->>>>>>> conflict 4 of 4 ends
         uuid.now(board)
         uuid.now(real)
         db.transact(_, [
@@ -3621,7 +3608,6 @@ db.entity.editor(
     ui.view.render(tree, morph)::
         db.datom(ui.morph.size(morph, size(w, h)))
         db.datom(ui.morph.value(morph, subject))
-        uuid.format(id_text, subject)
         db.entity.editor.rows.of(rows, morph)
         list.length(n, rows)
         id_row = ui.section(
@@ -4293,9 +4279,7 @@ db.query(
             "Solution order is planner-deterministic, not programmer-predictable; sort afterwards when order matters."
         ])
         text.para([
-            "Patterns are ordinary boxes, so no new concrete syntax -- with the one ADR-0120 exception: a pattern-list member whose box head resolves to a recorded attr reads as an attr-headed datom pattern, ",
-            text.code("db.query(out, [ui.morph.size(m, s), ui.morph.position(m, p)])"),
-            " lowering to the same db.datom/3 calls (filter disambiguation is static at lowering -- attr resolution wins)."
+            "Patterns are ordinary boxes, so no new concrete syntax."
         ])
         text.para([
             "The ident is punned as the stored-query schema",
@@ -5079,11 +5063,11 @@ db.transact(
         uuid.now(a)
         db.transact(tx, [[e, a, 42]])
         test.ok(db.datom(e, a, 42))
-        db.datom(tx, db.tx.command(), batch)
+        db.datom(db.tx.command(tx, batch))
         test.eq([[e, a, 42]], batch)
         db.retract(tx2, batch)
         test.fail(db.datom(e, a, 42))
-        db.datom(tx2, db.tx.command(), batch)
+        db.datom(db.tx.command(tx2, batch))
     end
 )
 
@@ -5107,7 +5091,7 @@ db.tx.command(
         text.para([
             "Attribute holding the command that triggered a transaction, recorded on the transaction entity itself -- the command is a value, stamped verbatim",
             ": no command entity, no command id -- the transaction id is the handle, and reading a transaction's command is this one datom (the transaction entity is an ordinary entity; ",
-            text.code("db.datom(tx, db.tx.command(), batch)"),
+            text.code("db.datom(db.tx.command(tx, batch))"),
             ")."
         ])
         text.para([
@@ -5289,7 +5273,7 @@ example.select(
         uuid.now(row)
         db.command.execute(tx, example.select(scr, row))
         test.ok(db.datom(db.doc(scr, row)))
-        db.datom(tx, db.tx.command(), stamp)
+        db.datom(db.tx.command(tx, stamp))
         test.eq(example.select(scr, row), stamp)
     end
 )
@@ -6275,7 +6259,7 @@ ok(
         uuid.now(row)
         db.command.execute(tx, example.select(scr, row))
         test.ok(db.datom(db.doc(scr, row)))
-        db.datom(tx, db.tx.command(), stamp)
+        db.datom(db.tx.command(tx, stamp))
         test.eq(example.select(scr, row), stamp)
     end
 )
@@ -15224,7 +15208,7 @@ ui.screen.back(
         db.command.execute(_, ui.screen.back(screen, board, {}))
         test.ok(db.datom(ui.screen.board(screen, board)))
         test.ok(db.datom(ui.screen.origin(screen, point(0.0, 0.0))))
-        db.datom(tx, db.tx.command(), ui.screen.back(screen, board, {}))
+        db.datom(db.tx.command(tx, ui.screen.back(screen, board, {})))
     end
 )
 
@@ -15288,7 +15272,7 @@ ui.screen.forward(
         db.command.execute(_, ui.screen.forward(screen, board, {}))
         test.ok(db.datom(ui.screen.board(screen, board)))
         test.ok(db.datom(ui.screen.origin(screen, point(0.0, 0.0))))
-        db.datom(tx, db.tx.command(), ui.screen.forward(screen, board, {}))
+        db.datom(db.tx.command(tx, ui.screen.forward(screen, board, {})))
     end
 )
 
@@ -16054,7 +16038,7 @@ ui.screen.navigate(
         db.command.execute(_, ui.screen.navigate(screen, target, {}))
         test.ok(db.datom(ui.screen.origin(screen, point(0.0, 0.0))))
         test.ok(db.datom(ui.screen.history(screen, [[target, target], 1])))
-        db.datom(tx, db.tx.command(), ui.screen.navigate(screen, target, {}))
+        db.datom(db.tx.command(tx, ui.screen.navigate(screen, target, {})))
     end
 )
 
@@ -16185,7 +16169,7 @@ ui.screen.select(
         )
         db.command.execute(tx, ui.screen.select(scr, b))
         test.ok(db.datom(ui.screen.selected(scr, b)))
-        db.datom(tx, db.tx.command(), stamp)
+        db.datom(db.tx.command(tx, stamp))
         test.eq(ui.screen.select(scr, b), stamp)
     end
 )

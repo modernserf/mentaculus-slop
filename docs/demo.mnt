@@ -2126,7 +2126,7 @@ demo.inspector(
 
     test("select mode arms the palette and disarms the actions")::
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
-        db.datom(demo.inspector(), ui.view.render(), rclause)
+        db.datom(ui.view.render(demo.inspector(), rclause))
         test.deliver(insp, ui.event.click(ui.position(10.0, 4.0)))
         test.fail(db.datom(ui.screen.mode(screen, _)))
         test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
@@ -2168,7 +2168,7 @@ demo.inspector(
 
     test("the morph tier presents the selection")::
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
-        db.datom(demo.inspector(), ui.view.render(), rclause)
+        db.datom(ui.view.render(demo.inspector(), rclause))
         test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
         db.command.execute(_, ui.screen.select(screen, shape))
         apply([tree3, insp], rclause)
@@ -2292,7 +2292,7 @@ demo.inspector(
 
     test("browse displays the stale selection and keeps the actions live")::
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
-        db.datom(demo.inspector(), ui.view.render(), rclause)
+        db.datom(ui.view.render(demo.inspector(), rclause))
         test.deliver(insp, ui.event.click(ui.position(80.0, 32.0)))
         uuid.now(ghost)
         db.transact(_, [
@@ -4565,12 +4565,12 @@ demo.bitmap.editor.last(
     db.doc([
         text.para([
             "The stroke cursor: the last pixel the current stroke touched, as ",
-            text.code("[x, y]"),
+            text.code("bitmap.position(x, y)"),
             " -- the Bresenham connect's anchor across coalesced moves. Absent between strokes: the advance command writes it, the lift command clears it."
         ])
     ])
     db.schema(db.attr())
-    db.attr.type([int(), int()])
+    db.attr.type(bitmap.position())
 )
 
 // Refs: adr/0075-bitmap-values.md (ADR-0075 decision 8)
@@ -4586,7 +4586,7 @@ demo.bitmap.paint(
         ])
     ])
     db.schema(db.command())
-    db.shape([bitmap(), list.of(list.of(int())), int()])
+    db.shape([bitmap(), list.of(bitmap.position()), int()])
 
     db.command.batch(batch, bmp, pixels, v)::
         db.datom(bitmap.size(bmp, size))
@@ -4609,15 +4609,15 @@ demo.bitmap.paint(
             [b, bitmap.encoding(), bitmap.encoding.mono1()]
             [b, bitmap.data(), $80_80]
         ])
-        db.command.execute(_, demo.bitmap.paint(b, [[2, 1]], 1))
+        db.command.execute(_, demo.bitmap.paint(b, [bitmap.position(2, 1)], 1))
         test.ok(db.datom(bitmap.data(b, $80_A0)))
-        db.command.execute(_, demo.bitmap.paint(b, [[0, 0], [1, 0]], 1))
+        db.command.execute(_, demo.bitmap.paint(b, [bitmap.position(0, 0), bitmap.position(1, 0)], 1))
         test.ok(db.datom(bitmap.data(b, $C0_A0)))
-        db.command.execute(_, demo.bitmap.paint(b, [[0, 0]], 0))
+        db.command.execute(_, demo.bitmap.paint(b, [bitmap.position(0, 0)], 0))
         test.ok(db.datom(bitmap.data(b, $40_A0)))
-        db.command.execute(_, demo.bitmap.paint(b, [[0, 0]], 0))
+        db.command.execute(_, demo.bitmap.paint(b, [bitmap.position(0, 0)], 0))
         test.ok(db.datom(bitmap.data(b, $40_A0)))
-        test.fail(db.command.execute(_, demo.bitmap.paint(b, [[9, 9]], 1)))
+        test.fail(db.command.execute(_, demo.bitmap.paint(b, [bitmap.position(9, 9)], 1)))
     end
 )
 
@@ -4631,7 +4631,7 @@ demo.bitmap.editor.stroke(
         ])
     ])
     db.schema(db.command())
-    db.shape([ui.morph(), list.of(int())])
+    db.shape([ui.morph(), bitmap.position()])
 
     db.command.batch(batch, morph, cell)::
         try db.datom(demo.bitmap.editor.last(morph, cell))
@@ -4657,12 +4657,12 @@ demo.bitmap.editor.stroke(
             [m, demo.bitmap.editor.scale(), 8]
             [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
         ])
-        db.command.execute(_, demo.bitmap.editor.stroke(m, [2, 3]))
-        test.ok(db.datom(demo.bitmap.editor.last(m, [2, 3])))
-        db.command.execute(_, demo.bitmap.editor.stroke(m, [5, 3]))
-        test.ok(db.datom(demo.bitmap.editor.last(m, [5, 3])))
-        db.command.execute(_, demo.bitmap.editor.stroke(m, [5, 3]))
-        test.ok(db.datom(demo.bitmap.editor.last(m, [5, 3])))
+        db.command.execute(_, demo.bitmap.editor.stroke(m, bitmap.position(2, 3)))
+        test.ok(db.datom(demo.bitmap.editor.last(m, bitmap.position(2, 3))))
+        db.command.execute(_, demo.bitmap.editor.stroke(m, bitmap.position(5, 3)))
+        test.ok(db.datom(demo.bitmap.editor.last(m, bitmap.position(5, 3))))
+        db.command.execute(_, demo.bitmap.editor.stroke(m, bitmap.position(5, 3)))
+        test.ok(db.datom(demo.bitmap.editor.last(m, bitmap.position(5, 3))))
     end
 )
 
@@ -4694,7 +4694,7 @@ demo.bitmap.editor.stroke.end(
             [m, demo.bitmap.editor.scale(), 8]
             [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
         ])
-        db.command.execute(_, demo.bitmap.editor.stroke(m, [2, 3]))
+        db.command.execute(_, demo.bitmap.editor.stroke(m, bitmap.position(2, 3)))
         db.command.execute(_, demo.bitmap.editor.stroke.end(m))
         test.fail(db.datom(demo.bitmap.editor.last(m, _)))
         db.command.execute(_, demo.bitmap.editor.stroke.end(m))
@@ -4749,12 +4749,14 @@ demo.bitmap.editor.line(
             "The Bresenham walk's pixel list: ",
             text.code("demo.bitmap.editor.line(out, from, to)"),
             " -- the cells ",
-            text.code("[x, y]"),
-            " int pairs -- the handler's connect across coalesced moves: the standard integer walk, the start cell plotted, each step advancing x and/or y by the error term until the target. Termination by construction -- the walk stops at the target, never past it."
+            text.code("bitmap.position(x, y)"),
+            " -- the handler's connect across coalesced moves: the standard integer walk, the start cell plotted, each step advancing x and/or y by the error term until the target. Termination by construction -- the walk stops at the target, never past it."
         ])
     ])
     db.schema(predicate())
-    [out, [x0, y0], [x1, y1]]::
+    [out, from, to]::
+        bitmap.position(x0, y0) = from
+        bitmap.position(x1, y1) = to
         ord.max(mx, x0, x1)
         ord.min(mn, x0, x1)
         dx = mx - mn
@@ -4769,20 +4771,20 @@ demo.bitmap.editor.line(
         then sy = 1
         else sy = -1
         end
-        demo.bitmap.editor.line.walk(out, [[x0, y0]], [x0, y0], [x1, y1], dx, dy, sx, sy, dx + dy)
+        demo.bitmap.editor.line.walk(out, [from], from, to, dx, dy, sx, sy, dx + dy)
     end
 
     test()::
-        demo.bitmap.editor.line(px, [2, 2], [2, 2])
-        test.eq(px, [[2, 2]])
-        demo.bitmap.editor.line(hline, [0, 0], [3, 0])
-        test.eq(hline, [[0, 0], [1, 0], [2, 0], [3, 0]])
-        demo.bitmap.editor.line(diag, [0, 0], [3, 3])
-        test.eq(diag, [[0, 0], [1, 1], [2, 2], [3, 3]])
-        demo.bitmap.editor.line(shallow, [0, 0], [4, 2])
-        test.eq(shallow, [[0, 0], [1, 0], [2, 1], [3, 1], [4, 2]])
-        demo.bitmap.editor.line(back, [4, 2], [0, 0])
-        test.eq(back, [[4, 2], [3, 2], [2, 1], [1, 1], [0, 0]])
+        demo.bitmap.editor.line(px, bitmap.position(2, 2), bitmap.position(2, 2))
+        test.eq(px, [bitmap.position(2, 2)])
+        demo.bitmap.editor.line(hline, bitmap.position(0, 0), bitmap.position(3, 0))
+        test.eq(hline, [bitmap.position(0, 0), bitmap.position(1, 0), bitmap.position(2, 0), bitmap.position(3, 0)])
+        demo.bitmap.editor.line(diag, bitmap.position(0, 0), bitmap.position(3, 3))
+        test.eq(diag, [bitmap.position(0, 0), bitmap.position(1, 1), bitmap.position(2, 2), bitmap.position(3, 3)])
+        demo.bitmap.editor.line(shallow, bitmap.position(0, 0), bitmap.position(4, 2))
+        test.eq(shallow, [bitmap.position(0, 0), bitmap.position(1, 0), bitmap.position(2, 1), bitmap.position(3, 1), bitmap.position(4, 2)])
+        demo.bitmap.editor.line(back, bitmap.position(4, 2), bitmap.position(0, 0))
+        test.eq(back, [bitmap.position(4, 2), bitmap.position(3, 2), bitmap.position(2, 1), bitmap.position(1, 1), bitmap.position(0, 0)])
     end
 )
 
@@ -4802,7 +4804,7 @@ demo.bitmap.editor.line.walk(
         try c = t
         then out = acc
         else
-            [x, y] = c
+            bitmap.position(x, y) = c
             e2 = 2 * err
             try e2 > dy
             then nx = x + sx
@@ -4816,8 +4818,9 @@ demo.bitmap.editor.line.walk(
             else ny = y
                  ne = e1
             end
-            list.append(acc2, acc, [[nx, ny]])
-            demo.bitmap.editor.line.walk(out, acc2, [nx, ny], t, dx, dy, sx, sy, ne)
+            nc = bitmap.position(nx, ny)
+            list.append(acc2, acc, [nc])
+            demo.bitmap.editor.line.walk(out, acc2, nc, t, dx, dy, sx, sy, ne)
         end
     end
 )
@@ -4874,11 +4877,12 @@ demo.editor.bitmap.paint.at(
         float.floor(fy, pyf / s)
         try fx >= 0, fx < w, fy >= 0, fy < h
         then
-            try db.datom(demo.bitmap.editor.last(morph, [lx, ly]))
-            then demo.bitmap.editor.line(pixels, [lx, ly], [fx, fy])
-            else pixels = [[fx, fy]]
+            cell = bitmap.position(fx, fy)
+            try db.datom(demo.bitmap.editor.last(morph, last))
+            then demo.bitmap.editor.line(pixels, last, cell)
+            else pixels = [cell]
             end
-            db.command.execute(_, demo.bitmap.editor.stroke(morph, [fx, fy]))
+            db.command.execute(_, demo.bitmap.editor.stroke(morph, cell))
             db.command.execute(_, demo.bitmap.paint(bmp, pixels, v))
         else ok()
         end
@@ -4929,10 +4933,10 @@ demo.editor.bitmap.deliver(
         demo.editor.bitmap.canvas.at(ui.position(cx, cy))
         demo.editor.bitmap.deliver(m, ui.event.pointer.down(ui.position(20.5 + cx, 12.5 + cy)))
         db.datom(demo.bitmap.editor.last(m, L))
-        test.eq(L, [2, 1])
+        test.eq(L, bitmap.position(2, 1))
         demo.editor.bitmap.deliver(m, ui.event.pointer.move(ui.position(100.5 + cx, 60.5 + cy)))
         db.datom(demo.bitmap.editor.last(m, M))
-        test.eq(M, [12, 7])
+        test.eq(M, bitmap.position(12, 7))
         bitmap.get(a, demo.icon(), 2, 1)
         test.eq(a, 1)
         bitmap.get(b, demo.icon(), 12, 7)
@@ -5758,8 +5762,6 @@ demo.character.editor.drag.move(
     test("the baseline caret's drag clamps at the ascent")::
         demo.test.character.editor.world(m, ch)
         db.command.execute(_, demo.character.editor.drag.set(m, demo.character.editor.caret.baseline()))
-        // the baseline clamps at the ascent: 62 snaps to 8 font pixels
-        // below the top, 12 to 2, 100 past the clamp
         db.datom(ui.font.instance.ascent(font.headline.regular(), asc))
         db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(10.0, 62.0), 8))
         db.datom(ui.font.character.offset(ch, o2))
@@ -5768,7 +5770,7 @@ demo.character.editor.drag.move(
         db.datom(ui.font.character.offset(ch, o3))
         test.eq(o3, [0, asc - 2])
         db.command.execute(_, demo.character.editor.drag.move(m, ch, font.headline.regular(), ui.position(10.0, 100.0), 8))
-db.datom(ui.font.character.offset(ch, o4))
+        db.datom(ui.font.character.offset(ch, o4))
         test.eq(o4, [0, 0])
     end
 )
@@ -5805,7 +5807,6 @@ demo.test.character.editor.world(
             [ch, bitmap.encoding(), bitmap.encoding.mono1()]
             [ch, bitmap.data(), $C0_C0]
         ])
->>>>>>> conflict 8 of 8 ends
     end
 )
 
@@ -5984,11 +5985,12 @@ demo.editor.character.paint.at(
         db.datom(bitmap.size(ch, [w, h]))
         try fx >= 0, fx < w, fy >= 0, fy < h
         then
-            try db.datom(demo.bitmap.editor.last(morph, [lx, ly]))
-            then demo.bitmap.editor.line(pixels, [lx, ly], [fx, fy])
-            else pixels = [[fx, fy]]
+            cell = bitmap.position(fx, fy)
+            try db.datom(demo.bitmap.editor.last(morph, last))
+            then demo.bitmap.editor.line(pixels, last, cell)
+            else pixels = [cell]
             end
-            db.command.execute(_, demo.bitmap.editor.stroke(morph, [fx, fy]))
+            db.command.execute(_, demo.bitmap.editor.stroke(morph, cell))
             db.command.execute(_, demo.bitmap.paint(ch, pixels, 1))
         else ok()
         end

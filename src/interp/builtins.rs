@@ -4502,7 +4502,7 @@ pub fn bitmap_put(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
         };
         let stride = bitmap_stride(w, 1);
         for pixel in pixels.iter() {
-            let (x, y) = match bitmap_pixel_of(pixel) {
+            let (x, y) = match bitmap_pixel_of(m, pixel) {
                 Ok(p) => p,
                 Err(f) => return f,
             };
@@ -4524,7 +4524,7 @@ pub fn bitmap_put(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
         };
         let stride = bitmap_stride(w, 32);
         for pixel in pixels.iter() {
-            let (x, y) = match bitmap_pixel_of(pixel) {
+            let (x, y) = match bitmap_pixel_of(m, pixel) {
                 Ok(p) => p,
                 Err(f) => return f,
             };
@@ -4540,13 +4540,22 @@ pub fn bitmap_put(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
 
 /// One `[x, y]` pixel pair — ints, non-negative (bounds are checked against
 /// the dims by the caller).
-fn bitmap_pixel_of(pixel: &Value) -> Result<(usize, usize), Flow> {
+/// The pixel's cell address: a `bitmap.position(x, y)` box (ADR-0119) —
+/// the bitmap plane's integer position value; a bare `[x, y]` pair is a
+/// type mismatch naming the box.
+fn bitmap_pixel_of(m: &Machine, pixel: &Value) -> Result<(usize, usize), Flow> {
     let (id, items) = match &*pixel.0 {
         ValueData::Box { id, items } => (*id, items),
-        _ => return Err(Flow::Throw(type_mismatch("[x, y]", pixel.type_name()))),
+        _ => {
+            return Err(Flow::Throw(type_mismatch(
+                "bitmap.position(x, y)",
+                pixel.type_name(),
+            )));
+        }
     };
-    if id != crate::idents::LIST || items.len() != 2 {
-        return Err(Flow::Throw(type_mismatch("[x, y]", "box")));
+    let position = bitmap_ident(m, "bitmap.position")?;
+    if id != position || items.len() != 2 {
+        return Err(Flow::Throw(type_mismatch("bitmap.position(x, y)", "box")));
     }
     let mut xy = [0i64; 2];
     for (slot, item) in xy.iter_mut().zip(items.iter()) {
