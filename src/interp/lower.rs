@@ -47,6 +47,16 @@
 //! lowers with an empty table, so a caller that cannot see the database
 //! rejects the sugar rather than silently passing it through (errors are
 //! loud at load/define, ADR-0120's semantics).
+//!
+//! The row read (ADR-0123) is the same rewrite extended one step:
+//! `db.pull(e, [p1, …, pN])` — a literal list of attr-headed patterns with
+//! the entity slot elided — splices to the N `db.datom/3` calls in list
+//! order, `e` supplying every member's entity slot. Member heads validate
+//! through the same recorded-attr table (the same unknown/non-attr/variable
+//! head errors), a 2-slot member (an explicit entity) is a load error, and
+//! a non-literal pattern list is a load error — there is no runtime builtin
+//! arm to fall back to, so the sugar must resolve fully at lowering. The
+//! runtime still sees only `db.datom/3`.
 
 use crate::ast::{Ast, MapItem, Spanned};
 use crate::interp::builtins;
@@ -110,6 +120,14 @@ pub enum LowerError {
     /// literal — box-pattern heads are idents, ADR-0031: no head wildcards),
     /// or an attr pattern with more than the two slots (entity, value).
     AttrPatternShape(&'static str),
+    /// A `db.pull` argument-list shape error (ADR-0123, mechanism in the
+    /// reserved range): the second argument is not a **literal** list (a
+    /// variable or computed list cannot be desugared or validated statically
+    /// — the ADR-0121 discipline: purity includes resolution; reject loudly,
+    /// never interpret at runtime), or a member is not an attr-headed box at
+    /// all, or a member carries two slots — an explicit entity inside the
+    /// member — where the shared entity is `db.pull`'s first argument.
+    PullShape(&'static str),
 }
 
 impl std::fmt::Display for LowerError {
@@ -140,6 +158,7 @@ impl std::fmt::Display for LowerError {
                 "datom pattern head `{head}` resolves but is not a recorded attr"
             ),
             Self::AttrPatternShape(reason) => write!(f, "malformed datom pattern: {reason}"),
+            Self::PullShape(reason) => write!(f, "malformed db.pull: {reason}"),
         }
     }
 }
@@ -597,6 +616,14 @@ impl<'a, 't> Lowerer<'a, 't> {
                     });
                     return Ok(out);
                 }
+                if head == "db.pull" && items.len() == 2 {
+                    // The row read (ADR-0123): a literal list of
+                    // entity-elided attr patterns splices to the N
+                    // db.datom/3 calls in list order. Wrong arity (1 or 3+)
+                    // takes the generic arm below and dispatch-misses at
+                    // runtime — db.datom/2's pinned precedent.
+                    return self.lower_pull(&items[0], &items[1]);
+                }
                 if head == "db.query" && items.len() == 2 {
                     if let Ast::List(members) = &items[1].node {
                         let out_term = self.lower_expr(&items[0])?;
@@ -784,6 +811,102 @@ impl<'a, 't> Lowerer<'a, 't> {
             }
         }
         self.lower_expr(member)
+    }
+
+    /// The row read (ADR-0123, mechanism in the reserved range):
+    /// `db.pull(e, [p1, …, pN])` splices to the N `db.datom/3` calls in
+    /// written order, the entity term supplying every member's entity slot.
+    /// The pattern list must be a **literal** list at lowering — a variable
+    /// or computed list has no static reading (patterns are compile-time
+    /// shapes, the ADR-0121 discipline: purity includes resolution), so it
+    /// is rejected loudly rather than interpreted at runtime; there is no
+    /// runtime builtin arm to fall back to.
+    ///
+    /// Hoist placement follows ADR-0013's innermost-enclosing-predicate
+    /// rule applied per member: the entity's hoists and member i's own
+    /// slot hoists splice immediately before member i's call, so lowering
+    /// order is — entity hoists, then members left-to-right, each member's
+    /// hoists then its call. Member-position errors surface at lowering,
+    /// left-to-right after the entity term lowers.
+    fn lower_pull(
+        &mut self,
+        entity: &Spanned<Ast>,
+        patterns: &Spanned<Ast>,
+    ) -> Result<Vec<Predicate>, LowerError> {
+        let Ast::List(members) = &patterns.node else {
+            return Err(LowerError::PullShape(
+                "the pattern list must be a literal list — patterns are compile-time shapes, so a variable or computed list cannot be validated at lowering",
+            ));
+        };
+        let entity_term = self.lower_expr(entity)?;
+        self.register("db.pull");
+        let mut out: Vec<Predicate> = Vec::new();
+        for member in members {
+            let args = self.pull_member_args(member, entity_term.clone())?;
+            // Member slot hoists (and, for the first member, the entity
+            // term's) splice immediately before this member's call.
+            out.extend(self.hoisted.drain(..));
+            out.push(Predicate::Call {
+                head: "db.datom".to_string(),
+                args,
+            });
+        }
+        // An empty member list contributes no calls — the entity's hoists
+        // (if any) still flush, and the goal succeeds once, the empty
+        // db.query pattern list's ordinary reading.
+        out.extend(self.hoisted.drain(..));
+        Ok(out)
+    }
+
+    /// One `db.pull` member: an attr-headed box with the entity slot
+    /// **elided** — slot count 0–1 (value pattern core, the 0-slot
+    /// `(e, a)` presence probe). Two slots is the load error: an explicit
+    /// entity inside the member is exactly the mixed-entity group that
+    /// stays on `db.datom/1`/`db.query` (ADR-0123). The head validates
+    /// through the same recorded-attr table as `db.datom/1` (the same
+    /// unknown / non-attr / variable head errors, ADR-0121), and the value
+    /// slot is an ordinary pattern. Returns the three `db.datom/3`
+    /// argument terms: the shared entity, the 0-item attr box, the value.
+    fn pull_member_args(
+        &mut self,
+        member: &Spanned<Ast>,
+        entity: Term,
+    ) -> Result<Vec<Term>, LowerError> {
+        let Ast::Box { head, items } = &member.node else {
+            // Box-pattern heads are idents (ADR-0031): a variable or literal
+            // member is not a pattern — the db.datom/1 vocabulary
+            // (AttrPatternShape), not a pull-specific shape error.
+            return Err(LowerError::AttrPatternShape(
+                "the pattern must be an attr-headed box (no head wildcards — those stay on db.datom/3)",
+            ));
+        };
+        if items.len() > 1 {
+            return Err(LowerError::PullShape(
+                "a pull member carries no entity slot — the shared entity is db.pull's first argument (mixed-entity groups stay on db.datom)",
+            ));
+        }
+        // Strict: a pull member has no other reading (the whole form
+        // desugars away), so unknown and non-attr heads are load errors —
+        // the db.datom/1 posture, not the db.query member's data fallback.
+        let Some(attr_id) = self.resolve_attr_head(head, true)? else {
+            // Unreachable: strict resolution already errored above.
+            return Err(LowerError::AttrPatternNotAttr {
+                head: head.to_string(),
+            });
+        };
+        self.register(head);
+        let value = match items.first() {
+            Some(v) => self.lower_expr(v)?,
+            None => self.fresh_unnamed(),
+        };
+        Ok(vec![
+            entity,
+            Term::Box {
+                head: attr_id,
+                items: Vec::new(),
+            },
+            value,
+        ])
     }
 
     /// Clause literal: parameters and body lower in a fresh scope (the

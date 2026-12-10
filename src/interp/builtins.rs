@@ -8517,4 +8517,231 @@ mod tests {
         }
         assert_eq!(found, 1, "the sugar lowered to exactly one db.datom/3 call");
     }
+
+    // ---- the row read: db.pull(entity, patterns) (ADR-0123) ----
+
+    #[test]
+    fn pull_splices_datom_calls_in_written_order() {
+        // The lowering shape: N members splice to N db.datom/3 calls in
+        // list order, the entity term (one variable, shared) in every
+        // call's first slot — the storage discipline's IR face.
+        let mut m = attr_fixture();
+        let attrs = m.checkout.recorded_attr_ids();
+        let items =
+            parse_top("ap.row(e):: db.pull(e, [ap.width(v), ap.height(size(h, _))]) end").unwrap();
+        let (Predicate::Conj(preds), _) = lower_with_attrs(&items, &mut m.idents, &attrs).unwrap()
+        else {
+            panic!("lower returns a conjunction");
+        };
+        let mut calls: Vec<(uuid::Uuid, Vec<Term>)> = Vec::new();
+        for p in &preds {
+            let Predicate::Define { clause, .. } = p else {
+                continue;
+            };
+            let Term::Clause { body, .. } = clause else {
+                panic!("definition carries a clause term");
+            };
+            for g in body {
+                let Predicate::Call { head, args } = g else {
+                    panic!("pull splices only plain calls, got {g:?}");
+                };
+                assert_eq!(head, "db.datom", "canonical head");
+                assert_eq!(args.len(), 3, "canonical arity");
+                calls.push((m.idents.resolve(head).unwrap(), args.clone()));
+            }
+        }
+        assert_eq!(calls.len(), 2, "two members, two calls, in order");
+        // Slot 1 of every call is the 0-item attr box; the order follows
+        // the written list: width, then height.
+        let width = m.idents.resolve("ap.width").unwrap();
+        let height = m.idents.resolve("ap.height").unwrap();
+        let Term::Box { head: h1, items } = &calls[0].1[1] else {
+            panic!("attr slot is a box");
+        };
+        assert_eq!(*h1, width);
+        assert!(items.is_empty(), "0-item attr box");
+        let Term::Box { head: h2, items } = &calls[1].1[1] else {
+            panic!("attr slot is a box");
+        };
+        assert_eq!(*h2, height);
+        assert!(items.is_empty());
+        // The entity slot is one shared variable across both calls
+        // (the list-order entity binding; here also the clause parameter).
+        let term_var = |t: &Term| match t {
+            Term::Var { id, .. } => id.clone(),
+            other => panic!("expected a variable in the entity slot, got {other:?}"),
+        };
+        let e0 = term_var(&calls[0].1[0]);
+        assert_eq!(e0, term_var(&calls[1].1[0]));
+    }
+
+    #[test]
+    fn pull_equals_the_conjoined_datom_calls() {
+        let mut m = attr_fixture();
+        // The core equivalence: one pull over the entity's attrs ≡ the N
+        // db.datom/1 calls conjoined, same solutions, same bindings.
+        let pulled = run_attr_entry(
+            &mut m,
+            "db.pull(ap.a(), [ap.width(v), ap.height(size(w, h))])",
+        );
+        let spelled = run_attr_entry(
+            &mut m,
+            "db.datom(ap.width(ap.a(), v)), db.datom(ap.height(ap.a(), size(w, h)))",
+        );
+        assert_eq!(pulled.len(), 1, "strict reads: one solution");
+        assert_eq!(bindings(&pulled, "v"), bindings(&spelled, "v"));
+        assert_eq!(bindings(&pulled, "w"), bindings(&spelled, "w"));
+        assert_eq!(bindings(&pulled, "h"), bindings(&spelled, "h"));
+        assert_eq!(bindings(&pulled, "v"), vec![Value::int(10)]);
+        assert_eq!(bindings(&pulled, "w"), vec![Value::int(3)]);
+        assert_eq!(bindings(&pulled, "h"), vec![Value::int(4)]);
+        // The 0-slot member: the (e, a) presence probe — the same pull
+        // succeeds with `ap.height()` in the list (it is present on ap.a).
+        let runs = run_attr_entry(&mut m, "db.pull(ap.a(), [ap.width(v), ap.height()])");
+        assert_eq!(runs.len(), 1, "the probe is free at the value slot");
+        // Absence of any member fails the whole predicate: ap.b carries no
+        // ap.height, so the pull fails though ap.width(v) alone would bind.
+        let runs = run_attr_entry(&mut m, "db.pull(ap.b(), [ap.width(v), ap.height()])");
+        assert!(runs.is_empty(), "strict absence: no solutions, no throw");
+    }
+
+    #[test]
+    fn pull_multivalued_member_is_a_generator_in_index_order() {
+        let mut m = attr_fixture();
+        // A second width datom on ap.a: the multi-valued member yields one
+        // solution per datom, in index order — the ordinary db.datom
+        // reading, no new reorder rules.
+        let runs = run_attr_entry(
+            &mut m,
+            "db.transact(_, [[ap.a(), ap.width(), 20]])",
+        );
+        assert!(runs[0].is_ok());
+        let runs = run_attr_entry(&mut m, "db.pull(ap.a(), [ap.width(v)])");
+        assert_eq!(
+            bindings(&runs, "v"),
+            vec![Value::int(10), Value::int(20)],
+            "one solution per datom, index order"
+        );
+        // Order composes across members: the generator is the first member,
+        // the value probe the second — the join enumerates the generator's
+        // rows in order, each surviving the later member.
+        let runs = run_attr_entry(&mut m, "db.pull(ap.a(), [ap.width(v), ap.height()])");
+        assert_eq!(bindings(&runs, "v"), vec![Value::int(10), Value::int(20)]);
+    }
+
+    #[test]
+    fn pull_variable_entity_unifies_across_members() {
+        let mut m = attr_fixture();
+        // The entity slot is an ordinary pattern (ADR-0123): a variable
+        // entity is the constrained-enumeration reading — entities carrying
+        // all of the listed attrs — never special-cased: it is what
+        // successive db.datom/3 calls with a shared variable already do.
+        let pulled = run_attr_entry(&mut m, "db.pull(e, [ap.width(v), ap.height()])");
+        let spelled =
+            run_attr_entry(&mut m, "db.datom(e, ap.width(), v), db.datom(e, ap.height(), _)");
+        assert_eq!(pulled.len(), 1, "only ap.a carries both attrs");
+        assert_eq!(bindings(&pulled, "e"), bindings(&spelled, "e"));
+        assert_eq!(
+            bindings(&pulled, "e"),
+            vec![Value::box_(crate::idents::id("ap.a"), vec![])]
+        );
+        // A `_` entity slot is the ordinary anonymous wildcard, same thing.
+        let runs = run_attr_entry(&mut m, "db.pull(_, [ap.height()])");
+        assert_eq!(runs.len(), 1);
+    }
+
+    #[test]
+    fn pull_errors_are_loud_at_lowering() {
+        let mut m = attr_fixture();
+        let attrs = m.checkout.recorded_attr_ids();
+        let mut err = |src: &str| {
+            let items = parse_top(src).unwrap();
+            lower_with_attrs(&items, &mut m.idents, &attrs).unwrap_err()
+        };
+        // A 2-slot member: an explicit entity inside the member — the
+        // mixed-entity group stays on db.datom/1/db.query.
+        assert!(matches!(
+            err("db.pull(ap.a(), [ap.width(ap.b(), v)])"),
+            crate::interp::lower::LowerError::PullShape(_)
+        ));
+        // A non-literal pattern list: a variable (or computed list) cannot
+        // be validated statically — reject loudly, never interpret.
+        assert!(matches!(
+            err("db.pull(ap.a(), ps)"),
+            crate::interp::lower::LowerError::PullShape(_)
+        ));
+        assert!(matches!(
+            err("db.pull(ap.a(), list.reverse([ap.width(v)]))"),
+            crate::interp::lower::LowerError::PullShape(_)
+        ));
+        // A member that is not a box at all: the db.datom/1 vocabulary —
+        // box-pattern heads are idents, no head wildcards.
+        assert!(matches!(
+            err("db.pull(ap.a(), [7])"),
+            crate::interp::lower::LowerError::AttrPatternShape(_)
+        ));
+        assert!(matches!(
+            err("db.pull(ap.a(), [p])"),
+            crate::interp::lower::LowerError::AttrPatternShape(_)
+        ));
+        // A canonical db.datom member is not admitted either: it carries
+        // its own entity slot (the 2-slot shape error), and an entity-less
+        // db.datom box is a non-attr head — both loud.
+        assert!(matches!(
+            err("db.pull(ap.a(), [db.datom(ap.width(), v)])"),
+            crate::interp::lower::LowerError::PullShape(_)
+        ));
+        assert!(matches!(
+            err("db.pull(ap.a(), [db.datom(v)])"),
+            crate::interp::lower::LowerError::AttrPatternNotAttr { .. }
+        ));
+        // Member heads ride the ADR-0121 table: unknown and
+        // recorded-non-attr (the strict db.datom/1 posture — a pull member
+        // has no other reading, the whole form desugars away).
+        assert!(matches!(
+            err("db.pull(ap.a(), [ap.nosuch(v)])"),
+            crate::interp::lower::LowerError::AttrPatternUnknown { .. }
+        ));
+        assert!(matches!(
+            err("db.pull(ap.a(), [ap.a(v)])"),
+            crate::interp::lower::LowerError::AttrPatternNotAttr { .. }
+        ));
+        // Wrong arity is NOT rewritten — db.pull/1 takes the generic arm
+        // and dispatch-misses at runtime (db.datom/2's pinned precedent).
+        let items = parse_top("db.pull(ap.a())").unwrap();
+        let (predicate, named) = lower_with_attrs(&items, &mut m.idents, &attrs).unwrap();
+        let thrown: Value = m.ask(predicate, named).find_map(|s| s.err()).unwrap();
+        let (head, items_) = thrown.resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.does_not_exist"));
+        assert_eq!(items_[0], Value::string("db.pull".into()));
+        assert_eq!(items_[1], Value::int(1));
+        // One position only: the db.pull argument list. As a db.query
+        // pattern-list member it lowers as data and the unit-entry gate
+        // throws does_not_exist (the pattern IS the call — ADR-0041).
+        let items = parse_top("db.query(out, [db.pull(ap.a(), [ap.width(v)])])").unwrap();
+        let (predicate, named) = lower_with_attrs(&items, &mut m.idents, &attrs).unwrap();
+        let thrown: Value = m.ask(predicate, named).find_map(|s| s.err()).unwrap();
+        let (head, _) = thrown.resolve_box().unwrap();
+        assert_eq!(head, crate::idents::id("db.error.does_not_exist"));
+    }
+
+    #[test]
+    fn pull_in_clause_and_comprehension_bodies() {
+        let mut m = attr_fixture();
+        // Clause bodies lower through the same goal seam: a definition
+        // reading its row through the pull.
+        let runs = run_attr_entry(
+            &mut m,
+            "row(w, h):: db.pull(ap.a(), [ap.width(w), ap.height(size(h, _))]) end, row(w, h)",
+        );
+        assert_eq!(runs.len(), 1);
+        assert_eq!(bindings(&runs, "w"), vec![Value::int(10)]);
+        assert_eq!(bindings(&runs, "h"), vec![Value::int(3)]);
+        // Comprehension bodies are goal lists too.
+        let runs = run_attr_entry(&mut m, "xs = [e for db.pull(e, [ap.height()])]");
+        let xs = bindings(&runs, "xs");
+        assert_eq!(xs.len(), 1);
+        let (_, items) = xs[0].resolve_box().unwrap();
+        assert_eq!(items.len(), 1, "only ap.a carries ap.height");
+    }
 }
