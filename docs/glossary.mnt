@@ -430,8 +430,7 @@ bitmap(
     ui.view.param(ui.view.param(bitmap.scale(), 1))
 
     ui.view.render(tree, morph)::
-        db.datom(ui.morph.size(morph, size(fw, fh)))
-        db.datom(ui.morph.value(morph, bmp))
+        db.pull(morph, [ui.morph.size(size(fw, fh)), ui.morph.value(bmp)])
         db.datom(bitmap.size(bmp, [w, h]))
         ui.view.param.of(s, morph, bitmap.scale())
         tree = ui.section(
@@ -2243,6 +2242,87 @@ db.datom(
     db.schema(predicate.builtin())
 )
 
+// Refs: adr/0123-datom-pull.md (ADR-0123); adr/0120-attr-headed-datom-patterns.md (ADR-0120)
+//   adr/0121-attr-pattern-head-validation.md (ADR-0121); database.md § Queries
+db.pull(
+    db.id("01a1f02b-1fe5-7088-a294-db04a11a5e01")
+    db.doc([
+        text.para([
+            "The row read: ",
+            text.code("db.pull(entity, [pattern, ...])"),
+            " reads one entity's attributes as a struct -- the second argument a literal list of attr-headed patterns with the entity slot elided, the first argument supplying it for every member. The members lower to successive ",
+            text.code("db.datom/3"),
+            " calls in written order, so the form is exactly the conjunction of the members' own ",
+            text.code("db.datom/1"),
+            " spellings -- one read of one entity, the entity named once instead of once per attr."
+        ])
+        text.para([
+            "The read family's division of labor: ",
+            text.code("db.datom/3"),
+            " for the head-wildcard shapes (a bound or free attr position the sugar cannot name), ",
+            text.code("db.datom/1"),
+            " for the single fact whose attr is bound, and ",
+            text.code("db.pull"),
+            " for the same-entity group -- the entry notation's struct, read attr-by-attr. A mixed-entity group is not a row: spell it as successive ",
+            text.code("db.datom/1"),
+            " calls or a ",
+            text.link(db.query()),
+            " pattern list, where the planner's permutation contract governs."
+        ])
+        text.para([
+            "Member shapes: the one-slot form is the core (the value pattern), the zero-slot form the ",
+            text.code("(e, a)"),
+            " presence probe; a two-slot member -- an explicit entity inside the member -- is a load error, the shared entity being the point. Member heads validate like ",
+            text.code("db.datom/1"),
+            "'s argument: the head must resolve to a recorded attr at load, an unknown or non-attr ident or a variable head failing the load; the pattern list must be a literal, a variable or computed list having nothing to validate statically. Absence of any member fails the whole predicate -- the ordinary read discipline, consumed by control flow; optional reads stay on ",
+            text.code("try"),
+            " with ",
+            text.code("db.datom/1"),
+            ". A multi-valued member is a generator: one solution per datom, in index order, no new reorder rules."
+        ])
+        text.para([
+            "The entity slot is an ordinary pattern: a variable entity unifies across the members -- the constrained-enumeration reading, entities carrying all of the listed attrs -- which is what successive ",
+            text.code("db.datom/3"),
+            " calls with a shared variable already do; documented here as the secondary reading, never special-cased. The sugar is one position only -- the ",
+            text.code("db.pull"),
+            " argument list, never a ",
+            text.link(db.query()),
+            " member shape -- and never reaches storage: stored clause values, ",
+            text.code("db.tx.command"),
+            " stamps, and batch lists carry only the canonical ",
+            text.code("db.datom/3"),
+            " calls (the splat/comprehension discipline). Writes stay explicit: a read, so the command channel is untouched."
+        ])
+    ])
+    db.schema(predicate())
+
+    test()::
+        uuid.now(state)
+        db.transact(_, [
+            [state, ui.morph.value(), "row read"]
+            [state, ui.morph.size(), size(240.0, 64.0)]
+            [state, db.doc(), "first value"]
+            [state, db.doc(), "second value"]
+        ])
+        // the core equivalence: one pull binds the whole row -- the entity
+        // named once, the members lowering to the conjoined db.datom/1 calls
+        db.pull(state, [ui.morph.value("row read"), ui.morph.size(size(w, h))])
+        test.eq(240.0, w)
+        test.eq(64.0, h)
+        // strict absence: ui.morph.parent is not on the entity, so the pull
+        // fails the whole predicate -- no solutions, no throw
+        try db.pull(state, [ui.morph.size(size(w, h)), ui.morph.parent(p)])
+        then fail()
+        else ok()
+        end
+        // the zero-slot member is the presence probe; the multi-valued
+        // member is a generator -- one solution per datom, in index order
+        db.pull(state, [ui.morph.value(v), db.doc()])
+        list.collect(docs, [d]:: db.pull(state, [db.doc(d)]) end)
+        test.eq(["first value", "second value"], docs)
+    end
+)
+
 // Refs: adr/0035-structured-text.md (ADR-0035)
 db.doc(
     db.id("01a1f02b-1fe5-7088-a294-e273b62f4ae3")
@@ -2314,8 +2394,7 @@ db.entity(
     ui.view.of(value())
 
     ui.view.render(tree, morph)::
-        db.datom(ui.morph.size(morph, size(w, h)))
-        db.datom(ui.morph.value(morph, val))
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
         try box(val, e, _)
         then
             list.collect(rows, [row]:: db.datom(e, a, v) string.render(at, a) row = [at, v] end)
@@ -3841,8 +3920,7 @@ db.entity.editor(
     ui.view.param(ui.view.param(db.entity.editor.error()))
 
     ui.view.render(tree, morph)::
-        db.datom(ui.morph.size(morph, size(w, h)))
-        db.datom(ui.morph.value(morph, subject))
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(subject)])
         db.entity.editor.rows.of(rows, morph)
         list.length(n, rows)
         id_row = ui.section(
@@ -4600,8 +4678,7 @@ db.query(
     ui.view.param(ui.view.param(db.query.select()))
 
     ui.view.render(tree, morph)::
-        db.datom(ui.morph.size(morph, size(w, h)))
-        db.datom(ui.morph.value(morph, q))
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(q)])
         ui.view.complete(rq, q, db.query.rows(), morph)
         db.query.run(all_rows, rq)
         list.collect(filters, [f]:: db.datom(db.query.filter(morph, f)) end)
@@ -7715,8 +7792,7 @@ repl.session(
     ui.view.of(repl.session())
 
     ui.view.render(tree, morph)::
-        db.datom(ui.morph.value(morph, session))
-        db.datom(ui.morph.size(morph, size(w, h)))
+        db.pull(morph, [ui.morph.value(session), ui.morph.size(size(w, h))])
         repl.session(tree, morph, session, w, h)
     end
 
@@ -7726,8 +7802,7 @@ repl.session(
     end
 
     [out, morph, session, w, h]::
-        db.datom(repl.session.input(session, buffer))
-        db.datom(repl.session.caret(session, caret))
+        db.pull(session, [repl.session.input(buffer), repl.session.caret(caret)])
         try db.datom(repl.session.anchor(session, anchor))
         then ok()
         else anchor = 0
@@ -8399,9 +8474,11 @@ repl.session.backspace(
         ])
     ])
     [session]::
-        db.datom(repl.session.anchor(session, a))
-        db.datom(repl.session.caret(session, c))
-        db.datom(repl.session.input(session, s))
+        db.pull(session, [
+            repl.session.anchor(a)
+            repl.session.caret(c)
+            repl.session.input(s)
+        ])
         ord.min(lo, a, c)
         ord.max(hi, a, c)
         try hi > lo
@@ -8465,9 +8542,11 @@ repl.session.delete(
         ])
     ])
     [session]::
-        db.datom(repl.session.anchor(session, a))
-        db.datom(repl.session.caret(session, c))
-        db.datom(repl.session.input(session, s))
+        db.pull(session, [
+            repl.session.anchor(a)
+            repl.session.caret(c)
+            repl.session.input(s)
+        ])
         ord.min(lo, a, c)
         ord.max(hi, a, c)
         string.length(n, s)
@@ -8563,8 +8642,7 @@ repl.session.down(
         repl.session.write(s, "hello world", 0, 0)
         repl.session.field.inset(inset)
         repl.session.down(m, s, ui.position(inset + @font.measure("h", ui.input.body.text()), 0.0))
-        db.datom(repl.session.caret(s, c))
-        db.datom(repl.session.anchor(s, a))
+        db.pull(s, [repl.session.caret(c), repl.session.anchor(a)])
         test.eq(c, 1)
         test.eq(a, 1)
         repl.session.down(m, s, ui.position(0.0, 0.0))
@@ -8586,8 +8664,7 @@ repl.session.drag(
         ])
     ])
     [morph, session, ui.position(px, _)]::
-        db.datom(repl.session.input(session, s))
-        db.datom(repl.session.anchor(session, a))
+        db.pull(session, [repl.session.input(s), repl.session.anchor(a)])
         repl.session.field.inset(inset)
         ui.field.index.at(i, px - inset, ui.input.body.text(), s)
         repl.session.write(session, s, i, a)
@@ -8601,8 +8678,7 @@ repl.session.drag(
         repl.session.down(m, s, ui.position(inset + @font.measure("h", ui.input.body.text()), 0.0))
         dfive = @font.measure("hell", ui.input.body.text()) + @font.measure("o", ui.input.body.text()) / 2
         repl.session.drag(m, s, ui.position(inset + dfive, 0.0))
-        db.datom(repl.session.caret(s, c))
-        db.datom(repl.session.anchor(s, a))
+        db.pull(s, [repl.session.caret(c), repl.session.anchor(a)])
         test.eq(c, 5)
         test.eq(a, 1)
     end
@@ -8697,8 +8773,7 @@ repl.session.entry.lines(
         ])
     ])
     [out, entry]::
-        db.datom(repl.entry.kind(entry, k))
-        db.datom(repl.entry.value(entry, v))
+        db.pull(entry, [repl.entry.kind(k), repl.entry.value(v)])
         try k = repl.entry.input()
         then string.concat(line, "> ", v)
              out = [line]
@@ -8799,9 +8874,11 @@ repl.session.insert(
         ])
     ])
     [session, text]::
-        db.datom(repl.session.anchor(session, a))
-        db.datom(repl.session.caret(session, c))
-        db.datom(repl.session.input(session, s))
+        db.pull(session, [
+            repl.session.anchor(a)
+            repl.session.caret(c)
+            repl.session.input(s)
+        ])
         ord.min(lo, a, c)
         string.length(w, text)
         caret = lo + w
@@ -8980,8 +9057,7 @@ repl.session.move(
         ])
     ])
     [session, delta]::
-        db.datom(repl.session.caret(session, c))
-        db.datom(repl.session.input(session, s))
+        db.pull(session, [repl.session.caret(c), repl.session.input(s)])
         string.length(n, s)
         moved = c + delta
         try moved < 0
@@ -8998,8 +9074,7 @@ repl.session.move(
         uuid.now(s)
         repl.session.write(s, "hello", 2, 4)
         repl.session.move(s, -1)
-        db.datom(repl.session.caret(s, c))
-        db.datom(repl.session.anchor(s, a))
+        db.pull(s, [repl.session.caret(c), repl.session.anchor(a)])
         test.eq(c, 1)
         test.eq(a, 1)
         repl.session.write(s, "hello", 2, 2)
@@ -10384,8 +10459,7 @@ test.view(
     ui.view.of(value())
 
     ui.view.render(tree, morph)::
-        db.datom(ui.morph.size(morph, size(w, h)))
-        db.datom(ui.morph.value(morph, val))
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
         try box(val, e, _)
         then
             list.collect(results, [r]::
@@ -12705,8 +12779,7 @@ ui.font(
 
     db.schema(ui.view())
     ui.view.render(tree, morph)::
-        db.datom(ui.morph.size(morph, size(w, h)))
-        db.datom(ui.morph.value(morph, family))
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(family)])
         list.collect(specs, [row]:: db.datom(ui.font(inst, family)) ui.font.spec(row, inst) end)
         ui.font.specs(sections, specs, w, 4.0)
         list.append(
@@ -12857,8 +12930,7 @@ ui.font.instance(
     ui.view.of(ui.font.instance())
 
     ui.view.render(tree, morph)::
-        db.datom(ui.morph.size(morph, size(w, h)))
-        db.datom(ui.morph.value(morph, inst))
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(inst)])
         ui.font.instance.pitch(pitch, inst)
         font.characters(cps, inst)
         ui.font.instance.rows(rows, inst, cps, pitch, 4.0)
@@ -12980,9 +13052,11 @@ ui.font.instance.pitch(
     db.schema(predicate())
 
     [pitch, inst]::
-        db.datom(ui.font.instance.ascent(inst, a))
-        db.datom(ui.font.instance.descent(inst, d))
-        db.datom(ui.font.instance.line_gap(inst, g))
+        db.pull(inst, [
+            ui.font.instance.ascent(a)
+            ui.font.instance.descent(d)
+            ui.font.instance.line_gap(g)
+        ])
         pitch = a + d + g + 6.0
     end
 )
@@ -12999,8 +13073,7 @@ ui.font.instance.row(
 
     [kids, inst, cp]::
         font.glyph(ch, inst, cp)
-        db.datom(ui.font.character.width(ch, wd))
-        db.datom(ui.font.character.offset(ch, off))
+        db.pull(ch, [ui.font.character.width(wd), ui.font.character.offset(off)])
         string.concat(c1, @string.render(cp), " x ")
         string.concat(c2, c1, @string.render(wd))
         string.concat(c3, c2, " @ ")
@@ -13346,9 +13419,11 @@ ui.font.zoom1(
 
     [style, inst]::
         db.datom(ui.style.font_size(style, sz))
-        db.datom(ui.font.instance.ascent(inst, a))
-        db.datom(ui.font.instance.descent(inst, d))
-        db.datom(ui.font.instance.line_gap(inst, g))
+        db.pull(inst, [
+            ui.font.instance.ascent(a)
+            ui.font.instance.descent(d)
+            ui.font.instance.line_gap(g)
+        ])
         native = a + d + g
         @float.floor(sz / native + 0.5) = 1
     end
@@ -13371,10 +13446,12 @@ ui.font.metrics(
     db.schema(predicate())
 
     [meta, inst]::
-        db.datom(ui.font.instance.ascent(inst, a))
-        db.datom(ui.font.instance.descent(inst, d))
-        db.datom(ui.font.instance.line_gap(inst, g))
-        db.datom(ui.font.instance.blank_advance(inst, b))
+        db.pull(inst, [
+            ui.font.instance.ascent(a)
+            ui.font.instance.descent(d)
+            ui.font.instance.line_gap(g)
+            ui.font.instance.blank_advance(b)
+        ])
         native = a + d + g
         string.concat(m1, "native ", @string.render(native))
         string.concat(m2, m1, "  blank ")
@@ -18945,8 +19022,7 @@ value(
     ui.view.of(value())
 
     ui.view.render(tree, morph)::
-        db.datom(ui.morph.size(morph, size(w, h)))
-        db.datom(ui.morph.value(morph, val))
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
         string.render.pretty(pretty, val, w - 8.0, ui.doc.style.body())
         string.split(lines, pretty, "\n")
         value.lines(line_secs, lines, w)

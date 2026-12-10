@@ -161,8 +161,7 @@ demo.card(
     ui.view.of(value())
 
     ui.view.render(tree, morph)::
-        db.datom(ui.morph.value(morph, s))
-        db.datom(ui.morph.size(morph, size(w, h)))
+        db.pull(morph, [ui.morph.value(s), ui.morph.size(size(w, h))])
         tree = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -309,9 +308,11 @@ demo.editor.key(
     ])
     db.schema(predicate())
     [state, text, mods]::
-        db.datom(ui.morph.value(state, s))
-        db.datom(demo.editor.caret(state, c))
-        db.datom(demo.editor.anchor(state, a))
+        db.pull(state, [
+            ui.morph.value(s)
+            demo.editor.caret(c)
+            demo.editor.anchor(a)
+        ])
         ui.field.edit([nb, nc, na], s, c, a, ui.event.key(text, mods), ui.doc.style.body())
         db.command.execute(_, demo.editor.write(state, nb, nc, na))
     end
@@ -354,9 +355,11 @@ demo.editor.down(
     db.schema(predicate())
     [state, ui.position(px, _)]::
         ui.focus(state)
-        db.datom(ui.morph.value(state, s))
-        db.datom(demo.editor.caret(state, c))
-        db.datom(demo.editor.anchor(state, a))
+        db.pull(state, [
+            ui.morph.value(s)
+            demo.editor.caret(c)
+            demo.editor.anchor(a)
+        ])
         ui.field.edit([nb, nc, na], s, c, a, ui.event.pointer.down(ui.position(px, 0.0)), ui.doc.style.body())
         db.command.execute(_, demo.editor.write(state, nb, nc, na))
     end
@@ -366,8 +369,7 @@ demo.editor.down(
         db.command.execute(_, demo.editor.write(e, "hello world", 0, 0))
         font.measure(hw, "h", ui.doc.style.body())
         demo.editor.down(e, ui.position(hw / 2, 0.0))
-        db.datom(demo.editor.caret(e, c))
-        db.datom(demo.editor.anchor(e, a))
+        db.pull(e, [demo.editor.caret(c), demo.editor.anchor(a)])
         test.eq(c, 1)
         test.eq(a, 1)
     end
@@ -384,9 +386,11 @@ demo.editor.drag(
     ])
     db.schema(predicate())
     [state, ui.position(px, _)]::
-        db.datom(ui.morph.value(state, s))
-        db.datom(demo.editor.caret(state, c))
-        db.datom(demo.editor.anchor(state, a))
+        db.pull(state, [
+            ui.morph.value(s)
+            demo.editor.caret(c)
+            demo.editor.anchor(a)
+        ])
         ui.field.edit([nb, nc, na], s, c, a, ui.event.pointer.move(ui.position(px, 0.0)), ui.doc.style.body())
         db.command.execute(_, demo.editor.write(state, nb, nc, na))
     end
@@ -399,8 +403,7 @@ demo.editor.drag(
         font.measure(mhell, "hell", ui.doc.style.body())
         font.measure(mo, "o", ui.doc.style.body())
         demo.editor.drag(e, ui.position(mhell + mo / 2, 0.0))
-        db.datom(demo.editor.caret(e, c))
-        db.datom(demo.editor.anchor(e, a))
+        db.pull(e, [demo.editor.caret(c), demo.editor.anchor(a)])
         test.eq(c, 5)
         test.eq(a, 1)
     end
@@ -466,8 +469,7 @@ demo.editor.deliver(
             [use(ui.event.focus.gained())]
         )
         test.ok(db.datom(ui.morph.value(e, "h!")))
-        db.datom(demo.editor.caret(e, c))
-        db.datom(demo.editor.anchor(e, a))
+        db.pull(e, [demo.editor.caret(c), demo.editor.anchor(a)])
         test.eq(c, 2)
         test.eq(a, 2)
     end
@@ -511,9 +513,11 @@ demo.editor.view(
         demo.editor.deliver(morph, event)
     end
     [out, state]::
-        db.datom(ui.morph.value(state, s))
-        db.datom(demo.editor.caret(state, c))
-        db.datom(demo.editor.anchor(state, a))
+        db.pull(state, [
+            ui.morph.value(s)
+            demo.editor.caret(c)
+            demo.editor.anchor(a)
+        ])
         // the shared field walk over the doc view's body style at the
         // standard field band -- the measured arithmetic the standard
         // editors and the REPL ride, no monospace cell left to read
@@ -1368,8 +1372,7 @@ demo.morph.pickup(
     db.shape([ui.morph()])
 
     db.command.batch(batch, morph)::
-        db.datom(ui.morph.parent(morph, parent))
-        db.datom(ui.morph.position(morph, point(x, y)))
+        db.pull(morph, [ui.morph.parent(parent), ui.morph.position(point(x, y))])
         try db.datom(ui.screen.board(parent, b))
         then
             db.datom(ui.screen.origin(parent, point(ox, oy)))
@@ -1568,8 +1571,7 @@ demo.doc(
     db.schema(ui.view())
 
     ui.view.render(tree, morph)::
-        db.datom(ui.morph.value(morph, doc))
-        db.datom(ui.morph.size(morph, size(w, h)))
+        db.pull(morph, [ui.morph.value(doc), ui.morph.size(size(w, h))])
         tree = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -1639,8 +1641,7 @@ demo.doc.styled(
     db.schema(ui.view())
 
     ui.view.render(tree, morph)::
-        db.datom(ui.morph.value(morph, doc))
-        db.datom(ui.morph.size(morph, size(w, h)))
+        db.pull(morph, [ui.morph.value(doc), ui.morph.size(size(w, h))])
         tree = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -1715,8 +1716,7 @@ demo.shape(
     db.schema(ui.view())
 
     ui.view.render(tree, morph)::
-        db.datom(ui.morph.value(morph, s))
-        db.datom(ui.morph.size(morph, size(w, h)))
+        db.pull(morph, [ui.morph.value(s), ui.morph.size(size(w, h))])
         tree = ui.section(
             {
                 ui.section.position() => ui.position(0.0, 0.0)
@@ -1976,8 +1976,7 @@ demo.inspector(
     ui.view.palette(ui.view.palette())
 
     ui.view.render(tree, morph)::
-        db.datom(ui.morph.size(morph, size(w, h)))
-        db.datom(ui.morph.parent(morph, s))
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.parent(s)])
         db.datom(ui.screen.board(s, b))
         try db.datom(demo.board.label(b, name))
         then ok()
@@ -2234,9 +2233,11 @@ demo.inspector(
         test.deliver(insp, ui.event.click(_, "copy"))
         db.datom(ui.screen.selected(screen, the_copy))
         test.fail(the_copy = shape)
-        db.datom(ui.morph.value(the_copy, "alpha"))
-        db.datom(ui.morph.parent(the_copy, screen))
-        db.datom(ui.morph.position(the_copy, copy_at))
+        db.pull(the_copy, [
+            ui.morph.value("alpha")
+            ui.morph.parent(screen)
+            ui.morph.position(copy_at)
+        ])
         test.eq(copy_at, point(112.0, 112.0))
         test.deliver(insp, ui.event.click(_, "close"))
         test.fail(db.datom(ui.morph.value(the_copy, _)))
@@ -2880,10 +2881,8 @@ demo.view.picker(
     ui.view.of(ui.morph())
 
     ui.view.render(tree, morph)::
-        db.datom(ui.morph.size(morph, size(w, h)))
-        db.datom(ui.morph.value(morph, target))
-        db.datom(ui.morph.value(target, v))
-        db.datom(ui.morph.view(target, current))
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(target)])
+        db.pull(target, [ui.morph.value(v), ui.morph.view(current)])
         cands = [view for db.datom(db.schema(view, ui.view())), db.datom(ui.view.of(view, _)), ui.view.fits(view, v)]
         demo.view.picker.row_sections(rows, cands, current, w, 4.0)
         list.append(
@@ -3433,9 +3432,11 @@ demo.gallery.preset(
     db.schema(ui.view())
 
     ui.view.render(tree, morph)::
-        db.datom(demo.gallery.preset.component(morph, component))
-        db.datom(demo.gallery.preset.params(morph, params))
-        db.datom(demo.gallery.preset.label(morph, label))
+        db.pull(morph, [
+            demo.gallery.preset.component(component)
+            demo.gallery.preset.params(params)
+            demo.gallery.preset.label(label)
+        ])
         apply([tree, params, label], component)
     end
 )
@@ -3511,9 +3512,11 @@ demo.gallery.input(
     db.schema(ui.view())
 
     ui.view.render(tree, morph)::
-        db.datom(demo.gallery.input.component(morph, component))
-        db.datom(demo.gallery.input.params(morph, params))
-        db.datom(demo.gallery.input.state(morph, state))
+        db.pull(morph, [
+            demo.gallery.input.component(component)
+            demo.gallery.input.params(params)
+            demo.gallery.input.state(state)
+        ])
         apply([tree, params, state], component)
     end
 )
@@ -4587,9 +4590,11 @@ demo.bitmap.paint(
     db.shape([bitmap(), list.of(bitmap.position()), int()])
 
     db.command.batch(batch, bmp, pixels, v)::
-        db.datom(bitmap.size(bmp, size))
-        db.datom(bitmap.encoding(bmp, encoding))
-        db.datom(bitmap.data(bmp, old))
+        db.pull(bmp, [
+            bitmap.size(size)
+            bitmap.encoding(encoding)
+            bitmap.data(old)
+        ])
         bitmap.put(new, size, encoding, old, pixels, v)
         try new = old
         then batch = []
@@ -4813,9 +4818,11 @@ demo.editor.bitmap.deliver(
     ])
     db.schema(predicate())
     [morph, ev]::
-        db.datom(ui.morph.value(morph, bmp))
-        db.datom(demo.bitmap.editor.scale(morph, s))
-        db.datom(demo.bitmap.editor.tool(morph, tool))
+        db.pull(morph, [
+            ui.morph.value(bmp)
+            demo.bitmap.editor.scale(s)
+            demo.bitmap.editor.tool(tool)
+        ])
         try tool = demo.bitmap.editor.tool.ink()
         then v = 1
         else v = 0
@@ -4897,9 +4904,11 @@ demo.editor.bitmap(
     end
 
     ui.view.render(tree, morph)::
-        db.datom(ui.morph.size(morph, size(fw, fh)))
-        db.datom(ui.morph.value(morph, bmp))
-        db.datom(demo.bitmap.editor.scale(morph, s))
+        db.pull(morph, [
+            ui.morph.size(size(fw, fh))
+            ui.morph.value(bmp)
+            demo.bitmap.editor.scale(s)
+        ])
         db.datom(bitmap.size(bmp, [w, h]))
         db.datom(demo.bitmap.editor.tool(morph, tool))
         try tool = demo.bitmap.editor.tool.ink()
@@ -5565,8 +5574,7 @@ demo.character.editor.caret.at(
     db.schema(predicate())
 
     [caret, ch, inst, ui.position(px, py), s]::
-        db.datom(ui.font.character.width(ch, wd))
-        db.datom(ui.font.character.offset(ch, [ox, oy]))
+        db.pull(ch, [ui.font.character.width(wd), ui.font.character.offset([ox, oy])])
         db.datom(ui.font.instance.ascent(inst, a))
         try
             lo = wd * s * 1.0 - s / 2.0
@@ -5600,8 +5608,7 @@ demo.character.editor.caret.at(
         // (ascent minus the baseline offset) -- each band half a zoom
         // cell wide. The metrics ride the entities; the points derive
         font.glyph(ch, font.headline.regular(), 65)
-        db.datom(ui.font.character.width(ch, wd))
-        db.datom(ui.font.character.offset(ch, [ox, oy]))
+        db.pull(ch, [ui.font.character.width(wd), ui.font.character.offset([ox, oy])])
         db.datom(ui.font.instance.ascent(font.headline.regular(), asc))
         top = asc - oy
         demo.character.editor.caret.at(c1, ch, font.headline.regular(), ui.position(wd * 8.0 + 2.0, top * 8.0 + 32.0), 8)
@@ -5737,15 +5744,15 @@ demo.editor.character.view(
     ])
     db.schema(predicate())
     [out, morph]::
-        db.datom(ui.morph.size(morph, size(fw, fh)))
-        db.datom(ui.morph.value(morph, inst))
-        db.datom(demo.character.editor.codepoint(morph, cp))
-        db.datom(demo.character.editor.scale(morph, s))
+        db.pull(morph, [
+            ui.morph.size(size(fw, fh))
+            ui.morph.value(inst)
+            demo.character.editor.codepoint(cp)
+            demo.character.editor.scale(s)
+        ])
         font.glyph(ch, inst, cp)
-        db.datom(ui.font.character.width(ch, wd))
-        db.datom(ui.font.character.offset(ch, [ox, oy]))
-        db.datom(ui.font.instance.ascent(inst, a))
-        db.datom(ui.font.instance.descent(inst, dsc))
+        db.pull(ch, [ui.font.character.width(wd), ui.font.character.offset([ox, oy])])
+        db.pull(inst, [ui.font.instance.ascent(a), ui.font.instance.descent(dsc)])
         cells_x = wd + 4
         cells_y = a + dsc + 2
         cw = cells_x * s * 1.0
@@ -5960,9 +5967,11 @@ demo.editor.character.deliver(
     ])
     db.schema(predicate())
     [morph, ev]::
-        db.datom(ui.morph.value(morph, inst))
-        db.datom(demo.character.editor.codepoint(morph, cp))
-        db.datom(demo.character.editor.scale(morph, s))
+        db.pull(morph, [
+            ui.morph.value(inst)
+            demo.character.editor.codepoint(cp)
+            demo.character.editor.scale(s)
+        ])
         font.glyph(ch, inst, cp)
         // the delivered points are frame-local now (ADR-0111): the canvas's
         // own inset rides the dispatch, canvas-local for the caret-snap and
@@ -5990,8 +5999,7 @@ demo.editor.character.deliver(
             [m, demo.character.editor.scale(), 8]
         ])
         font.glyph(ch, font.headline.regular(), 65)
-        db.datom(ui.font.character.width(ch, wd))
-        db.datom(ui.font.character.offset(ch, [ox, oy]))
+        db.pull(ch, [ui.font.character.width(wd), ui.font.character.offset([ox, oy])])
         // grab the advance caret and drag it one cell right: the width
         // commits through the typed command. The delivered points are
         // frame-local now (ADR-0111): the canvas's inset rides on top
