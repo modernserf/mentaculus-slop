@@ -548,7 +548,7 @@ fn text_editing_gesture_end_to_end() {
 /// decision 5).
 fn event_use_source(ev: &crate::render::Event) -> String {
     use crate::render::EventKind;
-    let point = |p: Point| format!("ui.position({}, {})", p.x, p.y);
+    let point = |p: Point| format!("point({}, {})", p.x, p.y);
     match &ev.kind {
         EventKind::PointerDown(p) => format!("use(ui.event.pointer.down({}))", point(*p)),
         EventKind::PointerMove(p) => format!("use(ui.event.pointer.move({}))", point(*p)),
@@ -576,7 +576,7 @@ fn event_use_source(ev: &crate::render::Event) -> String {
         // The resize commit's payload is position + size pairs (ADR-0074);
         // no doc-test tree captures it, the arm exists for exhaustiveness.
         EventKind::Resized(r) => format!(
-            "use(ui.event.resized(ui.position({}, {}), ui.size({}, {})))",
+            "use(ui.event.resized(point({}, {}), size({}, {})))",
             r.x, r.y, r.w, r.h
         ),
     }
@@ -618,12 +618,12 @@ fn event_delivery_rides_use_sends() {
     // the case entity carries no schema witness), so the point binds
     // directly, in the section-local frame the protocol delivers in.
     let sols = run(
-        "provide(ui.event.click(pt)::\n    test.eq(pt, ui.position(3.0, 4.0))\nend, [\n    use(ui.event.click(ui.position(3.0, 4.0)))\n])",
+        "provide(ui.event.click(pt)::\n    test.eq(pt, point(3.0, 4.0))\nend, [\n    use(ui.event.click(point(3.0, 4.0)))\n])",
     );
     assert_eq!(sols.len(), 1);
     let (_, pt_items) = bound(&sols[0], "pt")
         .resolve_box()
-        .expect("the delivered point is a ui.position");
+        .expect("the delivered point is a point");
     assert_eq!(
         (
             pt_items[0].resolve_float().unwrap(),
@@ -1333,7 +1333,7 @@ fn glossary_entry_count() {
         .unwrap_or_else(|e| panic!("glossary.mnt failed to parse: {e:?}"));
     assert_eq!(
         entries.len(),
-        568,
+        559,
         "glossary entry count changed; update this test deliberately"
     );
 }
@@ -1896,13 +1896,13 @@ db.transact(_, [
 db.datom(db.entity.editor(), ui.view.render(), rclause)
 apply([tree, e], rclause)
 ui.section(props, kids) = tree
-map.get(ok(ui.size(320.0, 16.0)), props, ui.section.size())
+map.get(ok(size(320.0, 16.0)), props, ui.section.size())
 kids = [sel, txt]
 ui.text(_, s) = txt
 test.eq("[ui.morph.value(\"beta\")]", s)
 // the keyboard flow through the handle clause: the press places the
 // caret (x 40 = grapheme 5), the arrow moves it, the key inserts
-test.deliver(e, ui.event.pointer.down(ui.position(40.0, 4.0)))
+test.deliver(e, ui.event.pointer.down(point(40.0, 4.0)))
 test.deliver(e, ui.event.key("arrow_left", _))
 test.deliver(e, ui.event.key("x", {}))
 db.datom(e, db.entity.editor.buffer(), actual)

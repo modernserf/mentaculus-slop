@@ -526,9 +526,9 @@ impl Driver {
         // compositor's default, the existing fallback posture).
         let screen = id(m, "ui.screen.root")?;
         let size = one_attr(m, screen, ids.screen_size, "ui.screen.size")?;
-        let viewport = convert(&ids, ids.ui_size, size)?;
+        let viewport = size;
         let mut root_props = PropBuilder::new();
-        root_props.set(ids.sec_position, geometry(ids.ui_position, 0.0, 0.0));
+        root_props.set(ids.sec_position, geometry(ids.point, 0.0, 0.0));
         root_props.set(ids.sec_size, viewport.clone());
         let mut children = Vec::new();
         if let Some(theme) = m
@@ -548,7 +548,7 @@ impl Driver {
         // are unchanged — primitives carry no protocol ids, and the
         // reconciler matches children by index among their kind.
         let mut background = PropBuilder::new();
-        background.set(ids.rect_position, geometry(ids.ui_position, 0.0, 0.0));
+        background.set(ids.rect_position, geometry(ids.point, 0.0, 0.0));
         background.set(ids.rect_size, viewport);
         background.set(
             ids.rect_style,
@@ -667,10 +667,10 @@ impl Driver {
                 0.0
             };
             let mut plane = PropBuilder::new();
-            plane.set(ids.sec_position, geometry(ids.ui_position, -ox, -oy));
+            plane.set(ids.sec_position, geometry(ids.point, -ox, -oy));
             plane.set(
                 ids.sec_size,
-                geometry(ids.ui_size, ew + ring_pad, eh + ring_pad),
+                geometry(ids.size, ew + ring_pad, eh + ring_pad),
             );
             // The plane's capture set (ADR-0055 decision 6): presses begin
             // pan drags (the compositor's grab), scroll commits pan — both
@@ -953,14 +953,14 @@ impl Driver {
                                             vec![
                                                 Value::box_(morph, Vec::new()),
                                                 Value::box_(board, Vec::new()),
-                                                geometry(ids.ui_position, rx - tx, ry - ty),
+                                                geometry(ids.point, rx - tx, ry - ty),
                                             ],
                                         ),
                                         None => Value::box_(
                                             ids.morph_place,
                                             vec![
                                                 Value::box_(morph, Vec::new()),
-                                                geometry(ids.ui_position, p.x, p.y),
+                                                geometry(ids.point, p.x, p.y),
                                             ],
                                         ),
                                     }
@@ -969,7 +969,7 @@ impl Driver {
                                     ids.morph_place,
                                     vec![
                                         Value::box_(morph, Vec::new()),
-                                        geometry(ids.ui_position, p.x, p.y),
+                                        geometry(ids.point, p.x, p.y),
                                     ],
                                 ),
                             }
@@ -978,7 +978,7 @@ impl Driver {
                             ids.morph_place,
                             vec![
                                 Value::box_(morph, Vec::new()),
-                                geometry(ids.ui_position, p.x, p.y),
+                                geometry(ids.point, p.x, p.y),
                             ],
                         ),
                     };
@@ -998,8 +998,8 @@ impl Driver {
                         ids.morph_resize,
                         vec![
                             Value::box_(morph, Vec::new()),
-                            geometry(ids.ui_position, r.x + s, r.y + s),
-                            geometry(ids.ui_size, r.w - 2.0 * s, r.h - 2.0 * s),
+                            geometry(ids.point, r.x + s, r.y + s),
+                            geometry(ids.size, r.w - 2.0 * s, r.h - 2.0 * s),
                         ],
                     );
                     machinery_execute(m, cmd)?;
@@ -1059,8 +1059,8 @@ impl Driver {
             EventKind::Resized(r) => Value::box_(
                 id(m, "ui.event.resized")?,
                 vec![
-                    geometry(ids.ui_position, r.x, r.y),
-                    geometry(ids.ui_size, r.w, r.h),
+                    geometry(ids.point, r.x, r.y),
+                    geometry(ids.size, r.w, r.h),
                 ],
             ),
         };
@@ -1481,8 +1481,6 @@ enum ReplOutcome {
 
 pub(crate) struct Ids {
     ui_section: uuid::Uuid,
-    ui_position: uuid::Uuid,
-    ui_size: uuid::Uuid,
     point: uuid::Uuid,
     size: uuid::Uuid,
     sec_position: uuid::Uuid,
@@ -1534,8 +1532,6 @@ impl Ids {
     fn resolve(m: &Machine) -> Result<Ids, String> {
         Ok(Ids {
             ui_section: id(m, "ui.section")?,
-            ui_position: id(m, "ui.position")?,
-            ui_size: id(m, "ui.size")?,
             point: id(m, "point")?,
             size: id(m, "size")?,
             sec_position: id(m, "ui.section.position")?,
@@ -1613,31 +1609,12 @@ impl PropBuilder {
     }
 }
 
-/// A protocol geometry value: `ui.position.of`/`ui.size.of`'s structural
-/// copy, spelled at the frame boundary (ADR-0054 decision 1 — stored
-/// geometry is stdlib point/size; the protocol boxes are the identical
-/// `[float, float]` shape under the protocol entity's head).
+/// A geometry value: the one coordinate spelling — `point()` for positions,
+/// `size()` for extents (ADR-0131's merge) — spelled at the frame boundary
+/// (ADR-0054 decision 2; stored geometry and protocol geometry are the same
+/// value, so there is no conversion).
 pub(crate) fn geometry(head: uuid::Uuid, x: f64, y: f64) -> Value {
     Value::box_(head, vec![Value::float(x), Value::float(y)])
-}
-
-/// The stored stdlib geometry box → the same-shaped protocol box.
-fn convert(ids: &Ids, head: uuid::Uuid, stored: Value) -> Result<Value, String> {
-    let (box_id, items) = stored
-        .resolve_box()
-        .map_err(|_| "stored geometry is not a box".to_string())?;
-    if box_id != ids.point && box_id != ids.size {
-        return Err("stored geometry is not a point/size value".into());
-    }
-    let mut out = Vec::with_capacity(items.len());
-    for item in items {
-        out.push(match &*item.0 {
-            ValueData::Float(f) => Value::float(*f),
-            ValueData::Int(i) => Value::float(*i as f64),
-            _ => return Err("stored geometry carries a non-numeric slot".into()),
-        });
-    }
-    Ok(Value::box_(head, out))
 }
 
 fn ref_of(v: &Value) -> uuid::Uuid {
@@ -1649,7 +1626,7 @@ fn ref_of(v: &Value) -> uuid::Uuid {
 fn event_box(m: &Machine, name: &str, p: &render::Point) -> Result<Value, String> {
     Ok(Value::box_(
         id(m, name)?,
-        vec![geometry(id(m, "ui.position")?, p.x, p.y)],
+        vec![geometry(id(m, "point")?, p.x, p.y)],
     ))
 }
 
@@ -1664,7 +1641,7 @@ fn click_box(m: &Machine, p: &render::Point, tag: Option<&str>) -> Result<Value,
         Some(t) => Ok(Value::box_(
             id(m, "ui.event.click")?,
             vec![
-                geometry(id(m, "ui.position")?, p.x, p.y),
+                geometry(id(m, "point")?, p.x, p.y),
                 Value::string(t.to_string()),
             ],
         )),
@@ -1935,8 +1912,10 @@ fn assemble_morph_frame(
     let (w, h) = stored_pair(ids, &size).ok_or("ui.morph.size is not a size")?;
     let edit_frame = ctx.select_mode && !exempt;
     let mut props = PropBuilder::new();
-    props.set(ids.sec_position, convert(ids, ids.ui_position, position)?);
-    props.set(ids.sec_size, convert(ids, ids.ui_size, size)?);
+    // Stored geometry IS the protocol geometry (ADR-0131's merge): the
+    // frame section sits exactly at the morph's point/size, no conversion.
+    props.set(ids.sec_position, position);
+    props.set(ids.sec_size, size);
     // The frame carries the subtree's capture union: focus targets frames
     // (ADR-0054 decision 6), and keys route through the focused section's
     // capture set (ADR-0052) — without the union the focused frame captures
@@ -2004,14 +1983,14 @@ fn assemble_morph_frame(
             plane.set(
                 ids.sec_position,
                 geometry(
-                    ids.ui_position,
+                    ids.point,
                     EMBED_BORDER - viewport.0,
                     EMBED_BORDER - viewport.1,
                 ),
             );
             plane.set(
                 ids.sec_size,
-                geometry(ids.ui_size, ew + ring_pad, eh + ring_pad),
+                geometry(ids.size, ew + ring_pad, eh + ring_pad),
             );
             let mut kinds = im::OrdMap::new();
             kinds.insert(Value::box_(ids.event_pointer_down, Vec::new()), None);
@@ -2123,7 +2102,7 @@ fn frame_caret(m: &Machine, ids: &Ids, tree: &Value) -> Result<Option<Value>, St
     Ok(Some(Value::box_(
         ids.ui_caret,
         vec![
-            geometry(ids.ui_position, cx + ox, cy + oy),
+            geometry(ids.point, cx + ox, cy + oy),
             items[1].clone(),
         ],
     )))
@@ -2176,13 +2155,13 @@ fn caret_walk(
     Ok(count)
 }
 
-/// A `ui.position` slot → `(x, y)` — the hoist's own arithmetic.
+/// A `point` slot → `(x, y)` — the hoist's own arithmetic.
 fn stored_point(ids: &Ids, stored: &Value) -> Result<(f64, f64), String> {
     let (head, items) = stored
         .resolve_box()
         .map_err(|_| "a position slot is not a box".to_string())?;
-    if head != ids.ui_position || items.len() != 2 {
-        return Err("a position slot is not a ui.position".into());
+    if head != ids.point || items.len() != 2 {
+        return Err("a position slot is not a point".into());
     }
     let mut out = [0.0f64; 2];
     for (i, item) in items.iter().enumerate() {
@@ -2214,10 +2193,10 @@ fn ring_section(m: &Machine, ids: &Ids, morph: uuid::Uuid, tone: bool) -> Result
     let (w, h) = stored_pair(ids, &size).ok_or("ui.morph.size is not a size")?;
     let style = if tone { ids.ring_tone } else { ids.ring_tint };
     let mut props = PropBuilder::new();
-    props.set(ids.sec_position, geometry(ids.ui_position, x - s, y - s));
+    props.set(ids.sec_position, geometry(ids.point, x - s, y - s));
     props.set(
         ids.sec_size,
-        geometry(ids.ui_size, w + 2.0 * s, h + 2.0 * s),
+        geometry(ids.size, w + 2.0 * s, h + 2.0 * s),
     );
     let mut kinds = im::OrdMap::new();
     kinds.insert(Value::box_(ids.event_pointer_down, Vec::new()), None);
@@ -2227,10 +2206,10 @@ fn ring_section(m: &Machine, ids: &Ids, morph: uuid::Uuid, tone: bool) -> Result
         Value::box_(ids.ui_capture, vec![Value::map(kinds)]),
     );
     let mut rect = PropBuilder::new();
-    rect.set(ids.rect_position, geometry(ids.ui_position, 0.0, 0.0));
+    rect.set(ids.rect_position, geometry(ids.point, 0.0, 0.0));
     rect.set(
         ids.rect_size,
-        geometry(ids.ui_size, w + 2.0 * s, h + 2.0 * s),
+        geometry(ids.size, w + 2.0 * s, h + 2.0 * s),
     );
     rect.set(ids.rect_style, Value::box_(style, Vec::new()));
     Ok(Value::box_(
@@ -2254,8 +2233,8 @@ pub(crate) fn render_isolated(m: &mut Machine, morph: uuid::Uuid) -> Result<Valu
     let size = one_attr(m, morph, ids.morph_size, "ui.morph.size")?;
     let tree = view_tree(m, &ids, morph)?;
     let mut props = PropBuilder::new();
-    props.set(ids.sec_position, geometry(ids.ui_position, 0.0, 0.0));
-    props.set(ids.sec_size, convert(&ids, ids.ui_size, size)?);
+    props.set(ids.sec_position, geometry(ids.point, 0.0, 0.0));
+    props.set(ids.sec_size, size);
     // the isolated root is the morph's frame for this render: the same
     // caret hoist the assembly applies (see `frame_caret`)
     if let Some(caret) = frame_caret(m, &ids, &tree)? {
@@ -2292,12 +2271,12 @@ fn shadow_section(m: &Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, St
     let mut props = PropBuilder::new();
     props.set(
         ids.sec_position,
-        geometry(ids.ui_position, x + OFFSET, y + OFFSET),
+        geometry(ids.point, x + OFFSET, y + OFFSET),
     );
-    props.set(ids.sec_size, geometry(ids.ui_size, w, h));
+    props.set(ids.sec_size, geometry(ids.size, w, h));
     let mut rect = PropBuilder::new();
-    rect.set(ids.rect_position, geometry(ids.ui_position, 0.0, 0.0));
-    rect.set(ids.rect_size, geometry(ids.ui_size, w, h));
+    rect.set(ids.rect_position, geometry(ids.point, 0.0, 0.0));
+    rect.set(ids.rect_size, geometry(ids.size, w, h));
     rect.set(ids.rect_style, Value::box_(ids.shadow_style, Vec::new()));
     Ok(Value::box_(
         ids.ui_section,

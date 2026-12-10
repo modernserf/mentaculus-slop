@@ -60,7 +60,8 @@ pub const TYPE_CAPABLE: &[&str] = &[
 /// this pass; exact structural conformance is the follow-up.
 pub const MUST_HAVE_SHAPE: &[&str] = &[
     "color.rgba",
-    "ui.position",
+    "point",
+    "size",
     // The structured-text block/inline cases (ADR-0035).
     "text.para",
     "text.heading",
@@ -1038,7 +1039,8 @@ mod tests {
             "<(db.doc(\"lt\"))\n",
             ">=(db.doc(\"ge\"))\n",
             "color.rgba(db.doc(\"rgba\") db.schema(color()) db.shape([int(), int(), int(), float()]))\n",
-            "ui.position(db.doc(\"pos\") db.shape([float(), float()]))\n",
+            "point(db.doc(\"pos\") db.shape([float(), float()]))\n",
+            "size(db.doc(\"sz\") db.shape([float(), float()]))\n",
             "db.doc(db.doc(\"doc\") db.schema(db.attr()))\n",
             "db.attr(db.doc(\"attr\") db.schema(db.schema()))\n",
             "db.attr.type(db.doc(\"at\") db.schema(db.attr()))\n",

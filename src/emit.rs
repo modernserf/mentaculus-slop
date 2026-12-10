@@ -13,7 +13,8 @@
 //! (`ui.section.position() => ui.position(...)`), children in painter's
 //! order. Shared resources (styles, patterns, themes, images) stay
 //! entities, referenced by ref from the tree; the elements themselves are
-//! values, never stored per-element.
+//! values, never stored per-element. Geometry is the core vocabulary's
+//! (`ui.section.position() => point(...)`, ADR-0131's merge).
 //!
 //! The manifest is the `test.screenshot` datoms: an entity carrying the
 //! attr is one golden screenshot — the value is the repository-relative
@@ -199,7 +200,8 @@ pub(crate) fn string_of(v: &Value, what: &str) -> Result<String, String> {
         .map(str::to_string)
 }
 
-/// A `ui.position`/`ui.size`-shaped value: a 2-item box of floats.
+/// A geometry-shaped value: a 2-item box of floats — `point()`/`size()`, the
+/// one coordinate spelling (ADR-0131's merge).
 fn pair_of(m: &Machine, v: &Value, head: &str, what: &str) -> Result<[f64; 2], String> {
     let (id, items) = box_parts(v)?;
     if id != ident_of(m, head)? || items.len() != 2 {
@@ -209,12 +211,12 @@ fn pair_of(m: &Machine, v: &Value, head: &str, what: &str) -> Result<[f64; 2], S
 }
 
 pub(crate) fn point_of(m: &Machine, v: &Value, what: &str) -> Result<Point, String> {
-    let [x, y] = pair_of(m, v, "ui.position", what)?;
+    let [x, y] = pair_of(m, v, "point", what)?;
     Ok(Point::new(x, y))
 }
 
 pub(crate) fn size_of(m: &Machine, v: &Value, what: &str) -> Result<Size, String> {
-    let [w, h] = pair_of(m, v, "ui.size", what)?;
+    let [w, h] = pair_of(m, v, "size", what)?;
     Ok(Size::new(w, h))
 }
 

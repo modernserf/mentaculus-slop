@@ -1408,14 +1408,14 @@ pub(crate) mod builders {
 
     pub(crate) fn pos(m: &Machine, x: f64, y: f64) -> Value {
         Value::box_(
-            ident_of(m, "ui.position").expect("ui.position defined"),
+            ident_of(m, "point").expect("point defined"),
             vec![Value::float(x), Value::float(y)],
         )
     }
 
     pub(crate) fn size(m: &Machine, w: f64, h: f64) -> Value {
         Value::box_(
-            ident_of(m, "ui.size").expect("ui.size defined"),
+            ident_of(m, "size").expect("size defined"),
             vec![Value::float(w), Value::float(h)],
         )
     }

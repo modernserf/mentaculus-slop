@@ -7314,8 +7314,8 @@ struct DocVocab {
     text: uuid::Uuid,
     line: uuid::Uuid,
     rect: uuid::Uuid,
-    ui_position: uuid::Uuid,
-    ui_size: uuid::Uuid,
+    point: uuid::Uuid,
+    size: uuid::Uuid,
     section_position: uuid::Uuid,
     section_size: uuid::Uuid,
     text_position: uuid::Uuid,
@@ -7352,8 +7352,8 @@ fn doc_vocab(m: &Machine, arity: usize) -> Result<DocVocab, Flow> {
         text: get("ui.text")?,
         line: get("ui.line")?,
         rect: get("ui.rect")?,
-        ui_position: get("ui.position")?,
-        ui_size: get("ui.size")?,
+        point: get("point")?,
+        size: get("size")?,
         section_position: get("ui.section.position")?,
         section_size: get("ui.section.size")?,
         text_position: get("ui.text.position")?,
@@ -7379,7 +7379,7 @@ fn doc_vocab(m: &Machine, arity: usize) -> Result<DocVocab, Flow> {
 }
 
 fn doc_pos(vocab: &DocVocab, x: f64, y: f64) -> Value {
-    Value::box_(vocab.ui_position, vec![Value::float(x), Value::float(y)])
+    Value::box_(vocab.point, vec![Value::float(x), Value::float(y)])
 }
 
 /// A props map keyed by property attr refs.
@@ -7429,7 +7429,7 @@ fn doc_block_el(vocab: &DocVocab, y: f64, width: f64, h: f64, children: Vec<Valu
                 (vocab.section_position, doc_pos(vocab, 0.0, y)),
                 (
                     vocab.section_size,
-                    Value::box_(vocab.ui_size, vec![Value::float(width), Value::float(h)]),
+                    Value::box_(vocab.size, vec![Value::float(width), Value::float(h)]),
                 ),
             ]),
             Value::list(children),

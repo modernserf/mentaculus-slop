@@ -25,7 +25,7 @@ pub type Id = u64;
 
 /// A point on the coordinate plane: (x, y) in logical pixels, origin at the
 /// top-left, floats so subpixel positioning is possible (glossary
-/// `ui.position`).
+/// `point`).
 #[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct Point {
     pub x: f64,
@@ -38,7 +38,7 @@ impl Point {
     }
 }
 
-/// A size in logical pixels: (width, height) floats (glossary `ui.size`).
+/// A size in logical pixels: (width, height) floats (glossary `size`).
 #[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct Size {
     pub w: f64,

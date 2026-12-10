@@ -435,13 +435,13 @@ bitmap(
         ui.view.param.of(s, morph, bitmap.scale())
         tree = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(fw, fh)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(fw, fh)
             },
             [
                 ui.image(
                     {
-                        ui.image.position() => ui.position(0.0, 0.0)
+                        ui.image.position() => point(0.0, 0.0)
                         ui.image.image() => bmp
                         ui.image.scale() => s
                     }
@@ -468,7 +468,7 @@ bitmap(
         apply([tree, morph], clause)
         ui.section(props, kids) = tree
         map.get(ok(nil), props, ui.section.size())
-        test.eq(nil, ui.size(300.0, 200.0))
+        test.eq(nil, size(300.0, 200.0))
         ui.image(img_props) = @list.first(kids)
         map.get(ok(img_ref), img_props, ui.image.image())
         test.eq(img_ref, bmp)
@@ -609,7 +609,7 @@ bitmap.position(
             " integers, origin top-left, y-down -- the address a pixel lives at, not the pixel's value. The type says the plane (integers, the ",
             text.code("bitmap.size"),
             " convention -- not the float logical-pixel geometry), the name the role: the bitmap family's own position value beside the display plane's ",
-            text.link(ui.position()),
+            text.link(point()),
             ". The cell pipeline's unit: the stroke cursor's stored value, the stroke/line commands' cell slots, the walk's cursor and target, and ",
             text.code("bitmap.put"),
             "'s pixels list all carry it."
@@ -1936,7 +1936,7 @@ db.command(
         end
         apply(
             [tree, {
-                ui.button.position() => ui.position(0.0, 0.0)
+                ui.button.position() => point(0.0, 0.0)
                 ui.button.width() => w
                 ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
             }, s],
@@ -1978,7 +1978,7 @@ db.command(
         children = [_, label]
         ui.text(_, s) = label
         test.eq("go", s)
-        test.deliver(morph, ui.event.click(ui.position(10.0, 10.0)))
+        test.deliver(morph, ui.event.click(point(10.0, 10.0)))
         test.ok(db.datom(ui.screen.board(screen, target)))
         test.ok(db.datom(ui.screen.origin(screen, point(0.0, 0.0))))
     end
@@ -2430,7 +2430,7 @@ db.entity(
             // db.id attr -- the uuid in source form through uuid.format
             list.append(with_id, [["db.id", @uuid.format(e)]], rows)
             db.entity.row_sections(sections, with_id, w)
-            ui.layout(stacked, {ui.section.size() => ui.size(w, h)}, sections)
+            ui.layout(stacked, {ui.section.size() => size(w, h)}, sections)
             wrapped = [stacked]
         else wrapped = []
         end
@@ -2439,8 +2439,8 @@ db.entity(
             [
                 ui.rect(
                     {
-                        ui.rect.position() => ui.position(0.0, 0.0)
-                        ui.rect.size() => ui.size(w, h)
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(w, h)
                         ui.rect.style() => ui.style.card()
                     }
                 )
@@ -2449,8 +2449,8 @@ db.entity(
         )
         tree = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, h)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
             },
             kids
         )
@@ -2490,17 +2490,17 @@ db.entity(
         v_x = 4.0 + @font.measure("db.doc()", ui.doc.style.body()) + 4.0
         stacked = ui.section(sp, [row_id, row0, row1, row2])
         map.get(ok(sp_at), sp, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), sp_at)
+        test.eq(point(0.0, 0.0), sp_at)
         map.get(ok(sp_sz), sp, ui.section.size())
-        test.eq(ui.size(240.0, 64.0), sp_sz)
+        test.eq(size(240.0, 64.0), sp_sz)
         // the identity row first: db.id + the uuid in source form
         row_id = ui.section(pid, kid)
         map.get(ok(pid_at), pid, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), pid_at)
+        test.eq(point(0.0, 0.0), pid_at)
         kid = [a_id, stack_id]
         a_id = ui.text(ap_id, "db.id")
         map.get(ok(ap_id_at), ap_id, ui.text.position())
-        test.eq(ui.position(4.0, 2.0), ap_id_at)
+        test.eq(point(4.0, 2.0), ap_id_at)
         stack_id = ui.section(_, kids_id)
         @list.first(kids_id) = ui.section(_, [vid])
         // the data cell renders the uuid in source form -- quoted, the
@@ -2509,21 +2509,21 @@ db.entity(
         vid = ui.text(vidp, @string.concat(q1, "\""))
         row0 = ui.section(p0, k0)
         map.get(ok(p0_at), p0, ui.section.position())
-        test.eq(ui.position(0.0, 14.0), p0_at)
+        test.eq(point(0.0, 14.0), p0_at)
         map.get(ok(p0_sz), p0, ui.section.size())
-        test.eq(ui.size(240.0, 14.0), p0_sz)
+        test.eq(size(240.0, 14.0), p0_sz)
         k0 = [a0, stack0]
         a0 = ui.text(ap0, "db.doc()")
         map.get(ok(ap0_at), ap0, ui.text.position())
-        test.eq(ui.position(4.0, 2.0), ap0_at)
+        test.eq(point(4.0, 2.0), ap0_at)
         stack0 = ui.section(_, [band0])
         band0 = ui.section(_, [v0])
         v0 = ui.text(vp0, "\"alpha\"")
         map.get(ok(vp0_at), vp0, ui.text.position())
-        test.eq(ui.position(v_x, 2.0), vp0_at)
+        test.eq(point(v_x, 2.0), vp0_at)
         row1 = ui.section(p1, k1)
         map.get(ok(p1_at), p1, ui.section.position())
-        test.eq(ui.position(0.0, 28.0), p1_at)
+        test.eq(point(0.0, 28.0), p1_at)
         k1 = [_, stack1]
         stack1 = ui.section(_, [band1])
         band1 = ui.section(_, [v1])
@@ -2542,7 +2542,7 @@ db.entity(
         stacked2 = ui.section(_, [id_row2])
         id_row2 = ui.section(pid2, kid2)
         map.get(ok(pid2_sz), pid2, ui.section.size())
-        test.eq(ui.size(240.0, 14.0), pid2_sz)
+        test.eq(size(240.0, 14.0), pid2_sz)
         kid2 = [a_id2, stack_id2]
         a_id2 = ui.text(_, "db.id")
         stack_id2 = ui.section(_, kids_id2)
@@ -2620,16 +2620,16 @@ db.entity(
         probe_m5a = 91
         map.get(ok(p5_sz), p5, ui.section.size())
         probe_m5b = 92
-        test.eq(ui.size(120.0, 56.0), p5_sz)
+        test.eq(size(120.0, 56.0), p5_sz)
         k5 = [_, stack5]
         stack5 = ui.section(_, [b1, b2, b3, b4])
         b1 = ui.section(q5, [t5])
         map.get(ok(q5_at), q5, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), q5_at)
+        test.eq(point(0.0, 0.0), q5_at)
         t5 = ui.text(_, "string.concat(")
         b2 = ui.section(q6, [t6])
         map.get(ok(q6_at), q6, ui.section.position())
-        test.eq(ui.position(0.0, 14.0), q6_at)
+        test.eq(point(0.0, 14.0), q6_at)
         t6 = ui.text(_, "  \"a\",")
         b3 = ui.section(_, [t7])
         t7 = ui.text(_, "  \"b\",")
@@ -2654,7 +2654,7 @@ db.entity.row_sections(
             "'s line height). The ident column is measured: the widest attr's ",
             text.code("font.measure"),
             " width in the body face, the attr text at ",
-            text.code("ui.position(4.0, 2.0)"),
+            text.code("point(4.0, 2.0)"),
             " in ",
             text.code("ui.doc.style.body"),
             " through ",
@@ -2696,13 +2696,13 @@ db.entity.row_sections(
             ui.layout(v_stack, {}, bands)
             a_run = ui.text(
                 {
-                    ui.text.position() => ui.position(4.0, 2.0)
+                    ui.text.position() => point(4.0, 2.0)
                     ui.text.style() => ui.doc.style.body()
                 },
                 a_text
             )
             sec = ui.section(
-                {ui.section.size() => ui.size(w, 14.0 * n)},
+                {ui.section.size() => size(w, 14.0 * n)},
                 [a_run, v_stack]
             )
             st2 = [rest2]
@@ -2719,7 +2719,7 @@ db.entity.row_sections(
         secs = [first, second]
         first = ui.section(p1, k1)
         map.get(ok(sz1), p1, ui.section.size())
-        test.eq(ui.size(200.0, 14.0), sz1)
+        test.eq(size(200.0, 14.0), sz1)
         k1 = [t1, stack1]
         t1 = ui.text(_, "db.doc()")
         stack1 = ui.section(_, [band1])
@@ -2728,10 +2728,10 @@ db.entity.row_sections(
         // the ident column: db.schema() the widest ident, the data text one
         // body gutter past it
         map.get(ok(vp1_at), vp1, ui.text.position())
-        test.eq(ui.position(4.0 + @font.measure("db.schema()", ui.doc.style.body()) + 4.0, 2.0), vp1_at)
+        test.eq(point(4.0 + @font.measure("db.schema()", ui.doc.style.body()) + 4.0, 2.0), vp1_at)
         second = ui.section(p2, k2)
         map.get(ok(sz2), p2, ui.section.size())
-        test.eq(ui.size(200.0, 14.0), sz2)
+        test.eq(size(200.0, 14.0), sz2)
         k2 = [t3, _]
         t3 = ui.text(_, "db.schema()")
         // the remaining-width branch: 300 wide leaves the flat 99px call
@@ -2740,7 +2740,7 @@ db.entity.row_sections(
         flat = [row_f]
         row_f = ui.section(pf, _)
         map.get(ok(sz_f), pf, ui.section.size())
-        test.eq(ui.size(300.0, 14.0), sz_f)
+        test.eq(size(300.0, 14.0), sz_f)
         // the floor branch: 96 wide leaves less than the floor, so the data
         // column is 96 and the 99px flat form misses it -- the row grows a
         // band per pretty line
@@ -2752,7 +2752,7 @@ db.entity.row_sections(
         broke = [row_b]
         row_b = ui.section(pb, [_, stack_b])
         map.get(ok(sz_b), pb, ui.section.size())
-        test.eq(ui.size(96.0, 56.0), sz_b)
+        test.eq(size(96.0, 56.0), sz_b)
         stack_b = ui.section(_, [bb1, _, _, _])
         bb1 = ui.section(_, [tb1])
         tb1 = ui.text(_, "string.concat(")
@@ -2773,7 +2773,7 @@ db.entity.data_lines(
             "'s line height) sized to the full width -- the ",
             text.code("ui.text"),
             " at ",
-            text.code("ui.position(x, 2.0)"),
+            text.code("point(x, 2.0)"),
             " in the band's local frame, in ",
             text.code("ui.doc.style.body"),
             ", x the data column's offset. Positioning is not the wrapper's: the bands carry their own sizes and ",
@@ -2789,11 +2789,11 @@ db.entity.data_lines(
     [out, lines, x, w]::
         out = [
             ui.section(
-                {ui.section.size() => ui.size(w, 14.0)},
+                {ui.section.size() => size(w, 14.0)},
                 [
                     ui.text(
                         {
-                            ui.text.position() => ui.position(x, 2.0)
+                            ui.text.position() => point(x, 2.0)
                             ui.text.style() => ui.doc.style.body()
                         },
                         line
@@ -2815,10 +2815,10 @@ db.entity.data_lines(
         bands = [b1, b2, _, _]
         b1 = ui.section(p1, [t1])
         map.get(ok(p1_sz), p1, ui.section.size())
-        test.eq(ui.size(96.0, 14.0), p1_sz)
+        test.eq(size(96.0, 14.0), p1_sz)
         t1 = ui.text(tp1, "string.concat(")
         map.get(ok(tp1_at), tp1, ui.text.position())
-        test.eq(ui.position(60.0, 2.0), tp1_at)
+        test.eq(point(60.0, 2.0), tp1_at)
         map.get(ok(tp1_style), tp1, ui.text.style())
         test.eq(tp1_style, ui.doc.style.body())
         b2 = ui.section(_, [t2])
@@ -3768,7 +3768,7 @@ db.entity.editor.press(
     ])
     db.schema(predicate())
 
-    [[rows2, focus2], rows0, ui.position(px, py), x]::
+    [[rows2, focus2], rows0, point(px, py), x]::
         dy = py - 20.0
         try dy < 0.0
         then fail()
@@ -3798,16 +3798,16 @@ db.entity.editor.press(
 
     test()::
         rows0 = [["ui.morph.value(\"alpha\")", 9, 9], ["ui.morph.view(value())", 0, 0]]
-        db.entity.editor.press([rows1, f1], rows0, ui.position(60.0, 30.0), 60.0)
+        db.entity.editor.press([rows1, f1], rows0, point(60.0, 30.0), 60.0)
         test.eq(f1, 0)
         [b1, c1, a1] = @list.at(rows1, 0)
         test.eq(b1, "ui.morph.value(\"alpha\")")
         test.ok(c1 > 0)
         test.eq(c1, a1)
         // the db.id band ignores
-        test.fail(db.entity.editor.press(_, rows0, ui.position(60.0, 10.0), 60.0))
+        test.fail(db.entity.editor.press(_, rows0, point(60.0, 10.0), 60.0))
         // past the rows is the bar's
-        test.fail(db.entity.editor.press(_, rows0, ui.position(60.0, 200.0), 60.0))
+        test.fail(db.entity.editor.press(_, rows0, point(60.0, 200.0), 60.0))
     end
 )
 
@@ -3870,7 +3870,7 @@ db.entity.editor.drag(
     ])
     db.schema(predicate())
 
-    [[rows2, focus2], rows0, ui.position(px, py), x]::
+    [[rows2, focus2], rows0, point(px, py), x]::
         dy = py - 20.0
         try dy < 0.0
         then fail()
@@ -3900,7 +3900,7 @@ db.entity.editor.drag(
 
     test()::
         rows0 = [["hello", 5, 0]]
-        db.entity.editor.drag([rows1, f1], rows0, ui.position(20.0, 30.0), 20.0)
+        db.entity.editor.drag([rows1, f1], rows0, point(20.0, 30.0), 20.0)
         [b1, c1, a1] = @list.at(rows1, 0)
         test.eq("hello", b1)
         font.measure(mh, "h", ui.doc.style.body())
@@ -3953,12 +3953,12 @@ db.entity.editor(
         list.length(n, rows)
         id_row = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, 20.0)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, 20.0)
             },
             [
                 ui.text({
-                    ui.text.position() => ui.position(4.0, 3.0)
+                    ui.text.position() => point(4.0, 3.0)
                     ui.text.style() => ui.doc.style.body()
                 }, @uuid.format(subject))
             ]
@@ -3983,7 +3983,7 @@ db.entity.editor(
             , list.at(mark, focused_marks, i)
             , [buf, c, a] = row
             , ui.input.body(wrapped, {
-                  ui.input.position() => ui.position(0.0, 20.0 + i * 20.0)
+                  ui.input.position() => point(0.0, 20.0 + i * 20.0)
                   ui.input.width() => w
                   ui.input.events() => ui.capture(
                       {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
@@ -3995,27 +3995,27 @@ db.entity.editor(
         dw = w - 16.0
         third = dw / 3.0
         ui.button.mini(add_sec, {
-            ui.button.position() => ui.position(8.0, 3.0)
+            ui.button.position() => point(8.0, 3.0)
             ui.button.width() => third
             ui.button.events() => ui.capture({ui.event.click()})
             ui.button.tag() => "add"
         }, "add")
         ui.button.mini(save_sec, {
-            ui.button.position() => ui.position(8.0 + third + 4.0, 3.0)
+            ui.button.position() => point(8.0 + third + 4.0, 3.0)
             ui.button.width() => third
             ui.button.events() => ui.capture({ui.event.click()})
             ui.button.tag() => "save"
         }, "save")
         ui.button.mini(reset_sec, {
-            ui.button.position() => ui.position(8.0 + third * 2.0 + 8.0, 3.0)
+            ui.button.position() => point(8.0 + third * 2.0 + 8.0, 3.0)
             ui.button.width() => third
             ui.button.events() => ui.capture({ui.event.click()})
             ui.button.tag() => "reset"
         }, "reset")
         bar = ui.section(
             {
-                ui.section.position() => ui.position(0.0, bar_y)
-                ui.section.size() => ui.size(w, 24.0)
+                ui.section.position() => point(0.0, bar_y)
+                ui.section.size() => size(w, 24.0)
                 ui.section.capture() => ui.capture({ui.event.click()})
             },
             [add_sec, save_sec, reset_sec]
@@ -4024,12 +4024,12 @@ db.entity.editor(
         then
             band = ui.section(
                 {
-                    ui.section.position() => ui.position(0.0, bar_y + 24.0)
-                    ui.section.size() => ui.size(w, 18.0)
+                    ui.section.position() => point(0.0, bar_y + 24.0)
+                    ui.section.size() => size(w, 18.0)
                 },
                 [
                     ui.text({
-                        ui.text.position() => ui.position(4.0, 2.0)
+                        ui.text.position() => point(4.0, 2.0)
                         ui.text.style() => ui.doc.style.body()
                     }, @string.display(err))
                 ]
@@ -4042,16 +4042,16 @@ db.entity.editor(
         end
         bg = ui.rect(
             {
-                ui.rect.position() => ui.position(0.0, 0.0)
-                ui.rect.size() => ui.size(w, h)
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
                 ui.rect.style() => ui.style.card()
             }
         )
         list.append(topped, [bg], kids)
         tree = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, h)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
                 ui.section.capture() => ui.capture(
                     {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key(), ui.event.click()}
                 )
@@ -4074,7 +4074,7 @@ db.entity.editor(
                        then
                            ui.focus(morph)
                            db.entity.editor.rows.of(rows0, morph)
-                           ui.position(px, _) = pt
+                           point(px, _) = pt
                            try db.entity.editor.press([rows, focus], rows0, pt, px)
                            then db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
                            else ok()
@@ -4082,7 +4082,7 @@ db.entity.editor(
                        else try event = ui.event.pointer.move(pt)
                             then
                                 db.entity.editor.rows.of(rows0, morph)
-                                ui.position(px2, _) = pt
+                                point(px2, _) = pt
                                 try db.entity.editor.drag([rows, focus], rows0, pt, px2)
                                 then db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
                                 else ok()
@@ -4736,8 +4736,8 @@ db.query(
             [
                 ui.rect(
                     {
-                        ui.rect.position() => ui.position(0.0, 0.0)
-                        ui.rect.size() => ui.size(w, h)
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(w, h)
                         ui.rect.style() => ui.style.card()
                     }
                 )
@@ -4746,8 +4746,8 @@ db.query(
         )
         tree = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, h)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
                 ui.section.capture() => ui.capture(
                     {ui.event.pointer.down(), ui.event.click()}
                 )
@@ -4768,7 +4768,7 @@ db.query(
             db.query.run(all_rows, rq)
             list.collect(filters, [f]:: db.datom(db.query.filter(morph, f)) end)
             list.filter(rows, all_rows, [r]:: db.query.passes(r, filters) end)
-            ui.position(_, y) = p
+            point(_, y) = p
             db.query.row_at(r, rows, y)
             ui.screen.of(s, morph)
             box(cmd, head, [s, r])
@@ -4821,7 +4821,7 @@ db.query(
         test.eq(ui.style.card(), bp_style)
         s1 = ui.section(p1, [t1])
         map.get(ok(pos1), p1, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), pos1)
+        test.eq(point(0.0, 0.0), pos1)
         t1 = ui.text(_, "aye")
         s2 = ui.section(_, [t2])
         t2 = ui.text(_, "bee")
@@ -4856,11 +4856,11 @@ db.query(
         // the limited rows are [a, b], y 0.0 is the first band; with one, the
         // clicked row's band executes it -- example.select writes the row as
         // the screen's doc.
-        test.deliver(morph, ui.event.click(ui.position(10.0, 0.0)))
+        test.deliver(morph, ui.event.click(point(10.0, 0.0)))
         test.ok(db.datom(ui.screen.selected(screen, a)))
         test.fail(db.datom(db.doc(screen, a)))
         db.transact(_, [[morph, db.query.select(), example.select()]])
-        test.deliver(morph, ui.event.click(ui.position(10.0, 0.0)))
+        test.deliver(morph, ui.event.click(point(10.0, 0.0)))
         test.ok(db.datom(db.doc(screen, a)))
     end
 )
@@ -5176,7 +5176,7 @@ db.query.row_sections(
             db.query.row_sections(more, rest, w, y + 14.0, morph, picked)
             text = ui.text(
                 {
-                    ui.text.position() => ui.position(4.0, 2.0)
+                    ui.text.position() => point(4.0, 2.0)
                     ui.text.style() => ui.doc.style.body()
                 },
                 s
@@ -5188,8 +5188,8 @@ db.query.row_sections(
                     [
                         ui.rect(
                             {
-                                ui.rect.position() => ui.position(0.0, 0.0)
-                                ui.rect.size() => ui.size(w, 14.0)
+                                ui.rect.position() => point(0.0, 0.0)
+                                ui.rect.size() => size(w, 14.0)
                                 ui.rect.style() => ui.style.selected()
                             }
                         )
@@ -5203,8 +5203,8 @@ db.query.row_sections(
                 [
                     ui.section(
                         {
-                            ui.section.position() => ui.position(0.0, y)
-                            ui.section.size() => ui.size(w, 14.0)
+                            ui.section.position() => point(0.0, y)
+                            ui.section.size() => size(w, 14.0)
                         },
                         kids
                     )
@@ -5225,12 +5225,12 @@ db.query.row_sections(
         secs = [first, second]
         first = ui.section(p1, kids1)
         map.get(ok(pos1), p1, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), pos1)
+        test.eq(point(0.0, 0.0), pos1)
         kids1 = [t1]
         t1 = ui.text(_, "")
         second = ui.section(p2, kids2)
         map.get(ok(pos2), p2, ui.section.position())
-        test.eq(ui.position(0.0, 14.0), pos2)
+        test.eq(point(0.0, 14.0), pos2)
         db.query.row_sections(none, [], 100.0, 0.0, m, fail())
         test.eq([], none)
         // the selected row draws the highlight rect under its label
@@ -7327,18 +7327,15 @@ pattern.size(
     db.constraint(db.constraint.one())
 )
 
-// Refs: stdlib.md § Geometry
+// Refs: stdlib.md § Geometry; adr/0131-geometry-shape-cleanup.md (ADR-0131)
 point(
     db.id("01a1f02b-1fe5-7088-a294-e2bd15bea02f")
     db.doc([
         text.para([
-            "A stdlib geometry value: a point (x, y) in the abstract coordinate system -- top-left origin, y-down, the same orientation as ui.position -- so conversion to a UI position never flips axes."
+            "A geometry value: a point (x, y) -- floats, top-left origin, y-down. The one coordinate value: morph positions, event payloads, and element-tree props all carry point values, in logical pixels where the display protocol meets them (ADR-0131's merge -- the retired ui.position protocol spelling folded into the core value)."
         ])
         text.para([
-            "Structurally a box ", text.code("[float(), float()]"), "; the engine cannot distinguish point from size (same shape), so the point/size separation is by convention."
-        ])
-        text.para([
-            "Distinct from the ui.position display-protocol value; ui.position.of converts. Coordinates are plain floats; non-negativity is a convention of use, not an invariant."
+            "Structurally a box ", text.code("[float(), float()]"), "; the engine cannot distinguish point from size (same shape), so the point/size separation is by convention. Coordinates are plain floats -- subpixel rendering within the logical grid; non-negativity is a convention of use, not an invariant."
         ])
     ])
     db.shape([float(), float()])
@@ -7548,81 +7545,6 @@ range.to(
         test.eq([0, 1, 2], [x for range.to(x, 0, 3)])
         test.fail(range.to(20, 0, 10))
     end
-)
-
-// Refs: stdlib.md § Geometry
-rect(
-    db.id("01a1f02b-1fe5-7088-a294-e2bff5e75ee4")
-    db.doc([
-        text.para([
-            "A stdlib geometry value: a rectangle stored as origin + size -- ",
-            text.code("db.shape([point(), size()])"),
-            ". No empty/normalized-rect convention: operations do not normalize. Distinct from the ui.rect display-protocol primitive entity (which is a ",
-            text.code("db.schema(ui.primitive())"),
-            " with no shape); value conversion to ui.rect is deferred, not decided against."
-        ])
-    ])
-    db.shape([point(), size()])
-)
-
-// Refs: stdlib.md § Geometry
-rect.contains.point(
-    db.id("01a1f02b-1fe5-7088-a294-e2c6784cd895")
-    db.doc([
-        text.para([
-            "Membership test: ",
-            text.code("rect.contains.point(r, p)"),
-            " is a boolean predicate (no out parameter) succeeding iff point p lies within rect r -- origin + size, no normalization."
-        ])
-    ])
-    db.schema(predicate())
-)
-
-// Refs: stdlib.md § Geometry
-rect.contains.rect(
-    db.id("01a1f02b-1fe5-7088-a294-e2c70f447e97")
-    db.doc([
-        text.para([
-            "Containment test: ",
-            text.code("rect.contains.rect(r, other)"),
-            " is a boolean predicate (no out parameter) succeeding iff rect r fully contains rect other -- origin + size, no normalization."
-        ])
-    ])
-    db.schema(predicate())
-)
-
-// Refs: stdlib.md § Booleans, options, and results; adr/0006-argument-order.md (ADR-0006)
-//   stdlib.md § Geometry
-rect.intersect(
-    db.id("01a1f02b-1fe5-7088-a294-e2c8ca82bc80")
-    db.doc([
-        text.para([
-            "Intersection: ",
-            text.code("rect.intersect(out, a, b)"),
-            " binds out to ",
-            text.code("ok(rect)"),
-            " holding the overlapping rectangle of a and b, or ",
-            text.code("fail()"),
-            " when they are disjoint (the ok/fail value triple",
-            "). No normalization. Output first",
-            "."
-        ])
-    ])
-    db.schema(predicate())
-)
-
-// Refs: adr/0006-argument-order.md (ADR-0006); stdlib.md § Geometry
-rect.union(
-    db.id("01a1f02b-1fe5-7088-a294-e2c978fac247")
-    db.doc([
-        text.para([
-            "Bounding box: ",
-            text.code("rect.union(out, a, b)"),
-            " binds out to the smallest rect covering both a and b; always succeeds. No normalization. Output first",
-            "."
-        ])
-    ])
-    db.schema(predicate())
 )
 
 // Refs: adr/0062-repl-session.md (ADR-0062)
@@ -7852,7 +7774,7 @@ repl.session(
         bands = [
             ui.text(
                 {
-                    ui.text.position() => ui.position(0.0, y)
+                    ui.text.position() => point(0.0, y)
                     ui.text.style() => ui.doc.style.body()
                 },
                 line
@@ -7864,7 +7786,7 @@ repl.session(
         repl.session.field.inset(ix)
         iw = fw - @font.measure("> ", ui.doc.style.body()) - 4.0
         ui.input.body(input, {
-            ui.input.position() => ui.position(ix, field_y)
+            ui.input.position() => point(ix, field_y)
             ui.input.width() => iw
             ui.input.events() => ui.capture(
                 {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
@@ -7872,27 +7794,27 @@ repl.session(
         }, [buffer, caret, anchor])
         prompt = ui.text(
             {
-                ui.text.position() => ui.position(4.0, field_y + 3.0)
+                ui.text.position() => point(4.0, field_y + 3.0)
                 ui.text.style() => ui.doc.style.body()
             },
             "> "
         )
         out = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, h)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
             },
             [
                 ui.rect({
-                    ui.rect.position() => ui.position(0.0, 0.0)
-                    ui.rect.size() => ui.size(w, h)
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
                     ui.rect.style() => ui.style.card()
                 })
                 prompt
                 ui.section(
                     {
-                        ui.section.position() => ui.position(4.0, 4.0)
-                        ui.section.size() => ui.size(fw, area)
+                        ui.section.position() => point(4.0, 4.0)
+                        ui.section.size() => size(fw, area)
                     },
                     bands
                 )
@@ -7945,7 +7867,7 @@ repl.session(
         // the prompt beside the field: its own text section, vertically
         // centered on the input's band (field_y = 176 at h 200)
         ui.text(pprops, "> ") = prompt
-        map.get(ok(ui.position(4.0, 179.0)), pprops, ui.text.position())
+        map.get(ok(point(4.0, 179.0)), pprops, ui.text.position())
         // the input: the preset's section with the editing capture, the
         // chrome + field inside; the caret measured, the buffer prompt-free
         ui.section(iprops, ikids) = input
@@ -7954,7 +7876,7 @@ repl.session(
         ikids = [_, field]
         ui.section(fprops, fkids) = field
         map.get(ok(ui.caret(cpos, 14.0)), fprops, ui.section.caret())
-        test.eq(ui.position(4.0, 3.0), cpos)
+        test.eq(point(4.0, 3.0), cpos)
         fkids = [_, field_band]
         ui.text(_, field_text) = field_band
         test.eq("", field_text)
@@ -8658,7 +8580,7 @@ repl.session.down(
             "the display driver translating the send into SetFocus on the morph's frame."
         ])
     ])
-    [morph, session, ui.position(px, _)]::
+    [morph, session, point(px, _)]::
         ui.focus(morph)
         db.datom(repl.session.input(session, s))
         repl.session.field.inset(inset)
@@ -8671,14 +8593,14 @@ repl.session.down(
         uuid.now(m)
         repl.session.write(s, "hello world", 0, 0)
         repl.session.field.inset(inset)
-        repl.session.down(m, s, ui.position(inset + @font.measure("h", ui.input.body.text()), 0.0))
+        repl.session.down(m, s, point(inset + @font.measure("h", ui.input.body.text()), 0.0))
         db.pull(s, [repl.session.caret(c), repl.session.anchor(a)])
         test.eq(c, 1)
         test.eq(a, 1)
-        repl.session.down(m, s, ui.position(0.0, 0.0))
+        repl.session.down(m, s, point(0.0, 0.0))
         db.datom(repl.session.caret(s, c0))
         test.eq(c0, 0)
-        repl.session.down(m, s, ui.position(9999.0, 0.0))
+        repl.session.down(m, s, point(9999.0, 0.0))
         db.datom(repl.session.caret(s, cend))
         test.eq(cend, 11)
     end
@@ -8693,7 +8615,7 @@ repl.session.drag(
             "."
         ])
     ])
-    [morph, session, ui.position(px, _)]::
+    [morph, session, point(px, _)]::
         db.pull(session, [repl.session.input(s), repl.session.anchor(a)])
         repl.session.field.inset(inset)
         ui.field.index.at(i, px - inset, ui.input.body.text(), s)
@@ -8705,9 +8627,9 @@ repl.session.drag(
         uuid.now(m)
         repl.session.write(s, "hello world", 0, 0)
         repl.session.field.inset(inset)
-        repl.session.down(m, s, ui.position(inset + @font.measure("h", ui.input.body.text()), 0.0))
+        repl.session.down(m, s, point(inset + @font.measure("h", ui.input.body.text()), 0.0))
         dfive = @font.measure("hell", ui.input.body.text()) + @font.measure("o", ui.input.body.text()) / 2
-        repl.session.drag(m, s, ui.position(inset + dfive, 0.0))
+        repl.session.drag(m, s, point(inset + dfive, 0.0))
         db.pull(s, [repl.session.caret(c), repl.session.anchor(a)])
         test.eq(c, 5)
         test.eq(a, 1)
@@ -9235,14 +9157,14 @@ result(
     end
 )
 
-// Refs: stdlib.md § Geometry
+// Refs: stdlib.md § Geometry; adr/0131-geometry-shape-cleanup.md (ADR-0131)
 size(
     db.id("01a1f02b-1fe5-7088-a294-e2bec57b8eb3")
     db.doc([
         text.para([
-            "A stdlib geometry value: width and height as plain floats -- non-negative is a convention of use, not an invariant. Structurally a box ",
+            "A geometry value: width and height as plain floats -- the one extent value: frame sizes, section extents, and event payloads carry size values (ADR-0131's merge -- the retired ui.size protocol spelling folded into the core value). Structurally a box ",
             text.code("[float(), float()]"),
-            ", identical to point's shape: the separation is by convention, not engine-checked. Distinct from the ui.size display-protocol value; ui.size.of converts."
+            ", identical to point's shape: the separation is by convention, not engine-checked. Non-negative is a convention of use, not an invariant."
         ])
     ])
     db.shape([float(), float()])
@@ -10080,14 +10002,14 @@ test.board(
     [out]::
         out = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(200.0, 150.0)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(200.0, 150.0)
             },
             [
                 ui.section(
                     {
-                        ui.section.position() => ui.position(0.0, 0.0)
-                        ui.section.size() => ui.size(180.0, 140.0)
+                        ui.section.position() => point(0.0, 0.0)
+                        ui.section.size() => size(180.0, 140.0)
                         ui.section.capture() => ui.capture(
                             {ui.event.pointer.down(), ui.event.scrolled()}
                         )
@@ -10095,8 +10017,8 @@ test.board(
                     [
                         ui.section(
                             {
-                                ui.section.position() => ui.position(20.0, 20.0)
-                                ui.section.size() => ui.size(60.0, 40.0)
+                                ui.section.position() => point(20.0, 20.0)
+                                ui.section.size() => size(60.0, 40.0)
                                 ui.section.capture() => ui.capture(
                                     {
                                         ui.event.pointer.down()
@@ -10109,8 +10031,8 @@ test.board(
                             [
                                 ui.section(
                                     {
-                                        ui.section.position() => ui.position(8.0, 8.0)
-                                        ui.section.size() => ui.size(20.0, 8.0)
+                                        ui.section.position() => point(8.0, 8.0)
+                                        ui.section.size() => size(20.0, 8.0)
                                         ui.section.capture() => ui.capture(
                                             {
                                                 ui.event.pointer.down()
@@ -10129,8 +10051,8 @@ test.board(
                 )
                 ui.section(
                     {
-                        ui.section.position() => ui.position(120.0, 10.0)
-                        ui.section.size() => ui.size(70.0, 30.0)
+                        ui.section.position() => point(120.0, 10.0)
+                        ui.section.size() => size(70.0, 30.0)
                         ui.section.capture() => ui.capture(
                             {ui.event.pointer.down(), ui.event.click()}
                         )
@@ -10177,7 +10099,7 @@ test.deliver(
             [morph, ui.morph.value(), ui.screen.navigate(target, {})]
             [morph, db.command.label(), "go"]
         ])
-        test.deliver(morph, ui.event.click(ui.position(10.0, 10.0)))
+        test.deliver(morph, ui.event.click(point(10.0, 10.0)))
         test.ok(db.datom(ui.screen.board(s, target)))
     end
 )
@@ -10500,14 +10422,14 @@ test.view(
             test.view.row_sections(rows, results, w)
         else rows = []
         end
-        ui.layout(stacked, {ui.section.size() => ui.size(w, h)}, rows)
+        ui.layout(stacked, {ui.section.size() => size(w, h)}, rows)
         list.append(
             kids,
             [
                 ui.rect(
                     {
-                        ui.rect.position() => ui.position(0.0, 0.0)
-                        ui.rect.size() => ui.size(w, h)
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(w, h)
                         ui.rect.style() => ui.style.card()
                     }
                 )
@@ -10516,8 +10438,8 @@ test.view(
         )
         tree = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, h)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
             },
             kids
         )
@@ -10542,27 +10464,27 @@ test.view(
         test.eq(ui.style.card(), bp_style)
         stacked = ui.section(sp0, [row0])
         map.get(ok(sp0_at), sp0, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), sp0_at)
+        test.eq(point(0.0, 0.0), sp0_at)
         map.get(ok(sp0_sz), sp0, ui.section.size())
-        test.eq(ui.size(240.0, 96.0), sp0_sz)
+        test.eq(size(240.0, 96.0), sp0_sz)
         // test.eq()'s own test attr is the subject's one test, and it
         // passes: one 14-pixel band, pass swatch, the clause rendered
         row0 = ui.section(p0, k0)
         map.get(ok(p0_at), p0, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), p0_at)
+        test.eq(point(0.0, 0.0), p0_at)
         map.get(ok(p0_sz), p0, ui.section.size())
-        test.eq(ui.size(240.0, 14.0), p0_sz)
+        test.eq(size(240.0, 14.0), p0_sz)
         k0 = [swatch, label]
         swatch = ui.rect(sp)
         map.get(ok(sp_at), sp, ui.rect.position())
-        test.eq(ui.position(4.0, 3.0), sp_at)
+        test.eq(point(4.0, 3.0), sp_at)
         map.get(ok(sp_sz), sp, ui.rect.size())
-        test.eq(ui.size(8.0, 8.0), sp_sz)
+        test.eq(size(8.0, 8.0), sp_sz)
         map.get(ok(sp_style), sp, ui.rect.style())
         test.eq(ui.style.pass(), sp_style)
         label = ui.text(lp, _)
         map.get(ok(lp_at), lp, ui.text.position())
-        test.eq(ui.position(20.0, 2.0), lp_at)
+        test.eq(point(20.0, 2.0), lp_at)
         // a failing test: the row grows the second band, the swatch
         // flags, and the detail renders under the clause -- the parsed
         // definition transacts as the fresh subject's test attr
@@ -10585,7 +10507,7 @@ test.view(
         stacked2 = ui.section(_, [row1])
         row1 = ui.section(p1, k1)
         map.get(ok(p1_sz), p1, ui.section.size())
-        test.eq(ui.size(240.0, 28.0), p1_sz)
+        test.eq(size(240.0, 28.0), p1_sz)
         k1 = [fswatch, _, detail]
         fswatch = ui.rect(fp)
         map.get(ok(fp_style), fp, ui.rect.style())
@@ -10659,7 +10581,7 @@ test.view.row_sections(
             "'s line height), the ",
             text.link(ui.style.pass()),
             " swatch at ",
-            text.code("ui.position(4.0, 3.0)"),
+            text.code("point(4.0, 3.0)"),
             " (8×8) and the row text at the 20-logical-pixel gutter -- the test's description when the clause carries one (the one-ground-string-parameter shape, ",
             text.code("string(desc)"),
             " guarding the peel), else the clause in ",
@@ -10669,7 +10591,7 @@ test.view.row_sections(
             ") two bands -- the ",
             text.link(ui.style.fail()),
             " swatch, the row text, and the detail text under it at ",
-            text.code("ui.position(20.0, 16.0)"),
+            text.code("point(20.0, 16.0)"),
             " in ",
             text.link(string.display()),
             " display form -- a failure message reads as prose, never as data. The rows carry their own sizes and ",
@@ -10693,25 +10615,25 @@ test.view.row_sections(
             then
                 string.display(detail_text, detail)
                 sec = ui.section(
-                    {ui.section.size() => ui.size(w, 28.0)},
+                    {ui.section.size() => size(w, 28.0)},
                     [
                         ui.rect(
                             {
-                                ui.rect.position() => ui.position(4.0, 3.0)
-                                ui.rect.size() => ui.size(8.0, 8.0)
+                                ui.rect.position() => point(4.0, 3.0)
+                                ui.rect.size() => size(8.0, 8.0)
                                 ui.rect.style() => ui.style.fail()
                             }
                         )
                         ui.text(
                             {
-                                ui.text.position() => ui.position(20.0, 2.0)
+                                ui.text.position() => point(20.0, 2.0)
                                 ui.text.style() => ui.doc.style.body()
                             },
                             clause_text
                         )
                         ui.text(
                             {
-                                ui.text.position() => ui.position(20.0, 16.0)
+                                ui.text.position() => point(20.0, 16.0)
                                 ui.text.style() => ui.doc.style.body()
                             },
                             detail_text
@@ -10720,18 +10642,18 @@ test.view.row_sections(
                 )
             else
                 sec = ui.section(
-                    {ui.section.size() => ui.size(w, 14.0)},
+                    {ui.section.size() => size(w, 14.0)},
                     [
                         ui.rect(
                             {
-                                ui.rect.position() => ui.position(4.0, 3.0)
-                                ui.rect.size() => ui.size(8.0, 8.0)
+                                ui.rect.position() => point(4.0, 3.0)
+                                ui.rect.size() => size(8.0, 8.0)
                                 ui.rect.style() => ui.style.pass()
                             }
                         )
                         ui.text(
                             {
-                                ui.text.position() => ui.position(20.0, 2.0)
+                                ui.text.position() => point(20.0, 2.0)
                                 ui.text.style() => ui.doc.style.body()
                             },
                             clause_text
@@ -10757,7 +10679,7 @@ test.view.row_sections(
         secs = [pass0, failed1, described2, describedfail3]
         pass0 = ui.section(pp, pk)
         map.get(ok(pp_sz), pp, ui.section.size())
-        test.eq(ui.size(200.0, 14.0), pp_sz)
+        test.eq(size(200.0, 14.0), pp_sz)
         pk = [psw, ptx]
         psw = ui.rect(psp)
         map.get(ok(psp_style), psp, ui.rect.style())
@@ -10765,7 +10687,7 @@ test.view.row_sections(
         ptx = ui.text(_, "ok()")
         failed1 = ui.section(fp, fk)
         map.get(ok(fp_sz), fp, ui.section.size())
-        test.eq(ui.size(200.0, 28.0), fp_sz)
+        test.eq(size(200.0, 28.0), fp_sz)
         fk = [fsw, ftx, fdx]
         fsw = ui.rect(fsp)
         map.get(ok(fsp_style), fsp, ui.rect.style())
@@ -10774,7 +10696,7 @@ test.view.row_sections(
         fdx = ui.text(_, "boom")
         described2 = ui.section(dp, dk)
         map.get(ok(dp_sz), dp, ui.section.size())
-        test.eq(ui.size(200.0, 14.0), dp_sz)
+        test.eq(size(200.0, 14.0), dp_sz)
         dk = [dsw, dtx]
         dsw = ui.rect(dsp)
         map.get(ok(dsp_style), dsp, ui.rect.style())
@@ -10782,7 +10704,7 @@ test.view.row_sections(
         dtx = ui.text(_, "the described case")
         describedfail3 = ui.section(gp, gk)
         map.get(ok(gp_sz), gp, ui.section.size())
-        test.eq(ui.size(200.0, 28.0), gp_sz)
+        test.eq(size(200.0, 28.0), gp_sz)
         gk = [gsw, gtx, gdx]
         gsw = ui.rect(gsp)
         map.get(ok(gsp_style), gsp, ui.rect.style())
@@ -11373,8 +11295,8 @@ ui.board(
         db.datom(ui.morph.size(morph, size(w, h)))
         ui.view.param.of(v, morph, ui.board.viewport())
         border = ui.rect({
-            ui.rect.position() => ui.position(0.0, 0.0)
-            ui.rect.size() => ui.size(w, h)
+            ui.rect.position() => point(0.0, 0.0)
+            ui.rect.size() => size(w, h)
             ui.rect.style() => ui.board.window.style()
         })
         try point(0.0, 0.0) = v
@@ -11382,16 +11304,16 @@ ui.board(
         else children = [
             border
             ui.rect({
-                ui.rect.position() => ui.position(2.0, 2.0)
-                ui.rect.size() => ui.size(4.0, 3.0)
+                ui.rect.position() => point(2.0, 2.0)
+                ui.rect.size() => size(4.0, 3.0)
                 ui.rect.style() => ui.board.window.mark.style()
             })
         ]
         end
         tree = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, h)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
             }
             children
         )
@@ -11416,7 +11338,7 @@ ui.board(
         apply([tree, m], rclause)
         ui.section(props, [border]) = tree
         map.get(ok(st), props, ui.section.size())
-        test.eq(ui.size(120.0, 90.0), st)
+        test.eq(size(120.0, 90.0), st)
         ui.rect(bprops) = border
         map.get(ok(ui.board.window.style()), bprops, ui.rect.style())
         // absent viewport: the declared default reads, and the mark stays off
@@ -11593,14 +11515,14 @@ ui.button.large(
         then
             props0 = {
                 ui.section.position() => pos
-                ui.section.size() => ui.size(w, h)
+                ui.section.size() => size(w, h)
                 ui.section.capture() => events
             }
             st = ui.button.large.style()
         else
             props0 = {
                 ui.section.position() => pos
-                ui.section.size() => ui.size(w, h)
+                ui.section.size() => size(w, h)
             }
             st = ui.button.large.style.disabled()
         end
@@ -11612,12 +11534,12 @@ ui.button.large(
         end
         sec = ui.section(props, [
             ui.rect({
-                ui.rect.position() => ui.position(0.0, 0.0)
-                ui.rect.size() => ui.size(w, h)
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
                 ui.rect.style() => st
             })
             ui.text({
-                ui.text.position() => ui.position(9.0, 7.0)
+                ui.text.position() => point(9.0, 7.0)
                 ui.text.style() => ui.button.label.style()
             }, label)
         ])
@@ -11715,14 +11637,14 @@ ui.button.mini(
         then
             props0 = {
                 ui.section.position() => pos
-                ui.section.size() => ui.size(w, h)
+                ui.section.size() => size(w, h)
                 ui.section.capture() => events
             }
             st = ui.button.mini.style()
         else
             props0 = {
                 ui.section.position() => pos
-                ui.section.size() => ui.size(w, h)
+                ui.section.size() => size(w, h)
             }
             st = ui.button.mini.style.disabled()
         end
@@ -11736,12 +11658,12 @@ ui.button.mini(
             props,
             [
                 ui.rect({
-                    ui.rect.position() => ui.position(0.0, 0.0)
-                    ui.rect.size() => ui.size(w, h)
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
                     ui.rect.style() => st
                 })
                 ui.text({
-                    ui.text.position() => ui.position(4.0, 1.0)
+                    ui.text.position() => point(4.0, 1.0)
                     ui.text.style() => ui.button.label.style()
                 }, label)
             ]
@@ -11830,7 +11752,7 @@ ui.button.position(
     db.doc([
         text.para([
             "The button preset's placement: the card's top-left corner in its parent section's coordinate frame, as a ",
-            text.code("ui.position"),
+            text.code("point()"),
             " value -- ",
             text.link(ui.section.position()),
             "'s reading, keyed per-preset so the params map stays the component's",
@@ -11839,7 +11761,7 @@ ui.button.position(
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(ui.position())
+    db.attr.type(point())
     db.constraint(db.constraint.one())
 )
 
@@ -11888,7 +11810,7 @@ ui.button.preset(
         ]
         list.length(3, members)
         enabled = {
-            ui.button.position() => ui.position(0.0, 0.0)
+            ui.button.position() => point(0.0, 0.0)
             ui.button.width() => 80.0
             ui.button.events() => ui.capture({ui.event.click()})
         }
@@ -11901,7 +11823,7 @@ ui.button.preset(
             , ui.section(props, kids) = tree
             , map.get(ok(ui.capture(kinds)), props, ui.section.capture())
             , test.eq({ui.event.click()}, kinds)
-            , map.get(ok(ui.size(w, _)), props, ui.section.size())
+            , map.get(ok(size(w, _)), props, ui.section.size())
             , test.eq(80.0, w)
             , list.member(label_el, kids)
             , ui.text(_, "go") = label_el
@@ -11909,7 +11831,7 @@ ui.button.preset(
         list.length(3, checked)
         // disabled: absent events -- no capture prop, the card still builds
         apply([off, {
-            ui.button.position() => ui.position(0.0, 0.0)
+            ui.button.position() => point(0.0, 0.0)
             ui.button.width() => 80.0
         }, "off"], ui.button.mini())
         ui.section(off_props, _) = off
@@ -11961,7 +11883,7 @@ ui.button.toggle(
         end
         props0 = {
             ui.section.position() => pos
-            ui.section.size() => ui.size(w, h)
+            ui.section.size() => size(w, h)
             ui.section.capture() => ui.capture({ui.event.click()})
         }
         try map.get(ok(tag), params, ui.button.tag())
@@ -11974,12 +11896,12 @@ ui.button.toggle(
             props,
             [
                 ui.rect({
-                    ui.rect.position() => ui.position(0.0, 0.0)
-                    ui.rect.size() => ui.size(w, h)
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
                     ui.rect.style() => rect_style
                 })
                 ui.text({
-                    ui.text.position() => ui.position(4.0, 1.0)
+                    ui.text.position() => point(4.0, 1.0)
                     ui.text.style() => label_style
                 }, label)
             ]
@@ -11988,13 +11910,13 @@ ui.button.toggle(
 
     test()::
         ui.button.toggle(on, {
-            ui.button.position() => ui.position(0.0, 0.0)
+            ui.button.position() => point(0.0, 0.0)
             ui.button.width() => 96.0
             ui.button.toggled() => ok()
         }, "select")
         test.ok(ui.button.toggle.is_toggled(ok(), on))
         ui.button.toggle(off, {
-            ui.button.position() => ui.position(0.0, 0.0)
+            ui.button.position() => point(0.0, 0.0)
             ui.button.width() => 96.0
         }, "browse")
         test.ok(ui.button.toggle.is_toggled(fail(), off))
@@ -12089,14 +12011,14 @@ ui.caret(
             " display state) -- an unfocused section's caret paints nothing. The blink phase is browser-local time, never in the log; the harness pins the visible phase. The caret is compositor-drawn annotation: it is not a section, captures nothing, and hit-testing never sees it."
         ])
     ])
-    db.shape([ui.position(), float()])
+    db.shape([point(), float()])
 
     test()::
-        c = ui.caret(ui.position(24.0, 0.0), 8.0)
+        c = ui.caret(point(24.0, 0.0), 8.0)
         ui.caret(p, h) = c
-        test.eq(p, ui.position(24.0, 0.0))
+        test.eq(p, point(24.0, 0.0))
         test.eq(h, 8.0)
-        test.fail(ui.caret(ui.position(24.0, 0.0), 8.0) = ui.caret(ui.position(25.0, 0.0), 8.0))
+        test.fail(ui.caret(point(24.0, 0.0), 8.0) = ui.caret(point(25.0, 0.0), 8.0))
     end
 )
 
@@ -12301,12 +12223,12 @@ ui.doc.view(
     test()::
         ui.doc.view(tree, [text.para(["hi there"])], 80.0)
         ui.section(props, [sec]) = tree
-        map.get(ok(ui.size(80.0, 12.0)), props, ui.section.size())
+        map.get(ok(size(80.0, 12.0)), props, ui.section.size())
         ui.section(_, [frag]) = sec
         ui.text(_, "hi there") = frag
         ui.doc.view(styled, [text.para(["hi there"])], 80.0, ui.button.label.style())
         ui.section(props4, [sec4]) = styled
-        map.get(ok(ui.size(80.0, 16.0)), props4, ui.section.size())
+        map.get(ok(size(80.0, 16.0)), props4, ui.section.size())
         ui.section(_, [frag4]) = sec4
         ui.text(frag_props, "hi there") = frag4
         map.get(ok(st), frag_props, ui.text.style())
@@ -12354,10 +12276,10 @@ ui.element.size(
     end
 
     test()::
-        ui.element.size(s1, ui.section({ui.section.size() => ui.size(3.0, 4.0)}, []))
-        test.eq(ui.size(3.0, 4.0), s1)
-        ui.element.size(s2, ui.rect({ui.rect.size() => ui.size(5.0, 6.0)}))
-        test.eq(ui.size(5.0, 6.0), s2)
+        ui.element.size(s1, ui.section({ui.section.size() => size(3.0, 4.0)}, []))
+        test.eq(size(3.0, 4.0), s1)
+        ui.element.size(s2, ui.rect({ui.rect.size() => size(5.0, 6.0)}))
+        test.eq(size(5.0, 6.0), s2)
         catch(
             db.error(e1):: test.eq(db.error.type_mismatch("a size-carrying element", ui.text({}, "x")), e1) end,
             [ui.element.size(_, ui.text({}, "x"))]
@@ -12398,7 +12320,7 @@ ui.event(
 
     test()::
         test.ok(ui.event.click() = ui.event.click())
-        test.fail(ui.event.click() = ui.event.click(ui.position(1.0, 2.0)))
+        test.fail(ui.event.click() = ui.event.click(point(1.0, 2.0)))
         test.ok(ui.event.any() = ui.event.any())
         test.fail(ui.event.any() = ui.event.click())
     end
@@ -12439,19 +12361,19 @@ ui.event.click(
     ])
     db.schema(ui.event())
     db.schema.extends(ui.event())
-    db.shape([ui.position()])
-    db.shape([ui.position(), string()])
+    db.shape([point()])
+    db.shape([point(), string()])
 
     test()::
-        ui.event.click(pt) = ui.event.click(ui.position(3.0, 4.0))
-        test.eq(pt, ui.position(3.0, 4.0))
-        test.fail(ui.event.click(ui.position(3.0, 4.0)) = ui.event.click(ui.position(4.0, 3.0)))
+        ui.event.click(pt) = ui.event.click(point(3.0, 4.0))
+        test.eq(pt, point(3.0, 4.0))
+        test.fail(ui.event.click(point(3.0, 4.0)) = ui.event.click(point(4.0, 3.0)))
         // the tagged arity: the tag binds, the untagged value does not match
         // the two-slot shape (ADR-0126's added slot, overloaded by arity)
-        ui.event.click(pt2, tag) = ui.event.click(ui.position(3.0, 4.0), "home")
-        test.eq(pt2, ui.position(3.0, 4.0))
+        ui.event.click(pt2, tag) = ui.event.click(point(3.0, 4.0), "home")
+        test.eq(pt2, point(3.0, 4.0))
         test.eq(tag, "home")
-        test.fail(ui.event.click(ui.position(3.0, 4.0)) = ui.event.click(ui.position(3.0, 4.0), "home"))
+        test.fail(ui.event.click(point(3.0, 4.0)) = ui.event.click(point(3.0, 4.0), "home"))
     end
 )
 
@@ -12610,7 +12532,7 @@ ui.event.moved(
     ])
     db.schema(ui.event())
     db.schema.extends(ui.event())
-    db.shape([ui.position()])
+    db.shape([point()])
 )
 
 // Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052); adr/0111-delivered-event-coordinate-space.md (ADR-0111)
@@ -12624,7 +12546,7 @@ ui.event.pointer.down(
     ])
     db.schema(ui.event())
     db.schema.extends(ui.event())
-    db.shape([ui.position()])
+    db.shape([point()])
 )
 
 // Refs: adr/0053-text-editing-gesture.md (ADR-0053); adr/0111-delivered-event-coordinate-space.md (ADR-0111)
@@ -12641,12 +12563,12 @@ ui.event.pointer.move(
     ])
     db.schema(ui.event())
     db.schema.extends(ui.event())
-    db.shape([ui.position()])
+    db.shape([point()])
 
     test()::
-        ui.event.pointer.move(pt) = ui.event.pointer.move(ui.position(7.0, 2.0))
-        test.eq(pt, ui.position(7.0, 2.0))
-        test.fail(ui.event.pointer.move(ui.position(7.0, 2.0)) = ui.event.pointer.move(ui.position(2.0, 7.0)))
+        ui.event.pointer.move(pt) = ui.event.pointer.move(point(7.0, 2.0))
+        test.eq(pt, point(7.0, 2.0))
+        test.fail(ui.event.pointer.move(point(7.0, 2.0)) = ui.event.pointer.move(point(2.0, 7.0)))
     end
 )
 
@@ -12661,7 +12583,7 @@ ui.event.pointer.up(
     ])
     db.schema(ui.event())
     db.schema.extends(ui.event())
-    db.shape([ui.position()])
+    db.shape([point()])
 )
 
 // Refs: adr/0074-pure-local-resize-gesture.md (ADR-0074)
@@ -12682,7 +12604,7 @@ ui.event.resized(
     ])
     db.schema(ui.event())
     db.schema.extends(ui.event())
-    db.shape([ui.position(), ui.size()])
+    db.shape([point(), size()])
 )
 
 // Refs: adr/0010-ui-protocol.md (ADR-0010); adr/0052-capture-set-event-vocabulary.md (ADR-0052)
@@ -12697,7 +12619,7 @@ ui.event.scrolled(
     ])
     db.schema(ui.event())
     db.schema.extends(ui.event())
-    db.shape([ui.position()])
+    db.shape([point()])
 )
 
 // Refs: adr/0010-ui-protocol.md (ADR-0010); adr/0052-capture-set-event-vocabulary.md (ADR-0052)
@@ -12712,7 +12634,7 @@ ui.event.selected(
     ])
     db.schema(ui.event())
     db.schema.extends(ui.event())
-    db.shape([ui.position(), ui.size()])
+    db.shape([point(), size()])
 )
 
 // Refs: adr/0053-text-editing-gesture.md (ADR-0053)
@@ -12817,8 +12739,8 @@ ui.font(
             [
                 ui.rect(
                     {
-                        ui.rect.position() => ui.position(0.0, 0.0)
-                        ui.rect.size() => ui.size(w, h)
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(w, h)
                         ui.rect.style() => ui.style.card()
                     }
                 )
@@ -12827,8 +12749,8 @@ ui.font(
         )
         tree = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, h)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
             },
             kids
         )
@@ -12852,17 +12774,17 @@ ui.font(
         bg = ui.rect(_)
         ui.section(rp, row_kids) = @list.first(rest_kids)
         map.get(ok(rp_at), rp, ui.section.position())
-        test.eq(ui.position(0.0, 4.0), rp_at)
+        test.eq(point(0.0, 4.0), rp_at)
         // the row's height rides the doc view's measured extent, not a
         // fixed guess: label line 18 + two wrapped body lines at 12 pitch
         map.get(ok(rp_size), rp, ui.section.size())
-        test.eq(ui.size(240.0, 42.0), rp_size)
+        test.eq(size(240.0, 42.0), rp_size)
         list.cons(row_kids, label_text, row_rest)
         ui.text(_, line) = label_text
         list.cons(row_rest, sample_section, _)
         ui.section(sprops, s_kids) = sample_section
         map.get(ok(sp_at), sprops, ui.section.position())
-        test.eq(ui.position(4.0, 18.0), sp_at)
+        test.eq(point(4.0, 18.0), sp_at)
         ui.section(_, blocks) = @list.first(s_kids)
         ui.section(_, frags) = @list.first(blocks)
         // the wrap: 360.0 of pangram in a 240.0 column rides two fragment
@@ -12969,8 +12891,8 @@ ui.font.instance(
             [
                 ui.rect(
                     {
-                        ui.rect.position() => ui.position(0.0, 0.0)
-                        ui.rect.size() => ui.size(w, h)
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(w, h)
                         ui.rect.style() => ui.style.card()
                     }
                 )
@@ -12979,8 +12901,8 @@ ui.font.instance(
         )
         tree = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, h)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
             },
             kids
         )
@@ -13004,7 +12926,7 @@ ui.font.instance(
         bg = ui.rect(_)
         ui.section(p0, k0) = @list.first(rest_kids)
         map.get(ok(p0_at), p0, ui.section.position())
-        test.eq(ui.position(0.0, 4.0), p0_at)
+        test.eq(point(0.0, 4.0), p0_at)
         k0 = [swatch, label]
         swatch = ui.image(sp)
         map.get(ok(sp_img), sp, ui.image.image())
@@ -13112,12 +13034,12 @@ ui.font.instance.row(
             ui.image(
                 {
                     ui.image.image() => ch
-                    ui.image.position() => ui.position(2.0, 1.0)
+                    ui.image.position() => point(2.0, 1.0)
                 }
             )
             ui.text(
                 {
-                    ui.text.position() => ui.position(20.0, 1.0)
+                    ui.text.position() => point(20.0, 1.0)
                     ui.text.style() => ui.doc.style.body()
                 },
                 label
@@ -13142,8 +13064,8 @@ ui.font.instance.rows(
             ui.font.instance.rows(rest_rows, inst, rest, pitch, y + pitch)
             section = ui.section(
                 {
-                    ui.section.position() => ui.position(0.0, y)
-                    ui.section.size() => ui.size(96.0, pitch - 2.0)
+                    ui.section.position() => point(0.0, y)
+                    ui.section.size() => size(96.0, pitch - 2.0)
                 },
                 row
             )
@@ -13513,18 +13435,18 @@ ui.font.place(
             string.concat(line, j1, @string.render(@font.measure(sample, st)))
             ui.doc.view(doc_el, [text.para([sample])], w, st)
             ui.element.size(sz, doc_el)
-            ui.size(_, doc_h) = sz
+            size(_, doc_h) = sz
             row_kids = [
                 ui.text(
                     {
-                        ui.text.position() => ui.position(4.0, 1.0)
+                        ui.text.position() => point(4.0, 1.0)
                         ui.text.style() => ui.doc.style.body()
                     },
                     line
                 )
                 ui.section(
                     {
-                        ui.section.position() => ui.position(4.0, 18.0)
+                        ui.section.position() => point(4.0, 18.0)
                         ui.section.size() => sz
                     },
                     [doc_el]
@@ -13536,7 +13458,7 @@ ui.font.place(
             row_kids = [
                 ui.text(
                     {
-                        ui.text.position() => ui.position(4.0, 1.0)
+                        ui.text.position() => point(4.0, 1.0)
                         ui.text.style() => ui.doc.style.body()
                     },
                     label
@@ -13547,8 +13469,8 @@ ui.font.place(
         end
         section = ui.section(
             {
-                ui.section.position() => ui.position(0.0, y)
-                ui.section.size() => ui.size(w, height)
+                ui.section.position() => point(0.0, y)
+                ui.section.size() => size(w, height)
             },
             row_kids
         )
@@ -13627,7 +13549,7 @@ ui.image.position(
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(ui.position())
+    db.attr.type(point())
     db.constraint(db.constraint.one())
 )
 
@@ -13782,7 +13704,7 @@ ui.layout(
             " degrade, not an error). ",
             text.code("ui.section.position()"),
             " is honored if present, else the output sits at ",
-            text.code("ui.position(0.0, 0.0)"),
+            text.code("point(0.0, 0.0)"),
             " -- a caller composing layouts nests by wrapping the output in its own positioning. Every other ",
             text.code("ui.section.*"),
             " key passes through verbatim; the ",
@@ -13830,26 +13752,26 @@ ui.layout(
         // position, the output extent box
         main_of = [main, s]::
             try d_hit = ok(ui.direction.x())
-            then ui.size(main, _) = s
-            else ui.size(_, main) = s
+            then size(main, _) = s
+            else size(_, main) = s
             end
         end
         cross_of = [cross, s]::
             try d_hit = ok(ui.direction.x())
-            then ui.size(_, cross) = s
-            else ui.size(cross, _) = s
+            then size(_, cross) = s
+            else size(cross, _) = s
             end
         end
         pos_of = [at, cur]::
             try d_hit = ok(ui.direction.x())
-            then at = ui.position(cur, 0.0)
-            else at = ui.position(0.0, cur)
+            then at = point(cur, 0.0)
+            else at = point(0.0, cur)
             end
         end
         extent_of = [ext, main, cross]::
             try d_hit = ok(ui.direction.x())
-            then ext = ui.size(main, cross)
-            else ext = ui.size(cross, main)
+            then ext = size(main, cross)
+            else ext = size(cross, main)
             end
         end
         // pass 1 -- the content extent: each child's main size plus the
@@ -13912,7 +13834,7 @@ ui.layout(
         map.get(pos_hit, params, ui.section.position())
         try pos_hit = ok(origin0)
         then origin = origin0
-        else origin = ui.position(0.0, 0.0)
+        else origin = point(0.0, 0.0)
         end
         map.put(p4, p3, ui.section.position(), origin)
         try e_hit = ok(sz0)
@@ -13926,95 +13848,95 @@ ui.layout(
     test()::
         // the plain vertical stack: pack extent, gap 0 -- the value shape
         ui.layout(out, {}, [
-            ui.section({ui.section.size() => ui.size(40.0, 10.0)}, [])
-            ui.section({ui.section.size() => ui.size(40.0, 20.0)}, [])
+            ui.section({ui.section.size() => size(40.0, 10.0)}, [])
+            ui.section({ui.section.size() => size(40.0, 20.0)}, [])
         ])
         out = ui.section(props, kids)
         map.get(ok(at), props, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), at)
+        test.eq(point(0.0, 0.0), at)
         map.get(ok(sz), props, ui.section.size())
-        test.eq(ui.size(40.0, 30.0), sz)
+        test.eq(size(40.0, 30.0), sz)
         kids = [k1, k2]
         k1 = ui.section(kp1, _)
         map.get(ok(kat1), kp1, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), kat1)
+        test.eq(point(0.0, 0.0), kat1)
         k2 = ui.section(kp2, _)
         map.get(ok(kat2), kp2, ui.section.position())
-        test.eq(ui.position(0.0, 10.0), kat2)
+        test.eq(point(0.0, 10.0), kat2)
         // declared extent + gap: the output carries the declared size,
         // the children stack at the gap pitch
-        ui.layout(g, {ui.section.size() => ui.size(100.0, 50.0), ui.layout.gap() => 6.0}, [
-            ui.section({ui.section.size() => ui.size(40.0, 10.0)}, [])
-            ui.section({ui.section.size() => ui.size(40.0, 20.0)}, [])
+        ui.layout(g, {ui.section.size() => size(100.0, 50.0), ui.layout.gap() => 6.0}, [
+            ui.section({ui.section.size() => size(40.0, 10.0)}, [])
+            ui.section({ui.section.size() => size(40.0, 20.0)}, [])
         ])
         g = ui.section(gp, gk)
         map.get(ok(gsz), gp, ui.section.size())
-        test.eq(ui.size(100.0, 50.0), gsz)
+        test.eq(size(100.0, 50.0), gsz)
         gk = [g1, g2]
         g1 = ui.section(gp1, _)
         map.get(ok(gat1), gp1, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), gat1)
+        test.eq(point(0.0, 0.0), gat1)
         g2 = ui.section(gp2, _)
         map.get(ok(gat2), gp2, ui.section.position())
-        test.eq(ui.position(0.0, 16.0), gat2)
+        test.eq(point(0.0, 16.0), gat2)
         // justify middle: the 36px content centered in the 50px extent
-        ui.layout(m, {ui.section.size() => ui.size(100.0, 50.0), ui.layout.gap() => 6.0, ui.layout.justify() => ui.justify.middle()}, [
-            ui.section({ui.section.size() => ui.size(40.0, 10.0)}, [])
-            ui.section({ui.section.size() => ui.size(40.0, 20.0)}, [])
+        ui.layout(m, {ui.section.size() => size(100.0, 50.0), ui.layout.gap() => 6.0, ui.layout.justify() => ui.justify.middle()}, [
+            ui.section({ui.section.size() => size(40.0, 10.0)}, [])
+            ui.section({ui.section.size() => size(40.0, 20.0)}, [])
         ])
         m = ui.section(_, [m1, m2])
         m1 = ui.section(mp1, _)
         map.get(ok(mat1), mp1, ui.section.position())
-        test.eq(ui.position(0.0, 7.0), mat1)
+        test.eq(point(0.0, 7.0), mat1)
         m2 = ui.section(mp2, _)
         map.get(ok(mat2), mp2, ui.section.position())
-        test.eq(ui.position(0.0, 23.0), mat2)
+        test.eq(point(0.0, 23.0), mat2)
         // justify end: the content pushed to the far edge
-        ui.layout(e, {ui.section.size() => ui.size(100.0, 50.0), ui.layout.gap() => 6.0, ui.layout.justify() => ui.justify.end()}, [
-            ui.section({ui.section.size() => ui.size(40.0, 10.0)}, [])
-            ui.section({ui.section.size() => ui.size(40.0, 20.0)}, [])
+        ui.layout(e, {ui.section.size() => size(100.0, 50.0), ui.layout.gap() => 6.0, ui.layout.justify() => ui.justify.end()}, [
+            ui.section({ui.section.size() => size(40.0, 10.0)}, [])
+            ui.section({ui.section.size() => size(40.0, 20.0)}, [])
         ])
         e = ui.section(_, [e1, e2])
         e1 = ui.section(ep1, _)
         map.get(ok(eat1), ep1, ui.section.position())
-        test.eq(ui.position(0.0, 14.0), eat1)
+        test.eq(point(0.0, 14.0), eat1)
         e2 = ui.section(ep2, _)
         map.get(ok(eat2), ep2, ui.section.position())
-        test.eq(ui.position(0.0, 30.0), eat2)
+        test.eq(point(0.0, 30.0), eat2)
         // justify without a declared extent degrades silently to start
         // -- pack's bounding box, the map.get culture's price
         ui.layout(dj, {ui.layout.justify() => ui.justify.end()}, [
-            ui.section({ui.section.size() => ui.size(40.0, 10.0)}, [])
-            ui.section({ui.section.size() => ui.size(40.0, 20.0)}, [])
+            ui.section({ui.section.size() => size(40.0, 10.0)}, [])
+            ui.section({ui.section.size() => size(40.0, 20.0)}, [])
         ])
         dj = ui.section(djp, [dj1, dj2])
         map.get(ok(djsz), djp, ui.section.size())
-        test.eq(ui.size(40.0, 30.0), djsz)
+        test.eq(size(40.0, 30.0), djsz)
         dj1 = ui.section(djp1, _)
         map.get(ok(djat1), djp1, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), djat1)
+        test.eq(point(0.0, 0.0), djat1)
         dj2 = ui.section(djp2, _)
         map.get(ok(djat2), djp2, ui.section.position())
-        test.eq(ui.position(0.0, 10.0), djat2)
+        test.eq(point(0.0, 10.0), djat2)
         // the horizontal row: main axis x, cross anchored at 0,
         // the pack bounding box transposed
         ui.layout(h, {ui.layout.direction() => ui.direction.x(), ui.layout.gap() => 4.0}, [
-            ui.section({ui.section.size() => ui.size(10.0, 14.0)}, [])
-            ui.section({ui.section.size() => ui.size(20.0, 14.0)}, [])
+            ui.section({ui.section.size() => size(10.0, 14.0)}, [])
+            ui.section({ui.section.size() => size(20.0, 14.0)}, [])
         ])
         h = ui.section(hp, [h1, h2])
         map.get(ok(hsz), hp, ui.section.size())
-        test.eq(ui.size(34.0, 14.0), hsz)
+        test.eq(size(34.0, 14.0), hsz)
         h1 = ui.section(hp1, _)
         map.get(ok(hat1), hp1, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), hat1)
+        test.eq(point(0.0, 0.0), hat1)
         h2 = ui.section(hp2, _)
         map.get(ok(hat2), hp2, ui.section.position())
-        test.eq(ui.position(14.0, 0.0), hat2)
+        test.eq(point(14.0, 0.0), hat2)
         // capture and the child's own props survive: layout rewrites
         // position only, and a rect child's rect position it rewrites
-        ui.layout(cap, {ui.section.capture() => ui.capture({ui.event.click()}), ui.section.size() => ui.size(100.0, 50.0)}, [
-            ui.rect({ui.rect.size() => ui.size(10.0, 4.0), ui.rect.style() => ui.style.pass()})
+        ui.layout(cap, {ui.section.capture() => ui.capture({ui.event.click()}), ui.section.size() => size(100.0, 50.0)}, [
+            ui.rect({ui.rect.size() => size(10.0, 4.0), ui.rect.style() => ui.style.pass()})
         ])
         cap = ui.section(capp, [capk])
         map.get(ok(capset), capp, ui.section.capture())
@@ -14023,19 +13945,19 @@ ui.layout(
         map.get(ok(capk_style), capp2, ui.rect.style())
         test.eq(ui.style.pass(), capk_style)
         map.get(ok(capk_at), capp2, ui.rect.position())
-        test.eq(ui.position(0.0, 0.0), capk_at)
+        test.eq(point(0.0, 0.0), capk_at)
         // an honored output position: the section sits where the map says
-        ui.layout(nest, {ui.section.position() => ui.position(12.0, 8.0)}, [
-            ui.section({ui.section.size() => ui.size(40.0, 10.0)}, [])
+        ui.layout(nest, {ui.section.position() => point(12.0, 8.0)}, [
+            ui.section({ui.section.size() => size(40.0, 10.0)}, [])
         ])
         nest = ui.section(nestp, _)
         map.get(ok(nest_at), nestp, ui.section.position())
-        test.eq(ui.position(12.0, 8.0), nest_at)
+        test.eq(point(12.0, 8.0), nest_at)
         // the empty stack packs to a zero box with no children
         ui.layout(none, {}, [])
         none = ui.section(nonep, [])
         map.get(ok(nonesz), nonep, ui.section.size())
-        test.eq(ui.size(0.0, 0.0), nonesz)
+        test.eq(size(0.0, 0.0), nonesz)
         // a sizeless child throws -- the authoring error made loud
         catch(
             db.error(err1):: test.eq(db.error.type_mismatch("a size-carrying element", ui.text({}, "bare")), err1) end,
@@ -14127,7 +14049,7 @@ ui.line(
         ])
     ])
     db.schema(ui.primitive())
-    db.shape([map(), ui.position(), ui.position()])
+    db.shape([map(), point(), point()])
 )
 
 ui.line.from(
@@ -14144,7 +14066,7 @@ ui.line.from(
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(ui.position())
+    db.attr.type(point())
     db.constraint(db.constraint.one())
 )
 
@@ -14185,7 +14107,7 @@ ui.line.to(
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(ui.position())
+    db.attr.type(point())
     db.constraint(db.constraint.one())
 )
 
@@ -14248,9 +14170,9 @@ ui.morph.place(
         ])
     ])
     db.schema(db.command())
-    db.shape([ui.morph(), ui.position()])
+    db.shape([ui.morph(), point()])
 
-    db.command.batch(batch, morph, ui.position(nx, ny))::
+    db.command.batch(batch, morph, point(nx, ny))::
         try db.datom(ui.morph.position(morph, point(nx, ny)))
         then batch = []
         else
@@ -14265,12 +14187,12 @@ ui.morph.place(
     test()::
         uuid.now(m)
         db.transact(_, [[m, ui.morph.position(), point(10.0, 10.0)]])
-        db.command.execute(_, ui.morph.place(m, ui.position(30.0, 20.0)))
+        db.command.execute(_, ui.morph.place(m, point(30.0, 20.0)))
         test.ok(db.datom(ui.morph.position(m, point(30.0, 20.0))))
         db.datom(db.command.batch(ui.morph.place(), clause))
-        apply([batch, m, ui.position(30.0, 20.0)], clause)
+        apply([batch, m, point(30.0, 20.0)], clause)
         test.eq([], batch)
-        db.command.execute(_, ui.morph.place(m, ui.position(31.0, 20.0)))
+        db.command.execute(_, ui.morph.place(m, point(31.0, 20.0)))
         test.ok(db.datom(ui.morph.position(m, point(31.0, 20.0))))
         test.fail(db.datom(ui.morph.position(m, point(30.0, 20.0))))
     end
@@ -14299,9 +14221,9 @@ ui.morph.mount(
         ])
     ])
     db.schema(db.command())
-    db.shape([ui.morph(), ui.board(), ui.position()])
+    db.shape([ui.morph(), ui.board(), point()])
 
-    db.command.batch(batch, morph, board, ui.position(nx, ny))::
+    db.command.batch(batch, morph, board, point(nx, ny))::
         db.datom(ui.morph.parent(morph, old_parent))
         try old_parent = board
         then parent_batch = []
@@ -14330,13 +14252,13 @@ ui.morph.mount(
             [m, ui.morph.parent(), a]
             [m, ui.morph.position(), point(10.0, 10.0)]
         ])
-        db.command.execute(_, ui.morph.mount(m, b, ui.position(30.0, 20.0)))
+        db.command.execute(_, ui.morph.mount(m, b, point(30.0, 20.0)))
         test.ok(db.datom(ui.morph.parent(m, b)))
         test.ok(db.datom(ui.morph.position(m, point(30.0, 20.0))))
         db.datom(db.command.batch(ui.morph.mount(), clause))
-        apply([batch, m, b, ui.position(30.0, 20.0)], clause)
+        apply([batch, m, b, point(30.0, 20.0)], clause)
         test.eq([], batch)
-        db.command.execute(_, ui.morph.mount(m, a, ui.position(30.0, 20.0)))
+        db.command.execute(_, ui.morph.mount(m, a, point(30.0, 20.0)))
         test.ok(db.datom(ui.morph.parent(m, a)))
         test.ok(db.datom(ui.morph.position(m, point(30.0, 20.0))))
         test.fail(db.datom(ui.morph.parent(m, b)))
@@ -14364,9 +14286,9 @@ ui.morph.resize(
         ])
     ])
     db.schema(db.command())
-    db.shape([ui.morph(), ui.position(), ui.size()])
+    db.shape([ui.morph(), point(), size()])
 
-    db.command.batch(batch, morph, ui.position(nx, ny), ui.size(nw, nh))::
+    db.command.batch(batch, morph, point(nx, ny), size(nw, nh))::
         try db.datom(ui.morph.position(morph, point(nx, ny)))
         then b1 = []
         else
@@ -14391,13 +14313,13 @@ ui.morph.resize(
     test()::
         uuid.now(m)
         db.transact(_, [[m, ui.morph.position(), point(10.0, 10.0)], [m, ui.morph.size(), size(96.0, 40.0)]])
-        db.command.execute(_, ui.morph.resize(m, ui.position(30.0, 20.0), ui.size(120.0, 48.0)))
+        db.command.execute(_, ui.morph.resize(m, point(30.0, 20.0), size(120.0, 48.0)))
         test.ok(db.datom(ui.morph.position(m, point(30.0, 20.0))))
         test.ok(db.datom(ui.morph.size(m, size(120.0, 48.0))))
         db.datom(db.command.batch(ui.morph.resize(), clause))
-        apply([batch, m, ui.position(30.0, 20.0), ui.size(120.0, 48.0)], clause)
+        apply([batch, m, point(30.0, 20.0), size(120.0, 48.0)], clause)
         test.eq([], batch)
-        db.command.execute(_, ui.morph.resize(m, ui.position(31.0, 20.0), ui.size(120.0, 48.0)))
+        db.command.execute(_, ui.morph.resize(m, point(31.0, 20.0), size(120.0, 48.0)))
         test.ok(db.datom(ui.morph.position(m, point(31.0, 20.0))))
         test.fail(db.datom(ui.morph.position(m, point(30.0, 20.0))))
     end
@@ -14409,11 +14331,9 @@ ui.morph.position(
     db.id("01a1fb3b-569b-719d-a96c-5c13b44b4061")
     db.doc([
         text.para([
-            "A morph's top-left in its parent's coordinates, as a stdlib ",
+            "A morph's top-left in its parent's coordinates, as a ",
             text.code("point()"),
-            " value -- stored geometry, not the protocol value; ",
-            text.link(ui.position.of()),
-            " converts at the frame",
+            " value -- stored geometry and protocol geometry are the same value; the machinery-built frame section sits exactly at it",
             ". Required on morphs; changed by commands and by the move gesture's commit",
             "."
         ])
@@ -14428,11 +14348,9 @@ ui.morph.size(
     db.id("01a1fb3b-569b-719d-a96c-5c14071a0d14")
     db.doc([
         text.para([
-            "A morph's frame size, as a stdlib ",
+            "A morph's frame size, as a ",
             text.code("size()"),
-            " value -- the machinery-made frame section clips the view's tree to it; ",
-            text.link(ui.size.of()),
-            " converts at the frame",
+            " value -- the machinery-made frame section clips the view's tree to it",
             ". Required on morphs."
         ])
     ])
@@ -14496,31 +14414,6 @@ ui.pattern.dither50(
     pattern.data($55AA55AA55AA55AA)
 )
 
-ui.position(
-    db.id("01a1f02b-1fe5-7088-a294-e294e303a787")
-    db.doc([
-        text.para([
-            "A point on the coordinate plane: (x, y) floats, origin at the top-left, units are logical pixels. Because the components are floats, subpixel rendering is possible within the logical grid."
-        ])
-    ])
-    db.shape([float(), float()])
-)
-
-// Refs: stdlib.md § Geometry
-ui.position.of(
-    db.id("01a1f02b-1fe5-7088-a294-e2ca2e1f8341")
-    db.doc([
-        text.para([
-            "Pure value conversion: ",
-            text.code("ui.position.of(out, p)"),
-            " copies stdlib geometry point p into a ui.position value -- identical ",
-            text.code("[float(), float()]"),
-            " shapes, so this is a structural copy, not a protocol-entity creation. Same orientation (top-left origin, y-down): no axis flip."
-        ])
-    ])
-    db.schema(predicate())
-)
-
 ui.primitive(
     db.id("01a1f02b-1fe5-7088-a294-e28c8126df8f")
     db.doc([
@@ -14559,7 +14452,7 @@ ui.rect.position(
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(ui.position())
+    db.attr.type(point())
     db.constraint(db.constraint.one())
 )
 
@@ -14575,7 +14468,7 @@ ui.rect.size(
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(ui.size())
+    db.attr.type(size())
     db.constraint(db.constraint.one())
 )
 
@@ -14714,7 +14607,7 @@ ui.route.hit(
     [path, tree, point, kind]::
         list.collect(
             cands,
-            [rp]:: ui.route.hit.walk(rp, tree, ui.position(0.0, 0.0), [], point, kind) end
+            [rp]:: ui.route.hit.walk(rp, tree, point(0.0, 0.0), [], point, kind) end
         )
         list.first(path, @list.reverse(cands))
     end
@@ -14722,21 +14615,21 @@ ui.route.hit(
     test()::
         tree = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(120.0, 80.0)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(120.0, 80.0)
                 ui.section.capture() => ui.capture({ui.event.pointer.down()})
             },
             [
                 ui.section(
                     {
-                        ui.section.position() => ui.position(4.0, 4.0)
-                        ui.section.size() => ui.size(40.0, 60.0)
+                        ui.section.position() => point(4.0, 4.0)
+                        ui.section.size() => size(40.0, 60.0)
                     },
                     [
                         ui.section(
                             {
-                                ui.section.position() => ui.position(2.0, 2.0)
-                                ui.section.size() => ui.size(20.0, 8.0)
+                                ui.section.position() => point(2.0, 2.0)
+                                ui.section.size() => size(20.0, 8.0)
                                 ui.section.capture() => ui.capture(
                                     {ui.event.pointer.down(), ui.event.click()}
                                 )
@@ -14745,8 +14638,8 @@ ui.route.hit(
                         )
                         ui.section(
                             {
-                                ui.section.position() => ui.position(30.0, 50.0)
-                                ui.section.size() => ui.size(20.0, 8.0)
+                                ui.section.position() => point(30.0, 50.0)
+                                ui.section.size() => size(20.0, 8.0)
                                 ui.section.capture() => ui.capture({ui.event.click()})
                             },
                             []
@@ -14755,16 +14648,16 @@ ui.route.hit(
                 )
                 ui.section(
                     {
-                        ui.section.position() => ui.position(60.0, 0.0)
-                        ui.section.size() => ui.size(40.0, 40.0)
+                        ui.section.position() => point(60.0, 0.0)
+                        ui.section.size() => size(40.0, 40.0)
                         ui.section.capture() => ui.capture({ui.event.any()})
                     },
                     []
                 )
                 ui.section(
                     {
-                        ui.section.position() => ui.position(30.0, 20.0)
-                        ui.section.size() => ui.size(0.0, 0.0)
+                        ui.section.position() => point(30.0, 20.0)
+                        ui.section.size() => size(0.0, 0.0)
                         ui.section.capture() => ui.capture({ui.event.click()})
                     },
                     []
@@ -14773,31 +14666,31 @@ ui.route.hit(
         )
         // topmost-first: the press inside the button is the button's, not
         // the capturing root's
-        ui.route.hit(p1, tree, ui.position(10.0, 10.0), ui.event.pointer.down())
+        ui.route.hit(p1, tree, point(10.0, 10.0), ui.event.pointer.down())
         test.eq([0, 0], p1)
-        ui.route.hit(p2, tree, ui.position(6.0, 6.0), ui.event.pointer.down())
+        ui.route.hit(p2, tree, point(6.0, 6.0), ui.event.pointer.down())
         test.eq([0, 0], p2)
         // the low corner is inside, the high edge is not (half-open bounds)
-        ui.route.hit(p3, tree, ui.position(26.0, 10.0), ui.event.pointer.down())
+        ui.route.hit(p3, tree, point(26.0, 10.0), ui.event.pointer.down())
         test.eq([], p3)
         // the transparent middle: the press falls through to the root
-        ui.route.hit(p4, tree, ui.position(50.0, 50.0), ui.event.pointer.down())
+        ui.route.hit(p4, tree, point(50.0, 50.0), ui.event.pointer.down())
         test.eq([], p4)
         // the wildcard overlay eats both the click and the wheel
-        ui.route.hit(p5, tree, ui.position(80.0, 20.0), ui.event.click())
+        ui.route.hit(p5, tree, point(80.0, 20.0), ui.event.click())
         test.eq([1], p5)
-        ui.route.hit(p6, tree, ui.position(80.0, 20.0), ui.event.scrolled())
+        ui.route.hit(p6, tree, point(80.0, 20.0), ui.event.scrolled())
         test.eq([1], p6)
         // nothing under (10, 10) captures scrolled -- dropped, the normal
         // outcome
-        test.fail(ui.route.hit(_, tree, ui.position(10.0, 10.0), ui.event.scrolled()))
+        test.fail(ui.route.hit(_, tree, point(10.0, 10.0), ui.event.scrolled()))
         // the ancestor clip: the poking section extends past its parent's
         // right edge, so the outside part is nobody's
-        test.fail(ui.route.hit(_, tree, ui.position(50.0, 58.0), ui.event.click()))
-        ui.route.hit(p7, tree, ui.position(36.0, 58.0), ui.event.click())
+        test.fail(ui.route.hit(_, tree, point(50.0, 58.0), ui.event.click()))
+        ui.route.hit(p7, tree, point(36.0, 58.0), ui.event.click())
         test.eq([0, 1], p7)
         // a zero-size section contains nothing, even at its own position
-        test.fail(ui.route.hit(_, tree, ui.position(30.0, 20.0), ui.event.click()))
+        test.fail(ui.route.hit(_, tree, point(30.0, 20.0), ui.event.click()))
     end
 
     test()::
@@ -14806,14 +14699,14 @@ ui.route.hit(
         // nothing
         board = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(200.0, 150.0)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(200.0, 150.0)
             },
             [
                 ui.section(
                     {
-                        ui.section.position() => ui.position(0.0, 0.0)
-                        ui.section.size() => ui.size(200.0, 150.0)
+                        ui.section.position() => point(0.0, 0.0)
+                        ui.section.size() => size(200.0, 150.0)
                         ui.section.capture() => ui.capture(
                             {ui.event.pointer.down(), ui.event.scrolled()}
                         )
@@ -14821,8 +14714,8 @@ ui.route.hit(
                     [
                         ui.section(
                             {
-                                ui.section.position() => ui.position(20.0, 20.0)
-                                ui.section.size() => ui.size(60.0, 40.0)
+                                ui.section.position() => point(20.0, 20.0)
+                                ui.section.size() => size(60.0, 40.0)
                                 ui.section.capture() => ui.capture(
                                     {ui.event.pointer.down(), ui.event.click()}
                                 )
@@ -14833,8 +14726,8 @@ ui.route.hit(
                 )
                 ui.section(
                     {
-                        ui.section.position() => ui.position(120.0, 10.0)
-                        ui.section.size() => ui.size(70.0, 30.0)
+                        ui.section.position() => point(120.0, 10.0)
+                        ui.section.size() => size(70.0, 30.0)
                         ui.section.capture() => ui.capture(
                             {ui.event.pointer.down(), ui.event.click()}
                         )
@@ -14843,15 +14736,15 @@ ui.route.hit(
                 )
             ]
         )
-        ui.route.hit(p1, board, ui.position(100.0, 100.0), ui.event.pointer.down())
+        ui.route.hit(p1, board, point(100.0, 100.0), ui.event.pointer.down())
         test.eq([0], p1)
-        ui.route.hit(p2, board, ui.position(30.0, 30.0), ui.event.pointer.down())
+        ui.route.hit(p2, board, point(30.0, 30.0), ui.event.pointer.down())
         test.eq([0, 0], p2)
-        ui.route.hit(p3, board, ui.position(130.0, 20.0), ui.event.pointer.down())
+        ui.route.hit(p3, board, point(130.0, 20.0), ui.event.pointer.down())
         test.eq([1], p3)
         // the chrome captures no wheel: the scroll falls through to the
         // plane
-        ui.route.hit(p4, board, ui.position(130.0, 20.0), ui.event.scrolled())
+        ui.route.hit(p4, board, point(130.0, 20.0), ui.event.scrolled())
         test.eq([0], p4)
     end
 )
@@ -14945,11 +14838,11 @@ ui.route.hit.inside(
     db.schema(predicate())
 
     [origin, tree, point]::
-        ui.position(ox, oy) = origin
-        ui.position(px, py) = point
+        point(ox, oy) = origin
+        point(px, py) = point
         ui.section(props, _) = tree
-        map.get(ok(ui.position(x, y)), props, ui.section.position())
-        map.get(ok(ui.size(w, h)), props, ui.section.size())
+        map.get(ok(point(x, y)), props, ui.section.position())
+        map.get(ok(size(w, h)), props, ui.section.size())
         x0 = ox + x
         y0 = oy + y
         px >= x0
@@ -14992,10 +14885,10 @@ ui.route.hit.walk(
 
     [rpath, tree, origin, rprefix, point, kind]::
         ui.route.hit.inside(origin, tree, point)
-        ui.position(ox, oy) = origin
+        point(ox, oy) = origin
         ui.section(props, children) = tree
-        map.get(ok(ui.position(x, y)), props, ui.section.position())
-        corigin = ui.position(ox + x, oy + y)
+        map.get(ok(point(x, y)), props, ui.section.position())
+        corigin = point(ox + x, oy + y)
         list.length(n, children)
         ui.route.hit.children(rpath, children, corigin, rprefix, point, kind, 0, n)
     end
@@ -15072,9 +14965,9 @@ ui.route.local(
 
     [out, tree, path, point]::
         ui.route.local.frame.origin(o, tree, path)
-        ui.position(ox, oy) = o
-        ui.position(px, py) = point
-        out = ui.position(px - ox, py - oy)
+        point(ox, oy) = o
+        point(px, py) = point
+        out = point(px - ox, py - oy)
     end
 
     test()::
@@ -15082,15 +14975,15 @@ ui.route.local(
         // the frame is its own frame: a grabber at [0, 0] (the morph frame
         // on the plane) translates by its own origin -- frame-local and
         // section-local agree there
-        ui.route.local(l1, board_tree, [0, 0], ui.position(60.0, 50.0))
-        test.eq(ui.position(40.0, 30.0), l1)
+        ui.route.local(l1, board_tree, [0, 0], point(60.0, 50.0))
+        test.eq(point(40.0, 30.0), l1)
         // a section inside the frame: the payload frame-local -- the
         // field's own origin (8, 8 frame-local) stays out of the payload
-        ui.route.local(l2, board_tree, [0, 0, 0], ui.position(30.0, 30.0))
-        test.eq(ui.position(10.0, 10.0), l2)
+        ui.route.local(l2, board_tree, [0, 0, 0], point(30.0, 30.0))
+        test.eq(point(10.0, 10.0), l2)
         // the chrome (a root child): its own frame, section-local again
-        ui.route.local(l3, board_tree, [1], ui.position(190.0, 20.0))
-        test.eq(ui.position(70.0, 10.0), l3)
+        ui.route.local(l3, board_tree, [1], point(190.0, 20.0))
+        test.eq(point(70.0, 10.0), l3)
     end
 )
 
@@ -15116,7 +15009,7 @@ ui.route.local.frame.origin(
 
     [out, tree, path]::
         try path = []
-        then out = ui.position(0.0, 0.0)
+        then out = point(0.0, 0.0)
         else
             parent = [item for range.to(k, 0, @list.length(path) - 1), list.at(item, path, k)]
             try parent = []
@@ -15136,18 +15029,18 @@ ui.route.local.frame.origin(
         // the morph frame on the plane: the plane captures scrolled, so
         // the frame at [0, 0] is the boundary
         ui.route.local.frame.origin(o1, board_tree, [0, 0])
-        test.eq(ui.position(20.0, 20.0), o1)
+        test.eq(point(20.0, 20.0), o1)
         // a deeper section climbs to the same frame
         ui.route.local.frame.origin(o2, board_tree, [0, 0, 0])
-        test.eq(ui.position(20.0, 20.0), o2)
+        test.eq(point(20.0, 20.0), o2)
         // root children are their own frames: the chrome and the plane
         ui.route.local.frame.origin(o3, board_tree, [1])
-        test.eq(ui.position(120.0, 10.0), o3)
+        test.eq(point(120.0, 10.0), o3)
         ui.route.local.frame.origin(o4, board_tree, [0])
-        test.eq(ui.position(0.0, 0.0), o4)
+        test.eq(point(0.0, 0.0), o4)
         // the root itself
         ui.route.local.frame.origin(o5, board_tree, [])
-        test.eq(ui.position(0.0, 0.0), o5)
+        test.eq(point(0.0, 0.0), o5)
     end
 )
 
@@ -15189,10 +15082,10 @@ ui.route.move(
 
     test()::
         test.board(board_tree)
-        ui.route.press(_, g1, board_tree, ui.position(60.0, 50.0))
-        ui.route.move(d1, board_tree, ui.position(70.0, 54.0), g1)
-        test.eq([[[0, 0], ui.event.pointer.move(ui.position(50.0, 34.0))]], d1)
-        ui.route.move(d2, board_tree, ui.position(70.0, 54.0), fail())
+        ui.route.press(_, g1, board_tree, point(60.0, 50.0))
+        ui.route.move(d1, board_tree, point(70.0, 54.0), g1)
+        test.eq([[[0, 0], ui.event.pointer.move(point(50.0, 34.0))]], d1)
+        ui.route.move(d2, board_tree, point(70.0, 54.0), fail())
         test.eq([], d2)
     end
 )
@@ -15218,13 +15111,13 @@ ui.route.origin(
         try list.cons(path, i0, rest)
         then
             ui.section(props, children) = tree
-            map.get(ok(ui.position(x, y)), props, ui.section.position())
+            map.get(ok(point(x, y)), props, ui.section.position())
             list.at(child, children, i0)
             ui.route.origin.at(out, child, rest, x, y)
         else
             ui.section(props0, _) = tree
-            map.get(ok(ui.position(x0, y0)), props0, ui.section.position())
-            out = ui.position(x0, y0)
+            map.get(ok(point(x0, y0)), props0, ui.section.position())
+            out = point(x0, y0)
         end
     end
 )
@@ -15246,13 +15139,13 @@ ui.route.origin.at(
         try list.cons(path, i0, rest)
         then
             ui.section(props, children) = tree
-            map.get(ok(ui.position(x, y)), props, ui.section.position())
+            map.get(ok(point(x, y)), props, ui.section.position())
             list.at(child, children, i0)
             ui.route.origin.at(out, child, rest, ax + x, ay + y)
         else
             ui.section(props1, _) = tree
-            map.get(ok(ui.position(x1, y1)), props1, ui.section.position())
-            out = ui.position(ax + x1, ay + y1)
+            map.get(ok(point(x1, y1)), props1, ui.section.position())
+            out = point(ax + x1, ay + y1)
         end
     end
 )
@@ -15299,10 +15192,10 @@ ui.route.press(
 
     test()::
         test.board(board_tree)
-        ui.route.press(d1, g1, board_tree, ui.position(60.0, 50.0))
-        test.eq([[[0, 0], ui.event.pointer.down(ui.position(40.0, 30.0))]], d1)
+        ui.route.press(d1, g1, board_tree, point(60.0, 50.0))
+        test.eq([[[0, 0], ui.event.pointer.down(point(40.0, 30.0))]], d1)
         test.eq(ok([0, 0]), g1)
-        ui.route.press(d2, g2, board_tree, ui.position(210.0, 160.0))
+        ui.route.press(d2, g2, board_tree, point(210.0, 160.0))
         test.eq([], d2)
         test.eq(fail(), g2)
     end
@@ -15349,8 +15242,8 @@ ui.route.release(
             then
                 ui.route.local(local, tree, gpath, point)
                 up = [[gpath, ui.event.pointer.up(local)]]
-                ui.position(px, py) = point
-                ui.position(qx, qy) = press_at
+                point(px, py) = point
+                point(qx, qy) = press_at
                 dx = px - qx
                 dy = py - qy
                 try [dx, dy] = [0.0, 0.0]
@@ -15365,17 +15258,17 @@ ui.route.release(
                     end
                 end
                 ui.section(gprops, _) = grabber
-                map.get(ok(ui.size(gw, gh)), gprops, ui.section.size())
+                map.get(ok(size(gw, gh)), gprops, ui.section.size())
                 // the grabber's bounds at its own origin, FRAME-relative --
                 // the payload is frame-local now (ADR-0111), so the inside
                 // test subtracts the frame's origin from the grabber's
                 ui.route.origin(gorigin, tree, gpath)
                 ui.route.local.frame.origin(gframe, tree, gpath)
-                ui.position(gox, goy) = gorigin
-                ui.position(gfx, gfy) = gframe
+                point(gox, goy) = gorigin
+                point(gfx, gfy) = gframe
                 gx = gox - gfx
                 gy = goy - gfy
-                ui.position(lx, ly) = local
+                point(lx, ly) = local
                 try
                     lx >= gx
                     lx < gx + gw
@@ -15413,24 +15306,24 @@ ui.route.release(
         // a drag from the field: up and the moved commit -- the frame is the
         // drag frame, the payload its stored position plus the delta; the
         // release stays inside the field, so the click commits too
-        ui.route.press(_, g1, board_tree, ui.position(30.0, 30.0))
-        ui.route.release(d1, board_tree, ui.position(40.0, 34.0), g1, ui.position(30.0, 30.0))
+        ui.route.press(_, g1, board_tree, point(30.0, 30.0))
+        ui.route.release(d1, board_tree, point(40.0, 34.0), g1, point(30.0, 30.0))
         list.length(3, d1)
         d1 = [[_, up1], [_, moved1], [_, click1]]
         // up and click frame-local: the field's grabber translates by its
         // owning frame's origin (20, 20), not the field's own (28, 28)
-        test.eq(ui.event.pointer.up(ui.position(20.0, 14.0)), up1)
-        test.eq(ui.event.moved(ui.position(30.0, 24.0)), moved1)
-        test.eq(ui.event.click(ui.position(20.0, 14.0)), click1)
+        test.eq(ui.event.pointer.up(point(20.0, 14.0)), up1)
+        test.eq(ui.event.moved(point(30.0, 24.0)), moved1)
+        test.eq(ui.event.click(point(20.0, 14.0)), click1)
         // a press-and-release on the spot: up and click only -- a click, not
         // a move
-        ui.route.press(_, g2, board_tree, ui.position(30.0, 30.0))
-        ui.route.release(d2, board_tree, ui.position(30.0, 30.0), g2, ui.position(30.0, 30.0))
+        ui.route.press(_, g2, board_tree, point(30.0, 30.0))
+        ui.route.release(d2, board_tree, point(30.0, 30.0), g2, point(30.0, 30.0))
         list.length(2, d2)
         d2 = [[_, up2], [_, click2]]
-        test.eq(ui.event.click(ui.position(10.0, 10.0)), click2)
+        test.eq(ui.event.click(point(10.0, 10.0)), click2)
         // the free arm: nothing on the tree captures pointer.up, dropped
-        ui.route.release(d3, board_tree, ui.position(150.0, 100.0), fail(), ui.position(0.0, 0.0))
+        ui.route.release(d3, board_tree, point(150.0, 100.0), fail(), point(0.0, 0.0))
         test.eq([], d3)
     end
 )
@@ -15462,8 +15355,8 @@ ui.route.release.moved(
         ui.route.frame(fpath, gpath)
         ui.route.at(frame, tree, fpath)
         ui.section(fprops, _) = frame
-        map.get(ok(ui.position(fx, fy)), fprops, ui.section.position())
-        out = [[gpath, ui.event.moved(ui.position(fx + dx, fy + dy))]]
+        map.get(ok(point(fx, fy)), fprops, ui.section.position())
+        out = [[gpath, ui.event.moved(point(fx + dx, fy + dy))]]
     end
 )
 
@@ -15497,12 +15390,12 @@ ui.route.release.click(
     [out, tree, gpath, local, point]::
         ui.route.at(subtree, tree, gpath)
         ui.route.origin(gorigin, tree, gpath)
-        ui.position(ox, oy) = gorigin
-        ui.position(px, py) = point
+        point(ox, oy) = gorigin
+        point(px, py) = point
         // the release point in the subtree's own coordinates: the published
         // hit scan runs there, topmost-first, capture-gated -- the
         // compositor's rule restricted to the grabber's subtree
-        try ui.route.hit(spath, subtree, ui.position(px - ox, py - oy), ui.event.click())
+        try ui.route.hit(spath, subtree, point(px - ox, py - oy), ui.event.click())
         then
             list.append(rpath, gpath, spath)
             ui.route.at(target, tree, rpath)
@@ -15523,21 +15416,21 @@ ui.route.release.click(
         // button retargets -- the button's path, the tag riding
         tree = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(100.0, 100.0)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(100.0, 100.0)
             },
             [
                 ui.section(
                     {
-                        ui.section.position() => ui.position(0.0, 0.0)
-                        ui.section.size() => ui.size(100.0, 100.0)
+                        ui.section.position() => point(0.0, 0.0)
+                        ui.section.size() => size(100.0, 100.0)
                         ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
                     },
                     [
                         ui.section(
                             {
-                                ui.section.position() => ui.position(10.0, 10.0)
-                                ui.section.size() => ui.size(30.0, 18.0)
+                                ui.section.position() => point(10.0, 10.0)
+                                ui.section.size() => size(30.0, 18.0)
                                 ui.section.capture() => ui.capture({ui.event.click()})
                                 ui.section.tag() => "home"
                             },
@@ -15545,16 +15438,16 @@ ui.route.release.click(
                         )
                         ui.section(
                             {
-                                ui.section.position() => ui.position(10.0, 32.0)
-                                ui.section.size() => ui.size(30.0, 18.0)
+                                ui.section.position() => point(10.0, 32.0)
+                                ui.section.size() => size(30.0, 18.0)
                                 ui.section.capture() => ui.capture({ui.event.click()})
                             },
                             []
                         )
                         ui.section(
                             {
-                                ui.section.position() => ui.position(10.0, 54.0)
-                                ui.section.size() => ui.size(30.0, 18.0)
+                                ui.section.position() => point(10.0, 54.0)
+                                ui.section.size() => size(30.0, 18.0)
                                 ui.section.tag() => "ghost"
                             },
                             []
@@ -15565,19 +15458,19 @@ ui.route.release.click(
         )
         // the tagged button wins over the frame: the retargeted path, tag
         // riding, payload frame-local (the frame is at (0, 0))
-        ui.route.release.click(d1, tree, [0], ui.position(20.0, 20.0), ui.position(20.0, 20.0))
-        d1 = [[[0, 0], ui.event.click(ui.position(20.0, 20.0), "home")]]
+        ui.route.release.click(d1, tree, [0], point(20.0, 20.0), point(20.0, 20.0))
+        d1 = [[[0, 0], ui.event.click(point(20.0, 20.0), "home")]]
         // the untagged button: the retarget finds it, one-slot click
-        ui.route.release.click(d2, tree, [0], ui.position(20.0, 40.0), ui.position(20.0, 40.0))
-        d2 = [[[0, 1], ui.event.click(ui.position(20.0, 40.0))]]
+        ui.route.release.click(d2, tree, [0], point(20.0, 40.0), point(20.0, 40.0))
+        d2 = [[[0, 1], ui.event.click(point(20.0, 40.0))]]
         // the captureless tagged section (the disabled shape): the retarget
         // finds nothing -- the click lands on the grabber untagged, the
         // back-compat floor
-        ui.route.release.click(d3, tree, [0], ui.position(20.0, 60.0), ui.position(20.0, 60.0))
-        d3 = [[[0], ui.event.click(ui.position(20.0, 60.0))]]
+        ui.route.release.click(d3, tree, [0], point(20.0, 60.0), point(20.0, 60.0))
+        d3 = [[[0], ui.event.click(point(20.0, 60.0))]]
         // the frame's own empty area: same floor
-        ui.route.release.click(d4, tree, [0], ui.position(80.0, 80.0), ui.position(80.0, 80.0))
-        d4 = [[[0], ui.event.click(ui.position(80.0, 80.0))]]
+        ui.route.release.click(d4, tree, [0], point(80.0, 80.0), point(80.0, 80.0))
+        d4 = [[[0], ui.event.click(point(80.0, 80.0))]]
     end
 
     test()::
@@ -15585,22 +15478,22 @@ ui.route.release.click(
         // retarget target -- the scan cannot escape the grab
         tree = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(200.0, 100.0)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(200.0, 100.0)
             },
             [
                 ui.section(
                     {
-                        ui.section.position() => ui.position(0.0, 0.0)
-                        ui.section.size() => ui.size(100.0, 100.0)
+                        ui.section.position() => point(0.0, 0.0)
+                        ui.section.size() => size(100.0, 100.0)
                         ui.section.capture() => ui.capture({ui.event.pointer.down()})
                     },
                     []
                 )
                 ui.section(
                     {
-                        ui.section.position() => ui.position(100.0, 0.0)
-                        ui.section.size() => ui.size(30.0, 18.0)
+                        ui.section.position() => point(100.0, 0.0)
+                        ui.section.size() => size(30.0, 18.0)
                         ui.section.capture() => ui.capture({ui.event.click()})
                         ui.section.tag() => "other"
                     },
@@ -15608,8 +15501,8 @@ ui.route.release.click(
                 )
             ]
         )
-        ui.route.release.click(d5, tree, [0], ui.position(120.0, 8.0), ui.position(120.0, 8.0))
-        d5 = [[[0], ui.event.click(ui.position(120.0, 8.0))]]
+        ui.route.release.click(d5, tree, [0], point(120.0, 8.0), point(120.0, 8.0))
+        d5 = [[[0], ui.event.click(point(120.0, 8.0))]]
     end
 )
 
@@ -15664,18 +15557,18 @@ ui.route.scroll(
     test()::
         test.board(board_tree)
         // grabbed by the field (no scrolled capture): the commit drops
-        ui.route.press(_, g1, board_tree, ui.position(30.0, 30.0))
-        ui.route.scroll(d1, board_tree, ui.position(30.0, 30.0), ui.position(5.0, 5.0), g1, ok([0]))
+        ui.route.press(_, g1, board_tree, point(30.0, 30.0))
+        ui.route.scroll(d1, board_tree, point(30.0, 30.0), point(5.0, 5.0), g1, ok([0]))
         test.eq([], d1)
         // wheel over the plane: hit-tested
-        ui.route.scroll(d2, board_tree, ui.position(100.0, 100.0), ui.position(5.0, 5.0), fail(), ok([0]))
-        test.eq([[[0], ui.event.scrolled(ui.position(5.0, 5.0))]], d2)
+        ui.route.scroll(d2, board_tree, point(100.0, 100.0), point(5.0, 5.0), fail(), ok([0]))
+        test.eq([[[0], ui.event.scrolled(point(5.0, 5.0))]], d2)
         // the wheel falls through the chrome to the plane
-        ui.route.scroll(d3, board_tree, ui.position(130.0, 20.0), ui.position(5.0, 5.0), fail(), ok([0]))
-        test.eq([[[0], ui.event.scrolled(ui.position(5.0, 5.0))]], d3)
+        ui.route.scroll(d3, board_tree, point(130.0, 20.0), point(5.0, 5.0), fail(), ok([0]))
+        test.eq([[[0], ui.event.scrolled(point(5.0, 5.0))]], d3)
         // dead space past the plane's extent falls to the caller's plane
-        ui.route.scroll(d4, board_tree, ui.position(190.0, 145.0), ui.position(5.0, 5.0), fail(), ok([0]))
-        test.eq([[[0], ui.event.scrolled(ui.position(5.0, 5.0))]], d4)
+        ui.route.scroll(d4, board_tree, point(190.0, 145.0), point(5.0, 5.0), fail(), ok([0]))
+        test.eq([[[0], ui.event.scrolled(point(5.0, 5.0))]], d4)
     end
 )
 
@@ -16834,7 +16727,7 @@ ui.section(
     db.doc([
         text.para([
             "Scene node of the display protocol",
-            ": a position (ui.position), a size (ui.size), an ordered list of children (primitives and nested sections), a capture set (event kinds the section receives), and an id."
+            ": a position (point()), a size (size()), an ordered list of children (primitives and nested sections), a capture set (event kinds the section receives), and an id."
         ])
         text.para([
             "Children render relative to the section position and clip to the section size; z-order is the painter's algorithm -- children paint in list order, hit-testing walks topmost-first."
@@ -16920,7 +16813,7 @@ ui.section.position(
             "The position of a ",
             text.code("ui.section"),
             " entity: where the section's top-left corner sits in its parent's coordinate frame, as a ",
-            text.code("ui.position"),
+            text.code("point()"),
             " value",
             "."
         ])
@@ -16929,7 +16822,7 @@ ui.section.position(
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(ui.position())
+    db.attr.type(point())
     db.constraint(db.constraint.one())
 )
 
@@ -16941,7 +16834,7 @@ ui.section.size(
             "The size of a ",
             text.code("ui.section"),
             " entity as a ",
-            text.code("ui.size"),
+            text.code("size()"),
             " value; children clip to it",
             ". Provisional harness vocabulary -- see ",
             text.code("ui.section.position"),
@@ -16949,7 +16842,7 @@ ui.section.size(
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(ui.size())
+    db.attr.type(size())
     db.constraint(db.constraint.one())
 )
 
@@ -16970,31 +16863,6 @@ ui.section.theme(
     db.schema(db.attr())
     db.attr.type(color.theme())
     db.constraint(db.constraint.one())
-)
-
-ui.size(
-    db.id("01a1f02b-1fe5-7088-a294-e28e0244c80b")
-    db.doc([
-        text.para([
-            "A size in logical pixels: (width, height) floats. Mirrors ui.position."
-        ])
-    ])
-    db.shape([float(), float()])
-)
-
-// Refs: stdlib.md § Geometry
-ui.size.of(
-    db.id("01a1f02b-1fe5-7088-a294-e2cb6e8d671c")
-    db.doc([
-        text.para([
-            "Pure value conversion: ",
-            text.code("ui.size.of(out, s)"),
-            " copies stdlib geometry size s into a ui.size value -- identical ",
-            text.code("[float(), float()]"),
-            " shapes, so this is a structural copy. Contrast rect→ui.rect, which is deferred: ui.rect is a display-protocol primitive entity, not a value."
-        ])
-    ])
-    db.schema(predicate())
 )
 
 // Refs: adr/0100-screen-theme.md (ADR-0100)
@@ -17289,7 +17157,7 @@ ui.text.position(
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(ui.position())
+    db.attr.type(point())
     db.constraint(db.constraint.one())
 )
 
@@ -18089,11 +17957,11 @@ ui.field.edit(
                       end
                  end
             end
-        else try ev = ui.event.pointer.down(ui.position(px, _))
+        else try ev = ui.event.pointer.down(point(px, _))
              then
                  ui.field.index.at(i, px, style, s)
                  out = [s, i, i]
-             else try ev = ui.event.pointer.move(ui.position(mx, _))
+             else try ev = ui.event.pointer.move(point(mx, _))
                   then
                       ui.field.index.at(j, mx, style, s)
                       out = [s, j, a]
@@ -18115,11 +17983,11 @@ ui.field.edit(
         test.eq(2, c3)
         // the press places the caret at the measured index: past the text
         // clamps to the length
-        ui.field.edit([b4, c4, a4], "he", 1, 1, ui.event.pointer.down(ui.position(9999.0, 4.0)), ui.doc.style.body())
+        ui.field.edit([b4, c4, a4], "he", 1, 1, ui.event.pointer.down(point(9999.0, 4.0)), ui.doc.style.body())
         test.eq("he", b4)
         test.eq(2, c4)
         test.eq(2, a4)
-        ui.field.edit([b5, c5, a5], "hello world", 2, 2, ui.event.pointer.move(ui.position(0.0, 4.0)), ui.doc.style.body())
+        ui.field.edit([b5, c5, a5], "hello world", 2, 2, ui.event.pointer.move(point(0.0, 4.0)), ui.doc.style.body())
         test.eq("hello world", b5)
         test.eq(0, c5)
         test.eq(2, a5)
@@ -18168,21 +18036,21 @@ ui.field.view(
         ty = dy / 2
         out = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, h)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
                 ui.section.capture() => ui.capture(
                     {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
                 )
-                ui.section.caret() => ui.caret(ui.position(cx, ty), lh)
+                ui.section.caret() => ui.caret(point(cx, ty), lh)
             },
             [
                 ui.rect({
-                    ui.rect.position() => ui.position(sx, ty)
-                    ui.rect.size() => ui.size(sw, lh)
+                    ui.rect.position() => point(sx, ty)
+                    ui.rect.size() => size(sw, lh)
                     ui.rect.style() => sel_style
                 })
                 ui.text({
-                    ui.text.position() => ui.position(4.0, ty)
+                    ui.text.position() => point(4.0, ty)
                     ui.text.style() => text_style
                 }, s)
             ]
@@ -18207,16 +18075,16 @@ ui.field.view(
         map.get(ok(ui.caret(cp, ch)), props, ui.section.caret())
         font.measure(mh, "h", ui.doc.style.body())
         cx1 = 4.0 + mh
-        test.eq(cp, ui.position(cx1, 3.0))
+        test.eq(cp, point(cx1, 3.0))
         test.eq(ch, 14.0)
         children = [sel, txt]
         ui.rect(rprops) = sel
         sx1 = 4.0 + mh
-        map.get(ok(ui.position(sx1, 3.0)), rprops, ui.rect.position())
-        map.get(ok(ui.size(@font.measure("hel", ui.doc.style.body()) - mh, 14.0)), rprops, ui.rect.size())
+        map.get(ok(point(sx1, 3.0)), rprops, ui.rect.position())
+        map.get(ok(size(@font.measure("hel", ui.doc.style.body()) - mh, 14.0)), rprops, ui.rect.size())
         ui.text(tprops, ts) = txt
         test.eq("hello", ts)
-        map.get(ok(ui.position(4.0, 3.0)), tprops, ui.text.position())
+        map.get(ok(point(4.0, 3.0)), tprops, ui.text.position())
     end
 )
 
@@ -18267,7 +18135,7 @@ ui.input.preset(
         ]
         list.length(2, members)
         enabled = {
-            ui.input.position() => ui.position(0.0, 0.0)
+            ui.input.position() => point(0.0, 0.0)
             ui.input.width() => 160.0
             ui.input.events() => ui.capture({ui.event.key()})
         }
@@ -18280,12 +18148,12 @@ ui.input.preset(
             , ui.section(props, kids) = tree
             , map.get(ok(ui.capture(kinds)), props, ui.section.capture())
             , test.eq({ui.event.key()}, kinds)
-            , map.get(ok(ui.size(w, band)), props, ui.section.size())
+            , map.get(ok(size(w, band)), props, ui.section.size())
             , test.eq(160.0, w)
             , kids = [chrome, field]
             , ui.rect(rprops) = chrome
-            , map.get(ok(ui.position(0.0, 0.0)), rprops, ui.rect.position())
-            , map.get(ok(ui.size(160.0, band)), rprops, ui.rect.size())
+            , map.get(ok(point(0.0, 0.0)), rprops, ui.rect.position())
+            , map.get(ok(size(160.0, band)), rprops, ui.rect.size())
             , ui.section(fprops, fkids) = field
             , map.get(no_cap, fprops, ui.section.capture())
             , test.eq(no_cap, fail())
@@ -18307,7 +18175,7 @@ ui.input.preset(
         // disabled: absent events -- the section captureless (the walk's own
         // capture stripped), the disabled chrome spelling it
         apply([off, {
-            ui.input.position() => ui.position(0.0, 0.0)
+            ui.input.position() => point(0.0, 0.0)
             ui.input.width() => 160.0
         }, ["", 0, 0]], ui.input.body())
         ui.section(off_props, [off_chrome, _]) = off
@@ -18316,13 +18184,13 @@ ui.input.preset(
         ui.rect(off_rprops) = off_chrome
         map.get(ok(off_st), off_rprops, ui.rect.style())
         test.eq(off_st, ui.input.body.style.disabled())
-        map.get(ok(ui.size(_, bh)), off_props, ui.section.size())
+        map.get(ok(size(_, bh)), off_props, ui.section.size())
         test.eq(20.0, bh)
         // the working capture: no key would still be disabled -- the editing
         // set is what every live consumer passes. Apply the headline with it
         // and pin the band and the face's line height
         apply([def, {
-            ui.input.position() => ui.position(0.0, 0.0)
+            ui.input.position() => point(0.0, 0.0)
             ui.input.width() => 160.0
             ui.input.events() => ui.capture({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()})
         }, ["", 0, 0]], ui.input.headline())
@@ -18332,7 +18200,7 @@ ui.input.preset(
             {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()},
             def_kinds
         )
-        map.get(ok(ui.size(_, hh)), def_props, ui.section.size())
+        map.get(ok(size(_, hh)), def_props, ui.section.size())
         test.eq(22.0, hh)
         // the face rides the field: the caret prop at the variant's line
         // height (the two 3px vertical pads the band rule)
@@ -18343,7 +18211,7 @@ ui.input.preset(
         // probe above), ok() keeps, fail() strips -- the capture strip's
         // plumbing, the owner's focused-row discipline
         ui.input.body(marked, {
-            ui.input.position() => ui.position(0.0, 0.0)
+            ui.input.position() => point(0.0, 0.0)
             ui.input.width() => 160.0
             ui.input.events() => ui.capture({ui.event.key()})
             ui.input.focused() => ok()
@@ -18353,7 +18221,7 @@ ui.input.preset(
         ui.section(marked_fprops, _) = marked_field
         map.get(ok(ui.caret(_, _)), marked_fprops, ui.section.caret())
         ui.input.body(lost, {
-            ui.input.position() => ui.position(0.0, 0.0)
+            ui.input.position() => point(0.0, 0.0)
             ui.input.width() => 160.0
             ui.input.events() => ui.capture({ui.event.key()})
             ui.input.focused() => fail()
@@ -18373,7 +18241,7 @@ ui.input.position(
     db.doc([
         text.para([
             "The input preset's placement: the input section's top-left corner in its parent section's coordinate frame, as a ",
-            text.code("ui.position"),
+            text.code("point()"),
             " value -- ",
             text.link(ui.section.position()),
             "'s reading, keyed per-preset so the params map stays the component's",
@@ -18382,7 +18250,7 @@ ui.input.position(
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(ui.position())
+    db.attr.type(point())
     db.constraint(db.constraint.one())
 )
 
@@ -18507,14 +18375,14 @@ ui.input.body(
         then
             props = {
                 ui.section.position() => pos
-                ui.section.size() => ui.size(w, 20.0)
+                ui.section.size() => size(w, 20.0)
                 ui.section.capture() => events
             }
             st = ui.input.body.style()
         else
             props = {
                 ui.section.position() => pos
-                ui.section.size() => ui.size(w, 20.0)
+                ui.section.size() => size(w, 20.0)
             }
             st = ui.input.body.style.disabled()
         end
@@ -18522,8 +18390,8 @@ ui.input.body(
             props,
             [
                 ui.rect({
-                    ui.rect.position() => ui.position(0.0, 0.0)
-                    ui.rect.size() => ui.size(w, 20.0)
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, 20.0)
                     ui.rect.style() => st
                 })
                 ui.section(fprops, walk_kids)
@@ -18533,24 +18401,24 @@ ui.input.body(
 
     test()::
         ui.input.body(inp, {
-            ui.input.position() => ui.position(2.0, 4.0)
+            ui.input.position() => point(2.0, 4.0)
             ui.input.width() => 96.0
             ui.input.events() => ui.capture({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()})
         }, ["hello", 1, 3])
         ui.section(iprops, ikids) = inp
-        map.get(ok(ui.position(2.0, 4.0)), iprops, ui.section.position())
-        map.get(ok(ui.size(96.0, 20.0)), iprops, ui.section.size())
+        map.get(ok(point(2.0, 4.0)), iprops, ui.section.position())
+        map.get(ok(size(96.0, 20.0)), iprops, ui.section.size())
         ikids = [bg, fld]
         ui.rect(bprops) = bg
         map.get(ok(ui.input.body.style()), bprops, ui.rect.style())
         ui.section(fprops2, fkids2) = fld
         map.get(ok(ui.caret(cp, 14.0)), fprops2, ui.section.caret())
         font.measure(mh, "h", ui.input.body.text())
-        test.eq(cp, ui.position(4.0 + mh, 3.0))
+        test.eq(cp, point(4.0 + mh, 3.0))
         fkids2 = [sel, txt]
         ui.rect(sprops2) = sel
-        map.get(ok(ui.position(4.0 + mh, 3.0)), sprops2, ui.rect.position())
-        map.get(ok(ui.size(@font.measure("hel", ui.input.body.text()) - mh, 14.0)), sprops2, ui.rect.size())
+        map.get(ok(point(4.0 + mh, 3.0)), sprops2, ui.rect.position())
+        map.get(ok(size(@font.measure("hel", ui.input.body.text()) - mh, 14.0)), sprops2, ui.rect.size())
         ui.text(_, "hello") = txt
         // the selection over "el" hugs its measures; the walk's capture is
         // gone -- the preset's own events key the one capture
@@ -18670,14 +18538,14 @@ ui.input.headline(
         then
             props = {
                 ui.section.position() => pos
-                ui.section.size() => ui.size(w, 22.0)
+                ui.section.size() => size(w, 22.0)
                 ui.section.capture() => events
             }
             st = ui.input.headline.style()
         else
             props = {
                 ui.section.position() => pos
-                ui.section.size() => ui.size(w, 22.0)
+                ui.section.size() => size(w, 22.0)
             }
             st = ui.input.headline.style.disabled()
         end
@@ -18685,8 +18553,8 @@ ui.input.headline(
             props,
             [
                 ui.rect({
-                    ui.rect.position() => ui.position(0.0, 0.0)
-                    ui.rect.size() => ui.size(w, 22.0)
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, 22.0)
                     ui.rect.style() => st
                 })
                 ui.section(fprops, walk_kids)
@@ -18696,12 +18564,12 @@ ui.input.headline(
 
     test()::
         ui.input.headline(inp, {
-            ui.input.position() => ui.position(0.0, 0.0)
+            ui.input.position() => point(0.0, 0.0)
             ui.input.width() => 96.0
             ui.input.events() => ui.capture({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()})
         }, ["go", 2, 2])
         ui.section(iprops, ikids) = inp
-        map.get(ok(ui.size(96.0, 22.0)), iprops, ui.section.size())
+        map.get(ok(size(96.0, 22.0)), iprops, ui.section.size())
         ikids = [bg, fld]
         ui.section(fprops2, fkids2) = fld
         map.get(ok(ui.caret(_, 16.0)), fprops2, ui.section.caret())
@@ -19029,7 +18897,7 @@ value(
             ". No morph params: the lines wrap one body line (14 logical pixels) apart -- each a band section sized to the full width, the ",
             text.code("ui.text"),
             " at ",
-            text.code("ui.position(4.0, 2.0)"),
+            text.code("point(4.0, 2.0)"),
             " in its band's local frame (",
             text.code("ui.doc.style.body"),
             ", the wrapper ",
@@ -19056,14 +18924,14 @@ value(
         string.render.pretty(pretty, val, w - 8.0, ui.doc.style.body())
         string.split(lines, pretty, "\n")
         value.lines(line_secs, lines, w)
-        ui.layout(stacked, {ui.section.size() => ui.size(w, h)}, line_secs)
+        ui.layout(stacked, {ui.section.size() => size(w, h)}, line_secs)
         list.append(
             kids,
             [
                 ui.rect(
                     {
-                        ui.rect.position() => ui.position(0.0, 0.0)
-                        ui.rect.size() => ui.size(w, h)
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(w, h)
                         ui.rect.style() => ui.style.card()
                     }
                 )
@@ -19072,8 +18940,8 @@ value(
         )
         tree = ui.section(
             {
-                ui.section.position() => ui.position(0.0, 0.0)
-                ui.section.size() => ui.size(w, h)
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
             },
             kids
         )
@@ -19098,17 +18966,17 @@ value(
         test.eq(ui.style.card(), bp_style)
         stacked = ui.section(sp, [line])
         map.get(ok(sp_at), sp, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), sp_at)
+        test.eq(point(0.0, 0.0), sp_at)
         map.get(ok(sp_sz), sp, ui.section.size())
-        test.eq(ui.size(240.0, 40.0), sp_sz)
+        test.eq(size(240.0, 40.0), sp_sz)
         line = ui.section(lp0, [text0])
         map.get(ok(lp0_at), lp0, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), lp0_at)
+        test.eq(point(0.0, 0.0), lp0_at)
         map.get(ok(lp0_sz), lp0, ui.section.size())
-        test.eq(ui.size(240.0, 14.0), lp0_sz)
+        test.eq(size(240.0, 14.0), lp0_sz)
         text0 = ui.text(tp, "\"just a string\"")
         map.get(ok(tp_at), tp, ui.text.position())
-        test.eq(ui.position(4.0, 2.0), tp_at)
+        test.eq(point(4.0, 2.0), tp_at)
         map.get(ok(tp_style), tp, ui.text.style())
         test.eq(ui.doc.style.body(), tp_style)
         // a map renders its canonical brace form, keys in sorted order --
@@ -19161,19 +19029,19 @@ value(
         stacked4 = ui.section(_, [b1, b2, b3, b4])
         b1 = ui.section(p1, [t1])
         map.get(ok(p1_at), p1, ui.section.position())
-        test.eq(ui.position(0.0, 0.0), p1_at)
+        test.eq(point(0.0, 0.0), p1_at)
         t1 = ui.text(_, "string.concat(")
         b2 = ui.section(p2, [t2])
         map.get(ok(p2_at), p2, ui.section.position())
-        test.eq(ui.position(0.0, 14.0), p2_at)
+        test.eq(point(0.0, 14.0), p2_at)
         t2 = ui.text(_, "  \"a\",")
         b3 = ui.section(p3, [t3])
         map.get(ok(p3_at), p3, ui.section.position())
-        test.eq(ui.position(0.0, 28.0), p3_at)
+        test.eq(point(0.0, 28.0), p3_at)
         t3 = ui.text(_, "  \"b\",")
         b4 = ui.section(p4, [t4])
         map.get(ok(p4_at), p4, ui.section.position())
-        test.eq(ui.position(0.0, 42.0), p4_at)
+        test.eq(point(0.0, 42.0), p4_at)
         t4 = ui.text(_, ")")
         // the view captures nothing -- event-transparent, read-only
         map.get(no_capture, props, ui.section.capture())
@@ -19195,7 +19063,7 @@ value.lines(
             "'s line height) sized to the full width -- the ",
             text.code("ui.text"),
             " at ",
-            text.code("ui.position(4.0, 2.0)"),
+            text.code("point(4.0, 2.0)"),
             " in the band's local frame, in ",
             text.code("ui.doc.style.body"),
             ". Positioning is not the wrapper's: the bands carry their own sizes and ",
@@ -19209,11 +19077,11 @@ value.lines(
     [out, lines, w]::
         out = [
             ui.section(
-                {ui.section.size() => ui.size(w, 14.0)},
+                {ui.section.size() => size(w, 14.0)},
                 [
                     ui.text(
                         {
-                            ui.text.position() => ui.position(4.0, 2.0)
+                            ui.text.position() => point(4.0, 2.0)
                             ui.text.style() => ui.doc.style.body()
                         },
                         line
@@ -19230,10 +19098,10 @@ value.lines(
         bands = [b1, b2, _, _]
         b1 = ui.section(p1, [t1])
         map.get(ok(p1_sz), p1, ui.section.size())
-        test.eq(ui.size(96.0, 14.0), p1_sz)
+        test.eq(size(96.0, 14.0), p1_sz)
         t1 = ui.text(tp1, "string.concat(")
         map.get(ok(tp1_at), tp1, ui.text.position())
-        test.eq(ui.position(4.0, 2.0), tp1_at)
+        test.eq(point(4.0, 2.0), tp1_at)
         map.get(ok(tp1_style), tp1, ui.text.style())
         test.eq(tp1_style, ui.doc.style.body())
         b2 = ui.section(_, [t2])
@@ -19591,7 +19459,7 @@ value.editor(
             ui.input.headline(
                 field,
                 {
-                    ui.input.position() => ui.position(0.0, 0.0)
+                    ui.input.position() => point(0.0, 0.0)
                     ui.input.width() => w
                     ui.input.events() => ui.capture(
                         {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
@@ -19601,20 +19469,20 @@ value.editor(
             )
             band = ui.section(
                 {
-                    ui.section.position() => ui.position(0.0, 22.0)
-                    ui.section.size() => ui.size(w, 18.0)
+                    ui.section.position() => point(0.0, 22.0)
+                    ui.section.size() => size(w, 18.0)
                 },
                 [
                     ui.text({
-                        ui.text.position() => ui.position(4.0, 2.0)
+                        ui.text.position() => point(4.0, 2.0)
                         ui.text.style() => ui.doc.style.body()
                     }, @string.display(err))
                 ]
             )
             tree = ui.section(
                 {
-                    ui.section.position() => ui.position(0.0, 0.0)
-                    ui.section.size() => ui.size(w, h)
+                    ui.section.position() => point(0.0, 0.0)
+                    ui.section.size() => size(w, h)
                 },
                 [field, band]
             )
@@ -19622,7 +19490,7 @@ value.editor(
             ui.input.headline(
                 tree,
                 {
-                    ui.input.position() => ui.position(0.0, 0.0)
+                    ui.input.position() => point(0.0, 0.0)
                     ui.input.width() => w
                     ui.input.events() => ui.capture(
                         {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
@@ -19661,7 +19529,7 @@ value.editor(
         db.datom(ui.view.render(value.editor(), rclause))
         apply([tree, e], rclause)
         ui.section(props, kids) = tree
-        map.get(ok(ui.size(260.0, 22.0)), props, ui.section.size())
+        map.get(ok(size(260.0, 22.0)), props, ui.section.size())
         kids = [chrome, field]
         ui.rect(cprops) = chrome
         map.get(ok(ui.input.headline.style()), cprops, ui.rect.style())
@@ -19679,9 +19547,9 @@ value.editor(
                      else fail()
                      end
                 end, [
-            test.deliver(e, ui.event.pointer.down(ui.position(16.0, 4.0)))
+            test.deliver(e, ui.event.pointer.down(point(16.0, 4.0)))
         ])
-        test.deliver(e, ui.event.pointer.move(ui.position(0.0, 4.0)))
+        test.deliver(e, ui.event.pointer.move(point(0.0, 4.0)))
         test.deliver(e, ui.event.key("7", {}))
         test.ok(db.datom(value.editor.buffer(e, "7")))
         test.deliver(e, ui.event.key("enter", {}))

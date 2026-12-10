@@ -9,7 +9,7 @@
 //!   at logical point `((i + 0.5)/scale, (j + 0.5)/scale)`, lies inside the
 //!   shape's logical region. Half-open intervals (`[x0, x1)`) throughout, so
 //!   abutting shapes never double-paint a seam. No antialiasing — the
-//!   aesthetic is chunky logical pixels (`ui.position`'s gloss).
+//!   aesthetic is chunky logical pixels (`point`'s gloss).
 //! - **Quantized corners.** Rounded-rect corners stair-step on the *logical*
 //!   pixel grid: the ellipse is sampled at the center of the enclosing
 //!   logical cell (lattice anchored at the shape's own corner apex), so the

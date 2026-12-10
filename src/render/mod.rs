@@ -3983,11 +3983,11 @@ mod route_publication {
         let mut props = im::OrdMap::new();
         props.insert(
             key(m, "ui.section.position"),
-            Some(pair(m, "ui.position", pos.0, pos.1)),
+            Some(pair(m, "point", pos.0, pos.1)),
         );
         props.insert(
             key(m, "ui.section.size"),
-            Some(pair(m, "ui.size", size.0, size.1)),
+            Some(pair(m, "size", size.0, size.1)),
         );
         if !captures.is_empty() {
             let mut members = im::OrdMap::new();
@@ -4012,7 +4012,7 @@ mod route_publication {
     }
 
     fn point(m: &Machine, x: f64, y: f64) -> Value {
-        pair(m, "ui.position", x, y)
+        pair(m, "point", x, y)
     }
 
     fn kind(m: &Machine, name: &str) -> Value {
