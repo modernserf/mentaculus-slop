@@ -189,6 +189,12 @@ fi
 echo "moving $branch to the '$name' head"
 jj bookmark set "$branch" -r "$head" >/dev/null
 
+# Create the follow-up commit BEFORE editing the charter: jj snapshots the
+# working copy at the start of every command, so an on-disk edit made before
+# `jj new` would be absorbed into the work commit (the bookmark target)
+# instead of the follow-up commit it belongs to.
+jj new "$branch" -m "merge workstream $name: mark charter merged" >/dev/null
+
 # Mark the charter merged. Old-convention seeds carry a root WORKSTREAM.md;
 # archive it the way merges used to.
 if [[ ! -f docs/workstreams/$name.md && -f WORKSTREAM.md ]]; then
@@ -209,8 +215,11 @@ if [[ -f $charter ]]; then
   npx prettier --write "$charter" >/dev/null 2>&1 || true
 fi
 
-jj new "$branch" -m "merge workstream $name: mark charter merged" >/dev/null
-if [[ -z $(jj diff --stat) ]]; then
+# The charter edit above was snapshotted into @ (the follow-up commit) at the
+# start of this `jj log` call. Don't test emptiness with `jj diff --stat`: it
+# prints "0 files changed, 0 insertions(+), 0 deletions(-)" even for an empty
+# diff, so the -z test never fires. Use the commit's own `empty` property.
+if [[ $(jj log -r @ --no-graph -T 'empty') == true ]]; then
   jj abandon @ >/dev/null
 else
   jj bookmark set "$branch" -r @ >/dev/null
