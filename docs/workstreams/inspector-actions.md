@@ -44,3 +44,5 @@ Three defects in the palette's action row, all in demo-level vocabulary (`docs/d
 - `docs/WORKPLAN.md` — an unsequenced row recording the landed slices.
 - `docs/browser.md` — the interaction-modes paragraph's "pickup re-parents board⇄screen" clause and the embed paragraph's select-mode story (the palette verbs join the drag's boundary semantics).
 - Workstream must not touch `bin/`, `docs/workstreams/README.md`, `docs/adr/RESERVED.md`, or other workstreams' charters. (`docs/demo.mnt` and `docs/glossary.mnt` edits land with the slices in the workstream's own history — the sync list is only the files whose edits are deferred to merge time.)
+
+Status: merged into main on 2026-12-10.
