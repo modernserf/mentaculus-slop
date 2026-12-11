@@ -5624,6 +5624,115 @@ demo.gallery.preset.label(
     db.constraint(db.constraint.one())
 )
 
+// The button gallery's pressed exhibits (ADR-0139): the grab-keyed chrome as
+// catalog pictures -- the pressed recipe is paint-time machinery keyed on the
+// live grab (pressedness is never stored state), so the page depicts the look
+// the grab applies: the card in the variant-owned pressed style, the label in
+// the family's pressed style, the preset's own geometry.
+
+demo.gallery.pressed(
+    db.id("01a27135-a67e-7000-8000-000000000011")
+    db.doc([
+        text.para([
+            "The button gallery's pressed exhibit: a static picture of the pressed chrome -- the morph's ",
+            text.code("demo.gallery.pressed.card"),
+            " / ",
+            text.code("demo.gallery.pressed.label"),
+            " / ",
+            text.code("demo.gallery.pressed.text"),
+            " / ",
+            text.code("demo.gallery.pressed.size"),
+            " extra data rendered as the card-and-label pair the compositor paints while the live grab's pressed subject (",
+            text.link("adr/0139-pressed-chrome.md", ["ADR-0139"]),
+            "). A picture, not a control: pressedness is gesture state -- it exists only between pointer.down and the release, never in the log -- so no static exhibit can grab, and the page pins the recipe the grab applies instead (the goldens pin the rest state). The ",
+            text.link(demo.gallery.preset()),
+            " exhibit's sibling."
+        ])
+    ])
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [
+            demo.gallery.pressed.card(card)
+            demo.gallery.pressed.label(label)
+            demo.gallery.pressed.text(s)
+            demo.gallery.pressed.size(sz)
+        ])
+        size(w, h) = sz
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 2.0)
+                ui.section.size() => size(w, h)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => card
+                })
+                ui.text({
+                    ui.text.position() => point(4.0, 1.0)
+                    ui.text.style() => label
+                }, s)
+            ]
+        )
+    end
+)
+
+demo.gallery.pressed.card(
+    db.id("01a27135-a67e-7000-8000-000000000012")
+    db.doc([
+        text.para([
+            "The pressed exhibit's card style: the variant-owned pressed chrome the picture paints (",
+            text.link(ui.button.mini.style.pressed()),
+            " / ",
+            text.link(ui.button.toggle.style.pressed()),
+            " on the button page)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.rect.style())
+    db.constraint(db.constraint.one())
+)
+
+demo.gallery.pressed.label(
+    db.id("01a27135-a67e-7000-8000-000000000013")
+    db.doc([
+        text.para([
+            "The pressed exhibit's label style: the family's pressed text style (",
+            text.link(ui.button.label.style.pressed()),
+            "), the inversion the grab paints beside the card."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.text.style())
+    db.constraint(db.constraint.one())
+)
+
+demo.gallery.pressed.text(
+    db.id("01a27135-a67e-7000-8000-000000000014")
+    db.doc([
+        text.para([
+            "The pressed exhibit's label string."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+
+demo.gallery.pressed.size(
+    db.id("01a27135-a67e-7000-8000-000000000015")
+    db.doc([
+        text.para([
+            "The pressed exhibit's card size: the variant's own band, so the picture sits at the preset's geometry."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(size())
+    db.constraint(db.constraint.one())
+)
+
 // The editors gallery's input exhibit (ADR-0103): the ui.input presets
 // applied stored-data -- the ADR-0102 demo.gallery.preset precedent -- so the
 // page depicts the variants themselves (the headline face, the body face, the
@@ -5719,7 +5828,7 @@ demo.board.gallery.button(
     db.schema(ui.morph())
     ui.morph.view(demo.doc())
     ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 248.0))
+    ui.morph.size(size(232.0, 296.0))
     ui.morph.parent(demo.board.gallery.button())
     ui.morph.value([
         text.heading(["db.command"])
@@ -5739,7 +5848,9 @@ demo.board.gallery.button(
             text.code("ui.button.mini"),
             " -- no ",
             text.code("ui.button.events()"),
-            " key, captureless and dithered."
+            " key, captureless and dithered. The pressed pictures below paint the grab-keyed chrome (",
+            text.link("adr/0139-pressed-chrome.md", ["ADR-0139"]),
+            ") -- the look a grabbed button paints, pressed winning outright in both toggle states."
         ])
     ])
 }
@@ -5815,6 +5926,30 @@ demo.board.gallery.button(
         ui.button.width() => 80.0
     })
     demo.gallery.preset.label("disabled")
+}
+
+{
+    db.id("01a27135-a67e-7000-8000-000000000016")
+    ui.morph.view(demo.gallery.pressed())
+    ui.morph.position(point(300.0, 288.0))
+    ui.morph.size(size(80.0, 22.0))
+    ui.morph.parent(demo.board.gallery.button())
+    demo.gallery.pressed.card(ui.button.mini.style.pressed())
+    demo.gallery.pressed.label(ui.button.label.style.pressed())
+    demo.gallery.pressed.text("pressed")
+    demo.gallery.pressed.size(size(80.0, 18.0))
+}
+
+{
+    db.id("01a27135-a67e-7000-8000-000000000017")
+    ui.morph.view(demo.gallery.pressed())
+    ui.morph.position(point(300.0, 320.0))
+    ui.morph.size(size(96.0, 22.0))
+    ui.morph.parent(demo.board.gallery.button())
+    demo.gallery.pressed.card(ui.button.toggle.style.pressed())
+    demo.gallery.pressed.label(ui.button.label.style.pressed())
+    demo.gallery.pressed.text("select")
+    demo.gallery.pressed.size(size(96.0, 18.0))
 }
 
 demo.board.gallery.doc(

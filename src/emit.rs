@@ -273,6 +273,23 @@ pub(crate) fn caret_of(m: &Machine, v: &Value, what: &str) -> Result<Caret, Stri
     })
 }
 
+/// The pressed chrome value (ADR-0139): `ui.press(card, label)` — the two
+/// style entities the compositor paints the pressed section's rect ops (the
+/// card) and text ops (the label) through while the live grab's pressed
+/// subject. The bundle rides the `ui.section.press` prop; absent = the
+/// section never paints pressed.
+pub(crate) fn press_of(
+    m: &Machine,
+    v: &Value,
+    what: &str,
+) -> Result<(uuid::Uuid, uuid::Uuid), String> {
+    let (id, items) = box_parts(v)?;
+    if id != ident_of(m, "ui.press")? || items.len() != 2 {
+        return Err(format!("{what}: expected a ui.press(card, label)"));
+    }
+    Ok((ref_id(&items[0], what)?, ref_id(&items[1], what)?))
+}
+
 /// The pixel dims value — the punned `bitmap.size(w, h)` box (ADR-0131; the
 /// canonical spelling) or the legacy two-int list the bare-attr data may
 /// still hold — `bitmap.size`, `pattern.size`.

@@ -11629,6 +11629,23 @@ ui.button.label.style.toggled(
     ui.style.text_color(color.background())
 )
 
+ui.button.label.style.pressed(
+    db.id("01a27135-a67e-7000-8000-000000000006")
+    db.doc([
+        text.para([
+            "The button presets' pressed label style: the headline face at 1× (16px), the background slot -- the label reading over the pressed card's foreground fill (",
+            text.link(ui.button.label.style.toggled()),
+            "'s sibling, the same inversion through the pressed recipe's own fill). One entity for the roster: the label style is family-shared, and pressed chrome is one recipe across it (",
+            text.link("adr/0139-pressed-chrome.md", ["ADR-0139"]),
+            ")."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face(font.headline.regular())
+    ui.style.font_size(16.0)
+    ui.style.text_color(color.background())
+)
+
 // Refs: adr/0102-button-presets.md (ADR-0102)
 ui.button.large(
     db.id("01a25223-5f58-74bd-bbfe-73dbd26373a1")
@@ -11647,7 +11664,13 @@ ui.button.large(
             text.code("ui.button.*"),
             " attrs over the rendered section, the height this preset's own. Disabled is absent ",
             text.code("ui.button.events()"),
-            ": no capture prop, the disabled chrome spelling it."
+            ": no capture prop, the disabled chrome spelling it. The enabled card stamps its pressed chrome (",
+            text.code("ui.section.press()"),
+            " over ",
+            text.link(ui.button.large.style.pressed()),
+            " and the family's pressed label) -- the live grab inverts it for the press's duration (",
+            text.link("adr/0139-pressed-chrome.md", ["ADR-0139"]),
+            ")."
         ])
     ])
     db.schema(ui.button.preset())
@@ -11661,6 +11684,7 @@ ui.button.large(
                 ui.section.position() => pos
                 ui.section.size() => size(w, h)
                 ui.section.capture() => events
+                ui.section.press() => ui.press(ui.button.large.style.pressed(), ui.button.label.style.pressed())
             }
             st = ui.button.large.style()
         else
@@ -11730,6 +11754,26 @@ ui.button.large.style.disabled(
     ui.style.stroke_pattern(ui.pattern.dither50())
 )
 
+ui.button.large.style.pressed(
+    db.id("01a27135-a67e-7000-8000-000000000003")
+    db.doc([
+        text.para([
+            "The large button preset's pressed chrome: the enabled card inverted through the foreground -- foreground fill, 1px foreground stroke, 9px rounded corners -- the recipe the live grab paints for the press's duration (",
+            text.link("adr/0139-pressed-chrome.md", ["ADR-0139"]),
+            "; the label inverts beside it through ",
+            text.link(ui.button.label.style.pressed()),
+            "). Restyling the press means editing this entity, not the view (",
+            text.link(ui.doc.style.body()),
+            "'s precedent)."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(1.0)
+    ui.style.fill_color(color.foreground())
+    ui.style.corner_radius([9.0, 9.0])
+)
+
 // Refs: browser.md § disabled-is-a-render-decision
 ui.button.toggled(
     db.id("01a2539c-3ec1-73d4-a13f-a324afdbc6d7")
@@ -11769,7 +11813,13 @@ ui.button.mini(
             text.code("ui.button.events()"),
             ": no capture prop, the ",
             text.link(ui.button.mini.style.disabled()),
-            " chrome spelling it."
+            " chrome spelling it. The enabled card stamps its pressed chrome (",
+            text.code("ui.section.press()"),
+            " over ",
+            text.link(ui.button.mini.style.pressed()),
+            " and the family's pressed label) -- the live grab inverts it for the press's duration (",
+            text.link("adr/0139-pressed-chrome.md", ["ADR-0139"]),
+            ")."
         ])
     ])
     db.schema(ui.button.preset())
@@ -11783,6 +11833,7 @@ ui.button.mini(
                 ui.section.position() => pos
                 ui.section.size() => size(w, h)
                 ui.section.capture() => events
+                ui.section.press() => ui.press(ui.button.mini.style.pressed(), ui.button.label.style.pressed())
             }
             st = ui.button.mini.style()
         else
@@ -11849,6 +11900,24 @@ ui.button.mini.style.disabled(
     ui.style.corner_radius([5.0, 5.0])
     ui.style.fill_color(color.background())
     ui.style.stroke_pattern(ui.pattern.dither50())
+)
+
+ui.button.mini.style.pressed(
+    db.id("01a27135-a67e-7000-8000-000000000004")
+    db.doc([
+        text.para([
+            "The small button preset's pressed chrome: the enabled card inverted through the foreground -- foreground fill, 1px foreground stroke, 6px rounded corners -- the recipe the live grab paints for the press's duration (",
+            text.link("adr/0139-pressed-chrome.md", ["ADR-0139"]),
+            "; ",
+            text.link(ui.button.large.style.pressed()),
+            "'s sibling at the mini band)."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(1.0)
+    ui.style.corner_radius([6.0, 6.0])
+    ui.style.fill_color(color.foreground())
 )
 
 ui.button.mini.style.togglable(
@@ -11941,7 +12010,9 @@ ui.button.preset(
             text.link(ui.button.tag()),
             " optional -- the dispatch name the click handler unifies against (ADR-0126) -- plus member-specific keys such as the toggle's ",
             text.link(ui.button.toggled()),
-            "), and the label string. The preset owns its height band and its chrome; the test attr pins the signature and the tree shape per member."
+            "), and the label string. The preset owns its height band and its chrome; the test attr pins the signature and the tree shape per member. The enabled branch stamps the section's pressed chrome (",
+            text.code("ui.section.press()"),
+            " over the variant-owned pressed styles, ADR-0139) -- the disabled branch stamps none (no capture, no press), and the toggle stamps it in both states."
         ])
     ])
     db.schema(db.schema())
@@ -11967,13 +12038,17 @@ ui.button.preset(
             , ui.section(props, kids) = tree
             , map.get(ok(ui.capture(kinds)), props, ui.section.capture())
             , test.eq({ui.event.click()}, kinds)
+            , map.get(ok(ui.press(_, _)), props, ui.section.press())
             , map.get(ok(size(w, _)), props, ui.section.size())
             , test.eq(80.0, w)
             , list.member(label_el, kids)
             , ui.text(_, "go") = label_el
         ]
         list.length(3, checked)
-        // disabled: absent events -- no capture prop, the card still builds
+        // disabled: absent events -- no capture prop, no press prop (the
+        // pressed rule is routing-scoped to click-capturing sections, so a
+        // stamp over a captureless card would be dead data), the card still
+        // builds
         apply([off, {
             ui.button.position() => point(0.0, 0.0)
             ui.button.width() => 80.0
@@ -11981,6 +12056,18 @@ ui.button.preset(
         ui.section(off_props, _) = off
         map.get(no_cap, off_props, ui.section.capture())
         test.eq(no_cap, fail())
+        map.get(no_press, off_props, ui.section.press())
+        test.eq(no_press, fail())
+        // the toggle: always capturing, always stamped -- pressed feedback
+        // exists in both its states (ADR-0139's precedence pin)
+        apply([tgl, {
+            ui.button.position() => point(0.0, 0.0)
+            ui.button.width() => 96.0
+        }, "select"], ui.button.toggle())
+        ui.section(tgl_props, _) = tgl
+        map.get(ok(ui.press(tcard, tlabel)), tgl_props, ui.section.press())
+        test.eq(ui.button.toggle.style.pressed(), tcard)
+        test.eq(ui.button.label.style.pressed(), tlabel)
     end
 )
 
@@ -12008,7 +12095,13 @@ ui.button.toggle(
             text.link(ui.button.label.style()),
             ". Restyling either state means editing these entities, not the view (",
             text.link(ui.doc.style.body()),
-            "'s precedent)."
+            "'s precedent). The card stamps its pressed chrome in both states (",
+            text.code("ui.section.press()"),
+            " over ",
+            text.link(ui.button.toggle.style.pressed()),
+            ") -- the toggle never disables and always captures, so its press feedback exists toggled and togglable alike, pressed winning outright for the grab's duration (",
+            text.link("adr/0139-pressed-chrome.md", ["ADR-0139"]),
+            ")."
         ])
     ])
     db.schema(ui.button.preset())
@@ -12029,6 +12122,7 @@ ui.button.toggle(
             ui.section.position() => pos
             ui.section.size() => size(w, h)
             ui.section.capture() => ui.capture({ui.event.click()})
+            ui.section.press() => ui.press(ui.button.toggle.style.pressed(), ui.button.label.style.pressed())
         }
         try map.get(ok(tag), params, ui.button.tag())
         then
@@ -12091,6 +12185,20 @@ ui.button.toggle.is_toggled(
         else toggled = fail()
         end
     end
+)
+
+ui.button.toggle.style.pressed(
+    db.id("01a27135-a67e-7000-8000-000000000005")
+    db.doc([
+        text.para([
+            "The toggle preset's pressed chrome: the card inverted through the foreground -- foreground fill, no stroke, 6px rounded corners, the marked card's shape at the pressed recipe's fill (",
+            text.link("adr/0139-pressed-chrome.md", ["ADR-0139"]),
+            "). Pressed wins outright over both resting states -- the toggle never disables and always captures, so its press feedback exists in both, and the grab's inversion is the one look either way (the precedence pin; the gallery depicts it). Restyling the press means editing this entity, not the view."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.corner_radius([6.0, 6.0])
+    ui.style.fill_color(color.foreground())
 )
 
 // Refs: adr/0102-button-presets.md (ADR-0102); adr/0079-view-local-layout.md (ADR-0079)
@@ -14574,6 +14682,35 @@ ui.primitive(
     db.schema(db.schema())
 )
 
+ui.press(
+    db.id("01a27135-a67e-7000-8000-000000000001")
+    db.doc([
+        text.para([
+            "The pressed chrome bundle: ",
+            text.code("ui.press(card, label)"),
+            " -- the two style entities the compositor paints a pressed section's draw ops through while the section is the live grab's pressed subject (",
+            text.link("adr/0139-pressed-chrome.md", ["ADR-0139"]),
+            "): every ",
+            text.code("ui.rect"),
+            " op in the card style, every ",
+            text.code("ui.text"),
+            " op in the label style. The bundle, not a single card style, because pressed is a two-paint recipe -- the inverted-foreground card and the label that reads over it -- and naming both keeps the substitution machinery-dumb: a paint-time style substitution keyed on op kind, no color algebra in the compositor (the ",
+            text.link(ui.caret()),
+            " prop's posture: an explicit value, not a rule the machinery guesses). Rides the element tree as the prop ",
+            text.code("ui.section.press() => ui.press(...)"),
+            "."
+        ])
+    ])
+    db.shape([ui.rect.style(), ui.text.style()])
+
+    test()::
+        p = ui.press(ui.button.mini.style.pressed(), ui.button.label.style.pressed())
+        ui.press(card, label) = p
+        test.ok(type.check(ui.rect.style(), card))
+        test.ok(type.check(ui.text.style(), label))
+    end
+)
+
 ui.rect(
     db.id("01a1f02b-1fe5-7088-a294-e292e79b093d")
     db.doc([
@@ -17001,6 +17138,24 @@ ui.section.caret(
     ])
     db.schema(db.attr())
     db.attr.type(ui.caret())
+    db.constraint(db.constraint.one())
+)
+
+ui.section.press(
+    db.id("01a27135-a67e-7000-8000-000000000002")
+    db.doc([
+        text.para([
+            "The pressed chrome of a ",
+            text.code("ui.section"),
+            " entity: a ",
+            text.code("ui.press(card, label)"),
+            " naming the style entities the compositor paints the section's draw ops with while the section is the live grab's pressed subject (",
+            text.link("adr/0139-pressed-chrome.md", ["ADR-0139"]),
+            ") -- the click retarget's own winner (ADR-0127), stamp-or-nothing. A section with no press attr never paints pressed; only capturing sections are ever reachable by the rule, so a stamp over a captureless section is dead data (the captureless-disabled posture). The declaration is paint-only scene state: pressedness itself is gesture state -- it lives between pointer.down and the release, never in a command, never in the log. The button presets stamp it through their variant-owned pressed styles; hover rides the same prop when it lands (7.7)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.press())
     db.constraint(db.constraint.one())
 )
 

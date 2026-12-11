@@ -94,6 +94,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         log.push(Message::Draw { section: 1, ops });
         log

@@ -191,6 +191,22 @@ pub struct Compositor {
     /// backing store.
     painted_outline: Option<raster::PlaneRect>,
     painted_ring: Option<raster::PlaneRect>,
+    /// The pressed chrome's painted band (ADR-0139, the overlay forms'
+    /// record posture): the subject's band as of the last `paint_delta`, so
+    /// a form erased or moved under a dirty region repaints exactly. The
+    /// full `paint` path never touches it.
+    painted_pressed: Option<raster::PlaneRect>,
+    /// The live pointer position (world coordinates, ADR-0139's subject
+    /// walk): the press granted it, grabbed moves update it, and the
+    /// pressed-subject walk reads it — the TrackControl posture, the hilite
+    /// following the cursor for the grab's duration. Gesture state, never
+    /// display state.
+    pointer: Point,
+    /// The pressed subject cache (ADR-0139): the section the last subject
+    /// resolution named, kept so press/move/release note exactly the
+    /// erase/paint bands on a subject change. The paint path re-resolves
+    /// fresh every time — the cache never feeds paint.
+    pressed_subject: Option<Id>,
     /// The last `paint_delta`'s framebuffer — the client-visible backing
     /// store. Absent until the first incremental paint; a canvas dimension
     /// change rebuilds it (whole-canvas dirty).
@@ -310,6 +326,13 @@ impl Compositor {
                 // receiver (ADR-0052 decisions 3 and 4)
                 if self.grab.is_some_and(|g| subtree.contains(&g)) {
                     self.grab = None;
+                    // The pressed form dies with the grab (ADR-0139): the
+                    // painted band erases, the cache clears.
+                    if self.pressed_subject.take().is_some() {
+                        if let Some(band) = self.painted_pressed.take() {
+                            self.note_dirty(band);
+                        }
+                    }
                 }
                 if self.focus.is_some_and(|f| subtree.contains(&f)) {
                     self.focus = None;
@@ -579,11 +602,17 @@ impl Compositor {
                     section: flat.id,
                     kind: EventKind::PointerDown(Point::new(world.x - frame.x, world.y - frame.y)),
                 });
+                // The pressed chrome's subject resolves at the press (ADR-0139):
+                // the walk reads the live pointer, so the cache updates here too.
+                self.pointer = world;
+                self.note_pressed();
                 Some(flat.id)
             }
             None => {
                 self.grab = None;
                 self.grab_edges = None;
+                self.pointer = world;
+                self.note_pressed();
                 None
             }
         }
@@ -628,9 +657,20 @@ impl Compositor {
                     kind: EventKind::PointerUp(Point::new(world.x - frame.x, world.y - frame.y)),
                 });
             }
+            self.pointer = world;
+            self.note_pressed();
             return;
         };
         self.grab = None;
+        // The pressed form dies with the grab (ADR-0139): the release ends
+        // the gesture — the hilite lifts exactly here, before any commit
+        // render, the classic TrackControl posture.
+        if self.pressed_subject.take().is_some() {
+            if let Some(band) = self.painted_pressed.take() {
+                self.note_dirty(band);
+            }
+        }
+        self.pointer = world;
         let flats = self.flatten();
         let Some(flat) = flats.iter().find(|f| f.id == grab) else {
             // the grabber is gone (DeleteSection clears the grab first —
@@ -781,21 +821,11 @@ impl Compositor {
     /// `flats` is the release's flatten, the walk the delivery already
     /// paid for; the release-time tree is what the scan reads.
     fn retarget_click(&self, flats: &[FlatSection], grabber: Id, world: Point) -> Id {
-        let in_subtree = |f: &FlatSection| {
-            let mut cur = Some(f.id);
-            while let Some(c) = cur {
-                if c == grabber {
-                    return true;
-                }
-                cur = flats.iter().find(|g| g.id == c).and_then(|g| g.parent);
-            }
-            false
-        };
         flats
             .iter()
             .rev()
             .find(|f| {
-                in_subtree(f)
+                subtree_holds(flats, f.id, grabber)
                     && f.ancestor_clip.contains(world.x, world.y)
                     && f.bounds.contains(world.x, world.y)
                     && self
@@ -805,6 +835,93 @@ impl Compositor {
             })
             .map(|f| f.id)
             .unwrap_or(grabber)
+    }
+
+    /// The pressed chrome's subject (ADR-0139): during a live grab, the
+    /// section a release at the current pointer position would click — the
+    /// retarget walk's own scan, minus the grabber fallback (a pointer
+    /// outside every candidate inverts nothing) — provided it stamps the
+    /// press prop. The subject is the live tree read at the live pointer:
+    /// moving off the stamped section un-inverts it, moving back re-inverts
+    /// it, the TrackControl posture; a grab that may commit a move (the
+    /// select-mode morph drag — the drag frame's `moved` opt-in) silences
+    /// the rule entirely, a press that begins a drag is not a click press.
+    /// `flats` is the caller's flatten, the walk the paint already paid for.
+    fn pressed_subject_with(&self, flats: &[FlatSection]) -> Option<Id> {
+        let grab = self.grab?;
+        if self.move_drag_frame_with(flats, grab).is_some() {
+            return None;
+        }
+        let target = flats
+            .iter()
+            .rev()
+            .find(|f| {
+                subtree_holds(flats, f.id, grab)
+                    && f.ancestor_clip.contains(self.pointer.x, self.pointer.y)
+                    && f.bounds.contains(self.pointer.x, self.pointer.y)
+                    && self
+                        .sections
+                        .get(&f.id)
+                        .is_some_and(|s| s.captures("ui.event.click"))
+            })?
+            .id;
+        self.sections
+            .get(&target)
+            .is_some_and(|s| s.pressed.is_some())
+            .then_some(target)
+    }
+
+    /// The pressed subject at the current cache state — the query the dirty
+    /// bookkeeping and the paint path share (each pays its own flatten,
+    /// quiet: the paint's own walk re-reports everything the flatten would
+    /// warn about, so the query would double every diagnostic).
+    fn pressed_subject(&mut self) -> Option<Id> {
+        let flats = self.flatten_quiet();
+        self.pressed_subject_with(&flats)
+    }
+
+    /// The flatten with its diagnostics suppressed: a caller that walks the
+    /// same tree afterward (the paint, the event paths' existing flattens)
+    /// re-reports every missing section and cycle itself, so this query's
+    /// flatten would only double the warnings.
+    fn flatten_quiet(&mut self) -> Vec<FlatSection> {
+        let before = self.warnings.len();
+        let flats = self.flatten();
+        self.warnings.truncate(before);
+        flats
+    }
+
+    /// The pressed subject's paint band, pan-aware (the paint translates
+    /// with any ancestor's provisional pan; the erase band must follow).
+    fn pressed_band(&self, id: Id) -> Option<raster::PlaneRect> {
+        let mut band = self.absolute_bounds(id)?;
+        let pan = self.gesture_pan_sum(id);
+        band.x0 += pan.x;
+        band.y0 += pan.y;
+        band.x1 += pan.x;
+        band.y1 += pan.y;
+        Some(band)
+    }
+
+    /// Re-resolves the pressed subject (ADR-0139), noting the erase and
+    /// paint bands when it changed — the TrackControl transition points:
+    /// press (the subject appears), grabbed move (it follows the pointer),
+    /// release (it dies with the grab). The erase band is the last paint's
+    /// record, so a subject that never painted erases nothing.
+    fn note_pressed(&mut self) {
+        let new = self.pressed_subject();
+        if new == self.pressed_subject {
+            return;
+        }
+        if let Some(band) = self.painted_pressed {
+            self.note_dirty(band);
+        }
+        if let Some(id) = new {
+            if let Some(band) = self.pressed_band(id) {
+                self.note_dirty(band);
+            }
+        }
+        self.pressed_subject = new;
     }
 
     /// Delivers a keyboard event to the focused section — iff it captures
@@ -936,14 +1053,22 @@ impl Compositor {
     /// inner section). None — no drag begins — otherwise.
     #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
     pub fn move_drag_frame(&mut self, id: Id) -> Option<Id> {
+        let flats = self.flatten();
+        self.move_drag_frame_with(&flats, id)
+    }
+
+    /// [`Self::move_drag_frame`] over a caller-supplied flatten — the walk
+    /// a paint or subject resolution shares (ADR-0139's decline reads it
+    /// beside its own subtree scan).
+    fn move_drag_frame_with(&self, flats: &[FlatSection], id: Id) -> Option<Id> {
         if self
             .sections
             .get(&id)
             .is_some_and(|s| s.captures("ui.event.moved"))
         {
-            return self.gesture_frame(id);
+            return self.drag_frame(flats, id);
         }
-        let frame = self.gesture_frame(id)?;
+        let frame = self.drag_frame(flats, id)?;
         self.sections
             .get(&frame)
             .is_some_and(|s| s.captures("ui.event.moved"))
@@ -1001,6 +1126,13 @@ impl Compositor {
         let Some(grab) = self.grab else {
             return;
         };
+        // The pressed chrome's live tracking (ADR-0139): the subject
+        // re-resolves at every grabbed move, regardless of the grabber's
+        // capture set — a click-only button's frame never asked for move
+        // deliveries, and the hilite still follows the cursor (the
+        // TrackControl posture). Capture-gated delivery is unchanged below.
+        self.pointer = world;
+        self.note_pressed();
         if !self
             .sections
             .get(&grab)
@@ -1387,6 +1519,7 @@ impl Compositor {
             self.dirty.clear();
             self.painted_outline = None;
             self.painted_ring = None;
+            self.painted_pressed = None;
         }
         if self.dirty.is_empty() && !self.dirty_all {
             return PaintDelta::default();
@@ -1405,6 +1538,7 @@ impl Compositor {
         let mut regions = self.dirty.clone();
         regions.extend(self.painted_outline);
         regions.extend(self.painted_ring);
+        regions.extend(self.painted_pressed);
         if let Some((id, off)) = self.gesture_outline {
             if let Some(band) = self.outline_band(id, off) {
                 regions.push(band);
@@ -1453,6 +1587,7 @@ impl Compositor {
         self.painted_ring = self
             .gesture_rect
             .and_then(|(id, rect)| self.ring_band(id, rect));
+        self.painted_pressed = self.pressed_subject.and_then(|id| self.pressed_band(id));
         let rects = if self.dirty_all {
             vec![DeviceRect {
                 x0: 0,
@@ -1502,6 +1637,15 @@ impl Compositor {
             .copied()
             .filter(|id| !children.contains(id))
             .collect();
+        // The pressed chrome's subject (ADR-0139), resolved once per paint:
+        // the live grab's retarget winner when it stamps the press prop —
+        // paint-time substitution on that section's own draw ops, the
+        // provisional-pan posture (ADR-0055): routing, hit-testing, and the
+        // authoritative scene untouched.
+        let pressed = {
+            let flats = self.flatten_quiet();
+            self.pressed_subject_with(&flats)
+        };
         for id in roots {
             self.paint_section(
                 &mut *fb,
@@ -1511,6 +1655,7 @@ impl Compositor {
                 scale,
                 visited,
                 restrict,
+                pressed,
             );
         }
         // The ring ghost (ADR-0074) paints after the scene: the overridden
@@ -1608,6 +1753,7 @@ impl Compositor {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn paint_section(
         &mut self,
         fb: &mut Framebuffer,
@@ -1617,6 +1763,7 @@ impl Compositor {
         scale: u32,
         visited: &mut HashSet<Id>,
         restrict: Option<raster::PlaneRect>,
+        pressed: Option<Id>,
     ) {
         let Some(section) = self.sections.get(&id).cloned() else {
             self.warnings.push(format!(
@@ -1671,6 +1818,20 @@ impl Compositor {
             clip.y1 = clip.y1.min(r.y1);
         }
         let focused = self.focus == Some(id);
+        // The pressed substitution (ADR-0139): while this section is the
+        // live grab's pressed subject, its own draw ops paint through the
+        // stamped chrome — every rect op in the pressed card style, every
+        // text op in the pressed label style, other kinds unchanged. The
+        // scene's op list is untouched (display state in the log is the
+        // resting paint); the substitution is the paint walk's, the
+        // provisional-pan posture — routing and hit-testing never see it,
+        // and the authoritative render the release prompts repaints the
+        // rest state exactly.
+        let chrome = if pressed == Some(id) {
+            section.pressed
+        } else {
+            None
+        };
         {
             let ops = self.ops.get(&id).cloned().unwrap_or_default();
             let mut painter = Painter {
@@ -1682,11 +1843,41 @@ impl Compositor {
                 warnings: &mut self.warnings,
             };
             for op in &ops {
-                painter.draw(op, &self.resources);
+                // The substitution is by op kind (ADR-0139): rect ops paint
+                // the pressed card, text ops the pressed label; lines and
+                // images paint their own styles.
+                let op = match (op, chrome) {
+                    (
+                        DrawOp::Rect {
+                            position,
+                            size,
+                            style: _,
+                        },
+                        Some(ch),
+                    ) => DrawOp::Rect {
+                        position: *position,
+                        size: *size,
+                        style: ch.card,
+                    },
+                    (
+                        DrawOp::Text {
+                            position,
+                            style: _,
+                            text,
+                        },
+                        Some(ch),
+                    ) => DrawOp::Text {
+                        position: *position,
+                        style: ch.label,
+                        text: text.clone(),
+                    },
+                    (op, _) => op.clone(),
+                };
+                painter.draw(&op, &self.resources);
             }
         }
         for child in &section.children {
-            self.paint_section(fb, *child, pos, clip, scale, visited, restrict);
+            self.paint_section(fb, *child, pos, clip, scale, visited, restrict, pressed);
         }
         // ADR-0053 decision 4: the focused section's caret — position from
         // the section's prop (scene state, in the log), visibility gated on
@@ -1741,6 +1932,21 @@ pub(crate) struct FlatSection {
 /// walk's skip test (ADR-0097).
 fn intersects(a: raster::PlaneRect, b: raster::PlaneRect) -> bool {
     a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
+}
+
+/// Whether `id` sits in `ancestor`'s subtree — the ancestor-chain walk the
+/// click retarget (ADR-0127) and the pressed subject (ADR-0139) share: the
+/// scan cannot escape the grab, so a release inside one morph can never
+/// click (or invert) another view's section.
+fn subtree_holds(flats: &[FlatSection], id: Id, ancestor: Id) -> bool {
+    let mut cur = Some(id);
+    while let Some(c) = cur {
+        if c == ancestor {
+            return true;
+        }
+        cur = flats.iter().find(|g| g.id == c).and_then(|g| g.parent);
+    }
+    false
 }
 
 /// The intersection clip: both rects' bounds joined — the painter only
@@ -1893,6 +2099,7 @@ fn fixture_log() -> Vec<Message> {
         children: vec![card],
         caret: None,
         tag: None,
+        pressed: None,
     }));
     log.push(Message::UpsertSection(Section {
         id: card,
@@ -1902,6 +2109,7 @@ fn fixture_log() -> Vec<Message> {
         children: vec![content],
         caret: None,
         tag: None,
+        pressed: None,
     }));
     log.push(Message::UpsertSection(Section {
         id: content,
@@ -1911,6 +2119,7 @@ fn fixture_log() -> Vec<Message> {
         children: vec![],
         caret: None,
         tag: None,
+        pressed: None,
     }));
     let body = "Mentaculus sends; the screen obeys.";
     let wrap_width = 112.0;
@@ -2058,6 +2267,7 @@ mod tests {
                 children: vec![CARD],
                 caret: None,
                 tag: None,
+                pressed: None,
             }),
         ];
         let mut comp = Compositor::new();
@@ -2076,6 +2286,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2113,6 +2324,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2145,6 +2357,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.scroll_commit(Point::new(12.0, 12.0), Point::new(10.0, 0.0), Some(CARD));
         assert_eq!(comp.take_events().len(), 1, "through to the plane");
@@ -2159,6 +2372,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.scroll_commit(Point::new(12.0, 12.0), Point::new(10.0, 0.0), Some(CARD));
         let evs = comp.take_events();
@@ -2192,6 +2406,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2271,6 +2486,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2362,6 +2578,7 @@ mod tests {
                 children: children.to_vec(),
                 caret: None,
                 tag: None,
+                pressed: None,
             };
         comp.apply(&Message::UpsertSection(sec(
             1,
@@ -2514,6 +2731,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2547,6 +2765,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         assert_eq!(
             comp.pointer_down(Point::new(18.0, 8.0)),
@@ -2639,6 +2858,7 @@ mod tests {
             children: vec![CARD, BADGE],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: CARD,
@@ -2648,6 +2868,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: BADGE,
@@ -2657,6 +2878,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2689,6 +2911,7 @@ mod tests {
             children: vec![BADGE],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2703,6 +2926,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::Draw {
             section: BADGE,
@@ -2730,6 +2954,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2746,6 +2971,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2768,6 +2994,7 @@ mod tests {
             children: vec![BADGE],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: BADGE,
@@ -2777,6 +3004,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2816,6 +3044,7 @@ mod tests {
             children: vec![99],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2850,6 +3079,7 @@ mod tests {
             children: vec![BADGE],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         // unknown id dropped; omitted child appended
         comp.apply(&Message::ReorderChildren {
@@ -2863,6 +3093,191 @@ mod tests {
             order: vec![],
         });
         assert_eq!(comp.take_warnings().len(), 1);
+    }
+
+    /// The pressed-chrome test scene (ADR-0139): a 20×20 screen (the
+    /// frame — it captures the press) with a 10×10 button child at (5, 5)
+    /// capturing the click. The button's resting card paints style 10 (the
+    /// RED fill) so the pressed substitution to style 11 (BLUE) reads as a
+    /// pixel flip; a text op rides so the label arm is exercised.
+    fn pressed_scene(pressed: Option<PressedChrome>, button_capture: &[&str]) -> Compositor {
+        let (mut comp, _) = setup(20.0);
+        comp.apply(&Message::UploadStyle(
+            20,
+            Style::Text(TextStyle {
+                font_face: 1,
+                font_size: 8.0,
+                font_style: vec![],
+                text_color: Color::Foreground,
+            }),
+        ));
+        // the frame captures the press (the union's stand-in): the button
+        // captures click-only, so a press on it grabs the frame — the
+        // ADR-0127 retarget case the pressed rule must track
+        comp.apply(&Message::UpsertSection(Section {
+            id: SCREEN,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(20.0, 20.0),
+            capture: vec!["ui.event.pointer.down".to_string()],
+            children: vec![2],
+            caret: None,
+            tag: None,
+            pressed: None,
+        }));
+        comp.apply(&Message::UpsertSection(Section {
+            id: 2,
+            position: Point::new(5.0, 5.0),
+            size: Size::new(10.0, 10.0),
+            capture: button_capture.iter().map(|s| s.to_string()).collect(),
+            children: vec![],
+            caret: None,
+            tag: None,
+            pressed,
+        }));
+        comp.apply(&Message::Draw {
+            section: 2,
+            ops: vec![
+                rect_op(10, 0.0, 0.0, 10.0, 10.0),
+                DrawOp::Text {
+                    position: Point::new(1.0, 1.0),
+                    style: 20,
+                    text: "x".to_string(),
+                },
+            ],
+        });
+        comp.paint_delta(Size::new(20.0, 20.0), 1);
+        comp
+    }
+
+    #[test]
+    fn the_pressed_button_inverts_while_grabbed_and_rests_at_release() {
+        let mut comp = pressed_scene(
+            Some(PressedChrome {
+                card: 11,
+                label: 20,
+            }),
+            &["ui.event.click"],
+        );
+        // rest: the card's own fill (RED) — the prop alone paints nothing
+        assert_eq!(red_vs_blue(comp.backing().unwrap()), (100, 0));
+        // press: the frame grabs (the button captures click-only, the press
+        // rides the subtree union), and the click retarget's winner is the
+        // stamped button — the card flips to the pressed fill
+        comp.pointer_down(Point::new(10.0, 10.0));
+        comp.paint_delta(Size::new(20.0, 20.0), 1);
+        assert_eq!(
+            red_vs_blue(comp.backing().unwrap()),
+            (0, 100),
+            "the grab paints the stamped button pressed"
+        );
+        // release: the form dies with the grab — the rest paint returns
+        comp.pointer_up(Point::new(10.0, 10.0));
+        comp.paint_delta(Size::new(20.0, 20.0), 1);
+        assert_eq!(red_vs_blue(comp.backing().unwrap()), (100, 0));
+    }
+
+    #[test]
+    fn the_pressed_hilite_follows_the_live_pointer() {
+        let mut comp = pressed_scene(
+            Some(PressedChrome {
+                card: 11,
+                label: 20,
+            }),
+            &["ui.event.click"],
+        );
+        comp.pointer_down(Point::new(10.0, 10.0));
+        comp.paint_delta(Size::new(20.0, 20.0), 1);
+        assert_eq!(red_vs_blue(comp.backing().unwrap()), (0, 100));
+        // a grabbed move off the stamped section un-inverts it — the frame
+        // still owns the stream, and the subject re-resolves at the pointer
+        comp.pointer_move(Point::new(2.0, 2.0));
+        comp.paint_delta(Size::new(20.0, 20.0), 1);
+        assert_eq!(
+            red_vs_blue(comp.backing().unwrap()),
+            (100, 0),
+            "off the section, the hilite lifts"
+        );
+        // back on, it returns; the TrackControl posture
+        comp.pointer_move(Point::new(10.0, 10.0));
+        comp.paint_delta(Size::new(20.0, 20.0), 1);
+        assert_eq!(red_vs_blue(comp.backing().unwrap()), (0, 100));
+    }
+
+    #[test]
+    fn a_plain_grab_paints_nothing_pressed() {
+        // no stamp anywhere: the grab routes, the paint never changes
+        let mut comp = pressed_scene(None, &["ui.event.click"]);
+        comp.pointer_down(Point::new(10.0, 10.0));
+        comp.paint_delta(Size::new(20.0, 20.0), 1);
+        assert!(comp.grab().is_some(), "the press still grabs");
+        assert_eq!(
+            red_vs_blue(comp.backing().unwrap()),
+            (100, 0),
+            "an unstamped scene paints no pressed form"
+        );
+    }
+
+    #[test]
+    fn a_press_stamp_without_click_capture_paints_nothing() {
+        // the stamp is dead data over a captureless section: the routing
+        // scope (the click retarget's winner) never reaches it — the
+        // captureless-disabled posture extended to the press
+        let mut comp = pressed_scene(
+            Some(PressedChrome {
+                card: 11,
+                label: 20,
+            }),
+            &[],
+        );
+        comp.pointer_down(Point::new(10.0, 10.0));
+        comp.paint_delta(Size::new(20.0, 20.0), 1);
+        assert_eq!(red_vs_blue(comp.backing().unwrap()), (100, 0));
+    }
+
+    #[test]
+    fn the_move_drag_silences_pressed() {
+        // a grab whose drag frame opts into `moved` — the select-mode morph
+        // drag — is not a click press: the pressed rule declines entirely,
+        // so dragging a morph never leaves its buttons inverted
+        let (mut comp, _) = setup(20.0);
+        comp.apply(&Message::UpsertSection(Section {
+            id: 2,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(20.0, 20.0),
+            capture: vec![
+                "ui.event.pointer.down".to_string(),
+                "ui.event.moved".to_string(),
+            ],
+            children: vec![3],
+            caret: None,
+            tag: None,
+            pressed: None,
+        }));
+        comp.apply(&Message::UpsertSection(Section {
+            id: 3,
+            position: Point::new(5.0, 5.0),
+            size: Size::new(10.0, 10.0),
+            capture: vec!["ui.event.click".to_string()],
+            children: vec![],
+            caret: None,
+            tag: None,
+            pressed: Some(PressedChrome {
+                card: 11,
+                label: 20,
+            }),
+        }));
+        comp.apply(&Message::Draw {
+            section: 3,
+            ops: vec![rect_op(10, 0.0, 0.0, 10.0, 10.0)],
+        });
+        comp.paint_delta(Size::new(20.0, 20.0), 1);
+        comp.pointer_down(Point::new(10.0, 10.0));
+        comp.paint_delta(Size::new(20.0, 20.0), 1);
+        assert_eq!(
+            red_vs_blue(comp.backing().unwrap()),
+            (100, 0),
+            "the move-drag grab paints no pressed form"
+        );
     }
 
     #[test]
@@ -2941,6 +3356,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2992,6 +3408,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         };
         comp.apply(&Message::UpsertSection(Section {
             id: 1,
@@ -3001,6 +3418,7 @@ mod tests {
             children: vec![2, 3],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::UpsertSection(section(
             2,
@@ -3063,6 +3481,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.pointer_down(Point::new(35.0, 35.0));
         assert_eq!(
@@ -3078,6 +3497,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.pointer_down(Point::new(35.0, 35.0));
         assert_eq!(
@@ -3099,6 +3519,7 @@ mod tests {
             children: vec![2],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: 2,
@@ -3108,6 +3529,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         // inside the child's bounds but outside the root's (the root covers
         // [10,30), half-open): clipped out — unpainted and unhit
@@ -3169,6 +3591,7 @@ mod tests {
             children: vec![2, 3, 4],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         let button = |id: Id, x: f64, y: f64, capture: bool, tag: Option<&str>| Section {
             id,
@@ -3182,6 +3605,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: tag.map(str::to_string),
+            pressed: None,
         };
         comp.apply(&Message::UpsertSection(button(
             2,
@@ -3410,6 +3834,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.pointer_move(Point::new(16.0, 16.0));
         assert_eq!(
@@ -3463,6 +3888,7 @@ mod tests {
             children: vec![2, 5],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         // the plane: the root's first child, capturing the pan opt-in
         comp.apply(&Message::UpsertSection(Section {
@@ -3473,6 +3899,7 @@ mod tests {
             children: vec![3],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         // the morph frame on the plane, carrying the subtree's capture union
         comp.apply(&Message::UpsertSection(Section {
@@ -3483,6 +3910,7 @@ mod tests {
             children: vec![4],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         // a field inside the frame, with its own capture set
         comp.apply(&Message::UpsertSection(Section {
@@ -3493,6 +3921,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         // a chrome frame beside the plane: a root child, its own frame
         comp.apply(&Message::UpsertSection(Section {
@@ -3503,6 +3932,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         // the field wins: the payload names the FRAME's coordinates
         comp.pointer_down(Point::new(115.0, 65.0));
@@ -3549,6 +3979,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         };
         comp.apply(&Message::UpsertSection(section.clone()));
         comp.apply(&Message::Draw {
@@ -3631,6 +4062,7 @@ mod tests {
                 height: 16.0,
             }),
             tag: None,
+            pressed: None,
         };
         comp.apply(&Message::UpsertSection(frame.clone()));
         let chrome = Section {
@@ -3641,6 +4073,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         };
         comp.apply(&Message::UpsertSection(chrome));
         comp.apply(&Message::Draw {
@@ -3731,6 +4164,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::Draw {
             section: BADGE,
@@ -3760,6 +4194,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         check_delta(&mut comp, canvas, "morph move");
 
@@ -3784,6 +4219,7 @@ mod tests {
             children: vec![CARD, BADGE],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         check_delta(&mut comp, canvas, "screen move");
 
@@ -3803,6 +4239,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::Draw {
             section: BADGE,
@@ -3833,6 +4270,7 @@ mod tests {
                 height: 8.0,
             }),
             tag: None,
+            pressed: None,
         }));
         comp.apply(&Message::SetFocus(Some(CARD)));
         check_delta(&mut comp, canvas, "focus + caret");
@@ -3861,6 +4299,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         check_delta(&mut comp, canvas, "section moved under live outline");
         comp.set_gesture_outline(CARD, Point::default());
@@ -3905,6 +4344,7 @@ mod tests {
             children: vec![],
             caret: None,
             tag: None,
+            pressed: None,
         }));
         let delta = comp.paint_delta(canvas, 3);
         assert!(!delta.rects.is_empty());

@@ -44,3 +44,5 @@ The gap is real but narrow: the machinery already tracks exactly the fact "which
 - `docs/WORKPLAN.md` — an unsequenced row recording the landed slices.
 - `docs/browser.md` — per slice 3 (the policy prose and the open question).
 - Workstream must not touch `bin/`, `docs/workstreams/README.md`, `docs/adr/RESERVED.md`, or other workstreams' charters.
+
+Status: merged into main on 2026-12-11.

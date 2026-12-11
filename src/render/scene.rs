@@ -354,6 +354,24 @@ pub struct Caret {
     pub height: f64,
 }
 
+/// The pressed chrome (ADR-0139): the two style resources the compositor
+/// paints a pressed section's draw ops with while the section is the live
+/// grab's pressed subject — every rect op in the card style, every text op in
+/// the label style (the substitution is by op kind, the recipe the press
+/// names). Display state rides the log as scene props (the caret's
+/// posture); *visibility* is gesture state — the compositor applies it
+/// paint-time only, keyed on the live grab, and it never routes, never
+/// hit-tests, and never enters a command or any other message.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct PressedChrome {
+    /// The pressed card style (a `ui.rect.style` resource) for the section's
+    /// rect ops.
+    pub card: Id,
+    /// The pressed label style (a `ui.text.style` resource) for the section's
+    /// text ops.
+    pub label: Id,
+}
+
 /// A `ui.section` scene node (ADR-0010 decision 2): position, size, capture
 /// set, ordered children (by id — the tree is by reference, not nesting, so a
 /// section is the unit of independent re-emission), and id.
@@ -372,6 +390,15 @@ pub struct Caret {
 /// `ui.section.tag` prop, the compositor never interprets it, and the click
 /// commit reports it on the event. Absent = untagged; not unique, the
 /// subtree scoping keeps collisions local (ADR-0126).
+///
+/// The pressed chrome (ADR-0139) is the section's opt-in to the grab-keyed
+/// styling rule: the emitter decodes it from the `ui.section.press` prop
+/// (a `ui.press(card, label)` naming the two style resources), and the
+/// compositor paints the section's own draw ops through it while the live
+/// grab's pressed subject — the click retarget's own winner — is this
+/// section. Absent = the section never paints pressed; only capturing
+/// sections are ever reachable by the rule, so a stamp without a capture
+/// set is dead data (the captureless-disabled posture).
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Section {
     pub id: Id,
@@ -391,6 +418,11 @@ pub struct Section {
     #[cfg_attr(not(test), allow(dead_code))]
     // read by the click commit (pointer_up); nothing else
     pub tag: Option<String>,
+    /// The pressed chrome (ADR-0139): the card/label styles the live grab's
+    /// pressed subject paints through. `serde(default)` so persisted logs
+    /// from before the field replay as all-unstamped.
+    #[serde(default)]
+    pub pressed: Option<PressedChrome>,
 }
 
 impl Section {

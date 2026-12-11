@@ -66,12 +66,12 @@
 
 use crate::emit::{
     box_parts, capture_of, caret_of, color_of, dims2, float_of, floats2, ident_of, int_of, list_of,
-    one, point_of, prop, ref_id, require, size_of, string_of,
+    one, point_of, press_of, prop, ref_id, require, size_of, string_of,
 };
 use crate::interp::machine::Machine;
 use crate::render::scene::{
     Bitmap, BitmapEncoding, Caret, Color, DrawOp, FaceGlyph, FaceRes, Id, LineStyle, Message,
-    Pattern, Point, RectStyle, Section, Size, Style, TextStyle, Theme,
+    Pattern, Point, PressedChrome, RectStyle, Section, Size, Style, TextStyle, Theme,
 };
 use crate::value::Value;
 use std::collections::HashMap;
@@ -274,6 +274,26 @@ impl ShadowOp {
     }
 }
 
+/// A section's pressed chrome (ADR-0139), unresolved form of
+/// [`PressedChrome`]: the card and label styles are entity refs here,
+/// protocol ids in the upsert — the same shape the draw ops' styles ride,
+/// so the pressed styles upload at reference like every referenced
+/// resource and re-upload on edit through the tracked refresh.
+#[derive(Clone, Debug)]
+pub(crate) struct ShadowPress {
+    pub(crate) card: ShadowRes,
+    pub(crate) label: ShadowRes,
+}
+
+impl PartialEq for ShadowPress {
+    /// Content equality through the resources (entity-ref identity is
+    /// [`ShadowRes`]'s own comparison — an edited pressed style re-uploads
+    /// through the refresh without touching the section that names it).
+    fn eq(&self, other: &Self) -> bool {
+        self.card == other.card && self.label == other.label
+    }
+}
+
 /// A `ui.section` node, resolved. `id` is the protocol id the last emission
 /// assigned (0 while unassigned — resolution is anonymous, the walk
 /// assigns); it is excluded from every content comparison.
@@ -289,6 +309,10 @@ pub(crate) struct ShadowSection {
     /// The section's tag (ADR-0126): protocol-final content like the
     /// caret — a tag-only change is one upsert. Absent = untagged.
     pub(crate) tag: Option<String>,
+    /// The section's pressed chrome (ADR-0139): the unresolved card/label
+    /// style pair — a press-only change is one upsert, like the tag.
+    /// Absent = the section never paints pressed.
+    pub(crate) press: Option<ShadowPress>,
     /// Root-only (`ui.section.theme`): resolved slots; refreshed like any
     /// resource, riding `SetTheme`.
     pub(crate) theme: Option<ShadowRes>,
@@ -472,6 +496,21 @@ impl<'m> Resolver<'m> {
             Some(v) => Some(string_of(&v, "ui.section.tag")?),
             None => None,
         };
+        // ADR-0139: the section's pressed chrome rides the props as
+        // ui.section.press — a ui.press(card, label) naming the style
+        // entities the compositor paints the section's rect and text ops
+        // through while the live grab's pressed subject. Absent = the
+        // section never paints pressed, the default.
+        let press = match prop(m, &props, "ui.section.press")? {
+            Some(v) => {
+                let (card, label) = press_of(m, &v, "ui.section.press")?;
+                Some(ShadowPress {
+                    card: self.style(card)?,
+                    label: self.style(label)?,
+                })
+            }
+            None => None,
+        };
         let children = list_of(&items[1], "ui.section children")?;
         let mut out = ShadowSection {
             id: 0,
@@ -480,6 +519,7 @@ impl<'m> Resolver<'m> {
             capture,
             caret,
             tag,
+            press,
             theme: None,
             children: Vec::with_capacity(children.len()),
         };
@@ -1163,11 +1203,21 @@ impl<'a> Walk<'a> {
                     || new.capture != p.capture
                     || new.caret != p.caret
                     || new.tag != p.tag
+                    || new.press != p.press
             }
             None => true,
         };
         let set_changed = !dropped.is_empty() || new_ids.len() > prev_secs.len();
         if own_changed || set_changed {
+            // The pressed chrome's protocol ids resolve here, at the upsert:
+            // id_of refreshes through the tracked resources, so the pressed
+            // styles upload at reference exactly like the draw ops' styles
+            // (an edited pressed style re-uploads without redrawing the
+            // section that names it).
+            let pressed = new.press.as_ref().map(|p| PressedChrome {
+                card: self.id_of(&p.card),
+                label: self.id_of(&p.label),
+            });
             self.msgs.push(Message::UpsertSection(Section {
                 id: new.id,
                 position: new.position,
@@ -1176,6 +1226,7 @@ impl<'a> Walk<'a> {
                 children: new_ids.clone(),
                 caret: new.caret,
                 tag: new.tag.clone(),
+                pressed,
             }));
         } else if reorder {
             self.msgs.push(Message::ReorderChildren {
@@ -1856,6 +1907,75 @@ mod tests {
         let delta = rec.reconcile(&m, &b).expect("delta");
         assert_eq!(shape(&delta), vec![("upsert", 2)]);
         assert_paint_equal(&[first, delta].concat(), &fresh_b);
+    }
+
+    #[test]
+    fn pressed_chrome_rides_the_props_and_diffs() {
+        let m = demo_machine();
+        let stamped = |card: &str| -> Value {
+            section(
+                &m,
+                props(
+                    &m,
+                    vec![
+                        (key(&m, "ui.section.position"), pos(&m, 4.0, 20.0)),
+                        (key(&m, "ui.section.size"), size(&m, 40.0, 30.0)),
+                        (
+                            key(&m, "ui.section.press"),
+                            Value::box_(
+                                ident_of(&m, "ui.press").expect("defined"),
+                                vec![key(&m, card), key(&m, "demo.style.body")],
+                            ),
+                        ),
+                    ],
+                ),
+                vec![text(&m, 1.0, 1.0, "a")],
+            )
+        };
+        let plain = || -> Value {
+            section(
+                &m,
+                props(
+                    &m,
+                    vec![
+                        (key(&m, "ui.section.position"), pos(&m, 4.0, 20.0)),
+                        (key(&m, "ui.section.size"), size(&m, 40.0, 30.0)),
+                    ],
+                ),
+                vec![text(&m, 1.0, 1.0, "a")],
+            )
+        };
+        let a = tree(&m, vec![stamped("demo.style.card")]);
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &a).expect("first emission");
+        // the bundle decoded onto the protocol section: the card and label
+        // styles resolved to protocol ids (uploaded at reference, like the
+        // draw ops' styles)
+        let child = first
+            .iter()
+            .find_map(|msg| match msg {
+                Message::UpsertSection(s) if s.id == 2 => Some(s),
+                _ => None,
+            })
+            .expect("the child section is emitted");
+        let chrome = child.pressed.expect("the press prop rides");
+        assert_ne!(chrome.card, 0);
+        assert_ne!(chrome.label, 0);
+        assert_ne!(chrome.card, chrome.label);
+        // a press-only change is an own-props change: one upsert, the op
+        // list untouched — and the equivalence criterion holds through it
+        let b = tree(&m, vec![stamped("demo.style.panel")]);
+        let fresh_b = emit_fresh(&m, &b).expect("fresh");
+        let delta = rec.reconcile(&m, &b).expect("delta");
+        // the newly-referenced pressed card style uploads beside the upsert
+        assert_eq!(shape(&delta), vec![("upload_style", 100), ("upsert", 2)]);
+        assert_paint_equal(&[first.clone(), delta].concat(), &fresh_b);
+        // the stamp lifting is the same shape: one upsert, pressed None
+        let c = tree(&m, vec![plain()]);
+        let fresh_c = emit_fresh(&m, &c).expect("fresh");
+        let delta = rec.reconcile(&m, &c).expect("delta");
+        assert_eq!(shape(&delta), vec![("upsert", 2)]);
+        assert_paint_equal(&[first.clone(), delta].concat(), &fresh_c);
     }
 
     #[test]

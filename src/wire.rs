@@ -142,6 +142,7 @@ mod tests {
                 children: vec![child],
                 caret: None,
                 tag: None,
+                pressed: None,
             }),
             Message::UpsertSection(Section {
                 id: child,
@@ -158,6 +159,7 @@ mod tests {
                     height: 8.0,
                 }),
                 tag: Some("home".to_string()),
+                pressed: Some(crate::render::scene::PressedChrome { card: 8, label: 9 }),
             }),
             Message::ReorderChildren {
                 parent: 1,

@@ -259,7 +259,16 @@ fn demo_definitions_fresh(m: &Machine) -> bool {
     // forever). Any read failure counts stale — the load path re-lands,
     // which is also the honest answer for a log the probe cannot
     // understand.
-    id(m, "demo.form.bitmap").is_ok()
+    if id(m, "demo.form.bitmap").is_err() {
+        return false;
+    }
+    // ADR-0139's pressed chrome: the stored demo must carry the button
+    // gallery's pressed exhibits — a log seeded before them re-lands the
+    // demo definitions once (the button page would otherwise keep painting
+    // five exhibits forever). Any read failure counts stale — the load
+    // path re-lands, which is also the honest answer for a log the probe
+    // cannot understand.
+    id(m, "demo.gallery.pressed").is_ok()
 }
 
 pub fn load_demo_text(m: &mut Machine, text: &str, force: bool) -> Result<bool, String> {
