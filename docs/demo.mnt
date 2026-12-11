@@ -3124,11 +3124,17 @@ ui.screen.root(
     ui.screen.theme(demo.theme.classic())
     ui.screen.board(demo.board())
     ui.screen.history([[demo.board()], 0])
-    test.screenshot("docs/screenshots/demo-dark.png")
-    test.setup("docs/screenshots/demo-dark.png", carrier)::
-        ui.view.complete(full, ui.screen.set_theme(demo.theme.dark()), db.command.batch(), carrier)
-        db.command.execute(_, full)
-    end
+    test.screenshot("docs/screenshots/ui.screen.root.png")
+)
+
+ui.screen.root.dark(
+    db.id("01a26d2a-0000-7000-8000-0000000000a1")
+    ui.screen.size(size(480.0, 280.0))
+    ui.screen.origin(point(0.0, 0.0))
+    ui.screen.theme(demo.theme.dark())
+    ui.screen.board(demo.board())
+    ui.screen.history([[demo.board()], 0])
+    test.screenshot("docs/screenshots/ui.screen.root.dark.png")
 )
 
 demo.board(
@@ -3886,7 +3892,7 @@ demo.board_morphs.query(
 demo.morph.graphics.gallery(
     db.id("01a22e1e-620a-71c2-9aed-13552f72e405")
     db.schema(ui.morph())
-    test.screenshot("docs/screenshots/demo.png")
+    test.screenshot("docs/screenshots/demo.morph.graphics.gallery.png")
     ui.morph.view(demo.gallery())
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(200.0, 160.0))
@@ -3973,6 +3979,23 @@ demo.morph.chrome(
     ui.morph.position(point(336.0, 8.0))
     ui.morph.size(size(136.0, 262.0))
     ui.morph.parent(ui.screen.root())
+    ui.morph.value("inspector")
+    demo.inspector.home(demo.board())
+)
+
+// The dark root's inspector: the root singleton's chrome, re-parented --
+// the dark golden depicts the whole dark screen, chrome pane included.
+// The screen is the dark root (the inspector's render finds it through
+// its own ui.morph.parent), so the pane resolves every color slot against
+// demo.theme.dark(). Not interactive -- the driver presents the root
+// singleton; this morph presents for the golden alone.
+demo.morph.chrome.dark(
+    db.id("01a26d2a-0000-7000-8000-0000000000a2")
+    db.schema(ui.morph())
+    ui.morph.view(demo.inspector())
+    ui.morph.position(point(336.0, 8.0))
+    ui.morph.size(size(136.0, 262.0))
+    ui.morph.parent(ui.screen.root.dark())
     ui.morph.value("inspector")
     demo.inspector.home(demo.board())
 )
@@ -4160,7 +4183,7 @@ demo.board.gallery.button(
     db.id("01a2378e-0000-7000-8000-0000000000a1")
     db.schema(ui.board())
     demo.board.label("buttons")
-    test.screenshot("docs/screenshots/gallery/button.png")
+    test.screenshot("docs/screenshots/demo.board.gallery.button.png")
 )
 
 {
@@ -4270,7 +4293,7 @@ demo.board.gallery.doc(
     db.id("01a2378f-0000-7000-8000-0000000000a1")
     db.schema(ui.board())
     demo.board.label("docs")
-    test.screenshot("docs/screenshots/gallery/doc.png")
+    test.screenshot("docs/screenshots/demo.board.gallery.doc.png")
 )
 
 {
@@ -4358,7 +4381,7 @@ demo.board.gallery.query(
     db.id("01a2378f-0000-7000-8000-0000000000a2")
     db.schema(ui.board())
     demo.board.label("queries")
-    test.screenshot("docs/screenshots/gallery/query.png")
+    test.screenshot("docs/screenshots/demo.board.gallery.query.png")
 )
 
 {
@@ -4439,7 +4462,7 @@ demo.board.gallery.source(
     db.id("01a2378f-0000-7000-8000-0000000000a3")
     db.schema(ui.board())
     demo.board.label("sources")
-    test.screenshot("docs/screenshots/gallery/source.png")
+    test.screenshot("docs/screenshots/demo.board.gallery.source.png")
 )
 
 {
@@ -4481,7 +4504,7 @@ demo.board.gallery.repl(
     db.id("01a2378f-0000-7000-8000-0000000000a4")
     db.schema(ui.board())
     demo.board.label("repl")
-    test.screenshot("docs/screenshots/gallery/repl.png")
+    test.screenshot("docs/screenshots/demo.board.gallery.repl.png")
 )
 
 {
@@ -4652,7 +4675,7 @@ demo.board.gallery.views(
     db.id("01a23791-0000-7000-8000-0000000000a1")
     db.schema(ui.board())
     demo.board.label("views")
-    test.screenshot("docs/screenshots/gallery/views.png")
+    test.screenshot("docs/screenshots/demo.board.gallery.views.png")
 )
 
 {
@@ -4795,7 +4818,7 @@ demo.board.gallery.test(
     db.id("01a23f14-56ac-7537-adc3-d4b05886afbc")
     db.schema(ui.board())
     demo.board.label("tests")
-    test.screenshot("docs/screenshots/gallery/test.png")
+    test.screenshot("docs/screenshots/demo.board.gallery.test.png")
 )
 
 {
@@ -4837,7 +4860,7 @@ demo.board.gallery.editors(
     db.id("01a2400a-0000-7000-8000-0000000000f0")
     db.schema(ui.board())
     demo.board.label("editors")
-    test.screenshot("docs/screenshots/gallery/editors.png")
+    test.screenshot("docs/screenshots/demo.board.gallery.editors.png")
 )
 
 demo.editors.specimen(
@@ -4963,7 +4986,7 @@ demo.board.gallery.value(
     db.id("01a2416c-8708-76d5-9224-13985cdaffbb")
     db.schema(ui.board())
     demo.board.label("values")
-    test.screenshot("docs/screenshots/gallery/value.png")
+    test.screenshot("docs/screenshots/demo.board.gallery.value.png")
 )
 
 {
@@ -5616,14 +5639,14 @@ demo.board.gallery.embeds(
     db.id("01a257a1-0000-7000-8000-0000000000e1")
     db.schema(ui.board())
     demo.board.label("embeds")
-    test.screenshot("docs/screenshots/gallery/embeds.png")
+    test.screenshot("docs/screenshots/demo.board.gallery.embeds.png")
 )
 
 demo.board.gallery.embeds.pan(
     db.id("01a257a1-0000-7000-8000-0000000000e2")
     db.schema(ui.board())
     demo.board.label("embeds pan")
-    test.screenshot("docs/screenshots/gallery/embed-pan.png")
+    test.screenshot("docs/screenshots/demo.board.gallery.embeds.pan.png")
 )
 
 {
@@ -5700,7 +5723,7 @@ demo.board.gallery.bitmap(
     db.id("01a242d3-9644-7151-9726-f0996a147e82")
     db.schema(ui.board())
     demo.board.label("bitmaps")
-    test.screenshot("docs/screenshots/gallery/bitmap.png")
+    test.screenshot("docs/screenshots/demo.board.gallery.bitmap.png")
 )
 
 {
@@ -5781,7 +5804,7 @@ demo.board.gallery.pretty(
     db.id("01a243de-bed2-73ee-845e-564c943b25f3")
     db.schema(ui.board())
     demo.board.label("pretty")
-    test.screenshot("docs/screenshots/gallery/pretty.png")
+    test.screenshot("docs/screenshots/demo.board.gallery.pretty.png")
 )
 
 {
@@ -5889,7 +5912,7 @@ demo.board.gallery.font(
     db.id("01a24661-5df6-72dd-8e0f-90322b7a3c89")
     db.schema(ui.board())
     demo.board.label("fonts")
-    test.screenshot("docs/screenshots/gallery/font.png")
+    test.screenshot("docs/screenshots/demo.board.gallery.font.png")
 )
 
 demo.morph.gallery.font.caption(

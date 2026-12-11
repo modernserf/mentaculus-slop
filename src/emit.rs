@@ -18,13 +18,16 @@
 //!
 //! The manifest is the `test.screenshot` datoms: an entity carrying the
 //! attr is one golden screenshot — the value is the repository-relative
-//! path its rendered bytes are blessed at. Three carriers: a demo morph
+//! path its rendered bytes are blessed at (the demo blesses at
+//! `docs/screenshots/<carrier ident>.png`). Three carriers: a demo morph
 //! whose view renders in isolation (the view invocation's tree in a root
 //! section at the morph's size, themed from the screen singleton — the
 //! frameless frame content), a gallery board presented and rendered
 //! through the driver assembly path with the chrome suppressed (the board
-//! page alone — ADR-0065), or the screen singleton rendered whole (chrome
-//! and presented board both, at the stored viewport). The runner scans the
+//! page alone — ADR-0065), or a screen entity rendered whole (chrome and
+//! presented board both, at the stored viewport — the `ui.screen.root`
+//! singleton, or an alternate screen such as `ui.screen.root.dark`, the
+//! dark-theme carrier). The runner scans the
 //! datoms, renders each carrier, emits the tree, paints at the pinned
 //! golden scale, and byte-compares against the tracked file under
 //! `docs/screenshots/`.
@@ -89,8 +92,8 @@ pub struct Golden {
 /// Scans the `test.screenshot` datoms for the manifest: an entity carrying
 /// the attr is one golden — the value is the repository-relative path; the
 /// carrier is a demo morph rendered in isolation, a gallery board rendered
-/// through the driver assembly path ([`Carrier::Board`]), or the screen
-/// singleton rendered whole ([`Carrier::Screen`]). Sorted by path so the
+/// through the driver assembly path ([`Carrier::Board`]), or a screen entity
+/// rendered whole ([`Carrier::Screen`]). Sorted by path so the
 /// report order and the eyeball render's pick are stable regardless of
 /// entity-id order.
 pub fn manifest(m: &mut Machine) -> Result<Vec<Golden>, String> {
@@ -610,10 +613,10 @@ pub fn render_eyeball(path: &str) -> Result<(), String> {
 pub(crate) mod expect {
     use super::*;
 
-    /// The screen singleton's theme entity — the palette every render
-    /// resolves its color slots against (ADR-0100).
-    pub(crate) fn screen_theme(m: &Machine) -> uuid::Uuid {
-        let screen = ident_of(m, "ui.screen.root").expect("ui.screen.root ident");
+    /// A screen entity's theme — the palette its render resolves color
+    /// slots against (ADR-0100). The singleton or an alternate screen
+    /// (`ui.screen.root.dark`).
+    pub(crate) fn screen_theme(m: &Machine, screen: uuid::Uuid) -> uuid::Uuid {
         let attr = ident_of(m, "ui.screen.theme").expect("ui.screen.theme ident");
         m.checkout
             .attr_values(screen, attr)
@@ -709,22 +712,23 @@ mod tests {
         assert_eq!(
             goldens.iter().map(|g| g.path.as_str()).collect::<Vec<_>>(),
             vec![
-                "docs/screenshots/demo-dark.png",
-                "docs/screenshots/demo.png",
-                "docs/screenshots/gallery/bitmap.png",
-                "docs/screenshots/gallery/button.png",
-                "docs/screenshots/gallery/doc.png",
-                "docs/screenshots/gallery/editors.png",
-                "docs/screenshots/gallery/embed-pan.png",
-                "docs/screenshots/gallery/embeds.png",
-                "docs/screenshots/gallery/font.png",
-                "docs/screenshots/gallery/pretty.png",
-                "docs/screenshots/gallery/query.png",
-                "docs/screenshots/gallery/repl.png",
-                "docs/screenshots/gallery/source.png",
-                "docs/screenshots/gallery/test.png",
-                "docs/screenshots/gallery/value.png",
-                "docs/screenshots/gallery/views.png"
+                "docs/screenshots/demo.board.gallery.bitmap.png",
+                "docs/screenshots/demo.board.gallery.button.png",
+                "docs/screenshots/demo.board.gallery.doc.png",
+                "docs/screenshots/demo.board.gallery.editors.png",
+                "docs/screenshots/demo.board.gallery.embeds.pan.png",
+                "docs/screenshots/demo.board.gallery.embeds.png",
+                "docs/screenshots/demo.board.gallery.font.png",
+                "docs/screenshots/demo.board.gallery.pretty.png",
+                "docs/screenshots/demo.board.gallery.query.png",
+                "docs/screenshots/demo.board.gallery.repl.png",
+                "docs/screenshots/demo.board.gallery.source.png",
+                "docs/screenshots/demo.board.gallery.test.png",
+                "docs/screenshots/demo.board.gallery.value.png",
+                "docs/screenshots/demo.board.gallery.views.png",
+                "docs/screenshots/demo.morph.graphics.gallery.png",
+                "docs/screenshots/ui.screen.root.dark.png",
+                "docs/screenshots/ui.screen.root.png"
             ]
         );
         // each carrier is the named entity, with the right kind: the card
@@ -733,8 +737,6 @@ mod tests {
         // boards (ADR-0065; the pretty board ADR-0077's, the font board
         // ADR-0078's)
         let names = [
-            ("ui.screen.root", Carrier::Screen),
-            ("demo.morph.graphics.gallery", Carrier::Morph),
             ("demo.board.gallery.bitmap", Carrier::Board),
             ("demo.board.gallery.button", Carrier::Board),
             ("demo.board.gallery.doc", Carrier::Board),
@@ -749,6 +751,9 @@ mod tests {
             ("demo.board.gallery.test", Carrier::Board),
             ("demo.board.gallery.value", Carrier::Board),
             ("demo.board.gallery.views", Carrier::Board),
+            ("demo.morph.graphics.gallery", Carrier::Morph),
+            ("ui.screen.root.dark", Carrier::Screen),
+            ("ui.screen.root", Carrier::Screen),
         ];
         assert_eq!(goldens.len(), names.len());
         for (golden, (name, kind)) in goldens.iter().zip(names) {
@@ -800,57 +805,71 @@ mod tests {
 
     #[test]
     fn screen_carriers_render_the_whole_screen() {
-        // the screen singleton is the manifest's screen carrier (ADR-0065's
-        // kind, ADR-0101's first instance): the discriminator is
-        // ui.screen.size — a screen attr no morph or board carries — and
-        // the render is the full driver screen, chrome and presented board
-        // both, the canvas the stored viewport, with the carrier's setup
-        // clause applied first (the dark theme — the golden's reason for
-        // existing)
+        // the manifest's screen carriers (ADR-0065's kind): the root
+        // singleton and the dark root — the discriminator is
+        // ui.screen.size, a screen attr no morph or board carries — and
+        // each render is the whole screen at the stored viewport, the
+        // canvas the stored ui.screen.size, the backdrop the stored
+        // theme's background slot. The dark theme is stored data
+        // (`ui.screen.root.dark`, the root's data with the dark theme) —
+        // no setup clause flips it, the golden renders what is stored
         let mut m = demo_machine();
-        let screen = ident_of(&m, "ui.screen.root").expect("ui.screen.root ident");
-        let golden = manifest(&mut m)
-            .expect("manifest solves")
-            .into_iter()
-            .find(|g| g.scene == screen)
-            .expect("the screen carrier is scanned");
-        assert_eq!(golden.carrier, Carrier::Screen);
-        assert_eq!(golden.path, "docs/screenshots/demo-dark.png");
-        let (msgs, root, diagnostics) = golden_scene(&golden).expect("the screen renders");
-        assert!(
-            diagnostics.is_empty(),
-            "screen render diagnostics: {diagnostics:?}"
-        );
-        let mut comp = Compositor::new();
-        comp.apply_log(&msgs);
-        let canvas = comp.section(root).expect("the root survives").size;
-        let (vw, vh) = expect::morph_geometry(&m, screen, "ui.screen.size");
-        assert_eq!(
-            (canvas.w, canvas.h),
-            (vw, vh),
-            "the canvas is the stored ui.screen.size, not the board extent"
-        );
-        // the whole screen: plane, the inspector's shadow, its frame
-        assert_eq!(
-            comp.section(root).expect("root section").children.len(),
-            3,
-            "plane, chrome shadow, chrome frame"
-        );
-        comp.paint(canvas, GOLDEN_SCALE);
-        assert!(comp.take_warnings().is_empty(), "no compositor warnings");
-        // the setup ran: the backdrop is the setup theme's background slot
-        // (an exposed device pixel in the viewport's top-left — no morph, no
-        // chrome, backdrop only). The expected color is read from the same
-        // setup-applied session the render ran on, not transcribed here.
-        let mut session = demo_machine();
-        run_setups(&mut session, &golden).expect("the setups re-apply");
-        let bg = expect::theme_slot(&session, expect::screen_theme(&session), "color.background");
-        let fb = comp.paint(canvas, GOLDEN_SCALE);
-        assert_eq!(
-            fb.pixel(2, 2),
-            Some([bg.r, bg.g, bg.b, (bg.a * 255.0).round() as u8]),
-            "the setup flipped the screen's theme before the render"
-        );
+        let root = ident_of(&m, "ui.screen.root").expect("ui.screen.root ident");
+        let dark = ident_of(&m, "ui.screen.root.dark").expect("ui.screen.root.dark ident");
+        // the root singleton presents the inspector chrome (plane, the
+        // inspector's shadow, its frame); the dark root presents its own
+        // inspector (`demo.morph.chrome.dark`, the chrome re-parented), so
+        // both goldens are the whole screen — chrome and board — under
+        // their stored themes
+        for (screen, name, children) in [
+            (root, "ui.screen.root", 3),
+            (dark, "ui.screen.root.dark", 3),
+        ] {
+            let golden = manifest(&mut m)
+                .expect("manifest solves")
+                .into_iter()
+                .find(|g| g.scene == screen)
+                .expect("the screen carrier is scanned");
+            assert_eq!(golden.carrier, Carrier::Screen);
+            assert_eq!(golden.path, format!("docs/screenshots/{name}.png"));
+            let (msgs, root_section, diagnostics) =
+                golden_scene(&golden).expect("the screen renders");
+            assert!(
+                diagnostics.is_empty(),
+                "screen render diagnostics: {diagnostics:?}"
+            );
+            let mut comp = Compositor::new();
+            comp.apply_log(&msgs);
+            let canvas = comp.section(root_section).expect("the root survives").size;
+            let (vw, vh) = expect::morph_geometry(&m, screen, "ui.screen.size");
+            assert_eq!(
+                (canvas.w, canvas.h),
+                (vw, vh),
+                "the canvas is the stored ui.screen.size, not the board extent"
+            );
+            assert_eq!(
+                comp.section(root_section)
+                    .expect("root section")
+                    .children
+                    .len(),
+                children,
+                "{name}: the presented layers"
+            );
+            comp.paint(canvas, GOLDEN_SCALE);
+            assert!(comp.take_warnings().is_empty(), "no compositor warnings");
+            // the stored theme rides: the backdrop is the screen theme's
+            // background slot (an exposed device pixel in the viewport's
+            // top-left — no morph, no chrome, backdrop only). The expected
+            // color is read from the same session the render ran on, not
+            // transcribed here.
+            let bg = expect::theme_slot(&m, expect::screen_theme(&m, screen), "color.background");
+            let fb = comp.paint(canvas, GOLDEN_SCALE);
+            assert_eq!(
+                fb.pixel(2, 2),
+                Some([bg.r, bg.g, bg.b, (bg.a * 255.0).round() as u8]),
+                "{name}: the backdrop is the stored theme's background slot"
+            );
+        }
     }
 
     #[test]
@@ -859,7 +878,7 @@ mod tests {
         let golden = manifest(&mut m)
             .expect("manifest solves")
             .into_iter()
-            .find(|g| g.path == "docs/screenshots/demo.png")
+            .find(|g| g.path == "docs/screenshots/demo.morph.graphics.gallery.png")
             .expect("the manifest carries the gallery morph");
         let msgs = emit_scene(&mut m, golden.scene).expect("golden emits");
         // theme first, then the root section as the first translation (id 1)
@@ -878,9 +897,9 @@ mod tests {
             (mw as u32 * GOLDEN_SCALE, mh as u32 * GOLDEN_SCALE)
         );
 
-        // every probed color comes from the screen's theme — the palette
-        // the isolated render resolves slots against — never transcribed
-        let theme = expect::screen_theme(&m);
+        // every probed color comes from the screen singleton's theme — the
+        // palette the isolated render resolves slots against — never transcribed
+        let theme = expect::screen_theme(&m, ident_of(&m, "ui.screen.root").expect("root ident"));
         let tone = expect::theme_slot(&m, theme, "color.tone");
         let background = expect::theme_slot(&m, theme, "color.background");
         let tint = expect::theme_slot(&m, theme, "color.tint");
@@ -1001,7 +1020,7 @@ mod tests {
         let g = manifest(&mut m)
             .expect("manifest")
             .into_iter()
-            .find(|g| g.path == "docs/screenshots/gallery/font.png")
+            .find(|g| g.path == "docs/screenshots/demo.board.gallery.font.png")
             .expect("font golden in manifest");
         let (msgs, canvas_section, diagnostics) = golden_scene(&g).expect("scene");
         let mut comp = Compositor::new();

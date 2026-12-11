@@ -308,6 +308,12 @@ pub struct Driver {
     /// viewport-fixed chrome). On by default; the screenshot manifest's
     /// board carriers turn it off (ADR-0065).
     chrome: bool,
+    /// The screen the assembly presents. `None` — the `ui.screen.root`
+    /// singleton (the ordinary posture); set — an alternate screen entity
+    /// rendered whole for its golden alone (`ui.screen.root.dark`, the
+    /// dark-theme carrier). Render-only: the delivery half keeps
+    /// addressing the singleton.
+    presented: Option<uuid::Uuid>,
     /// The root's child table, built as the assembly interleaves the plane,
     /// the chrome shadows and frames (ADR-0057), and the chrome rings
     /// (ADR-0074) — recursive since the embed (ADR-0104): a plane or an
@@ -441,6 +447,7 @@ impl Driver {
             board_morphs: Vec::new(),
             screen_morphs: Vec::new(),
             chrome: true,
+            presented: None,
             root_children: ChildTable::default(),
             owners: std::collections::HashMap::new(),
             frame_of: std::collections::HashMap::new(),
@@ -506,6 +513,16 @@ impl Driver {
         self.chrome = on;
     }
 
+    /// Presents `screen` instead of the `ui.screen.root` singleton — the
+    /// screenshot manifest's alternate screen carriers (`ui.screen.root.dark`,
+    /// the dark-theme golden): viewport, theme, board, history, mode, and
+    /// chrome enumeration all read the presented screen. The delivery half
+    /// still addresses the singleton — an alternate screen is rendered,
+    /// never interacted with.
+    pub fn set_screen(&mut self, screen: uuid::Uuid) {
+        self.presented = Some(screen);
+    }
+
     /// The full message log so far — first emission plus deltas. A new
     /// display client catches up by replaying it (ADR-0051).
     pub fn log(&self) -> &[Message] {
@@ -521,10 +538,15 @@ impl Driver {
         let ids = Ids::resolve(m)?;
 
         // The screen: the root section — position (0,0), viewport from
-        // ui.screen.size, theme from the screen singleton (ADR-0100: a user
+        // ui.screen.size, theme from the presented screen (ADR-0100: a user
         // preference, navigation never touches it — absent theme: the
-        // compositor's default, the existing fallback posture).
-        let screen = id(m, "ui.screen.root")?;
+        // compositor's default, the existing fallback posture). The
+        // presented screen is the `ui.screen.root` singleton unless
+        // [`Driver::set_screen`] named an alternate (the dark golden).
+        let screen = match self.presented {
+            Some(s) => s,
+            None => id(m, "ui.screen.root")?,
+        };
         let size = one_attr(m, screen, ids.screen_size, "ui.screen.size")?;
         let viewport = size;
         let mut root_props = PropBuilder::new();
@@ -2944,8 +2966,10 @@ pub(crate) fn render_board(
 /// with the chrome up — chrome and presented board both, the golden's
 /// canvas the root section at the stored `ui.screen.size` viewport (no fit
 /// transaction, no presentation: a screen golden is the screen as stored).
-/// The carrier must be the screen the driver presents — the `ui.screen.root`
-/// singleton; anything else is a manifest authoring bug.
+/// The carrier is a screen entity: the `ui.screen.root` singleton the
+/// driver ordinarily presents, or an alternate (`ui.screen.root.dark`, the
+/// dark-theme carrier), which [`Driver::set_screen`] presents for this
+/// render alone.
 pub(crate) fn render_screen(
     machine: crate::interp::machine::Machine,
     screen: uuid::Uuid,
@@ -2953,10 +2977,7 @@ pub(crate) fn render_screen(
     let mut driver = Driver::new(machine);
     let root_entity = id(&driver.machine, "ui.screen.root")?;
     if screen != root_entity {
-        return Err(
-            "screen carriers render the screen the driver presents — the ui.screen.root singleton"
-                .into(),
-        );
+        driver.set_screen(screen);
     }
     let msgs = driver.render()?;
     let root = driver
@@ -3934,8 +3955,10 @@ mod tests {
         // The expected backdrop color is the screen's current theme's
         // background slot — read from the machine, never transcribed.
         let rgba = |c: crate::render::scene::Rgba| [c.r, c.g, c.b, (c.a * 255.0).round() as u8];
-        let backdrop =
-            |m: &Machine| expect::theme_slot(m, expect::screen_theme(m), "color.background");
+        let backdrop = |m: &Machine| {
+            let screen = id(m, "ui.screen.root").expect("screen");
+            expect::theme_slot(m, expect::screen_theme(m, screen), "color.background")
+        };
         let fb = comp.paint(canvas, 2);
         assert_eq!(
             fb.pixel(2, 2),

@@ -10406,8 +10406,8 @@ test.screenshot(
     db.id("01a1f02b-1fe5-7088-a294-e2f7241d69bd")
     db.doc([
         text.para([
-            "Screenshot manifest: an entity carrying this attr names one golden screenshot -- the value is the repository path its rendered bytes are blessed at. The carrier is a demo morph -- the runner renders its view invocation in isolation (the tree in a root section at the morph's size, themed from the screen singleton: the frameless frame content) -- a gallery board",
-            ", which the runner presents and renders through the driver assembly path with the viewport chrome suppressed (the board page alone, the golden's canvas the board's derived extent) -- or the demo's screen singleton, which the runner renders whole: chrome and presented board both, the golden's canvas the stored viewport. Not stdlib vocabulary: the manifest is data for the Rust screenshot runner, which scans the datoms, renders each carrier, emits the element tree as protocol messages",
+            "Screenshot manifest: an entity carrying this attr names one golden screenshot -- the value is the repository path its rendered bytes are blessed at (the demo blesses at docs/screenshots/<db.ident>.png -- the carrier's ident names the file). The carrier is a demo morph -- the runner renders its view invocation in isolation (the tree in a root section at the morph's size, themed from the screen singleton: the frameless frame content) -- a gallery board",
+            ", which the runner presents and renders through the driver assembly path with the viewport chrome suppressed (the board page alone, the golden's canvas the board's derived extent) -- or a screen entity (the demo's root singleton, or an alternate screen such as ui.screen.root.dark, the dark-theme carrier), which the runner renders whole: chrome and presented board both, the golden's canvas the stored viewport. Not stdlib vocabulary: the manifest is data for the Rust screenshot runner, which scans the datoms, renders each carrier, emits the element tree as protocol messages",
             ", paints at the pinned golden scale, and byte-compares against the stored file. A carrier may carry ",
             text.code("test.setup"),
             " clauses beside the attr -- presentation context applied on the render session before the golden renders",
@@ -12268,7 +12268,7 @@ ui.doc.view(
             "'s entity targets synthesize their labels from ",
             text.code("db.ident"),
             "; unresolved names render inert. Layout derives from the published metrics",
-            ": body roles at the body face's 1× (14px line height), headings at the headline family's large cut's native 1× (32px), block gaps and heading extras one body line, item indent two body lines with a drawn 3/8-line bullet dash -- pinned by the doc gallery's board golden (docs/screenshots/gallery/doc.png). Engine-side because run-aware wrapping is hot layout (the Tier-K stance): the measurement/wrap primitives it uses internally are the future in-language surface."
+            ": body roles at the body face's 1× (14px line height), headings at the headline family's large cut's native 1× (32px), block gaps and heading extras one body line, item indent two body lines with a drawn 3/8-line bullet dash -- pinned by the doc gallery's board golden (docs/screenshots/demo.board.gallery.doc.png). Engine-side because run-aware wrapping is hot layout (the Tier-K stance): the measurement/wrap primitives it uses internally are the future in-language surface."
         ])
     ])
     db.schema(predicate.builtin())
@@ -16552,23 +16552,19 @@ ui.screen.of(
             "."
         ])
         text.para([
-            "Single-solution under the presentation model: exactly one screen presents at a time",
-            ", so the walk yields one screen; multi-screen presentation reopens this clause. An entity on no presented plane -- an unpresented board, an orphan -- fails: absence, never a throw. Effectful callers (view handlers) rest on the single-solution reading: every solution's writes would commit. The walk is structural only -- a sub-board presented through an embed is on no presented plane by this reading; the actions that climb outward through presentation (the demo palette's pick and copy) run their own walk, not this clause."
+            "Single-solution by construction: ",
+            text.code("list.first"),
+            " over ",
+            text.code("ui.screen.presenting"),
+            "'s climb, the datom-first presenting screen (entity ascending -- the painter's sort). Exactly one screen presents interactively -- the driver presents one -- so the first-found reading is the presented one; stored alternate screens that name the same board (",
+            text.code("ui.screen.root.dark"),
+            ", the screenshot fixture) sort after the singleton and never win the walk. An entity on no presented plane -- an unpresented board, an orphan -- fails: absence, never a throw. Effectful callers (view handlers) rest on the single-solution reading: every solution's writes would commit. The walk is structural only -- a sub-board presented through an embed is on no presented plane by this reading; the actions that climb outward through presentation (the demo palette's pick and copy) run their own walk, not this clause."
         ])
     ])
     db.schema(predicate())
 
     [out, entity]::
-        try db.datom(ui.screen.board(out, entity))
-        then ok()
-        else try db.datom(ui.screen.board(entity, _))
-             then out = entity
-             else try db.datom(ui.morph.parent(entity, parent))
-                  then ui.screen.of(out, parent)
-                  else fail()
-                  end
-             end
-        end
+        list.first(out, [s for ui.screen.presenting(s, entity)])
     end
 
     test()::
@@ -16591,6 +16587,59 @@ ui.screen.of(
         ui.screen.of(s4, inner)
         test.eq(screen, s4)
         test.fail(ui.screen.of(_, orphan))
+    end
+)
+
+// The climb generator behind ui.screen.of: one solution per screen whose
+// presentation the parent-chain climb reaches, datom order (entity ascending)
+// -- the first-found consumer contract (list.first) picks the presenting
+// screen, not the stored alternates.
+ui.screen.presenting(
+    db.id("01a26d2b-0000-7000-8000-0000000000a1")
+    db.doc([
+        text.para([
+            "The presenting-screen climb: ",
+            text.code("ui.screen.presenting(out, entity)"),
+            " is ",
+            text.link(ui.screen.of()),
+            "'s walk in generator form -- one solution per screen whose presentation the climb reaches (the board itself, a morph up the parent chain), in datom order. A helper, not a second vocabulary: consumers bind the first through ",
+            text.code("ui.screen.of"),
+            "'s ",
+            text.code("list.first"),
+            "; the multi-solution form exists so the walk stays a pure read over stored screens."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, entity]::
+        try db.datom(ui.screen.board(out, entity))
+        then ok()
+        else try db.datom(ui.screen.board(entity, _))
+             then out = entity
+             else try db.datom(ui.morph.parent(entity, parent))
+                  then ui.screen.presenting(out, parent)
+                  else fail()
+                  end
+             end
+        end
+    end
+
+    test()::
+        uuid.now(screen)
+        uuid.now(also)
+        uuid.now(board)
+        uuid.now(m)
+        db.transact(_, [
+            [screen, ui.screen.board(), board]
+            [also, ui.screen.board(), board]
+            [m, ui.morph.parent(), board]
+        ])
+        list.length(n, [s for ui.screen.presenting(s, m)])
+        test.eq(n, 2)
+        // the singleton's walk: the datom-first presenting screen wins --
+        // uuid.now mints v7s, so the first-minted screen sorts first
+        ui.screen.of(first, m)
+        test.eq(first, screen)
     end
 )
 
