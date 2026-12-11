@@ -28,3 +28,5 @@ DESIGN.md; rows here only reserve numbers.
 | 0131-0132 | geometry-shapes | 2026-12-10 |
 | 0133-0134 | inspector-actions | 2026-12-10 |
 | 0135-0137 | create-constructors | 2026-12-11 |
+| 0138-0140 | gesture-feedback | 2026-12-11 |
+| 0141-0143 | drop-targets | 2026-12-11 |
