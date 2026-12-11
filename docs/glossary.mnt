@@ -2245,6 +2245,97 @@ db.constraint.unique(
     db.schema(db.constraint())
 )
 
+// Refs: adr/0135-the-constructor-registry-and-the-new-flow.md (ADR-0135)
+//   adr/0059-typed-commands.md (ADR-0059)
+db.create(
+    db.id("01a2700a-0000-7000-8000-0000000000c1")
+    db.doc([
+        text.para([
+            "The constructor registry: the schema whose members are the create flows the new gesture offers -- curation, not mechanism. A constructor is an ordinary ",
+            text.link(db.command()),
+            " member (an entity carrying ",
+            text.code("db.schema(db.command())"),
+            " and a ",
+            text.link(db.command.batch()),
+            " clause -- the command value's head, so it has an id and a ",
+            text.link(db.ident()),
+            "), and registering it is the membership datom ",
+            text.code("db.schema(c, db.create())"),
+            " -- no separate constructor entity, no indirection attrs: all behavior (create-and-mount, or open-a-form) lives in the command the constructor names, and executing it rides the command machinery wholesale (the context binding, ",
+            text.link(db.command.execute()),
+            ", the ",
+            text.code("db.tx.command"),
+            " stamp), so creates are undoable and auditable like every other gesture."
+        ])
+        text.para([
+            "The registry is data, read by its consumers: the enumeration is the EAVT scan over ",
+            text.code("db.schema(_, db.create())"),
+            " restricted to entities carrying ",
+            text.link(db.create.type()),
+            " -- deterministic rows in id order (the every-registry-walk order; a registered constructor without a type datom is unlisted, absence = unlisted, ",
+            text.code("ui.view.of"),
+            "'s honesty). The inspector's create tier is the first consumer: one new button opens the constructor list, a row click executes the picked constructor's command with the screen completed into the subject-first slot and fresh ids minted at the gesture for the remaining shape slots (the ADR-0112 rule)."
+        ])
+    ])
+    db.schema(db.schema())
+
+    test()::
+        // registration is data: an existing command joins the registry by
+        // membership + type datoms (the runner's rollback discards the
+        // fixture registration), and the registry adds no machinery -- the
+        // constructor executes as the command it already is. The enumeration
+        // here pins membership and the type requirement; the full-list pins
+        // (the two demo constructors, id order) ride the demo's enumeration
+        // test, where the registry's whole population is known.
+        db.transact(_, [
+            [ui.screen.mode.set(), db.schema(), db.create()]
+            [ui.screen.mode.set(), db.create.type(), ui.screen()]
+        ])
+        test.ok(db.datom(db.schema(ui.screen.mode.set(), db.create())))
+        members = [c for db.datom(db.schema(c, db.create())), db.datom(db.create.type(c))]
+        test.ok(list.member(ui.screen.mode.set(), members))
+        // unlisted means unlisted: a registered command carrying no type
+        // datom is skipped by the enumeration
+        db.transact(_, [[ui.screen.select(), db.schema(), db.create()]])
+        members2 = [c for db.datom(db.schema(c, db.create())), db.datom(db.create.type(c))]
+        test.fail(list.member(ui.screen.select(), members2))
+        test.ok(list.member(ui.screen.mode.set(), members2))
+        // the row label: the type expression's head ident name
+        db.datom(db.ident(ui.screen(), name))
+        test.eq("ui.screen", name)
+        // the constructor executes as itself: the registry adds no machinery
+        test.screen(s, b, 280.0, 140.0)
+        db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
+    end
+)
+
+// Refs: adr/0135-the-constructor-registry-and-the-new-flow.md (ADR-0135)
+db.create.type(
+    db.id("01a2700a-0000-7000-8000-0000000000c2")
+    db.doc([
+        text.para([
+            "What a constructor builds: ",
+            text.code("db.create.type(expr)"),
+            " -- one type expression from the same set ",
+            text.link(db.attr.type()),
+            " / ",
+            text.code("ui.view.of"),
+            " draw from, saying what the ",
+            text.link(db.create()),
+            " member's command creates -- the picker's label and grouping key, the row text the type expression's head ",
+            text.link(db.ident()),
+            " name. Cardinality one: a constructor builds one thing."
+        ])
+        text.para([
+            "Metadata, not a checked contract: the command's batch writes arbitrary datoms, so nothing can statically verify the product conforms -- the attr is descriptive, declaration honesty not verification. The reading is the user-conceived product: a flow that mints a subject and its editor declares the subject's type, not the mechanical pair."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+)
+
 // Refs: adr/0021-query-interface-ownership.md (ADR-0021)
 db.datom(
     db.doc([

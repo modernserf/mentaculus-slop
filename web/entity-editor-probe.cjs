@@ -134,11 +134,16 @@ const SCALE = 2; // the client's PAINT_SCALE
   if (!chrome) fail('the chrome rect is missing');
   console.log('chrome at', chrome.x, chrome.y, chrome.w, chrome.h);
 
-  // Select mode, then the create tier's ENTITY button (the ADR-0083 bands:
-  // the toggle row's select half at x 66-122, the create row at y 94-118
-  // with entity at x 52-94).
-  click(chrome.x + 80, chrome.y + 32);
-  click(chrome.x + 73, chrome.y + 106);
+  // Select mode, then the create tier's new flow (ADR-0136): the new
+  // button (x 12-44, y 94-112) mounts a constructor menu morph per click —
+  // a regular morph, mounted selected with the handoff; the menu's entity
+  // row click (the second 14-pixel band past the 4-pixel pad) closes the
+  // menu and executes the constructor.
+  click(chrome.x + 28, chrome.y + 103);
+  const menu = morphRects().find((r) => r.w === 200 && r.h === 50);
+  if (!menu) fail('the constructor menu (200x50) is missing from the rects table');
+  console.log('constructor menu at', menu.x, menu.y, 'size', menu.w + 'x' + menu.h);
+  click(menu.x + 100, menu.y + 25);
 
   // The fresh editor mounts at the cascade position (12, 12), 320 wide;
   // ADR-0112's empty derivation sizes it 44 tall (the id band plus the bar).
@@ -243,6 +248,54 @@ const SCALE = 2; // the client's PAINT_SCALE
   const afterSave = Math.min(...bars3.map((b) => b.x));
   if (afterSave >= 128) fail('the caret still sits past the buffer — the edit state was kept, not disposed');
   console.log('edit state disposed: the derived row caret sits at x', afterSave, '(caret 0, derived from the subject)');
+
+  // The bitmap constructor's creation form (ADR-0138): the new flow's
+  // bitmap row (the third 14-pixel band) mounts the new-document form
+  // selected (260x104); the width field's click focuses it, the default
+  // reads select-all so typing replaces, and the create button's click
+  // transforms the form in place into the minted bitmap's pixel editor.
+  click(chrome.x + 28, chrome.y + 103);
+  const menu2 = morphRects().find((r) => r.w === 200 && r.h === 50);
+  if (!menu2) fail('the second constructor menu (200x50) is missing from the rects table');
+  click(menu2.x + 100, menu2.y + 4 + 28 + 7);
+  const form = morphRects().find((r) => r.w === 260 && r.h === 104);
+  if (!form) fail('the new-document form (260x104) is missing from the rects table');
+  console.log('form at', form.x, form.y, 'size', form.w + 'x' + form.h);
+
+  // The width field (frame-local x 64.., band y 4-24): the click focuses;
+  // the press collapses the default selection, so select-all the field
+  // first (press past the text, drag to the start) and type the
+  // replacement. The create button (the bar's middle third at y 76-100):
+  // the commit mints the bitmap and transforms.
+  click(form.x + 100, form.y + 14);
+  comp.pointerDown(form.x + 248, form.y + 14);
+  deliver(comp.takeEvents());
+  comp.pointerMove(form.x + 68, form.y + 14);
+  deliver(comp.takeEvents());
+  comp.pointerUp(form.x + 68, form.y + 14);
+  deliver(comp.takeEvents());
+  paint();
+  typeKey('8');
+  click(form.x + 120, form.y + 88);
+  const product = morphRects().find((r) => r.w === 72 && r.h === 284);
+  if (!product) {
+    const cands = morphRects().map((r) => [r.ident, r.x, r.y, r.w, r.h]);
+    fail('the pixel editor (72x284) is missing from the rects table: ' + JSON.stringify(cands));
+  }
+  console.log('submit transformed: the pixel editor at', product.x, product.y, 'size', product.w + 'x' + product.h);
+
+  // Cancel is the ordinary morph close: a second form opened and cancelled
+  // retracts whole.
+  click(chrome.x + 28, chrome.y + 103);
+  const menu3 = morphRects().find((r) => r.w === 200 && r.h === 50);
+  if (!menu3) fail('the third constructor menu (200x50) is missing from the rects table');
+  click(menu3.x + 100, menu3.y + 4 + 28 + 7);
+  const form2 = morphRects().find((r) => r.w === 260 && r.h === 104);
+  if (!form2) fail('the second new-document form (260x104) is missing from the rects table');
+  click(form2.x + 30, form2.y + 88);
+  if (morphRects().find((r) => r.w === 260 && r.h === 104)) fail('the cancel did not close the second form');
+  if (!morphRects().find((r) => r.w === 72 && r.h === 284)) fail('the cancelled form\'s neighbor (the pixel editor) vanished');
+  console.log('cancel routed: the second form closed whole, the product untouched');
 
   console.log('ENTITY EDITOR PROBE PASS');
 })().catch((e) => {

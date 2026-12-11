@@ -155,6 +155,10 @@ pub fn load_glossary_text(m: &mut Machine, text: &str, force: bool) -> Result<bo
         // re-lands so the editor views carry the ui.input.focused key and
         // the single-caret render discipline.
         && id(m, "ui.input.focused").is_ok()
+        // ADR-0135's constructor registry: a log predating the registry
+        // re-lands so the new flow's vocabulary resolves.
+        && id(m, "db.create").is_ok()
+        && id(m, "db.create.type").is_ok()
     {
         return Ok(false);
     }
@@ -216,12 +220,46 @@ fn demo_definitions_fresh(m: &Machine) -> bool {
     let Ok(shape_attr) = id(m, "db.shape") else {
         return false;
     };
-    m.checkout
+    let shaped = m
+        .checkout
         .attr_values(cmd, shape_attr)
         .into_iter()
         .next()
         .and_then(|v| v.resolve_box().ok())
-        .is_some_and(|(_, items)| items.len() == 3)
+        .is_some_and(|(_, items)| items.len() == 3);
+    if !shaped {
+        return false;
+    }
+    // ADR-0135's constructor registry: the stored demo.morph.new.value must
+    // carry its db.create membership — a log seeded before the registry
+    // re-lands the demo definitions (the two-button create tier would
+    // otherwise keep minting forever). Any read failure counts stale — the
+    // load path re-lands, which is also the honest answer for a log the
+    // probe cannot understand.
+    let Ok(value_cmd) = id(m, "demo.morph.new.value") else {
+        return false;
+    };
+    let Ok(create) = id(m, "db.create") else {
+        return false;
+    };
+    let Ok(schema_attr) = id(m, "db.schema") else {
+        return false;
+    };
+    if !m
+        .checkout
+        .attr_values(value_cmd, schema_attr)
+        .into_iter()
+        .any(|v| ref_of(&v) == create)
+    {
+        return false;
+    }
+    // ADR-0138's creation form: the stored demo must carry the bitmap
+    // constructor's form view — a log seeded before it re-lands the demo
+    // definitions once (the menu would otherwise keep listing two flows
+    // forever). Any read failure counts stale — the load path re-lands,
+    // which is also the honest answer for a log the probe cannot
+    // understand.
+    id(m, "demo.form.bitmap").is_ok()
 }
 
 pub fn load_demo_text(m: &mut Machine, text: &str, force: bool) -> Result<bool, String> {
@@ -3056,6 +3094,34 @@ mod tests {
         d.render().expect("render")
     }
 
+    /// The new button's mount (ADR-0136): one click, one constructor menu
+    /// morph — a regular morph, mounted selected (so the inspector's close
+    /// button closes it unpicked) with the mode handoff riding.
+    fn mount_new_menu(d: &mut Driver, seed: &DemoSeed) -> uuid::Uuid {
+        click_chrome(d, seed, "new");
+        selected_of(d).expect("the menu mounted selected")
+    }
+
+    /// A synthetic untagged click on the constructor menu's row — the menu
+    /// is a regular morph whose card stamps no tag; the handler hit-tests
+    /// the point past the card's 4-pixel pad (14-pixel row bands).
+    fn click_menu_row(d: &mut Driver, row: usize) {
+        let menu = selected_of(d).expect("the menu mounted selected");
+        let frame = d.frame_of[&menu];
+        let y = 4.0 + 14.0 * row as f64 + 7.0;
+        let delivered = d
+            .deliver(&Event {
+                section: frame,
+                kind: EventKind::Click {
+                    at: render::Point::new(100.0, y),
+                    tag: None,
+                },
+            })
+            .expect("delivery runs");
+        delivered.delivered_or_panic();
+        d.render().expect("render");
+    }
+
     fn click_chrome_back(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
         click_chrome(d, seed, "back")
     }
@@ -3658,10 +3724,12 @@ mod tests {
         let mut comp = Compositor::new();
         comp.apply_log(&d.render().expect("warm render"));
         let root = d.root_id().expect("root");
-        // select mode, then the create tier's value button (y 94-118,
-        // x 12-50): the fresh editor mounts on the screen, selected, browse.
+        // select mode, then the create tier's new flow (ADR-0136): the new
+        // button mounts the constructor menu, the value row's click closes
+        // it and executes — the fresh editor mounts on the screen, selected.
         click_chrome_select_mode(&mut d, &seed);
-        click_chrome(&mut d, &seed, "value");
+        click_chrome(&mut d, &seed, "new");
+        click_menu_row(&mut d, 0);
         let editor = selected_of(&mut d).expect("the fresh editor is selected");
         comp.apply_log(&d.render().expect("render after create"));
         let frame = d.frame_of[&editor];
@@ -7700,16 +7768,18 @@ mod tests {
     }
 
     #[test]
-    fn view_as_mounts_the_picker_and_the_row_click_transforms() {
-        // ADR-0086's spawn-a-presentation at the driver: the chrome's view-as
-        // button mounts a picker for the selection (the mode handoff riding),
-        // and a row click executes the transform through the real delivery
-        // path — the picker becomes the target's value under the clicked
-        // view, the target untouched, selection staying on the picker so view
-        // as iterates. (The glossary test carries the render, enumeration,
-        // and row-hit half; the click's EXECUTION pins here — executes inside
-        // the long headless ask decline silently, the WORKPLAN 7.30
-        // instability, the driver's delivery path the honest probe.)
+    fn view_as_mounts_the_picker_and_the_row_click_spawns() {
+        // ADR-0086's spawn-a-presentation at the driver, the pick amended by
+        // ADR-0137: the chrome's view-as button mounts a picker for the
+        // selection (the mode handoff riding), and a row click executes the
+        // spawn through the real delivery path — the pick asserts a fresh
+        // morph (the target's value under the clicked view at the picker's
+        // frame), retracts the picker (the menu closes), and selects the
+        // product; the target untouched. (The glossary test carries the
+        // render, enumeration, and row-hit half; the click's EXECUTION pins
+        // here — executes inside the long headless ask decline silently, the
+        // WORKPLAN 7.30 instability, the driver's delivery path the honest
+        // probe.)
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
@@ -7814,18 +7884,23 @@ mod tests {
         delivered.delivered_or_panic();
         d.render().expect("render");
 
-        // The transform: the picker became the target's value under
-        // value; the target keeps its own presentation; selection
-        // stayed (view as iterates).
+        // The spawn: the fresh presentation carries the target's value
+        // under value at the picker's frame; the menu closed; the product
+        // selected; the target keeps its own presentation.
+        let spawned = selected_of(&mut d).expect("the spawn selected the product");
+        assert_ne!(spawned, picker_morph, "a fresh presentation morph");
+        assert_eq!(view_of(&d, spawned), value_view, "the picked view");
         assert_eq!(
-            view_of(&d, picker_morph),
-            value_view,
-            "the row click transformed the picker"
-        );
-        assert_eq!(
-            value_raw(&d, picker_morph),
+            value_raw(&d, spawned),
             value_raw(&d, target),
-            "the picker carries the target's value"
+            "the product carries the target's value"
+        );
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(picker_morph, view_attr)
+                .is_empty(),
+            "the menu closed"
         );
         assert_eq!(
             view_of(&d, target),
@@ -7834,8 +7909,8 @@ mod tests {
         );
         assert_eq!(
             selected_of(&mut d),
-            Some(picker_morph),
-            "selection stays through the transform"
+            Some(spawned),
+            "the product is selected"
         );
     }
 
@@ -7856,8 +7931,10 @@ mod tests {
     }
 
     /// The workflow's first gesture: select mode, then the create tier's
-    /// value button (y 94-118, x 12-50): the fresh editor mounts on the
-    /// screen, is selected, and the mode handoff returns to browse.
+    /// new flow (ADR-0136) — the new button mounts a constructor menu morph
+    /// (selected, the handoff returning browse), and the value row's click
+    /// closes the menu and executes the constructor: the fresh editor
+    /// mounts on the screen and is selected.
     fn create_value_editor(d: &mut Driver, seed: &DemoSeed) -> uuid::Uuid {
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
         click_chrome_select_mode(d, seed);
@@ -7866,7 +7943,8 @@ mod tests {
             !d.machine.checkout.attr_values(screen, mode_attr).is_empty(),
             "select mode on"
         );
-        click_chrome(d, seed, "value");
+        click_chrome(d, seed, "new");
+        click_menu_row(d, 0);
         let editor_morph = selected_of(d).expect("the fresh editor is selected");
         assert_eq!(
             morph_view_of(d, editor_morph),
@@ -7944,6 +8022,349 @@ mod tests {
     fn the_create_gesture_mounts_a_value_editor_and_hands_off_to_browse() {
         let (mut d, seed) = editors_fixture();
         create_value_editor(&mut d, &seed);
+    }
+
+    #[test]
+    fn the_new_button_mounts_a_menu_and_the_row_click_executes_and_closes() {
+        // ADR-0136: the menu is a regular morph. The button is just a
+        // button — a second click mounts a second menu (selected, cascaded)
+        // and the first stands; a row click closes the picked menu (the
+        // stamped morph close) and executes the constructor — selection
+        // lands on the product, browse stands.
+        let (mut d, seed) = editors_fixture();
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let picker_view = id(&d.machine, "demo.create.picker").expect("ident");
+        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
+        let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
+        click_chrome_select_mode(&mut d, &seed);
+        // the first menu: mounted selected, the handoff returned browse
+        let menu1 = mount_new_menu(&mut d, &seed);
+        assert_eq!(
+            morph_view_of(&d, menu1),
+            picker_view,
+            "the menu presents the constructor picker"
+        );
+        assert!(
+            d.machine.checkout.attr_values(screen, mode_attr).is_empty(),
+            "the mount handed off to browse"
+        );
+        // the button is just a button: a second click mounts a second menu,
+        // selected — the first one stands
+        let menu2 = mount_new_menu(&mut d, &seed);
+        assert_ne!(menu1, menu2, "two menus coexist");
+        // picking closes only the picked menu; the entity row's constructor
+        // runs and selects the product
+        click_menu_row(&mut d, 1);
+        assert!(
+            d.machine.checkout.attr_values(menu2, view_attr).is_empty(),
+            "the picked menu closed"
+        );
+        assert!(
+            !d.machine.checkout.attr_values(menu1, view_attr).is_empty(),
+            "the unpicked menu stands"
+        );
+        let editor = selected_of(&mut d).expect("the create selected the product");
+        assert_eq!(
+            morph_view_of(&d, editor),
+            id(&d.machine, "db.entity.editor").expect("ident"),
+            "the entity row's constructor ran"
+        );
+        assert!(
+            d.machine.checkout.attr_values(screen, mode_attr).is_empty(),
+            "browse stands after the create"
+        );
+    }
+
+    #[test]
+    fn the_bitmap_constructor_opens_the_form_types_and_the_submit_mints_the_document() {
+        // ADR-0138: the registry's third flow through the real delivery
+        // path — the menu's bitmap row mounts the form (selected, browse),
+        // the fields take the typed keys, and the create button's click
+        // executes the commit: the form morph transforms in place into the
+        // pixel editor of the minted bitmap.
+        let (mut d, seed) = editors_fixture();
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
+        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
+        let form_view = id(&d.machine, "demo.form.bitmap").expect("ident");
+        let bitmap_editor = id(&d.machine, "demo.editor.bitmap").expect("ident");
+        let width_attr = id(&d.machine, "demo.form.bitmap.width").expect("ident");
+        let size_attr = id(&d.machine, "bitmap.size").expect("ident");
+        let encoding_attr = id(&d.machine, "bitmap.encoding").expect("ident");
+        let data_attr = id(&d.machine, "bitmap.data").expect("ident");
+
+        click_chrome_select_mode(&mut d, &seed);
+        let menu = mount_new_menu(&mut d, &seed);
+        // row 2: the bitmap flow (id order — value, db.entity, bitmap)
+        click_menu_row(&mut d, 2);
+        assert!(
+            d.machine.checkout.attr_values(menu, view_attr).is_empty(),
+            "the pick closed the menu"
+        );
+        let form = selected_of(&mut d).expect("the form mounted selected");
+        assert_eq!(
+            morph_view_of(&d, form),
+            form_view,
+            "the form presents the new-document view"
+        );
+        assert!(
+            d.machine.checkout.attr_values(screen, mode_attr).is_empty(),
+            "the mount handoff returned browse"
+        );
+
+        let frame = d.frame_of[&form];
+        // width: the default's select-all reading — "4" replaces "32"
+        d.deliver(&Event {
+            section: frame,
+            kind: EventKind::Key {
+                text: "4".into(),
+                mods: Vec::new(),
+            },
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
+        let width = d
+            .machine
+            .checkout
+            .attr_values(form, width_attr)
+            .into_iter()
+            .next()
+            .and_then(|v| match &*v.0 {
+                ValueData::Box { items, .. } if !items.is_empty() => {
+                    items[0].resolve_string().ok().map(|s| s.to_string())
+                }
+                _ => None,
+            })
+            .expect("the width buffer stored");
+        assert_eq!(width, "4", "the typed key replaced the suggestion");
+        // height: press past the text (the caret clamps), drag left to the
+        // start, type the replacement
+        for ev in [
+            EventKind::PointerDown(render::Point::new(9999.0, 36.0)),
+            EventKind::PointerMove(render::Point::new(68.0, 36.0)),
+        ] {
+            d.deliver(&Event {
+                section: frame,
+                kind: ev,
+            })
+            .expect("delivery runs")
+            .delivered_or_panic();
+        }
+        for c in ["6", "4"] {
+            d.deliver(&Event {
+                section: frame,
+                kind: EventKind::Key {
+                    text: c.into(),
+                    mods: Vec::new(),
+                },
+            })
+            .expect("delivery runs")
+            .delivered_or_panic();
+        }
+        // the create button: one stamped transaction mints the bitmap and
+        // transforms the form in place
+        d.deliver(&Event {
+            section: frame,
+            kind: EventKind::Click {
+                at: render::Point::new(60.0, 88.0),
+                tag: Some("create".into()),
+            },
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
+        d.render().expect("render");
+        assert_eq!(
+            morph_view_of(&d, form),
+            bitmap_editor,
+            "the submit transformed the form into the product's editor"
+        );
+        let value_attr = id(&d.machine, "ui.morph.value").expect("ident");
+        let bmp = d
+            .machine
+            .checkout
+            .attr_values(form, value_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("the editor presents the minted bitmap");
+        let size = d
+            .machine
+            .checkout
+            .attr_values(bmp, size_attr)
+            .into_iter()
+            .next()
+            .expect("the bitmap's size");
+        let ValueData::Box { id: head, items } = &*size.0 else {
+            panic!("the size is a box")
+        };
+        assert_eq!(*head, id(&d.machine, "bitmap.size").expect("ident"));
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].resolve_int().ok(), Some(4), "the typed width");
+        assert_eq!(items[1].resolve_int().ok(), Some(64), "the typed height");
+        let encoding = d
+            .machine
+            .checkout
+            .attr_values(bmp, encoding_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("the bitmap's encoding");
+        assert_eq!(
+            encoding,
+            id(&d.machine, "bitmap.encoding.mono1").expect("ident"),
+            "the untouched encoding submits the default"
+        );
+        let data = d
+            .machine
+            .checkout
+            .attr_values(bmp, data_attr)
+            .into_iter()
+            .next()
+            .and_then(|v| v.resolve_bytes().ok().map(|b| b.to_vec()))
+            .expect("the bitmap's blank data");
+        assert_eq!(data.len(), 64, "stride 1 byte x 64 rows of zero");
+        assert!(data.iter().all(|b| *b == 0), "a blank document");
+        assert_eq!(selected_of(&mut d), Some(form), "the product is selected");
+        assert!(
+            d.machine.checkout.attr_values(screen, mode_attr).is_empty(),
+            "browse stands after the create"
+        );
+    }
+
+    #[test]
+    fn the_bitmap_form_records_an_invalid_submit_and_cancel_closes_the_form() {
+        // The no-veto rule at the driver: "x" in the width field and the
+        // create click record the error (the frame grows the band), the
+        // form standing; the fix through the same delivery path submits —
+        // and a second form's cancel click closes it like any morph.
+        let (mut d, seed) = editors_fixture();
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
+        let form_view = id(&d.machine, "demo.form.bitmap").expect("ident");
+        let bitmap_editor = id(&d.machine, "demo.editor.bitmap").expect("ident");
+        let size_attr = id(&d.machine, "ui.morph.size").expect("ident");
+        let error_attr = id(&d.machine, "demo.form.bitmap.error").expect("ident");
+
+        click_chrome_select_mode(&mut d, &seed);
+        let menu = mount_new_menu(&mut d, &seed);
+        click_menu_row(&mut d, 2);
+        let form = selected_of(&mut d).expect("the form mounted selected");
+        let frame = d.frame_of[&form];
+        d.deliver(&Event {
+            section: frame,
+            kind: EventKind::Key {
+                text: "x".into(),
+                mods: Vec::new(),
+            },
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
+        d.deliver(&Event {
+            section: frame,
+            kind: EventKind::Click {
+                at: render::Point::new(60.0, 88.0),
+                tag: Some("create".into()),
+            },
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
+        d.render().expect("render");
+        assert_eq!(morph_view_of(&d, form), form_view, "the form stands");
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(form, error_attr)
+                .into_iter()
+                .next()
+                .is_some(),
+            "the failure is recorded state"
+        );
+        let grown = d
+            .machine
+            .checkout
+            .attr_values(form, size_attr)
+            .into_iter()
+            .next()
+            .expect("the frame grew the error band");
+        let ValueData::Box { items, .. } = &*grown.0 else {
+            panic!("the size is a box")
+        };
+        assert_eq!(
+            items[1].resolve_float().ok(),
+            Some(124.0),
+            "base 104 plus the band"
+        );
+
+        // fixed: select-all the width field, type the replacement, submit
+        for ev in [
+            EventKind::PointerDown(render::Point::new(9999.0, 14.0)),
+            EventKind::PointerMove(render::Point::new(68.0, 14.0)),
+        ] {
+            d.deliver(&Event {
+                section: frame,
+                kind: ev,
+            })
+            .expect("delivery runs")
+            .delivered_or_panic();
+        }
+        d.deliver(&Event {
+            section: frame,
+            kind: EventKind::Key {
+                text: "8".into(),
+                mods: Vec::new(),
+            },
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
+        d.deliver(&Event {
+            section: frame,
+            kind: EventKind::Click {
+                at: render::Point::new(60.0, 88.0),
+                tag: Some("create".into()),
+            },
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
+        d.render().expect("render");
+        assert_eq!(
+            morph_view_of(&d, form),
+            bitmap_editor,
+            "the fixed submit transformed"
+        );
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(form, error_attr)
+                .into_iter()
+                .next()
+                .is_none(),
+            "the standing error retracted"
+        );
+
+        // a second form's cancel click closes it like any morph
+        let menu2 = mount_new_menu(&mut d, &seed);
+        click_menu_row(&mut d, 2);
+        let form2 = selected_of(&mut d).expect("the second form mounted selected");
+        let frame2 = d.frame_of[&form2];
+        d.deliver(&Event {
+            section: frame2,
+            kind: EventKind::Click {
+                at: render::Point::new(30.0, 88.0),
+                tag: Some("cancel".into()),
+            },
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
+        d.render().expect("render");
+        assert!(
+            d.machine.checkout.attr_values(form2, view_attr).is_empty(),
+            "the cancel retracted the form"
+        );
+        assert_eq!(
+            morph_view_of(&d, form),
+            bitmap_editor,
+            "the first form's product untouched"
+        );
     }
 
     #[test]
@@ -8551,13 +8972,24 @@ mod tests {
         let mut comp = Compositor::new();
         comp.apply_log(&d.render().expect("warm render"));
 
-        // the inspector's entity button (frame-local x 52-94, y 94-118)
+        // the inspector's new flow (ADR-0136): the new button (frame-local
+        // x 12-44, y 94-112) mounts a constructor menu morph, and the menu's
+        // entity row click (the second 14-pixel band past the 4-pixel pad)
+        // executes through the real hit test
         let insp_frame = d.frame_of[&seed.inspector];
         let ipos = comp.section(insp_frame).expect("inspector live").position;
         repro_click(
             &mut comp,
             &mut d,
-            render::Point::new(ipos.x + 70.0, ipos.y + 106.0),
+            render::Point::new(ipos.x + 28.0, ipos.y + 103.0),
+        );
+        let menu = selected_of(&mut d).expect("the menu mounted selected");
+        let menu_frame = *d.frame_of.get(&menu).expect("the menu frame is live");
+        let mpos = comp.section(menu_frame).expect("menu live").position;
+        repro_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(mpos.x + 100.0, mpos.y + 25.0),
         );
 
         // the create selected the fresh editor, an entity editor over a
@@ -8705,7 +9137,15 @@ mod tests {
         repro_click(
             &mut comp,
             &mut d,
-            render::Point::new(ipos.x + 70.0, ipos.y + 106.0),
+            render::Point::new(ipos.x + 28.0, ipos.y + 103.0),
+        );
+        let menu = selected_of(&mut d).expect("the menu mounted selected");
+        let menu_frame = *d.frame_of.get(&menu).expect("the menu frame is live");
+        let mpos = comp.section(menu_frame).expect("menu live").position;
+        repro_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(mpos.x + 100.0, mpos.y + 25.0),
         );
         let sel = d
             .machine

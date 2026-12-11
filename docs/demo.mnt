@@ -589,7 +589,7 @@ demo.inspector.dispatch(
             text.link(demo.inspector.button()),
             "), and the handler's ",
             text.code("ui.event.click(_, tag)"),
-            " pattern hands the tag here, unification picking the clause. The region ladder this entry replaces stated every button's geometry twice -- once in the preset call sites, once in frame-local pixel bands -- and emulated the disabled convention by a guard read failing inside the selected band; the tag table states the geometry once (the presets') and the guard reads stay as each clause's headline read, so a disabled control's region no-ops because no click ever carries its tag (captureless -- the retarget finds nothing), and the stale-control race (render showed enabled, history moved on) no-ops the same clause one read deep. Dispatch order is the clause order: browse, select, home, back, fwd, value, entity, edit, view as, pick, put, copy, close. Pick and put are one action painted two ways -- the pickup button's label reads the selection's parent (demo.inspector.morph_half: put from the screen, pick from the board), and the label stamps the tag (ADR-0126) -- so the dispatch carries a clause per painted tag, both executing the same demo.morph.pickup(sel). One action, two painted labels, two tags is the pane's truth: a dispatch keyed on painted state must accept every tag its paint can mint."
+            " pattern hands the tag here, unification picking the clause. The region ladder this entry replaces stated every button's geometry twice -- once in the preset call sites, once in frame-local pixel bands -- and emulated the disabled convention by a guard read failing inside the selected band; the tag table states the geometry once (the presets') and the guard reads stay as each clause's headline read, so a disabled control's region no-ops because no click ever carries its tag (captureless -- the retarget finds nothing), and the stale-control race (render showed enabled, history moved on) no-ops the same clause one read deep. Dispatch order is the clause order: browse, select, home, back, fwd, new, edit, view as, pick, put, copy, close -- the new clause mounts a constructor menu morph per click (demo.morph.new.open, ADR-0136); the menu's own row clicks are the menu morph's business, never the pane's. Pick and put are one action painted two ways -- the pickup button's label reads the selection's parent (demo.inspector.morph_half: put from the screen, pick from the board), and the label stamps the tag (ADR-0126) -- so the dispatch carries a clause per painted tag, both executing the same demo.morph.pickup(sel). One action, two painted labels, two tags is the pane's truth: a dispatch keyed on painted state must accept every tag its paint can mint."
         ])
     ])
     db.schema(predicate())
@@ -615,15 +615,9 @@ demo.inspector.dispatch(
         db.command.execute(_, ui.screen.forward(s, @demo.nav.forward(s), {}))
     end
 
-    [_, s, "value"]::
-        uuid.now(n)
-        db.command.execute(_, demo.morph.new.value(s, n))
-    end
-
-    [_, s, "entity"]::
-        uuid.now(subject)
-        uuid.now(n)
-        db.command.execute(_, demo.morph.new.entity(s, subject, n))
+    [_, s, "new"]::
+        uuid.now(menu)
+        db.command.execute(_, demo.morph.new.open(s, menu))
     end
 
     [_, s, "edit"]::
@@ -721,23 +715,425 @@ demo.inspector.nav_half(
 
 // Refs: adr/0083-inspector-ladder-pane.md (ADR-0083)
 //   adr/0082-basic-editors.md (ADR-0082)
+//   adr/0136-the-create-menu-mounts-as-a-morph.md (ADR-0136)
 demo.inspector.create_row(
     db.id("01a2400a-0000-7000-8000-0000000000de")
     db.doc([
         text.para([
-            "The create tier's row: ",
+            "The create tier's content: ",
             text.code("demo.inspector.create_row(secs)"),
-            " -- new value (x 12-50) and new entity (x 52-94) at y 94, always enabled: the create gestures start from nothing, in either mode (the mode handoff fires only when a create happens in select mode, where it is load-bearing -- select masks view-bound events, so the fresh editor is untypeable until browse returns)."
+            " -- one new button (x 12-44) at y 94, always enabled: the create gestures start from nothing, in either mode (the mode handoff rides the mount and the create, not the tier). The button is just a button -- no toggle, no open state: its dispatch clause mounts a ",
+            text.link(demo.create.picker()),
+            " menu morph per click (",
+            text.link(demo.morph.new.open()),
+            ", ADR-0136), and the menu -- a regular morph -- closes like any morph: select it, the inspector's close button. Clicking new again opens another picker; they cascade and coexist."
         ])
     ])
     db.schema(predicate())
 
     [secs]::
-        demo.inspector.button(value_sec, "value", 12.0, 94.0, 38.0, ok())
-        demo.inspector.button(entity_sec, "entity", 52.0, 94.0, 42.0, ok())
-        secs = [value_sec, entity_sec]
+        demo.inspector.button(new_sec, "new", 12.0, 94.0, 32.0, ok())
+        secs = [new_sec]
+    end
+
+    test("the create tier paints the new button, always enabled")::
+        demo.inspector.create_row(secs)
+        secs = [new_sec]
+        ui.section(props, _) = new_sec
+        map.get(ok(cap), props, ui.section.capture())
+        ui.capture(kinds) = cap
+        test.eq({ui.event.click()}, kinds)
+        map.get(ok(tag), props, ui.section.tag())
+        test.eq("new", tag)
     end
 )
+
+// Refs: adr/0136-the-create-menu-mounts-as-a-morph.md (ADR-0136)
+//   adr/0135-the-constructor-registry-and-the-new-flow.md (ADR-0135)
+demo.create.picker(
+    db.id("01a2700a-0000-7000-8000-0000000000b1")
+    db.doc([
+        text.para([
+            "The constructor menu: a view of a morph whose value it ignores (mounted carrying ",
+            text.code("[]"),
+            " -- the view reads the registry, not its subject). The render enumerates the registry (",
+            text.link(demo.create.constructors()),
+            ", deterministic rows in id order) and lays one 14-pixel row per constructor labeled by the type head's ",
+            text.code("db.ident"),
+            " name, one card-spanning ",
+            text.code("{pointer.down, click}"),
+            " capture -- the ",
+            text.code("demo.view.picker"),
+            " mechanics. The handler hit-tests rows through ",
+            text.code("db.query.row_at"),
+            " and, on a pick, executes the stamped morph close on its own morph (the menu retracts, its selection with it) and then the picked constructor's command -- the screen completed into the subject-first slot, fresh ids minted at the gesture, one stamped transaction (ADR-0136). A regular morph: no palette exemption -- in select mode it is masked like every morph, press-select grabs it, and the inspector's close button is the way it closes unpicked."
+        ])
+    ])
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.datom(ui.morph.size(morph, size(w, h)))
+        demo.create.constructors(cands)
+        demo.create.rows(rows, cands, w, 4.0)
+        list.append(
+            kids,
+            [
+                ui.rect(
+                    {
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(w, h)
+                        ui.rect.style() => ui.style.card()
+                    }
+                )
+            ],
+            rows
+        )
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
+            },
+            kids
+        )
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.click(p)
+        then
+            point(_, y) = p
+            try y < 4.0
+            then ok()
+            else
+                demo.create.constructors(cands)
+                db.query.row_at(picked, cands, y - 4.0)
+                db.datom(ui.morph.parent(morph, s))
+                db.command.execute(_, demo.morph.close(morph))
+                demo.create.items(items, picked, s)
+                box(cmd, picked, items)
+                db.command.execute(_, cmd)
+            end
+        else ok()
+        end
+    end
+
+    test("the menu renders the registry's rows over the card")::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.create.picker()]
+            [m, ui.morph.position(), point(10.0, 10.0)]
+            [m, ui.morph.size(), size(200.0, 36.0)]
+            [m, ui.morph.parent(), ui.screen.root()]
+            [m, ui.morph.value(), []]
+        ])
+        db.datom(ui.view.render(demo.create.picker(), rclause))
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(capture), props, ui.section.capture())
+        ui.capture(kinds) = capture
+        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
+        // the card rect paints first, then one row per constructor
+        list.length(nk, kids)
+        demo.create.constructors(cands)
+        list.length(nc, cands)
+        test.eq(nc + 1, nk)
+        // the rows stream in enumeration order; the first row's text names
+        // the first constructor's type through db.ident
+        list.rest(after_card, kids)
+        list.first(row1, after_card)
+        ui.section(_, rkids) = row1
+        list.first(text_el, rkids)
+        ui.text(_, label1) = text_el
+        test.eq("value", label1)
+    end
+
+    test("the row click closes the menu and executes the constructor")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.create.picker()]
+            [m, ui.morph.position(), point(10.0, 10.0)]
+            [m, ui.morph.size(), size(200.0, 36.0)]
+            [m, ui.morph.parent(), s]
+            [m, ui.morph.value(), []]
+            [s, ui.screen.selected(), m]
+        ])
+        // the first row's band: the 4-pixel pad, then 14-pixel rows
+        test.deliver(m, ui.event.click(point(100.0, 11.0)))
+        // the menu is closed -- the stamped morph close -- and the value
+        // editor is mounted, selected, browse
+        test.fail(db.datom(ui.morph.view(m, _)))
+        db.datom(ui.screen.selected(s, fresh))
+        test.ok(db.datom(ui.morph.view(fresh, value.editor())))
+        test.fail(fresh = m)
+        test.fail(db.datom(ui.screen.mode(s, _)))
+    end
+)
+
+// Refs: adr/0136-the-create-menu-mounts-as-a-morph.md (ADR-0136)
+//   adr/0135-the-constructor-registry-and-the-new-flow.md (ADR-0135)
+demo.create.constructors(
+    db.id("01a2700a-0000-7000-8000-0000000000b2")
+    db.doc([
+        text.para([
+            "The registry's enumeration: ",
+            text.code("demo.create.constructors(cands)"),
+            " -- the EAVT scan over ",
+            text.code("db.schema(_, db.create())"),
+            " restricted to entities carrying ",
+            text.link(db.create.type()),
+            ", deterministic rows in id order (the every-registry-walk order, ADR-0135). The menu's render and handler both read it -- pure and repeatable, the ",
+            text.code("demo.view.picker"),
+            " discipline: delivery is frame-local, so the handler re-runs the read pipeline and hit-tests rows against the same solution the render painted."
+        ])
+    ])
+    db.schema(predicate())
+
+    [cands]::
+        cands = [c for db.datom(db.schema(c, db.create())), db.datom(db.create.type(c))]
+    end
+
+    test()::
+        demo.create.constructors(cands)
+        // the three demo constructors, id order: the value flow first, the
+        // bitmap form flow last (ADR-0138)
+        test.eq([demo.morph.new.value(), demo.morph.new.entity(), demo.morph.new.bitmap.open()], cands)
+    end
+)
+
+// Refs: adr/0136-the-create-menu-mounts-as-a-morph.md (ADR-0136)
+demo.create.row_label(
+    db.id("01a2700a-0000-7000-8000-0000000000b3")
+    db.doc([
+        text.para([
+            "The menu row's label: ",
+            text.code("demo.create.row_label(out, c)"),
+            " -- the constructor's ",
+            text.link(db.create.type()),
+            " expression's head ",
+            text.code("db.ident"),
+            " name (every type expression is referenced as a box head, so the ident exists by construction); an unnamed head degrades to its ",
+            text.code("string.render"),
+            " form, the view picker's fallback posture. No label attr is minted: the painted row is the ident, always -- the constructor's prose stays in ",
+            text.code("db.doc"),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, c]::
+        db.datom(db.create.type(c, expr))
+        box(expr, head, _)
+        try db.datom(db.ident(head, name))
+        then out = name
+        else string.render(out, expr)
+        end
+    end
+
+    test()::
+        demo.create.row_label(l1, demo.morph.new.value())
+        test.eq("value", l1)
+        demo.create.row_label(l2, demo.morph.new.entity())
+        test.eq("db.entity", l2)
+    end
+)
+
+// Refs: adr/0136-the-create-menu-mounts-as-a-morph.md (ADR-0136)
+demo.create.rows(
+    db.id("01a2700a-0000-7000-8000-0000000000b4")
+    db.doc([
+        text.para([
+            "The menu's row walk: ",
+            text.code("demo.create.rows(rows, cands, w, y)"),
+            " -- one 14-logical-pixel band section per constructor at the running y, the label the type head's ident name at the card's x 10 (",
+            text.link(demo.view.picker.row_sections()),
+            "'s row shape, minus the mark: no constructor row is the current one). Row sections capture nothing -- the card's spanning capture routes, and the handler hit-tests through ",
+            text.code("db.query.row_at"),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [rows, cands, w, y]::
+        try cands = []
+        then rows = []
+        else
+            list.first(c, cands)
+            list.rest(rest, cands)
+            demo.create.row_label(name, c)
+            sec = ui.section(
+                {
+                    ui.section.position() => point(0.0, y)
+                    ui.section.size() => size(w, 14.0)
+                },
+                [
+                    ui.text(
+                        {
+                            ui.text.position() => point(10.0, 1.0)
+                            ui.text.style() => ui.doc.style.body()
+                        },
+                        name
+                    )
+                ]
+            )
+            demo.create.rows(rest_rows, rest, w, y + 14.0)
+            list.append(rows, [sec], rest_rows)
+        end
+    end
+)
+
+// Refs: adr/0136-the-create-menu-mounts-as-a-morph.md (ADR-0136)
+//   adr/0112-the-entity-button-mints-two-entities.md (ADR-0112)
+demo.create.items(
+    db.id("01a2700a-0000-7000-8000-0000000000b5")
+    db.doc([
+        text.para([
+            "The gesture's items: ",
+            text.code("demo.create.items(items, c, s)"),
+            " -- the presenting screen completed into the subject-first slot (the ",
+            text.code("db.command"),
+            " button's context binding) followed by one fresh ",
+            text.code("uuid.now"),
+            " mint per remaining ",
+            text.code("db.shape"),
+            " slot, positional: the value flow mints one id, the entity flow mints two (subject first, editor second -- ADR-0112's rule). The ids are minted in the handler walk; the batch clause stays pure. A constructor whose post-screen slots are not ids cannot ride the simple path -- the bitmap flow dodges the case: its open carries the form id as its one mint (ADR-0138), and the commit is the form's own wiring, never registry-listed."
+        ])
+    ])
+    db.schema(predicate())
+
+    [items, c, s]::
+        db.datom(db.shape(c, shape))
+        list.rest(slots, shape)
+        demo.create.items.of(ids, slots)
+        list.append(items, [s], ids)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        demo.create.items(items1, demo.morph.new.value(), s)
+        items1 = [s, id1]
+        test.fail(id1 = s)
+        demo.create.items(items2, demo.morph.new.entity(), s)
+        items2 = [s, subj, ed]
+        test.fail(subj = ed)
+        // the box the walk builds executes: the mounted editor's value IS
+        // the minted subject
+        box(cmd, demo.morph.new.entity(), items2)
+        db.command.execute(_, cmd)
+        test.ok(db.datom(ui.morph.value(ed, subj)))
+        test.ok(db.datom(ui.morph.view(ed, db.entity.editor())))
+    end
+)
+
+demo.create.items.of(
+    db.id("01a2700a-0000-7000-8000-0000000000b6")
+    db.doc([
+        text.para([
+            "The mint walk's step: ",
+            text.code("demo.create.items.of(ids, slots)"),
+            " -- the empty slot list is no mints; otherwise one mint, then the walk's tail, the id prepended at this level. Effects ride the recursion one call per slot -- the walk is the handler's, not a batch clause's, so purity is not at stake (",
+            text.link(demo.create.items()),
+            "'s rule; the screen joins the front after the walk, the subject-first order the context binding spells)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [ids, slots]::
+        try slots = []
+        then ids = []
+        else
+            list.first(slot, slots)
+            list.rest(rest, slots)
+            uuid.now(id)
+            demo.create.items.of(rest_ids, rest)
+            list.append(ids, [id], rest_ids)
+        end
+    end
+)
+
+// Refs: adr/0136-the-create-menu-mounts-as-a-morph.md (ADR-0136)
+//   adr/0086-view-registry-view-as.md (ADR-0086, the mount shape)
+demo.morph.new.open(
+    db.id("01a2700a-0000-7000-8000-0000000000b7")
+    db.doc([
+        text.para([
+            "Mount the constructor menu: ",
+            text.code("demo.morph.new.open(screen, menu)"),
+            " -- the create tier's new button mounts a ",
+            text.link(demo.create.picker()),
+            " morph for the presenting screen: value ",
+            text.code("[]"),
+            " (the menu's view ignores it), parent the screen, a cascading position (the origin offset by 20 logical pixels per constructor menu already mounted there -- clicking new again opens another picker; they coexist), a size fit to the registry's row count, the menu selected -- so the inspector's close button closes it unpicked, the ordinary morph close -- and ",
+            text.code("ui.screen.mode"),
+            " retracted in the same transaction (the ADR-0086 mount's handoff: the rows must receive clicks; the menu itself is a regular morph -- no palette exemption -- so an armed select masks it like every morph, ADR-0136). One stamped command: a menu's appearance is logged like every create."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), ui.morph()])
+
+    db.command.batch(batch, screen, menu)::
+        demo.create.constructors(cands)
+        h = 8.0 + 14.0 * @list.length(cands)
+        ns = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, demo.create.picker()))]
+        db.datom(ui.screen.origin(screen, point(ox, oy)))
+        px = ox + 12.0 + 20.0 * @list.length(ns)
+        py = oy + 12.0 + 20.0 * @list.length(ns)
+        datoms = [
+            [db.op.assert(), menu, ui.morph.value(), []]
+            [db.op.assert(), menu, ui.morph.view(), demo.create.picker()]
+            [db.op.assert(), menu, ui.morph.parent(), screen]
+            [db.op.assert(), menu, ui.morph.position(), point(px, py)]
+            [db.op.assert(), menu, ui.morph.size(), size(200.0, h)]
+        ]
+        try db.datom(ui.screen.selected(screen, old))
+        then
+            list.append(
+                sel_moves,
+                datoms,
+                [
+                    [db.op.retract(), screen, ui.screen.selected(), old]
+                    [db.op.assert(), screen, ui.screen.selected(), menu]
+                ]
+            )
+        else list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), menu]])
+        end
+        try db.datom(ui.screen.mode(screen, old_mode))
+        then list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
+        else batch = sel_moves
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(m)
+        db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
+        db.command.execute(_, demo.morph.new.open(s, m))
+        test.ok(db.datom(ui.morph.value(m, [])))
+        test.ok(db.datom(ui.morph.view(m, demo.create.picker())))
+        test.ok(db.datom(ui.morph.parent(m, s)))
+        test.ok(db.datom(ui.screen.selected(s, m)))
+        // the handoff: the menu's rows must receive clicks
+        test.fail(db.datom(ui.screen.mode(s, _)))
+        // the size fits the registry: the card's 8-pixel pad over one
+        // 14-pixel band per constructor
+        db.datom(ui.morph.size(m, size(w, h)))
+        demo.create.constructors(cands)
+        h = 8.0 + 14.0 * @list.length(cands)
+        // a second mount cascades and coexists -- the button is just a
+        // button, not a toggle
+        uuid.now(m2)
+        db.command.execute(_, demo.morph.new.open(s, m2))
+        test.ok(db.datom(ui.morph.parent(m2, s)))
+        db.datom(ui.morph.position(m, point(p1x, p1y)))
+        db.datom(ui.morph.position(m2, point(p2x, p2y)))
+        test.eq(p2x, p1x + 20.0)
+        test.eq(p2y, p1y + 20.0)
+        test.ok(db.datom(ui.screen.selected(s, m2)))
+    end
+)
+
 
 // Refs: adr/0083-inspector-ladder-pane.md (ADR-0083)
 //   adr/0085-mode-free-palette.md (ADR-0085, amending ADR-0083 decision 3)
@@ -753,7 +1149,7 @@ demo.inspector.morph_half(
             text.code("string.render"),
             " canonical form (the source view's cell convention), the view by ",
             text.code("db.ident"),
-            " name, the extra-data attrs as names over ids (the five required attrs, db.doc, and db.ident skipped), and the geometry as x/y/w/h text -- all v1 read-only, the fields the morph-view editor edits into. The actions: edit (x 12-52) and view as (x 54-124) at y 204 -- view as mounts the picker for the selection (demo.morph.view.as, the spawn-a-presentation slice: the picker transforms in place on a row click, the target untouched), then pick/copy/close at y 232 (pick x 12-44, copy x 46-82, close x 84-124) -- each captureless-disabled without a selection, enabled with one. Absent selection: the ",
+            " name, the extra-data attrs as names over ids (the five required attrs, db.doc, and db.ident skipped), and the geometry as x/y/w/h text -- all v1 read-only, the fields the morph-view editor edits into. The actions: edit (x 12-52) and view as (x 54-124) at y 204 -- view as mounts the picker for the selection (demo.morph.view.as, the spawn-a-presentation slice: the pick spawns the presentation as a fresh morph and closes the picker, the target untouched), then pick/copy/close at y 232 (pick x 12-44, copy x 46-82, close x 84-124) -- each captureless-disabled without a selection, enabled with one. Absent selection: the ",
             text.code("\"nothing selected\""),
             " line and the captureless-disabled actions. Pick's label reads the parent -- put from the screen, pick from the board."
         ])
@@ -1053,6 +1449,7 @@ demo.morph.copy(
 )
 
 // Refs: adr/0082-basic-editors.md (ADR-0082 decision 5)
+//   adr/0135-the-constructor-registry-and-the-new-flow.md (ADR-0135)
 demo.morph.new.value(
     db.id("01a2400a-0000-7000-8000-0000000000e1")
     db.doc([
@@ -1071,8 +1468,21 @@ demo.morph.new.value(
             text.link(demo.morph.copy()),
             " rule). The count is a pure read of the checkout."
         ])
+        text.para([
+            "The registration: the command is a ",
+            text.link(db.create()),
+            " member -- the constructor IS the command's head entity, ",
+            text.code("db.schema(db.create())"),
+            " the registry membership -- and its ",
+            text.link(db.create.type()),
+            " names the user-conceived product: ",
+            text.code("value()"),
+            ", the fresh editor presenting its own new value (the self-reference is the point, ADR-0112's reading). The inspector's new flow lists it by that type's head ident and executes it with the screen completed and the id minted at the gesture (ADR-0135)."
+        ])
     ])
     db.schema(db.command())
+    db.schema(db.create())
+    db.create.type(value())
     db.shape([ui.screen(), ui.morph()])
 
     db.command.batch(batch, screen, new)::
@@ -1108,6 +1518,10 @@ demo.morph.new.value(
     end
 
     test()::
+        // the registration: a registry member whose type names the product
+        // (ADR-0135)
+        test.ok(db.datom(db.schema(demo.morph.new.value(), db.create())))
+        test.ok(db.datom(db.create.type(demo.morph.new.value(), value())))
         test.screen(s, b, 280.0, 140.0)
         db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
         uuid.now(n)
@@ -1130,6 +1544,7 @@ demo.morph.new.value(
 )
 
 // Refs: adr/0082-basic-editors.md (ADR-0082); adr/0112-the-entity-button-mints-two-entities.md (ADR-0112)
+//   adr/0135-the-constructor-registry-and-the-new-flow.md (ADR-0135)
 demo.morph.new.entity(
     db.id("01a2400a-0000-7000-8000-0000000000e2")
     db.doc([
@@ -1152,8 +1567,19 @@ demo.morph.new.entity(
             text.link(demo.morph.edit()),
             " shape with the subject minted). The stored size is the empty derivation's own: the id band plus the bar, 44. Selection, the cascade, and the mode handoff ride as in the value skeleton."
         ])
+        text.para([
+            "The registration: a ",
+            text.link(db.create()),
+            " member whose ",
+            text.link(db.create.type()),
+            " names the user-conceived product -- ",
+            text.code("db.entity()"),
+            ", the subject (what the user asks for is a new entity, not the subject-and-editor pair the command mechanically mints, ADR-0112's two-mint shape). The inspector's new flow mints both ids at the gesture, subject first, the walk the button pair used to spell inline (ADR-0135)."
+        ])
     ])
     db.schema(db.command())
+    db.schema(db.create())
+    db.create.type(db.entity())
     db.shape([ui.screen(), ui.morph(), ui.morph()])
 
     db.command.batch(batch, screen, subject, new)::
@@ -1189,6 +1615,10 @@ demo.morph.new.entity(
     end
 
     test()::
+        // the registration: the type names the subject -- the user-conceived
+        // product, not the two-entity pair (ADR-0135's reading)
+        test.ok(db.datom(db.schema(demo.morph.new.entity(), db.create())))
+        test.ok(db.datom(db.create.type(demo.morph.new.entity(), db.entity())))
         test.screen(s, b, 280.0, 140.0)
         uuid.now(subject)
         uuid.now(n)
@@ -1210,6 +1640,1056 @@ demo.morph.new.entity(
         db.command.execute(_, db.entity.editor.edit(n, [["db.doc(\"d\")", 10, 10]], 0))
         db.command.execute(_, db.entity.editor.submit(n))
         test.ok(db.datom(db.doc(subject, "d")))
+    end
+)
+
+// -- The bitmap constructor: the "new document" form (ADR-0138). ----------
+//
+// The registry's third flow: the open command mounts a form morph (the
+// stamped mount, the create skeleton), the form's fields ride the
+// editors' input mechanics over declared params, and the create button
+// executes the commit command -- one stamped transaction minting the
+// bitmap and transforming the form morph in place into its pixel editor.
+// Cancel is the ordinary morph close; the typed keystrokes stay in the
+// log either way.
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138)
+//   adr/0135-the-constructor-registry-and-the-new-flow.md (ADR-0135)
+//   adr/0082-basic-editors.md (ADR-0082, the create skeleton)
+demo.morph.new.bitmap.open(
+    db.id("01a2400a-0000-7000-8000-0000000000e3")
+    db.doc([
+        text.para([
+            "Open the new-bitmap form: ",
+            text.code("demo.morph.new.bitmap.open(screen, form)"),
+            " -- the registry's third flow's open half: the command asserts the ",
+            text.link(demo.morph.new.value()),
+            " skeleton's five attrs on the fresh form morph -- value ",
+            text.code("[]"),
+            " (the form view ignores it), view ",
+            text.link(demo.form.bitmap()),
+            ", parent the screen, a cascading position (the screen's origin offset by 20 logical pixels per form morph already mounted there), a size fit to the empty form -- selects it, and retracts ",
+            text.code("ui.screen.mode"),
+            ": the mount handoff, the form's fields must receive keys (the ",
+            text.link(demo.morph.new.open()),
+            " shape). The fresh id is minted at the call site (",
+            text.code("uuid.now"),
+            " is an effect and the batch clause is pure)."
+        ])
+        text.para([
+            "The registration: the flow the menu lists -- ",
+            text.code("db.schema(db.create())"),
+            " membership and ",
+            text.link(db.create.type()),
+            " ",
+            text.code("bitmap()"),
+            ", the user-conceived product (the bitmap document, not the form scene: the subject reading, ADR-0135). The open rides ",
+            text.link(demo.create.items()),
+            "'s simple path unchanged -- the screen completed, the form id minted at the gesture; the flow's commit half (",
+            text.link(demo.morph.new.bitmap.commit()),
+            ") is the form's own wiring, reachable only through the form's submit, and unlisted (ADR-0138)."
+        ])
+    ])
+    db.schema(db.command())
+    db.schema(db.create())
+    db.create.type(bitmap())
+    db.shape([ui.screen(), ui.morph()])
+
+    db.command.batch(batch, screen, form)::
+        nf = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, demo.form.bitmap()))]
+        n = @list.length(nf)
+        db.datom(ui.screen.origin(screen, point(ox, oy)))
+        px = ox + 12.0 + 20.0 * n
+        py = oy + 12.0 + 20.0 * n
+        datoms = [
+            [db.op.assert(), form, ui.morph.value(), []]
+            [db.op.assert(), form, ui.morph.view(), demo.form.bitmap()]
+            [db.op.assert(), form, ui.morph.parent(), screen]
+            [db.op.assert(), form, ui.morph.position(), point(px, py)]
+            [db.op.assert(), form, ui.morph.size(), size(260.0, 104.0)]
+        ]
+        try db.datom(ui.screen.selected(screen, old))
+        then
+            list.append(
+                sel_moves,
+                datoms,
+                [
+                    [db.op.retract(), screen, ui.screen.selected(), old]
+                    [db.op.assert(), screen, ui.screen.selected(), form]
+                ]
+            )
+        else list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), form]])
+        end
+        try db.datom(ui.screen.mode(screen, old_mode))
+        then list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
+        else batch = sel_moves
+        end
+    end
+
+    test()::
+        // the registration: the flow the menu lists, its type the product
+        // (ADR-0138) -- the enumeration pin rides demo.create.constructors
+        test.ok(db.datom(db.schema(demo.morph.new.bitmap.open(), db.create())))
+        test.ok(db.datom(db.create.type(demo.morph.new.bitmap.open(), bitmap())))
+        test.screen(s, b, 280.0, 140.0)
+        db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
+        uuid.now(f)
+        db.command.execute(_, demo.morph.new.bitmap.open(s, f))
+        test.ok(db.datom(ui.morph.value(f, [])))
+        test.ok(db.datom(ui.morph.view(f, demo.form.bitmap())))
+        test.ok(db.datom(ui.morph.parent(f, s)))
+        test.ok(db.datom(ui.morph.size(f, size(260.0, 104.0))))
+        test.ok(db.datom(ui.screen.selected(s, f)))
+        // the mount handoff: the form's fields must receive keys
+        test.fail(db.datom(ui.screen.mode(s, _)))
+        // the cascade: a second form mounts 20 logical pixels down-right
+        uuid.now(f2)
+        db.command.execute(_, demo.morph.new.bitmap.open(s, f2))
+        db.datom(ui.morph.position(f2, point(p2x, p2y)))
+        db.datom(ui.morph.position(f, point(p1x, p1y)))
+        test.eq(p2x, p1x + 20.0)
+        test.eq(p2y, p1y + 20.0)
+    end
+)
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138)
+demo.form.bitmap(
+    db.id("01a2700a-0000-7000-8000-0000000000d0")
+    db.doc([
+        text.para([
+            "The new-document form: a view of a form morph whose value it ignores (mounted carrying ",
+            text.code("[]"),
+            " -- the form's subject is its own declared state). Two text fields (width, height) and one enum field (encoding) over declared params (",
+            text.link(ui.view.param()),
+            "): the fields' edit state one ",
+            text.code("[buffer, caret, anchor]"),
+            " triple each, the editors' input mechanics -- presses routed by band through ",
+            text.link(demo.form.bitmap.press()),
+            ", keys and moves through the shared ",
+            text.code("ui.field.*"),
+            " walks, one ",
+            text.link(demo.form.bitmap.edit()),
+            " command per keystroke; the encoding row one toggle button whose click executes ",
+            text.link(demo.form.bitmap.flip()),
+            " (the tool-toggle discipline: the state change is itself a stamped command). The defaults carry the suggested document -- 32 x 32, ",
+            text.code("bitmap.encoding.mono1()"),
+            " -- spelled as the select-all reading (caret at end, anchor at start), so the first keystroke replaces the suggestion and an untouched form submits the defaults. The bar: cancel (the ordinary morph close) and create, whose click executes ",
+            text.link(demo.morph.new.bitmap.commit()),
+            " with the product id minted at the gesture -- submit-as-execute, one stamped transaction. A submit failure records ",
+            text.link(demo.form.bitmap.error()),
+            " and grows the frame one error band; nothing else writes (the editors' no-veto rule)."
+        ])
+        text.para([
+            "The layout is published, not re-derived: ",
+            text.link(demo.form.bitmap.frame()),
+            " binds the frame height the commands and the render share. No ",
+            text.code("ui.view.of"),
+            " datom: the form stays unlisted in the view-as picker -- it presents no value, the subjectless demo views' honest default. The frame is a regular morph: no palette exemption; the ",
+            text.code("ui.focus"),
+            " click-to-focus policy rides, exactly one field carrying the caret annotation."
+        ])
+    ])
+    db.schema(ui.view())
+
+    ui.view.param(ui.view.param(demo.form.bitmap.width(), ["32", 2, 0]))
+    ui.view.param(ui.view.param(demo.form.bitmap.height(), ["32", 2, 0]))
+    ui.view.param(ui.view.param(demo.form.bitmap.encoding(), bitmap.encoding.mono1()))
+    ui.view.param(ui.view.param(demo.form.bitmap.focus(), 0))
+    ui.view.param(ui.view.param(demo.form.bitmap.error()))
+
+    ui.view.render(tree, morph)::
+        db.datom(ui.morph.size(morph, size(w, h)))
+        ui.view.param.of([wb, wc, wa], morph, demo.form.bitmap.width())
+        ui.view.param.of([hb, hc, ha], morph, demo.form.bitmap.height())
+        ui.view.param.of(f0, morph, demo.form.bitmap.focus())
+        try f0 = 0
+        then wmark = ok()
+        else wmark = fail()
+        end
+        try f0 = 1
+        then hmark = ok()
+        else hmark = fail()
+        end
+        fw = w - 72.0
+        ui.input.body(wfield, {
+            ui.input.position() => point(64.0, 4.0)
+            ui.input.width() => fw
+            ui.input.events() => ui.capture(
+                {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+            )
+            ui.input.focused() => wmark
+        }, [wb, wc, wa])
+        ui.input.body(hfield, {
+            ui.input.position() => point(64.0, 26.0)
+            ui.input.width() => fw
+            ui.input.events() => ui.capture(
+                {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+            )
+            ui.input.focused() => hmark
+        }, [hb, hc, ha])
+        ui.view.param.of(enc, morph, demo.form.bitmap.encoding())
+        try enc = bitmap.encoding.mono1()
+        then ename = "mono1"
+        else ename = "rgba8"
+        end
+        ui.button.mini(enc_sec, {
+            ui.button.position() => point(64.0, 51.0)
+            ui.button.width() => 96.0
+            ui.button.events() => ui.capture({ui.event.click()})
+            ui.button.tag() => "encoding"
+        }, ename)
+        wlabel = ui.text(
+            {
+                ui.text.position() => point(4.0, 7.0)
+                ui.text.style() => ui.doc.style.body()
+            },
+            "width"
+        )
+        hlabel = ui.text(
+            {
+                ui.text.position() => point(4.0, 29.0)
+                ui.text.style() => ui.doc.style.body()
+            },
+            "height"
+        )
+        elabel = ui.text(
+            {
+                ui.text.position() => point(4.0, 54.0)
+                ui.text.style() => ui.doc.style.body()
+            },
+            "encoding"
+        )
+        dw = w - 16.0
+        bw = dw / 3.0
+        ui.button.mini(cancel_sec, {
+            ui.button.position() => point(8.0, 3.0)
+            ui.button.width() => bw
+            ui.button.events() => ui.capture({ui.event.click()})
+            ui.button.tag() => "cancel"
+        }, "cancel")
+        ui.button.mini(create_sec, {
+            ui.button.position() => point(8.0 + bw + 4.0, 3.0)
+            ui.button.width() => bw
+            ui.button.events() => ui.capture({ui.event.click()})
+            ui.button.tag() => "create"
+        }, "create")
+        bar = ui.section(
+            {
+                ui.section.position() => point(0.0, 76.0)
+                ui.section.size() => size(w, 24.0)
+                ui.section.capture() => ui.capture({ui.event.click()})
+            },
+            [cancel_sec, create_sec]
+        )
+        try db.datom(demo.form.bitmap.error(morph, err))
+        then
+            band = ui.section(
+                {
+                    ui.section.position() => point(0.0, 102.0)
+                    ui.section.size() => size(w, 18.0)
+                },
+                [
+                    ui.text({
+                        ui.text.position() => point(4.0, 2.0)
+                        ui.text.style() => ui.doc.style.body()
+                    }, @string.display(err))
+                ]
+            )
+            list.append(tail, [bar], [band])
+        else list.append(tail, [bar], [])
+        end
+        list.append(kids1, [wfield, hfield, enc_sec], tail)
+        bg = ui.rect(
+            {
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => ui.style.card()
+            }
+        )
+        // primitives precede child sections: the card and the labels,
+        // then the inputs, the encoding button, the bar (and the band)
+        list.append(topped, [bg, wlabel, hlabel, elabel], kids1)
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key(), ui.event.click()}
+                )
+            },
+            topped
+        )
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.click(_, "encoding")
+        then db.command.execute(_, demo.form.bitmap.flip(morph))
+        else try event = ui.event.click(_, "create")
+             then
+                 uuid.now(bmp)
+                 box(cmd, demo.morph.new.bitmap.commit(), [morph, bmp])
+                 db.command.execute(_, cmd)
+             else try event = ui.event.click(_, "cancel")
+                  then db.command.execute(_, demo.morph.close(morph))
+                  else try event = ui.event.pointer.down(pt)
+                       then
+                           ui.focus(morph)
+                           demo.form.bitmap.press([w2, h2, f2], morph, pt)
+                           db.command.execute(_, demo.form.bitmap.edit(morph, w2, h2, f2))
+                       else try event = ui.event.pointer.move(pt)
+                            then
+                                demo.form.bitmap.drag([w2, h2, f2], morph, pt)
+                                db.command.execute(_, demo.form.bitmap.edit(morph, w2, h2, f2))
+                            else try event = ui.event.key(text, mods)
+                                 then
+                                     demo.form.bitmap.key([w2, h2, f2], morph, text, mods)
+                                     db.command.execute(_, demo.form.bitmap.edit(morph, w2, h2, f2))
+                                 else ok()
+                                 end
+                            end
+                       end
+                  end
+             end
+        end
+    end
+
+    test("the form renders its fields over the declared defaults")::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.form.bitmap()]
+            [m, ui.morph.size(), size(260.0, 104.0)]
+            [m, ui.morph.value(), []]
+        ])
+        db.datom(ui.view.render(demo.form.bitmap(), rclause))
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(capture), props, ui.section.capture())
+        ui.capture(kinds) = capture
+        test.eq({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key(), ui.event.click()}, kinds)
+        // primitives first -- card and three labels -- then the two
+        // inputs, the encoding button, the bar; no error band
+        list.length(nk, kids)
+        test.eq(8, nk)
+        list.first(bg, kids)
+        ui.rect(_) = bg
+        list.at(wfield, kids, 4)
+        ui.section(_, wfkids) = wfield
+        list.length(nwf, wfkids)
+        test.eq(2, nwf)
+        list.at(field_sec, wfkids, 1)
+        ui.section(fprops, fkids) = field_sec
+        // the width field is focused (the default focus 0): the caret
+        // annotation rides; the height field's is stripped
+        map.get(ok(ui.caret(_, _)), fprops, ui.section.caret())
+        list.at(txt, fkids, 1)
+        ui.text(_, s) = txt
+        test.eq("32", s)
+        list.at(hfield, kids, 5)
+        ui.section(_, hfkids) = hfield
+        list.at(hsec, hfkids, 1)
+        ui.section(hfprops, _) = hsec
+        test.fail(map.get(ok(_), hfprops, ui.section.caret()))
+    end
+
+    test("typing edits the focused field and the create button submits")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(f)
+        db.transact(_, [
+            [f, ui.morph.view(), demo.form.bitmap()]
+            [f, ui.morph.size(), size(260.0, 104.0)]
+            [f, ui.morph.parent(), s]
+            [f, ui.morph.value(), []]
+            [s, ui.screen.selected(), f]
+        ])
+        // "4" replaces the suggested 32 (the defaults' select-all reading);
+        // the expected triple is the shared walk's own answer
+        ui.field.edit([nb, nc, na], "32", 2, 0, ui.event.key("4", {}), ui.input.body.text())
+        test.deliver(f, ui.event.key("4", {}))
+        test.ok(db.datom(demo.form.bitmap.width(f, [nb, nc, na])))
+        // press past the height field's text (the caret clamps), drag left
+        // to the start -- select-all -- then type the replacement
+        test.deliver(f, ui.event.pointer.down(point(9999.0, 36.0)))
+        test.deliver(f, ui.event.pointer.move(point(68.0, 36.0)))
+        test.deliver(f, ui.event.key("6", {}))
+        test.deliver(f, ui.event.key("4", {}))
+        test.ok(db.datom(demo.form.bitmap.height(f, ["64", _, _])))
+        test.ok(db.datom(demo.form.bitmap.focus(f, 1)))
+        // the encoding flip: the click stores the other encoding, stamped
+        test.deliver(f, ui.event.click(point(100.0, 60.0), "encoding"))
+        test.ok(db.datom(demo.form.bitmap.encoding(f, bitmap.encoding.rgba8())))
+        // the create button: submit-as-execute -- one stamped transaction
+        // minting the bitmap and transforming the form in place
+        test.deliver(f, ui.event.click(point(60.0, 88.0), "create"))
+        test.fail(db.datom(ui.morph.view(f, demo.form.bitmap())))
+        test.ok(db.datom(ui.morph.view(f, demo.editor.bitmap())))
+        db.datom(ui.morph.value(f, bmp))
+        test.ok(db.datom(bitmap.size(bmp, bitmap.size(4, 64))))
+        test.ok(db.datom(bitmap.encoding(bmp, bitmap.encoding.rgba8())))
+        bitmap.fill(expect, bitmap.size(4, 64), bitmap.encoding.rgba8(), [0, 0, 0, 0])
+        test.ok(db.datom(bitmap.data(bmp, expect)))
+        test.ok(db.datom(demo.bitmap.editor.scale(f, 8)))
+        test.ok(db.datom(demo.bitmap.editor.tool(f, demo.bitmap.editor.tool.ink())))
+        test.ok(db.datom(ui.screen.selected(s, f)))
+        // the edit state stays as dormant extra data: undo of the submit
+        // restores the form with the typed state
+        test.ok(db.datom(demo.form.bitmap.width(f, [nb, nc, na])))
+    end
+
+    test("an invalid buffer records the error and the form stands")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(f)
+        db.transact(_, [
+            [f, ui.morph.view(), demo.form.bitmap()]
+            [f, ui.morph.size(), size(260.0, 104.0)]
+            [f, ui.morph.parent(), s]
+            [f, ui.morph.value(), []]
+            [s, ui.screen.selected(), f]
+        ])
+        test.deliver(f, ui.event.key("x", {}))
+        test.deliver(f, ui.event.click(point(60.0, 88.0), "create"))
+        // the no-veto record: the error names the offending field, the
+        // error band's size write rides, nothing else writes
+        test.ok(db.datom(demo.form.bitmap.error(f, db.error.parse.invalid("width must be a positive integer", [0, 0]))))
+        test.ok(db.datom(ui.morph.size(f, size(260.0, 124.0))))
+        test.ok(db.datom(ui.morph.view(f, demo.form.bitmap())))
+        test.fail(db.datom(f, bitmap.size(), _))
+        // fixed: select-all the width field (press past the text, drag to
+        // the start), type the replacement, submit -- the transform lands,
+        // the standing error retracts
+        test.deliver(f, ui.event.pointer.down(point(9999.0, 14.0)))
+        test.deliver(f, ui.event.pointer.move(point(68.0, 14.0)))
+        test.deliver(f, ui.event.key("8", {}))
+        test.deliver(f, ui.event.click(point(60.0, 88.0), "create"))
+        test.ok(db.datom(ui.morph.view(f, demo.editor.bitmap())))
+        db.datom(ui.morph.value(f, bmp))
+        test.ok(db.datom(bitmap.size(bmp, bitmap.size(8, 32))))
+        test.fail(db.datom(demo.form.bitmap.error(f, _)))
+        db.datom(ui.morph.size(f, size(wf, hf)))
+        test.eq(wf, 72.0)
+        test.eq(hf, 284.0)
+    end
+
+    test("cancel closes the form like any morph")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(f)
+        db.transact(_, [
+            [f, ui.morph.view(), demo.form.bitmap()]
+            [f, ui.morph.size(), size(260.0, 104.0)]
+            [f, ui.morph.parent(), s]
+            [f, ui.morph.value(), []]
+            [s, ui.screen.selected(), f]
+        ])
+        test.deliver(f, ui.event.key("7", {}))
+        test.deliver(f, ui.event.click(point(30.0, 88.0), "cancel"))
+        test.fail(db.datom(ui.morph.view(f, _)))
+        test.fail(db.datom(demo.form.bitmap.width(f, _)))
+        test.fail(db.datom(ui.screen.selected(s, _)))
+    end
+)
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138)
+demo.form.bitmap.width(
+    db.id("01a2700a-0000-7000-8000-0000000000d1")
+    db.doc([
+        text.para([
+            "The form's width field: the edit state -- one ",
+            text.code("[buffer, caret, anchor]"),
+            " triple, the buffer the pixel count's decimal source text. Declared with the constant default ",
+            text.code("[\"32\", 2, 0]"),
+            " (",
+            text.link(ui.view.param()),
+            "): the suggested size 32 spelled as the select-all reading -- caret at end, anchor at start -- so the first keystroke replaces the suggestion, and an untouched form submits the default. The editors derive absent buffers from the value; the form's value is ",
+            text.code("[]"),
+            " -- nothing to derive from -- so the constant default is the honest declaration, read through ",
+            text.link(ui.view.param.of()),
+            " by render, handle, and submit alike."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(list.of(value()))
+)
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138)
+demo.form.bitmap.height(
+    db.id("01a2700a-0000-7000-8000-0000000000d2")
+    db.doc([
+        text.para([
+            "The form's height field: ",
+            text.link(demo.form.bitmap.width()),
+            "'s triple over the pixel count's rows -- the same declared default ",
+            text.code("[\"32\", 2, 0]"),
+            ", the same reading."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(list.of(value()))
+)
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138)
+demo.form.bitmap.encoding(
+    db.id("01a2700a-0000-7000-8000-0000000000d3")
+    db.doc([
+        text.para([
+            "The form's encoding field: the chosen pixel format -- a member of ",
+            text.link(bitmap.encoding()),
+            " -- declared with the constant default ",
+            text.code("bitmap.encoding.mono1()"),
+            " (",
+            text.link(ui.view.param()),
+            "). An enum, not text: a text field for a two-value format invites unparseable states the submit would then reject, and the demo's established enum control is the tool toggle -- the encoding row renders one button labeled with the current value, its click executing ",
+            text.link(demo.form.bitmap.flip()),
+            ", which reads through ",
+            text.link(ui.view.param.of()),
+            " and writes the other (the first flip pins the default into stored state)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(bitmap.encoding())
+)
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138)
+demo.form.bitmap.focus(
+    db.id("01a2700a-0000-7000-8000-0000000000d4")
+    db.doc([
+        text.para([
+            "The form's focused field: the index (0 width, 1 height) whose input takes the keyboard -- the press sets it, the key dispatch reads it, and its field alone carries the caret annotation (the render passing ",
+            text.code("ui.input.focused()"),
+            " per field, the ",
+            text.code("db.entity.editor.focus"),
+            " shape). Declared with the constant default 0 (",
+            text.link(ui.view.param()),
+            ")."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+)
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138)
+demo.form.bitmap.error(
+    db.id("01a2700a-0000-7000-8000-0000000000d5")
+    db.doc([
+        text.para([
+            "The form's last submit failure: the error VALUE -- a structured ",
+            text.code("db.error.parse.invalid"),
+            " whose message names the offending field -- rendered through ",
+            text.code("string.display"),
+            "'s message walk in the band under the button bar. Declared no-default (",
+            text.link(ui.view.param()),
+            "): absence means the last submit committed clean (or none ran). A failure keeps the form standing -- the user fixes the field and submits again; success retracts the standing error (",
+            text.link(demo.morph.new.bitmap.commit()),
+            "'s transform branch)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+)
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138)
+demo.form.bitmap.frame(
+    db.id("01a2700a-0000-7000-8000-0000000000d6")
+    db.doc([
+        text.para([
+            "The form's frame height: ",
+            text.code("demo.form.bitmap.frame(h, err)"),
+            " -- the two input bands (20 each) and the encoding row (24) at the 4-pixel pad and 2-pixel gaps, plus the button bar (24), plus the error band (20) when err is ",
+            text.code("ok()"),
+            " (an error stands): base 104, with error 124. Pure; the commands and the render share it so the frame and the layout agree (the ",
+            text.code("db.entity.editor.height"),
+            " discipline)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [h, err]::
+        try err = ok()
+        then h = 124.0
+        else h = 104.0
+        end
+    end
+
+    test()::
+        demo.form.bitmap.frame(h0, fail())
+        test.eq(104.0, h0)
+        demo.form.bitmap.frame(h1, ok())
+        test.eq(124.0, h1)
+    end
+)
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138)
+demo.form.bitmap.valid(
+    db.id("01a2700a-0000-7000-8000-0000000000d7")
+    db.doc([
+        text.para([
+            "The form field's numeric contract: ",
+            text.code("demo.form.bitmap.valid(n, buf)"),
+            " holds iff buf parses (",
+            text.link(string.parse.value()),
+            ", the value-read builtin) to a positive INT -- a float, a zero, a negative, or unparseable text all fail. The commit's validation gate: failure is the no answer, the no-veto record's trigger -- never a throw, so the batch branches instead of rejecting."
+        ])
+    ])
+    db.schema(predicate())
+
+    [n, buf]::
+        string.parse.value(r, buf)
+        ok(v) = r
+        type.check(int(), v)
+        v > 0
+        n = v
+    end
+
+    test()::
+        demo.form.bitmap.valid(n1, "32")
+        test.eq(32, n1)
+        test.ok(demo.form.bitmap.valid(8, "8"))
+        test.fail(demo.form.bitmap.valid(_, "0"))
+        test.fail(demo.form.bitmap.valid(_, "-2"))
+        test.fail(demo.form.bitmap.valid(_, "3.0"))
+        test.fail(demo.form.bitmap.valid(_, "abc"))
+        test.fail(demo.form.bitmap.valid(_, ""))
+    end
+)
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138)
+demo.form.bitmap.press(
+    db.id("01a2700a-0000-7000-8000-0000000000d8")
+    db.doc([
+        text.para([
+            "The fields-area press, computed: ",
+            text.code("demo.form.bitmap.press([width, height, focus], morph, pt)"),
+            " -- the field from the band the point lands in (width y 4-24, height y 26-46; the encoding row and the bar are the buttons' bands -- the walk fails there and no edit command runs), the caret placed at the measured index within that field's buffer (",
+            text.link(ui.field.index.at()),
+            " over ",
+            text.link(ui.input.body.text()),
+            " -- the render face; the input's x 64 and the preset's 4-pixel inset un-translated), the anchor collapsed, the field focused. Pure -- the caller executes ",
+            text.link(demo.form.bitmap.edit()),
+            " with the state."
+        ])
+    ])
+    db.schema(predicate())
+
+    [[w2, h2, f2], morph, point(px, py)]::
+        try py < 24.0
+        then
+            ui.view.param.of([b, _, _], morph, demo.form.bitmap.width())
+            ui.field.index.at(ci, px - 68.0, ui.input.body.text(), b)
+            w2 = [b, ci, ci]
+            ui.view.param.of(h2, morph, demo.form.bitmap.height())
+            f2 = 0
+        else
+            try py >= 26.0, py < 46.0
+            then
+                ui.view.param.of([b, _, _], morph, demo.form.bitmap.height())
+                ui.field.index.at(ci, px - 68.0, ui.input.body.text(), b)
+                h2 = [b, ci, ci]
+                ui.view.param.of(w2, morph, demo.form.bitmap.width())
+                f2 = 1
+            else fail()
+            end
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.form.bitmap()]
+            [m, ui.morph.size(), size(260.0, 104.0)]
+            [m, ui.morph.value(), []]
+        ])
+        demo.form.bitmap.press(state1, m, point(100.0, 14.0))
+        state1 = [["32", ci1, ci1], ["32", 2, 0], 0]
+        test.ok(ci1 > 0)
+        demo.form.bitmap.press(state2, m, point(80.0, 36.0))
+        state2 = [["32", 2, 0], ["32", ci2, ci2], 1]
+        test.ok(ci2 > 0)
+        // the encoding row and the bar are the buttons' bands: no edit
+        test.fail(demo.form.bitmap.press(_, m, point(80.0, 60.0)))
+        test.fail(demo.form.bitmap.press(_, m, point(80.0, 88.0)))
+    end
+)
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138)
+demo.form.bitmap.drag(
+    db.id("01a2700a-0000-7000-8000-0000000000d9")
+    db.doc([
+        text.para([
+            "The fields-area drag, computed: ",
+            text.code("demo.form.bitmap.drag([width, height, focus], morph, pt)"),
+            " -- the press's band re-derived, the caret extended to the measured index, the anchor staying where the press put it (the select-all gesture: press past the text, drag to the start). Pure -- the caller executes ",
+            text.link(demo.form.bitmap.edit()),
+            " with the state."
+        ])
+    ])
+    db.schema(predicate())
+
+    [[w2, h2, f2], morph, point(px, py)]::
+        try py < 24.0
+        then
+            ui.view.param.of([b, _, anchor], morph, demo.form.bitmap.width())
+            ui.field.index.at(ci, px - 68.0, ui.input.body.text(), b)
+            w2 = [b, ci, anchor]
+            ui.view.param.of(h2, morph, demo.form.bitmap.height())
+            f2 = 0
+        else
+            try py >= 26.0, py < 46.0
+            then
+                ui.view.param.of([b, _, anchor], morph, demo.form.bitmap.height())
+                ui.field.index.at(ci, px - 68.0, ui.input.body.text(), b)
+                h2 = [b, ci, anchor]
+                ui.view.param.of(w2, morph, demo.form.bitmap.width())
+                f2 = 1
+            else fail()
+            end
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.form.bitmap()]
+            [m, ui.morph.size(), size(260.0, 104.0)]
+            [m, ui.morph.value(), []]
+        ])
+        demo.form.bitmap.drag(state, m, point(80.0, 14.0))
+        state = [["32", ci, 0], ["32", 2, 0], 0]
+        test.ok(ci > 0)
+        test.fail(demo.form.bitmap.drag(_, m, point(80.0, 60.0)))
+    end
+)
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138)
+demo.form.bitmap.key(
+    db.id("01a2700a-0000-7000-8000-0000000000da")
+    db.doc([
+        text.para([
+            "The keyboard on the focused field, computed: ",
+            text.code("demo.form.bitmap.key([width, height, focus], morph, text, mods)"),
+            " -- ",
+            text.link(ui.field.edit()),
+            " on the focused field's buffer with the preset's body face (",
+            text.link(ui.input.body.text()),
+            "), the other field carried. Pure -- the caller executes ",
+            text.link(demo.form.bitmap.edit()),
+            " with the state."
+        ])
+    ])
+    db.schema(predicate())
+
+    [[w2, h2, f2], morph, text, mods]::
+        ui.view.param.of([wb, wc, wa], morph, demo.form.bitmap.width())
+        ui.view.param.of([hb, hc, ha], morph, demo.form.bitmap.height())
+        ui.view.param.of(f0, morph, demo.form.bitmap.focus())
+        try f0 = 0
+        then
+            ui.field.edit([nb, nc, na], wb, wc, wa, ui.event.key(text, mods), ui.input.body.text())
+            w2 = [nb, nc, na]
+            h2 = [hb, hc, ha]
+            f2 = 0
+        else
+            ui.field.edit([nb, nc, na], hb, hc, ha, ui.event.key(text, mods), ui.input.body.text())
+            w2 = [wb, wc, wa]
+            h2 = [nb, nc, na]
+            f2 = 1
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.form.bitmap()]
+            [m, ui.morph.size(), size(260.0, 104.0)]
+            [m, ui.morph.value(), []]
+        ])
+        // focus 0 (the default): "7" replaces the selected suggestion, the
+        // height field carried
+        demo.form.bitmap.key([w1, h1, f1], m, "7", {})
+        w1 = ["7", 1, 1]
+        h1 = ["32", 2, 0]
+        test.eq(f1, 0)
+    end
+)
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138)
+demo.form.bitmap.edit(
+    db.id("01a2700a-0000-7000-8000-0000000000db")
+    db.doc([
+        text.para([
+            "One gesture's edit-state update: ",
+            text.code("demo.form.bitmap.edit(morph, [width, height, focus])"),
+            " retracts whatever width/height/focus the form morph carries and asserts the given values -- the whole-state retract-carried write, each attr guarded, the no-op suppression free (the ",
+            text.code("db.entity.editor.edit"),
+            " shape). The press, drag, and key walks compute the state and execute this; the transaction stamps the intent like every command."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), list.of(value()), list.of(value()), int()])
+
+    db.command.batch(batch, morph, width, height, focus)::
+        try db.datom(demo.form.bitmap.width(morph, old_w))
+        then try old_w = width
+             then wm = []
+             else wm = [
+                 [db.op.retract(), morph, demo.form.bitmap.width(), old_w]
+                 [db.op.assert(), morph, demo.form.bitmap.width(), width]
+             ]
+             end
+        else wm = [[db.op.assert(), morph, demo.form.bitmap.width(), width]]
+        end
+        try db.datom(demo.form.bitmap.height(morph, old_h))
+        then try old_h = height
+             then hm = []
+             else hm = [
+                 [db.op.retract(), morph, demo.form.bitmap.height(), old_h]
+                 [db.op.assert(), morph, demo.form.bitmap.height(), height]
+             ]
+             end
+        else hm = [[db.op.assert(), morph, demo.form.bitmap.height(), height]]
+        end
+        try db.datom(demo.form.bitmap.focus(morph, old_f))
+        then try old_f = focus
+             then fm = []
+             else fm = [
+                 [db.op.retract(), morph, demo.form.bitmap.focus(), old_f]
+                 [db.op.assert(), morph, demo.form.bitmap.focus(), focus]
+             ]
+             end
+        else fm = [[db.op.assert(), morph, demo.form.bitmap.focus(), focus]]
+        end
+        list.append(batch1, wm, hm)
+        list.append(batch, batch1, fm)
+    end
+
+    test()::
+        uuid.now(m)
+        db.command.execute(_, demo.form.bitmap.edit(m, ["64", 1, 1], ["32", 2, 0], 1))
+        test.ok(db.datom(demo.form.bitmap.width(m, ["64", 1, 1])))
+        test.ok(db.datom(demo.form.bitmap.height(m, ["32", 2, 0])))
+        test.ok(db.datom(demo.form.bitmap.focus(m, 1)))
+        // the no-op suppression: the same state commits nothing
+        db.datom(db.command.batch(demo.form.bitmap.edit(), clause))
+        apply([batch, m, ["64", 1, 1], ["32", 2, 0], 1], clause)
+        test.eq([], batch)
+    end
+)
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138)
+//   adr/0075-bitmap-values.md (ADR-0075, the tool-toggle discipline)
+demo.form.bitmap.flip(
+    db.id("01a2700a-0000-7000-8000-0000000000dc")
+    db.doc([
+        text.para([
+            "The encoding toggle: the button command flipping the form's ",
+            text.link(demo.form.bitmap.encoding()),
+            " between ",
+            text.code("bitmap.encoding.mono1()"),
+            " and ",
+            text.code("bitmap.encoding.rgba8()"),
+            " -- reading the current value through ",
+            text.link(ui.view.param.of()),
+            " (so the first flip pins the declared default into stored state) and writing the other retract-carried. The ",
+            text.code("demo.bitmap.editor.toggle"),
+            " shape: the state change is itself a command, stored, stamped, and undoable with every keystroke beside it."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph()])
+
+    db.command.batch(batch, morph)::
+        ui.view.param.of(enc, morph, demo.form.bitmap.encoding())
+        try enc = bitmap.encoding.mono1()
+        then next = bitmap.encoding.rgba8()
+        else next = bitmap.encoding.mono1()
+        end
+        try db.datom(demo.form.bitmap.encoding(morph, old))
+        then try old = next
+             then batch = []
+             else batch = [
+                 [db.op.retract(), morph, demo.form.bitmap.encoding(), old]
+                 [db.op.assert(), morph, demo.form.bitmap.encoding(), next]
+             ]
+             end
+        else batch = [[db.op.assert(), morph, demo.form.bitmap.encoding(), next]]
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.form.bitmap()]
+            [m, ui.morph.size(), size(260.0, 104.0)]
+            [m, ui.morph.value(), []]
+        ])
+        // the default is absent: the first flip reads it and pins the other
+        db.command.execute(_, demo.form.bitmap.flip(m))
+        test.ok(db.datom(demo.form.bitmap.encoding(m, bitmap.encoding.rgba8())))
+        db.command.execute(_, demo.form.bitmap.flip(m))
+        test.ok(db.datom(demo.form.bitmap.encoding(m, bitmap.encoding.mono1())))
+    end
+)
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138)
+//   adr/0075-bitmap-values.md (ADR-0075, the pixel editor's stored state)
+//   adr/0082-basic-editors.md (ADR-0082, the no-veto rule)
+demo.morph.new.bitmap.commit(
+    db.id("01a2700a-0000-7000-8000-0000000000dd")
+    db.doc([
+        text.para([
+            "Submit the new-bitmap form: ",
+            text.code("demo.morph.new.bitmap.commit(form, bmp)"),
+            " -- the form's create button executes this with the product id minted at the gesture (the batch clause stays pure); the gathered params never travel as items -- the form passes itself as the subject and the batch reads the declared params off it (ADR-0138's mapping answer). ",
+            "Valid buffers (",
+            text.link(demo.form.bitmap.valid()),
+            " on width, then height -- the error names the first offender): one stamped transaction asserts the bitmap's three attrs -- ",
+            text.code("bitmap.size"),
+            ", the chosen encoding, ",
+            text.code("bitmap.fill"),
+            "'s blank data (mono1 fills 0, rgba8 ",
+            text.code("[0, 0, 0, 0]"),
+            ") -- and transforms the form morph in place: view and ",
+            text.code("[]"),
+            " value retract-carried to ",
+            text.link(demo.editor.bitmap()),
+            " and the minted bitmap, the size to the pixel editor's stored convention (canvas at the specimen's scale 8), scale and tool asserted (the pixel editor reads them as stored state), the form selected, and ",
+            text.code("ui.screen.mode"),
+            " retracted when one stands -- the handoff riding every create. The params stay as dormant extra data: undo of the submit restores the form with the typed state."
+        ])
+        text.para([
+            "Invalid: the no-veto record -- ",
+            text.link(demo.form.bitmap.error()),
+            " asserted (the error band's size write riding ",
+            text.link(demo.form.bitmap.frame()),
+            "), nothing else writes; the transaction commits either way, the form standing for the next try. A valid submit retracts any standing error. Unregistered: the commit is the form's own wiring, reachable only here -- the menu lists the flow's open half (",
+            text.link(demo.morph.new.bitmap.open()),
+            ")."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), bitmap()])
+
+    db.command.batch(batch, form, bmp)::
+        ui.screen.of(screen, form)
+        ui.view.param.of([wb, _, _], form, demo.form.bitmap.width())
+        ui.view.param.of([hb, _, _], form, demo.form.bitmap.height())
+        ui.view.param.of(enc, form, demo.form.bitmap.encoding())
+        try demo.form.bitmap.valid(w, wb), demo.form.bitmap.valid(h, hb)
+        then
+            try enc = bitmap.encoding.mono1()
+            then fill = 0
+            else fill = [0, 0, 0, 0]
+            end
+            bitmap.fill(data, bitmap.size(w, h), enc, fill)
+            db.datom(ui.morph.size(form, size(ow, oh)))
+            db.datom(ui.morph.view(form, demo.form.bitmap()))
+            db.datom(ui.morph.value(form, old_val))
+            wf = w * 8.0 + 8.0
+            hf = h * 8.0 + 28.0
+            moves = [
+                [db.op.assert(), bmp, bitmap.size(), bitmap.size(w, h)]
+                [db.op.assert(), bmp, bitmap.encoding(), enc]
+                [db.op.assert(), bmp, bitmap.data(), data]
+                [db.op.retract(), form, ui.morph.view(), demo.form.bitmap()]
+                [db.op.assert(), form, ui.morph.view(), demo.editor.bitmap()]
+                [db.op.retract(), form, ui.morph.value(), old_val]
+                [db.op.assert(), form, ui.morph.value(), bmp]
+                [db.op.retract(), form, ui.morph.size(), size(ow, oh)]
+                [db.op.assert(), form, ui.morph.size(), size(wf, hf)]
+                [db.op.assert(), form, demo.bitmap.editor.scale(), 8]
+                [db.op.assert(), form, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
+            ]
+            try db.datom(demo.form.bitmap.error(form, old_err))
+            then list.append(moves1, moves, [[db.op.retract(), form, demo.form.bitmap.error(), old_err]])
+            else moves1 = moves
+            end
+            try db.datom(ui.screen.selected(screen, old_sel))
+            then try old_sel = form
+                 then sel_moves = []
+                 else sel_moves = [
+                     [db.op.retract(), screen, ui.screen.selected(), old_sel]
+                     [db.op.assert(), screen, ui.screen.selected(), form]
+                 ]
+                 end
+            else sel_moves = [[db.op.assert(), screen, ui.screen.selected(), form]]
+            end
+            list.append(batch1, moves1, sel_moves)
+            try db.datom(ui.screen.mode(screen, old_mode))
+            then list.append(batch, batch1, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
+            else batch = batch1
+            end
+        else
+            try demo.form.bitmap.valid(_, wb)
+            then field = "height"
+            else field = "width"
+            end
+            string.concat(m1, field, " must be a positive integer")
+            e = db.error.parse.invalid(m1, [0, 0])
+            try db.datom(demo.form.bitmap.error(form, old_err))
+            then try old_err = e
+                 then em = []
+                 else em = [
+                     [db.op.retract(), form, demo.form.bitmap.error(), old_err]
+                     [db.op.assert(), form, demo.form.bitmap.error(), e]
+                 ]
+                 end
+            else em = [[db.op.assert(), form, demo.form.bitmap.error(), e]]
+            end
+            db.datom(ui.morph.size(form, size(ow2, oh2)))
+            demo.form.bitmap.frame(nh, ok())
+            try oh2 = nh
+            then sm = []
+            else sm = [
+                [db.op.retract(), form, ui.morph.size(), size(ow2, oh2)]
+                [db.op.assert(), form, ui.morph.size(), size(ow2, nh)]
+            ]
+            end
+            list.append(batch, em, sm)
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(f)
+        uuid.now(bmp)
+        db.transact(_, [
+            [f, ui.morph.view(), demo.form.bitmap()]
+            [f, ui.morph.size(), size(260.0, 104.0)]
+            [f, ui.morph.parent(), s]
+            [f, ui.morph.value(), []]
+            [s, ui.screen.selected(), f]
+        ])
+        // the defaults submit untouched: 32 x 32 mono1, blank data
+        db.command.execute(_, demo.morph.new.bitmap.commit(f, bmp))
+        test.ok(db.datom(bitmap.size(bmp, bitmap.size(32, 32))))
+        test.ok(db.datom(bitmap.encoding(bmp, bitmap.encoding.mono1())))
+        bitmap.fill(expect, bitmap.size(32, 32), bitmap.encoding.mono1(), 0)
+        test.ok(db.datom(bitmap.data(bmp, expect)))
+        test.ok(db.datom(ui.morph.value(f, bmp)))
+        test.ok(db.datom(ui.morph.view(f, demo.editor.bitmap())))
+        db.datom(ui.morph.size(f, size(wf, hf)))
+        test.eq(wf, 264.0)
+        test.eq(hf, 284.0)
+        test.ok(db.datom(ui.screen.selected(s, f)))
+        // the handoff rides: a mode standing at submit retracts
+        uuid.now(f2)
+        uuid.now(bmp2)
+        db.command.execute(_, demo.morph.new.bitmap.open(s, f2))
+        db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
+        db.command.execute(_, demo.morph.new.bitmap.commit(f2, bmp2))
+        test.fail(db.datom(ui.screen.mode(s, _)))
+        // the invalid branch: the recorded error, the grown frame, the form
+        uuid.now(f3)
+        uuid.now(bmp3)
+        db.transact(_, [
+            [f3, ui.morph.view(), demo.form.bitmap()]
+            [f3, ui.morph.size(), size(260.0, 104.0)]
+            [f3, ui.morph.parent(), s]
+            [f3, ui.morph.value(), []]
+            [f3, demo.form.bitmap.width(), ["0", 1, 1]]
+        ])
+        db.command.execute(_, demo.morph.new.bitmap.commit(f3, bmp3))
+        test.ok(db.datom(demo.form.bitmap.error(f3, db.error.parse.invalid("width must be a positive integer", [0, 0]))))
+        test.ok(db.datom(ui.morph.size(f3, size(260.0, 124.0))))
+        test.fail(db.datom(bmp3, bitmap.size(), _))
+        test.ok(db.datom(ui.morph.view(f3, demo.form.bitmap())))
     end
 )
 
@@ -2058,9 +3538,9 @@ demo.morph.view.as(
             text.code("demo.view.picker()"),
             ", parent the screen found through ",
             text.code("ui.screen.of"),
-            " (the presenting screen -- the button acts where it is), a cascading position sized to the registry's fitting-row count, and the picker selected with the mode handoff riding. Enabled whenever a selection exists -- it shops whatever is selected, morph or not. The picker transforms in place on a row click (",
-            text.code("demo.view.as.apply"),
-            "), selection staying on it so view as iterates."
+            " (the presenting screen -- the button acts where it is), a cascading position sized to the registry's fitting-row count, and the picker selected with the mode handoff riding. Enabled whenever a selection exists -- it shops whatever is selected, morph or not. The picker closes on a row click (",
+            text.code("demo.view.as.spawn"),
+            "): the pick spawns the presentation as a fresh morph at the picker's frame -- the target untouched, the product selected (ADR-0137)."
         ])
     ])
     db.schema(db.command())
@@ -2504,11 +3984,11 @@ demo.inspector(
             text.code("demo.inspector.home"),
             " target, back/forward the history heads riding the ",
             text.code("demo.nav.*"),
-            " derivation) -- and the create tier (",
-            text.code("demo.morph.new.value"),
+            " derivation) -- and the create tier (one new button mounting a constructor menu morph per click, ",
+            text.code("demo.inspector.create_row"),
             " / ",
-            text.code("demo.morph.new.entity"),
-            "), both mode-independent. The morph tier: the selected morph's read-only presentation renders in every mode -- value in ",
+            text.code("demo.morph.new.open"),
+            " / ADR-0136), both mode-independent. The morph tier: the selected morph's read-only presentation renders in every mode -- value in ",
             text.code("string.render"),
             " canonical form, view by name, extra-data attrs, geometry -- and the actions ",
             text.code("demo.morph.edit"),
@@ -2541,7 +4021,7 @@ demo.inspector(
             text.code("ui.morph.position"),
             " (the pan gesture's shape). A press-release on the band moves nothing and navigates nowhere -- a title-bar click. The buttons capture only the click, the frame's subtree union carrying the press, so the click commits to the frame -- and retargets (ADR-0127) to the deepest click-capturing section under it containing the release point: the pressed button, its tag riding (ADR-0126). The dispatch (",
             text.link(demo.inspector.dispatch()),
-            ") is unification, not geometry: one clause per tag -- browse, select, home, back, fwd, value, entity, edit, view as, pick, put, copy, close -- the presets' labels the single statement of each button's extent (pick and put the one pickup action's two painted tags); a disabled button's region no-ops because its card is captureless and the retarget finds nothing, a stale control's clause no-ops on its headline read."
+            ") is unification, not geometry: one clause per tag -- browse, select, home, back, fwd, new, edit, view as, pick, put, copy, close -- the presets' labels the single statement of each button's extent (pick and put the one pickup action's two painted tags; new mounting the constructor menu morph per click, ADR-0136); a disabled button's region no-ops because its card is captureless and the retarget finds nothing, a stale control's clause no-ops on its headline read."
         ])
     ])
     db.schema(ui.view())
@@ -2649,8 +4129,7 @@ demo.inspector(
             home_btn1
             back1
             fwd1
-            value_b1
-            entity_b1
+            new_btn1
             edit_b1
             vas_b1
             pick1
@@ -2659,6 +4138,13 @@ demo.inspector(
         ]
         ui.text(_, "board: away") = bline
         ui.text(_, "nothing selected") = nothing_line
+        // the create tier's one button: always enabled, its label the tag
+        ui.section(nprops, _) = new_btn1
+        map.get(ok(ncap), nprops, ui.section.capture())
+        ui.capture(nkinds) = ncap
+        test.eq({ui.event.click()}, nkinds)
+        map.get(ok(ntag), nprops, ui.section.tag())
+        test.eq("new", ntag)
         test.ok(ui.button.toggle.is_toggled(ok(), browse_row1))
         test.ok(ui.button.toggle.is_toggled(fail(), select_row1))
         ui.section(gprops, _) = grip1
@@ -2713,8 +4199,7 @@ demo.inspector(
             _
             _
             _
-            value_b
-            entity_b
+            new_btn2
             edit_b
             vas
             pick
@@ -2723,10 +4208,10 @@ demo.inspector(
         ]
         ui.text(_, "nothing selected") = nothing_line2
         // the create tier survives the empty selection and either mode:
-        // value and entity stay enabled (the gestures start from nothing),
+        // new stays enabled (the gestures start from nothing),
         // edit and the actions are captureless; the toggle marks have moved
-        ui.section(vprops2, _) = value_b
-        test.ok(map.get(ok(vcap2), vprops2, ui.section.capture()))
+        ui.section(nprops2, _) = new_btn2
+        test.ok(map.get(ok(ncap2), nprops2, ui.section.capture()))
         test.ok(ui.button.toggle.is_toggled(fail(), browse_row2))
         test.ok(ui.button.toggle.is_toggled(ok(), select_row2))
         ui.section(editprops2, _) = edit_b
@@ -2757,8 +4242,7 @@ demo.inspector(
             _
             _
             _
-            _
-            _
+            new_btn3
             edit3
             _
             pick2
@@ -2800,7 +4284,7 @@ demo.inspector(
         db.datom(ui.view.render(demo.inspector(), rclause))
         apply([tree, insp], rclause)
         ui.section(_, kids) = tree
-        kids = [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, put_row, _, _]
+        kids = [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, put_row, _, _]
         ui.section(_, put_kids) = put_row
         put_kids = [_, put_text]
         ui.text(_, "put") = put_text
@@ -2864,7 +4348,6 @@ demo.inspector(
             _
             _
             _
-            _
         ]
         ui.text(_, txt_d5) = dline5
         test.eq("data: \"ghost\"", txt_d5)
@@ -2911,7 +4394,6 @@ demo.inspector(
             _
             _
             _
-            _
             edit6
             _
             _
@@ -2932,15 +4414,22 @@ demo.inspector(
         test.fail(db.datom(ui.morph.value(ghost, _)))
     end
 
-    test("the create gesture mounts an editor and hands off to browse")::
+    test("the value pick mounts the editor through the menu morph")::
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
-        // the value gesture mounts a fresh editor morph on the screen,
-        // selects it, and hands off to browse -- in select mode the handoff
-        // IS the gesture (select masks view-bound events); the create tier
-        // is mode-independent now, and the handoff retracts whatever mode
-        // holds (ADR-0083 decision 3)
-        test.deliver(insp, ui.event.click(_, "value"))
+        // the button mounts a constructor menu morph per click; the menu is
+        // a regular morph -- it mounts selected (the close button closes it
+        // unpicked) with the mode handoff riding so its rows receive clicks
+        test.deliver(insp, ui.event.click(_, "new"))
+        db.datom(ui.screen.selected(screen, menu))
+        test.ok(db.datom(ui.morph.view(menu, demo.create.picker())))
+        test.ok(db.datom(ui.morph.parent(menu, screen)))
         test.fail(db.datom(ui.screen.mode(screen, _)))
+        // the value row's click (frame-local, past the card's 4-pixel pad)
+        // closes the menu -- the stamped morph close -- and executes the
+        // constructor: the fresh editor mounts on the screen, selects it,
+        // and the create lands in browse
+        test.deliver(menu, ui.event.click(point(100.0, 11.0)))
+        test.fail(db.datom(ui.morph.view(menu, _)))
         db.datom(ui.screen.selected(screen, fresh))
         test.ok(db.datom(ui.morph.view(fresh, value.editor())))
         test.ok(db.datom(ui.morph.parent(fresh, screen)))
@@ -2948,6 +4437,27 @@ demo.inspector(
         test.eq(size(260.0, 22.0), size(fw, fh))
         test.deliver(insp, ui.event.click(_, "browse"))
         test.ok(db.datom(ui.screen.mode(screen, ui.screen.mode.browse())))
+    end
+
+    test("the entity pick mints two and a second new click opens a second menu")::
+        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        test.deliver(insp, ui.event.click(_, "new"))
+        // the second row's click: the entity flow mints TWO (ADR-0112) --
+        // the editor over the fresh subject
+        db.datom(ui.screen.selected(screen, menu1))
+        test.deliver(menu1, ui.event.click(point(100.0, 25.0)))
+        db.datom(ui.screen.selected(screen, editor))
+        test.ok(db.datom(ui.morph.view(editor, db.entity.editor())))
+        db.datom(ui.morph.value(editor, subject))
+        test.fail(subject = editor)
+        test.fail(db.datom(subject, a, v))
+        test.fail(db.datom(ui.morph.view(menu1, _)))
+        // the button is just a button: another click, another menu -- the
+        // first picker's closed, this one cascades past the editor
+        test.deliver(insp, ui.event.click(_, "new"))
+        db.datom(ui.screen.selected(screen, menu2))
+        test.ok(db.datom(ui.morph.view(menu2, demo.create.picker())))
+        test.fail(menu2 = menu1)
     end
 
     test("the nav tier walks history, disabled at the ends")::
@@ -3466,8 +4976,8 @@ demo.view.picker(
             " offset by the 4-pixel top pad -- the ",
             text.code("db.query"),
             " authoring pattern wholesale (delivery is frame-local; the handler re-runs the read pipeline, pure and repeatable). A row click executes ",
-            text.code("demo.view.as.apply(picker, chosen)"),
-            ": the transform."
+            text.code("demo.view.as.spawn(picker, chosen, fresh)"),
+            ": the pick -- one fits-guarded transaction spawns the presentation as a fresh morph (the target's value under the chosen view at the picker's frame) and closes the menu (ADR-0137)."
         ])
     ])
     db.schema(ui.view())
@@ -3514,7 +5024,8 @@ demo.view.picker(
             then ok()
             else
                 db.query.row_at(chosen, cands, y - 4.0)
-                db.command.execute(_, demo.view.as.apply(morph, chosen))
+                uuid.now(fresh)
+                db.command.execute(_, demo.view.as.spawn(morph, chosen, fresh))
             end
         else ok()
         end
@@ -3579,9 +5090,7 @@ demo.view.picker(
         // the handler's read pipeline replays to the same row: the pure
         // enumeration the render ran, hit-tested through row_at (the click's
         // EXECUTION pins through the driver's delivery path -- the runtime
-        // test view_as_mounts_the_picker_and_the_row_click_transforms -- the
-        // WORKPLAN 7.30 instability: executes inside the long headless ask
-        // decline silently)
+        // test view_as_mounts_the_picker_and_the_row_click_spawns)
         cands2 = [view for db.datom(db.schema(view, ui.view())), db.datom(ui.view.of(view, _)), ui.view.fits(view, "hello")]
         db.query.row_at(chosen2, cands2, yclick - 4.0)
         test.eq(value(), chosen2)
@@ -3656,45 +5165,61 @@ demo.view.picker.row_sections(
     end
 )
 
-// The transform: the row click's command -- one fits-guarded transaction
-// turning the picker into the target's value under the chosen view. The
-// type-compatibility invariant checkable at edit time: an unfitting
-// chosen vetoes (failure -- the silent decline). The target is untouched;
-// selection needs no write (the mount's selection stands through the
-// transform, so view as iterates).
-// Refs: adr/0086-view-registry-view-as.md (ADR-0086)
+// The view-as pick: the row click's command -- one fits-guarded transaction
+// spawning the presentation as a fresh morph and closing the menu. The
+// type-compatibility invariant checkable at edit time: an unfitting chosen
+// vetoes (failure -- the silent decline), the menu standing untouched. The
+// target is never re-pointed; the product takes the menu's frame and the
+// selection.
+// Refs: adr/0137-view-as-matches-the-menu-morphs.md (ADR-0137, amending
+//   adr/0086-view-registry-view-as.md (ADR-0086)'s transform gesture)
+//   adr/0136-the-create-menu-mounts-as-a-morph.md (ADR-0136)
 //   adr/0080-declared-morph-params.md (ADR-0080)
-//   adr/0079-view-local-layout.md (ADR-0079)
-demo.view.as.apply(
-    db.id("01a24c2a-b6b4-7496-b703-53a7cdb2a7a9")
+demo.view.as.spawn(
+    db.id("01a24c2a-b6b4-7496-b703-53a7cdb2a7ab")
     db.doc([
         text.para([
-            "The view-as transform: ",
-            text.code("demo.view.as.apply(picker, chosen)"),
-            " -- one transaction retract/asserting the picker's ",
-            text.code("ui.morph.value"),
-            " from the target to the target's value and its ",
-            text.code("ui.morph.view"),
-            " from ",
-            text.code("demo.view.picker()"),
-            " to the chosen view, ",
+            "The view-as pick: ",
+            text.code("demo.view.as.spawn(picker, chosen, fresh)"),
+            " -- one transaction asserting the fresh morph (the target's value under the chosen view at the picker's own frame -- the transform's content rule: value + view only, the new view's params start absent and derive at render, and standard views lay out to frame width, the ring resizing after) and retracting the picker's five morph attrs -- the menu closes, the product takes its place and the selection. ",
             text.code("ui.view.fits(chosen, v)"),
-            " guarding the batch (failure the silent decline -- the invariant checkable at edit time). Spawn-a-presentation, never re-pointing: the target keeps its value and view; the picker becomes a fresh presentation of the same value under the chosen view, selection staying on it (no write -- the mount's selection stands), so view as iterates: one value walked through its registry, each stop a stamped, undoable transaction. The transform carries value + view only -- the new view's params start absent and derive at render, and the transformed morph keeps the picker's geometry (standard views lay out to frame width; the ring resizes after)."
+            " guards the batch (failure the silent decline -- the invariant checkable at edit time; the declined pick leaves the menu standing untouched). Spawn-a-presentation, never re-pointing: the target keeps its value and view. The fresh id is minted at the gesture (the picker handler's walk -- the batch clause stays pure). Where the create flow's pick is two transactions (the close, then the generic constructor command), the spawn encapsulates the whole pick: one stamped transaction, undo restoring the menu exactly (ADR-0137)."
         ])
     ])
     db.schema(db.command())
-    db.shape([ui.morph(), ui.view()])
+    db.shape([ui.morph(), ui.view(), ui.morph()])
 
-    db.command.batch(batch, picker, chosen)::
+    db.command.batch(batch, picker, chosen, fresh)::
+        ui.screen.of(screen, picker)
         db.datom(ui.morph.value(picker, target))
         db.datom(ui.morph.value(target, v))
         ui.view.fits(chosen, v)
-        batch = [
+        db.datom(ui.morph.position(picker, at))
+        db.datom(ui.morph.size(picker, size(w, h)))
+        datoms = [
+            [db.op.assert(), fresh, ui.morph.value(), v]
+            [db.op.assert(), fresh, ui.morph.view(), chosen]
+            [db.op.assert(), fresh, ui.morph.parent(), screen]
+            [db.op.assert(), fresh, ui.morph.position(), at]
+            [db.op.assert(), fresh, ui.morph.size(), size(w, h)]
             [db.op.retract(), picker, ui.morph.value(), target]
-            [db.op.assert(), picker, ui.morph.value(), v]
             [db.op.retract(), picker, ui.morph.view(), demo.view.picker()]
-            [db.op.assert(), picker, ui.morph.view(), chosen]
+            [db.op.retract(), picker, ui.morph.position(), at]
+            [db.op.retract(), picker, ui.morph.size(), size(w, h)]
+            [db.op.retract(), picker, ui.morph.parent(), screen]
         ]
+        try db.datom(ui.screen.selected(screen, old))
+        then
+            list.append(
+                batch,
+                datoms,
+                [
+                    [db.op.retract(), screen, ui.screen.selected(), old]
+                    [db.op.assert(), screen, ui.screen.selected(), fresh]
+                ]
+            )
+        else list.append(batch, datoms, [[db.op.assert(), screen, ui.screen.selected(), fresh]])
+        end
     end
 
     test()::
@@ -3707,28 +5232,31 @@ demo.view.as.apply(
             [target, ui.morph.parent(), s]
             [picker, ui.morph.value(), target]
             [picker, ui.morph.view(), demo.view.picker()]
+            [picker, ui.morph.position(), point(30.0, 40.0)]
+            [picker, ui.morph.size(), size(200.0, 78.0)]
             [picker, ui.morph.parent(), s]
+            [s, ui.screen.selected(), picker]
         ])
-        db.datom(db.command.batch(demo.view.as.apply(), clause))
-        apply([batch, picker, value()], clause)
-        test.eq(
-            [
-                [db.op.retract(), picker, ui.morph.value(), target]
-                [db.op.assert(), picker, ui.morph.value(), "hello"]
-                [db.op.retract(), picker, ui.morph.view(), demo.view.picker()]
-                [db.op.assert(), picker, ui.morph.view(), value()]
-            ],
-            batch
-        )
-        db.command.execute(_, demo.view.as.apply(picker, value()))
-        test.ok(db.datom(ui.morph.value(picker, "hello")))
-        test.ok(db.datom(ui.morph.view(picker, value())))
-        // the fits guard: an unfitting chosen declines (a db.command()
-        // declaration cannot render a string)
-        test.fail(db.command.execute(_, demo.view.as.apply(picker, db.command())))
-        // the target untouched
-        test.ok(db.datom(ui.morph.view(target, value())))
+        uuid.now(fresh)
+        db.command.execute(_, demo.view.as.spawn(picker, db.entity(), fresh))
+        // the spawn: the fresh presentation carries the target's value under
+        // the chosen view at the picker's frame; the menu closed; the
+        // product selected; the target untouched
+        test.ok(db.datom(ui.morph.value(fresh, "hello")))
+        test.ok(db.datom(ui.morph.view(fresh, db.entity())))
+        test.ok(db.datom(ui.morph.parent(fresh, s)))
+        db.datom(ui.morph.position(fresh, point(fx, fy)))
+        test.eq(point(30.0, 40.0), point(fx, fy))
+        test.ok(db.datom(ui.morph.size(fresh, size(200.0, 78.0))))
+        test.fail(db.datom(ui.morph.value(picker, _)))
+        test.fail(db.datom(ui.morph.view(picker, _)))
+        test.ok(db.datom(ui.screen.selected(s, fresh)))
         test.ok(db.datom(ui.morph.value(target, "hello")))
+        test.ok(db.datom(ui.morph.view(target, value())))
+        // the fits guard: an unfitting chosen declines, everything standing
+        uuid.now(fresh2)
+        test.fail(db.command.execute(_, demo.view.as.spawn(picker, db.command(), fresh2)))
+        test.fail(db.datom(ui.morph.value(fresh2, _)))
     end
 )
 
