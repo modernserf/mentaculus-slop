@@ -375,9 +375,14 @@ async function fetchBootSources() {
     if (!r.ok) throw new Error(`fetching ${path}: HTTP ${r.status}`);
     return r.text();
   };
+  // Resolved against this worker script's own URL, not the origin root:
+  // a project site (e.g. GitHub Pages at /<repo>/) serves the shell below
+  // the domain root, where an absolute /docs/... would miss. The served
+  // layout must map docs/glossary.mnt and docs/demo.mnt relative to
+  // worker.js (serve.py maps them onto the repo's live docs/).
   const [glossary, demo] = await Promise.all([
-    fetchSource('/docs/glossary.mnt'),
-    fetchSource('/docs/demo.mnt'),
+    fetchSource(new URL('docs/glossary.mnt', self.location)),
+    fetchSource(new URL('docs/demo.mnt', self.location)),
   ]);
   return { glossary, demo };
 }

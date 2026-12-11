@@ -18,6 +18,21 @@ transaction → re-render → delta round-trip. Open a second window on the same
 origin: it catches up by replaying the worker's message log and stays
 converged (decision 1). Reload: the IndexedDB/OPFS log replays (decision 2).
 
+## Deploy (GitHub Pages)
+
+The shell is pure static hosting, so a Pages deploy is just assembly plus a
+workflow: `bin/build-dist` lays out the artifact (shell files at the root,
+boot sources at `docs/*.mnt` — mirroring `serve.py`'s mapping), and
+`.github/workflows/deploy.yml` builds the WASM core, gates on
+`web/smoke-node.cjs`, and publishes via `actions/deploy-pages` on every push
+to `main`. One-time setup in the repo settings: Pages → Source = **GitHub
+Actions**. The layout works at a project subpath because `worker.js`
+resolves the boot sources against its own URL rather than the domain root —
+the same bytes serve from `serve.py` locally and from
+`<user>.github.io/<repo>/`. Pages caches (~10 min) replaces the dev
+server's `no-store`; the glossary's freshness probe and the reset button
+remain the staleness remedies.
+
 ## Layout
 
 | File                 | Role                                                                                                                                                                                                                                                   |

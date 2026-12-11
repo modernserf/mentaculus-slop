@@ -1,0 +1,49 @@
+# Deploy the browser shell (ADR-0051) to GitHub Pages. The shell is pure
+# static hosting — the only build step is the WASM core, gated by the
+# node smoke test before anything is published.
+#
+# One-time setup (repo settings): Pages → Source = GitHub Actions.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the WASM core
+        run: ./web/build.sh
+      - name: Smoke test (boot / deliver / replay in node)
+        run: node web/smoke-node.cjs
+      - name: Assemble the static artifact
+        run: ./bin/build-dist
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
