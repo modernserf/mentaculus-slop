@@ -6,11 +6,14 @@
 //! The `.kbitx` glyph encoding (per Bits'n'Picas's KbitxBitmapFontExporter):
 //! each `<g>`'s `d` attribute is base64 (unpadded) of LEB128(height),
 //! LEB128(bitmap width), then the height×width row bytes run-length coded
-//! (WIB): `0x00..0x3F` runs of that many 0x00 bytes, `0x40..0x7F` runs of
-//! 0xFF, `0x80..0xBF` runs of the following byte, `0xC0..0xDF` that many
-//! literal bytes, `0xE0..0xFE` (low×32) literal bytes, `0xFF` 992 literal
-//! bytes. Rows are top-to-bottom, one byte per pixel, 0xFF = ink. Glyph `y`
-//! is the bitmap top's distance above the baseline; `w` is the advance.
+//! through Bits'n'Picas's WIB stream (WIBOutputStream/WIBInputStream): each
+//! control byte `b` carries a count and a base — count = `b & 0x1F`,
+//! multiplied by 32 when `b & 0x20` is set (the two-byte form runs ≥ 32
+//! take); base = `b & 0xC0` selects `0x00`-runs, `0xFF`-runs, runs of the
+//! following byte, or that many literal bytes. Rows are top-to-bottom, one
+//! byte per pixel, 0xFF = ink, each row zero-padded to the bitmap width.
+//! Glyph `y` is the bitmap top's distance above the baseline; `w` is the
+//! advance.
 
 use std::path::Path;
 use std::{env, fs};
@@ -23,6 +26,11 @@ const KBITX_FACES: &[(&str, &str, &str)] = &[
         "src/render/Headline bitmap font.kbitx",
         "HEADLINE",
         "headline",
+    ),
+    (
+        "src/render/Headline 24.kbitx",
+        "HEADLINE_LARGE",
+        "headline_large",
     ),
 ];
 
@@ -234,34 +242,28 @@ fn wib_decode(data: &[u8], n: usize) -> Vec<u8> {
             .get(i)
             .unwrap_or_else(|| panic!("truncated glyph bitmap"));
         i += 1;
-        let low = (b & 0x3F) as usize;
-        if b < 0xC0 {
-            let fill = if b < 0x40 {
-                0x00
-            } else if b < 0x80 {
-                0xFF
-            } else {
+        let mut count = (b & 0x1F) as usize;
+        if b & 0x20 != 0 {
+            count <<= 5; // the two-byte form: runs ≥ 32 take
+        }
+        match b & 0xC0 {
+            0x00 => out.extend(std::iter::repeat(0u8).take(count)),
+            0x40 => out.extend(std::iter::repeat(0xFFu8).take(count)),
+            0x80 => {
                 let f = *data
                     .get(i)
                     .unwrap_or_else(|| panic!("truncated pattern run"));
                 i += 1;
-                f
-            };
-            out.extend(std::iter::repeat(fill).take(low));
-        } else {
-            let take = if b == 0xFF {
-                992
-            } else if b >= 0xE0 {
-                low * 32
-            } else {
-                low
-            };
-            let take = take.min(n - out.len());
-            out.extend_from_slice(
-                data.get(i..i + take)
-                    .unwrap_or_else(|| panic!("truncated literal run")),
-            );
-            i += take;
+                out.extend(std::iter::repeat(f).take(count));
+            }
+            _ => {
+                let take = count.min(n - out.len());
+                out.extend_from_slice(
+                    data.get(i..i + take)
+                        .unwrap_or_else(|| panic!("truncated literal run")),
+                );
+                i += take;
+            }
         }
     }
     out

@@ -5740,6 +5740,8 @@ font.headline(
             ": the drawn cuts of the display face headings and buttons set, compiled at build time from the checked-in Bits'n'Picas source ",
             "and seeded as database content at boot. The family groups the instances -- ",
             text.link(font.headline.regular()),
+            " and ",
+            text.link(font.headline.large()),
             " today; a bold or condensed cut joins as another instance."
         ])
     ])
@@ -5767,6 +5769,29 @@ font.headline.regular(
     ui.font.instance.cap_height(9)
     ui.font.instance.x_height(5)
     ui.font.instance.blank_advance(5)
+)
+
+font.headline.large(
+    db.id("01a263e2-4e26-724f-a957-29dcc4485bf2")
+    db.doc([
+        text.para([
+            "The headline family's large cut: the 2x-proportioned drawn instance (32px line height) that headings set in at its native 1x. Seeded at boot from the compiled face -- one anonymous ",
+            text.link(ui.font.character()),
+            " entity per glyph, metrics per ",
+            text.link(ui.font.instance()),
+            " -- so ",
+            text.link(ui.style.font_face()),
+            " references this entity, not a name."
+        ])
+    ])
+    db.schema(ui.font.instance())
+    ui.font(font.headline())
+    ui.font.instance.ascent(24)
+    ui.font.instance.descent(6)
+    ui.font.instance.line_gap(2)
+    ui.font.instance.cap_height(18)
+    ui.font.instance.x_height(10)
+    ui.font.instance.blank_advance(8)
 )
 
 // Refs: adr/0078-faces-as-database-content.md (ADR-0078)
@@ -12163,13 +12188,13 @@ ui.doc.style.heading(
     db.id("01a1f02b-1fe5-7088-a294-e2f93bc05277")
     db.doc([
         text.para([
-            "The doc view's heading role style: the headline face at 2× (32px, the integer zoom), foreground. One heading level per ",
+            "The doc view's heading role style: the headline family's large cut at its native 1x (32px, the large instance's own line height), foreground. One heading level per ",
             text.code("text.heading"),
             "'s own ruling."
         ])
     ])
     db.schema(ui.text.style())
-    ui.style.font_face(font.headline.regular())
+    ui.style.font_face(font.headline.large())
     ui.style.font_size(32.0)
     ui.style.text_color(color.foreground())
 )
@@ -12243,7 +12268,7 @@ ui.doc.view(
             "'s entity targets synthesize their labels from ",
             text.code("db.ident"),
             "; unresolved names render inert. Layout derives from the published metrics",
-            ": body roles at the body face's 1× (14px line height), headings at the headline face's 2× (32px), block gaps and heading extras one body line, item indent two body lines with a drawn 3/8-line bullet dash -- pinned by the doc gallery's board golden (docs/screenshots/gallery/doc.png). Engine-side because run-aware wrapping is hot layout (the Tier-K stance): the measurement/wrap primitives it uses internally are the future in-language surface."
+            ": body roles at the body face's 1× (14px line height), headings at the headline family's large cut's native 1× (32px), block gaps and heading extras one body line, item indent two body lines with a drawn 3/8-line bullet dash -- pinned by the doc gallery's board golden (docs/screenshots/gallery/doc.png). Engine-side because run-aware wrapping is hot layout (the Tier-K stance): the measurement/wrap primitives it uses internally are the future in-language surface."
         ])
     ])
     db.schema(predicate.builtin())
@@ -13363,10 +13388,15 @@ ui.font.spec(
     end
 
     test()::
-        // headline's referencing styles run heading (2x) then button label
-        // (1x) in entity order -- the native-zoom preference skips the 2x
+        // headline.regular's referencing styles are all native-zoom (the
+        // heading style moved to the large cut) -- the button label stands
+        // (first in entity order)
         ui.font.spec(row, font.headline.regular())
         row = [_, ok(ui.button.label.style())]
+        // the large cut's referencing style is the heading style, at its
+        // native 1x -- the row reads at its own size
+        ui.font.spec(row_l, font.headline.large())
+        row_l = [_, ok(ui.doc.style.heading())]
         // body's referencing styles are all 1x -- the first in entity order
         // stands (the demo scene's body style; pinned structurally, same
         // face and size as the doc view's body style)
@@ -13411,6 +13441,7 @@ ui.font.zoom1(
     test()::
         test.ok(ui.font.zoom1(ui.button.label.style(), font.headline.regular()))
         test.fail(ui.font.zoom1(ui.doc.style.heading(), font.headline.regular()))
+        test.ok(ui.font.zoom1(ui.doc.style.heading(), font.headline.large()))
         test.ok(ui.font.zoom1(ui.doc.style.body(), font.body.regular()))
         test.fail(ui.font.zoom1(ui.style.card(), font.body.regular()))
     end

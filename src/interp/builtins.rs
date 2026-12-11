@@ -7248,11 +7248,11 @@ pub fn db_command_commit3(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) 
 
 /// The doc view's layout constants (ADR-0056, ADR-0069): the sizes the
 /// `ui.doc.style.*` entities carry — body at the body face's native 1×
-/// (14px line height), headings at 2× of the headline face's native (32px);
-/// keep the two in sync, the entities are the restyling surface and these
-/// are the measuring surface. Every other spacing derives from the
-/// published metrics: gaps and indents in body line multiples, the link
-/// underline on the baseline row.
+/// (14px line height), headings at the headline family's large cut's native
+/// 1× (32px line height); keep the two in sync, the entities are the
+/// restyling surface and these are the measuring surface. Every other
+/// spacing derives from the published metrics: gaps and indents in body
+/// line multiples, the link underline on the baseline row.
 const DOC_BODY_SIZE: f64 = 14.0;
 const DOC_HEADING_SIZE: f64 = 32.0;
 
@@ -7274,7 +7274,7 @@ struct DocLayout {
 }
 
 fn doc_layout(body: crate::render::font::FontMetrics, body_style: uuid::Uuid) -> DocLayout {
-    let heading = crate::render::font::bundled_metrics("headline", DOC_HEADING_SIZE);
+    let heading = crate::render::font::bundled_metrics("headline_large", DOC_HEADING_SIZE);
     let line = body.line_height;
     DocLayout {
         gap: line,

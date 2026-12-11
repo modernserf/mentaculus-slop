@@ -5925,7 +5925,10 @@ demo.morph.gallery.font.specimen.headline(
     db.schema(ui.morph())
     ui.morph.view(ui.font())
     ui.morph.position(point(24.0, 190.0))
-    ui.morph.size(size(320.0, 64.0))
+    // both cuts: the regular row (label + two wrapped 16px lines, 50) over
+    // the large row (label + four wrapped 32px lines, 146) -- the large cut
+    // reads at its native 1x, the point of the board
+    ui.morph.size(size(320.0, 208.0))
     ui.morph.parent(demo.board.gallery.font())
     ui.morph.value(font.headline())
 )
@@ -5934,7 +5937,7 @@ demo.morph.gallery.font.specimen.headline(
     db.id("01a24ee1-d3b3-7749-bff1-5c8e964914b5")
     db.schema(ui.morph())
     ui.morph.view(ui.font())
-    ui.morph.position(point(24.0, 260.0))
+    ui.morph.position(point(24.0, 406.0))
     ui.morph.size(size(320.0, 56.0))
     ui.morph.parent(demo.board.gallery.font())
     ui.morph.value(font.body())

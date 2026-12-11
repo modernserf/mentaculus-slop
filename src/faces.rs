@@ -79,13 +79,15 @@ const BITMAP_ENCODING_MONO1: uuid::Uuid = uuid::uuid!("01a24298-ac53-7531-b0d0-1
 // The bundled instances (glossary seed entries). The character ids derive
 // from these; the paint bridge resolves faces by the ident's family segment.
 const FONT_HEADLINE_REGULAR: uuid::Uuid = uuid::uuid!("01a2440a-be3a-7006-bb65-00b428125e60");
+const FONT_HEADLINE_LARGE: uuid::Uuid = uuid::uuid!("01a263e2-4e26-724f-a957-29dcc4485bf2");
 const FONT_BODY_REGULAR: uuid::Uuid = uuid::uuid!("01a2440a-be3a-7006-bb65-00b6e9e9fa08");
 
 /// The bundled instances (glossary seed entries) with their compiled faces,
 /// in seed order. The character ids derive from the instance ids; the
 /// faces are the build output the seed converts to datoms.
-const BUNDLED: [(uuid::Uuid, &'static str); 2] = [
+const BUNDLED: [(uuid::Uuid, &'static str); 3] = [
     (FONT_HEADLINE_REGULAR, "headline"),
+    (FONT_HEADLINE_LARGE, "headline_large"),
     (FONT_BODY_REGULAR, "body"),
 ];
 
@@ -218,53 +220,54 @@ pub fn seed_faces(db: &mut Db, checkout: &mut Checkout) -> Result<(), String> {
 }
 
 /// Load the bundled faces (seed-once, the `load_demo_text` posture): the
-/// probe — headline's first glyph entity present? — skips when the session
-/// already carries the seed (a previous boot's frames); `force` replaces
-/// the seed (a retract transaction, then the fresh asserts — same-EAV
-/// pairs net to absence in one transaction, the resize precedent). A log
-/// whose probe entity exists but is not a character refuses loudly (the
-/// demo seed's ident-fork posture).
+/// probe — each bundled instance's first glyph entity present? — seeds only
+/// the instances a session lacks (a log from before a cut joined the bundle
+/// gains just that cut; a previous boot's frames skip entirely); `force`
+/// replaces the whole seed (a retract transaction, then the fresh asserts —
+/// same-EAV pairs net to absence in one transaction, the resize precedent).
+/// A log whose probe entity exists but is not a character refuses loudly
+/// (the demo seed's ident-fork posture).
 pub fn load_bundled_faces(
     m: &mut crate::interp::machine::Machine,
     force: bool,
 ) -> Result<bool, String> {
-    let instance = match ident_entity(&m.checkout, "font.headline.regular") {
-        Some(id) => id,
-        None => {
-            // the vocabulary is not in the session — the glossary predates
-            // ADR-0078 and its own freshness probe re-lands it first
-            m.emit(
-                "view runtime: font vocabulary absent — the glossary must load first\n".to_string(),
-            );
-            return Ok(false);
-        }
-    };
-    let face = crate::render::font::face("headline");
-    let first_cp = face
-        .glyphs
-        .first()
-        .map(|(c, _)| *c as u32)
-        .filter(|cp| *cp != ' ' as u32)
-        .unwrap_or(b'!' as u32);
-    let probe = character_id(instance, first_cp);
-    let present = m
-        .checkout
-        .attr_values(probe, UI_FONT_CHARACTER_CODEPOINT)
-        .len();
-    if present == 1 && !force {
+    if ident_entity(&m.checkout, "font.headline.regular").is_none() {
+        // the vocabulary is not in the session — the glossary predates
+        // ADR-0078 and its own freshness probe re-lands it first
+        m.emit("view runtime: font vocabulary absent — the glossary must load first\n".to_string());
         return Ok(false);
     }
-    if present > 0 {
-        let shaped = m.checkout.attr_values(probe, UI_FONT_INSTANCE).len();
-        if shaped == 0 {
-            m.emit(
-                "view runtime: the stored session's face seed predates the bundled seed (probe entity is not a character) — hard reset to re-seed\n"
-                    .to_string(),
-            );
-            return Ok(false);
+    // per-instance probe: the instance's first glyph entity present?
+    let mut missing: Vec<(uuid::Uuid, &'static str)> = Vec::new();
+    for (instance, face_name) in BUNDLED {
+        let face = crate::render::font::face(face_name);
+        let first_cp = face
+            .glyphs
+            .first()
+            .map(|(c, _)| *c as u32)
+            .filter(|cp| *cp != ' ' as u32)
+            .unwrap_or(b'!' as u32);
+        let probe = character_id(instance, first_cp);
+        let present = m
+            .checkout
+            .attr_values(probe, UI_FONT_CHARACTER_CODEPOINT)
+            .len();
+        if present == 1 {
+            continue;
         }
+        if present > 0 {
+            let shaped = m.checkout.attr_values(probe, UI_FONT_INSTANCE).len();
+            if shaped == 0 {
+                m.emit(
+                    "view runtime: the stored session's face seed predates the bundled seed (probe entity is not a character) — hard reset to re-seed\n"
+                        .to_string(),
+                );
+                return Ok(false);
+            }
+        }
+        missing.push((instance, face_name));
     }
-    if force && present > 0 {
+    if force {
         // replace: retract every seeded entity's current datoms first —
         // same-EAV retract/assert in one transaction nets to absence
         let mut retracts = Vec::new();
@@ -287,21 +290,27 @@ pub fn load_bundled_faces(
         }
         m.db.transact(&mut m.checkout, None, retracts)
             .map_err(|e| format!("face seed replace failed: {e:?}"))?;
+        missing = BUNDLED.to_vec();
     }
-    seed_faces(&mut m.db, &mut m.checkout)?;
+    if missing.is_empty() {
+        return Ok(false);
+    }
+    let datoms: Vec<Datom> = missing
+        .iter()
+        .flat_map(|(instance, face_name)| {
+            character_datoms(*instance, crate::render::font::face(face_name))
+        })
+        .collect();
+    let count = datoms.len() / 9;
+    m.db.transact(&mut m.checkout, None, datoms)
+        .map(|_| ())
+        .map_err(|e| format!("face seed failed: {e:?}"))?;
     m.sync_ident_datoms();
     m.emit(format!(
         "view runtime: bundled faces seeded ({} character entities)\n",
-        seed_count()
+        count
     ));
     Ok(true)
-}
-
-fn seed_count() -> usize {
-    BUNDLED
-        .iter()
-        .map(|(i, _)| compiled_face_of_pinned(*i).glyphs.len())
-        .sum()
 }
 
 // ---------------------------------------------------------------------------
@@ -1012,7 +1021,7 @@ mod tests {
         let source = std::fs::read_to_string(crate::validator::GLOSSARY_PATH)
             .expect("the glossary readable from disk");
         let entries = crate::validator::parse_entries(&source).expect("the glossary parses");
-        let want: [(&str, uuid::Uuid); 16] = [
+        let want: [(&str, uuid::Uuid); 17] = [
             ("ui.font", UI_FONT),
             ("ui.font.default", UI_FONT_DEFAULT),
             ("ui.font.instance", UI_FONT_INSTANCE),
@@ -1030,6 +1039,7 @@ mod tests {
             ("ui.font.character.width", UI_FONT_CHARACTER_WIDTH),
             ("ui.font.character.offset", UI_FONT_CHARACTER_OFFSET),
             ("font.headline.regular", FONT_HEADLINE_REGULAR),
+            ("font.headline.large", FONT_HEADLINE_LARGE),
             ("font.body.regular", FONT_BODY_REGULAR),
             // the bitmap vocabulary the seed writes (ADR-0075's pinned ids)
             ("bitmap.encoding.mono1", BITMAP_ENCODING_MONO1),

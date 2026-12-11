@@ -994,4 +994,27 @@ mod tests {
         let report = check_goldens(false).expect("goldens match");
         assert!(!report.is_empty());
     }
+
+    #[test]
+    fn tmp_render_font_gallery() {
+        let mut m = crate::glossary::load_disk_machine();
+        let g = manifest(&mut m)
+            .expect("manifest")
+            .into_iter()
+            .find(|g| g.path == "docs/screenshots/gallery/font.png")
+            .expect("font golden in manifest");
+        let (msgs, canvas_section, diagnostics) = golden_scene(&g).expect("scene");
+        let mut comp = Compositor::new();
+        comp.apply_log(&msgs);
+        for w in comp.take_warnings() {
+            eprintln!("warning: {w}");
+        }
+        for line in diagnostics {
+            eprint!("{line}");
+        }
+        let canvas = comp.section(canvas_section).expect("canvas").size;
+        let fb = comp.paint(canvas, GOLDEN_SCALE);
+        std::fs::write("/tmp/font-golden.png", fb.to_png(Rgba::new(0, 0, 0, 1.0))).expect("write");
+        println!("canvas {canvas:?} logical");
+    }
 }

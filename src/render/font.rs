@@ -13,11 +13,13 @@
 //!
 //! A **face** is a proportional bitmap font ([`Face`]): glyphs keyed by
 //! `char`, each with its own advance, left bearing, and baseline offset,
-//! plus face-level ascent/descent/gap. Two faces are compiled in, the
-//! app's pair (ADR-0069's pairing): **headline**, the display face
-//! headings and buttons set (generated at build time from the checked-in
-//! Bits'n'Picas `.kbitx`, ADR-0056), and **body**, the prose face body
-//! text sets (its own checked-in `.kbitx`). `font_size` selects an
+//! plus face-level ascent/descent/gap. Three faces are compiled in, the
+//! app's pair plus the headline family's large cut (ADR-0069's pairing):
+//! **headline**, the display face headings and buttons set (generated at
+//! build time from the checked-in Bits'n'Picas `.kbitx`, ADR-0056),
+//! **headline_large**, the same family's 32px-line-height cut headings set
+//! at its native 1×, and **body**, the prose face body text sets (its own
+//! checked-in `.kbitx`). `font_size` selects an
 //! integer zoom of the face's native line height ([`cell_scale`]); the
 //! published metrics are derived from the face and that zoom, so a test
 //! that pins [`metrics_for`] and [`advance`] pins every downstream
@@ -232,6 +234,10 @@ mod headline_face {
     use super::{Face, Glyph};
     include!(concat!(env!("OUT_DIR"), "/headline_face.rs"));
 }
+mod headline_large_face {
+    use super::{Face, Glyph};
+    include!(concat!(env!("OUT_DIR"), "/headline_large_face.rs"));
+}
 
 /// The compiled face set (ADR-0056). Unknown names resolve to the app face
 /// — layout must stay deterministic on any style, and styles that omit a
@@ -239,6 +245,7 @@ mod headline_face {
 pub fn face(name: &str) -> &'static Face {
     match name {
         "body" => &body_face::BODY,
+        "headline_large" => &headline_large_face::HEADLINE_LARGE,
         _ => &headline_face::HEADLINE,
     }
 }
