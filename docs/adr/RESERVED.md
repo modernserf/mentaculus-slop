@@ -27,3 +27,4 @@ DESIGN.md; rows here only reserve numbers.
 | 0128-0130 | bitmap-primitives | 2026-12-10 |
 | 0131-0132 | geometry-shapes | 2026-12-10 |
 | 0133-0134 | inspector-actions | 2026-12-10 |
+| 0135-0137 | create-constructors | 2026-12-11 |
