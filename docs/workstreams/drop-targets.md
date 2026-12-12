@@ -45,3 +45,5 @@ The first consumer is a new demo view that needs both directions in one surface:
 - `docs/WORKPLAN.md` — an unsequenced row recording the landed slices.
 - `docs/browser.md` — the two-regime drag map, the `demo.db.entity.table` standard-view paragraph (the demo views' section), the derived-vs-stored policy prose.
 - Workstream must not touch `bin/`, `docs/workstreams/README.md`, `docs/adr/RESERVED.md`, or other workstreams' charters.
+
+Status: merged into main on 2026-12-11.

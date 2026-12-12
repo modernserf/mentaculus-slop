@@ -300,13 +300,19 @@ pub(crate) fn drag_of(m: &Machine, v: &Value, what: &str) -> Result<(Value, Valu
     if id != ident_of(m, "ui.drag")? || items.len() != 2 {
         return Err(format!("{what}: expected a ui.drag(value, view)"));
     }
-    // the view slot names a ui.view() entity
+    // the view slot names a view entity by ref — a 0-item box whose head
+    // carries `ui.view.render`. The ADR-0141 decode posture: a malformed
+    // stamp is a render failure here, not a misfire at the release — the
+    // slot is written into a stored morph at the spawn, so a non-view ref
+    // must never survive the decode.
     let (view_head, view_items) = box_parts(&items[1])?;
     if !view_items.is_empty() {
         return Err(format!("{what}: the view slot must be a view ref"));
     }
-    let _ = ident_of(m, "ui.view")?; // vocabulary present
-    let _ = view_head;
+    let renders = ident_of(m, "ui.view.render")?;
+    if m.checkout.attr_values(view_head, renders).is_empty() {
+        return Err(format!("{what}: the view slot does not name a view"));
+    }
     Ok((items[0].clone(), items[1].clone()))
 }
 

@@ -105,7 +105,6 @@ const drag = {
   frame: 0, // the outline ghost's section (browse mode)
   ring: 0, // the ring ghost's section (select mode, ADR-0074)
   tear: 0, // the outline ghost's stamped section — the tear-off drag (ADR-0141)
-  drop: false, // the drop modifier held across a morph drag — the morph tear (ADR-0143)
   resize: null, // the press's edge bands when this drag resizes
   startRect: null, // the ghosted ring's scene rect at the press
   startX: 0,
@@ -652,9 +651,11 @@ canvas.addEventListener('pointerup', (e) => {
   if (drag.active) {
     // The release commits through pointerUp: the compositor emits one
     // ui.event.moved (the drag frame's new position), ui.event.resized
-    // (the ring's new rect, ADR-0074), or — for a tear or an alt-drag —
-    // ui.event.torn (ADR-0141/0143), zero-delta suppressed. The ghost
-    // holds until the commit's authoritative render lands.
+    // (the ring's new rect, ADR-0074), or — for a tear-off —
+    // ui.event.torn (ADR-0141), zero-delta suppressed. A stored-morph
+    // drag's drop rides the moved commit driver-side (ADR-0143), so no
+    // torn exists for it here. The ghost holds until the commit's
+    // authoritative render lands.
     drag.active = false;
     drag.commitPending = true;
   }

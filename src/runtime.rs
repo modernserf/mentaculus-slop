@@ -1205,7 +1205,6 @@ impl Driver {
                         &self.tears,
                         &self.frame_rects,
                         &self.board_offsets,
-                        &self.owners,
                         ev.section,
                         *p,
                     )?;
@@ -1728,8 +1727,6 @@ pub(crate) struct Ids {
     view_handle: uuid::Uuid,
     view_palette: uuid::Uuid,
     view_drop: uuid::Uuid,
-    sec_drag: uuid::Uuid,
-    ui_drag: uuid::Uuid,
     morph_spawn: uuid::Uuid,
     ui_rect: uuid::Uuid,
     rect_position: uuid::Uuid,
@@ -1783,8 +1780,6 @@ impl Ids {
             view_handle: id(m, "ui.view.handle")?,
             view_palette: id(m, "ui.view.palette")?,
             view_drop: id(m, "ui.view.drop")?,
-            sec_drag: id(m, "ui.section.drag")?,
-            ui_drag: id(m, "ui.drag")?,
             morph_spawn: id(m, "ui.morph.spawn")?,
             ui_rect: id(m, "ui.rect")?,
             rect_position: id(m, "ui.rect.position")?,
@@ -3023,64 +3018,29 @@ fn drop_pre_pass(
     )
 }
 
-/// The tear-off release's resolution (ADR-0141/0142): the deepest frame
-/// containing the release point receives the drop — its view's
-/// `ui.view.drop` clause when the view carries one (the clause's action
+/// The tear-off release's resolution (ADR-0141/0142): the stamped
+/// section's payload resolves the release — the deepest frame containing
+/// the point runs its view's `ui.view.drop` clause (the clause's action
 /// command the drop executes), the structural spawn when the frame is an
 /// embed window (its view is `ui.board`, no drop clause — the mount rule
 /// one level down), a silent decline for any other frame (a drop tells
 /// the user where things land; a non-accepting frame is not a target and
 /// does not fall through to spawn). No frame at all: the release fell on
-/// empty plane — the presented board spawns. Returns the delivery count.
-#[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
+/// empty plane — the presented board spawns. A section the current render
+/// stamps no longer (the mid-drag re-render that dropped or moved the
+/// stamped section, ADR-0141's consequences) declines the same way —
+/// silence, not a spawn of whatever the section's morph holds.
 fn tear_release(
     m: &mut Machine,
     tears: &std::collections::HashMap<u64, TearStamp>,
     frames: &[FrameRect],
     offsets: &std::collections::HashMap<uuid::Uuid, (f64, f64)>,
-    owners: &std::collections::HashMap<u64, uuid::Uuid>,
     section: u64,
     at: render::Point,
 ) -> Result<usize, String> {
     let ids = Ids::resolve(m)?;
-    let stamp = match tears.get(&section) {
-        Some(s) => s.clone(),
-        None => {
-            // The morph tear (ADR-0143): the grabber stamps no drag prop —
-            // the release was an alt-drag over a stored morph, and the
-            // payload is the morph's own content: its value and view ride
-            // (the copy presents as the dragged morph presents), its
-            // stored size is the ghost truth. No value or view attr: the
-            // morph carries nothing tearable, nothing commits.
-            let Some(&morph) = owners.get(&section) else {
-                return Ok(0);
-            };
-            let Some(value) = m
-                .checkout
-                .attr_values(morph, ids.morph_value)
-                .into_iter()
-                .next()
-            else {
-                return Ok(0);
-            };
-            let Some(view) = m
-                .checkout
-                .attr_values(morph, ids.morph_view)
-                .into_iter()
-                .next()
-            else {
-                return Ok(0);
-            };
-            let (w, h) = m
-                .checkout
-                .attr_values(morph, ids.morph_size)
-                .into_iter()
-                .next()
-                .and_then(|v| stored_pair(&ids, &v))
-                .unwrap_or((96.0, 40.0));
-            TearStamp { value, view, w, h }
-        }
+    let Some(stamp) = tears.get(&section) else {
+        return Ok(0); // the stamp is gone from the render: decline
     };
     let target = frames.iter().fold(None::<&FrameRect>, |acc, f| {
         let inside = at.x >= f.x && at.x < f.x + f.w && at.y >= f.y && at.y < f.y + f.h;
@@ -3177,7 +3137,7 @@ fn tear_drop(
         args: vec![term(m, &args)?, term(m, clause)?],
     };
     let mut sols = m.ask(goal, vec![("cmd".to_string(), cmd_id)]);
-    let outcome = match sols.next() {
+    match sols.next() {
         None => Ok(0), // absence: the silent decline
         Some(Err(thrown)) => {
             let why = throw_string(m, &thrown);
@@ -3187,15 +3147,13 @@ fn tear_drop(
             Ok(0)
         }
         Some(Ok(sol)) => {
-            let mut extra = 0usize;
-            for s in sols.by_ref() {
-                if s.is_ok() {
-                    extra += 1;
-                }
-            }
+            // Any second solution is the ambiguity ADR-0142 refuses,
+            // whatever it bound — the decline reads the count, not the
+            // contents.
+            let extra = sols.count();
             if extra > 0 {
                 m.emit(format!(
-                    "view runtime: the drop clause yielded {} solutions — acceptance is \n                     single-solution; the drop declined\n",
+                    "view runtime: the drop clause yielded {} solutions — acceptance is single-solution; the drop declined\n",
                     extra + 1
                 ));
                 return Ok(0);
@@ -3214,8 +3172,7 @@ fn tear_drop(
                 }
             }
         }
-    };
-    outcome
+    }
 }
 
 /// The tear-off spawn (ADR-0142): the fresh id minted at the gesture — the
@@ -8245,7 +8202,7 @@ mod tests {
         // machinery spawning a morph of the stamped value under the
         // stamped view at the snapped release point. The source is
         // untouched (copy semantics v1) and the press never selected.
-        let (mut d, seed, ids) = drops_fixture();
+        let (mut d, _seed, ids) = drops_fixture();
         let specimen = id(&d.machine, "demo.drop.specimen").expect("specimen");
         let name_value = Value::string("hoverboard".into());
         let mut comp = Compositor::new();
@@ -8342,7 +8299,6 @@ mod tests {
                 .any(|v| v == name_value)
         );
         assert_eq!(selected_of(&mut d), None, "a cell press is not a select");
-        let _ = seed;
     }
 
     #[test]
@@ -8788,6 +8744,39 @@ mod tests {
                 .next()
                 .is_none(),
             "the specimen is not a morph: nothing spawned"
+        );
+    }
+
+    #[test]
+    fn a_bogus_view_slot_fails_the_stamp_decode() {
+        // ADR-0141's decode posture: the stamp's view slot names a view
+        // entity — a 0-item box whose head carries ui.view.render. Anything
+        // else fails the decode (a render failure), never a misfire at the
+        // release — the slot is written into a stored morph at the spawn.
+        let mut d = driver();
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let drag = id(&d.machine, "ui.section.drag").expect("drag ident");
+        let bundle = id(&d.machine, "ui.drag").expect("bundle ident");
+        let rect = id(&d.machine, "ui.rect").expect("a non-view entity");
+        let mut props = PropBuilder::new();
+        props.set(
+            drag,
+            Value::box_(
+                bundle,
+                vec![Value::string("x".into()), Value::box_(rect, Vec::new())],
+            ),
+        );
+        let tree = Value::box_(
+            ids.ui_section,
+            vec![props.into_map(), Value::list(Vec::new())],
+        );
+        let mut path = Vec::new();
+        let mut out = Vec::new();
+        let err = stamp_drag_walk(&d.machine, &ids, &tree, &mut path, &mut out)
+            .expect_err("a non-view view slot fails the decode");
+        assert!(
+            err.contains("the view slot does not name a view"),
+            "the decode names the slot: {err}"
         );
     }
 
