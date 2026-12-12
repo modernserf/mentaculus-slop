@@ -12508,7 +12508,7 @@ ui.button.cell(
                     ui.rect.style() => st
                 })
                 ui.text({
-                    ui.text.position() => point(4.0, 1.0)
+                    ui.text.position() => point(4.0, 3.0)
                     ui.text.style() => ui.button.cell.label.style()
                 }, label)
             ]

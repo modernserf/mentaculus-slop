@@ -44,4 +44,4 @@ The pane's fixed tier is still the ADR-0083 ladder as text. Everything it displa
 - `docs/browser.md` — the interaction-modes inspector paragraph (the cell tier, the history menu, the migration's one-number exercise) and the standard-button paragraph (the cell roster member, if it lands on the roster).
 - Workstream must not touch `bin/`, `docs/workstreams/README.md`, `docs/adr/RESERVED.md`, or other workstreams' charters.
 
-Status: triaged 2026-12-12; ADRs 0147-0150 reserved.
+Status: merged into main on 2026-12-12.
