@@ -1984,7 +1984,7 @@ mod tests {
         assert_ne!(chrome.card, chrome.label);
         // a press-only change is an own-props change: one upsert, the op
         // list untouched — and the equivalence criterion holds through it
-        let b = tree(&m, vec![stamped("demo.style.panel")]);
+        let b = tree(&m, vec![stamped("ui.style.panel")]);
         let fresh_b = emit_fresh(&m, &b).expect("fresh");
         let delta = rec.reconcile(&m, &b).expect("delta");
         // the newly-referenced pressed card style uploads beside the upsert

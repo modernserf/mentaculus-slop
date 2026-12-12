@@ -112,11 +112,12 @@ const fs = require('fs');
   press(toggle.x + 10, toggle.y + 10); // the machinery's press-select
 
   // The extension's field band: extension-local (12..124, 22..42) — world =
-  // chrome origin + (x, 262 + y). Press it: the stage and the focus ride
-  // one press. The grab must be the field section itself.
-  const grabbed = Number(comp.pointerDown(chrome.x + 60, chrome.y + 262 + 30));
+  // chrome origin + (x, 208 + y), the mount origin 208 after ADR-0148's
+  // re-flow. Press it: the stage and the focus ride one press. The grab
+  // must be the field section itself.
+  const grabbed = Number(comp.pointerDown(chrome.x + 60, chrome.y + 208 + 30));
   deliver(comp.takeEvents());
-  comp.pointerUp(chrome.x + 60, chrome.y + 262 + 30);
+  comp.pointerUp(chrome.x + 60, chrome.y + 208 + 30);
   deliver(comp.takeEvents());
   paint();
   if (!grabbed) fail('the field press grabbed nothing — the extension did not mount');

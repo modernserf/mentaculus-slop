@@ -5041,17 +5041,17 @@ mod tests {
     fn pans_clamped_to_the_derived_extent() {
         // The text board's extent: the doc → (256, 344), the editor →
         // (256, 376), the card → (368, 400), the home link → (368, 456),
-        // the gallery link → (264, 464); viewport 480×408 (ADR-0145 grew it
-        // with the chrome's extension; the clamp arithmetic shrinks with
-        // it). Page semantics: origin clamps to [0, extent − size] per
-        // axis (ADR-0055).
+        // the gallery link → (264, 464); viewport 480×354 (ADR-0148's
+        // re-flow shrank the grown chrome and the viewport re-derived from
+        // the ten-pixel margin; the clamp arithmetic shrinks with it). Page
+        // semantics: origin clamps to [0, extent − size] per axis (ADR-0055).
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
         navigate_to_text(&mut d, &seed);
 
         pan_screen(&mut d.machine, 1000.0, 1000.0).expect("pan commits");
-        assert_eq!(origin_of(&d), (0.0, 56.0), "clamped to the extent");
+        assert_eq!(origin_of(&d), (0.0, 110.0), "clamped to the extent");
         pan_screen(&mut d.machine, -50.0, -1.0).expect("pan commits");
         assert_eq!(origin_of(&d), (0.0, 0.0), "clamped to the floor");
 
@@ -5601,18 +5601,19 @@ mod tests {
         comp.apply_log(d.log());
 
         // The button: the inspector frame at (336, 8); the press lands at
-        // screen point (440, 216) — frame-local (104, 208), the home row
-        // (12–112 across the 24px row at y 196–220). The press rides the
+        // screen point (406, 85) — frame-local (70, 77), the home button's
+        // band (x 50–90, the nav row y 68–86, home between back and
+        // forward — the toolbar order, ADR-0148). The press rides the
         // frame's subtree union (the buttons capture only the click), the
         // release-inside click routes to the chrome, and the dispatch
-        // region-tests the frame-local point.
-        let hit = comp.pointer_down(render::Point::new(366.0, 86.0));
+        // unifies the retargeted click's tag.
+        let hit = comp.pointer_down(render::Point::new(406.0, 85.0));
         let section = hit.expect("the button captures the press");
         assert_eq!(
             d.owners[&section], seed.inspector,
             "the press routed to the chrome"
         );
-        comp.pointer_up(render::Point::new(366.0, 86.0));
+        comp.pointer_up(render::Point::new(406.0, 85.0));
         let evs = comp.take_events();
         let click = evs
             .iter()
@@ -5667,8 +5668,8 @@ mod tests {
         // tag's guard read is pinned in-language, demo.mnt's dispatch test).
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(406.0, 86.0));
-        comp.pointer_up(render::Point::new(406.0, 86.0));
+        comp.pointer_down(render::Point::new(366.0, 85.0));
+        comp.pointer_up(render::Point::new(366.0, 85.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -5689,8 +5690,8 @@ mod tests {
         pan_screen(&mut d.machine, 20.0, 30.0).expect("pan commits");
         d.render().expect("render");
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(406.0, 86.0));
-        comp.pointer_up(render::Point::new(406.0, 86.0));
+        comp.pointer_down(render::Point::new(366.0, 85.0));
+        comp.pointer_up(render::Point::new(366.0, 85.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -5705,8 +5706,8 @@ mod tests {
 
         // Forward spends the pending future: text again, then nothing.
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(444.0, 86.0));
-        comp.pointer_up(render::Point::new(444.0, 86.0));
+        comp.pointer_down(render::Point::new(444.0, 85.0));
+        comp.pointer_up(render::Point::new(444.0, 85.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -5718,8 +5719,8 @@ mod tests {
         d.render().expect("render");
         assert_eq!(presented(&d), seed.text_board, "forward redid it");
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(444.0, 86.0));
-        comp.pointer_up(render::Point::new(444.0, 86.0));
+        comp.pointer_down(render::Point::new(444.0, 85.0));
+        comp.pointer_up(render::Point::new(444.0, 85.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -5736,8 +5737,8 @@ mod tests {
         // future — forward finds nothing (and the graphics link is only
         // presented on home, the page-and-viewport rule).
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(406.0, 86.0));
-        comp.pointer_up(render::Point::new(406.0, 86.0));
+        comp.pointer_down(render::Point::new(366.0, 85.0));
+        comp.pointer_up(render::Point::new(366.0, 85.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -5751,8 +5752,8 @@ mod tests {
         navigate_to_graphics(&mut d, &seed);
         assert_eq!(presented(&d), seed.graphics_board);
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(444.0, 86.0));
-        comp.pointer_up(render::Point::new(444.0, 86.0));
+        comp.pointer_down(render::Point::new(444.0, 85.0));
+        comp.pointer_up(render::Point::new(444.0, 85.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -6848,8 +6849,8 @@ mod tests {
         // the actions row y 232-256, the chrome at (336, 8)
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(364.0, 254.0));
-        comp.pointer_up(render::Point::new(364.0, 254.0));
+        comp.pointer_down(render::Point::new(364.0, 133.0));
+        comp.pointer_up(render::Point::new(364.0, 133.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -6916,16 +6917,17 @@ mod tests {
     fn the_palette_is_exempt_and_never_selects_itself() {
         // The palette is exempt (its view carries ui.view.palette): a press
         // on it stays view-bound — never a machinery selection — and its
-        // dispatch still runs in select mode. The press lands on the
-        // presentation bands (y 122-200 frame-local: dead space in the
-        // dispatch, the ADR-0083 ladder).
+        // dispatch still runs in select mode. The press lands in the
+        // four-pixel inter-row gap between the actions row and the value
+        // cell (y 134–138 frame-local: dead space in the dispatch — the
+        // re-flowed tier's gaps, ADR-0148).
         let (mut d, seed, _ids) = select_mode_fixture();
         arm_select_mode(&mut d, &seed);
         press_select_shape_a(&mut d, &seed);
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(404.0, 168.0));
-        comp.pointer_up(render::Point::new(404.0, 168.0));
+        comp.pointer_down(render::Point::new(404.0, 144.0));
+        comp.pointer_up(render::Point::new(404.0, 144.0));
         let click = comp
             .take_events()
             .into_iter()
@@ -7125,8 +7127,9 @@ mod tests {
         arm_select_mode(&mut d, &seed);
         press_select_shape_a(&mut d, &seed);
 
-        // The pick leg: the button at chrome-local (28, 246) — the chrome
-        // at (336, 8) — paints "pick" for the board-parented selection.
+        // The pick leg: the button at chrome-local (28, 125) — the chrome
+        // at (336, 8), the actions row y 116–134 (ADR-0148's re-flow) —
+        // paints "pick" for the board-parented selection.
         let click_at = |d: &mut Driver, x: f64, y: f64| -> render::Event {
             let mut comp = Compositor::new();
             comp.apply_log(d.log());
@@ -7137,7 +7140,7 @@ mod tests {
                 .find(|e| matches!(e.kind, EventKind::Click { .. }))
                 .expect("the palette click commits")
         };
-        let pick = click_at(&mut d, 364.0, 254.0);
+        let pick = click_at(&mut d, 364.0, 133.0);
         assert!(
             matches!(&pick.kind, EventKind::Click { tag: Some(t), .. } if t == "pick"),
             "the board-parented selection paints pick: {:?}",
@@ -7158,7 +7161,7 @@ mod tests {
         // dispatch's put clause executes the same pickup, landing back on
         // the presented board (the pan is at the origin, so the stored
         // position round-trips exactly).
-        let put = click_at(&mut d, 364.0, 254.0);
+        let put = click_at(&mut d, 364.0, 133.0);
         assert!(
             matches!(&put.kind, EventKind::Click { tag: Some(t), .. } if t == "put"),
             "the screen-parented selection paints put: {:?}",
@@ -7181,7 +7184,7 @@ mod tests {
         // the same two-leg round trip dispatches through the paint with no
         // mode standing.
         click_chrome(&mut d, &seed, "browse");
-        let pick = click_at(&mut d, 364.0, 254.0);
+        let pick = click_at(&mut d, 364.0, 133.0);
         assert!(
             matches!(&pick.kind, EventKind::Click { tag: Some(t), .. } if t == "pick"),
             "browse paints pick for the board-parented selection: {:?}",
@@ -7201,7 +7204,7 @@ mod tests {
             Some(seed.screen),
             "browse pick mounted on the screen"
         );
-        let put = click_at(&mut d, 364.0, 254.0);
+        let put = click_at(&mut d, 364.0, 133.0);
         assert!(
             matches!(&put.kind, EventKind::Click { tag: Some(t), .. } if t == "put"),
             "browse paints put for the screen-parented selection: {:?}",
@@ -8214,8 +8217,8 @@ mod tests {
         let hit = comp.pointer_down(center).expect("the cell grabs");
         assert_eq!(comp.tear_frame(hit), Some(cell));
         // the release stays in the clear column left of the chrome: the
-        // grown inspector frame (ADR-0145) now reaches y 398, so the old
-        // x 360 release would land inside the declining chrome frame
+        // re-flowed inspector frame (ADR-0148) now reaches y 344, so the
+        // old x 360 release would land inside the declining chrome frame
         comp.pointer_move(render::Point::new(320.0, 320.0));
         comp.pointer_up(render::Point::new(320.0, 320.0));
         let torn = comp
@@ -9109,10 +9112,11 @@ mod tests {
         d.render().expect("render");
         assert_eq!(selected_of(&mut d), Some(target), "the target selected");
 
-        // View as: the chrome button at x 54-124, y 204-228. The picker
-        // mounts on the presenting screen, selected, browse returned (the
-        // handoff — the rows must receive clicks), the target untouched.
-        click_chrome(&mut d, &seed, "view as");
+        // View as: the view cell (the button retired into the cell, the
+        // "view" tag — ADR-0149). The picker mounts on the presenting
+        // screen, selected, browse returned (the handoff — the rows must
+        // receive clicks), the target untouched.
+        click_chrome(&mut d, &seed, "view");
         let picker_morph = selected_of(&mut d).expect("the picker is selected");
         assert_ne!(picker_morph, target, "a fresh picker morph");
         assert_eq!(view_of(&d, picker_morph), picker_view, "the picker view");
@@ -9410,7 +9414,7 @@ mod tests {
         // the full accumulated log (a warm driver's render returns deltas);
         // the focus deltas apply below, after the press's render
         comp.apply_log(d.log());
-        let field_at = render::Point::new(336.0 + 120.0, 8.0 + 292.0);
+        let field_at = render::Point::new(336.0 + 120.0, 8.0 + 238.0);
         let hit = comp.pointer_down(field_at);
         assert!(hit.is_some(), "the field grabs the press");
         comp.pointer_up(field_at);
@@ -9478,14 +9482,15 @@ mod tests {
         );
 
         // the style row: the tagged click no pane clause claimed rides the
-        // fallback (frame-local y 334 = the extension's first row band);
+        // fallback (frame-local y 280 = the extension's first row band,
+        // the mount origin 208 + the row's y 64 band, ADR-0148's origin);
         // the roster's first member is ui.button.mini
         let chrome = d.frame_of[&seed.inspector];
         let delivered = d
             .deliver(&Event {
                 section: chrome,
                 kind: EventKind::Click {
-                    at: render::Point::new(60.0, 334.0),
+                    at: render::Point::new(60.0, 280.0),
                     tag: Some("ui.button.mini".into()),
                 },
             })
@@ -9503,6 +9508,95 @@ mod tests {
         assert_eq!(
             style, mini,
             "the row the click names is the preset it writes"
+        );
+    }
+
+    #[test]
+    fn the_cell_tier_walks_history_and_opens_the_editors() {
+        // ADR-0147/0148/0149/0150 through the real delivery path: the
+        // board cell's click mounts the history menu (the "history" tag,
+        // the open command's handoff riding), a past row's click navigates
+        // and closes the menu in one stamped transaction (the pick — the
+        // move riding the close), and the value and view cells' clicks
+        // mount the value's editor and the view-as picker over a
+        // selection. The synthetic tagged clicks are the dispatch's
+        // contract (the paint side pinned by put_clicks and the in-language
+        // tests); the delivery path here is the driver's.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        navigate_to_text(&mut d, &seed);
+        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let presented = |d: &Driver| -> uuid::Uuid {
+            let b = d
+                .machine
+                .checkout
+                .attr_values(screen, id(&d.machine, "ui.screen.board").expect("ident"))
+                .into_iter()
+                .next()
+                .expect("presenting");
+            ref_of(&b)
+        };
+        let mode_stands = |d: &mut Driver| -> bool {
+            !d.machine
+                .checkout
+                .attr_values(screen, id(&d.machine, "ui.screen.mode").expect("ident"))
+                .is_empty()
+        };
+
+        // ---- the board cell → the history menu → the pick ---------------
+        click_chrome(&mut d, &seed, "history");
+        let menu = selected_of(&mut d).expect("the menu mounted selected");
+        assert_eq!(
+            morph_view_of(&d, menu),
+            id(&d.machine, "demo.history.picker").expect("ident"),
+            "the history menu"
+        );
+        assert!(!mode_stands(&mut d), "the handoff returned to browse");
+        assert_eq!(presented(&d), seed.text_board, "presenting text");
+        // row 0 is the boot board: the pick navigates home and closes the
+        // menu — one stamped transaction (the move riding the close)
+        click_menu_row(&mut d, 0);
+        assert_eq!(presented(&d), seed.board, "the pick navigated home");
+        assert!(
+            d.machine.checkout.attr_values(menu, view_attr).is_empty(),
+            "the menu closed in the same transaction"
+        );
+        assert_eq!(selected_of(&mut d), None, "the menu's selection went too");
+
+        // ---- the value cell → the value's editor -------------------------
+        // select the graphics board's shape (a plain string value): the
+        // "value" tag mounts value.editor OVER THE SELECTION — the subject
+        // rule, the editor's value slot carrying the selection
+        let (mut d, seed, _ids) = select_mode_fixture();
+        arm_select_mode(&mut d, &seed);
+        press_select_shape_a(&mut d, &seed);
+        click_chrome(&mut d, &seed, "value");
+        let editor = selected_of(&mut d).expect("the editor mounted selected");
+        assert_eq!(
+            morph_view_of(&d, editor),
+            id(&d.machine, "value.editor").expect("ident"),
+            "the value branch: the standard value editor"
+        );
+        let subject = d
+            .machine
+            .checkout
+            .attr_values(editor, id(&d.machine, "ui.morph.value").expect("ident"))
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("the editor names its subject");
+        assert_eq!(subject, seed.shape_a, "the subject rule: the selection");
+        assert!(!mode_stands(&mut d), "the handoff rode the mount");
+
+        // ---- the view cell → the view-as picker --------------------------
+        click_chrome(&mut d, &seed, "view");
+        let picker = selected_of(&mut d).expect("the picker mounted selected");
+        assert_eq!(
+            morph_view_of(&d, picker),
+            id(&d.machine, "demo.view.picker").expect("ident"),
+            "the view cell rides demo.morph.view.as unchanged"
         );
     }
 
@@ -9839,10 +9933,11 @@ mod tests {
         let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
         let label_attr = id(&d.machine, "db.command.label").expect("ident");
 
-        // Back to select; "edit" (x 12-52, y 204-228) mounts
+        // Back to select; "edit morph" (the grown label and tag, x 12-124,
+        // y 182-200 — ADR-0149's re-key) mounts
         // db.entity.editor on the still-selected morph and hands off again.
         click_chrome_select_mode(&mut d, &seed);
-        click_chrome(&mut d, &seed, "edit");
+        click_chrome(&mut d, &seed, "edit morph");
         let ed = selected_of(&mut d).expect("the entity editor is selected");
         assert_eq!(morph_view_of(&d, ed), entity_editor);
         let subject = d

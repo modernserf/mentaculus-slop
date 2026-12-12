@@ -2049,14 +2049,16 @@ db.command(
             64.0
         )
         // one card, the extension band's own size (136x128, ADR-0145's
-        // EXT): the view owns its chrome, everything inside extension-local
+        // EXT): the view owns its chrome, everything inside extension-local;
+        // the card's background the pane's own ui.style.panel -- the editor
+        // reading as a pane of the same surface (ADR-0148's restyle pass)
         list.append(
             kids,
             [
                 ui.rect({
                     ui.rect.position() => point(0.0, 0.0)
                     ui.rect.size() => size(136.0, 128.0)
-                    ui.rect.style() => ui.style.card()
+                    ui.rect.style() => ui.style.panel()
                 })
                 caption1
                 field
@@ -2138,9 +2140,11 @@ db.command(
         apply([sec0, morph], iclause)
         ui.section(sprops, skids) = sec0
         map.get(ok(size(136.0, 128.0)), sprops, ui.section.size())
-        skids = [card, _, field, _, _, _, _]
+        // four preset members (the cell joined, ADR-0147): the card, two
+        // captions, the field, four picker rows
+        skids = [card, _, field, _, _, _, _, _]
         ui.rect(cprops) = card
-        map.get(ok(ui.style.card()), cprops, ui.rect.style())
+        map.get(ok(ui.style.panel()), cprops, ui.rect.style())
         ui.section(fprops, [_, fchild]) = field
         map.get(ok(point(12.0, 22.0)), fprops, ui.section.position())
         ui.section(ffprops, _) = fchild
@@ -2156,7 +2160,7 @@ db.command(
         test.ok(db.datom(db.command.edit_buffer(morph, ["go", ci, ci])))
         apply([sec1, morph], iclause)
         ui.section(_, skids2) = sec1
-        skids2 = [_, _, field2, _, _, _, _]
+        skids2 = [_, _, field2, _, _, _, _, _]
         ui.section(_, [_, fchild2]) = field2
         ui.section(ffprops2, _) = fchild2
         map.get(ok(ui.caret(_, _)), ffprops2, ui.section.caret())
@@ -2631,9 +2635,9 @@ db.command.style.rows(
 
     test()::
         presets = [p for db.datom(db.schema(p, ui.button.preset()))]
-        list.length(3, presets)
+        list.length(4, presets)
         db.command.style.rows(secs, presets, ui.button.mini(), 64.0)
-        list.length(3, secs)
+        list.length(4, secs)
         // the rows stream at 16-pixel pitch from y 64, each capturing the
         // press+click pair and stamping its ident name as the tag
         list.first(first_sec, secs)
@@ -12427,6 +12431,224 @@ ui.button.mini.style.toggled(
     ui.style.fill_color(color.tone())
 )
 
+// Refs: adr/0102-button-presets.md (ADR-0102); adr/0147-the-cell-preset.md (ADR-0147)
+ui.button.cell(
+    db.id("01a2760b-0000-7000-8000-000000000001")
+    db.doc([
+        text.para([
+            "The cell preset: an 18-logical-pixel, square-cornered bordered card carrying the label at ",
+            text.link(ui.button.cell.label.style()),
+            " over the ",
+            text.link(ui.button.cell.style()),
+            " chrome -- the roster's who-line component: the label slot carries the cell's dynamic content (the presented board's name, the selection's value in canonical form) while the dispatch identity is the ",
+            text.code("ui.button.tag()"),
+            " key -- fixed, content-independent, the label-is-tag identity (ADR-0126) broken exactly here and patched through ",
+            text.link(ui.section.tag()),
+            "'s capacity (",
+            text.link("adr/0147-the-cell-preset.md", ["ADR-0147"]),
+            "). The component contract: the clause is ",
+            text.code("[sec, params, label]"),
+            " -- a params map keyed by the ",
+            text.code("ui.button.*"),
+            " attrs over the rendered section, the height this preset's own. Disabled is absent ",
+            text.code("ui.button.events()"),
+            ": no capture prop, the ",
+            text.link(ui.button.cell.style.disabled()),
+            " chrome spelling it. The content rides the cell's own ",
+            text.link(ui.button.cell.label.style()),
+            " -- the body face, prose the border windows onto (the roster's action labels stay on ",
+            text.link(ui.button.label.style()),
+            "). The enabled card stamps its pressed chrome (",
+            text.code("ui.section.press()"),
+            " over ",
+            text.link(ui.button.cell.style.pressed()),
+            " and the content's pressed style) -- the live grab inverts it for the press's duration (",
+            text.link("adr/0139-pressed-chrome.md", ["ADR-0139"]),
+            ")."
+        ])
+        text.para([
+            "The clipping policy is the section clip: the content draws once from the cell's text origin and clips at the cell's own bounds -- the machinery's per-section clip, the same clip hit-testing honors. No wrap, no measurement, no ellipsis: a long rendering stops at the band's edge, the border's rule stated once on the component (",
+            text.link("adr/0147-the-cell-preset.md", ["ADR-0147"]),
+            ")."
+        ])
+    ])
+    db.schema(ui.button.preset())
+    [sec, params, label]::
+        map.get(ok(w), params, ui.button.width())
+        map.get(ok(pos), params, ui.button.position())
+        h = 18.0
+        try map.get(ok(events), params, ui.button.events())
+        then
+            props0 = {
+                ui.section.position() => pos
+                ui.section.size() => size(w, h)
+                ui.section.capture() => events
+                ui.section.press() => ui.press(ui.button.cell.style.pressed(), ui.button.cell.label.style.pressed())
+            }
+            st = ui.button.cell.style()
+        else
+            props0 = {
+                ui.section.position() => pos
+                ui.section.size() => size(w, h)
+            }
+            st = ui.button.cell.style.disabled()
+        end
+        try map.get(ok(tag), params, ui.button.tag())
+        then
+            map.put(props, props0, ui.section.tag(), tag)
+        else
+            props = props0
+        end
+        sec = ui.section(
+            props,
+            [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => st
+                })
+                ui.text({
+                    ui.text.position() => point(4.0, 1.0)
+                    ui.text.style() => ui.button.cell.label.style()
+                }, label)
+            ]
+        )
+    end
+
+    test("the cell renders the content over the square chrome, tag and content apart")::
+        ui.button.cell(sec, {
+            ui.button.position() => point(12.0, 46.0)
+            ui.button.width() => 112.0
+            ui.button.events() => ui.capture({ui.event.click()})
+            ui.button.tag() => "value"
+        }, "\"alpha\"")
+        ui.section(props, kids) = sec
+        map.get(ok(cap), props, ui.section.capture())
+        ui.capture(kinds) = cap
+        test.eq({ui.event.click()}, kinds)
+        map.get(ok(tag), props, ui.section.tag())
+        test.eq("value", tag)
+        map.get(ok(size(112.0, 18.0)), props, ui.section.size())
+        map.get(ok(ui.press(card, label_style)), props, ui.section.press())
+        test.eq(ui.button.cell.style.pressed(), card)
+        test.eq(ui.button.cell.label.style.pressed(), label_style)
+        kids = [rect, text_el]
+        ui.rect(rprops) = rect
+        map.get(ok(st), rprops, ui.rect.style())
+        test.eq(ui.button.cell.style(), st)
+        ui.text(_, "\"alpha\"") = text_el
+    end
+
+    test("the disabled cell drops capture and press, keeps the tag")::
+        ui.button.cell(off, {
+            ui.button.position() => point(12.0, 138.0)
+            ui.button.width() => 112.0
+            ui.button.tag() => "view"
+        }, "?")
+        ui.section(off_props, off_kids) = off
+        map.get(no_cap, off_props, ui.section.capture())
+        test.eq(no_cap, fail())
+        map.get(no_press, off_props, ui.section.press())
+        test.eq(no_press, fail())
+        map.get(ok(tag2), off_props, ui.section.tag())
+        test.eq("view", tag2)
+        off_kids = [off_rect, _]
+        ui.rect(off_rprops) = off_rect
+        map.get(ok(off_st), off_rprops, ui.rect.style())
+        test.eq(ui.button.cell.style.disabled(), off_st)
+    end
+)
+
+// Refs: adr/0147-the-cell-preset.md (ADR-0147)
+ui.button.cell.style(
+    db.id("01a2760b-0000-7000-8000-000000000002")
+    db.doc([
+        text.para([
+            "The cell preset's chrome: background fill, 1px foreground stroke, 0px corners -- the square-cornered bordered card. The squareness is the semantic: a button's rounded card names an action, a cell's square card names a window onto content. Restyling the cell means editing this entity, not the view (",
+            text.link(ui.doc.style.body()),
+            "'s precedent)."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(1.0)
+    ui.style.fill_color(color.background())
+    ui.style.corner_radius([0.0, 0.0])
+)
+
+// Refs: adr/0147-the-cell-preset.md (ADR-0147)
+ui.button.cell.style.disabled(
+    db.id("01a2760b-0000-7000-8000-000000000003")
+    db.doc([
+        text.para([
+            "The cell preset's disabled chrome: the enabled card with a doubled, dithered stroke -- the visual cue of the absent-",
+            text.code("events"),
+            " convention (",
+            text.link(ui.button.mini.style.disabled()),
+            "'s sibling)."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(2.0)
+    ui.style.fill_color(color.background())
+    ui.style.corner_radius([0.0, 0.0])
+    ui.style.stroke_pattern(ui.pattern.dither50())
+)
+
+// Refs: adr/0147-the-cell-preset.md (ADR-0147); adr/0139-pressed-chrome.md (ADR-0139)
+ui.button.cell.style.pressed(
+    db.id("01a2760b-0000-7000-8000-000000000004")
+    db.doc([
+        text.para([
+            "The cell preset's pressed chrome: the enabled card inverted through the foreground -- foreground fill, 1px foreground stroke, 0px corners -- the recipe the live grab paints for the press's duration (",
+            text.link("adr/0139-pressed-chrome.md", ["ADR-0139"]),
+            "; ",
+            text.link(ui.button.mini.style.pressed()),
+            "'s sibling at the cell band)."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(1.0)
+    ui.style.fill_color(color.foreground())
+    ui.style.corner_radius([0.0, 0.0])
+)
+
+// Refs: adr/0147-the-cell-preset.md (ADR-0147); adr/0139-pressed-chrome.md (ADR-0139)
+ui.button.cell.label.style(
+    db.id("01a2760b-0000-7000-8000-00000000000c")
+    db.doc([
+        text.para([
+            "The cell preset's content style: the body face at 1x (14px, its native line height), foreground -- the cell's label is the who-line's canonical rendering, prose the border windows onto, not display chrome; the roster's action labels stay on the headline face through ",
+            text.link(ui.button.label.style()),
+            ". Restyling the cell's content means editing this entity, not the view (",
+            text.link(ui.doc.style.body()),
+            "'s precedent; the body-face reading ADR-0147's follow-up named, its consumer arrived)."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face(font.body.regular())
+    ui.style.font_size(14.0)
+    ui.style.text_color(color.foreground())
+)
+
+// Refs: adr/0147-the-cell-preset.md (ADR-0147); adr/0139-pressed-chrome.md (ADR-0139)
+ui.button.cell.label.style.pressed(
+    db.id("01a2760b-0000-7000-8000-00000000000d")
+    db.doc([
+        text.para([
+            "The cell preset's pressed content style: the body face at 1x (14px), the background slot -- the content reading over the pressed card's foreground fill (",
+            text.link(ui.button.label.style.pressed()),
+            "'s inversion at the cell's own face, so the grab never jumps the type). Restyling means editing this entity, not the view."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face(font.body.regular())
+    ui.style.font_size(14.0)
+    ui.style.text_color(color.background())
+)
+
 // Refs: adr/0102-button-presets.md (ADR-0102)
 //   adr/0054-view-runtime-morph-presentation.md (ADR-0054)
 ui.button.position(
@@ -12458,6 +12680,8 @@ ui.button.preset(
             text.link(ui.button.mini()),
             ", ",
             text.link(ui.button.toggle()),
+            ", ",
+            text.link(ui.button.cell()),
             ". A member is a clause-carrying entity; stamping the schema is the roster declaration, and ",
             text.link(db.command.button_style()),
             "'s type reads it -- a value assigned there declares itself a preset member (the validator's schema-ref check resolving the reference; the attr-type conformity walker lands behind the ",
@@ -12492,7 +12716,7 @@ ui.button.preset(
             for db.datom(db.schema(component, ui.button.preset()))
             , db.datom(predicate(component, clause))
         ]
-        list.length(3, members)
+        list.length(4, members)
         enabled = {
             ui.button.position() => point(0.0, 0.0)
             ui.button.width() => 80.0
@@ -12513,7 +12737,7 @@ ui.button.preset(
             , list.member(label_el, kids)
             , ui.text(_, "go") = label_el
         ]
-        list.length(3, checked)
+        list.length(4, checked)
         // disabled: absent events -- no capture prop, no press prop (the
         // pressed rule is routing-scoped to click-capturing sections, so a
         // stamp over a captureless card would be dead data), the card still
@@ -17200,10 +17424,6 @@ ui.screen.move(
         then kind = kind
         else kind = ui.screen.navigate()
         end
-        try map.get(ok(kind), params, ui.screen.history.kind())
-        then kind = kind
-        else kind = ui.screen.navigate()
-        end
         try db.datom(ui.screen.history(screen, hist))
         then try ui.screen.advance(new, hist, kind, board)
              then try new = hist
@@ -17836,6 +18056,24 @@ ui.style.card(
         ])
     ])
     db.schema(ui.rect.style())
+    ui.style.fill_color(color.background())
+)
+
+// Refs: adr/0148-the-pane-reflow-and-the-one-number-migration.md (ADR-0148, the restyle pass)
+ui.style.panel(
+    db.id("01a2760b-0000-7000-8000-00000000000e")
+    db.doc([
+        text.para([
+            "The bordered panel chrome: background fill, a 2px stroke in the theme's tone slot -- the pane surface: the inspector pane's background and the ",
+            text.link(db.command()),
+            " inspector card's chrome, one entity so the editor card reads as a pane of the same surface and restyling the border means editing this entity, not the view (",
+            text.link(ui.doc.style.body()),
+            "'s precedent). Resolved against the screen's theme at draw time like every style. Square-cornered (no radius key): a pane's corners are the frame's."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.tone())
+    ui.style.stroke_width(2.0)
     ui.style.fill_color(color.background())
 )
 
@@ -20282,7 +20520,9 @@ value.editor.text(
             text.code("value.editor.text(text, morph)"),
             " binds the buffer param when present, else derives -- ",
             text.code("string.render"),
-            " of the value. One clause for render, handle, and submit alike: the never-typed editor submits a no-op canonicalization, which is the correct reading."
+            " of the value: the subject rule's target's value when the value slot carries a morph, the editor's own value otherwise (",
+            text.link("adr/0149-the-cell-actions.md", ["ADR-0149"]),
+            "). One clause for render, handle, and submit alike: the never-typed editor submits a no-op canonicalization, which is the correct reading."
         ])
     ])
     db.schema(predicate())
@@ -20291,8 +20531,13 @@ value.editor.text(
         try db.datom(value.editor.buffer(morph, text))
         then ok()
         else
-            db.datom(ui.morph.value(morph, v))
-            string.render(text, v)
+            db.datom(ui.morph.value(morph, slot))
+            // the subject rule (ADR-0149): a slot carrying a morph reads
+            // that morph's value; the editor's own value otherwise
+            try db.datom(ui.morph.value(slot, tv))
+            then string.render(text, tv)
+            else string.render(text, slot)
+            end
         end
     end
 
@@ -20307,6 +20552,17 @@ value.editor.text(
         db.transact(_, [[e, value.editor.buffer(), "[1, 2]"]])
         value.editor.text(buffered, e)
         test.eq("[1, 2]", buffered)
+        // the subject rule: the value slot carrying a morph reads the
+        // target's value (the inspector's value cell mount, ADR-0149)
+        uuid.now(t)
+        uuid.now(s)
+        db.transact(_, [
+            [t, ui.morph.value(), 42]
+            [s, ui.morph.value(), t]
+            [s, ui.morph.view(), value.editor()]
+        ])
+        value.editor.text(subject, s)
+        test.eq("42", subject)
     end
 )
 
@@ -20389,9 +20645,9 @@ value.editor.submit(
             text.code("repl.session.submit"),
             " no-veto shape. Parse ok: retract-carried asserts the value (",
             text.code("ui.morph.value"),
-            "), canonicalizes the buffer to ",
+            ") -- through the subject rule's target when the value slot carries a morph, the editor's own value otherwise -- canonicalizes the buffer to ",
             text.code("string.render"),
-            " of it -- the buffer always agrees with the value at rest, and every submit proves the round trip -- retracts any standing error, and shrinks the error band's size write; same-value writes unspelled. Parse fail: the error value recorded, nothing else written -- the transaction commits either way, recording what was typed. Incomplete buffers record the error like anything else: one uniform enter rule (the REPL's insert-a-newline-instead is a per-consumer refinement, deferred). The submit cannot be database-rejected: its batch writes only the morph's own value attr, which carries no constraint (",
+            " of it -- the buffer always agrees with the value at rest, and every submit proves the round trip -- retracts any standing error, and shrinks the error band's size write; same-value writes unspelled. Parse fail: the error value recorded, nothing else written -- the transaction commits either way, recording what was typed. Incomplete buffers record the error like anything else: one uniform enter rule (the REPL's insert-a-newline-instead is a per-consumer refinement, deferred). The submit cannot be database-rejected: its batch writes only the value attr, which carries no constraint (",
             "no catch, and the shape stays minimal."
         ])
     ])
@@ -20404,15 +20660,23 @@ value.editor.submit(
         try ok(v) = r
         then
             string.render(canonical, v)
-            try db.datom(ui.morph.value(morph, old))
+            // the subject rule (ADR-0149): the value slot carrying a morph
+            // routes the write to that morph's value; otherwise the write
+            // lands on the editor's own (today's contract)
+            db.datom(ui.morph.value(morph, slot))
+            try db.datom(ui.morph.value(slot, _))
+            then target = slot
+            else target = morph
+            end
+            try db.datom(ui.morph.value(target, old))
             then try old = v
                  then value_moves = []
                  else value_moves = [
-                     [db.op.retract(), morph, ui.morph.value(), old]
-                     [db.op.assert(), morph, ui.morph.value(), v]
+                     [db.op.retract(), target, ui.morph.value(), old]
+                     [db.op.assert(), target, ui.morph.value(), v]
                  ]
                  end
-            else value_moves = [[db.op.assert(), morph, ui.morph.value(), v]]
+            else value_moves = [[db.op.assert(), target, ui.morph.value(), v]]
             end
             try db.datom(value.editor.buffer(morph, old_buffer))
             then try old_buffer = canonical
@@ -20529,6 +20793,17 @@ value.editor(
             text.link(ui.view.param()),
             "): buffer, caret, anchor, error."
         ])
+        text.para([
+            "The subject rule (ADR-0149): when the editor morph's value slot carries a morph -- a ref with a ",
+            text.code("ui.morph.value"),
+            " datom -- the editor edits ",
+            text.code("that"),
+            " morph's value: the buffer derives from the target's value and the submit writes the target retract-carried, the buffer params staying on the editor (per-morph, dying with it). The slot carrying the edited value itself -- a string, number, list, map -- is the self mode, today's contract byte for byte: the create flow's fresh editor, the editors board's exhibits. ",
+            text.link(db.entity.editor()),
+            "'s subject rule (the editor's value slot the target) mirrored one level up -- the value cell's dispatch mounts this shape over the selection (",
+            text.link("adr/0149-the-cell-actions.md", ["ADR-0149"]),
+            ")."
+        ])
     ])
     db.schema(ui.view())
     ui.view.of(value())
@@ -20643,5 +20918,26 @@ value.editor(
         test.deliver(e, ui.event.key("enter", {}))
         test.ok(db.datom(ui.morph.value(e, 7)))
         test.fail(db.datom(value.editor.error(e, _)))
+    end
+
+    test("the subject mode edits through to the target morph")::
+        // the editor over the selection's value (ADR-0149): typing lands in
+        // the editor's buffer, enter writes the TARGET's value
+        // retract-carried, the target untouched until then
+        uuid.now(sel)
+        uuid.now(ed2)
+        db.transact(_, [
+            [sel, ui.morph.value(), "alpha"]
+            [ed2, ui.morph.value(), sel]
+            [ed2, ui.morph.view(), value.editor()]
+            [ed2, ui.morph.size(), size(260.0, 22.0)]
+        ])
+        value.editor.text(shown, ed2)
+        test.eq("\"alpha\"", shown)
+        db.command.execute(_, value.editor.edit(ed2, "\"beta\"", 6, 6))
+        test.fail(db.datom(ui.morph.value(sel, "beta")))
+        db.command.execute(_, value.editor.submit(ed2))
+        test.ok(db.datom(ui.morph.value(sel, "beta")))
+        test.ok(db.datom(value.editor.buffer(ed2, "\"beta\"")))
     end
 )

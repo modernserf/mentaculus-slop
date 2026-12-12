@@ -821,6 +821,8 @@ fn doc_drift_terms() {
         "demo.inspector.select_half",
         "demo.inspector.browse.click",
         "demo.inspector.select.click",
+        "demo.inspector.extra",
+        "demo.style.panel",
     ];
     for (path, text) in &sources {
         for banned in forbidden {
@@ -1337,7 +1339,7 @@ fn glossary_entry_count() {
         .unwrap_or_else(|e| panic!("glossary.mnt failed to parse: {e:?}"));
     assert_eq!(
         entries.len(),
-        582,
+        589,
         "glossary entry count changed; update this test deliberately"
     );
 }
