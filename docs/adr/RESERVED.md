@@ -31,3 +31,4 @@ DESIGN.md; rows here only reserve numbers.
 | 0138-0140 | gesture-feedback | 2026-12-11 |
 | 0141-0143 | drop-targets | 2026-12-11 |
 | 0144-0146 | inspector-sections | 2026-12-11 |
+| 0147-0150 | inspector-layout | 2026-12-12 |
