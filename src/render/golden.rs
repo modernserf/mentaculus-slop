@@ -95,6 +95,7 @@ mod tests {
             caret: None,
             tag: None,
             pressed: None,
+            drag: false,
         }));
         log.push(Message::Draw { section: 1, ops });
         log

@@ -313,6 +313,12 @@ pub(crate) struct ShadowSection {
     /// style pair — a press-only change is one upsert, like the tag.
     /// Absent = the section never paints pressed.
     pub(crate) press: Option<ShadowPress>,
+    /// The tear-off stamp (ADR-0141): presence of the `ui.section.drag`
+    /// prop — a stamp-only change is one upsert, like the tag. The wire
+    /// carries the flag (the compositor's classification bit); the stamped
+    /// value and view stay driver-side — the assembly records them beside
+    /// the paths, machine Values never entering the wire.
+    pub(crate) drag: bool,
     /// Root-only (`ui.section.theme`): resolved slots; refreshed like any
     /// resource, riding `SetTheme`.
     pub(crate) theme: Option<ShadowRes>,
@@ -511,6 +517,17 @@ impl<'m> Resolver<'m> {
             }
             None => None,
         };
+        // ADR-0141: the tear-off stamp rides the props as ui.section.drag —
+        // a ui.drag(value, view) bundle, validated here like the press.
+        // The wire carries the presence flag; the payload is the driver's
+        // (its own assembly records). Absent = unstamped, the default.
+        let drag = match prop(m, &props, "ui.section.drag")? {
+            Some(v) => {
+                crate::emit::drag_of(m, &v, "ui.section.drag")?;
+                true
+            }
+            None => false,
+        };
         let children = list_of(&items[1], "ui.section children")?;
         let mut out = ShadowSection {
             id: 0,
@@ -520,6 +537,7 @@ impl<'m> Resolver<'m> {
             caret,
             tag,
             press,
+            drag,
             theme: None,
             children: Vec::with_capacity(children.len()),
         };
@@ -1204,6 +1222,7 @@ impl<'a> Walk<'a> {
                     || new.caret != p.caret
                     || new.tag != p.tag
                     || new.press != p.press
+                    || new.drag != p.drag
             }
             None => true,
         };
@@ -1227,6 +1246,7 @@ impl<'a> Walk<'a> {
                 caret: new.caret,
                 tag: new.tag.clone(),
                 pressed,
+                drag: new.drag,
             }));
         } else if reorder {
             self.msgs.push(Message::ReorderChildren {

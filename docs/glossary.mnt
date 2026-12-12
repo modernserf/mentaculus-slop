@@ -12859,6 +12859,21 @@ ui.event.resized(
     db.shape([point(), size()])
 )
 
+// Refs: adr/0141-the-tear-off-drag-prop.md (ADR-0141)
+ui.event.torn(
+    db.id("01a27214-0000-7000-8000-000000000003")
+    db.doc([
+        text.para([
+            "The pure-local tear-off gesture's commit: one semantic event on release carrying the release point -- in the scene root's coordinates, the space the release resolution walks (frames' root rects, the presented board's offset), not a frame-local space: nothing frame-local survives the tear, the stamped section being left behind. Opt-in is the drag stamp (",
+            text.code("ui.section.drag"),
+            "), not a capture member -- no section captures this kind; the commit is machinery's, the select-mode delivery's shape, and a view handler never sees it. The browser paints the gesture provisionally -- the outline over the stamped section's bounds -- and a zero-delta release commits nothing (a cell click is not a tear)."
+        ])
+    ])
+    db.schema(ui.event())
+    db.schema.extends(ui.event())
+    db.shape([point()])
+)
+
 // Refs: adr/0010-ui-protocol.md (ADR-0010); adr/0052-capture-set-event-vocabulary.md (ADR-0052)
 ui.event.scrolled(
     db.id("01a1f5ca-5298-7423-9ae4-8835f12bc737")
@@ -14583,6 +14598,59 @@ ui.morph.resize(
     end
 )
 
+// Refs: adr/0141-the-tear-off-drag-prop.md (ADR-0141); adr/0142-the-drop-clause-and-the-release-rule.md (ADR-0142)
+ui.morph.spawn(
+    db.id("01a27214-0000-7000-8000-000000000005")
+    db.doc([
+        text.para([
+            "Spawn a morph: ",
+            text.code("ui.morph.spawn(new, value, view, board, pt, sz)"),
+            " asserts the five required morph attrs on the fresh entity new -- value, view, parent board, position pt, size sz -- the tear-off release's standard writer. The fresh id is minted at the gesture (",
+            text.code("uuid.now"),
+            " is an effect and the batch clause is pure -- the ",
+            text.code("demo.morph.copy"),
+            " rule); the machinery is the call site (the ",
+            text.code("pan_screen"),
+            " precedent), so the command is standard vocabulary though its first consumer is demo-level. One command, one transaction, stamped -- undoable and auditable like any command."
+        ])
+        text.para([
+            "The new entity is fresh -- absent from the store, existing through the batch's asserts (the two-mint rule's reading of a created subject). Plain asserts, no retracts: there is nothing to retract; asserting onto a non-fresh id is a constraint-one rejection, loud and correct."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), value(), ui.view(), ui.board(), point(), size()])
+
+    db.command.batch(batch, new, value, view, board, point(px, py), size(w, h))::
+        batch = [
+            [db.op.assert(), new, ui.morph.value(), value]
+            [db.op.assert(), new, ui.morph.view(), view]
+            [db.op.assert(), new, ui.morph.parent(), board]
+            [db.op.assert(), new, ui.morph.position(), point(px, py)]
+            [db.op.assert(), new, ui.morph.size(), size(w, h)]
+        ]
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(n)
+        db.command.execute(_, ui.morph.spawn(n, "alpha", value(), b, point(30.0, 20.0), size(80.0, 14.0)))
+        test.ok(db.datom(ui.morph.value(n, "alpha")))
+        test.ok(db.datom(ui.morph.view(n, value())))
+        test.ok(db.datom(ui.morph.parent(n, b)))
+        test.ok(db.datom(ui.morph.position(n, point(30.0, 20.0))))
+        test.ok(db.datom(ui.morph.size(n, size(80.0, 14.0))))
+        db.datom(db.command.batch(ui.morph.spawn(), clause))
+        apply([batch, n, "beta", db.entity(), b, point(1.0, 2.0), size(3.0, 4.0)], clause)
+        test.eq([
+            [db.op.assert(), n, ui.morph.value(), "beta"]
+            [db.op.assert(), n, ui.morph.view(), db.entity()]
+            [db.op.assert(), n, ui.morph.parent(), b]
+            [db.op.assert(), n, ui.morph.position(), point(1.0, 2.0)]
+            [db.op.assert(), n, ui.morph.size(), size(3.0, 4.0)]
+        ], batch)
+    end
+)
+
 // Refs: adr/0054-view-runtime-morph-presentation.md (ADR-0054)
 //   adr/0061-pure-local-move-gesture.md (ADR-0061)
 ui.morph.position(
@@ -14708,6 +14776,29 @@ ui.press(
         ui.press(card, label) = p
         test.ok(type.check(ui.rect.style(), card))
         test.ok(type.check(ui.text.style(), label))
+    end
+)
+
+// Refs: adr/0141-the-tear-off-drag-prop.md (ADR-0141)
+ui.drag(
+    db.id("01a27214-0000-7000-8000-000000000001")
+    db.doc([
+        text.para([
+            "The tear-off bundle: ",
+            text.code("ui.drag(value, view)"),
+            " -- the content a drag-stamped section tears off as: the value and the resolved tear-off view, fully computed in the render's pure code and carried by the prop. The value is derived per render, so it rides the stamp: there is no datom to read back at the release -- the machinery resolves the stamp it assembled, never a store read (the ",
+            text.link(ui.press()),
+            " bundle's posture: an explicit value, not a rule the machinery guesses)."
+        ])
+    ])
+    db.schema(db.schema())
+    db.shape([value(), ui.view()])
+
+    test()::
+        d = ui.drag("alpha", value())
+        ui.drag(v, view) = d
+        test.eq("alpha", v)
+        test.eq(value(), view)
     end
 )
 
@@ -17159,6 +17250,32 @@ ui.section.press(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0141-the-tear-off-drag-prop.md (ADR-0141)
+ui.section.drag(
+    db.id("01a27214-0000-7000-8000-000000000002")
+    db.doc([
+        text.para([
+            "The tear-off prop of a ",
+            text.code("ui.section"),
+            " entity: a ",
+            text.code("ui.drag(value, view)"),
+            " naming the content the section tears off as -- machinery-read, non-paint, the ",
+            text.code("ui.section.caret"),
+            " precedent",
+            ". In select mode the assembly opts every drag-stamped section into ",
+            text.code("pointer.down"),
+            " (the frame opt-in's shape, one level down), so the existing routing finds the cell and the select-mode press gains its tear-off branch: a drag-stamped grabber begins the tear-off drag -- the 1-logical-pixel outline the move gesture paints, over the stamped section's own bounds -- while an unstamped press selects and moves the whole morph as always. The release commits ",
+            text.code("ui.event.torn"),
+            ": over the empty presented board the machinery spawns a morph of the stamped value under the stamped view; a zero-delta release commits nothing (v1 a cell click is nothing). Browse mode is unchanged -- cells capture nothing there, the view event-transparent like ",
+            text.code("db.entity"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.drag())
+    db.constraint(db.constraint.one())
+)
+
 // Refs: adr/0010-ui-protocol.md (ADR-0010)
 ui.section.position(
     db.id("01a1f02b-1fe5-7088-a294-e2deda583ea9")
@@ -17760,6 +17877,30 @@ ui.view.handle(
         text.para([
             "Single-solution by construction: the dispatch is a single-clause try-chain over the event shapes (",
             "a multi-clause search is a generator, and every solution's writes are effects that commit). Writes ride the standing command flow; an event carries no authority of its own."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(predicate())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0142-the-drop-clause-and-the-release-rule.md (ADR-0142)
+ui.view.drop(
+    db.id("01a27214-0000-7000-8000-000000000004")
+    db.doc([
+        text.para([
+            "The drop clause of a ",
+            text.code("ui.view()"),
+            " entity: a predicate-typed attr -- ",
+            text.code("[cmd, morph, pt, value]::"),
+            " -- the clause the machinery runs when a tear-off release lands inside the presenting morph's frame: morph the target, pt the release point in the frame's local coordinates (the machinery converts down the target chain, the ",
+            text.code("ui.morph.mount"),
+            " arithmetic), value the dropped value. The solution is the action: a command box whose batch the drop executes, one stamped transaction. Optional: a view without one is not a drop target -- the release declines."
+        ])
+        text.para([
+            "Pure, like a view render -- acceptance is a read, the action is data the machinery executes. Single-solution: zero solutions declines silently (a non-fitting drop commits nothing -- the fits-guard posture, no fall-through to spawn); more than one declines with a containment diagnostic, acceptance never ambiguous. The clause recomputes the target's geometry in-language and hit-tests (the ",
+            text.code("db.query.row_at"),
+            " pattern -- pure reads, deterministic), so render and drop share one geometry walk."
         ])
     ])
     db.schema(db.attr())

@@ -227,6 +227,11 @@
         },
         gestureFrame: (id) => x.ment_compositor_gesture_frame(c, id),
         moveDragFrame: (id) => x.ment_compositor_move_drag_frame(c, id),
+        // The tear-off classification (ADR-0141): the grabbed section
+        // stamping the ui.section.drag prop — the tear drag's subject.
+        // Asked before moveDragFrame: a cell press tears content out, it
+        // does not move the morph.
+        tearFrame: (id) => x.ment_compositor_tear_frame(c, id),
         key: (text, modsMask) => {
           const [p, l] = this.writeStr(text);
           x.ment_compositor_key(c, p, l, modsMask);

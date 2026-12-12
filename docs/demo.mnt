@@ -8330,3 +8330,530 @@ demo.editor.character(
 
     ui.view.handle(morph, event):: demo.editor.character.deliver(morph, event) end
 )
+
+// -- The drop-targets workstream: tear-off and drop-accept. --------------
+//
+// demo.db.entity.table is the first consumer of both directions: a view of
+// any entity whose cells tear off into morphs of their values (ADR-0141's
+// drag prop) and whose cells accept dropped values matching the attr's
+// type (ADR-0142's drop clause). The geometry is one shared walk -- render
+// and drop read the same cells, the repl.session.field.inset pattern of
+// one geometry, two readers.
+
+// Refs: adr/0141-the-tear-off-drag-prop.md (ADR-0141)
+demo.style.table.border(
+    db.id("01a27214-0000-7000-8000-00000000000d")
+    db.doc("the entity table's chrome: a 1-logical-pixel foreground border over the background fill -- the container's and every cell's")
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(1.0)
+    ui.style.fill_color(color.background())
+)
+
+// Refs: adr/0142-the-drop-clause-and-the-release-rule.md (ADR-0142)
+demo.drop.attr.name(
+    db.id("01a27214-0000-7000-8000-000000000007")
+    db.doc("the specimen's name attr: string-typed, one")
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+
+demo.drop.attr.count(
+    db.id("01a27214-0000-7000-8000-000000000008")
+    db.doc("the specimen's count attr: int-typed, one")
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+demo.drop.attr.tag(
+    db.id("01a27214-0000-7000-8000-000000000009")
+    db.doc("the specimen's tag attr: string-typed, card-many -- a drop replaces the whole set, the per-attr wholesale shape")
+    db.schema(db.attr())
+    db.attr.type(string())
+)
+
+demo.drop.specimen(
+    db.id("01a27214-0000-7000-8000-00000000000a")
+    db.doc("specimen")
+    demo.drop.attr.name("hoverboard")
+    demo.drop.attr.count(3)
+    demo.drop.attr.tag("gift")
+    demo.drop.attr.tag("rare")
+)
+
+// Refs: adr/0142-the-drop-clause-and-the-release-rule.md (ADR-0142)
+demo.db.entity.table.column(
+    db.id("01a27214-0000-7000-8000-00000000000b")
+    db.doc("the entity table's attr-column width in logical pixels: a declared view param, default 100 -- the morph overrides, the view's ui.view.param declaration carries the default")
+    db.schema(db.attr())
+    db.attr.type(float())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0142-the-drop-clause-and-the-release-rule.md (ADR-0142)
+demo.db.entity.table.set(
+    db.id("01a27214-0000-7000-8000-000000000006")
+    db.doc([
+        text.para([
+            "Set one attr of an entity wholesale: ",
+            text.code("demo.db.entity.table.set(entity, attr, value)"),
+            " retracts every datom of the attr and asserts value -- the per-attr set-replace shape (ADR-0082), card-many attrs replaced wholesale, per-datom splicing waiting for a consumer. The entity table's drop clause yields this command when a dropped value fits the attr's type; the drop executes the batch, one stamped transaction."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([value(), db.attr(), value()])
+
+    db.command.batch(batch, entity, attr, value)::
+        retracts = [[db.op.retract(), entity, attr, old] for db.datom(entity, attr, old)]
+        list.append(batch, retracts, [[db.op.assert(), entity, attr, value]])
+    end
+
+    test()::
+        uuid.now(spec)
+        db.transact(_, [
+            [spec, demo.drop.attr.tag(), "a"]
+            [spec, demo.drop.attr.tag(), "b"]
+            [spec, demo.drop.attr.name(), "kept"]
+        ])
+        db.command.execute(_, demo.db.entity.table.set(spec, demo.drop.attr.tag(), "only"))
+        test.ok(db.datom(demo.drop.attr.tag(spec, "only")))
+        test.fail(db.datom(demo.drop.attr.tag(spec, "a")))
+        test.fail(db.datom(demo.drop.attr.tag(spec, "b")))
+        test.ok(db.datom(demo.drop.attr.name(spec, "kept")))
+        db.datom(db.command.batch(demo.db.entity.table.set(), clause))
+        apply([batch, spec, demo.drop.attr.count(), 1], clause)
+        test.eq([[db.op.assert(), spec, demo.drop.attr.count(), 1]], batch)
+    end
+)
+
+// Refs: adr/0142-the-drop-clause-and-the-release-rule.md (ADR-0142)
+demo.db.entity.table.tear(
+    db.id("01a27214-0000-7000-8000-00000000000e")
+    db.doc([
+        text.para([
+            "The tear-off view policy: ",
+            text.code("demo.db.entity.table.tear(view, v)"),
+            " binds the view a torn-off value presents under -- a box (an entity ref, completed or bare) presents as another ",
+            text.code("demo.db.entity.table"),
+            " (the subject rule: a 0-item box is the entity itself, a completed box its head), anything else presents as ",
+            text.code("value()"),
+            ". The render's pure code, recomputed every render; the policy lives here so the cells walk and any future tear affordance share it."
+        ])
+    ])
+    db.schema(predicate())
+
+    [view, v]::
+        try box(v, _, _)
+        then view = demo.db.entity.table()
+        else view = value()
+        end
+    end
+
+    test()::
+        demo.db.entity.table.tear(tv, demo.drop.specimen())
+        test.eq(demo.db.entity.table(), tv)
+        demo.db.entity.table.tear(sv, "plain")
+        test.eq(value(), sv)
+    end
+)
+
+// Refs: adr/0142-the-drop-clause-and-the-release-rule.md (ADR-0142)
+demo.db.entity.table.cells(
+    db.id("01a27214-0000-7000-8000-00000000000f")
+    db.doc([
+        text.para([
+            "The entity table's geometry walk: ",
+            text.code("demo.db.entity.table.cells(cells, e, w, attrw)"),
+            " lays entity e's cells out for a frame w logical pixels wide and an attr column attrw wide -- one descriptor per cell, ",
+            text.code("[attr, value, text, x, y, cell_w, cell_h]"),
+            ", the identity row first (the attr slot the ",
+            text.code("[]"),
+            " marker, the value the entity ref, the text the quoted uuid), then one attr cell and one value cell per datom in ",
+            text.code("db.datom"),
+            " EAVT order (the source view's determinism rule). The frame constants are the spec's: 4-logical-pixel padding inside the container, 4-pixel gaps between cells, the 14-pixel body band. Render and drop clause share the walk -- the drop hit-tests the same descriptors the render paints, one geometry, two readers."
+        ])
+    ])
+    db.schema(predicate())
+
+    [cells, e, w, attrw]::
+        cw = w - 8.0
+        box(id_ref, e, [])
+        string.concat(q1, "\"", @uuid.format(e))
+        id_text = @string.concat(q1, "\"")
+        id_cell = [[], id_ref, id_text, 4.0, 4.0, cw, 14.0]
+        datoms = [[a, v] for db.datom(e, a, v)]
+        demo.db.entity.table.cell_rest(rest, datoms, 0, 22.0, cw, attrw)
+        list.append(cells, [id_cell], rest)
+    end
+
+    test()::
+        test.screen(s, b, 300.0, 200.0)
+        demo.db.entity.table.cells(all, demo.drop.specimen(), 300.0, 100.0)
+        // the identity row, then two cells per datom: 1 + 2x6 -- the
+        // specimen's own attrs plus its db.doc and db.ident datoms, the
+        // EAVT enumeration's honesty
+        @list.length(all) = 13
+        [a0, _, _, x0, y0, w0, h0] = @list.at(all, 0)
+        test.eq([], a0)
+        test.eq(point(4.0, 4.0), point(x0, y0))
+        test.eq(size(292.0, 14.0), size(w0, h0))
+        [_, _, _, _, y1, _, _] = @list.at(all, 1)
+        test.eq(22.0, y1)
+        [a3, _, t3, x3, y3, w3, _] = @list.at(all, 3)
+        test.eq(demo.drop.attr.name(), a3)
+        test.eq(point(4.0, 40.0), point(x3, y3))
+        test.eq(100.0, w3)
+        [_, _, t4, x4, y4, w4, _] = @list.at(all, 4)
+        test.eq(point(108.0, 40.0), point(x4, y4))
+        test.eq(188.0, w4)
+        test.eq("\"hoverboard\"", t4)
+        // the last row (the db.ident datom): y walks one band per row
+        [_, _, _, _, y12, _, _] = @list.at(all, 12)
+        test.eq(112.0, y12)
+    end
+)
+
+// Refs: adr/0142-the-drop-clause-and-the-release-rule.md (ADR-0142)
+demo.db.entity.table.cell_rest(
+    db.id("01a27214-0000-7000-8000-000000000010")
+    db.doc([
+        text.para([
+            "The datom rows of the entity table's geometry walk: ",
+            text.code("demo.db.entity.table.cell_rest(cells, datoms, i, y, cw, attrw)"),
+            " emits the attr and value cells of datom i at band y and recurses one 18-logical-pixel row down (the 14-pixel band plus the 4-pixel gap); past the list's end, no cells. The attr cell's text is the attr's canonical source form (",
+            text.code("string.render"),
+            "), the value cell's the readable code form (",
+            text.code("string.render.pretty"),
+            ")."
+        ])
+    ])
+    db.schema(predicate())
+
+    [cells, datoms, i, y, cw, attrw]::
+        try list.at(pair, datoms, i)
+        then
+            [a, v] = pair
+            attr_text = @string.render(a)
+            value_text = @string.render.pretty(v, cw - attrw - 4.0, demo.style.body())
+            attr_cell = [a, v, attr_text, 4.0, y, attrw, 14.0]
+            value_cell = [a, v, value_text, 8.0 + attrw, y, cw - attrw - 4.0, 14.0]
+            demo.db.entity.table.cell_rest(next, datoms, i + 1, y + 18.0, cw, attrw)
+            list.append(cells, [attr_cell, value_cell], next)
+        else cells = []
+        end
+    end
+)
+
+demo.db.entity.table.cell(
+    db.id("01a27214-0000-7000-8000-000000000011")
+    db.doc([
+        text.para([
+            "One cell of the entity table: ",
+            text.code("demo.db.entity.table.cell(sec, d)"),
+            " builds the section a descriptor names -- the bordered background, the text, and the tear-off stamp (",
+            text.code("ui.section.drag(ui.drag(v, view))"),
+            ", ADR-0141). The identity row tears the entity under another ",
+            text.code("demo.db.entity.table"),
+            "; a datom cell tears its value under the tear policy's view."
+        ])
+    ])
+    db.schema(predicate())
+
+    [sec, d]::
+        [a, v, txt, x, y, cwid, ch] = d
+        try a = []
+        then view = demo.db.entity.table()
+        else demo.db.entity.table.tear(view, v)
+        end
+        sec = ui.section(
+            {
+                ui.section.position() => point(x, y)
+                ui.section.size() => size(cwid, ch)
+                ui.section.drag() => ui.drag(v, view)
+            },
+            [
+                ui.rect(
+                    {
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(cwid, ch)
+                        ui.rect.style() => demo.style.table.border()
+                    }
+                )
+                ui.text(
+                    {
+                        ui.text.position() => point(4.0, 2.0)
+                        ui.text.style() => demo.style.body()
+                    },
+                    txt
+                )
+            ]
+        )
+    end
+)
+
+// Refs: adr/0141-the-tear-off-drag-prop.md (ADR-0141)
+//   adr/0142-the-drop-clause-and-the-release-rule.md (ADR-0142)
+demo.db.entity.table(
+    db.id("01a27214-0000-7000-8000-00000000000c")
+    db.doc([
+        text.para([
+            "The entity table: a view of any entity -- the drop-targets workstream's first consumer, exercising tear-off (ADR-0141) and drop-accept (ADR-0142) in one surface. The subject rule is ",
+            text.code("db.entity"),
+            "'s: the morph's ",
+            text.code("ui.morph.value"),
+            " names the entity -- a 0-item box is the entity itself, a completed box its head; a non-box value is out of contract, degrading to the empty card."
+        ])
+        text.para([
+            "The render: the entity ID the top row (through ",
+            text.code("uuid.format"),
+            ", the editor's identity-row shape), below it a two-column table -- attr in canonical source form, value in the readable code form (",
+            text.code("string.render.pretty"),
+            ") -- one 14-logical-pixel body band per datom in ",
+            text.code("db.datom"),
+            " EAVT order. The attr column's width is a declared view param (default 100 logical pixels, the morph overrides); the value column takes the rest. Solid borders around the table and the cells, 4-logical-pixel gaps between cells, 4-pixel padding inside the container; the chrome demo-owned (",
+            text.code("demo.style.table.border"),
+            "). Every cell stamps the tear-off prop: the identity row tears the entity under another table, a cell tears its value under the tear policy's view."
+        ])
+        text.para([
+            "The drop clause: acceptance is per cell -- the type the cell accepts comes from the attr's ",
+            text.code("db.attr.type"),
+            ". The clause recomputes the cell geometry through the shared walk, hit-tests the release point (a hit on the identity row or in no cell declines -- the identity accepts nothing), checks ",
+            text.code("type.check"),
+            ", and yields ",
+            text.code("demo.db.entity.table.set"),
+            ": the attr's whole set replaced by the dropped value (the per-attr wholesale shape, ADR-0082). A non-fitting drop commits nothing -- zero solutions, the silent decline, no fall-through to spawn."
+        ])
+    ])
+    db.schema(ui.view())
+    ui.view.of(value())
+    ui.view.param(ui.view.param(demo.db.entity.table.column(), 100.0))
+
+    ui.view.render(tree, morph)::
+        ui.view.param.of(attrw, morph, demo.db.entity.table.column())
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
+        frame = ui.rect(
+            {
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => demo.style.table.border()
+            }
+        )
+        try box(val, e, _)
+        then
+            demo.db.entity.table.cells(all, e, w, attrw)
+            secs = [sec for list.member(d, all), demo.db.entity.table.cell(sec, d)]
+            list.append(kids, [frame], secs)
+        else kids = [frame]
+        end
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            },
+            kids
+        )
+    end
+
+    ui.view.drop(cmd, morph, pt, value)::
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
+        ui.view.param.of(attrw, morph, demo.db.entity.table.column())
+        box(val, e, _)
+        demo.db.entity.table.cells(all, e, w, attrw)
+        point(px, py) = pt
+        list.member(d, all)
+        [a, _, _, x, y, cwid, ch] = d
+        px >= x
+        px < x + cwid
+        py >= y
+        py < y + ch
+        try a = []
+        then fail()
+        else ok()
+        end
+        db.datom(db.attr.type(a, t))
+        type.check(t, value)
+        cmd = demo.db.entity.table.set(e, a, value)
+    end
+
+    test()::
+        test.screen(s, b, 400.0, 300.0)
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.db.entity.table()]
+            [m, ui.morph.position(), point(10.0, 10.0)]
+            [m, ui.morph.size(), size(300.0, 130.0)]
+            [m, ui.morph.parent(), b]
+            [m, ui.morph.value(), demo.drop.specimen()]
+        ])
+        db.datom(demo.db.entity.table(), ui.view.render(), rclause)
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(sz), props, ui.section.size())
+        test.eq(size(300.0, 130.0), sz)
+        // the container border first, then the cells: the identity row,
+        // two cells per datom (6 datoms -- the specimen's own attrs plus
+        // its db.doc and db.ident)
+        kids = [fr, id_sec, da0, dv0, a0, v0, a1, v1, a2, v2, a3, v3, da1, dv1]
+        fr = ui.rect(fp)
+        map.get(ok(fstyle), fp, ui.rect.style())
+        test.eq(demo.style.table.border(), fstyle)
+        id_sec = ui.section(ip, _)
+        map.get(ok(ip_at), ip, ui.section.position())
+        test.eq(point(4.0, 4.0), ip_at)
+        map.get(ok(ip_sz), ip, ui.section.size())
+        test.eq(size(292.0, 14.0), ip_sz)
+        // the identity row tears the entity under another table
+        map.get(ok(id_drag), ip, ui.section.drag())
+        ui.drag(idv, idview) = id_drag
+        test.eq(demo.drop.specimen(), idv)
+        test.eq(demo.db.entity.table(), idview)
+        // the db.doc row first (the EAVT order): attr cell x 4, y 22,
+        // width the param default 100
+        da0 = ui.section(dp0, dk0)
+        map.get(ok(dp0_at), dp0, ui.section.position())
+        test.eq(point(4.0, 22.0), dp0_at)
+        map.get(ok(dp0_sz), dp0, ui.section.size())
+        test.eq(size(100.0, 14.0), dp0_sz)
+        dk0 = [dbg0, dt0]
+        dbg0 = ui.rect(bp)
+        map.get(ok(bstyle), bp, ui.rect.style())
+        test.eq(demo.style.table.border(), bstyle)
+        dt0 = ui.text(_, "db.doc()")
+        // the name row: x 4, y 40 (one 18-pixel row per datom)
+        a0 = ui.section(p0, k0)
+        map.get(ok(p0_at), p0, ui.section.position())
+        test.eq(point(4.0, 40.0), p0_at)
+        map.get(ok(p0_sz), p0, ui.section.size())
+        test.eq(size(100.0, 14.0), p0_sz)
+        k0 = [_, t0]
+        t0 = ui.text(_, "demo.drop.attr.name()")
+        // the name value cell: x 108 (4 + 100 + 4 gap), the rest
+        v0 = ui.section(pv, kv)
+        map.get(ok(pv_at), pv, ui.section.position())
+        test.eq(point(108.0, 40.0), pv_at)
+        map.get(ok(pv_sz), pv, ui.section.size())
+        test.eq(size(188.0, 14.0), pv_sz)
+        kv = [_, tv0]
+        tv0 = ui.text(_, "\"hoverboard\"")
+        // the value cell stamps the tear policy: a string under value()
+        map.get(ok(v0_drag), pv, ui.section.drag())
+        ui.drag(v0v, v0view) = v0_drag
+        test.eq("hoverboard", v0v)
+        test.eq(value(), v0view)
+        // a param override widens the attr column
+        uuid.now(m2)
+        db.transact(_, [
+            [m2, ui.morph.view(), demo.db.entity.table()]
+            [m2, ui.morph.position(), point(10.0, 150.0)]
+            [m2, ui.morph.size(), size(300.0, 130.0)]
+            [m2, ui.morph.parent(), b]
+            [m2, ui.morph.value(), demo.drop.specimen()]
+            [m2, demo.db.entity.table.column(), 140.0]
+        ])
+        apply([tree2, m2], rclause)
+        ui.section(_, kids2) = tree2
+        kids2 = [_, _, _, _, a02, v02, _, _, _, _, _, _, _, _]
+        a02 = ui.section(p02, _)
+        map.get(ok(p02_at), p02, ui.section.position())
+        test.eq(point(4.0, 40.0), p02_at)
+        map.get(ok(p02_sz), p02, ui.section.size())
+        test.eq(size(140.0, 14.0), p02_sz)
+        v02 = ui.section(pv2, _)
+        map.get(ok(pv2_at), pv2, ui.section.position())
+        test.eq(point(148.0, 40.0), pv2_at)
+        // a non-box value degrades to the empty card
+        uuid.now(m3)
+        db.transact(_, [
+            [m3, ui.morph.view(), demo.db.entity.table()]
+            [m3, ui.morph.position(), point(10.0, 290.0)]
+            [m3, ui.morph.size(), size(300.0, 40.0)]
+            [m3, ui.morph.parent(), b]
+            [m3, ui.morph.value(), "just a string"]
+        ])
+        apply([tree3, m3], rclause)
+        ui.section(_, kids3) = tree3
+        kids3 = [fr3]
+        fr3 = ui.rect(_)
+        // the drop clause: a fitting value on the name cell (y 40-54)
+        // yields the set command; a non-fitting value declines; the
+        // identity row and the padding decline
+        db.datom(demo.db.entity.table(), ui.view.drop(), dclause)
+        apply([cmd, m, point(50.0, 46.0), "clanky"], dclause)
+        test.eq(demo.db.entity.table.set(demo.drop.specimen(), demo.drop.attr.name(), "clanky"), cmd)
+        test.fail(apply([_, m, point(50.0, 46.0), 7], dclause))
+        test.fail(apply([_, m, point(50.0, 10.0), "x"], dclause))
+        test.fail(apply([_, m, point(2.0, 2.0), "x"], dclause))
+        // the tag cell accepts and the command replaces the whole set
+        apply([cmd2, m, point(50.0, 82.0), "new"], dclause)
+        test.eq(demo.db.entity.table.set(demo.drop.specimen(), demo.drop.attr.tag(), "new"), cmd2)
+        apply([cmd3, m, point(50.0, 64.0), 9], dclause)
+        test.eq(demo.db.entity.table.set(demo.drop.specimen(), demo.drop.attr.count(), 9), cmd3)
+        // dropping a string onto the count cell declines
+        test.fail(apply([_, m, point(50.0, 64.0), "words"], dclause))
+    end
+)
+
+// -- The drops gallery board: the table as a demo surface. ---------------
+
+demo.board.gallery.drops(
+    db.id("01a27214-0000-7000-8000-000000000012")
+    db.schema(ui.board())
+    demo.board.label("drops")
+    test.screenshot("docs/screenshots/demo.board.gallery.drops.png")
+)
+
+{
+    db.id("01a27214-0000-7000-8000-000000000013")
+    db.schema(ui.morph())
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.gallery.drops())
+    ui.morph.value([
+        text.heading(["drops"])
+        text.para([
+            "The entity table (",
+            text.link("adr/0141-the-tear-off-drag-prop.md", ["ADR-0141"]),
+            ", ",
+            text.link("adr/0142-the-drop-clause-and-the-release-rule.md", ["ADR-0142"]),
+            "): in select mode, press a cell and drag -- the value tears off and spawns as a morph on the board; drop a value back onto a cell whose attr's type fits and the attr's whole set is replaced. The identity row tears the entity itself. A drop that does not fit declines silently."
+        ])
+        text.para([
+            "Where a drop lands: the deepest morph frame under the release point -- the tables below sit left of the inspector chrome on purpose, because the chrome is a frame too and accepts nothing: a release over the palette declines outright, it does not fall through to the table beneath or to a spawn. Release over the empty board spawns."
+        ])
+    ])
+}
+
+{
+    db.id("01a27214-0000-7000-8000-000000000014")
+    db.schema(ui.morph())
+    ui.morph.view(demo.db.entity.table())
+    ui.morph.position(point(24.0, 190.0))
+    ui.morph.size(size(300.0, 130.0))
+    ui.morph.parent(demo.board.gallery.drops())
+    ui.morph.value(demo.drop.specimen())
+}
+
+{
+    db.id("01a27214-0000-7000-8000-000000000015")
+    db.schema(ui.morph())
+    ui.morph.view(demo.db.entity.table())
+    ui.morph.position(point(24.0, 340.0))
+    ui.morph.size(size(300.0, 130.0))
+    ui.morph.parent(demo.board.gallery.drops())
+    ui.morph.value(demo.drop.specimen())
+    demo.db.entity.table.column(140.0)
+}
+
+demo.morph.home.link.drops(
+    db.id("01a27214-0000-7000-8000-000000000016")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(528.0, 244.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.drops(), {}))
+    db.command.label("drops")
+)

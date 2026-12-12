@@ -104,6 +104,8 @@ const drag = {
   active: false,
   frame: 0, // the outline ghost's section (browse mode)
   ring: 0, // the ring ghost's section (select mode, ADR-0074)
+  tear: 0, // the outline ghost's stamped section — the tear-off drag (ADR-0141)
+  drop: false, // the drop modifier held across a morph drag — the morph tear (ADR-0143)
   resize: null, // the press's edge bands when this drag resizes
   startRect: null, // the ghosted ring's scene rect at the press
   startX: 0,
@@ -185,6 +187,12 @@ function paintGhost() {
           drag.startRect[3],
         ];
     comp.setGestureRect(drag.ring, x, y, w, h);
+  } else if (drag.tear) {
+    // The tear-off ghost (ADR-0141): the outline over the stamped
+    // section's own bounds, translated by the pointer delta — the content
+    // the release spawns (value, view, size all ride the stamp). Hit-
+    // testing ignores it, like every ghost: routing never wobbles.
+    comp.paintOutline(drag.tear, drag.dx, drag.dy);
   } else {
     comp.paintOutline(drag.frame, drag.dx, drag.dy);
   }
@@ -210,11 +218,13 @@ function clearGhost() {
   // with it, every later frame (the ghost seam's id crosses the wasm ABI
   // as u64/BigInt; the cleared 0 throws, uncaught in the rAF). A spurious
   // clear (both ids already zero) likewise has nothing to un-paint.
-  if (drag.active || (!drag.ring && !drag.frame)) return;
+  if (drag.active || (!drag.ring && !drag.frame && !drag.tear)) return;
   if (drag.ring) comp.setGestureRect(drag.ring, 0, 0, 0, 0);
-  else comp.paintOutline(drag.frame, 0, 0);
+  else if (drag.frame) comp.paintOutline(drag.frame, 0, 0);
+  else if (drag.tear) comp.paintOutline(drag.tear, 0, 0);
   drag.frame = 0;
   drag.ring = 0;
+  drag.tear = 0;
   drag.resize = null;
   drag.startRect = null;
 }
@@ -404,6 +414,7 @@ function dropClient() {
   drag.commitPending = false;
   drag.frame = 0;
   drag.ring = 0;
+  drag.tear = 0;
   drag.resize = null;
   drag.startRect = null;
   if (drag.repaint) {
@@ -528,46 +539,62 @@ canvas.addEventListener('pointerdown', (e) => {
     pan.startX = x;
     pan.startY = y;
   } else if (hit) {
-    // The move gesture's opt-in, generalized (ADR-0070 decision 4): the
-    // grabber capturing ui.event.moved (the grip — grabber-exact, ADR-0061)
-    // or its drag frame capturing it (select mode opts plane-child frames
-    // in, so a press over a view section drags the morph). Select mode
-    // pairs a resize ring with every managed frame — the ring, when
-    // present, is the ghost; browse mode ghosts the 1px outline.
-    const frame = comp.moveDragFrame(hit);
-    if (frame) {
-      const ring = comp.ringFrame(frame);
+    // The tear-off classification (ADR-0141), first: a grabbed section
+    // stamping ui.section.drag begins the tear-off drag — the press branch
+    // that beats the move gesture (a cell press tears content out of the
+    // table, it does not move the morph). The ghost is the outline over
+    // the stamped section's own bounds; the release commits one
+    // ui.event.torn (the release point in root coordinates) the driver
+    // resolves — spawn on the empty board, or the drop clause of the
+    // deepest frame under the point.
+    const tear = comp.tearFrame(hit);
+    if (tear) {
       drag.active = true;
+      drag.tear = tear;
       drag.startX = x;
       drag.startY = y;
-      if (ring) {
-        drag.ring = ring;
-        drag.startRect = ringRect(ring);
-      } else {
-        drag.frame = frame;
-      }
     } else {
-      // A resize press: the ring itself grabbed (ADR-0074) — the grabber's
-      // own capture of ui.event.resized names the ring, the drag frame the
-      // walk returns is the ring itself. The press's bands name the moving
-      // edges; the preview mirrors the commit's arithmetic.
-      const ring = comp.resizeFrame(hit);
-      if (ring) {
+      // The move gesture's opt-in, generalized (ADR-0070 decision 4): the
+      // grabber capturing ui.event.moved (the grip — grabber-exact, ADR-0061)
+      // or its drag frame capturing it (select mode opts plane-child frames
+      // in, so a press over a view section drags the morph). Select mode
+      // pairs a resize ring with every managed frame — the ring, when
+      // present, is the ghost; browse mode ghosts the 1px outline.
+      const frame = comp.moveDragFrame(hit);
+      if (frame) {
+        const ring = comp.ringFrame(frame);
         drag.active = true;
-        drag.ring = ring;
         drag.startX = x;
         drag.startY = y;
-        drag.startRect = ringRect(ring);
-        // The bands classify in the ring's ROOT space (the press is a root
-        // point); the ghost stretches in the parent's space (the commit
-        // payload's). The two spaces part ways inside an embed's nested
-        // plane (ADR-0104), so the bands read against the root rect.
-        drag.resize = resizeEdges(x, y, [
-          comp.absX(ring),
-          comp.absY(ring),
-          drag.startRect[2],
-          drag.startRect[3],
-        ]);
+        if (ring) {
+          drag.ring = ring;
+          drag.startRect = ringRect(ring);
+        } else {
+          drag.frame = frame;
+        }
+      } else {
+        // A resize press: the ring itself grabbed (ADR-0074) — the grabber's
+        // own capture of ui.event.resized names the ring, the drag frame the
+        // walk returns is the ring itself. The press's bands name the moving
+        // edges; the preview mirrors the commit's arithmetic.
+        const ring = comp.resizeFrame(hit);
+        if (ring) {
+          drag.active = true;
+          drag.ring = ring;
+          drag.startX = x;
+          drag.startY = y;
+          drag.startRect = ringRect(ring);
+          // The bands classify in the ring's ROOT space (the press is a root
+          // point); the ghost stretches in the parent's space (the commit
+          // payload's). The two spaces part ways inside an embed's nested
+          // plane (ADR-0104), so the bands read against the root rect.
+          drag.resize = resizeEdges(x, y, [
+            comp.absX(ring),
+            comp.absY(ring),
+            drag.startRect[2],
+            drag.startRect[3],
+          ]);
+        }
       }
     }
   }
@@ -624,8 +651,9 @@ canvas.addEventListener('pointerup', (e) => {
   }
   if (drag.active) {
     // The release commits through pointerUp: the compositor emits one
-    // ui.event.moved (the drag frame's new position) or ui.event.resized
-    // (the ring's new rect, ADR-0074), zero-delta suppressed. The ghost
+    // ui.event.moved (the drag frame's new position), ui.event.resized
+    // (the ring's new rect, ADR-0074), or — for a tear or an alt-drag —
+    // ui.event.torn (ADR-0141/0143), zero-delta suppressed. The ghost
     // holds until the commit's authoritative render lands.
     drag.active = false;
     drag.commitPending = true;

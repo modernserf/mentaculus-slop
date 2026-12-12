@@ -423,6 +423,16 @@ pub struct Section {
     /// from before the field replay as all-unstamped.
     #[serde(default)]
     pub pressed: Option<PressedChrome>,
+    /// The tear-off stamp (ADR-0141): presence of the `ui.section.drag`
+    /// prop — the select-mode press affordance the compositor classifies
+    /// the grab by (the outline ghost over the stamped section's bounds,
+    /// the `ui.event.torn` commit at the release). The stamped value and
+    /// view ride no further on the wire: the compositor classifies, and
+    /// the driver resolves the payload from its own assembly records.
+    /// `serde(default)` so persisted logs from before the prop replay as
+    /// all-unstamped.
+    #[serde(default)]
+    pub drag: bool,
 }
 
 impl Section {
@@ -598,6 +608,13 @@ pub enum EventKind {
     Scrolled(#[cfg_attr(not(test), allow(dead_code))] Point),
     Moved(#[cfg_attr(not(test), allow(dead_code))] Point),
     Resized(#[cfg_attr(not(test), allow(dead_code))] Rect),
+    /// The pure-local tear-off gesture's commit (ADR-0141): the release
+    /// point in the scene root's coordinates, rounded to whole logical
+    /// pixels — the release resolution walks root-space rects (frames,
+    /// board offsets), nothing frame-local surviving the tear. Machinery's
+    /// commit: the select-mode delivery intercepts it, no view handler
+    /// ever sees it.
+    Torn(#[cfg_attr(not(test), allow(dead_code))] Point),
 }
 
 impl EventKind {
@@ -615,6 +632,7 @@ impl EventKind {
             EventKind::Scrolled(_) => "ui.event.scrolled",
             EventKind::Moved(_) => "ui.event.moved",
             EventKind::Resized(_) => "ui.event.resized",
+            EventKind::Torn(_) => "ui.event.torn",
         }
     }
 }

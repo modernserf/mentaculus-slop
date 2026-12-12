@@ -290,6 +290,26 @@ pub(crate) fn press_of(
     Ok((ref_id(&items[0], what)?, ref_id(&items[1], what)?))
 }
 
+/// The tear-off bundle value (ADR-0141): `ui.drag(value, view)` — the
+/// dropped value and the resolved tear-off view. The bundle rides the
+/// `ui.section.drag` prop; the view slot names a `ui.view()` entity by
+/// ref, the value slot any value (derived per render — it rides the
+/// stamp, never a datom read).
+pub(crate) fn drag_of(m: &Machine, v: &Value, what: &str) -> Result<(Value, Value), String> {
+    let (id, items) = box_parts(v)?;
+    if id != ident_of(m, "ui.drag")? || items.len() != 2 {
+        return Err(format!("{what}: expected a ui.drag(value, view)"));
+    }
+    // the view slot names a ui.view() entity
+    let (view_head, view_items) = box_parts(&items[1])?;
+    if !view_items.is_empty() {
+        return Err(format!("{what}: the view slot must be a view ref"));
+    }
+    let _ = ident_of(m, "ui.view")?; // vocabulary present
+    let _ = view_head;
+    Ok((items[0].clone(), items[1].clone()))
+}
+
 /// The pixel dims value — the punned `bitmap.size(w, h)` box (ADR-0131; the
 /// canonical spelling) or the legacy two-int list the bare-attr data may
 /// still hold — `bitmap.size`, `pattern.size`.
@@ -732,6 +752,7 @@ mod tests {
                 "docs/screenshots/demo.board.gallery.bitmap.png",
                 "docs/screenshots/demo.board.gallery.button.png",
                 "docs/screenshots/demo.board.gallery.doc.png",
+                "docs/screenshots/demo.board.gallery.drops.png",
                 "docs/screenshots/demo.board.gallery.editors.png",
                 "docs/screenshots/demo.board.gallery.embeds.pan.png",
                 "docs/screenshots/demo.board.gallery.embeds.png",
@@ -757,6 +778,7 @@ mod tests {
             ("demo.board.gallery.bitmap", Carrier::Board),
             ("demo.board.gallery.button", Carrier::Board),
             ("demo.board.gallery.doc", Carrier::Board),
+            ("demo.board.gallery.drops", Carrier::Board),
             ("demo.board.gallery.editors", Carrier::Board),
             ("demo.board.gallery.embeds.pan", Carrier::Board),
             ("demo.board.gallery.embeds", Carrier::Board),

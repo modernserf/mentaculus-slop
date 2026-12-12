@@ -1049,6 +1049,19 @@ pub unsafe extern "C" fn ment_compositor_move_drag_frame(c: *mut WebCompositor, 
     with_comp(c, |wc| wc.comp.move_drag_frame(id)).unwrap_or(0)
 }
 
+/// The press's tear-off classification (ADR-0141): the grabbed section
+/// itself stamping the `ui.section.drag` prop — the tear-off drag's
+/// subject (the outline ghost paints its bounds, the release commits
+/// `ui.event.torn`). 0 when not a tear press. The classification beats
+/// the move gesture's: the window bindings ask this first.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_tear_frame(c: *mut WebCompositor, id: Id) -> Id {
+    with_comp(c, |wc| wc.comp.tear_frame(id)).unwrap_or(0)
+}
+
 /// A pure-local scroll commit (ADR-0055 decision 6): the browser pans
 /// provisionally during the gesture and commits once — `origin` the
 /// absolute new viewport origin in board coordinates, `(x, y)` the pointer

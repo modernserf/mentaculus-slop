@@ -388,6 +388,14 @@ pub struct Driver {
     /// plane presents and its nesting depth — the cross-boundary move's
     /// containment search (deepest frame wins).
     embed_frames: Vec<EmbedFrameRect>,
+    /// The tear-off stamps' section ids → release payloads (ADR-0141):
+    /// rebuilt from the assembly's records every render, the release
+    /// commit's payload source. Machine Values, driver-side only.
+    tears: std::collections::HashMap<u64, TearStamp>,
+    /// Every assembled morph frame's root rect (ADR-0142): the tear-off
+    /// release's containment table, the embed frames included (their own
+    /// frames are the structural spawn's targets).
+    frame_rects: Vec<FrameRect>,
     /// The parked REPL stream (ADR-0062 decision 5): the detached execution
     /// state of the evaluation a submit started, waiting for enter-again.
     /// `None` — no evaluation in flight, or it exhausted/threw.
@@ -476,6 +484,52 @@ pub(crate) struct EmbedFrameRect {
     pub(crate) depth: usize,
 }
 
+/// A tear-off stamp's release payload (ADR-0141): the stamped value and
+/// view, and the ghost's size — the stamped section's own bounds, what the
+/// outline previewed and what the spawn writes. Machine Values, driver-side
+/// only: the wire carries the presence flag, never the payload.
+#[derive(Clone)]
+pub(crate) struct TearStamp {
+    pub(crate) value: Value,
+    pub(crate) view: Value,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
+}
+
+/// One assembled morph frame, root coordinates plus the frame's own
+/// parent-relative position — the tear-off release's containment search
+/// (ADR-0142): every frame is a candidate, the deepest containing frame
+/// (chrome above the plane trees, deeper over shallower, walk order
+/// breaking ties) receiving the release.
+pub(crate) struct FrameRect {
+    pub(crate) morph: uuid::Uuid,
+    /// The board the frame's morph sits on (`None` — a screen-parented
+    /// chrome morph, its coordinates already root coordinates).
+    pub(crate) board: Option<uuid::Uuid>,
+    /// The root rect (the containment test's input).
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
+    /// The frame's position in its parent's coordinates (the drop
+    /// clause's target-local conversion).
+    pub(crate) px: f64,
+    pub(crate) py: f64,
+    /// Nesting depth among the plane trees (0 = a base-board frame);
+    /// chrome frames rank above every plane frame regardless of depth —
+    /// they paint above them, so a release point inside both is chrome's.
+    pub(crate) depth: i32,
+}
+
+impl FrameRect {
+    /// The fold's rank: chrome over the plane trees, deeper over
+    /// shallower. Ties keep the first in walk order — the fold replaces
+    /// only on strictly higher rank, the embed fold's rule.
+    fn rank(&self) -> (u8, i32) {
+        (self.board.is_none() as u8, self.depth)
+    }
+}
+
 impl Driver {
     pub fn new(machine: Machine) -> Self {
         // Everything stamped before this driver exists predates it: a
@@ -501,6 +555,8 @@ impl Driver {
             embed_planes: std::collections::HashMap::new(),
             board_offsets: std::collections::HashMap::new(),
             embed_frames: Vec::new(),
+            tears: std::collections::HashMap::new(),
+            frame_rects: Vec::new(),
             repl_parked: None,
             repl_running: None,
             repl_high_water,
@@ -714,6 +770,8 @@ impl Driver {
         let mut board_offsets: std::collections::HashMap<uuid::Uuid, (f64, f64)> =
             std::collections::HashMap::new();
         let mut embed_frames: Vec<EmbedFrameRect> = Vec::new();
+        let mut tear_paths: Vec<(Vec<usize>, TearStamp)> = Vec::new();
+        let mut frame_rects: Vec<FrameRect> = Vec::new();
         if let Some(board_id) = board_id {
             let origin = m
                 .checkout
@@ -773,6 +831,8 @@ impl Driver {
                     offsets: &mut board_offsets,
                     embed_frames: &mut embed_frames,
                     embed_plane_paths: &mut embed_plane_paths,
+                    tears: &mut tear_paths,
+                    frames: &mut frame_rects,
                     containment: &mut containment,
                 };
                 for morph in &board_morphs {
@@ -809,6 +869,8 @@ impl Driver {
                 offsets: &mut board_offsets,
                 embed_frames: &mut embed_frames,
                 embed_plane_paths: &mut embed_plane_paths,
+                tears: &mut tear_paths,
+                frames: &mut frame_rects,
                 containment: &mut containment,
             };
             for morph in &screen_morphs {
@@ -871,8 +933,25 @@ impl Driver {
                 self.embed_planes.insert(id, *morph);
             }
         }
+        // The tear stamps' delivery addresses (ADR-0141): the assembly
+        // recorded each stamped section's shadow path; the reconciler's ids
+        // turn them into the section ids the release commits arrive under.
+        // Rebuilt fresh every render — a re-render that moved a stamp gives
+        // it the new section id, and a stamp that vanished resolves to
+        // nothing (the release declines honestly).
+        self.tears.clear();
+        if !tear_paths.is_empty() {
+            if let Some(paths) = self.reconciler.shadow_paths() {
+                for (path, stamp) in &tear_paths {
+                    if let Some((_, id)) = paths.iter().find(|(p, _)| p == path) {
+                        self.tears.insert(*id, stamp.clone());
+                    }
+                }
+            }
+        }
         self.board_offsets = board_offsets;
         self.embed_frames = embed_frames;
+        self.frame_rects = frame_rects;
 
         // The display-state sends (decision 6): translate morph refs into
         // SetFocus on the owning frame; unrendered targets are no-ops.
@@ -948,6 +1027,13 @@ impl Driver {
         let Some(morph) = self.owners.get(&ev.section).copied() else {
             return Ok(Delivery::Dropped); // a section the driver did not emit
         };
+        // The tear-off press (ADR-0141): a press on a drag-stamped section
+        // is the tear gesture's first half — machinery's, and nothing
+        // commits at the press (no select: pressing a cell pulls content
+        // out of the table, it does not arrange it; the zero-delta release
+        // commits nothing, v1 a cell click is nothing).
+        let tear_press =
+            matches!(&ev.kind, EventKind::PointerDown(_)) && self.tears.contains_key(&ev.section);
         // The select mode's delivery half (ADR-0070 decision 2, as amended):
         // routed events on every morph but the palette are machinery's — the
         // press selects (the standard `ui.screen.select` executing
@@ -960,6 +1046,7 @@ impl Driver {
         // view-bound so its rows dispatch and it never selects itself.
         if select_mode(m)? && !palette_exempt(m, &ids, morph)? {
             return match &ev.kind {
+                EventKind::PointerDown(_) if tear_press => Ok(Delivery::Delivered(0)),
                 EventKind::PointerDown(_) => {
                     let cmd = Value::box_(
                         ids.screen_select,
@@ -982,6 +1069,38 @@ impl Driver {
                     // the position converted back down the target's chain; the
                     // same-plane release places as always. Chrome morphs have
                     // no presented-board chain and place as always.
+                    //
+                    // The drop pre-pass runs first (ADR-0143 as amended): the
+                    // deepest frame under the release point runs its view's
+                    // drop clause with the dragged morph's value — acceptance
+                    // consumes the gesture (the value lands, the morph stays
+                    // put), decline is not a commit and the gesture remains
+                    // what it always was, a move: the placement path below
+                    // runs exactly as before. A plain drag carries the drop
+                    // intent implicitly; no modifier, no second gesture.
+                    {
+                        let drag_parent = m
+                            .checkout
+                            .attr_values(morph, ids.morph_parent)
+                            .into_iter()
+                            .next()
+                            .map(|v| ref_of(&v));
+                        let root = drag_parent.and_then(|b| self.board_offsets.get(&b).copied());
+                        let (rx, ry) = match root {
+                            Some((ox, oy)) => (p.x + ox, p.y + oy),
+                            None => (p.x, p.y),
+                        };
+                        let n = drop_pre_pass(
+                            m,
+                            &self.frame_rects,
+                            &self.board_offsets,
+                            morph,
+                            render::Point::new(rx, ry),
+                        )?;
+                        if n > 0 {
+                            return Ok(Delivery::Delivered(n));
+                        }
+                    }
                     let parent = m
                         .checkout
                         .attr_values(morph, ids.morph_parent)
@@ -1074,6 +1193,24 @@ impl Driver {
                     machinery_execute(m, cmd)?;
                     Ok(Delivery::Delivered(1))
                 }
+                EventKind::Torn(p) => {
+                    // The tear-off release (ADR-0141/0142): the stamped
+                    // section's payload resolves the release — the deepest
+                    // frame containing the point runs its view's drop
+                    // clause (an embed window: the structural spawn one
+                    // level down), no frame at all: the presented board
+                    // spawns, everything else declines silently.
+                    let n = tear_release(
+                        m,
+                        &self.tears,
+                        &self.frame_rects,
+                        &self.board_offsets,
+                        &self.owners,
+                        ev.section,
+                        *p,
+                    )?;
+                    Ok(Delivery::Delivered(n))
+                }
                 _ => Ok(Delivery::Dropped),
             };
         }
@@ -1129,6 +1266,11 @@ impl Driver {
                 id(m, "ui.event.resized")?,
                 vec![geometry(ids.point, r.x, r.y), geometry(ids.size, r.w, r.h)],
             ),
+            // The tear-off release never reaches the view-bound arm: the
+            // select-mode machinery block above intercepts it (ADR-0141),
+            // and outside select mode the stamp is absent so no tear grab
+            // can exist. Dropped keeps the match total.
+            EventKind::Torn(_) => return Ok(Delivery::Dropped),
         };
 
         // One provide extent per event — a fresh pattern scope per delivery,
@@ -1585,6 +1727,10 @@ pub(crate) struct Ids {
     morph_parent: uuid::Uuid,
     view_handle: uuid::Uuid,
     view_palette: uuid::Uuid,
+    view_drop: uuid::Uuid,
+    sec_drag: uuid::Uuid,
+    ui_drag: uuid::Uuid,
+    morph_spawn: uuid::Uuid,
     ui_rect: uuid::Uuid,
     rect_position: uuid::Uuid,
     rect_size: uuid::Uuid,
@@ -1636,6 +1782,10 @@ impl Ids {
             morph_parent: id(m, "ui.morph.parent")?,
             view_handle: id(m, "ui.view.handle")?,
             view_palette: id(m, "ui.view.palette")?,
+            view_drop: id(m, "ui.view.drop")?,
+            sec_drag: id(m, "ui.section.drag")?,
+            ui_drag: id(m, "ui.drag")?,
+            morph_spawn: id(m, "ui.morph.spawn")?,
             ui_rect: id(m, "ui.rect")?,
             rect_position: id(m, "ui.rect.position")?,
             rect_size: id(m, "ui.rect.size")?,
@@ -1833,6 +1983,13 @@ struct AssemblyCtx<'a> {
     offsets: &'a mut std::collections::HashMap<uuid::Uuid, (f64, f64)>,
     embed_frames: &'a mut Vec<EmbedFrameRect>,
     embed_plane_paths: &'a mut Vec<(Vec<usize>, uuid::Uuid)>,
+    /// The tear-off stamps (ADR-0141): shadow paths (relative to the frame
+    /// tree's root until absolutized) with their release payloads.
+    tears: &'a mut Vec<(Vec<usize>, TearStamp)>,
+    /// Every assembled morph frame's rect (ADR-0142): the release
+    /// resolution's containment table, embeds included (their own frames
+    /// are the structural spawn's targets).
+    frames: &'a mut Vec<FrameRect>,
     containment: &'a mut Vec<String>,
 }
 
@@ -1929,6 +2086,125 @@ fn assemble_plane_children(
     Ok(children)
 }
 
+/// The drag-stamp walk (ADR-0141), select mode's read of a view tree:
+/// every `ui.section.drag`-stamped section gains `pointer.down` in its
+/// capture set (the frame opt-in's shape, one level down — the view never
+/// branches on the mode; the assembly does), and records the stamp's
+/// release payload with its shadow path (sections among sections — the
+/// reconciler's correspondence rule). Returns the rewritten tree when
+/// anything changed; the element trees are immutable, so unchanged
+/// subtrees come back untouched.
+fn stamp_drag_walk(
+    m: &Machine,
+    ids: &Ids,
+    tree: &Value,
+    path: &mut Vec<usize>,
+    out: &mut Vec<(Vec<usize>, TearStamp)>,
+) -> Result<Option<Value>, String> {
+    let (head, items) = tree
+        .resolve_box()
+        .map_err(|_| "element tree node is not a box".to_string())?;
+    if head != ids.ui_section {
+        return Ok(None); // a primitive: no stamp, no capture
+    }
+    let props = items
+        .get(0)
+        .ok_or("ui.section value is missing its props map")?
+        .resolve_map()
+        .map_err(|_| "ui.section props must be a map".to_string())?;
+    let children = items
+        .get(1)
+        .ok_or("ui.section value is missing its children")?;
+    let (children_head, children_items) = children
+        .resolve_box()
+        .map_err(|_| "ui.section children are not a list".to_string())?;
+    if children_head != crate::idents::LIST {
+        return Err("ui.section children are not a list".into());
+    }
+
+    // The children first: recurse into section children, counting sections
+    // among sections; unchanged children ride verbatim (structural
+    // sharing — the clone is the value handle, not a deep copy).
+    let mut new_children: Vec<Value> = Vec::with_capacity(children_items.len());
+    let mut sec_i = 0usize;
+    let mut kids_changed = false;
+    for child in &children_items {
+        let is_section = child
+            .resolve_box()
+            .map(|(h, _)| h == ids.ui_section)
+            .unwrap_or(false);
+        if is_section {
+            path.push(sec_i);
+            let rewritten = stamp_drag_walk(m, ids, child, path, out)?;
+            path.pop();
+            match rewritten {
+                Some(t) => {
+                    new_children.push(t);
+                    kids_changed = true;
+                }
+                None => new_children.push(child.clone()),
+            }
+            sec_i += 1;
+        } else {
+            new_children.push(child.clone());
+        }
+    }
+
+    let mut new_props = props.clone();
+    let mut stamped = false;
+    if let Some(drag_value) = crate::emit::prop(m, &props, "ui.section.drag")? {
+        stamped = true;
+        let (value, view) = crate::emit::drag_of(m, &drag_value, "ui.section.drag")?;
+        let size_value = crate::emit::prop(m, &props, "ui.section.size")?
+            .ok_or("a drag-stamped section carries no ui.section.size")?;
+        let (w, h) = stored_pair(ids, &size_value)
+            .ok_or("a drag-stamped section's ui.section.size is not a size")?;
+        out.push((path.clone(), TearStamp { value, view, w, h }));
+        // The capture opt-in: `pointer.down` joins the section's own set
+        // (absent set: the one-member set). The press hit-test reads this
+        // set like any other — existing routing, no new hit rule.
+        let capture_key = Value::box_(ids.sec_capture, Vec::new());
+        let down = Value::box_(ids.event_pointer_down, Vec::new());
+        let new_capture = match props.get(&capture_key) {
+            Some(Some(cap)) => {
+                let (cap_head, cap_items) = cap
+                    .resolve_box()
+                    .map_err(|_| "the capture prop is not a box".to_string())?;
+                if cap_head != ids.ui_capture || cap_items.len() != 1 {
+                    return Err("the capture prop is not a ui.capture value".into());
+                }
+                let set = cap_items[0]
+                    .resolve_map()
+                    .map_err(|_| "ui.capture's set is not a map".to_string())?;
+                if set.contains_key(&down) {
+                    None
+                } else {
+                    let mut with_down = set.clone();
+                    with_down.insert(down, None);
+                    Some(Value::box_(ids.ui_capture, vec![Value::map(with_down)]))
+                }
+            }
+            _ => {
+                let mut set = im::OrdMap::new();
+                set.insert(down, None);
+                Some(Value::box_(ids.ui_capture, vec![Value::map(set)]))
+            }
+        };
+        if let Some(capture) = new_capture {
+            new_props.insert(capture_key, Some(capture));
+        }
+    }
+
+    if stamped || kids_changed {
+        Ok(Some(Value::box_(
+            ids.ui_section,
+            vec![Value::map(new_props), Value::list(new_children)],
+        )))
+    } else {
+        Ok(None)
+    }
+}
+
 /// One morph's frame (ADR-0054 decision 3) and its embed splice
 /// (ADR-0104): the frame is machinery's — position/size from the morph
 /// entity, the subtree capture union, select mode's gesture opt-ins — the
@@ -1963,6 +2239,21 @@ fn assemble_morph_frame(
             return Ok(());
         }
     };
+    // The tear-off stamps (ADR-0141), select mode's read of the tree: the
+    // capture opt-in and the release payloads, recorded in one walk. The
+    // relative paths absolutize below, once the tree child's position in
+    // the frame is known (a spliced plane shifts it to child 1).
+    let edit_frame = ctx.select_mode && !exempt;
+    let mut rel_tears = Vec::new();
+    let tree = if edit_frame {
+        let mut stamp_path = Vec::new();
+        match stamp_drag_walk(m, ids, &tree, &mut stamp_path, &mut rel_tears)? {
+            Some(stamped) => stamped,
+            None => tree,
+        }
+    } else {
+        tree
+    };
     // The chrome shadow (ADR-0057): a machinery sibling section immediately
     // before the frame — shadow and frame rise and fall together (the
     // shadow of nothing renders nothing); a chrome embed's plane splices
@@ -1976,7 +2267,19 @@ fn assemble_morph_frame(
     let size = one_attr(m, morph, ids.morph_size, "ui.morph.size")?;
     let (px, py) = stored_pair(ids, &position).ok_or("ui.morph.position is not a point")?;
     let (w, h) = stored_pair(ids, &size).ok_or("ui.morph.size is not a size")?;
-    let edit_frame = ctx.select_mode && !exempt;
+    // The frame rect (ADR-0142): every frame is a drop candidate — the
+    // release resolution's containment fold reads the table.
+    ctx.frames.push(FrameRect {
+        morph,
+        board: ctx.ancestors.last().copied(),
+        x: container_offset.0 + px,
+        y: container_offset.1 + py,
+        w,
+        h,
+        px,
+        py,
+        depth: ctx.ancestors.len() as i32 - 1,
+    });
     let mut props = PropBuilder::new();
     // Stored geometry IS the protocol geometry (ADR-0131's merge): the
     // frame section sits exactly at the morph's point/size, no conversion.
@@ -2114,7 +2417,18 @@ fn assemble_morph_frame(
     // border is the boundary — scrolled sub-board content never paints over
     // it). Without a splice this is the frame's only child, ADR-0054's
     // shape exactly.
+    let tree_pos = frame_children.len();
     frame_children.push(tree);
+    // The tear stamps absolutize: the frame's shadow path + the tree
+    // child's slot + the walk's relative path.
+    let mut tear_base = ctx.path.clone();
+    tear_base.push(frame_index);
+    tear_base.push(tree_pos);
+    for (rel, stamp) in rel_tears {
+        let mut abs = tear_base.clone();
+        abs.extend(rel);
+        ctx.tears.push((abs, stamp));
+    }
     children.push(Value::box_(
         ids.ui_section,
         vec![props.into_map(), Value::list(frame_children)],
@@ -2439,7 +2753,7 @@ fn subtree_captures(
 /// The home board's launch buttons, in the boards' definition order in
 /// demo.mnt (the labels are the boards' `demo.board.label`s): the showcase
 /// boards first, the gallery boards after.
-const HOME_LINKS: [&str; 15] = [
+const HOME_LINKS: [&str; 16] = [
     "demo.morph.home.link.text",
     "demo.morph.home.link.graphics",
     "demo.morph.home.link.buttons",
@@ -2455,6 +2769,7 @@ const HOME_LINKS: [&str; 15] = [
     "demo.morph.home.link.pretty",
     "demo.morph.home.link.fonts",
     "demo.morph.home.link.boards",
+    "demo.morph.home.link.drops",
 ];
 
 /// a session whose demo data predates the file has its own entities under
@@ -2633,6 +2948,305 @@ fn machinery_execute(m: &mut Machine, cmd: Value) -> Result<usize, String> {
                 }
             }
             Ok(count)
+        }
+    }
+}
+
+/// The moved commit's drop pre-pass (ADR-0143 as amended): the deepest
+/// frame containing the release point runs its view's `ui.view.drop`
+/// clause with the dragged morph's value — acceptance executes the
+/// clause's action and consumes the gesture (`Some`); every decline —
+/// no frame, a frame whose view carries no clause, a clause that yields
+/// nothing — is not a commit: `None`, the caller falls through to
+/// placement, the move gesture's native semantic. Unlike the tear-off
+/// release there is no spawn arm: an empty-board release places, it
+/// never duplicates.
+fn drop_pre_pass(
+    m: &mut Machine,
+    frames: &[FrameRect],
+    offsets: &std::collections::HashMap<uuid::Uuid, (f64, f64)>,
+    dragged: uuid::Uuid,
+    at: render::Point,
+) -> Result<usize, String> {
+    let ids = Ids::resolve(m)?;
+    let target = frames.iter().fold(None::<&FrameRect>, |acc, f| {
+        let inside = at.x >= f.x && at.x < f.x + f.w && at.y >= f.y && at.y < f.y + f.h;
+        let deeper = acc.is_none_or(|best| f.rank() > best.rank());
+        if inside && deeper { Some(f) } else { acc }
+    });
+    let Some(f) = target else {
+        return Ok(0);
+    };
+    let Some(view) = m
+        .checkout
+        .attr_values(f.morph, ids.morph_view)
+        .into_iter()
+        .next()
+    else {
+        return Ok(0);
+    };
+    let view = ref_of(&view);
+    let Some(clause) = m
+        .checkout
+        .attr_values(view, ids.view_drop)
+        .into_iter()
+        .next()
+    else {
+        return Ok(0); // the frame accepts nothing: the move proceeds
+    };
+    let Some(value) = m
+        .checkout
+        .attr_values(dragged, ids.morph_value)
+        .into_iter()
+        .next()
+    else {
+        return Ok(0); // the dragged morph carries no value: nothing to drop
+    };
+    // the target-local point: the mount arithmetic, machinery-side
+    let (lx, ly) = match f.board.and_then(|b| offsets.get(&b).copied()) {
+        Some((ox, oy)) => (at.x - ox - f.px, at.y - oy - f.py),
+        None => (at.x - f.px, at.y - f.py),
+    };
+    tear_drop(
+        m,
+        &ids,
+        &clause,
+        f.morph,
+        lx,
+        ly,
+        &TearStamp {
+            value,
+            view: Value::box_(view, Vec::new()),
+            w: 0.0,
+            h: 0.0,
+        },
+    )
+}
+
+/// The tear-off release's resolution (ADR-0141/0142): the deepest frame
+/// containing the release point receives the drop — its view's
+/// `ui.view.drop` clause when the view carries one (the clause's action
+/// command the drop executes), the structural spawn when the frame is an
+/// embed window (its view is `ui.board`, no drop clause — the mount rule
+/// one level down), a silent decline for any other frame (a drop tells
+/// the user where things land; a non-accepting frame is not a target and
+/// does not fall through to spawn). No frame at all: the release fell on
+/// empty plane — the presented board spawns. Returns the delivery count.
+#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
+fn tear_release(
+    m: &mut Machine,
+    tears: &std::collections::HashMap<u64, TearStamp>,
+    frames: &[FrameRect],
+    offsets: &std::collections::HashMap<uuid::Uuid, (f64, f64)>,
+    owners: &std::collections::HashMap<u64, uuid::Uuid>,
+    section: u64,
+    at: render::Point,
+) -> Result<usize, String> {
+    let ids = Ids::resolve(m)?;
+    let stamp = match tears.get(&section) {
+        Some(s) => s.clone(),
+        None => {
+            // The morph tear (ADR-0143): the grabber stamps no drag prop —
+            // the release was an alt-drag over a stored morph, and the
+            // payload is the morph's own content: its value and view ride
+            // (the copy presents as the dragged morph presents), its
+            // stored size is the ghost truth. No value or view attr: the
+            // morph carries nothing tearable, nothing commits.
+            let Some(&morph) = owners.get(&section) else {
+                return Ok(0);
+            };
+            let Some(value) = m
+                .checkout
+                .attr_values(morph, ids.morph_value)
+                .into_iter()
+                .next()
+            else {
+                return Ok(0);
+            };
+            let Some(view) = m
+                .checkout
+                .attr_values(morph, ids.morph_view)
+                .into_iter()
+                .next()
+            else {
+                return Ok(0);
+            };
+            let (w, h) = m
+                .checkout
+                .attr_values(morph, ids.morph_size)
+                .into_iter()
+                .next()
+                .and_then(|v| stored_pair(&ids, &v))
+                .unwrap_or((96.0, 40.0));
+            TearStamp { value, view, w, h }
+        }
+    };
+    let target = frames.iter().fold(None::<&FrameRect>, |acc, f| {
+        let inside = at.x >= f.x && at.x < f.x + f.w && at.y >= f.y && at.y < f.y + f.h;
+        let deeper = acc.is_none_or(|best| f.rank() > best.rank());
+        if inside && deeper { Some(f) } else { acc }
+    });
+    match target {
+        Some(f) => {
+            let Some(view) = m
+                .checkout
+                .attr_values(f.morph, ids.morph_view)
+                .into_iter()
+                .next()
+            else {
+                return Ok(0);
+            };
+            let view = ref_of(&view);
+            if let Some(clause) = m
+                .checkout
+                .attr_values(view, ids.view_drop)
+                .into_iter()
+                .next()
+            {
+                // The target-local point: the root point converted down
+                // the frame's chain — the board's offset, then the frame's
+                // own position (the mount arithmetic, machinery-side).
+                let (lx, ly) = match f.board.and_then(|b| offsets.get(&b).copied()) {
+                    Some((ox, oy)) => (at.x - ox - f.px, at.y - oy - f.py),
+                    None => (at.x - f.px, at.y - f.py),
+                };
+                return tear_drop(m, &ids, &clause, f.morph, lx, ly, &stamp);
+            }
+            if let Some(sub_board) = embed_target(m, &ids, f.morph)? {
+                // The embed window: the structural mount wins — the spawn
+                // lands on the sub-board, the point converted down the
+                // target's chain. The panned embed receives drops at the
+                // same visual point, the viewport riding only the offset.
+                let Some(&(ox, oy)) = offsets.get(&sub_board) else {
+                    return Ok(0);
+                };
+                let pt = geometry(ids.point, at.x - ox, at.y - oy);
+                return tear_spawn(m, &ids, &stamp, sub_board, pt);
+            }
+            Ok(0) // a non-accepting view: the drop declines silently
+        }
+        None => {
+            // No frame: the release fell on the plane's empty area — the
+            // presented board spawns (board = root + origin, the base
+            // offset's reading).
+            let Some(board) = m
+                .checkout
+                .attr_values(ids.screen_root, ids.screen_board)
+                .into_iter()
+                .next()
+                .map(|v| ref_of(&v))
+            else {
+                return Ok(0);
+            };
+            let Some(&(ox, oy)) = offsets.get(&board) else {
+                return Ok(0);
+            };
+            let pt = geometry(ids.point, at.x - ox, at.y - oy);
+            tear_spawn(m, &ids, &stamp, board, pt)
+        }
+    }
+}
+
+/// The drop clause's run (ADR-0142): pure, single-solution — the clause
+/// recomputes the target's geometry in-language and hit-tests the local
+/// point; the solution is the action command whose batch the drop
+/// executes. Zero solutions: the silent decline (absence, the ordinary
+/// signal — a non-fitting drop commits nothing, no fall-through to
+/// spawn). Several solutions, or a throw: the same decline with a
+/// containment diagnostic, acceptance never ambiguous.
+fn tear_drop(
+    m: &mut Machine,
+    ids: &Ids,
+    clause: &Value,
+    target: uuid::Uuid,
+    lx: f64,
+    ly: f64,
+    stamp: &TearStamp,
+) -> Result<usize, String> {
+    let cmd_id = VarId::fresh();
+    let cmd_var = Value::var_trail("cmd".to_string(), cmd_id.clone());
+    let args = Value::list(vec![
+        cmd_var,
+        Value::box_(target, Vec::new()),
+        geometry(ids.point, lx, ly),
+        stamp.value.clone(),
+    ]);
+    let goal = Predicate::Call {
+        head: "apply".to_string(),
+        args: vec![term(m, &args)?, term(m, clause)?],
+    };
+    let mut sols = m.ask(goal, vec![("cmd".to_string(), cmd_id)]);
+    let outcome = match sols.next() {
+        None => Ok(0), // absence: the silent decline
+        Some(Err(thrown)) => {
+            let why = throw_string(m, &thrown);
+            m.emit(format!(
+                "view runtime: the drop clause threw ({why}); the drop declined\n"
+            ));
+            Ok(0)
+        }
+        Some(Ok(sol)) => {
+            let mut extra = 0usize;
+            for s in sols.by_ref() {
+                if s.is_ok() {
+                    extra += 1;
+                }
+            }
+            if extra > 0 {
+                m.emit(format!(
+                    "view runtime: the drop clause yielded {} solutions — acceptance is \n                     single-solution; the drop declined\n",
+                    extra + 1
+                ));
+                return Ok(0);
+            }
+            let Some((_, cmd)) = sol.bindings.iter().find(|(n, _)| n == "cmd") else {
+                return Ok(0);
+            };
+            let cmd = cmd.clone();
+            match machinery_execute(m, cmd) {
+                Ok(n) => Ok(n),
+                Err(why) => {
+                    m.emit(format!(
+                        "view runtime: the drop's action failed ({why}); the drop declined\n"
+                    ));
+                    Ok(0)
+                }
+            }
+        }
+    };
+    outcome
+}
+
+/// The tear-off spawn (ADR-0142): the fresh id minted at the gesture — the
+/// machinery is the call site — and the standard `ui.morph.spawn` executed
+/// with the stamped value, view, and ghost size at the resolved point.
+fn tear_spawn(
+    m: &mut Machine,
+    ids: &Ids,
+    stamp: &TearStamp,
+    board: uuid::Uuid,
+    pt: Value,
+) -> Result<usize, String> {
+    let fresh = crate::ids::now_v7();
+    let cmd = Value::box_(
+        ids.morph_spawn,
+        vec![
+            Value::box_(fresh, Vec::new()),
+            stamp.value.clone(),
+            stamp.view.clone(),
+            Value::box_(board, Vec::new()),
+            pt,
+            geometry(ids.size, stamp.w, stamp.h),
+        ],
+    );
+    match machinery_execute(m, cmd) {
+        Ok(n) => Ok(n),
+        Err(why) => {
+            m.emit(format!(
+                "view runtime: the tear-off spawn failed ({why}); the drop declined\n"
+            ));
+            Ok(0)
         }
     }
 }
@@ -3265,13 +3879,13 @@ mod tests {
         }
         assert!(!first.is_empty(), "the first emission is the full log");
 
-        // The frames: the home board's sixteen morphs (the doc column and
-        // the fifteen launch buttons) plus the inspector — the screen's
+        // The frames: the home board's seventeen morphs (the doc column and
+        // the sixteen launch buttons) plus the inspector — the screen's
         // own chrome.
         assert_eq!(
             d.board_morphs.len(),
-            16,
-            "the doc column, the fifteen buttons"
+            17,
+            "the doc column, the sixteen buttons"
         );
         assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome");
         assert!(d.frame_of.contains_key(&seed.home_doc));
@@ -7523,6 +8137,661 @@ mod tests {
         assert_eq!(pos(&d, inner), (400.0, 300.0), "position + origin");
     }
 
+    // -- The drop-targets workstream's gestures (ADR-0141/0142): the
+    // tear-off drag and the drop clause, driven through the real delivery
+    // path over the demo drops board.
+
+    /// The drops gallery board, select mode armed, the compositor warm:
+    /// the staging the tear-off and drop gestures share. Navigation rides
+    /// the sixteenth home link; select mode arms through the palette's
+    /// own toggle.
+    fn drops_fixture() -> (Driver, DemoSeed, Ids) {
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        let frame = d.frame_of[&seed.home_links[15]];
+        click_frame(&mut d, frame);
+        arm_select_mode(&mut d, &seed);
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        (d, seed, ids)
+    }
+
+    /// A tear-stamped section by its cell's value: the stamped value the
+    /// payload the release carries. (cell, w, h) — the section id and the
+    /// stamp's ghost size.
+    fn tear_of(comp: &mut Compositor, d: &Driver, value: &Value) -> (u64, f64, f64) {
+        // The attr cells only (x 28): the tables sit left of the inspector
+        // chrome (x 336) on purpose — the chrome is a frame that accepts
+        // nothing, so the tests press and release inside the clear column.
+        for (sid, stamp) in &d.tears {
+            if &stamp.value == value
+                && let Some(b) = comp.absolute_bounds(*sid)
+                && b.x0 == 28.0
+                && b.y1 <= 280.0
+            {
+                return (*sid, stamp.w, stamp.h);
+            }
+        }
+        panic!("no tear stamp carries {value:?}");
+    }
+
+    fn cell_point(comp: &mut Compositor, section: u64) -> render::Point {
+        // the section's own center: the tables sit clear of the inspector
+        // chrome now (x 24..324 against the palette at 336), so the center
+        // of an on-screen cell is hittable by construction
+        let b = comp
+            .absolute_bounds(section)
+            .expect("the cell is in the scene");
+        render::Point::new((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0)
+    }
+
+    #[test]
+    fn a_drop_landing_on_the_chrome_declines() {
+        // The user's report, reproduced: the drops board's tables overlap
+        // the inspector chrome's frame (the palette sits at (336, 8) in
+        // the viewport), and ADR-0142's fold ranks chrome above every
+        // plane frame — a release over the overlap is the inspector's,
+        // and the inspector accepts nothing. Nothing commits, no
+        // fall-through to the table beneath or to a spawn.
+        let (mut d, _seed, ids) = drops_fixture();
+        let specimen = id(&d.machine, "demo.drop.specimen").expect("specimen");
+        let tag_attr = id(&d.machine, "demo.drop.attr.tag").expect("tag");
+        let name_value = Value::string("hoverboard".into());
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let (name_cell, _, _) = tear_of(&mut comp, &d, &name_value);
+        let from = cell_point(&mut comp, name_cell);
+        // the release point: x 450 — inside the table's frame AND inside
+        // the inspector's (336..472): the chrome eats it
+        comp.pointer_down(from);
+        comp.pointer_move(render::Point::new(450.0, 200.0));
+        comp.pointer_up(render::Point::new(450.0, 200.0));
+        let torn = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Torn(_)))
+            .expect("the tear commits torn");
+        d.deliver(&torn).expect("delivery runs");
+        d.render().expect("render");
+        assert!(
+            !d.machine
+                .checkout
+                .attr_values(specimen, tag_attr)
+                .into_iter()
+                .any(|v| v == name_value),
+            "the chrome-overlap drop committed nothing"
+        );
+        // and nothing spawned either (the decline is total)
+        assert!(
+            !d.machine
+                .checkout
+                .entities_with(ids.morph_value)
+                .into_iter()
+                .any(|e| {
+                    d.machine
+                        .checkout
+                        .attr_values(e, ids.morph_value)
+                        .into_iter()
+                        .any(|v| v == name_value && e != specimen)
+                }),
+            "no spawn on a chrome decline"
+        );
+    }
+
+    #[test]
+    fn the_table_tears_a_cell_off_to_the_board() {
+        // The tear-off gesture end to end: press a cell in select mode,
+        // drag to the empty board, release — one ui.event.torn, the
+        // machinery spawning a morph of the stamped value under the
+        // stamped view at the snapped release point. The source is
+        // untouched (copy semantics v1) and the press never selected.
+        let (mut d, seed, ids) = drops_fixture();
+        let specimen = id(&d.machine, "demo.drop.specimen").expect("specimen");
+        let name_value = Value::string("hoverboard".into());
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let (cell, w, h) = tear_of(&mut comp, &d, &name_value);
+        let center = cell_point(&mut comp, cell);
+        let hit = comp.pointer_down(center).expect("the cell grabs");
+        assert_eq!(comp.tear_frame(hit), Some(cell));
+        comp.pointer_move(render::Point::new(360.0, 320.0));
+        comp.pointer_up(render::Point::new(360.0, 320.0));
+        let torn = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Torn(_)))
+            .expect("the tear commits torn");
+        d.deliver(&torn)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        // the spawned morph: value the stamped string, view the value
+        // view (a string tears as value()), parent the presented board,
+        // position the snapped release point, size the ghost's
+        let board = d
+            .machine
+            .checkout
+            .attr_values(ids.screen_root, ids.screen_board)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("presented board");
+        let spawned = d
+            .machine
+            .checkout
+            .entities_with(ids.morph_value)
+            .into_iter()
+            .find(|e| {
+                d.machine
+                    .checkout
+                    .attr_values(*e, ids.morph_value)
+                    .into_iter()
+                    .any(|v| v == name_value)
+                    && e != &specimen
+            })
+            .expect("the tear spawned the morph");
+        let value_view = id(&d.machine, "value").expect("value view");
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(spawned, ids.morph_view)
+                .into_iter()
+                .next()
+                .map(|v| ref_of(&v)),
+            Some(value_view),
+            "a string tears under value()"
+        );
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(spawned, ids.morph_parent)
+                .into_iter()
+                .next()
+                .map(|v| ref_of(&v)),
+            Some(board),
+            "the release over empty plane spawned on the presented board"
+        );
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(spawned, ids.morph_position)
+                .into_iter()
+                .next(),
+            Some(geometry(ids.point, 360.0, 320.0)),
+            "the snapped release point"
+        );
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(spawned, ids.morph_size)
+                .into_iter()
+                .next(),
+            Some(geometry(ids.size, w, h)),
+            "the ghost's size — what the outline previewed"
+        );
+        // the source is untouched: the specimen still carries the name,
+        // and the press never selected (a cell press is the tear's)
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(
+                    specimen,
+                    id(&d.machine, "demo.drop.attr.name").expect("attr")
+                )
+                .into_iter()
+                .any(|v| v == name_value)
+        );
+        assert_eq!(selected_of(&mut d), None, "a cell press is not a select");
+        let _ = seed;
+    }
+
+    #[test]
+    fn the_table_accepts_a_fitting_drop_and_declines_a_non_fitting_one() {
+        // The drop clause end to end: a fitting drop (a string onto a
+        // string-typed cell) replaces the attr's whole set — the stamped
+        // set-replace command executing; a non-fitting drop (an int onto
+        // a string cell) declines silently, nothing committed.
+        let (mut d, _seed, ids) = drops_fixture();
+        let specimen = id(&d.machine, "demo.drop.specimen").expect("specimen");
+        let tag_attr = id(&d.machine, "demo.drop.attr.tag").expect("tag");
+        let name_attr = id(&d.machine, "demo.drop.attr.name").expect("name");
+        let name_value = Value::string("hoverboard".into());
+        let gift_value = Value::string("gift".into());
+        // the fitting drop: the name cell torn onto the first tag cell
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let (name_cell, _, _) = tear_of(&mut comp, &d, &name_value);
+        let (gift_cell, _, _) = tear_of(&mut comp, &d, &gift_value);
+        let from = cell_point(&mut comp, name_cell);
+        let to = cell_point(&mut comp, gift_cell);
+        comp.pointer_down(from);
+        comp.pointer_move(to);
+        comp.pointer_up(to);
+        let torn = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Torn(_)))
+            .expect("the tear commits torn");
+        d.deliver(&torn)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        // the tag's whole set replaced by the dropped value (the per-attr
+        // wholesale shape); the source attr untouched
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(specimen, tag_attr)
+                .into_iter()
+                .any(|v| v == name_value),
+            "the tag set carries the dropped value"
+        );
+        assert!(
+            !d.machine
+                .checkout
+                .attr_values(specimen, tag_attr)
+                .into_iter()
+                .any(|v| v == gift_value),
+            "the wholesale replace retracted the old set"
+        );
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(specimen, name_attr)
+                .into_iter()
+                .any(|v| v == name_value),
+            "the source cell's attr is untouched"
+        );
+        // the non-fitting drop: the count cell (int) onto the name cell
+        // (string) declines — nothing commits, no fall-through to spawn
+        let count_value = Value::int(3);
+        let (count_cell, _, _) = tear_of(&mut comp, &d, &count_value);
+        let morphs_before = d.machine.checkout.entities_with(ids.morph_value);
+        let (ncell, _, _) = tear_of(&mut comp, &d, &name_value);
+        comp.apply_log(d.log());
+        let from = cell_point(&mut comp, count_cell);
+        let to = cell_point(&mut comp, ncell);
+        comp.pointer_down(from);
+        comp.pointer_move(to);
+        comp.pointer_up(to);
+        let torn = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Torn(_)))
+            .expect("the tear commits torn");
+        d.deliver(&torn).expect("delivery runs");
+        d.render().expect("render");
+        assert!(
+            !d.machine
+                .checkout
+                .attr_values(specimen, name_attr)
+                .into_iter()
+                .any(|v| v == count_value),
+            "the non-fitting drop committed nothing"
+        );
+        assert_eq!(
+            d.machine.checkout.entities_with(ids.morph_value).len(),
+            morphs_before.len(),
+            "no fall-through to spawn"
+        );
+    }
+
+    #[test]
+    fn a_morph_drag_feeds_a_fitting_cell() {
+        // ADR-0143 as amended: the plain select-mode drag carries the drop
+        // intent implicitly — releasing a parked value morph over a
+        // fitting cell runs the target view's drop clause with the dragged
+        // morph's value, the attr's whole set replaced, the gesture
+        // consumed: the source morph untouched and unmoved (the drop took
+        // the move's place, copy semantics).
+        let (mut d, _seed, ids) = drops_fixture();
+        let specimen = id(&d.machine, "demo.drop.specimen").expect("specimen");
+        let tag_attr = id(&d.machine, "demo.drop.attr.tag").expect("tag");
+        let name_value = Value::string("hoverboard".into());
+        // stage a parked morph: the tear-off's own spawn, on-screen
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let (cell, _, _) = tear_of(&mut comp, &d, &name_value);
+        let from = cell_point(&mut comp, cell);
+        comp.pointer_down(from);
+        comp.pointer_move(render::Point::new(260.0, 130.0));
+        comp.pointer_up(render::Point::new(260.0, 130.0));
+        let torn = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Torn(_)))
+            .expect("the tear commits torn");
+        d.deliver(&torn)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        let parked = d
+            .machine
+            .checkout
+            .entities_with(ids.morph_value)
+            .into_iter()
+            .find(|e| {
+                e != &specimen
+                    && d.machine
+                        .checkout
+                        .attr_values(*e, ids.morph_value)
+                        .into_iter()
+                        .any(|v| v == name_value)
+            })
+            .expect("the tear spawned the parked morph");
+        let parked_at = d
+            .machine
+            .checkout
+            .attr_values(parked, ids.morph_position)
+            .into_iter()
+            .next()
+            .expect("position");
+        // the plain drag (no modifier, no flag): press the parked morph's
+        // frame, release over the gift cell — the drop pre-pass feeds the
+        // attr and consumes the gesture
+        let frame = d.frame_of[&parked];
+        comp.apply_log(d.log());
+        let fb = comp
+            .absolute_bounds(frame)
+            .expect("the parked morph's frame renders");
+        comp.pointer_down(render::Point::new(
+            (fb.x0 + fb.x1) / 2.0,
+            (fb.y0 + fb.y1) / 2.0,
+        ));
+        let (gift_cell, _, _) = tear_of(&mut comp, &d, &Value::string("gift".into()));
+        let to = cell_point(&mut comp, gift_cell);
+        comp.pointer_move(to);
+        comp.pointer_up(to);
+        let moved = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Moved(_)))
+            .expect("the drag commits moved");
+        d.deliver(&moved)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(specimen, tag_attr)
+                .into_iter()
+                .any(|v| v == name_value),
+            "the tag set carries the dragged morph's value"
+        );
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(parked, ids.morph_position)
+                .into_iter()
+                .next(),
+            Some(parked_at),
+            "the drop consumed the gesture: the source morph untouched and unmoved"
+        );
+    }
+
+    #[test]
+    fn a_morph_drag_over_the_empty_board_places_and_spawns_nothing() {
+        // The pre-pass only fires on an accepting frame: a release over
+        // the empty board has no frame to run a clause, so the gesture is
+        // the move it always was — the morph places, nothing spawns (the
+        // tear-off's spawn arm has no moved-commit twin).
+        let (mut d, _seed, ids) = drops_fixture();
+        let specimen = id(&d.machine, "demo.drop.specimen").expect("specimen");
+        let name_value = Value::string("hoverboard".into());
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let (cell, _, _) = tear_of(&mut comp, &d, &name_value);
+        let from = cell_point(&mut comp, cell);
+        comp.pointer_down(from);
+        comp.pointer_move(render::Point::new(260.0, 130.0));
+        comp.pointer_up(render::Point::new(260.0, 130.0));
+        let torn = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Torn(_)))
+            .expect("the tear commits torn");
+        d.deliver(&torn)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        let parked = d
+            .machine
+            .checkout
+            .entities_with(ids.morph_value)
+            .into_iter()
+            .find(|e| {
+                e != &specimen
+                    && d.machine
+                        .checkout
+                        .attr_values(*e, ids.morph_value)
+                        .into_iter()
+                        .any(|v| v == name_value)
+            })
+            .expect("the tear spawned the parked morph");
+        let frame = d.frame_of[&parked];
+        comp.apply_log(d.log());
+        let fb = comp
+            .absolute_bounds(frame)
+            .expect("the parked morph's frame renders");
+        comp.pointer_down(render::Point::new(
+            (fb.x0 + fb.x1) / 2.0,
+            (fb.y0 + fb.y1) / 2.0,
+        ));
+        comp.pointer_move(render::Point::new(280.0, 100.0));
+        comp.pointer_up(render::Point::new(280.0, 100.0));
+        let moved = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Moved(_)))
+            .expect("the drag commits the move");
+        d.deliver(&moved)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(parked, ids.morph_position)
+                .into_iter()
+                .next(),
+            // the move commit's arithmetic: the frame's stored position
+            // plus the pointer delta (the grab offset preserved)
+            Some(geometry(ids.point, 230.0, 93.0)),
+            "the morph placed by the move"
+        );
+        assert_eq!(
+            d.machine
+                .checkout
+                .entities_with(ids.morph_value)
+                .into_iter()
+                .filter(|e| {
+                    d.machine
+                        .checkout
+                        .attr_values(*e, ids.morph_value)
+                        .into_iter()
+                        .any(|v| v == name_value)
+                })
+                .count(),
+            1,
+            "nothing spawned: the empty-board release is a move"
+        );
+    }
+
+    #[test]
+    fn a_non_fitting_morph_drag_places_through_the_decline() {
+        // The decline is not a commit (ADR-0143 as amended): a drag whose
+        // value fits nothing — the board's doc morph, a text block —
+        // released over a cell falls through to placement, the move
+        // gesture's native semantic. The morph lands where the user put
+        // it; the attr stands.
+        let (mut d, _seed, ids) = drops_fixture();
+        let specimen = id(&d.machine, "demo.drop.specimen").expect("specimen");
+        let tag_attr = id(&d.machine, "demo.drop.attr.tag").expect("tag");
+        let name_value = Value::string("hoverboard".into());
+        // stage a parked morph so the tag-vs-name reading has a carrier
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let (cell, _, _) = tear_of(&mut comp, &d, &name_value);
+        let from = cell_point(&mut comp, cell);
+        comp.pointer_down(from);
+        comp.pointer_move(render::Point::new(260.0, 130.0));
+        comp.pointer_up(render::Point::new(260.0, 130.0));
+        let torn = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Torn(_)))
+            .expect("the tear commits torn");
+        d.deliver(&torn)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        // the non-fitting drag: the board's doc morph (its value a text
+        // block, fitting nothing) over the name cell — the clause
+        // declines, the gesture places the doc at the release point
+        let doc_view = id(&d.machine, "demo.doc").expect("doc view");
+        let board = d
+            .machine
+            .checkout
+            .attr_values(ids.screen_root, ids.screen_board)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("presented board");
+        let doc_morph = d
+            .machine
+            .checkout
+            .entities_with(ids.morph_parent)
+            .into_iter()
+            .find(|e| {
+                d.machine
+                    .checkout
+                    .attr_values(*e, ids.morph_parent)
+                    .into_iter()
+                    .any(|v| ref_of(&v) == board)
+                    && d.machine
+                        .checkout
+                        .attr_values(*e, ids.morph_view)
+                        .into_iter()
+                        .any(|v| ref_of(&v) == doc_view)
+            })
+            .expect("the board's doc morph");
+        let doc_frame = d.frame_of[&doc_morph];
+        comp.apply_log(d.log());
+        let doc_bounds = comp.absolute_bounds(doc_frame).expect("the doc renders");
+        comp.pointer_down(render::Point::new(
+            (doc_bounds.x0 + doc_bounds.x1) / 2.0,
+            (doc_bounds.y0 + doc_bounds.y1) / 2.0,
+        ));
+        let (ncell, _, _) = tear_of(&mut comp, &d, &name_value);
+        let to = cell_point(&mut comp, ncell);
+        comp.pointer_move(to);
+        comp.pointer_up(to);
+        let moved = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Moved(_)))
+            .expect("the drag commits the move");
+        let doc_at = d
+            .machine
+            .checkout
+            .attr_values(doc_morph, ids.morph_position)
+            .into_iter()
+            .next()
+            .expect("position");
+        d.deliver(&moved)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        assert!(
+            !d.machine
+                .checkout
+                .attr_values(specimen, tag_attr)
+                .into_iter()
+                .any(|v| v == name_value),
+            "the declined drop committed nothing"
+        );
+        assert_ne!(
+            d.machine
+                .checkout
+                .attr_values(doc_morph, ids.morph_position)
+                .into_iter()
+                .next(),
+            Some(doc_at),
+            "the fall-through placed the doc at the release"
+        );
+    }
+
+    #[test]
+    fn a_zero_delta_cell_release_is_nothing_and_browse_stays_transparent() {
+        // The zero-delta suppression (v1 a cell click is nothing): press
+        // and release on a cell commits nothing — no torn, no select. And
+        // browse mode is unchanged: a cell press falls to the plane's pan
+        // grab, the stamping never arming.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        let frame = d.frame_of[&seed.home_links[15]];
+        click_frame(&mut d, frame);
+        // browse first: the press on the cell hits the plane (pan), no
+        // tear commit exists at all
+        let specimen = id(&d.machine, "demo.drop.specimen").expect("specimen");
+        let name_value = Value::string("hoverboard".into());
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        // browse mode stamps no captures — the tear table is empty
+        assert!(d.tears.is_empty(), "browse mode stamps nothing");
+        let plane = d.board_plane_id().expect("plane");
+        // the relocated table's identity row (24..324, 194..208)
+        let cell_world = render::Point::new(150.0, 200.0);
+        assert_eq!(
+            comp.pointer_down(cell_world),
+            Some(plane),
+            "the cell is event-transparent in browse: the plane grabs"
+        );
+        comp.pointer_up(cell_world);
+        assert!(
+            !comp
+                .take_events()
+                .iter()
+                .any(|e| matches!(e.kind, EventKind::Torn(_))),
+            "browse never commits torn"
+        );
+        // select mode: a zero-delta cell release commits nothing
+        arm_select_mode(&mut d, &seed);
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let (cell, _, _) = tear_of(&mut comp, &d, &name_value);
+        comp.apply_log(d.log());
+        let center = cell_point(&mut comp, cell);
+        comp.pointer_down(center);
+        comp.pointer_up(center);
+        let evs = comp.take_events();
+        assert!(
+            !evs.iter().any(|e| matches!(
+                e.kind,
+                EventKind::Torn(_) | EventKind::Moved(_) | EventKind::Click { .. }
+            )),
+            "the zero-delta release commits nothing: {evs:?}"
+        );
+        assert_eq!(
+            selected_of(&mut d),
+            None,
+            "a cell press never selected the morph"
+        );
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(specimen, ids.morph_value)
+                .into_iter()
+                .next()
+                .is_none(),
+            "the specimen is not a morph: nothing spawned"
+        );
+    }
+
+    #[test]
     fn the_cyclic_embed_degrades_to_the_bordered_card() {
         // ADR-0104 decision 6: A embeds B embeds A must not overflow — the
         // ancestor walk degrades the cyclic embed to the bordered empty

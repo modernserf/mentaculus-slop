@@ -573,6 +573,10 @@ fn event_use_source(ev: &crate::render::Event) -> String {
         EventKind::FocusLost => "use(ui.event.focus.lost())".into(),
         EventKind::Scrolled(p) => format!("use(ui.event.scrolled({}))", point(*p)),
         EventKind::Moved(p) => format!("use(ui.event.moved({}))", point(*p)),
+        // The tear-off commit's machinery routes it before any view sees
+        // it (ADR-0141: the select-mode delivery intercepts); the arm
+        // exists for exhaustiveness.
+        EventKind::Torn(p) => format!("use(ui.event.torn({}))", point(*p)),
         // The resize commit's payload is position + size pairs (ADR-0074);
         // no doc-test tree captures it, the arm exists for exhaustiveness.
         EventKind::Resized(r) => format!(
@@ -1333,7 +1337,7 @@ fn glossary_entry_count() {
         .unwrap_or_else(|e| panic!("glossary.mnt failed to parse: {e:?}"));
     assert_eq!(
         entries.len(),
-        569,
+        574,
         "glossary entry count changed; update this test deliberately"
     );
 }
