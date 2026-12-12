@@ -105,6 +105,12 @@ pub struct DemoSeed {
     /// morph (the margin carets + the pencil over the headline's A).
     pub font_board: uuid::Uuid,
     pub font_editor: uuid::Uuid,
+    /// The slideshow (ADR-0155/0156/0157): the deck instance, the editor
+    /// board and its editor morph, and the presenter's remote chrome.
+    pub slideshow_deck: uuid::Uuid,
+    pub slideshow_board: uuid::Uuid,
+    pub slideshow_editor: uuid::Uuid,
+    pub slideshow_remote: uuid::Uuid,
 }
 
 /// Load the glossary source as one transaction plus the ident sync — the
@@ -2748,7 +2754,7 @@ fn subtree_captures(
 /// The home board's launch buttons, in the boards' definition order in
 /// demo.mnt (the labels are the boards' `demo.board.label`s): the showcase
 /// boards first, the gallery boards after.
-const HOME_LINKS: [&str; 16] = [
+const HOME_LINKS: [&str; 17] = [
     "demo.morph.home.link.text",
     "demo.morph.home.link.graphics",
     "demo.morph.home.link.buttons",
@@ -2765,6 +2771,7 @@ const HOME_LINKS: [&str; 16] = [
     "demo.morph.home.link.fonts",
     "demo.morph.home.link.boards",
     "demo.morph.home.link.drops",
+    "demo.morph.home.link.slideshow",
 ];
 
 /// a session whose demo data predates the file has its own entities under
@@ -2794,6 +2801,10 @@ pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
         bitmap_editor: id(m, "demo.morph.graphics.bitmap.editor")?,
         font_board: id(m, "demo.board.gallery.font")?,
         font_editor: id(m, "demo.morph.gallery.font.editor")?,
+        slideshow_deck: id(m, "demo.slideshow.deck")?,
+        slideshow_board: id(m, "demo.board.slideshow")?,
+        slideshow_editor: id(m, "demo.morph.slideshow.editor")?,
+        slideshow_remote: id(m, "demo.morph.slideshow.remote")?,
     })
 }
 
@@ -3836,13 +3847,13 @@ mod tests {
         }
         assert!(!first.is_empty(), "the first emission is the full log");
 
-        // The frames: the home board's seventeen morphs (the doc column and
-        // the sixteen launch buttons) plus the inspector — the screen's
-        // own chrome.
+        // The frames: the home board's eighteen morphs (the doc column and
+        // the seventeen launch buttons) plus the inspector — the screen's
+        // own chrome. The remote is a board morph on the deck's own board.
         assert_eq!(
             d.board_morphs.len(),
-            17,
-            "the doc column, the sixteen buttons"
+            18,
+            "the doc column, the seventeen buttons"
         );
         assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome");
         assert!(d.frame_of.contains_key(&seed.home_doc));
@@ -9188,6 +9199,238 @@ mod tests {
             Some(spawned),
             "the product is selected"
         );
+    }
+
+    // ------------------------------------------------------------------
+    // the slideshow deck (ADR-0155/0156/0157): the presenter's remote and
+    // the deck editor drive the record through the real press/release/click
+    // delivery path (compositor routing, captured tags, `ui.view.handle`).
+
+    fn slideshow_slides(d: &Driver, deck: uuid::Uuid) -> Vec<Value> {
+        let attr = id(&d.machine, "demo.slideshow.slides").expect("ident");
+        let v = d
+            .machine
+            .checkout
+            .attr_values(deck, attr)
+            .into_iter()
+            .next()
+            .expect("the deck carries its slides");
+        crate::emit::box_parts(&v).expect("a list is a box value").1
+    }
+
+    fn slideshow_cursor(d: &Driver, deck: uuid::Uuid) -> i64 {
+        let attr = id(&d.machine, "demo.slideshow.cursor").expect("ident");
+        let v = d
+            .machine
+            .checkout
+            .attr_values(deck, attr)
+            .into_iter()
+            .next()
+            .expect("the deck carries its cursor");
+        crate::emit::int_of(&v, "the cursor").expect("an int")
+    }
+
+    fn presented_board(d: &Driver) -> uuid::Uuid {
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let attr = id(&d.machine, "ui.screen.board").expect("ident");
+        let v = d
+            .machine
+            .checkout
+            .attr_values(screen, attr)
+            .into_iter()
+            .next()
+            .expect("the screen presents a board");
+        crate::emit::ref_id(&v, "ui.screen.board").expect("a ref")
+    }
+
+    /// The committed transaction stamps so far — the "nothing committed"
+    /// probe for the vetoed gestures (a command commits one stamped
+    /// transaction, so a click that commits nothing adds no stamp).
+    fn tx_stamps(d: &Driver) -> usize {
+        let attr = id(&d.machine, "db.tx.command").expect("ident");
+        d.machine.checkout.datoms(None, Some(attr), None).count()
+    }
+
+    /// Press and release a world-space point through the compositor and
+    /// deliver every routed event in order — the real delivery path.
+    fn click_world(d: &mut Driver, at: render::Point) {
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        comp.pointer_down(at);
+        comp.pointer_up(at);
+        for ev in comp.take_events() {
+            let _ = d.deliver(&ev);
+        }
+        d.render().expect("render");
+    }
+
+    #[test]
+    fn slideshow_remote_next_prev_and_middle_through_the_delivery_path() {
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+
+        // The seeded remote is a board morph on the deck's own board: bring
+        // it to the screen layer by copying it (the presenter's route, and
+        // the e2e route -- demo.morph.copy mounts on the presenting screen,
+        // position converted across the flip plus the cascade offset).
+        let nav = Value::box_(
+            id(&d.machine, "ui.screen.navigate").expect("ident"),
+            vec![
+                Value::box_(screen, Vec::new()),
+                Value::box_(seed.slideshow_board, Vec::new()),
+                Value::map(im::OrdMap::new()),
+            ],
+        );
+        machinery_execute(&mut d.machine, nav).expect("navigate commits");
+        d.render().expect("render");
+        let remote = crate::ids::now_v7();
+        let copy = Value::box_(
+            id(&d.machine, "demo.morph.copy").expect("ident"),
+            vec![
+                Value::box_(seed.slideshow_remote, Vec::new()),
+                Value::box_(remote, Vec::new()),
+            ],
+        );
+        machinery_execute(&mut d.machine, copy).expect("the copy commits");
+        d.render().expect("render");
+        let parent_attr = id(&d.machine, "ui.morph.parent").expect("ident");
+        let parent = d
+            .machine
+            .checkout
+            .attr_values(remote, parent_attr)
+            .into_iter()
+            .next()
+            .expect("the copy carries its parent");
+        assert_eq!(ref_of(&parent), screen, "the copy is screen-parented");
+        let (px, py) = expect::morph_geometry(&d.machine, remote, "ui.morph.position");
+
+        let slides = slideshow_slides(&d, seed.slideshow_deck);
+        assert_eq!(slides.len(), 3, "the seeded deck has three boards");
+        let next = render::Point::new(px + 122.0, py + 13.0);
+        let prev = render::Point::new(px + 24.0, py + 13.0);
+        let middle = render::Point::new(px + 73.0, py + 13.0);
+
+        // the deck's own board is off-deck: next advances the screen and
+        // the cursor together
+        click_world(&mut d, next);
+        assert_eq!(slideshow_cursor(&d, seed.slideshow_deck), 1);
+        assert_eq!(presented_board(&d), ref_of(&slides[1]));
+        click_world(&mut d, next);
+        assert_eq!(slideshow_cursor(&d, seed.slideshow_deck), 2);
+        assert_eq!(presented_board(&d), ref_of(&slides[2]));
+
+        // end of deck: the disabled next commits nothing
+        let before = tx_stamps(&d);
+        click_world(&mut d, next);
+        assert_eq!(tx_stamps(&d), before, "end-of-deck commits nothing");
+        assert_eq!(presented_board(&d), ref_of(&slides[2]));
+
+        // prev steps back, the cursor with it
+        click_world(&mut d, prev);
+        assert_eq!(slideshow_cursor(&d, seed.slideshow_deck), 1);
+        assert_eq!(presented_board(&d), ref_of(&slides[1]));
+
+        // on-deck: the middle band is a readout, not a control
+        let before = tx_stamps(&d);
+        click_world(&mut d, middle);
+        assert_eq!(tx_stamps(&d), before, "the on-deck middle commits nothing");
+
+        // wander off-deck (the chrome's home button), then the live middle
+        // resumes to the cursor's slide
+        click_chrome(&mut d, &seed, "home");
+        assert_eq!(presented_board(&d), seed.board);
+        click_world(&mut d, middle);
+        assert_eq!(presented_board(&d), ref_of(&slides[1]));
+        assert_eq!(slideshow_cursor(&d, seed.slideshow_deck), 1);
+
+        // prev to the first slide, then the disabled prev commits nothing
+        click_world(&mut d, prev);
+        assert_eq!(slideshow_cursor(&d, seed.slideshow_deck), 0);
+        let before = tx_stamps(&d);
+        click_world(&mut d, prev);
+        assert_eq!(tx_stamps(&d), before, "the first slide's prev is inert");
+    }
+
+    #[test]
+    fn slideshow_editor_rows_point_the_cursor_without_navigating() {
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let nav = Value::box_(
+            id(&d.machine, "ui.screen.navigate").expect("ident"),
+            vec![
+                Value::box_(screen, Vec::new()),
+                Value::box_(seed.slideshow_board, Vec::new()),
+                Value::map(im::OrdMap::new()),
+            ],
+        );
+        machinery_execute(&mut d.machine, nav).expect("navigate commits");
+        d.render().expect("render");
+
+        let (ex, ey) =
+            expect::morph_geometry(&d.machine, seed.slideshow_editor, "ui.morph.position");
+        let (w, _) = expect::morph_geometry(&d.machine, seed.slideshow_editor, "ui.morph.size");
+        let slides = slideshow_slides(&d, seed.slideshow_deck);
+
+        // a row click points the cursor and leaves the screen on the editor
+        click_world(
+            &mut d,
+            render::Point::new(ex + 60.0, ey + 30.0 + 24.0 * 2.0 + 12.0),
+        );
+        assert_eq!(slideshow_cursor(&d, seed.slideshow_deck), 2);
+        assert_eq!(presented_board(&d), seed.slideshow_board);
+
+        // the up control on the cursor's row moves it above the previous
+        // slide; the cursor follows it, the screen still not navigated
+        click_world(
+            &mut d,
+            render::Point::new(ex + w - 96.0 + 14.0, ey + 30.0 + 48.0 + 12.0),
+        );
+        assert_eq!(slideshow_cursor(&d, seed.slideshow_deck), 1);
+        let moved = slideshow_slides(&d, seed.slideshow_deck);
+        assert_eq!(ref_of(&moved[1]), ref_of(&slides[2]));
+        assert_eq!(ref_of(&moved[0]), ref_of(&slides[0]));
+        assert_eq!(presented_board(&d), seed.slideshow_board);
+
+        // new mints a labeled board after the cursor
+        let before = slideshow_slides(&d, seed.slideshow_deck).len();
+        click_world(
+            &mut d,
+            render::Point::new(ex + w - 48.0 + 22.0, ey + 6.0 + 9.0),
+        );
+        let grown = slideshow_slides(&d, seed.slideshow_deck);
+        assert_eq!(grown.len(), before + 1);
+        assert_eq!(slideshow_cursor(&d, seed.slideshow_deck), 1);
+        let fresh = ref_of(&grown[2]);
+        let label = id(&d.machine, "demo.board.label").expect("ident");
+        assert!(
+            !d.machine.checkout.attr_values(fresh, label).is_empty(),
+            "the minted board carries a provisional label"
+        );
+
+        // add mounts the picker; a row click adds a board and closes it
+        click_world(
+            &mut d,
+            render::Point::new(ex + w - 96.0 + 22.0, ey + 6.0 + 9.0),
+        );
+        let picker = selected_of(&mut d).expect("the picker mounted selected");
+        let (ppx, ppy) = expect::morph_geometry(&d.machine, picker, "ui.morph.position");
+        let count = slideshow_slides(&d, seed.slideshow_deck).len();
+        click_world(&mut d, render::Point::new(ppx + 100.0, ppy + 4.0 + 7.0));
+        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
+        assert!(
+            d.machine.checkout.attr_values(picker, view_attr).is_empty(),
+            "the picker closed on the pick"
+        );
+        assert_eq!(
+            slideshow_slides(&d, seed.slideshow_deck).len(),
+            count + 1,
+            "the picked board joined the deck"
+        );
+        assert_eq!(presented_board(&d), seed.slideshow_board);
     }
 
     // ------------------------------------------------------------------

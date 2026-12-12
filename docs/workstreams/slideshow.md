@@ -67,4 +67,4 @@ demo.slideshow.cursor   db.attr.type(int())                 db.constraint(db.con
 - `docs/browser.md` — the demo-content paragraph for the deck (a show is a document holding a board sequence and a cursor; running is derived; the remote is ordinary chrome and inert in select mode), and the boards-and-screen section's sentence that decks are data, not navigation state.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or other workstreams' charters.
 
-Status: triaged 2026-12-12; ADRs 0155-0158 reserved.
+Status: merged into main on 2026-12-12.

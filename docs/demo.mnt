@@ -9936,3 +9936,2071 @@ demo.morph.home.link.drops(
     ui.morph.value(ui.screen.navigate(demo.board.gallery.drops(), {}))
     db.command.label("drops")
 )
+// -- The slideshow deck: an ordered sequence of boards and a cursor. ------
+//
+// A show is authored data, not navigation state: `demo.slideshow()` is a
+// schema, an instance carries the ordered board list (`demo.slideshow.slides`,
+// card-one, duplicates legal -- a sequence, not a set) and the cursor
+// (`demo.slideshow.cursor`, card-one, absent reads 0). Running is derived --
+// the show is running exactly when the screen presents the board the cursor
+// names -- so there is no presenting flag; the navigation commands maintain it,
+// manual navigation may break it, and the remote's resume control is the one
+// surface that notices. Refs: adr/0155-the-slideshow-record.md (ADR-0155);
+// adr/0156-running-is-derived.md (ADR-0156)
+demo.slideshow(
+    db.id("01a28000-0000-7000-8000-000000000001")
+    db.doc([
+        text.para([
+            "The show schema: a deck is an ordered sequence of boards plus a cursor. A show is a sequence, so a board may appear more than once. The whole-list write is the undo and merge unit -- reordering rewrites ",
+            text.code("demo.slideshow.slides"),
+            ", so one undo restores the previous order, not one index. The record migrates to per-slide entities (",
+            text.code("demo.slide(show, board, pos)"),
+            ") when thumbnails, per-slide framing, or notes arrive; the list-of-names shape defers DESIGN.md #67 without reopening it."
+        ])
+    ])
+    db.schema(db.schema())
+)
+
+// Refs: adr/0155-the-slideshow-record.md (ADR-0155)
+demo.slideshow.slides(
+    db.id("01a28000-0000-7000-8000-000000000002")
+    db.doc([
+        text.para([
+            "The deck's ordered board sequence: one ",
+            text.code("list.of(ui.board())"),
+            " value, card-one. Order is the list's, duplicates are legal, and random access is ",
+            text.code("list.at"),
+            "'s. The precedent is ",
+            text.link(ui.screen.history()),
+            "'s list shape, deliberately not reused: history is the browsing trail, a show is authored content."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(list.of(ui.board()))
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0155-the-slideshow-record.md (ADR-0155)
+demo.slideshow.cursor(
+    db.id("01a28000-0000-7000-8000-000000000003")
+    db.doc([
+        text.para([
+            "The deck's current slide index, card-one, absent reads ",
+            text.code("0"),
+            " (the ordinary-signal convention ",
+            text.link(ui.screen.mode()),
+            " and ",
+            text.link(ui.screen.origin()),
+            " set). The cursor is stored and authoritative -- it is not derived from ",
+            text.link(ui.screen.board()),
+            ", because a presenter wanders off-deck and the deck must remember where it was. Every cursor write retracts its present value first (",
+            text.link("adr/0009-explicit-retraction.md", ["ADR-0009"]),
+            ")."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0156-running-is-derived.md (ADR-0156)
+demo.slideshow.status(
+    db.id("01a28000-0000-7000-8000-000000000004")
+    db.doc([
+        text.para([
+            "The positional readout, published so the remote's label and the editor's row mark cannot drift: ",
+            text.code("demo.slideshow.status(i, n, show)"),
+            " binds the cursor (absent ",
+            text.code("0"),
+            ") and the slide count (absent slides ",
+            text.code("0"),
+            "). Deterministic, one solution."
+        ])
+    ])
+    db.schema(predicate())
+
+    [i, n, show]::
+        try db.datom(demo.slideshow.cursor(show, c))
+        then i = c
+        else i = 0
+        end
+        try db.datom(demo.slideshow.slides(show, slides))
+        then list.length(n, slides)
+        else n = 0
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(show)
+        demo.slideshow.status(i0, n0, show)
+        test.eq(0, i0)
+        test.eq(0, n0)
+        uuid.now(one)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [one, one]]
+            [show, demo.slideshow.cursor(), 1]
+        ])
+        demo.slideshow.status(i1, n1, show)
+        test.eq(1, i1)
+        test.eq(2, n1)
+    end
+)
+
+// Refs: adr/0156-running-is-derived.md (ADR-0156)
+demo.slideshow.on_deck(
+    db.id("01a28000-0000-7000-8000-000000000005")
+    db.doc([
+        text.para([
+            "The on-deck test: ",
+            text.code("demo.slideshow.on_deck(screen, show)"),
+            " holds iff the screen presents the board the cursor names -- the derived running-ness, nothing stored. It is a board-identity test, not a slide-identity test: under duplicates it under-reports \"you are here\" when the cursor sits on the other copy of the same board, which is correct -- the audience sees a board, not a slide. Fails for the empty deck and for off-deck."
+        ])
+    ])
+    db.schema(predicate())
+
+    [screen, show]::
+        db.datom(demo.slideshow.slides(show, slides))
+        demo.slideshow.status(i, _, show)
+        list.at(board, slides, i)
+        db.datom(ui.screen.board(screen, board))
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(show)
+        uuid.now(other)
+        test.fail(demo.slideshow.on_deck(s, show))
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [b, other]]
+            [show, demo.slideshow.cursor(), 0]
+        ])
+        test.ok(demo.slideshow.on_deck(s, show))
+        db.retract(_, [[show, demo.slideshow.cursor(), 0]])
+        db.transact(_, [[show, demo.slideshow.cursor(), 1]])
+        test.fail(demo.slideshow.on_deck(s, show))
+        // duplicates: the cursor on the other copy of the presented board
+        // still reads on-deck -- the board-identity rule
+        db.retract(_, [[show, demo.slideshow.slides(), [b, other]]])
+        db.retract(_, [[show, demo.slideshow.cursor(), 1]])
+        db.transact(_, [
+            [show, demo.slideshow.slides(), [b, b]]
+            [show, demo.slideshow.cursor(), 1]
+        ])
+        test.ok(demo.slideshow.on_deck(s, show))
+    end
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+demo.slideshow.board.name(
+    db.id("01a28000-0000-7000-8000-000000000006")
+    db.doc([
+        text.para([
+            "A slide's row label: ",
+            text.code("demo.slideshow.board.name(name, b)"),
+            " reads ",
+            text.code("demo.board.label"),
+            ", else renders the board through ",
+            text.code("string.render"),
+            " -- the uuid, not the inspector's ",
+            text.code("\"?\""),
+            ", because a list must distinguish its rows. A standard board-title attr is a later decision (",
+            text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
+            " deferred it)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [name, b]::
+        try db.datom(demo.board.label(b, l))
+        then name = l
+        else string.render(name, b)
+        end
+    end
+
+    test()::
+        uuid.now(b)
+        db.transact(_, [[b, db.schema(), ui.board()]])
+        // the fallback renders a value, never fails
+        demo.slideshow.board.name(rendered, b)
+        test.ok(type.check(string(), rendered))
+        db.transact(_, [[b, demo.board.label(), "one"]])
+        test.eq("one", @demo.slideshow.board.name(b))
+    end
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+demo.slideshow.unused(
+    db.id("01a28000-0000-7000-8000-000000000007")
+    db.doc([
+        text.para([
+            "The picker's row filter: ",
+            text.code("demo.slideshow.unused(b, slides)"),
+            " holds iff b is not in slides -- the no-accidental-duplicates rule. The list allows duplicates; the picker need not offer them. Failure is the ordinary signal (membership)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [b, slides]::
+        try list.index(_, b, slides)
+        then fail()
+        else ok()
+        end
+    end
+
+    test()::
+        uuid.now(a)
+        uuid.now(b)
+        test.ok(demo.slideshow.unused(b, [a]))
+        test.fail(demo.slideshow.unused(a, [a, b]))
+    end
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+demo.slideshow.available(
+    db.id("01a28000-0000-7000-8000-000000000008")
+    db.doc([
+        text.para([
+            "The add-existing picker's roster: ",
+            text.code("demo.slideshow.available(cands, show)"),
+            " enumerates the boards carrying ",
+            text.code("db.schema(ui.board())"),
+            " whose ",
+            text.code("demo.board.label"),
+            " reads, minus the slides already in the deck. EAVT order, deterministic."
+        ])
+    ])
+    db.schema(predicate())
+
+    [cands, show]::
+        try db.datom(demo.slideshow.slides(show, slides))
+        then ok()
+        else slides = []
+        end
+        cands = [
+            b
+            for db.datom(b, db.schema(), ui.board())
+            , db.datom(demo.board.label(b, _))
+            , demo.slideshow.unused(b, slides)
+        ]
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(show)
+        uuid.now(decked)
+        uuid.now(free)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [decked]]
+            [decked, db.schema(), ui.board()]
+            [decked, demo.board.label(), "decked"]
+            [free, db.schema(), ui.board()]
+            [free, demo.board.label(), "free"]
+        ])
+        demo.slideshow.available(cands, show)
+        test.ok(list.index(_, free, cands))
+        test.fail(list.index(_, decked, cands))
+    end
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+demo.slideshow.row_index(
+    db.id("01a28000-0000-7000-8000-000000000009")
+    db.doc([
+        text.para([
+            "The row hit-test arithmetic: ",
+            text.code("demo.slideshow.row_index(k, y, top, height)"),
+            " floors ",
+            text.code("(y - top) / height"),
+            " -- the shared walk behind the editor's row bands and the picker's. A y above the first band fails."
+        ])
+    ])
+    db.schema(predicate())
+
+    [k, y, top, height]::
+        y >= top
+        float.floor(k, (y - top) / height)
+    end
+
+    test()::
+        demo.slideshow.row_index(k0, 30.0, 30.0, 24.0)
+        test.eq(0, k0)
+        demo.slideshow.row_index(k2, 30.0 + 48.0 + 1.0, 30.0, 24.0)
+        test.eq(2, k2)
+        test.fail(demo.slideshow.row_index(_, 12.0, 30.0, 24.0))
+    end
+)
+
+// Refs: adr/0155-the-slideshow-record.md (ADR-0155)
+demo.slideshow.set_slides(
+    db.id("01a28000-0000-7000-8000-00000000000a")
+    db.doc([
+        text.para([
+            "The whole-list write, retract-carried: ",
+            text.code("demo.slideshow.set_slides(batch, show, l)"),
+            " binds the op-tagged batch asserting l over the deck's present list (absent asserts alone; unchanged writes nothing). The whole-list write is the undo and merge unit -- accepted as coarse, exactly as ",
+            text.link(ui.screen.history()),
+            " already is."
+        ])
+    ])
+    db.schema(predicate())
+
+    [batch, show, l]::
+        try db.datom(demo.slideshow.slides(show, old))
+        then
+            try old = l
+            then batch = []
+            else batch = [
+                [db.op.retract(), show, demo.slideshow.slides(), old]
+                [db.op.assert(), show, demo.slideshow.slides(), l]
+            ]
+            end
+        else batch = [[db.op.assert(), show, demo.slideshow.slides(), l]]
+        end
+    end
+
+    test()::
+        uuid.now(show)
+        demo.slideshow.set_slides(fresh, show, [])
+        test.eq([[db.op.assert(), show, demo.slideshow.slides(), []]], fresh)
+        uuid.now(b)
+        db.transact(_, [[show, demo.slideshow.slides(), [b]]])
+        demo.slideshow.set_slides(same, show, [b])
+        test.eq([], same)
+        demo.slideshow.set_slides(swap, show, [b, b])
+        test.eq(
+            [
+                [db.op.retract(), show, demo.slideshow.slides(), [b]]
+                [db.op.assert(), show, demo.slideshow.slides(), [b, b]]
+            ],
+            swap
+        )
+    end
+)
+
+// Refs: adr/0155-the-slideshow-record.md (ADR-0155); adr/0009-explicit-retraction.md (ADR-0009)
+demo.slideshow.set_cursor(
+    db.id("01a28000-0000-7000-8000-00000000000b")
+    db.doc([
+        text.para([
+            "The cursor write, retract-carried: ",
+            text.code("demo.slideshow.set_cursor(batch, show, c)"),
+            " asserts c over the present cursor (absent is legal, so the assert stands alone; unchanged writes nothing). The retract guard every cursor write carries (ADR-0009)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [batch, show, c]::
+        try db.datom(demo.slideshow.cursor(show, old))
+        then
+            try old = c
+            then batch = []
+            else batch = [
+                [db.op.retract(), show, demo.slideshow.cursor(), old]
+                [db.op.assert(), show, demo.slideshow.cursor(), c]
+            ]
+            end
+        else batch = [[db.op.assert(), show, demo.slideshow.cursor(), c]]
+        end
+    end
+
+    test()::
+        uuid.now(show)
+        demo.slideshow.set_cursor(absent, show, 0)
+        test.eq([[db.op.assert(), show, demo.slideshow.cursor(), 0]], absent)
+        db.transact(_, [[show, demo.slideshow.cursor(), 1]])
+        demo.slideshow.set_cursor(present, show, 2)
+        test.eq(
+            [
+                [db.op.retract(), show, demo.slideshow.cursor(), 1]
+                [db.op.assert(), show, demo.slideshow.cursor(), 2]
+            ],
+            present
+        )
+        demo.slideshow.set_cursor(same, show, 1)
+        test.eq([], same)
+    end
+)
+
+// Refs: adr/0155-the-slideshow-record.md (ADR-0155)
+demo.slideshow.inserting(
+    db.id("01a28000-0000-7000-8000-00000000000c")
+    db.doc([
+        text.para([
+            "The list insertion: ",
+            text.code("demo.slideshow.inserting(out, l, i, x)"),
+            " puts x at 0-based i, shifting the tail. A negative index and an index past the end fail (the out-of-bounds veto); i = the length appends."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, l, i, x]::
+        try i = 0
+        then list.append(out, [x], l)
+        else
+            i > 0
+            list.cons(l, head, rest)
+            j = i - 1
+            demo.slideshow.inserting(rest_out, rest, j, x)
+            list.append(out, [head], rest_out)
+        end
+    end
+
+    test()::
+        uuid.now(a)
+        uuid.now(b)
+        uuid.now(x)
+        demo.slideshow.inserting(at0, [a, b], 0, x)
+        test.eq([x, a, b], at0)
+        demo.slideshow.inserting(at1, [a, b], 1, x)
+        test.eq([a, x, b], at1)
+        demo.slideshow.inserting(at2, [a, b], 2, x)
+        test.eq([a, b, x], at2)
+        test.fail(demo.slideshow.inserting(_, [a, b], 3, x))
+        test.fail(demo.slideshow.inserting(_, [a, b], -1, x))
+    end
+)
+
+// Refs: adr/0155-the-slideshow-record.md (ADR-0155)
+demo.slideshow.removing(
+    db.id("01a28000-0000-7000-8000-00000000000d")
+    db.doc([
+        text.para([
+            "The list removal: ",
+            text.code("demo.slideshow.removing(out, l, i)"),
+            " drops 0-based i. An out-of-range index and the empty list fail (the veto); removing the last item yields the empty list."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, l, i]::
+        try i = 0
+        then list.rest(out, l)
+        else
+            i > 0
+            list.cons(l, head, rest)
+            j = i - 1
+            demo.slideshow.removing(rest_out, rest, j)
+            list.append(out, [head], rest_out)
+        end
+    end
+
+    test()::
+        uuid.now(a)
+        uuid.now(b)
+        uuid.now(c)
+        demo.slideshow.removing(first, [a, b, c], 0)
+        test.eq([b, c], first)
+        demo.slideshow.removing(mid, [a, b, c], 1)
+        test.eq([a, c], mid)
+        demo.slideshow.removing(last, [a, b, c], 2)
+        test.eq([a, b], last)
+        demo.slideshow.removing(only, [a], 0)
+        test.eq([], only)
+        test.fail(demo.slideshow.removing(_, [a], 1))
+        test.fail(demo.slideshow.removing(_, [], 0))
+        test.fail(demo.slideshow.removing(_, [a], -1))
+    end
+)
+
+// Refs: adr/0155-the-slideshow-record.md (ADR-0155); adr/0156-running-is-derived.md (ADR-0156)
+demo.slideshow.put_slide(
+    db.id("01a28000-0000-7000-8000-00000000000e")
+    db.doc([
+        text.para([
+            "The shared insertion expansion: ",
+            text.code("demo.slideshow.put_slide(batch, show, board, i)"),
+            " writes the new list and the remapped cursor in one batch. The cursor rules: an insert at or before the cursor moves it +1 so the current slide stays current; an insert after the cursor leaves it; the empty deck's first insert keeps the cursor at 0 (there is no displaced current slide to follow). A trailing removal may leave the cursor past the end -- reads tolerate it (",
+            text.code("list.at"),
+            " fails, the control goes dead), the constructor-checked render-tolerant posture."
+        ])
+    ])
+    db.schema(predicate())
+
+    [batch, show, board, i]::
+        try db.datom(demo.slideshow.slides(show, old))
+        then ok()
+        else old = []
+        end
+        list.length(n, old)
+        i <= n
+        demo.slideshow.inserting(new, old, i, board)
+        demo.slideshow.status(c, _, show)
+        try i <= c
+        then
+            try c < n
+            then c2 = c + 1
+            else c2 = c
+            end
+        else c2 = c
+        end
+        demo.slideshow.set_slides(sm, show, new)
+        demo.slideshow.set_cursor(cm, show, c2)
+        list.append(batch, sm, cm)
+    end
+
+    test()::
+        uuid.now(show)
+        uuid.now(a)
+        uuid.now(b)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [a, b]]
+            [show, demo.slideshow.cursor(), 1]
+        ])
+        uuid.now(x)
+        demo.slideshow.put_slide(before, show, x, 0)
+        test.eq(
+            [
+                [db.op.retract(), show, demo.slideshow.slides(), [a, b]]
+                [db.op.assert(), show, demo.slideshow.slides(), [x, a, b]]
+                [db.op.retract(), show, demo.slideshow.cursor(), 1]
+                [db.op.assert(), show, demo.slideshow.cursor(), 2]
+            ],
+            before
+        )
+        db.command.execute(_, demo.slideshow.insert(show, x, 0))
+        // the empty deck's first insert
+        uuid.now(show2)
+        db.transact(_, [[show2, db.schema(), demo.slideshow()]])
+        demo.slideshow.put_slide(first, show2, a, 0)
+        test.eq(
+            [
+                [db.op.assert(), show2, demo.slideshow.slides(), [a]]
+                [db.op.assert(), show2, demo.slideshow.cursor(), 0]
+            ],
+            first
+        )
+    end
+)
+
+// Refs: adr/0155-the-slideshow-record.md (ADR-0155); adr/0156-running-is-derived.md (ADR-0156)
+demo.slideshow.take_slide(
+    db.id("01a28000-0000-7000-8000-00000000000f")
+    db.doc([
+        text.para([
+            "The shared removal expansion: ",
+            text.code("demo.slideshow.take_slide(batch, show, i)"),
+            " removes the slide and remaps the cursor: a removal before the cursor moves it -1; a removal at the cursor leaves it on the next slide, clamped to the new last index (and 0 when the deck empties); a removal after the cursor leaves it. Removing a slide never deletes the board -- garbage collection is deferred."
+        ])
+    ])
+    db.schema(predicate())
+
+    [batch, show, i]::
+        try db.datom(demo.slideshow.slides(show, old))
+        then ok()
+        else old = []
+        end
+        list.length(n, old)
+        i < n
+        demo.slideshow.removing(new, old, i)
+        demo.slideshow.status(c, _, show)
+        n2 = n - 1
+        try i < c
+        then c2 = c - 1
+        else
+            try i = c
+            then
+                try n2 = 0
+                then c2 = 0
+                else
+                    try c < n2
+                    then c2 = c
+                    else c2 = n2 - 1
+                    end
+                end
+            else c2 = c
+            end
+        end
+        demo.slideshow.set_slides(sm, show, new)
+        demo.slideshow.set_cursor(cm, show, c2)
+        list.append(batch, sm, cm)
+    end
+
+    test()::
+        uuid.now(show)
+        uuid.now(a)
+        uuid.now(b)
+        uuid.now(c)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [a, b, c]]
+            [show, demo.slideshow.cursor(), 2]
+        ])
+        // removing the current (last) slide clamps to the new last index
+        demo.slideshow.take_slide(last, show, 2)
+        test.eq(
+            [
+                [db.op.retract(), show, demo.slideshow.slides(), [a, b, c]]
+                [db.op.assert(), show, demo.slideshow.slides(), [a, b]]
+                [db.op.retract(), show, demo.slideshow.cursor(), 2]
+                [db.op.assert(), show, demo.slideshow.cursor(), 1]
+            ],
+            last
+        )
+    end
+)
+
+// Refs: adr/0155-the-slideshow-record.md (ADR-0155)
+demo.slideshow.shift_slide(
+    db.id("01a28000-0000-7000-8000-000000000010")
+    db.doc([
+        text.para([
+            "The shared reorder expansion: ",
+            text.code("demo.slideshow.shift_slide(batch, show, i, to)"),
+            " moves the slide at i to to (an index in the list after removal). The cursor rule: moving the current slide makes the cursor follow it; moving another slide across the cursor shifts the cursor to keep the same slide current. There is no list-reorder gesture in the vocabulary, so the editor spells reordering as explicit up/down controls."
+        ])
+    ])
+    db.schema(predicate())
+
+    [batch, show, i, to]::
+        try db.datom(demo.slideshow.slides(show, old))
+        then ok()
+        else old = []
+        end
+        list.length(n, old)
+        i < n
+        to < n
+        to >= 0
+        list.at(x, old, i)
+        demo.slideshow.removing(mid, old, i)
+        demo.slideshow.inserting(new, mid, to, x)
+        demo.slideshow.status(c, _, show)
+        try i = c
+        then c2 = to
+        else
+            try i < c
+            then c1 = c - 1
+            else c1 = c
+            end
+            try to <= c1
+            then c2 = c1 + 1
+            else c2 = c1
+            end
+        end
+        demo.slideshow.set_slides(sm, show, new)
+        demo.slideshow.set_cursor(cm, show, c2)
+        list.append(batch, sm, cm)
+    end
+
+    test()::
+        uuid.now(show)
+        uuid.now(a)
+        uuid.now(b)
+        uuid.now(c)
+        uuid.now(d)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [a, b, c, d]]
+            [show, demo.slideshow.cursor(), 1]
+        ])
+        // a non-current slide crossing above the cursor: the current slide
+        // shifts down with it
+        demo.slideshow.shift_slide(cross, show, 3, 1)
+        test.eq(
+            [
+                [db.op.retract(), show, demo.slideshow.slides(), [a, b, c, d]]
+                [db.op.assert(), show, demo.slideshow.slides(), [a, d, b, c]]
+                [db.op.retract(), show, demo.slideshow.cursor(), 1]
+                [db.op.assert(), show, demo.slideshow.cursor(), 2]
+            ],
+            cross
+        )
+    end
+)
+
+// Refs: adr/0156-running-is-derived.md (ADR-0156)
+demo.slideshow.go(
+    db.id("01a28000-0000-7000-8000-000000000011")
+    db.doc([
+        text.para([
+            "The one expansion behind the four presenter heads: ",
+            text.code("demo.slideshow.go(batch, screen, show, i)"),
+            " composes ",
+            text.link(ui.screen.move()),
+            "'s navigation batch (the board re-point, the pan reset to (0, 0) -- a slide is a page) with the cursor's retract-carried write, in one transaction. Out-of-range is ",
+            text.code("list.at"),
+            "'s failure: the veto -- end-of-deck commits nothing. The ",
+            text.code("ui.screen.navigate"),
+            "/",
+            text.code("back"),
+            "/",
+            text.code("forward"),
+            " shape (heads, one move)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [batch, screen, show, i]::
+        db.datom(demo.slideshow.slides(show, slides))
+        list.at(board, slides, i)
+        ui.screen.move(nav, screen, board, {})
+        demo.slideshow.set_cursor(cur, show, i)
+        list.append(batch, nav, cur)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(show)
+        uuid.now(p)
+        uuid.now(q)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [p, q]]
+        ])
+        // a panned origin and a seeded history make the move's three
+        // writes visible: the origin resets, the history steps
+        db.retract(_, [[s, ui.screen.origin(), point(0.0, 0.0)]])
+        db.transact(_, [
+            [s, ui.screen.origin(), point(5.0, 6.0)]
+            [s, ui.screen.history(), [[b], 0]]
+        ])
+        demo.slideshow.go(next_batch, s, show, 1)
+        test.eq(
+            [
+                [db.op.retract(), s, ui.screen.board(), b]
+                [db.op.assert(), s, ui.screen.board(), q]
+                [db.op.retract(), s, ui.screen.origin(), point(5.0, 6.0)]
+                [db.op.assert(), s, ui.screen.origin(), point(0.0, 0.0)]
+                [db.op.retract(), s, ui.screen.history(), [[b], 0]]
+                [db.op.assert(), s, ui.screen.history(), [[b, q], 1]]
+                [db.op.assert(), show, demo.slideshow.cursor(), 1]
+            ],
+            next_batch
+        )
+        test.fail(demo.slideshow.go(_, s, show, 2))
+    end
+)
+
+// Refs: adr/0156-running-is-derived.md (ADR-0156)
+demo.slideshow.goto(
+    db.id("01a28000-0000-7000-8000-000000000012")
+    db.doc([
+        text.para([
+            "Present slide i: ",
+            text.code("demo.slideshow.goto(screen, show, i)"),
+            " -- the navigation and the cursor write in one stamped transaction, ",
+            text.link(demo.slideshow.go()),
+            "'s expansion. One of the four heads; ",
+            text.link(demo.slideshow.next()),
+            ", ",
+            text.link(demo.slideshow.prev()),
+            ", and ",
+            text.link(demo.slideshow.resume()),
+            " are the thin ones over it."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), demo.slideshow(), int()])
+
+    db.command.batch(batch, screen, show, i)::
+        demo.slideshow.go(batch, screen, show, i)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(show)
+        uuid.now(p)
+        uuid.now(q)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [p, q]]
+        ])
+        db.command.execute(tx, demo.slideshow.goto(s, show, 1))
+        test.ok(db.datom(ui.screen.board(s, q)))
+        test.ok(db.datom(demo.slideshow.cursor(show, 1)))
+        db.datom(db.tx.command(tx, demo.slideshow.goto(s, show, 1)))
+        test.fail(db.command.execute(_, demo.slideshow.goto(s, show, 2)))
+    end
+)
+
+// Refs: adr/0156-running-is-derived.md (ADR-0156)
+demo.slideshow.next(
+    db.id("01a28000-0000-7000-8000-000000000013")
+    db.doc([
+        text.para([
+            "Advance one slide: ",
+            text.code("demo.slideshow.next(screen, show)"),
+            " -- ",
+            text.link(demo.slideshow.goto()),
+            " at cursor + 1. At the end of the deck the out-of-range veto commits nothing. The remote's next control renders captureless-disabled there (enabledness is the render's derivation, never stored)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), demo.slideshow()])
+
+    db.command.batch(batch, screen, show)::
+        demo.slideshow.status(c, _, show)
+        i = c + 1
+        demo.slideshow.go(batch, screen, show, i)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(show)
+        uuid.now(p)
+        uuid.now(q)
+        uuid.now(r)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [p, q, r]]
+        ])
+        db.command.execute(tx1, demo.slideshow.next(s, show))
+        test.ok(db.datom(ui.screen.board(s, q)))
+        test.ok(db.datom(demo.slideshow.cursor(show, 1)))
+        // one command, one stamped transaction
+        db.datom(db.tx.command(tx1, demo.slideshow.next(s, show)))
+        db.command.execute(_, demo.slideshow.next(s, show))
+        test.ok(db.datom(ui.screen.board(s, r)))
+        test.ok(db.datom(demo.slideshow.cursor(show, 2)))
+        // end of deck: one transaction per in-range gesture, none out of
+        // range -- the screen board is the cursor's slide after each
+        test.fail(db.command.execute(_, demo.slideshow.next(s, show)))
+        test.ok(db.datom(ui.screen.board(s, r)))
+        test.ok(db.datom(demo.slideshow.cursor(show, 2)))
+    end
+)
+
+// Refs: adr/0156-running-is-derived.md (ADR-0156)
+demo.slideshow.prev(
+    db.id("01a28000-0000-7000-8000-000000000014")
+    db.doc([
+        text.para([
+            "Step back one slide: ",
+            text.code("demo.slideshow.prev(screen, show)"),
+            " -- ",
+            text.link(demo.slideshow.goto()),
+            " at cursor - 1. Not history-back: it is a forward navigation to slide i - 1 with the cursor write, so ",
+            text.link(ui.screen.back()),
+            " stays the user's browsing stack. Consequence, accepted: presenting fills ",
+            text.link(ui.screen.history()),
+            " with one entry per slide, so the inspector's back button walks the deck -- exactly what clicking thirty links does."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), demo.slideshow()])
+
+    db.command.batch(batch, screen, show)::
+        demo.slideshow.status(c, _, show)
+        i = c - 1
+        demo.slideshow.go(batch, screen, show, i)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(show)
+        uuid.now(p)
+        uuid.now(q)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [p, q]]
+        ])
+        db.command.execute(_, demo.slideshow.goto(s, show, 1))
+        db.command.execute(_, demo.slideshow.prev(s, show))
+        test.ok(db.datom(ui.screen.board(s, p)))
+        test.ok(db.datom(demo.slideshow.cursor(show, 0)))
+        test.fail(db.command.execute(_, demo.slideshow.prev(s, show)))
+        test.ok(db.datom(demo.slideshow.cursor(show, 0)))
+    end
+)
+
+// Refs: adr/0156-running-is-derived.md (ADR-0156)
+demo.slideshow.resume(
+    db.id("01a28000-0000-7000-8000-000000000015")
+    db.doc([
+        text.para([
+            "Return to the deck: ",
+            text.code("demo.slideshow.resume(screen, show)"),
+            " -- ",
+            text.link(demo.slideshow.goto()),
+            " at the cursor. The remote's middle control executes it. Its enabledness is the derived running test: live exactly when the show is off-deck and the deck is not empty, so the enabled middle button IS the \"you have wandered\" alert; on-deck or empty it is a captureless readout."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), demo.slideshow()])
+
+    db.command.batch(batch, screen, show)::
+        demo.slideshow.status(c, _, show)
+        demo.slideshow.go(batch, screen, show, c)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(show)
+        uuid.now(p)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [p]]
+        ])
+        db.command.execute(_, ui.screen.navigate(s, b, {}))
+        db.command.execute(_, demo.slideshow.resume(s, show))
+        test.ok(db.datom(ui.screen.board(s, p)))
+        test.ok(db.datom(demo.slideshow.cursor(show, 0)))
+        // the empty deck: nothing to resume to
+        uuid.now(empty)
+        db.transact(_, [[empty, db.schema(), demo.slideshow()]])
+        test.fail(db.command.execute(_, demo.slideshow.resume(s, empty)))
+    end
+)
+
+// Refs: adr/0156-running-is-derived.md (ADR-0156); adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+demo.slideshow.select(
+    db.id("01a28000-0000-7000-8000-000000000016")
+    db.doc([
+        text.para([
+            "Point the deck at slide i: ",
+            text.code("demo.slideshow.select(show, i)"),
+            " -- a cursor write with no navigation, an in-range i required. The editor's row click uses it: you are building a deck, and the click must not yank the screen away from the editor. The remote's position control navigates instead (",
+            text.link(demo.slideshow.resume()),
+            "); the asymmetry is intentional."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([demo.slideshow(), int()])
+
+    db.command.batch(batch, show, i)::
+        db.datom(demo.slideshow.slides(show, slides))
+        list.at(_, slides, i)
+        demo.slideshow.set_cursor(batch, show, i)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(show)
+        uuid.now(p)
+        uuid.now(q)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [p, q]]
+        ])
+        // absent cursor: the assert stands alone
+        db.command.execute(_, demo.slideshow.select(show, 1))
+        test.ok(db.datom(demo.slideshow.cursor(show, 1)))
+        // present cursor: the write carries its retract
+        db.datom(db.command.batch(demo.slideshow.select(), clause))
+        apply([batch, show, 0], clause)
+        test.eq(
+            [
+                [db.op.retract(), show, demo.slideshow.cursor(), 1]
+                [db.op.assert(), show, demo.slideshow.cursor(), 0]
+            ],
+            batch
+        )
+        test.fail(db.command.execute(_, demo.slideshow.select(show, 2)))
+    end
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157); adr/0155-the-slideshow-record.md (ADR-0155)
+demo.slideshow.insert(
+    db.id("01a28000-0000-7000-8000-000000000017")
+    db.doc([
+        text.para([
+            "Insert a board at index i: ",
+            text.code("demo.slideshow.insert(show, board, i)"),
+            " -- ",
+            text.link(demo.slideshow.put_slide()),
+            "'s whole-list and cursor write in one stamped transaction. Reordering and insertion rewrite the whole list, so undo is coarse by design."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([demo.slideshow(), ui.board(), int()])
+
+    db.command.batch(batch, show, board, i)::
+        demo.slideshow.put_slide(batch, show, board, i)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(show)
+        uuid.now(a)
+        uuid.now(c)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [a, b, c]]
+            [show, demo.slideshow.cursor(), 1]
+        ])
+        uuid.now(x)
+        db.command.execute(tx, demo.slideshow.insert(show, x, 0))
+        test.ok(db.datom(demo.slideshow.slides(show, [x, a, b, c])))
+        test.ok(db.datom(demo.slideshow.cursor(show, 2)))
+        db.datom(db.tx.command(tx, demo.slideshow.insert(show, x, 0)))
+        // after the cursor: unchanged
+        uuid.now(y)
+        db.command.execute(_, demo.slideshow.insert(show, y, 3))
+        test.ok(db.datom(demo.slideshow.cursor(show, 2)))
+        test.fail(db.command.execute(_, demo.slideshow.insert(show, y, 99)))
+    end
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+demo.slideshow.add(
+    db.id("01a28000-0000-7000-8000-000000000018")
+    db.doc([
+        text.para([
+            "Append a board after the current slide: ",
+            text.code("demo.slideshow.add(show, board)"),
+            " -- the add-existing picker's commit, ",
+            text.link(demo.slideshow.insert()),
+            " at cursor + 1 (clamped to the end). The default insertion point is after the current slide, so the current slide stays current."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([demo.slideshow(), ui.board()])
+
+    db.command.batch(batch, show, board)::
+        demo.slideshow.status(c, n, show)
+        i = c + 1
+        try i <= n
+        then ok()
+        else i = n
+        end
+        demo.slideshow.put_slide(batch, show, board, i)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(show)
+        uuid.now(a)
+        uuid.now(b2)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [a, b2]]
+            [show, demo.slideshow.cursor(), 0]
+        ])
+        uuid.now(c)
+        db.command.execute(_, demo.slideshow.add(show, c))
+        test.ok(db.datom(demo.slideshow.slides(show, [a, c, b2])))
+        test.ok(db.datom(demo.slideshow.cursor(show, 0)))
+    end
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+demo.slideshow.remove(
+    db.id("01a28000-0000-7000-8000-000000000019")
+    db.doc([
+        text.para([
+            "Remove slide i: ",
+            text.code("demo.slideshow.remove(show, i)"),
+            " -- ",
+            text.link(demo.slideshow.take_slide()),
+            "'s expansion. Removing never deletes the board: the deck drops the reference, garbage stays (cleanup is a later workstream); dangling board refs are tolerated by every read (an absent board paints an empty page, the name walk falls to the uuid)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([demo.slideshow(), int()])
+
+    db.command.batch(batch, show, i)::
+        demo.slideshow.take_slide(batch, show, i)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(show)
+        uuid.now(a)
+        uuid.now(b2)
+        uuid.now(c)
+        uuid.now(d)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [a, b2, c, d]]
+            [show, demo.slideshow.cursor(), 1]
+        ])
+        // remove after the cursor: unchanged
+        db.command.execute(_, demo.slideshow.remove(show, 2))
+        test.ok(db.datom(demo.slideshow.slides(show, [a, b2, d])))
+        test.ok(db.datom(demo.slideshow.cursor(show, 1)))
+        // remove before: -1
+        db.command.execute(_, demo.slideshow.remove(show, 0))
+        test.ok(db.datom(demo.slideshow.slides(show, [b2, d])))
+        test.ok(db.datom(demo.slideshow.cursor(show, 0)))
+        // remove the current: the cursor stays on the next
+        db.command.execute(_, demo.slideshow.remove(show, 0))
+        test.ok(db.datom(demo.slideshow.slides(show, [d])))
+        test.ok(db.datom(demo.slideshow.cursor(show, 0)))
+        // the trailing removal of the current slide clamps to 0 (the deck
+        // empties)
+        db.command.execute(_, demo.slideshow.remove(show, 0))
+        test.ok(db.datom(demo.slideshow.slides(show, [])))
+        test.ok(db.datom(demo.slideshow.cursor(show, 0)))
+        // removing the current last slide of a longer deck clamps to the
+        // new last index
+        db.retract(_, [[show, demo.slideshow.slides(), []]])
+        db.retract(_, [[show, demo.slideshow.cursor(), 0]])
+        db.transact(_, [
+            [show, demo.slideshow.slides(), [a, b2, c]]
+            [show, demo.slideshow.cursor(), 2]
+        ])
+        db.command.execute(_, demo.slideshow.remove(show, 2))
+        test.ok(db.datom(demo.slideshow.slides(show, [a, b2])))
+        test.ok(db.datom(demo.slideshow.cursor(show, 1)))
+    end
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+demo.slideshow.move(
+    db.id("01a28000-0000-7000-8000-00000000001a")
+    db.doc([
+        text.para([
+            "Reorder a slide: ",
+            text.code("demo.slideshow.move(show, i, to)"),
+            " moves slide i to `to` in the list-after-removal -- ",
+            text.link(demo.slideshow.shift_slide()),
+            "'s expansion. The editor's up/down controls are the only reorder gesture (no row-drag exists in the vocabulary), and the cursor follows the current slide when it is the one moved."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([demo.slideshow(), int(), int()])
+
+    db.command.batch(batch, show, i, to)::
+        demo.slideshow.shift_slide(batch, show, i, to)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(show)
+        uuid.now(a)
+        uuid.now(b2)
+        uuid.now(c)
+        uuid.now(d)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [a, b2, c, d]]
+            [show, demo.slideshow.cursor(), 2]
+        ])
+        // the current slide (c) follows itself to the front
+        db.command.execute(_, demo.slideshow.move(show, 2, 0))
+        test.ok(db.datom(demo.slideshow.slides(show, [c, a, b2, d])))
+        test.ok(db.datom(demo.slideshow.cursor(show, 0)))
+        test.fail(db.command.execute(_, demo.slideshow.move(show, 0, 9)))
+    end
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157); adr/0155-the-slideshow-record.md (ADR-0155)
+demo.slideshow.new.board(
+    db.id("01a28000-0000-7000-8000-00000000001b")
+    db.doc([
+        text.para([
+            "Mint a board and append it after the current slide: ",
+            text.code("demo.slideshow.new.board(show, board)"),
+            " -- one stamped transaction asserting the board's ",
+            text.code("db.schema(ui.board())"),
+            " and a provisional ",
+            text.code("demo.board.label"),
+            " (editable later) plus ",
+            text.link(demo.slideshow.put_slide()),
+            "'s list and cursor write. The fresh board is minted at the gesture (the batch clause stays pure). One stamp for the gesture."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([demo.slideshow(), ui.board()])
+
+    db.command.batch(batch, show, board)::
+        demo.slideshow.status(c, n, show)
+        i = c + 1
+        try i <= n
+        then ok()
+        else i = n
+        end
+        demo.slideshow.put_slide(ins, show, board, i)
+        list.append(
+            batch,
+            [
+                [db.op.assert(), board, db.schema(), ui.board()]
+                [db.op.assert(), board, demo.board.label(), "new board"]
+            ],
+            ins
+        )
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(show)
+        uuid.now(a)
+        uuid.now(b2)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [a, b2]]
+            [show, demo.slideshow.cursor(), 0]
+        ])
+        uuid.now(fresh)
+        db.command.execute(tx, demo.slideshow.new.board(show, fresh))
+        test.ok(db.datom(demo.slideshow.slides(show, [a, fresh, b2])))
+        test.ok(db.datom(demo.slideshow.cursor(show, 0)))
+        test.ok(db.datom(fresh, db.schema(), ui.board()))
+        test.ok(db.datom(fresh, demo.board.label(), "new board"))
+        db.datom(db.tx.command(tx, demo.slideshow.new.board(show, fresh)))
+    end
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+demo.slideshow.editor.rows(
+    db.id("01a28000-0000-7000-8000-00000000001d")
+    db.doc([
+        text.para([
+            "The editor's row walk: ",
+            text.code("demo.slideshow.editor.rows(secs, slides, cursor, w, n, y, i)"),
+            " -- one 24-logical-pixel row section per slide at the running y, carrying the cursor-row's ",
+            text.code("demo.style.mark"),
+            " swatch at x 4, the board name at x 14 (",
+            text.link(demo.slideshow.board.name()),
+            "), and the up/dn/rm controls at the right edge. Row sections capture nothing; the card's spanning capture routes and the handler hit-tests. Up is captureless-disabled on the first row, dn on the last -- enabledness is the render's derivation."
+        ])
+    ])
+    db.schema(predicate())
+
+    [secs, slides, cursor, w, n, y, i]::
+        try slides = []
+        then secs = []
+        else
+            list.cons(slides, b, rest)
+            demo.slideshow.board.name(name, b)
+            try i = cursor
+            then
+                mark = [
+                    ui.rect({
+                        ui.rect.position() => point(4.0, 7.0)
+                        ui.rect.size() => size(4.0, 10.0)
+                        ui.rect.style() => demo.style.mark()
+                    })
+                ]
+            else mark = []
+            end
+            name_el = ui.text(
+                {
+                    ui.text.position() => point(14.0, 5.0)
+                    ui.text.style() => demo.style.body()
+                },
+                name
+            )
+            try i > 0
+            then
+                ui.button.mini(up_sec, {
+                    ui.button.position() => point(w - 96.0, 3.0)
+                    ui.button.width() => 28.0
+                    ui.button.events() => ui.capture({ui.event.click()})
+                }, "up")
+            else
+                ui.button.mini(up_sec, {
+                    ui.button.position() => point(w - 96.0, 3.0)
+                    ui.button.width() => 28.0
+                }, "up")
+            end
+            try i + 1 < n
+            then
+                ui.button.mini(dn_sec, {
+                    ui.button.position() => point(w - 64.0, 3.0)
+                    ui.button.width() => 28.0
+                    ui.button.events() => ui.capture({ui.event.click()})
+                }, "dn")
+            else
+                ui.button.mini(dn_sec, {
+                    ui.button.position() => point(w - 64.0, 3.0)
+                    ui.button.width() => 28.0
+                }, "dn")
+            end
+            ui.button.mini(rm_sec, {
+                ui.button.position() => point(w - 32.0, 3.0)
+                ui.button.width() => 28.0
+                ui.button.events() => ui.capture({ui.event.click()})
+            }, "rm")
+            list.append(kids1, mark, [name_el])
+            list.append(kids2, kids1, [up_sec, dn_sec, rm_sec])
+            sec = ui.section(
+                {
+                    ui.section.position() => point(0.0, y)
+                    ui.section.size() => size(w, 24.0)
+                },
+                kids2
+            )
+            demo.slideshow.editor.rows(rest_secs, rest, cursor, w, n, y + 24.0, i + 1)
+            list.append(secs, [sec], rest_secs)
+        end
+    end
+
+    test()::
+        uuid.now(a)
+        uuid.now(b2)
+        demo.slideshow.editor.rows(rows, [a, b2], 1, 300.0, 2, 30.0, 0)
+        list.length(2, rows)
+        list.first(row0, rows)
+        ui.section(p0, kids0) = row0
+        map.get(ok(size(300.0, 24.0)), p0, ui.section.size())
+        // row 0 is not the cursor's: no mark, the name first
+        list.first(name0, kids0)
+        ui.text(_, _) = name0
+        list.at(row1, rows, 1)
+        ui.section(_, kids1) = row1
+        list.first(mark1, kids1)
+        ui.rect(_) = mark1
+    end
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+demo.slideshow.editor(
+    db.id("01a28000-0000-7000-8000-00000000001c")
+    db.doc([
+        text.para([
+            "The deck editor: a view of a ",
+            text.code("demo.slideshow()"),
+            " value -- one row per slide, the cursor's row marked, up/dn/rm controls at each row's right edge, and an add/new bar in the header. The card spans one ",
+            text.code("{pointer.down, click}"),
+            " capture (per-row sections capture nothing): the handler hit-tests rows through ",
+            text.code("demo.slideshow.row_index"),
+            " and the control bands, so a row click is ",
+            text.code("demo.slideshow.select"),
+            " (a cursor write with no navigation -- the editor must not yank the screen away) and the controls write through ",
+            text.code("demo.slideshow.move"),
+            " / ",
+            text.code("demo.slideshow.remove"),
+            ". Add mounts the existing-board picker; new mints a board and appends it; controls mounts a presenter's remote on the screen (",
+            text.link(demo.slideshow.remote.open()),
+            "), so a show can be presented from the editor. The card is ",
+            text.link(demo.style.card()),
+            " -- a background and a border. A regular board morph: no palette exemption."
+        ])
+    ])
+    db.schema(ui.view())
+    ui.view.of(demo.slideshow())
+
+    ui.view.render(tree, morph)::
+        db.datom(ui.morph.size(morph, size(w, h)))
+        db.datom(ui.morph.value(morph, show))
+        demo.slideshow.status(c, n, show)
+        try db.datom(demo.slideshow.slides(show, slides))
+        then ok()
+        else slides = []
+        end
+        demo.slideshow.editor.rows(rows, slides, c, w, n, 30.0, 0)
+        ui.button.mini(controls_sec, {
+            ui.button.position() => point(w - 172.0, 6.0)
+            ui.button.width() => 72.0
+            ui.button.events() => ui.capture({ui.event.click()})
+            ui.button.tag() => "controls"
+        }, "controls")
+        ui.button.mini(add_sec, {
+            ui.button.position() => point(w - 96.0, 6.0)
+            ui.button.width() => 44.0
+            ui.button.events() => ui.capture({ui.event.click()})
+            ui.button.tag() => "add"
+        }, "add")
+        ui.button.mini(new_sec, {
+            ui.button.position() => point(w - 48.0, 6.0)
+            ui.button.width() => 44.0
+            ui.button.events() => ui.capture({ui.event.click()})
+            ui.button.tag() => "new"
+        }, "new")
+        title = ui.text(
+            {
+                ui.text.position() => point(10.0, 8.0)
+                ui.text.style() => ui.button.label.style()
+            },
+            "deck"
+        )
+        bg = ui.rect({
+            ui.rect.position() => point(0.0, 0.0)
+            ui.rect.size() => size(w, h)
+            ui.rect.style() => demo.style.card()
+        })
+        list.append(kids, [bg, title, controls_sec, add_sec, new_sec], rows)
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
+            },
+            kids
+        )
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.click(_, "controls")
+        then
+            db.datom(ui.morph.value(morph, show))
+            ui.screen.of(screen, morph)
+            uuid.now(remote)
+            db.command.execute(_, demo.slideshow.remote.open(screen, show, remote))
+        else
+            try event = ui.event.click(_, "add")
+            then
+                db.datom(ui.morph.value(morph, show))
+                uuid.now(menu)
+                db.command.execute(_, demo.slideshow.picker.open(morph, show, menu))
+            else
+                try event = ui.event.click(_, "new")
+                then
+                    db.datom(ui.morph.value(morph, show))
+                    uuid.now(b)
+                    db.command.execute(_, demo.slideshow.new.board(show, b))
+                else
+                    try event = ui.event.click(point(px, py))
+                    then
+                        db.datom(ui.morph.value(morph, show))
+                        db.datom(ui.morph.size(morph, size(w, _)))
+                        demo.slideshow.status(c, n, show)
+                        try py < 30.0
+                        then ok()
+                        else
+                            demo.slideshow.row_index(k, py, 30.0, 24.0)
+                            k < n
+                            try px >= w - 96.0, px < w - 68.0
+                            then db.command.execute(_, demo.slideshow.move(show, k, k - 1))
+                            else
+                                try px >= w - 64.0, px < w - 36.0
+                                then db.command.execute(_, demo.slideshow.move(show, k, k + 1))
+                                else
+                                    try px >= w - 32.0, px < w - 4.0
+                                    then db.command.execute(_, demo.slideshow.remove(show, k))
+                                    else db.command.execute(_, demo.slideshow.select(show, k))
+                                    end
+                                end
+                            end
+                        end
+                    else ok()
+                    end
+                end
+            end
+        end
+    end
+
+    test()::
+        test.screen(s, b, 320.0, 300.0)
+        uuid.now(show)
+        uuid.now(one)
+        uuid.now(two)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [one, two]]
+            [show, demo.slideshow.cursor(), 1]
+            [one, db.schema(), ui.board()]
+            [one, demo.board.label(), "one"]
+            [two, db.schema(), ui.board()]
+            [two, demo.board.label(), "two"]
+        ])
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.slideshow.editor()]
+            [m, ui.morph.value(), show]
+            [m, ui.morph.parent(), b]
+            [m, ui.morph.position(), point(10.0, 10.0)]
+            [m, ui.morph.size(), size(300.0, 220.0)]
+        ])
+        db.datom(ui.view.render(demo.slideshow.editor(), rclause))
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(ui.capture(kinds)), props, ui.section.capture())
+        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
+        // bg, title, controls, add, new, and one row section per slide
+        list.length(7, kids)
+        list.reverse(rev, kids)
+        list.first(row1, rev)
+        ui.section(_, r1kids) = row1
+        list.first(mark1, r1kids)
+        ui.rect(_) = mark1
+        list.at(row0, rev, 1)
+        ui.section(_, r0kids) = row0
+        list.first(name0, r0kids)
+        ui.text(_, "one") = name0
+        // the row click points the cursor and does not navigate
+        test.deliver(m, ui.event.click(point(60.0, 42.0)))
+        db.datom(demo.slideshow.cursor(show, c))
+        test.eq(0, c)
+        test.ok(db.datom(ui.screen.board(s, b)))
+        // the up control on row 1 moves the other slide above the current
+        // one; the current slide shifts down with it, the cursor following
+        test.deliver(m, ui.event.click(point(210.0, 30.0 + 24.0 + 10.0)))
+        test.ok(db.datom(demo.slideshow.slides(show, [two, one])))
+        test.ok(db.datom(demo.slideshow.cursor(show, 1)))
+        // controls mounts a presenter's remote on the presenting screen
+        test.deliver(m, ui.event.click(point(140.0, 15.0), "controls"))
+        remotes = [
+            r
+            for db.datom(r, ui.morph.view(), demo.slideshow.remote())
+            , db.datom(r, ui.morph.parent(), s)
+        ]
+        list.length(1, remotes)
+    end
+)
+
+demo.slideshow.picker.rows(
+    db.id("01a28000-0000-7000-8000-00000000001f")
+    db.doc([
+        text.para([
+            "The existing-board picker's row walk: ",
+            text.code("demo.slideshow.picker.rows(secs, boards, w, y)"),
+            " -- one 14-logical-pixel band per board, its ",
+            text.link(demo.slideshow.board.name()),
+            " at x 10. Row sections capture nothing; the card's spanning capture routes and the handler hit-tests."
+        ])
+    ])
+    db.schema(predicate())
+
+    [secs, boards, w, y]::
+        try boards = []
+        then secs = []
+        else
+            list.cons(boards, b, rest)
+            demo.slideshow.board.name(name, b)
+            sec = ui.section(
+                {
+                    ui.section.position() => point(0.0, y)
+                    ui.section.size() => size(w, 14.0)
+                },
+                [
+                    ui.text(
+                        {
+                            ui.text.position() => point(10.0, 0.0)
+                            ui.text.style() => demo.style.body()
+                        },
+                        name
+                    )
+                ]
+            )
+            demo.slideshow.picker.rows(rest_secs, rest, w, y + 14.0)
+            list.append(secs, [sec], rest_secs)
+        end
+    end
+
+    test()::
+        uuid.now(a)
+        uuid.now(b2)
+        db.transact(_, [
+            [a, db.schema(), ui.board()]
+            [a, demo.board.label(), "one"]
+            [b2, db.schema(), ui.board()]
+            [b2, demo.board.label(), "two"]
+        ])
+        demo.slideshow.picker.rows(rows, [a, b2], 220.0, 4.0)
+        list.length(2, rows)
+        list.first(first, rows)
+        ui.section(_, kids) = first
+        list.first(t, kids)
+        ui.text(_, "one") = t
+    end
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+demo.slideshow.picker(
+    db.id("01a28000-0000-7000-8000-00000000001e")
+    db.doc([
+        text.para([
+            "The add-existing board picker: a regular morph (the ",
+            text.code("demo.create.picker"),
+            " / ",
+            text.code("demo.view.picker"),
+            " pattern) whose value is the deck. The render lists ",
+            text.link(demo.slideshow.available()),
+            " -- labeled boards not already in the deck -- as rows over a card; the whole card captures ",
+            text.code("{pointer.down, click}"),
+            " and the handler hit-tests through ",
+            text.link(demo.slideshow.row_index()),
+            ", closes itself (the stamped morph close) and executes ",
+            text.code("demo.slideshow.add"),
+            " on the picked board. One row click, one close, one add."
+        ])
+    ])
+    db.schema(ui.view())
+    ui.view.of(demo.slideshow())
+
+    ui.view.render(tree, morph)::
+        db.datom(ui.morph.size(morph, size(w, h)))
+        db.datom(ui.morph.value(morph, show))
+        demo.slideshow.available(cands, show)
+        demo.slideshow.picker.rows(rows, cands, w, 4.0)
+        bg = ui.rect({
+            ui.rect.position() => point(0.0, 0.0)
+            ui.rect.size() => size(w, h)
+            ui.rect.style() => ui.style.card()
+        })
+        list.append(kids, [bg], rows)
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
+            },
+            kids
+        )
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.click(point(_, y))
+        then
+            db.datom(ui.morph.value(morph, show))
+            demo.slideshow.available(cands, show)
+            try y < 4.0
+            then ok()
+            else
+                demo.slideshow.row_index(k, y, 4.0, 14.0)
+                list.at(board, cands, k)
+                db.command.execute(_, demo.morph.close(morph))
+                db.command.execute(_, demo.slideshow.add(show, board))
+            end
+        else ok()
+        end
+    end
+
+    test()::
+        test.screen(s, b, 320.0, 260.0)
+        uuid.now(show)
+        uuid.now(decked)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [decked]]
+            [decked, db.schema(), ui.board()]
+            [decked, demo.board.label(), "decked"]
+            [b, demo.board.label(), "home slot"]
+        ])
+        demo.slideshow.available(cands, show)
+        test.fail(list.index(_, decked, cands))
+        list.length(nc, cands)
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.slideshow.picker()]
+            [m, ui.morph.value(), show]
+            [m, ui.morph.parent(), b]
+            [m, ui.morph.position(), point(10.0, 10.0)]
+            [m, ui.morph.size(), size(220.0, 288.0)]
+        ])
+        db.datom(ui.view.render(demo.slideshow.picker(), rclause))
+        apply([tree, m], rclause)
+        ui.section(_, kids) = tree
+        list.length(nk, kids)
+        test.eq(nc + 1, nk)
+    end
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+demo.slideshow.picker.open(
+    db.id("01a28000-0000-7000-8000-000000000020")
+    db.doc([
+        text.para([
+            "Mount the existing-board picker: ",
+            text.code("demo.slideshow.picker.open(anchor, show, menu)"),
+            " finds the anchor's presenting screen (",
+            text.link(ui.screen.of()),
+            ") and asserts the menu morph -- value the deck, view ",
+            text.link(demo.slideshow.picker()),
+            ", parent the screen (the menu rides the chrome layer above the board, the create picker's shape, cascading per open), sized to the roster -- selected, with ",
+            text.code("ui.screen.mode"),
+            " retracted in the same transaction (the handoff: the rows must receive clicks). One stamped command."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), demo.slideshow(), ui.morph()])
+
+    db.command.batch(batch, anchor, show, menu)::
+        ui.screen.of(screen, anchor)
+        try db.datom(ui.screen.origin(screen, point(ox, oy)))
+        then ok()
+        else ox = 0.0
+             oy = 0.0
+        end
+        ns = [
+            1
+            for db.datom(ui.morph.parent(m, screen))
+            , db.datom(ui.morph.view(m, demo.slideshow.picker()))
+        ]
+        k = @list.length(ns)
+        demo.slideshow.available(cands, show)
+        h = 8.0 + 14.0 * @list.length(cands)
+        datoms = [
+            [db.op.assert(), menu, ui.morph.value(), show]
+            [db.op.assert(), menu, ui.morph.view(), demo.slideshow.picker()]
+            [db.op.assert(), menu, ui.morph.parent(), screen]
+            [db.op.assert(), menu, ui.morph.position(), point(ox + 12.0 + 20.0 * k, oy + 12.0 + 20.0 * k)]
+            [db.op.assert(), menu, ui.morph.size(), size(220.0, h)]
+        ]
+        try db.datom(ui.screen.selected(screen, old))
+        then
+            list.append(
+                sel_moves,
+                datoms,
+                [
+                    [db.op.retract(), screen, ui.screen.selected(), old]
+                    [db.op.assert(), screen, ui.screen.selected(), menu]
+                ]
+            )
+        else list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), menu]])
+        end
+        try db.datom(ui.screen.mode(screen, old_mode))
+        then list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
+        else batch = sel_moves
+        end
+    end
+
+    test()::
+        test.screen(s, b, 320.0, 260.0)
+        uuid.now(show)
+        uuid.now(anchor)
+        uuid.now(menu)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [anchor, ui.morph.view(), demo.slideshow.editor()]
+            [anchor, ui.morph.value(), show]
+            [anchor, ui.morph.parent(), b]
+            [anchor, ui.morph.position(), point(16.0, 16.0)]
+            [anchor, ui.morph.size(), size(300.0, 220.0)]
+            [s, ui.screen.mode(), ui.screen.mode.select()]
+        ])
+        db.command.execute(_, demo.slideshow.picker.open(anchor, show, menu))
+        test.ok(db.datom(ui.morph.view(menu, demo.slideshow.picker())))
+        test.ok(db.datom(ui.morph.value(menu, show)))
+        test.ok(db.datom(ui.morph.parent(menu, s)))
+        test.ok(db.datom(ui.morph.position(menu, point(12.0, 12.0))))
+        test.ok(db.datom(ui.screen.selected(s, menu)))
+        test.fail(db.datom(ui.screen.mode(s, _)))
+    end
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157); adr/0156-running-is-derived.md (ADR-0156)
+demo.slideshow.remote(
+    db.id("01a28000-0000-7000-8000-000000000021")
+    db.doc([
+        text.para([
+            "The presenter's remote: a view of a ",
+            text.code("demo.slideshow()"),
+            " value -- three bands, prev - position - next/resume. The middle band is a ",
+            text.link(ui.button.cell()),
+            " whose label is the 1-based readout ",
+            text.code("i + 1 / n"),
+            " over the 0-based cursor (the cell's content, while its fixed tag stays \"resume\"), painted in every state and captureless-disabled exactly when the show is on-deck or the deck is empty, live otherwise; clicking it resumes. So the enabled middle cell IS the \"you have wandered\" alert. Prev disables at i = 0, next at the end; every state is derived per render, never stored. The remote finds the screen through ",
+            text.code("ui.screen.of"),
+            " -- it may be seeded on a board or mounted on the screen, and the structural walk finds the presenting screen either way. A non-palette morph, so it is inert in select mode on any plane: presenting is a browse-mode activity (the spring chord is the escape)."
+        ])
+    ])
+    db.schema(ui.view())
+    ui.view.of(demo.slideshow())
+
+    ui.view.render(tree, morph)::
+        db.datom(ui.morph.size(morph, size(w, h)))
+        db.datom(ui.morph.value(morph, show))
+        demo.slideshow.status(c, n, show)
+        ui.screen.of(s, morph)
+        try demo.slideshow.on_deck(s, show)
+        then ond = ok()
+        else ond = fail()
+        end
+        try n = 0
+        then mid_label = "0 / 0"
+        else
+            i1 = c + 1
+            string.render(is, i1)
+            string.render(ns, n)
+            string.concat(t0, is, " / ")
+            string.concat(mid_label, t0, ns)
+        end
+        try c > 0
+        then
+            ui.button.mini(prev_sec, {
+                ui.button.position() => point(4.0, 4.0)
+                ui.button.width() => 40.0
+                ui.button.events() => ui.capture({ui.event.click()})
+                ui.button.tag() => "prev"
+            }, "prev")
+        else
+            ui.button.mini(prev_sec, {
+                ui.button.position() => point(4.0, 4.0)
+                ui.button.width() => 40.0
+            }, "prev")
+        end
+        try c + 1 < n
+        then
+            ui.button.mini(next_sec, {
+                ui.button.position() => point(102.0, 4.0)
+                ui.button.width() => 40.0
+                ui.button.events() => ui.capture({ui.event.click()})
+                ui.button.tag() => "next"
+            }, "next")
+        else
+            ui.button.mini(next_sec, {
+                ui.button.position() => point(102.0, 4.0)
+                ui.button.width() => 40.0
+            }, "next")
+        end
+        try n = 0
+        then mid_on = fail()
+        else
+            try ond = ok()
+            then mid_on = fail()
+            else mid_on = ok()
+            end
+        end
+        try mid_on = ok()
+        then
+            ui.button.cell(mid_sec, {
+                ui.button.position() => point(48.0, 4.0)
+                ui.button.width() => 50.0
+                ui.button.events() => ui.capture({ui.event.click()})
+                ui.button.tag() => "resume"
+            }, mid_label)
+        else
+            ui.button.cell(mid_sec, {
+                ui.button.position() => point(48.0, 4.0)
+                ui.button.width() => 50.0
+                ui.button.tag() => "resume"
+            }, mid_label)
+        end
+        bg = ui.rect({
+            ui.rect.position() => point(0.0, 0.0)
+            ui.rect.size() => size(w, h)
+            ui.rect.style() => demo.style.card()
+        })
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                // the authoring rule: capture the press as well as the
+                // click, so the root wins the grab and the click commits
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
+            },
+            [bg, prev_sec, mid_sec, next_sec]
+        )
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.click(_, "prev")
+        then
+            db.datom(ui.morph.value(morph, show))
+            ui.screen.of(s, morph)
+            db.command.execute(_, demo.slideshow.prev(s, show))
+        else
+            try event = ui.event.click(_, "next")
+            then
+                db.datom(ui.morph.value(morph, show))
+                ui.screen.of(s, morph)
+                db.command.execute(_, demo.slideshow.next(s, show))
+            else
+                try event = ui.event.click(_, "resume")
+                then
+                    db.datom(ui.morph.value(morph, show))
+                    ui.screen.of(s, morph)
+                    db.command.execute(_, demo.slideshow.resume(s, show))
+                else ok()
+                end
+            end
+        end
+    end
+
+    test()::
+        test.screen(s, b, 480.0, 408.0)
+        uuid.now(show)
+        uuid.now(one)
+        uuid.now(two)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [show, demo.slideshow.slides(), [one, two]]
+        ])
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.slideshow.remote()]
+            [m, ui.morph.value(), show]
+            [m, ui.morph.parent(), s]
+            [m, ui.morph.position(), point(8.0, 320.0)]
+            [m, ui.morph.size(), size(146.0, 26.0)]
+        ])
+        // off-deck: the middle band is live, the readout reads 1 / 2, and
+        // the band is a cell (the square chrome, content apart from tag)
+        db.datom(ui.view.render(demo.slideshow.remote(), rclause))
+        apply([tree, m], rclause)
+        ui.section(_, kids) = tree
+        list.length(4, kids)
+        list.at(mid, kids, 2)
+        ui.section(mprops, mkids) = mid
+        test.ok(map.get(ok(_), mprops, ui.section.capture()))
+        map.get(ok("resume"), mprops, ui.section.tag())
+        mkids = [mid_rect, mtext]
+        ui.rect(mrprops) = mid_rect
+        map.get(ok(ui.button.cell.style()), mrprops, ui.rect.style())
+        ui.text(_, mlbl) = mtext
+        test.eq("1 / 2", mlbl)
+        // the next control commits both the screen and the cursor, through
+        // the live handle
+        test.deliver(m, ui.event.click(point(122.0, 13.0), "next"))
+        test.ok(db.datom(ui.screen.board(s, two)))
+        test.ok(db.datom(demo.slideshow.cursor(show, 1)))
+        // on-deck now: the middle band is a readout first -- still painted,
+        // captureless -- and the end-of-deck next is dead
+        apply([tree2, m], rclause)
+        ui.section(_, kids2) = tree2
+        list.length(4, kids2)
+        list.at(mid2, kids2, 2)
+        ui.section(m2props, m2kids) = mid2
+        test.fail(map.get(ok(_), m2props, ui.section.capture()))
+        list.rest(m2tail, m2kids)
+        list.first(m2text, m2tail)
+        ui.text(_, mlbl2) = m2text
+        test.eq("2 / 2", mlbl2)
+        test.fail(test.deliver(m, ui.event.click(point(122.0, 13.0), "next")))
+        test.ok(db.datom(ui.screen.board(s, two)))
+        // the middle resumes: off-deck navigation, then the live middle
+        db.command.execute(_, ui.screen.navigate(s, b, {}))
+        test.deliver(m, ui.event.click(point(73.0, 13.0), "resume"))
+        test.ok(db.datom(ui.screen.board(s, two)))
+        test.ok(db.datom(demo.slideshow.cursor(show, 1)))
+    end
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+demo.slideshow.remote.open(
+    db.id("01a28000-0000-7000-8000-000000000028")
+    db.doc([
+        text.para([
+            "Mount the presenter's remote: ",
+            text.code("demo.slideshow.remote.open(screen, show, remote)"),
+            " -- the editor's controls button's command. One stamped transaction asserts the remote morph (value the deck, view ",
+            text.link(demo.slideshow.remote()),
+            ", parent the presenting screen, the bottom-left strip position cascaded per remote already on the screen, size 146 x 26) and selects it, retracting ",
+            text.code("ui.screen.mode"),
+            " in the same transaction (the create mount's handoff: a remote made in select mode is otherwise inert). Mounting on the screen is what makes it survive board switches; the seeded remote instead sits on the deck's own board and the presenter copies it screen-ward (",
+            text.link(demo.morph.copy()),
+            ") when presenting."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), demo.slideshow(), ui.morph()])
+
+    db.command.batch(batch, screen, show, remote)::
+        ns = [
+            1
+            for db.datom(ui.morph.parent(m, screen))
+            , db.datom(ui.morph.view(m, demo.slideshow.remote()))
+        ]
+        k = @list.length(ns)
+        datoms = [
+            [db.op.assert(), remote, ui.morph.value(), show]
+            [db.op.assert(), remote, ui.morph.view(), demo.slideshow.remote()]
+            [db.op.assert(), remote, ui.morph.parent(), screen]
+            [db.op.assert(), remote, ui.morph.position(), point(8.0 + 20.0 * k, 320.0 - 20.0 * k)]
+            [db.op.assert(), remote, ui.morph.size(), size(146.0, 26.0)]
+        ]
+        try db.datom(ui.screen.selected(screen, old))
+        then
+            list.append(
+                sel_moves,
+                datoms,
+                [
+                    [db.op.retract(), screen, ui.screen.selected(), old]
+                    [db.op.assert(), screen, ui.screen.selected(), remote]
+                ]
+            )
+        else list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), remote]])
+        end
+        try db.datom(ui.screen.mode(screen, old_mode))
+        then list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
+        else batch = sel_moves
+        end
+    end
+
+    test()::
+        test.screen(s, b, 480.0, 354.0)
+        uuid.now(show)
+        uuid.now(anchor)
+        uuid.now(remote)
+        db.transact(_, [
+            [show, db.schema(), demo.slideshow()]
+            [anchor, ui.morph.view(), demo.slideshow.editor()]
+            [anchor, ui.morph.value(), show]
+            [anchor, ui.morph.parent(), b]
+            [s, ui.screen.mode(), ui.screen.mode.select()]
+        ])
+        db.command.execute(_, demo.slideshow.remote.open(s, show, remote))
+        test.ok(db.datom(ui.morph.view(remote, demo.slideshow.remote())))
+        test.ok(db.datom(ui.morph.value(remote, show)))
+        test.ok(db.datom(ui.morph.parent(remote, s)))
+        test.ok(db.datom(ui.morph.position(remote, point(8.0, 320.0))))
+        test.ok(db.datom(ui.morph.size(remote, size(146.0, 26.0))))
+        test.ok(db.datom(ui.screen.selected(s, remote)))
+        test.fail(db.datom(ui.screen.mode(s, _)))
+        // a second mount cascades
+        uuid.now(remote2)
+        db.command.execute(_, demo.slideshow.remote.open(s, show, remote2))
+        test.ok(db.datom(ui.morph.position(remote2, point(28.0, 300.0))))
+    end
+)
+
+// -- The seeded deck and its surfaces. ------------------------------------
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+demo.slideshow.deck(
+    db.id("01a28000-0000-7000-8000-000000000022")
+    db.doc([
+        text.para([
+            "The demo's deck: three real boards as the seeded show (the first try-out has content), cursor on the first. The screen boots on the home board, so the remote starts off-deck with its middle control live."
+        ])
+    ])
+    db.schema(demo.slideshow())
+    demo.slideshow.slides([
+        demo.board.text()
+        demo.board.graphics()
+        demo.board.gallery.doc()
+    ])
+    demo.slideshow.cursor(0)
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+demo.board.slideshow(
+    db.id("01a28000-0000-7000-8000-000000000023")
+    db.schema(ui.board())
+    demo.board.label("slideshow")
+    test.screenshot("docs/screenshots/demo.board.slideshow.png")
+)
+
+demo.morph.slideshow.editor(
+    db.id("01a28000-0000-7000-8000-000000000024")
+    db.doc([
+        text.para([
+            "The deck editor, seeded on the slideshow board: a ",
+            text.link(demo.slideshow.editor()),
+            " morph of the deck. Rows click the cursor (no navigation), the controls reorder, add opens the picker, new mints a board."
+        ])
+    ])
+    db.schema(ui.morph())
+    ui.morph.view(demo.slideshow.editor())
+    ui.morph.value(demo.slideshow.deck())
+    ui.morph.position(point(16.0, 16.0))
+    ui.morph.size(size(300.0, 220.0))
+    ui.morph.parent(demo.board.slideshow())
+)
+
+demo.morph.home.link.slideshow(
+    db.id("01a28000-0000-7000-8000-000000000027")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(528.0, 288.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.slideshow(), {}))
+    db.command.label("slideshow")
+)
+
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+demo.morph.slideshow.remote(
+    db.id("01a28000-0000-7000-8000-000000000025")
+    db.doc([
+        text.para([
+            "The presenter's remote, seeded on the deck's own board below the editor -- a regular board morph, not root chrome, so the board golden depicts it and the deck's surfaces stay one board. To present, the editor's ",
+            text.code("controls"),
+            " button mounts a screen-parented remote (",
+            text.link(demo.slideshow.remote.open()),
+            "), or the seeded one is copied screen-ward with ",
+            text.link(demo.morph.copy()),
+            " -- the screen-parented copy survives board switches. The view is inert in select mode wherever it sits, because select mode masks view-bound delivery for every non-palette morph."
+        ])
+    ])
+    db.schema(ui.morph())
+    ui.morph.view(demo.slideshow.remote())
+    ui.morph.value(demo.slideshow.deck())
+    ui.morph.position(point(16.0, 248.0))
+    ui.morph.size(size(146.0, 26.0))
+    ui.morph.parent(demo.board.slideshow())
+)
+
