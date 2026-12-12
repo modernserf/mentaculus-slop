@@ -261,6 +261,7 @@ Cross-cutting docs:
 - [0144 — The view inspector clause — `ui.view.inspector`/`ui.view.inspector_handle` the trait's fourth and fifth clauses, extension-local coordinates, the dispatch fallback, the select-mode liveness argument, the ADR-0080 boundary restated](adr/0144-the-view-inspector-clause.md)
 - [0145 — The pane extension — the tall morph and the short background, EXT 128, the seed-time growth and the viewport amendment to ADR-0083, the ADR-0057 dither acceptance, the no-resize-machinery stance](adr/0145-the-pane-extension.md)
 - [0146 — The db.command editor — the label field and the style picker, the buffer on the edited morph, `db.command.edit`/`submit` and the declaration-guarded `ui.view.param.set`](adr/0146-the-db-command-editor.md)
+- [0154 — The grouping paren — `( expr )` in operand position, and the box-head carve-out decided by line and paren shape: a newline before the operator is the item signal, on the same line an argument list is the item and a single closing expression continues infix; operand-start and item-start heads unchanged](adr/0154-the-grouping-paren.md)
 
 ## Open Questions
 

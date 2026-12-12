@@ -197,12 +197,13 @@ impl Parser {
         matches!(self.peek_soft(), Some(t) if t.ty == TokType::Operator && t.text == text)
     }
 
-    /// The documented box-head carve-out (language.md, splat note), made
-    /// load-bearing by the operator entities (ADR-0024): an operator followed
-    /// (across separators) by `(` is always the operator-as-box-head form —
-    /// never an infix continuation. The infix ladders consult this so a
-    /// complete expression ends before an operator-headed item
-    /// (`x = 1` then `+(sum, 2, 3)` is two predicates, not `x = 1 + (...)`).
+    /// The box-head carve-out's lookahead: an operator followed (across
+    /// separators) by `(`. At item and operand start — where nothing precedes
+    /// — this is unconditionally the operator-as-box-head form (ADR-0024's
+    /// entries, the data spellings `+(1, 2)` and `-(x)`, `@ (x)` a box not a
+    /// splat). After a complete expression the infix ladders refine it with
+    /// [`Self::peek_op_paren_box_head`] — the paren's shape decides
+    /// (ADR-0154).
     fn peek_op_then_paren(&self) -> bool {
         let mut i = self.pos;
         while matches!(self.toks.get(i).map(|t| t.ty), Some(TokType::Separator)) {
@@ -218,6 +219,62 @@ impl Parser {
         matches!(self.toks.get(i).map(|t| t.ty), Some(TokType::OpenParen))
     }
 
+    /// The grouped-operand refinement of [`Self::peek_op_then_paren`]
+    /// (ADR-0154): after a complete expression, the operator + `(` ahead is
+    /// decided in two steps. A newline between the expression and the
+    /// operator is the statement-item signal — the box-head form
+    /// unconditionally (`x = 1` then `+(sum, 2, 3)` is two predicates; the
+    /// operator-entry sequence `<(db.doc("lt"))\n>=(db.doc("ge"))` stays two
+    /// entries — the ADR-0024 discipline). On the same line the paren's
+    /// shape decides: speculatively parse the body as one expression — a
+    /// single expression closing with `)` is a grouped operand and the
+    /// infix ladder continues (`a + (b * c)` is one predicate); a top-level
+    /// comma inside the parens, an empty body, a non-expression, or an
+    /// unclosed paren is an argument list and the item ends (the juxtaposed
+    /// `x = 1 +(sum, 2, 3)` spelling, as before). The speculation rolls
+    /// back position and any errors it recorded; the caller re-parses
+    /// whatever it chose.
+    fn peek_op_paren_box_head(&mut self) -> bool {
+        if !self.peek_op_then_paren() {
+            return false;
+        }
+        // Walk the separator run(s) between the completed expression and the
+        // operator: a newline anywhere in them puts the operator on its own
+        // line — the next item, unconditionally.
+        let mut i = self.pos;
+        let mut newline = false;
+        while matches!(self.toks.get(i).map(|t| t.ty), Some(TokType::Separator)) {
+            newline |= self.toks[i].text.contains('\n');
+            i += 1;
+        }
+        if newline {
+            return true;
+        }
+        let saved = self.pos;
+        let saved_errors = self.errors.len();
+        let mut box_head = true;
+        self.skip_separators();
+        if matches!(
+            self.toks.get(self.pos).map(|t| t.ty),
+            Some(TokType::Operator)
+        ) {
+            self.pos += 1;
+            self.skip_separators();
+            if matches!(
+                self.toks.get(self.pos).map(|t| t.ty),
+                Some(TokType::OpenParen)
+            ) {
+                self.pos += 1;
+                let operand = self.parse_cmp();
+                box_head = !(operand.is_some()
+                    && matches!(self.peek_nosep().map(|t| t.ty), Some(TokType::CloseParen)));
+            }
+        }
+        self.pos = saved;
+        self.errors.truncate(saved_errors);
+        box_head
+    }
+
     fn parse_cmp(&mut self) -> Option<Spanned<Ast>> {
         let lhs = self.parse_add()?;
         let comp = ["=", "==", "<", ">", "<=", ">=", "!="];
@@ -225,8 +282,10 @@ impl Parser {
         if !has_op {
             return Some(lhs);
         }
-        // `=(`, `<(`, ... — the operator heads the next item; end this one
-        if self.peek_op_then_paren() {
+        // `=(arg, list)`, `<(`, ... — an argument-list paren: the operator
+        // heads the next item; end this one (ADR-0154). A grouped operand —
+        // `a = (b)`, `a == (b == c)` — is infix and continues below.
+        if self.peek_op_paren_box_head() {
             return Some(lhs);
         }
         let op = match self.peek_soft() {
@@ -236,9 +295,9 @@ impl Parser {
         self.bump();
         let rhs = self.parse_add()?;
         // comparisons are mutually non-associative: `a = b = c` is an error
-        // — but an operator headed by a box (`==(...)`) is the next ITEM,
-        // not a chain (the peek_op_then_paren carve-out, same as above)
-        if !self.peek_op_then_paren()
+        // — but an operator headed by an argument list (`==(a, b)`) is the
+        // next ITEM, not a chain (the ADR-0154 shape check, same as above)
+        if !self.peek_op_paren_box_head()
             && matches!(self.peek_soft(), Some(t) if t.ty == TokType::Operator && comp.contains(&t.text.as_str()))
         {
             let span = self.peek_soft().unwrap().span;
@@ -268,8 +327,9 @@ impl Parser {
             } else {
                 break;
             };
-            // `+(`, `-(` — box-head form, not infix continuation
-            if self.peek_op_then_paren() {
+            // `+(arg, list)` — box-head form, not infix continuation;
+            // `+(grouped operand)` — infix continues (ADR-0154)
+            if self.peek_op_paren_box_head() {
                 break;
             }
             self.bump();
@@ -300,8 +360,9 @@ impl Parser {
             } else {
                 break;
             };
-            // `*(`, `/(` — box-head form, not infix continuation
-            if self.peek_op_then_paren() {
+            // `*(arg, list)` — box-head form, not infix continuation;
+            // `*(grouped operand)` — infix continues (ADR-0154)
+            if self.peek_op_paren_box_head() {
                 break;
             }
             self.bump();
@@ -516,6 +577,38 @@ impl Parser {
                     None
                 }
             }
+            TokType::OpenParen => {
+                // ADR-0154: the grouped operand — `( expr )`, exactly one
+                // expression. The call and box-head parens route through
+                // finish_ident and the Operator arm before reaching here, so
+                // this `(` is always a grouping. `(a, b)` is an error (no
+                // tuples — collections go in `[..]` / `{..}`); so is `()`
+                // (no unit value — the operator-as-value box is `+()`,
+                // spelled with its operator head). Unclosed parens classify
+                // incomplete (expect's exhaustion form, ADR-0063 decision
+                // 4). The `(` is already consumed by parse_primary's bump,
+                // so the body parses in place — parse_paren_items' shape
+                // minus its opening expect.
+                self.skip_separators();
+                let mut items = self.parse_seq(&[TokType::CloseParen]);
+                self.expect(TokType::CloseParen, "')'")?;
+                if items.len() != 1 {
+                    self.error(
+                        tok.span,
+                        "grouping parens hold a single expression — `(a, b)` is not a value in this language",
+                    );
+                    return None;
+                }
+                let only = items.pop().unwrap();
+                let end = self.last_span_end();
+                Some(Spanned {
+                    node: only.node,
+                    span: Span {
+                        start: tok.span.start,
+                        end,
+                    },
+                })
+            }
             TokType::OpenBracket => self.parse_bracket(),
             TokType::OpenBrace => self.parse_brace(),
             t => {
@@ -638,7 +731,12 @@ impl Parser {
     /// name — so keywords and non-charset names flow through unchanged
     /// (ADR-0030(7)).
     fn finish_ident(&mut self, head_tok: Tok) -> Option<Spanned<Ast>> {
-        if matches!(self.peek_nosep().map(|t| t.ty), Some(TokType::OpenParen)) {
+        // The call-paren lookahead is comma-hard (peek_soft): `foo(a, (b))`
+        // is two arguments — the second the grouped value `b` — never a call
+        // `a(b)` reached across the comma (ADR-0154; the pre-shape-check
+        // lookahead crossed it, silently folding the next argument into the
+        // call). Newlines stay soft, as the ladders' operator lookahead does.
+        if matches!(self.peek_soft(), Some(t) if t.ty == TokType::OpenParen) {
             let params = self.parse_paren_items()?;
             if self.eat_after_separators(TokType::ColonColon) {
                 let body = self.parse_clause_body();
@@ -1527,6 +1625,17 @@ mod operator_item_tests {
             .len()
     }
 
+    fn ok(src: &str) -> Vec<Spanned<Ast>> {
+        parse_top(src).unwrap_or_else(|e| panic!("unexpected parse errors: {e:?}"))
+    }
+
+    fn err(src: &str) -> Vec<ParseError> {
+        match parse_top(src) {
+            Ok(ast) => panic!("expected parse errors, got {ast:?}"),
+            Err(e) => e,
+        }
+    }
+
     /// ADR-0024: every operator symbol heads an entry-shaped item
     /// (glossary entries are such items).
     #[test]
@@ -1561,8 +1670,12 @@ mod operator_item_tests {
         assert_eq!(count("x = 1\n+(sum, 2, 3)"), 2);
         assert_eq!(count("foo(a)\n=(b, c)"), 2);
         assert_eq!(count("foo(a), +(b, c)"), 2);
-        let out = fmt("x = 1\n-(x)");
-        assert!(out.contains("PrefixOp") || out.contains("Box"), "{out}");
+        // ADR-0154: the comma-less single-expression paren after a complete
+        // expression is a grouped operand on the SAME line — `x = 1\n-(x)`
+        // keeps its newline, so the operator heads the next item (the
+        // argument-list shape decides the same way: both are `BinaryOp; Box`)
+        assert_eq!(fmt("x = 1\n-(x)"), "BinaryOp; Box");
+        assert_eq!(fmt("x = 1\n-(x, y)"), "BinaryOp; Box");
         // without a paren, infix continuation across the newline wins —
         // `foo() - x` as one expression, consistent with `a +\nb`
         let out = fmt("foo()\n-x");
@@ -1577,6 +1690,67 @@ mod operator_item_tests {
         // `a =\nb = c` is the documented parse error (pinned in mod tests)
         let out = fmt("a =\nb");
         assert_eq!(out, "BinaryOp");
+    }
+
+    /// ADR-0154: the grouped paren and the paren-shape carve-out. After a
+    /// complete expression the paren's shape decides — an argument list (a
+    /// top-level comma, an empty body, a non-expression, an unclosed paren)
+    /// ends the item; a single closing expression is a grouped operand and
+    /// infix continues. Item-start and operand-start heads are unchanged.
+    #[test]
+    fn grouped_paren_and_the_shape_decided_carve_out() {
+        // the report's case: one predicate, infix over a grouped operand
+        assert_eq!(fmt("a + (b * c)"), "BinaryOp");
+        assert_eq!(count("a + (b * c)"), 1);
+        // grouping nests; `=` never becomes a box head mid-expression
+        assert_eq!(fmt("x = (1 + 2) * 3"), "BinaryOp");
+        assert_eq!(count("x = (1 + 2) * 3"), 1);
+        // a parenthesized comparison is a grouped operand, not a box head
+        assert_eq!(fmt("a == (b == c)"), "BinaryOp");
+        // argument slots group too — `(b)` is the value `b`, not a call a(b)
+        let ast = ok("foo(a, (b))");
+        let Ast::Box { items, .. } = &ast[0].node else {
+            panic!("expected Box, got {:?}", ast[0].node)
+        };
+        assert_eq!(items.len(), 2);
+        // multiline and soft-wrapped infix over parens stay one predicate
+        // — the operator on the expression's line, the shape check decides
+        assert_eq!(fmt("x = 1 +\n(b * c)"), "BinaryOp");
+        assert_eq!(fmt("a + (b\n+ c)"), "BinaryOp");
+        // an operator starting the NEXT line is the item signal — the
+        // box-head form, parens' contents aside (the soft-wrapped spelling
+        // wraps the operator onto the previous line instead)
+        assert_eq!(fmt("x = a\n+ (b * c)"), "BinaryOp; Box");
+        // the operator-entry sequence stays entries (the infra() shape —
+        // the shape-only probe fused these into one comparison)
+        assert_eq!(count("<(db.doc(\"lt\"))\n>=(db.doc(\"ge\"))"), 2);
+        // same-line juxtaposition defers to the paren's shape: single
+        // expression → infix; argument list → the next item, as before
+        assert_eq!(fmt("x = 1 -(x)"), "BinaryOp");
+        assert_eq!(fmt("x = 1 +(sum, 2, 3)"), "BinaryOp; Box");
+        // the argument-list shape still ends the item (ADR-0024 preserved)
+        assert_eq!(count("x = 1\n+(sum, 2, 3)"), 2);
+        assert_eq!(count("foo(a)\n=(b, c)"), 2);
+        assert_eq!(count("foo(a), +(b, c)"), 2);
+        // the empty slot list is the operator-as-value item, not a grouping
+        assert_eq!(fmt("x = 1\n+()"), "BinaryOp; Box");
+        // operand-start operator parens keep the box reading (round-trip:
+        // the printer's only spelling for a single-slot operator box). The
+        // box nests under the comparison — `=` is not itself paren-followed.
+        let ast = ok("x = -(y)");
+        let Ast::BinaryOp { rhs, .. } = &ast[0].node else {
+            panic!("expected BinaryOp, got {:?}", ast[0].node)
+        };
+        assert_eq!(rhs.node.kind(), "Box");
+        assert_eq!(fmt("x = +(1, 2)"), "BinaryOp");
+        assert_eq!(fmt("foo(y, -(x))"), "Box");
+        // `(a, b)` is an error (no tuples); `()` too (no unit value) — where
+        // the paren reaches the grouped arm; after an operator the shape
+        // check classifies the same spellings an argument list instead
+        assert!(!err("foo((a, b))")[0].incomplete);
+        assert!(!err("foo(())")[0].incomplete);
+        // unclosed grouping classifies incomplete (ADR-0063 decision 4)
+        assert!(err("x = (1 + 2")[0].incomplete);
     }
 }
 
@@ -1612,6 +1786,7 @@ mod classification_tests {
         incomplete("foo(1,");
         incomplete("[1, 2");
         incomplete("{a => 1");
+        incomplete("x = (1 + 2");
         // Unterminated string — the lexer's exhaustion case.
         incomplete("s = \"hi");
         incomplete("`end");
@@ -1639,5 +1814,19 @@ mod classification_tests {
         assert!(parse_top("s = \"hi\"").is_ok());
         assert!(parse_top("p:: foo(x) end").is_ok());
         assert!(parse_top("try foo(x) and ok() end").is_ok());
+    }
+}
+
+#[cfg(test)]
+mod probe_tmp2 {
+    use super::*;
+    #[test]
+    fn probe() {
+        for src in ["foo(a, (b))", "foo((b))"] {
+            match parse_top(src) {
+                Ok(ast) => println!("{src:?} =>\n{ast:#?}"),
+                Err(e) => println!("{src:?} => ERR {e:?}"),
+            }
+        }
     }
 }

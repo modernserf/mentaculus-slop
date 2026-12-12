@@ -18,6 +18,9 @@ Forces:
 ## Decision
 
 1. **Operator symbols are db.ident strings.** The fixed set (`=` `!=` `<` `>` `<=` `>=` `+` `-` `*` `/`) joins `@` as database entities. Symbols are valid `db.ident` _values_ but are not writable as bare source identifiers: an operator token outside box-head position is an operator (ADR-0012's permissive prefix rule), so using an operator and referring to one never collide. Identity is `uuid_v5(MENTACULUS_NS, symbol)` — the same derivation as any name, so loader-minted ids agree with `idents::id` by construction.
+
+   > **Amendment (2026-12-12, [ADR-0154](0154-the-grouping-paren.md)):** the box-head carve-out this decision rides is now decided by line and paren shape after a complete expression — a newline before the operator is the item signal (so the single-argument entries here, `>=(db.doc("ge"))` and friends, sequence as separate items); on the same line an argument list is the item and a single closing expression is a grouped operand continuing infix. Item-start and operand-start heads are unchanged.
+
 2. **Each operator has a glossary entity**: `db.doc` + `db.schema(predicate())` + `test()` attrs whose assertions are written in infix form (the glossary test runner executes them). No defining clauses — see forces.
 3. **`+()` is the operator-as-value.** The bare-id box rule gives the value reference form: `apply([sum, 2, 3], +())` ≡ `+(sum, 2, 3)`. Database lookup by the symbol string is the other route. No new syntax.
 4. **One `-` entity, overloaded by arity** (the `ok`/`fail` precedent): binary subtraction and unary prefix share it. Unary minus folds numeric literals at parse; a prefix `-(x)` over a non-literal is ordinary box data, and calling it dispatch-misses (no unary builtin — pinned by ADR-0022).

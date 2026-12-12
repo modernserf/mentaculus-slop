@@ -43,6 +43,8 @@ Comparison operators are two-argument predicates: `x < y` ≡ `<(x, y)` — the 
 
 **Prefix position stays permissive.** The front end accepts any operator in prefix position (`a + *b` parses as `a + PrefixOp("*", b)`); an operator followed (across separators) by `(` parses as a box literal instead — the box-head carve-out documented in language.md's splat note. The evaluator rejects nonexistent operator boxes. Semantic validity of operator heads is not the concrete-syntax layer's job.
 
+> **Amendment (2026-12-12, [ADR-0154](0154-the-grouping-paren.md)):** the carve-out's after-a-complete-expression half is decided by line and paren shape — a newline before the operator is the item signal (box-head, unconditionally); on the same line an argument list is the item and a single closing expression is a grouped operand continuing infix. Item-start and operand-start heads — the data spellings `+(1, 2)` and `-(x)` included — are unchanged, and grouped parens `( expr )` are grammar.
+
 ## Consequences
 
 - **No user-definable infix, ever, without revisiting this ADR.** The infix set above is closed; new operators require an ADR and a parser change.
