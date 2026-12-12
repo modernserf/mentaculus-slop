@@ -32,3 +32,4 @@ DESIGN.md; rows here only reserve numbers.
 | 0141-0143 | drop-targets | 2026-12-11 |
 | 0144-0146 | inspector-sections | 2026-12-11 |
 | 0147-0150 | inspector-layout | 2026-12-12 |
+| 0155-0158 | slideshow | 2026-12-12 |
