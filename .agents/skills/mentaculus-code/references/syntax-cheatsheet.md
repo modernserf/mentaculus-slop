@@ -41,7 +41,7 @@ Distilled from `docs/language.md` (authoritative), `docs/database.md`, `docs/std
 - Unary `-` folds into numeric literals; over a non-literal it hoists `-(out, x)`.
 - Operator-as-value: `+()` is the `+` entity as a value — `apply([sum, 2, 3], +())`.
 - An operator followed (across separators) by `(` is always the box-head form — `x = 1` then `+(sum, 2, 3)` is two predicates, not one.
-- **Splat** `@`: `foo(1, @bar(3, 4))` is exactly `bar(out, 3, 4)` then `foo(1, 2, out)` with a fresh var. Freely backtracking; a splat over a non-call fails the load. Whitespace never disambiguates — `@ (x)` is a box.
+- **Splat** `@`: `foo(1, @bar(3, 4))` is exactly `bar(out, 3, 4)` then `foo(1, 2, out)` with a fresh var. Freely backtracking; a splat over a non-call fails the load. Whitespace never disambiguates — `@ (x)` is a box. When to splat is house style — see Splat idiom below.
 
 ## Clauses and patterns
 
@@ -69,6 +69,18 @@ Distilled from `docs/language.md` (authoritative), `docs/database.md`, `docs/std
 - Clause-valued arguments in **tail position**: `list.collect(list, predicate)`, `apply([args], predicate)`.
 - Partial application applies to the left.
 - Multi-mode clauses put the most-constructed value first: `box(constructed, foo(), [1, 2, 3])` builds, `box(foo(1, 2, 3), tag, list)` destructures.
+
+## Splat idiom (ADR-0117)
+
+- Default to splatting a bind-once-read-once output that only renames its value: `list.length(n, xs)` … `h = 8.0 + 14.0 * n` → `h = 8.0 + 14.0 * @list.length(xs)`. The test is the name: a name that only renames the value (`snap`, `nv1`, `vstr`) is plumbing — the splat reads as the dataflow it is.
+- String/render chains collapse into their consumer's arguments: `string.concat(msg, "not found: ", @string.display(v))`.
+- Assert values with the splat, not a named intermediate: `test.eq(3, @list.length(derived))` — `test.eq`'s slots are value slots, so the hoist is exact.
+- Assert possibly-failing producers with the pattern in the output slot instead: `test.ok(bitmap.get(1, bmp, 2, 1))` — the pattern unifies the read against the expected value inside the wrapped predicate, so absence surfaces as the wrapper's report, not a silent clause failure.
+- **Splat only output-first producers** — the fresh var lands in the head slot. Value-last / multi-mode predicates splat wrong: `@db.datom(m, a)` desugars to `db.datom(out, m, a)` with the fresh var in the entity slot; the engine throws, the read is silently lost, and the text looks plausible. Same for `box` in reading mode and every pattern-ordered producer.
+- **Never splat inside `test.ok`/`test.fail`** — the wrappers take the wrapped call form; a splat hands them a non-clause value and demotes the assertion report to a silent clause failure.
+- Keep the named binding when the name carries meaning (readability beats the census), when producer and read sit under different conditionality (a `try` branch guards the producer — the splat hoists it out of the branch that guards it), when two counts or measures are compared (`nh = nv`), for option-unwrap two-steps (the splat lifts the whole option value; the unwrap is a second step no syntax removes), and for clause-head slots and render-tree items.
+- Multi-solution producers splat identically — the rewrite is freely backtracking, semantics-preserving by construction (ADR-0013).
+- This is house style going forward: new corpus code arrives in the converted shapes; the kept classes are recorded exceptions, not debts.
 
 ## DB notation and glossary entries
 
@@ -131,6 +143,7 @@ House style in `docs/glossary.mnt`: 4-space indentation for items; blank lines b
   - `test.ok(pred)` — succeeds iff the wrapped predicate has at least one solution.
   - `test.fail(pred)` — succeeds iff it has zero solutions (reports the count otherwise).
   - `test.eq(expected, received)` — unification.
+  - Possibly-failing producers assert with the pattern in the output slot — `test.ok(bitmap.get(1, bmp, 2, 1))`, `test.ok(db.datom(m, attr, lit))`, `test.fail(db.datom(m, attr, _))` — never a splat (see Splat idiom).
 - All three throw a `report` value on assertion failure; a throw **inside** the wrapped predicate propagates as-is — an error, not an assertion failure. The wrapped predicate may be a call form, an inline clause literal, or a variable carrying either.
 - Runtime counterpart: `expect.eq` (see `docs/stdlib.md`). Input slots of stdlib predicates are strict — a wrong-type operand throws `db.error.type_mismatch`; absence, emptiness, and out-of-bounds **fail** (zero solutions), never throw.
 - `cargo test` is the gate: `parses_db_notation_examples` and `parses_language_doc_examples` keep doc examples parsing; `glossary_test_attrs_pass` runs every glossary `test()` attr; terminology and open-question sync tests keep the docs coherent. Unknown idents in a `.mnt` file fail the load — define entities before referencing them.
@@ -144,5 +157,7 @@ House style in `docs/glossary.mnt`: 4-space indentation for items; blank lines b
 - No cut exists — the soft cut is `try/then/else`; every try solution flows through then.
 - An operator followed by `(` is the box-head form, even after a complete expression.
 - A splat over a non-call fails the load; a bare `try B1 end` is a parse error.
+- A splat's producer must bind through its head slot — `@db.datom(m, a)` puts the fresh var in the entity slot (value-last producer), throwing confusingly while the text looks plausible.
+- Never splat inside `test.ok`/`test.fail` — a splat demotes the assertion report to a silent clause failure; use the pattern-in-output form.
 - Comprehension binding slots are clause-local — a comprehension's `x` never co-refers with an outer `x` (but other free names capture lexically).
 - `test.ok`/`test.fail` render the wrapped predicate into their failure report — a predicate failing unproducibly (a non-ground map payload) makes the report itself fail silently; pin those with a try/then/else over the goal instead.

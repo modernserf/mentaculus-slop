@@ -17,6 +17,7 @@ Mentaculus is a Prolog-inspired language: immutable values, unification, predica
 ## Conventions that trip up newcomers
 
 - **Argument order is output/subject first, inputs after** (`add(sum, a, b)` mirrors `sum = a + b`); clause-valued arguments go in tail position (ADR-0006).
+- **Prefer the splat for bind-once-read-once outputs** — `test.eq(3, @list.length(derived))` — but only output-first producers, and never inside `test.ok`/`test.fail` (ADR-0117).
 - **Fail vs throw**: absence and ordinary non-match are failure (zero solutions, consumed by control flow — never a throw); throws are for abnormal conditions and propagate as cancellation.
 - **`=` is unification** (exact value equality), `==` is IEEE numeric equality; comparisons are mutually non-associative — `a = b = c` is a parse error.
 - **Parens make the box**: `foo` is a variable, `foo()` is a box. `a-b` lexes as subtraction — stropping (backticks) reaches names outside the bare charset.
