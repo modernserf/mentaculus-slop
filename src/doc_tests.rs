@@ -1337,7 +1337,7 @@ fn glossary_entry_count() {
         .unwrap_or_else(|e| panic!("glossary.mnt failed to parse: {e:?}"));
     assert_eq!(
         entries.len(),
-        574,
+        582,
         "glossary entry count changed; update this test deliberately"
     );
 }

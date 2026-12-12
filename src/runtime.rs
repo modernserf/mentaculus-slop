@@ -4806,11 +4806,11 @@ mod tests {
         let delivered = d
             .deliver(&Event {
                 section: plane,
-                kind: EventKind::Scrolled(render::Point::new(156.0, 100.0)),
+                kind: EventKind::Scrolled(render::Point::new(156.0, 40.0)),
             })
             .expect("delivery runs");
         assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
-        assert_eq!(origin_of(&d), (0.0, 100.0), "clamped to the extent");
+        assert_eq!(origin_of(&d), (0.0, 40.0), "clamped to the extent");
         let deltas = d.render().expect("render");
         assert!(!deltas.is_empty(), "the pan moved the plane");
 
@@ -5041,15 +5041,17 @@ mod tests {
     fn pans_clamped_to_the_derived_extent() {
         // The text board's extent: the doc → (256, 344), the editor →
         // (256, 376), the card → (368, 400), the home link → (368, 456),
-        // the gallery link → (264, 464); viewport 480×280. Page semantics:
-        // origin clamps to [0, extent − size] per axis (ADR-0055).
+        // the gallery link → (264, 464); viewport 480×408 (ADR-0145 grew it
+        // with the chrome's extension; the clamp arithmetic shrinks with
+        // it). Page semantics: origin clamps to [0, extent − size] per
+        // axis (ADR-0055).
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
         navigate_to_text(&mut d, &seed);
 
         pan_screen(&mut d.machine, 1000.0, 1000.0).expect("pan commits");
-        assert_eq!(origin_of(&d), (0.0, 184.0), "clamped to the extent");
+        assert_eq!(origin_of(&d), (0.0, 56.0), "clamped to the extent");
         pan_screen(&mut d.machine, -50.0, -1.0).expect("pan commits");
         assert_eq!(origin_of(&d), (0.0, 0.0), "clamped to the floor");
 
@@ -5064,7 +5066,7 @@ mod tests {
         // every datom retracted (the demo.morph.close kills discipline), so
         // the morph member stops being one rather than stranding a
         // requiredness-violating partial (ADR-0020).
-        pan_screen(&mut d.machine, 0.0, 184.0).expect("pan commits");
+        pan_screen(&mut d.machine, 0.0, 56.0).expect("pan commits");
         d.render().expect("render");
         let kills: Vec<_> = d
             .machine
@@ -5085,7 +5087,7 @@ mod tests {
         d.render().expect("render");
         assert_eq!(
             origin_of(&d),
-            (0.0, 184.0),
+            (0.0, 56.0),
             "the stranded origin survives the content shrink"
         );
     }
@@ -8211,8 +8213,11 @@ mod tests {
         let center = cell_point(&mut comp, cell);
         let hit = comp.pointer_down(center).expect("the cell grabs");
         assert_eq!(comp.tear_frame(hit), Some(cell));
-        comp.pointer_move(render::Point::new(360.0, 320.0));
-        comp.pointer_up(render::Point::new(360.0, 320.0));
+        // the release stays in the clear column left of the chrome: the
+        // grown inspector frame (ADR-0145) now reaches y 398, so the old
+        // x 360 release would land inside the declining chrome frame
+        comp.pointer_move(render::Point::new(320.0, 320.0));
+        comp.pointer_up(render::Point::new(320.0, 320.0));
         let torn = comp
             .take_events()
             .into_iter()
@@ -8274,7 +8279,7 @@ mod tests {
                 .attr_values(spawned, ids.morph_position)
                 .into_iter()
                 .next(),
-            Some(geometry(ids.point, 360.0, 320.0)),
+            Some(geometry(ids.point, 320.0, 320.0)),
             "the snapped release point"
         );
         assert_eq!(
@@ -9339,6 +9344,165 @@ mod tests {
         assert!(
             d.machine.checkout.attr_values(screen, mode_attr).is_empty(),
             "browse stands after the create"
+        );
+    }
+
+    #[test]
+    fn the_command_editor_edits_label_and_style_through_the_pane() {
+        // ADR-0144/0145/0146 end to end through the real delivery path:
+        // select the graphics board's db.command morph, and the pane's
+        // extension — the view's own editor section — takes the style row's
+        // tagged click (the dispatch's fallback clause, the walk applying
+        // the view's inspector_handle, the declaration-guarded set command
+        // committing) and the label field's stage/type/enter flow (the
+        // catch-all routing the untagged click and the keys, the submit
+        // landing the label and ending the session).
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        navigate_to_graphics(&mut d, &seed);
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        // the graphics board's toggle button — an anonymous demo entry
+        // (ADR-0058's stable pinned ids; no ident to resolve by)
+        let toggle = uuid::Uuid::parse_str("01a2336d-b912-72f5-8d2e-01e6d0084e5b")
+            .expect("the toggle morph id");
+        let style_attr = id(&d.machine, "db.command.button_style").expect("attr");
+        let label_attr = id(&d.machine, "db.command.label").expect("attr");
+        let buffer_attr = id(&d.machine, "db.command.edit_buffer").expect("attr");
+        let mini = id(&d.machine, "ui.button.mini").expect("preset");
+
+        // select mode stands (the attr transacted directly — the palette's
+        // click path is the policy test's job), the press on the toggle
+        // morph's frame is the machinery's select
+        let select = id(&d.machine, "ui.screen.mode.select").expect("ident");
+        d.machine
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    screen,
+                    ids.screen_mode,
+                    Value::box_(select, Vec::new()),
+                )],
+                Value::string("test: select mode".into()),
+            )
+            .expect("the mode set");
+        d.render().expect("render");
+        let toggle_frame = d.frame_of[&toggle];
+        let delivered = d
+            .deliver(&Event {
+                section: toggle_frame,
+                kind: EventKind::PointerDown(render::Point::new(10.0, 10.0)),
+            })
+            .expect("delivery runs");
+        delivered.delivered_or_panic();
+        assert_eq!(selected_of(&mut d), Some(toggle), "the press selected");
+        d.render().expect("render");
+
+        // The label field FIRST — through the compositor's real path, while
+        // nothing holds focus: the field grabs the press (it captures
+        // pointer.down but no click — the grab posture), the release commits
+        // an untagged press, the pane's handle focuses itself, and only
+        // then do keys route. This is the regression pin for the focus
+        // send: a pane that focuses only on tagged clicks stages the
+        // buffer and still drops every keystroke here.
+        let mut comp = Compositor::new();
+        // the full accumulated log (a warm driver's render returns deltas);
+        // the focus deltas apply below, after the press's render
+        comp.apply_log(d.log());
+        let field_at = render::Point::new(336.0 + 120.0, 8.0 + 292.0);
+        let hit = comp.pointer_down(field_at);
+        assert!(hit.is_some(), "the field grabs the press");
+        comp.pointer_up(field_at);
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+        let staged = d
+            .machine
+            .checkout
+            .attr_values(toggle, buffer_attr)
+            .into_iter()
+            .next()
+            .expect("the field press staged the session");
+        // the buffer starts at the effective label, the caret clamped to
+        // its end (the x 120 press measures past the text), the anchor with
+        // it: ["toggle", 6, 6]
+        assert_eq!(
+            staged,
+            Value::list(vec![
+                Value::string("toggle".into()),
+                Value::int(6),
+                Value::int(6),
+            ]),
+            "the staged triple"
+        );
+        // the focus rode the render (SetFocus in the deltas): applying
+        // them, the compositor holds the chrome frame's election and the
+        // key routes -- the pane's own press-to-focus, the value.editor
+        // posture
+        comp.apply_log(&d.render().expect("render after the stage"));
+        comp.key("s", &[]);
+        let keys = comp.take_events();
+        assert!(
+            !keys.is_empty(),
+            "the pane holds focus after the untagged field click: the key routes"
+        );
+        for ev in keys {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+        comp.key("enter", &[]);
+        let keys = comp.take_events();
+        assert!(!keys.is_empty(), "focus stands for the submit");
+        for ev in keys {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+        d.render().expect("render");
+        let label = d
+            .machine
+            .checkout
+            .attr_values(toggle, label_attr)
+            .into_iter()
+            .next()
+            .and_then(|v| match &*v.0 {
+                ValueData::String(s) => Some(s.clone()),
+                _ => None,
+            })
+            .expect("the submit landed the label");
+        assert_eq!(label, "toggles", "the typed buffer committed");
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(toggle, buffer_attr)
+                .is_empty(),
+            "the session ended on commit"
+        );
+
+        // the style row: the tagged click no pane clause claimed rides the
+        // fallback (frame-local y 334 = the extension's first row band);
+        // the roster's first member is ui.button.mini
+        let chrome = d.frame_of[&seed.inspector];
+        let delivered = d
+            .deliver(&Event {
+                section: chrome,
+                kind: EventKind::Click {
+                    at: render::Point::new(60.0, 334.0),
+                    tag: Some("ui.button.mini".into()),
+                },
+            })
+            .expect("delivery runs");
+        delivered.delivered_or_panic();
+        d.render().expect("render");
+        let style = d
+            .machine
+            .checkout
+            .attr_values(toggle, style_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("the style pick wrote the param");
+        assert_eq!(
+            style, mini,
+            "the row the click names is the preset it writes"
         );
     }
 

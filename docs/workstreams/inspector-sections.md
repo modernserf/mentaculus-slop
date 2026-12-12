@@ -42,3 +42,5 @@ The inspector's morph tier (`demo.inspector.morph_half`, ADR-0083's ladder) pres
 - `docs/WORKPLAN.md` — an unsequenced row recording the landed slices.
 - `docs/browser.md` — the inspector paragraph (the extension, the view sections, the dispatch fallback) and the standard-button paragraph (the label/style controls ride the pane).
 - Workstream must not touch `bin/`, `docs/workstreams/README.md`, `docs/adr/RESERVED.md`, or other workstreams' charters.
+
+Status: merged into main on 2026-12-12.
