@@ -1696,6 +1696,15 @@ color(
             text.code("color.rgba"),
             " in a real render, and the reason a style need not be stored: the fill rides an inline style (ADR-0163), the value itself the sole style datum, since a render may not mint the style entity a color would otherwise need. A symbolic slot keeps its symbolic form in the resource -- resolution stays at draw time, so a theme switch recolors the swatch like everything else. A value that is not a color degrades to the empty card."
         ])
+        text.para([
+            "The ",
+            text.link(color.theme()),
+            " view's four swatches tear off under this view (",
+            text.link("adr/0168-the-theme-view-interaction.md", ["ADR-0168"]),
+            "): a dropped swatch is a real ",
+            text.code("color.rgba"),
+            " value, never a symbolic selector, so the palette's slot command can type-check it as-is."
+        ])
     ])
     db.schema(db.schema())
 
@@ -1844,17 +1853,45 @@ color.rgba(
         text.para([
             "An RGBA color value: int channels 0-255 plus float alpha 0.0-1.0; ", text.code("rgba(255,255,255,1.0)"), " is white."
         ])
+        text.para([
+            "The only value a ",
+            text.link(color.theme()),
+            " slot may hold -- each of the four required slots declares ",
+            text.code("db.attr.type(color.rgba())"),
+            ", and ",
+            text.link(color.theme.set()),
+            " checks a drop with ",
+            text.code("type.check(color.rgba(), value)"),
+            " so a symbolic selector or ",
+            text.code("color.transparent()"),
+            " cannot enter a palette (ADR-0168)."
+        ])
     ])
     db.schema(color())
     db.shape([int(), int(), int(), float()])
 )
 
-// Refs: adr/0002-color-and-patterns.md (ADR-0002)
+// Refs: adr/0002-color-and-patterns.md (ADR-0002); adr/0167-the-theme-view-render.md (ADR-0167)
 color.theme(
     db.id("01a1f02b-1fe5-7088-a294-e298f5ae37da")
     db.doc([
         text.para([
             "A named 4-color palette: background, tint, tone, foreground. UI color style attrs may reference its slots symbolically; the renderer resolves slots against the current theme at draw time."
+        ])
+        text.para([
+            "The ident is one in three roles, the ",
+            text.link(color()),
+            " pun: the family schema, the value-side ref, and this default view (ADR-0167). The view is a card carrying the theme's ",
+            text.code("db.ident"),
+            " in ",
+            text.link(headline.small()),
+            ", a four-swatch row, and a ",
+            text.code("use"),
+            " button that applies the palette to the presenting screen. Each swatch is 32×32 logical pixels, carries its slot's real ",
+            text.code("color.rgba"),
+            " as a symbolic inline fill, and tears off under the ",
+            text.link(color()),
+            " view. A non-theme subject degrades to the empty card."
         ])
     ])
     db.schema(db.schema())
@@ -1862,6 +1899,346 @@ color.theme(
     db.schema.attr_required(color.tint())
     db.schema.attr_required(color.tone())
     db.schema.attr_required(color.foreground())
+
+    db.schema(ui.view())
+    ui.view.of(color.theme())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
+        card = ui.rect(
+            {
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => {
+                    ui.style.fill_color() => color.background()
+                    ui.style.stroke_color() => color.tone()
+                    ui.style.stroke_width() => 2.0
+                    ui.style.corner_radius() => [6.0, 6.0]
+                }
+            }
+        )
+        frame = {
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }
+        try
+            box(val, theme, _)
+            db.datom(theme, db.schema(), color.theme())
+        then
+            color.theme.slots(rows, theme)
+            db.datom(theme, db.ident(), name)
+            db.datom(ui.style.font_face(headline.small(), face))
+            db.datom(ui.style.font_size(headline.small(), fsz))
+            identity = ui.text(
+                {
+                    ui.text.position() => point(4.0, 2.0)
+                    ui.text.style() => headline.small()
+                },
+                name
+            )
+            apply(
+                [
+                    use_button,
+                    {
+                        ui.button.position() => point(w - 32.0, 0.0)
+                        ui.button.width() => 28.0
+                        ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                        ui.button.tag() => "use"
+                    },
+                    "use"
+                ],
+                ui.button.mini()
+            )
+            swatches = [
+                ui.section(
+                    {
+                        ui.section.position() => point(x, y)
+                        ui.section.size() => size(32.0, 32.0)
+                        ui.section.drag() => ui.drag(value, color())
+                    },
+                    [
+                        ui.rect({
+                            ui.rect.position() => point(0.0, 0.0)
+                            ui.rect.size() => size(32.0, 32.0)
+                            ui.rect.style() => {
+                                ui.style.fill_color() => value
+                                ui.style.stroke_color() => color.foreground()
+                                ui.style.stroke_width() => 1.0
+                            }
+                        })
+                        ui.text(
+                            {
+                                ui.text.position() => point(4.0, 8.0)
+                                ui.text.style() => {
+                                    ui.style.font_face() => face
+                                    ui.style.font_size() => fsz
+                                    ui.style.text_color() => ink
+                                }
+                            },
+                            label
+                        )
+                    ]
+                )
+                for list.member([attr, value, label, x, y, ink], rows)
+            ]
+            list.append(kids, [card, identity, use_button], swatches)
+        else kids = [card]
+        end
+        tree = ui.section(frame, kids)
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.click(_, "use")
+        then
+            db.pull(morph, [ui.morph.value(val)])
+            box(val, theme, _)
+            db.datom(theme, db.schema(), color.theme())
+            ui.view.complete(full, ui.screen.set_theme(theme), db.command.batch(), morph)
+            db.command.execute(_, full)
+        else fail()
+        end
+    end
+
+    ui.view.drop(cmd, morph, pt, value)::
+        db.pull(morph, [ui.morph.value(val)])
+        box(val, theme, _)
+        db.datom(theme, db.schema(), color.theme())
+        color.theme.slots(rows, theme)
+        point(px, py) = pt
+        list.member([attr, _, _, x, y, _], rows)
+        px >= x
+        px < x + 32.0
+        py >= y
+        py < y + 32.0
+        type.check(color.rgba(), value)
+        cmd = color.theme.set(theme, attr, value)
+    end
+
+    test()::
+        test.screen(screen, board, 280.0, 140.0)
+        uuid.now(theme)
+        uuid.now(m)
+        uuid.now(bad)
+        db.transact(_, [
+            [theme, db.schema(), color.theme()]
+            [theme, db.ident(), "solarized light"]
+            [theme, color.background(), color.rgba(253, 246, 227, 1.0)]
+            [theme, color.tint(), color.rgba(181, 137, 0, 1.0)]
+            [theme, color.tone(), color.rgba(88, 110, 117, 1.0)]
+            [theme, color.foreground(), color.rgba(7, 54, 66, 1.0)]
+            [m, ui.morph.view(), color.theme()]
+            [m, ui.morph.position(), point(10.0, 10.0)]
+            [m, ui.morph.size(), size(148.0, 58.0)]
+            [m, ui.morph.parent(), board]
+            [m, ui.morph.value(), theme]
+            [bad, ui.morph.view(), color.theme()]
+            [bad, ui.morph.position(), point(10.0, 80.0)]
+            [bad, ui.morph.size(), size(148.0, 58.0)]
+            [bad, ui.morph.parent(), board]
+            [bad, ui.morph.value(), 7]
+        ])
+        db.datom(ui.view.render(color.theme(), rclause))
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(sz), props, ui.section.size())
+        test.eq(size(148.0, 58.0), sz)
+        kids = [card, identity, use_button, bg, ti, to, fg]
+        card = ui.rect(cp)
+        map.get(ok(cstyle), cp, ui.rect.style())
+        map.get(ok(cfill), cstyle, ui.style.fill_color())
+        test.eq(color.background(), cfill)
+        map.get(ok(ctone), cstyle, ui.style.stroke_color())
+        test.eq(color.tone(), ctone)
+        map.get(ok(cw), cstyle, ui.style.stroke_width())
+        test.eq(2.0, cw)
+        identity = ui.text(ip, "solarized light")
+        map.get(ok(istyle), ip, ui.text.style())
+        test.eq(headline.small(), istyle)
+        map.get(ok(iat), ip, ui.text.position())
+        test.eq(point(4.0, 2.0), iat)
+        use_button = ui.section(bp, _)
+        map.get(ok(tag), bp, ui.section.tag())
+        test.eq("use", tag)
+        map.get(ok(bat), bp, ui.section.position())
+        test.eq(point(116.0, 0.0), bat)
+        // the four slots, left to right in the brief's order, each a
+        // 32×32 section stamping a real rgba under the color view
+        bg = ui.section(gp0, gk0)
+        ti = ui.section(gp1, gk1)
+        to = ui.section(gp2, gk2)
+        fg = ui.section(gp3, gk3)
+        map.get(ok(g0at), gp0, ui.section.position())
+        test.eq(point(4.0, 22.0), g0at)
+        map.get(ok(g1at), gp1, ui.section.position())
+        test.eq(point(40.0, 22.0), g1at)
+        map.get(ok(g2at), gp2, ui.section.position())
+        test.eq(point(76.0, 22.0), g2at)
+        map.get(ok(g3at), gp3, ui.section.position())
+        test.eq(point(112.0, 22.0), g3at)
+        map.get(ok(gsz), gp0, ui.section.size())
+        test.eq(size(32.0, 32.0), gsz)
+        map.get(ok(drag), gp0, ui.section.drag())
+        ui.drag(dv, dview) = drag
+        test.eq(color.rgba(253, 246, 227, 1.0), dv)
+        test.eq(color(), dview)
+        gk0 = [fill0, label0]
+        fill0 = ui.rect(f0p)
+        map.get(ok(f0style), f0p, ui.rect.style())
+        map.get(ok(f0fill), f0style, ui.style.fill_color())
+        test.eq(color.rgba(253, 246, 227, 1.0), f0fill)
+        map.get(ok(f0border), f0style, ui.style.stroke_color())
+        test.eq(color.foreground(), f0border)
+        label0 = ui.text(_, "bg")
+        gk3 = [_, label3]
+        label3 = ui.text(l3p, "fg")
+        map.get(ok(l3style), l3p, ui.text.style())
+        map.get(ok(l3ink), l3style, ui.style.text_color())
+        test.eq(color.background(), l3ink)
+        // a non-theme subject degrades to the empty card
+        apply([tree_bad, bad], rclause)
+        ui.section(_, [card_bad]) = tree_bad
+        card_bad = ui.rect(_)
+        // the tagged click completes the screen-open theme command against
+        // the presenting screen; an untagged click drops
+        test.deliver(m, ui.event.click(point(120.0, 8.0), "use"))
+        test.ok(db.datom(ui.screen.theme(screen, theme)))
+        test.fail(test.deliver(m, ui.event.click(point(120.0, 8.0))))
+        // the drop's accept matrix: a real rgba on a swatch writes that
+        // slot; the identity line, the gaps, transparent, and symbolic
+        // slots all decline with no command
+        db.datom(ui.view.drop(color.theme(), dclause))
+        apply([cmd, m, point(20.0, 30.0), color.rgba(1, 2, 3, 1.0)], dclause)
+        test.eq(color.theme.set(theme, color.background(), color.rgba(1, 2, 3, 1.0)), cmd)
+        apply([cmd_ti, m, point(50.0, 30.0), color.rgba(4, 5, 6, 1.0)], dclause)
+        test.eq(color.theme.set(theme, color.tint(), color.rgba(4, 5, 6, 1.0)), cmd_ti)
+        test.fail(apply([_, m, point(20.0, 30.0), color.transparent()], dclause))
+        test.fail(apply([_, m, point(20.0, 30.0), color.tint()], dclause))
+        test.fail(apply([_, m, point(20.0, 10.0), color.rgba(1, 2, 3, 1.0)], dclause))
+        test.fail(apply([_, m, point(38.0, 30.0), color.rgba(1, 2, 3, 1.0)], dclause))
+        // and the registry stamp
+        test.ok(db.datom(ui.view.of(color.theme(), color.theme())))
+    end
+)
+
+// Refs: adr/0167-the-theme-view-render.md (ADR-0167)
+color.theme.slots(
+    db.id("a9f9ec4b-829b-403f-b738-ebb4e3abe134")
+    db.doc([
+        text.para([
+            "The shared swatch geometry of the ",
+            text.link(color.theme()),
+            " view: ",
+            text.code("color.theme.slots(rows, theme)"),
+            " yields four rows ",
+            text.code("[attr, value, label, x, y, ink]"),
+            " in the brief's order -- background, tint, tone, foreground -- at 36-pixel strides from x 4 and a common y 22, each a 32×32 square. Render builds the swatches from these rows and the drop clause hit-tests them; one walk, so a resize cannot disconnect the two (ADR-0167)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [rows, theme]::
+        rows = [
+            [attr, v, label, x, 22.0, ink]
+            for list.member([attr, label, x, ink], [
+                [color.background(), "bg", 4.0, color.foreground()]
+                [color.tint(), "ti", 40.0, color.foreground()]
+                [color.tone(), "to", 76.0, color.foreground()]
+                [color.foreground(), "fg", 112.0, color.background()]
+            ])
+            , db.datom(theme, attr, v)
+        ]
+    end
+
+    test()::
+        uuid.now(t)
+        db.transact(_, [
+            [t, color.background(), color.rgba(1, 2, 3, 1.0)]
+            [t, color.tint(), color.rgba(4, 5, 6, 1.0)]
+            [t, color.tone(), color.rgba(7, 8, 9, 1.0)]
+            [t, color.foreground(), color.rgba(10, 11, 12, 1.0)]
+        ])
+        color.theme.slots(rows, t)
+        rows = [
+            [color.background(), color.rgba(1, 2, 3, 1.0), "bg", 4.0, 22.0, color.foreground()]
+            [color.tint(), color.rgba(4, 5, 6, 1.0), "ti", 40.0, 22.0, color.foreground()]
+            [color.tone(), color.rgba(7, 8, 9, 1.0), "to", 76.0, 22.0, color.foreground()]
+            [color.foreground(), color.rgba(10, 11, 12, 1.0), "fg", 112.0, 22.0, color.background()]
+        ]
+    end
+)
+
+// Refs: adr/0168-the-theme-view-interaction.md (ADR-0168)
+color.theme.set(
+    db.id("2dbff2de-87c0-46b1-b2f5-e8c10b4b2361")
+    db.doc([
+        text.para([
+            "Set one slot of a ",
+            text.link(color.theme()),
+            ": ",
+            text.code("color.theme.set(theme, slot_attr, rgba)"),
+            " retract-carries the old slot datom and asserts the new one in one transaction (ADR-0168). The slot is guarded by the theme schema's own ",
+            text.code("db.schema.attr_required"),
+            " datoms and the value checked against ",
+            text.code("color.rgba()"),
+            " with ",
+            text.link(type.check()),
+            " -- a non-slot or a symbolic/non-color value is a silent veto, so no slot→slot nesting can enter a theme. A same-value write expands to nothing (the ",
+            text.code("ui.screen.mode.set"),
+            " no-op suppression)."
+        ])
+        text.para([
+            "The ",
+            text.link(color.theme()),
+            " view's drop clause yields this command: a drag edits the palette for every screen presenting it, while ",
+            text.link(ui.screen.set_theme()),
+            " edits only the screen's preference."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([color.theme(), db.attr(), color.rgba()])
+
+    db.command.batch(batch, theme, slot, rgba)::
+        db.datom(color.theme(), db.schema.attr_required(), slot)
+        type.check(color.rgba(), rgba)
+        try db.datom(theme, slot, old)
+        then
+            try old = rgba
+            then batch = []
+            else batch = [
+                [db.op.retract(), theme, slot, old]
+                [db.op.assert(), theme, slot, rgba]
+            ]
+            end
+        else batch = [[db.op.assert(), theme, slot, rgba]]
+        end
+    end
+
+    test()::
+        uuid.now(t)
+        uuid.now(t2)
+        db.transact(_, [
+            [t, db.schema(), color.theme()]
+            [t, color.background(), color.rgba(255, 255, 255, 1.0)]
+            [t, color.tint(), color.rgba(255, 204, 102, 1.0)]
+            [t, color.tone(), color.rgba(102, 102, 153, 1.0)]
+            [t, color.foreground(), color.rgba(0, 0, 0, 1.0)]
+            [t2, db.schema(), color.theme()]
+            [t2, color.background(), color.rgba(255, 255, 255, 1.0)]
+            [t2, color.tint(), color.rgba(255, 204, 102, 1.0)]
+            [t2, color.tone(), color.rgba(102, 102, 153, 1.0)]
+            [t2, color.foreground(), color.rgba(0, 0, 0, 1.0)]
+        ])
+        db.command.execute(_, color.theme.set(t, color.tint(), color.rgba(9, 9, 9, 1.0)))
+        test.ok(db.datom(color.tint(t, color.rgba(9, 9, 9, 1.0))))
+        test.fail(db.datom(color.tint(t, color.rgba(255, 204, 102, 1.0))))
+        test.ok(db.datom(color.tint(t2, color.rgba(255, 204, 102, 1.0))))
+        db.datom(db.command.batch(color.theme.set(), clause))
+        apply([batch, t, color.tint(), color.rgba(9, 9, 9, 1.0)], clause)
+        test.eq([], batch)
+        test.fail(db.command.execute(_, color.theme.set(t, db.ident(), "x")))
+        test.fail(db.command.execute(_, color.theme.set(t, color.tint(), color.transparent())))
+        test.fail(db.command.execute(_, color.theme.set(t, color.tint(), color.tint())))
+    end
 )
 
 color.tint(
@@ -6482,6 +6859,31 @@ font.headline.large(
     ui.font.instance.cap_height(18)
     ui.font.instance.x_height(10)
     ui.font.instance.blank_advance(8)
+)
+
+// Refs: adr/0167-the-theme-view-render.md (ADR-0167)
+headline.small(
+    db.id("8c1c215a-79b2-4636-947a-ae6c044b09f2")
+    db.doc([
+        text.para([
+            "The small headline text style: the bundled headline face at its native 1× (16px), foreground -- the identity line and the two-letter slot labels of the ",
+            text.link(color.theme()),
+            " view (ADR-0167). Labels read as display chrome, not prose; the body roles stay on the body face (",
+            text.link(ui.button.label.style()),
+            "'s pairing). Restyling the label means editing this entity, not the view."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face(font.headline.regular())
+    ui.style.font_size(16.0)
+    ui.style.text_color(color.foreground())
+
+    test()::
+        db.datom(ui.style.font_face(headline.small(), font.headline.regular()))
+        db.datom(ui.style.font_size(headline.small(), 16.0))
+        db.datom(ui.style.text_color(headline.small(), color.foreground()))
+        test.ok(db.datom(db.schema(headline.small(), ui.text.style())))
+    end
 )
 
 // Refs: adr/0078-faces-as-database-content.md (ADR-0078)
@@ -18356,8 +18758,11 @@ ui.screen.set_theme(
             text.code("ui.screen.mode.set"),
             " no-op suppression), one command, one transaction. The theme resolves at draw time, so the next render recolors the whole presentation -- the backdrop's ",
             text.code("ui.style.background"),
-            " fill included. Nothing executes it yet: the palette row and the screenshot suite's setup clauses ",
-            "are the first consumers."
+            " fill included. The ",
+            text.link(color.theme()),
+            " view's ",
+            text.code("use"),
+            " button is the first live consumer: it completes the screen-open command against the morph's presenting screen (ADR-0168), and the screenshot suite's setup clauses exercise it in golden fixtures."
         ])
     ])
     db.schema(db.command())

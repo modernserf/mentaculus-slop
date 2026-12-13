@@ -26,6 +26,33 @@ demo.theme.dark(
     color.foreground(color.rgba(255, 255, 255, 1.0))
 )
 
+demo.theme.solarized.light(
+    db.id("e0e6b7ca-07eb-41ee-b946-72267d54a7de")
+    db.schema(color.theme())
+    color.background(color.rgba(253, 246, 227, 1.0))
+    color.tint(color.rgba(181, 137, 0, 1.0))
+    color.tone(color.rgba(88, 110, 117, 1.0))
+    color.foreground(color.rgba(7, 54, 66, 1.0))
+)
+
+demo.theme.solarized.dark(
+    db.id("1ccf518e-61a6-4766-b178-a07a139915a1")
+    db.schema(color.theme())
+    color.background(color.rgba(0, 43, 54, 1.0))
+    color.tint(color.rgba(181, 137, 0, 1.0))
+    color.tone(color.rgba(147, 161, 161, 1.0))
+    color.foreground(color.rgba(238, 232, 213, 1.0))
+)
+
+demo.theme.hot.dog.stand(
+    db.id("81ce5038-6cfd-4cc8-a60e-56480cb984dd")
+    db.schema(color.theme())
+    color.background(color.rgba(255, 244, 214, 1.0))
+    color.tint(color.rgba(255, 199, 44, 1.0))
+    color.tone(color.rgba(200, 16, 46, 1.0))
+    color.foreground(color.rgba(59, 36, 18, 1.0))
+)
+
 demo.pattern.gray50(
     db.id("01a1f02b-1fe5-7088-a294-e2efd3d3d26f")
     db.schema(pattern())
@@ -12468,4 +12495,128 @@ demo.morph.home.link.styles(
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.style(), {}))
     db.command.label("styles")
+)
+
+// -- The theme gallery board: five authored palettes under one view. -----
+
+demo.board.gallery.theme(
+    db.id("9976d01a-a1f5-47e8-9b83-04d8317cfb6d")
+    db.schema(ui.board())
+    demo.board.label("themes")
+    test.screenshot("docs/screenshots/demo.board.gallery.theme.png")
+)
+
+demo.morph.gallery.theme.caption(
+    db.id("3b0280a7-9a50-4639-bcea-1beb6fb7a68f")
+    db.schema(ui.morph())
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(548.0, 152.0))
+    ui.morph.parent(demo.board.gallery.theme())
+    ui.morph.value([
+        text.heading(["the theme view"])
+        text.para([
+            "A palette is its own default view (",
+            text.link("adr/0167-the-theme-view-render.md", ["ADR-0167"]),
+            "): a card carrying the theme's ",
+            text.code("db.ident"),
+            ", four 32-pixel swatches, and a ",
+            text.code("use"),
+            " button. The swatches read bg, ti, to, fg -- background, tint, tone, foreground -- and the foreground label inverts so it stays legible."
+        ])
+        text.para([
+            "Click ",
+            text.code("use"),
+            " in browse mode to wear a palette (",
+            text.link(ui.screen.set_theme()),
+            "); in select mode tear a swatch off and drop it on another theme's slot to edit the palette itself (",
+            text.link(color.theme.set()),
+            ", ",
+            text.link("adr/0168-the-theme-view-interaction.md", ["ADR-0168"]),
+            "). Five contrasting palettes: classic, dark, solarized light, solarized dark, and hot dog stand."
+        ])
+    ])
+)
+
+demo.morph.gallery.theme.classic(
+    db.id("7448fcf0-cf00-4bc7-bb90-fcf8f85d17cb")
+    db.schema(ui.morph())
+    ui.morph.view(color.theme())
+    ui.morph.position(point(24.0, 192.0))
+    ui.morph.size(size(260.0, 58.0))
+    ui.morph.parent(demo.board.gallery.theme())
+    ui.morph.value(demo.theme.classic())
+)
+
+demo.morph.gallery.theme.dark(
+    db.id("4bdfb683-fbd9-44b8-81f5-1f19602a7004")
+    db.schema(ui.morph())
+    ui.morph.view(color.theme())
+    ui.morph.position(point(312.0, 192.0))
+    ui.morph.size(size(260.0, 58.0))
+    ui.morph.parent(demo.board.gallery.theme())
+    ui.morph.value(demo.theme.dark())
+)
+
+demo.morph.gallery.theme.solarized.light(
+    db.id("40f6330e-ac06-4fee-a2c4-b3ee114d7182")
+    db.schema(ui.morph())
+    ui.morph.view(color.theme())
+    ui.morph.position(point(24.0, 264.0))
+    ui.morph.size(size(260.0, 58.0))
+    ui.morph.parent(demo.board.gallery.theme())
+    ui.morph.value(demo.theme.solarized.light())
+)
+
+demo.morph.gallery.theme.solarized.dark(
+    db.id("c69a7e98-d8a5-4e72-8e5d-5adf5395cc1e")
+    db.schema(ui.morph())
+    ui.morph.view(color.theme())
+    ui.morph.position(point(312.0, 264.0))
+    ui.morph.size(size(260.0, 58.0))
+    ui.morph.parent(demo.board.gallery.theme())
+    ui.morph.value(demo.theme.solarized.dark())
+)
+
+demo.morph.gallery.theme.hot.dog.stand(
+    db.id("af972cc2-379d-48b6-90cb-a0b50411a81f")
+    db.schema(ui.morph())
+    ui.morph.view(color.theme())
+    ui.morph.position(point(24.0, 336.0))
+    ui.morph.size(size(260.0, 58.0))
+    ui.morph.parent(demo.board.gallery.theme())
+    ui.morph.value(demo.theme.hot.dog.stand())
+)
+
+{
+    db.id("ab646b71-3efb-4a33-8c2e-b7c15975e66c")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(312.0, 336.0))
+    ui.morph.size(size(96.0, 24.0))
+    ui.morph.parent(demo.board.gallery.theme())
+    ui.morph.value(ui.screen.navigate(demo.board.graphics(), {}))
+    db.command.label("graphics")
+}
+
+{
+    db.id("542014b4-37bb-435f-9276-ba597625e963")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(760.0, 68.0))
+    ui.morph.size(size(96.0, 24.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.theme(), {}))
+    db.command.label("themes")
+}
+
+demo.morph.home.link.themes(
+    db.id("e4bd33d0-19ab-4066-aeae-eee39bfa5544")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(528.0, 376.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.theme(), {}))
+    db.command.label("themes")
 )

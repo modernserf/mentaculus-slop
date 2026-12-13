@@ -2754,7 +2754,7 @@ fn subtree_captures(
 /// The home board's launch buttons, in the boards' definition order in
 /// demo.mnt (the labels are the boards' `demo.board.label`s): the showcase
 /// boards first, the gallery boards after.
-const HOME_LINKS: [&str; 18] = [
+const HOME_LINKS: [&str; 19] = [
     "demo.morph.home.link.text",
     "demo.morph.home.link.graphics",
     "demo.morph.home.link.buttons",
@@ -2773,6 +2773,7 @@ const HOME_LINKS: [&str; 18] = [
     "demo.morph.home.link.drops",
     "demo.morph.home.link.slideshow",
     "demo.morph.home.link.styles",
+    "demo.morph.home.link.themes",
 ];
 
 /// a session whose demo data predates the file has its own entities under
@@ -3848,13 +3849,13 @@ mod tests {
         }
         assert!(!first.is_empty(), "the first emission is the full log");
 
-        // The frames: the home board's nineteen morphs (the doc column and
-        // the eighteen launch buttons) plus the inspector — the screen's
+        // The frames: the home board's twenty morphs (the doc column and
+        // the nineteen launch buttons) plus the inspector — the screen's
         // own chrome. The remote is a board morph on the deck's own board.
         assert_eq!(
             d.board_morphs.len(),
-            19,
-            "the doc column, the eighteen buttons"
+            20,
+            "the doc column, the nineteen buttons"
         );
         assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome");
         assert!(d.frame_of.contains_key(&seed.home_doc));
@@ -5161,7 +5162,7 @@ mod tests {
         assert_eq!(origin_of(&d), (0.0, 0.0), "the return reset the pan");
 
         // And the presented plane now enumerates the home board's morphs
-        // (uuid order: the doc column, the eighteen buttons).
+        // (uuid order: the doc column, the nineteen buttons).
         let mut home_morphs = vec![seed.home_doc];
         home_morphs.extend_from_slice(&seed.home_links);
         home_morphs.sort_unstable();
@@ -8149,6 +8150,29 @@ mod tests {
         panic!("no tear stamp carries {value:?}");
     }
 
+    /// A theme swatch's tear stamp by its slot value and row band. The
+    /// gallery's left column sits clear of the inspector chrome; the row
+    /// band disambiguates two themes that share a color after a drop.
+    fn theme_tear(
+        comp: &mut Compositor,
+        d: &Driver,
+        value: &Value,
+        min_y: f64,
+        max_y: f64,
+    ) -> (u64, f64, f64) {
+        for (sid, stamp) in &d.tears {
+            if &stamp.value == value
+                && let Some(b) = comp.absolute_bounds(*sid)
+                && b.x0 < 200.0
+                && b.y0 >= min_y
+                && b.y0 < max_y
+            {
+                return (*sid, stamp.w, stamp.h);
+            }
+        }
+        panic!("no theme swatch stamp carries {value:?}");
+    }
+
     fn cell_point(comp: &mut Compositor, section: u64) -> render::Point {
         // the section's own center: the tables sit clear of the inspector
         // chrome now (x 24..324 against the palette at 336), so the center
@@ -8503,6 +8527,161 @@ mod tests {
                 .next(),
             Some(parked_at),
             "the drop consumed the gesture: the source morph untouched and unmoved"
+        );
+    }
+
+    #[test]
+    fn a_theme_swatch_drops_onto_another_theme_and_declines_in_a_gap() {
+        // The theme view end to end: navigate to the gallery, arm select,
+        // tear classic's tint swatch off and release over solarized
+        // light's tint swatch — the drop clause writes the target theme's
+        // slot (for every screen presenting it) and leaves the source
+        // untouched. A release in a gap declines: no write, no spawn.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        let frame = d.frame_of[&seed.home_links[18]];
+        click_frame(&mut d, frame);
+        arm_select_mode(&mut d, &seed);
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let classic = id(&d.machine, "demo.theme.classic").expect("classic");
+        let solar = id(&d.machine, "demo.theme.solarized.light").expect("solarized");
+        let tint = id(&d.machine, "color.tint").expect("tint attr");
+        let rgba = id(&d.machine, "color.rgba").expect("rgba");
+        let gift = Value::box_(
+            rgba,
+            vec![
+                Value::int(255),
+                Value::int(204),
+                Value::int(102),
+                Value::float(1.0),
+            ],
+        );
+        let replaced = Value::box_(
+            rgba,
+            vec![
+                Value::int(181),
+                Value::int(137),
+                Value::int(0),
+                Value::float(1.0),
+            ],
+        );
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let (from_sec, _, _) = theme_tear(&mut comp, &d, &gift, 190.0, 250.0);
+        let (to_sec, _, _) = theme_tear(&mut comp, &d, &replaced, 250.0, 350.0);
+        let from = cell_point(&mut comp, from_sec);
+        let to = cell_point(&mut comp, to_sec);
+        comp.pointer_down(from);
+        comp.pointer_move(to);
+        comp.pointer_up(to);
+        let torn = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Torn(_)))
+            .expect("the tear commits torn");
+        d.deliver(&torn)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(solar, tint)
+                .into_iter()
+                .any(|v| v == gift),
+            "the target theme's slot took the dropped color"
+        );
+        assert!(
+            !d.machine
+                .checkout
+                .attr_values(solar, tint)
+                .into_iter()
+                .any(|v| v == replaced),
+            "the old slot datom was retracted"
+        );
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(classic, tint)
+                .into_iter()
+                .any(|v| v == gift),
+            "the source theme is untouched"
+        );
+        // the gap between the solarized background and tint swatches
+        // (local x 38, y 22-54) accepts nothing, and a declined tear does
+        // not fall through to spawn
+        let morphs_before = d.machine.checkout.entities_with(ids.morph_value).len();
+        comp.apply_log(d.log());
+        let (from_sec, _, _) = theme_tear(&mut comp, &d, &gift, 190.0, 250.0);
+        let from = cell_point(&mut comp, from_sec);
+        let gap = render::Point::new(62.0, 302.0);
+        comp.pointer_down(from);
+        comp.pointer_move(gap);
+        comp.pointer_up(gap);
+        let torn = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Torn(_)))
+            .expect("the tear commits torn");
+        d.deliver(&torn).expect("delivery runs");
+        d.render().expect("render");
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(solar, tint)
+                .into_iter()
+                .any(|v| v == gift),
+            "the gap drop committed nothing"
+        );
+        assert_eq!(
+            d.machine.checkout.entities_with(ids.morph_value).len(),
+            morphs_before,
+            "no fall-through to spawn on a declined theme drop"
+        );
+    }
+
+    #[test]
+    fn a_theme_use_button_sets_the_presenting_screen() {
+        // Browse-mode half of the theme view: the tagged `use` mini on a
+        // gallery card is a real click target. Pressing and releasing it
+        // routes a tagged click to the view, whose handler completes
+        // ui.screen.set_theme against the presenting screen — the command's
+        // first live consumer outside test setup.
+        let mut d = driver();
+        let seed = demo_entities(&d.machine).expect("demo entities");
+        d.render().expect("warm render");
+        let frame = d.frame_of[&seed.home_links[18]];
+        click_frame(&mut d, frame);
+        let hot_dog = id(&d.machine, "demo.theme.hot.dog.stand").expect("theme");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let theme_attr = id(&d.machine, "ui.screen.theme").expect("theme attr");
+        // hot dog stand's card sits at (24, 336); its 28×18 use button
+        // starts at local (228, 0)
+        let at = render::Point::new(266.0, 345.0);
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        comp.pointer_down(at);
+        comp.pointer_up(at);
+        let click = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Click { tag: Some(_), .. }))
+            .expect("the tagged use click commits");
+        assert!(matches!(&click.kind, EventKind::Click { tag: Some(t), .. } if t == "use"));
+        d.deliver(&click)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        d.render().expect("render");
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(screen, theme_attr)
+                .into_iter()
+                .next()
+                .map(|v| ref_of(&v)),
+            Some(hot_dog),
+            "use wrote the screen's theme preference"
         );
     }
 
