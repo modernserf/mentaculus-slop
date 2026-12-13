@@ -34,3 +34,4 @@ DESIGN.md; rows here only reserve numbers.
 | 0147-0150 | inspector-layout | 2026-12-12 |
 | 0155-0158 | slideshow | 2026-12-12 |
 | 0159-0162 | tag-locators | 2026-12-12 |
+| 0163-0166 | style-specimens | 2026-12-12 |
