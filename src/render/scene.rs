@@ -89,11 +89,10 @@ impl Rgba {
 /// draw time (ADR-0002; glossary `color`).
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Color {
-    // Rgba/Transparent have no non-test constructor yet (the demo uses theme
-    // slots); the full vocabulary is the module's API surface.
-    #[cfg_attr(not(test), allow(dead_code))]
+    // Every case has a real-render producer since ADR-0166: the color view
+    // wears a value (a literal rgba, transparent, or a theme slot) as a
+    // swatch's fill, so the demo scene builds all three.
     Rgba(Rgba),
-    #[cfg_attr(not(test), allow(dead_code))]
     Transparent,
     Background,
     Tint,

@@ -32,7 +32,7 @@ The three subsystems relate as follows:
 
 ## Glossary
 
-Schema entities with a standard presentation are punned: a schema entity is also its own default view ([ADR-0093](adr/0093-view-punning.md)) — `db.entity`, `db.command`, `db.query`, `repl.session`, `bitmap`, `value`, `ui.font`, and `ui.font.instance` each cover the value story and the view story in one entry; `test.view` stays a separate entity (`test` is an attr, not a schema).
+Schema entities with a standard presentation are punned: a schema entity is also its own default view ([ADR-0093](adr/0093-view-punning.md)) — `db.entity`, `db.command`, `db.query`, `repl.session`, `bitmap`, `value`, `ui.font`, `ui.font.instance`, `color`, and the three style families `ui.text.style`/`ui.line.style`/`ui.rect.style` each cover the value story and the view story in one entry; `test.view` stays a separate entity (`test` is an attr, not a schema). The three style idents are the pun's deepest case: family schema, primitive style slot, and presentation ([ADR-0164](adr/0164-the-style-specimen-views.md)).
 
 - **box** — Basic compound data structure: an id (database id) plus a list of values. Used for both data and calls. Name settled — kept (ADR-0029).
 - **clause** — Head (parameter list) + body (predicate list), represented as a "clause" box containing two "list" boxes (the serialization value adds a third list of capture pairs). Anonymous literals capture lexically (ADR-0033); definitions and clause values are environment-free.
@@ -66,12 +66,12 @@ Schema entities with a standard presentation are punned: a schema entity is also
 - **`ui.line`** — Stroked line between two positions; stroke is drawn outset.
 - **`ui.rect`** — Rectangle with stroke drawn inset; corner rounding via style attribute.
 - **`ui.image`** — Renders an image, top-left anchored.
-- **`ui.text.style`** — Text styling (font, size, flags); referenced by id, shared across elements.
-- **`ui.line.style`** — Line styling (stroke width, color, bitmask pattern); referenced by id, shared.
-- **`ui.rect.style`** — Rect styling (stroke + fill + fill pattern + corner radius); referenced by id, shared.
+- **`ui.text.style`** — Text styling (font, size, flags); referenced by id and shared across elements, or inline as a props map ([ADR-0163](adr/0163-inline-styles.md)). The ident is schema, style slot, and view ([ADR-0164](adr/0164-the-style-specimen-views.md)): the specimen sets the shared pangram ([ADR-0165](adr/0165-the-shared-specimen-text.md)) in the subject under a label line carrying its rendered form and its measured extent.
+- **`ui.line.style`** — Line styling (stroke width, color, bitmask pattern); referenced by id and shared, or inline. Schema, slot, and view: the specimen is one stroke stating the outset geometry.
+- **`ui.rect.style`** — Rect styling (stroke + fill + fill pattern + corner radius); referenced by id and shared, or inline. Schema, slot, and view: the specimen is the subject worn by one rect over the frame.
 - **`point`** — Geometry value: (x, y) floats, top-left origin, y-down; the one coordinate value — stored geometry, element-tree props, and event payloads all carry it (ADR-0131's merge; logical pixels where the display protocol meets them).
 - **`size`** — Geometry value: (width, height) floats, non-negative by convention; the one extent value — frame sizes, section extents, event payloads (ADR-0131's merge).
-- **color** — A color value referenced by style entities: RGBA value, `color.transparent()`, or a symbolic theme slot (ADR-0002).
+- **color** — A color value referenced by style entities: RGBA value, `color.transparent()`, or a symbolic theme slot (ADR-0002). Also its own default view ([ADR-0166](adr/0166-the-color-view.md)): a swatch, the value as an inline-styled fill under a 1-logical-pixel foreground border — the capability's forcing case, since a render may not mint the style entity a color would otherwise need ([ADR-0163](adr/0163-inline-styles.md)).
 - **`color.theme`** — Named 4-color palette (background, tint, tone, foreground); its slots are symbolic color values resolved at draw time (ADR-0002).
 - **`pattern`** — 1-bit mask over a variable-size square grid of logical pixels, bytes-backed; stroke and fill patterns (ADR-0002).
 - **bitmap** — A pixel-grid value (ADR-0075, resolving #26; landed — vocabulary, paint path, `bitmap`, and the demo pixel editor): an attrs-only entity — `bitmap.size` (`bitmap.size(w, h)`, the attr punned with its value type, ADR-0131), `bitmap.encoding` (an enum-type schema over pixel formats; mono1 and rgba8 debut, indexed modes follow), `bitmap.data` (headerless bytes in the `pattern` packing); pixel semantics are a render decision (palettes ride the view); rendered by `ui.image` at an integer zoom.
@@ -271,6 +271,10 @@ Cross-cutting docs:
 - [0157 — The deck's two views — the list editor (bordered card, hit-tested rows, mark, up/dn/rm, controls/add/new), the existing-board picker and the new-board command, the presenter's remote (`ui.button.cell` middle band, seeded on the deck board, a screen-mounting controls command; not a palette, inert in select mode), the seeding and the golden bless](adr/0157-the-two-views-and-the-remote.md)
 - [0159 — The tag locator vocabulary — `ui.tree.tagged` the read side of the section tag (topmost-first over the route walk's order, absence fails, duplicates resolve topmost), `ui.tree.tags` the roster collector, the shape-pin default with the preset-internal and order-semantic residues, the migration classes](adr/0159-the-tag-locator-vocabulary.md)
 - [0160 — The sections hook and the click helpers — `ment_sections` the tagged-only table riding every batch beside the rects hook, `clickTag` fail-on-ambiguous with the ident scope, `clickMorphCenter` for the frame-is-the-button morphs, no fractional anchors until consumed, Invariant 11 retired for locate-by-identity](adr/0160-the-sections-hook-and-the-click-helpers.md)
+- [0163 — Inline styles — the style slot's props-map form, and content-keyed resource identity](adr/0163-inline-styles.md)
+- [0164 — The style specimen views — `ui.rect.style`, `ui.line.style`, and `ui.text.style` as their own default views](adr/0164-the-style-specimen-views.md)
+- [0165 — The shared specimen text — `ui.font.sample`](adr/0165-the-shared-specimen-text.md)
+- [0166 — The color view — `color` as a swatch, and the render that needed no stored style](adr/0166-the-color-view.md)
 
 ## Open Questions
 

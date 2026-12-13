@@ -12043,3 +12043,424 @@ demo.morph.slideshow.remote(
     ui.morph.parent(demo.board.slideshow())
 )
 
+// -- The style gallery: the style views and the inline-style capability. ----
+//
+// Refs: adr/0163-inline-styles.md (ADR-0163);
+//   adr/0164-the-style-specimen-views.md (ADR-0164);
+//   adr/0165-the-shared-specimen-text.md (ADR-0165);
+//   adr/0166-the-color-view.md (ADR-0166)
+//
+// One board depicting the four new views and the two style spellings side by
+// side: the swatch row is the color view (each swatch an inline style built at
+// render, no stored entity), the rect/line/text specimens are the punned
+// style schemas presenting themselves, the twin exhibit computes an inline
+// map from a stored style entity's own attrs so the two spellings can be
+// compared, and the radius strip sweeps the corner-rounding staircase.
+
+demo.gallery.style.twin(
+    db.id("01a26de4-93dd-7194-822a-f8bd8f40581c")
+    db.doc([
+        text.para([
+            "The style gallery's twin exhibit: a view of a ",
+            text.link(ui.rect.style()),
+            " entity that draws it twice, side by side -- left wearing the entity, right wearing an inline props map ",
+            text.em(["computed"]),
+            " from the entity's own attrs (",
+            text.code("ui.rect.style()"),
+            "'s declared attr set through ",
+            text.code("db.datom"),
+            ", read as a map comprehension). The two halves reach the renderer through the one style constructor, so identical halves are the capability's claim made visible: the inline spelling is the stored spelling, and it can be computed from one.",
+            "This is the whole reason the inline form exists -- a style built from data at render needs no entity minted (a render is a pure read), so a computed style is legal where a stored one cannot be."
+        ])
+    ])
+    db.schema(ui.view())
+    ui.view.of(ui.rect.style())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(style)])
+        inline = {k => v for db.datom(ui.rect.style(), db.schema.attr(), k), db.datom(style, k, v)}
+        half = (w - 8.0) / 2.0
+        kids = [
+            ui.rect(
+                {
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(half, h)
+                    ui.rect.style() => style
+                }
+            )
+            ui.rect(
+                {
+                    ui.rect.position() => point(half + 8.0, 0.0)
+                    ui.rect.size() => size(half, h)
+                    ui.rect.style() => inline
+                }
+            )
+        ]
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            },
+            kids
+        )
+    end
+
+    test()::
+        test.screen(screen, board, 280.0, 140.0)
+        uuid.now(morph)
+        db.transact(_, [
+            [morph, ui.morph.view(), demo.gallery.style.twin()]
+            [morph, ui.morph.position(), point(10.0, 10.0)]
+            [morph, ui.morph.size(), size(232.0, 104.0)]
+            [morph, ui.morph.parent(), board]
+            [morph, ui.morph.value(), demo.style.card()]
+        ])
+        db.datom(ui.view.render(demo.gallery.style.twin(), rclause))
+        apply([tree, morph], rclause)
+        ui.section(_, [left, right]) = tree
+        // the left half names the entity
+        left = ui.rect(lp)
+        map.get(ok(left_style), lp, ui.rect.style())
+        test.eq(demo.style.card(), left_style)
+        // the right half carries the computed map -- the same four attrs
+        right = ui.rect(rp)
+        map.get(ok(right_style), rp, ui.rect.style())
+        map.get(ok(fill), right_style, ui.style.fill_color())
+        test.eq(color.background(), fill)
+        map.get(ok(stroke), right_style, ui.style.stroke_color())
+        test.eq(color.tone(), stroke)
+        map.get(ok(width), right_style, ui.style.stroke_width())
+        test.eq(2.0, width)
+        map.get(ok(radius), right_style, ui.style.corner_radius())
+        test.eq([6.0, 6.0], radius)
+    end
+)
+
+demo.gallery.style.radii(
+    db.id("01a26de4-93de-721f-8817-29bfd075f702")
+    db.doc([
+        text.para([
+            "The style gallery's radius strip (",
+            text.link("adr/0090-quantized-corner-rounding.md", ["ADR-0090"]),
+            "'s review surface): a view of a list of radii that draws one rect per radius across the frame, each wearing an inline style -- the same tone fill at a different ",
+            text.code("ui.style.corner_radius()"),
+            " -- so the quantized staircase profiles read side by side and a radius that hurts is visible where it hurts. Computed inline styles again: the sweep is data, not six stored entities."
+        ])
+    ])
+    db.schema(ui.view())
+    ui.view.of(list())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(radii)])
+        list.length(n, radii)
+        cell = w / n
+        cells = [
+            ui.rect(
+                {
+                    ui.rect.position() => point(i * cell + 2.0, 0.0)
+                    ui.rect.size() => size(cell - 4.0, h)
+                    ui.rect.style() => {
+                        ui.style.fill_color() => color.tone()
+                        ui.style.corner_radius() => [r, r]
+                    }
+                }
+            ) for range.to(i, 0, n), list.at(r, radii, i)
+        ]
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            },
+            cells
+        )
+    end
+
+    test()::
+        test.screen(screen, board, 280.0, 140.0)
+        uuid.now(morph)
+        db.transact(_, [
+            [morph, ui.morph.view(), demo.gallery.style.radii()]
+            [morph, ui.morph.position(), point(10.0, 10.0)]
+            [morph, ui.morph.size(), size(300.0, 40.0)]
+            [morph, ui.morph.parent(), board]
+            [morph, ui.morph.value(), [0.0, 2.0, 4.0]]
+        ])
+        db.datom(ui.view.render(demo.gallery.style.radii(), rclause))
+        apply([tree, morph], rclause)
+        // three cells, each a 100-wide column inset by 2: the first flush at
+        // the frame, the second 92 past it, the radius carried inline
+        ui.section(_, cells) = tree
+        cells = [c0, c1, c2]
+        c0 = ui.rect(cp0)
+        map.get(ok(at0), cp0, ui.rect.position())
+        test.eq(point(2.0, 0.0), at0)
+        map.get(ok(sz0), cp0, ui.rect.size())
+        test.eq(size(96.0, 40.0), sz0)
+        map.get(ok(st0), cp0, ui.rect.style())
+        map.get(ok(r0), st0, ui.style.corner_radius())
+        test.eq([0.0, 0.0], r0)
+        c1 = ui.rect(cp1)
+        map.get(ok(at1), cp1, ui.rect.position())
+        test.eq(point(102.0, 0.0), at1)
+        map.get(ok(st1), cp1, ui.rect.style())
+        map.get(ok(r1), st1, ui.style.corner_radius())
+        test.eq([2.0, 2.0], r1)
+        c2 = ui.rect(cp2)
+        map.get(ok(st2), cp2, ui.rect.style())
+        map.get(ok(r2), st2, ui.style.corner_radius())
+        test.eq([4.0, 4.0], r2)
+        map.get(ok(fill2), st2, ui.style.fill_color())
+        test.eq(color.tone(), fill2)
+    end
+)
+
+demo.board.gallery.style(
+    db.id("01a26de4-93df-725b-80d9-807fab884696")
+    db.schema(ui.board())
+    demo.board.label("styles")
+    test.screenshot("docs/screenshots/demo.board.gallery.style.png")
+)
+
+demo.morph.gallery.style.caption(
+    db.id("01a26de4-93e0-727e-839c-54e8d5549e0d")
+    db.schema(ui.morph())
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 320.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value([
+        text.heading(["the style views"])
+        text.para([
+            "The three style schemas were the last stored data the UI could not show. Each is now its own default view -- ",
+            text.link(ui.rect.style()),
+            ", ",
+            text.link(ui.line.style()),
+            ", ",
+            text.link(ui.text.style()),
+            " -- the ",
+            text.link("adr/0093-view-punning.md", ["ADR-0093"]),
+            " pun three roles deep: family schema, primitive style slot, presentation (",
+            text.link("adr/0164-the-style-specimen-views.md", ["ADR-0164"]),
+            ")."
+        ])
+        text.para([
+            "The right column is those specimens: rects wearing ",
+            text.code("demo.style.card"),
+            ", ",
+            text.code("demo.style.swatch"),
+            " and ",
+            text.code("demo.style.grip"),
+            "; strokes wearing ",
+            text.code("demo.style.example"),
+            " and ",
+            text.code("demo.style.rule"),
+            "; the pangram at two widths wearing ",
+            text.code("demo.style.body"),
+            ". The strip under this text sweeps ",
+            text.code("ui.style.corner_radius"),
+            " (",
+            text.link("adr/0090-quantized-corner-rounding.md", ["ADR-0090"]),
+            ")."
+        ])
+        text.para([
+            "The swatch row is the ",
+            text.link(color()),
+            " view (",
+            text.link("adr/0166-the-color-view.md", ["ADR-0166"]),
+            "), left to right: transparent, background, tint, tone, a literal ",
+            text.code("color.rgba(20, 40, 60, 1.0)"),
+            ", foreground. Every swatch carries a one-pixel foreground border so the first two are visible at all -- a swatch that is not there would be indistinguishable from the page."
+        ])
+        text.para([
+            "The twin under the rect specimens draws one stored style twice: the entity on the left, an inline map computed from its own attrs on the right. Same constructor, same pixels -- ",
+            text.link("adr/0163-inline-styles.md", ["ADR-0163"]),
+            "."
+        ])
+    ])
+)
+
+demo.morph.gallery.style.swatch.transparent(
+    db.id("01a26de4-93e1-76d2-85ec-f23e72080266")
+    db.schema(ui.morph())
+    ui.morph.view(color())
+    ui.morph.position(point(24.0, 356.0))
+    ui.morph.size(size(40.0, 24.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value(color.transparent())
+)
+
+demo.morph.gallery.style.swatch.background(
+    db.id("01a26de4-93e2-7cd1-8f87-bcd64522dfd3")
+    db.schema(ui.morph())
+    ui.morph.view(color())
+    ui.morph.position(point(72.0, 356.0))
+    ui.morph.size(size(40.0, 24.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value(color.background())
+)
+
+demo.morph.gallery.style.swatch.tint(
+    db.id("01a26de4-93e3-7e08-8ed3-410e84b22b38")
+    db.schema(ui.morph())
+    ui.morph.view(color())
+    ui.morph.position(point(120.0, 356.0))
+    ui.morph.size(size(40.0, 24.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value(color.tint())
+)
+
+demo.morph.gallery.style.swatch.tone(
+    db.id("01a26de4-93e4-7f29-80f2-367cc07a6ae2")
+    db.schema(ui.morph())
+    ui.morph.view(color())
+    ui.morph.position(point(168.0, 356.0))
+    ui.morph.size(size(40.0, 24.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value(color.tone())
+)
+
+demo.morph.gallery.style.swatch.literal(
+    db.id("01a26de4-93e5-7906-864c-3c6307572278")
+    db.schema(ui.morph())
+    ui.morph.view(color())
+    ui.morph.position(point(216.0, 356.0))
+    ui.morph.size(size(40.0, 24.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value(color.rgba(20, 40, 60, 1.0))
+)
+
+demo.morph.gallery.style.swatch.foreground(
+    db.id("01a26de4-93e6-76b2-8353-cccd1e5710c5")
+    db.schema(ui.morph())
+    ui.morph.view(color())
+    ui.morph.position(point(264.0, 356.0))
+    ui.morph.size(size(40.0, 24.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value(color.foreground())
+)
+
+demo.morph.gallery.style.specimen.card(
+    db.id("01a26de4-93e7-749a-85f8-8c3cd182d254")
+    db.schema(ui.morph())
+    ui.morph.view(ui.rect.style())
+    ui.morph.position(point(320.0, 24.0))
+    ui.morph.size(size(232.0, 104.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value(demo.style.card())
+)
+
+demo.morph.gallery.style.specimen.swatch(
+    db.id("01a26de4-93e8-7162-8bd6-e7fe97dc1c67")
+    db.schema(ui.morph())
+    ui.morph.view(ui.rect.style())
+    ui.morph.position(point(320.0, 144.0))
+    ui.morph.size(size(232.0, 104.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value(demo.style.swatch())
+)
+
+demo.morph.gallery.style.specimen.grip(
+    db.id("01a26de4-93e9-7cac-836c-9707cc1cbaf0")
+    db.schema(ui.morph())
+    ui.morph.view(ui.rect.style())
+    ui.morph.position(point(320.0, 264.0))
+    ui.morph.size(size(232.0, 104.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value(demo.style.grip())
+)
+
+demo.morph.gallery.style.twin(
+    db.id("01a26de4-93ea-7217-8ce0-40c4d2fd8aea")
+    db.schema(ui.morph())
+    ui.morph.view(demo.gallery.style.twin())
+    ui.morph.position(point(320.0, 384.0))
+    ui.morph.size(size(232.0, 104.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value(demo.style.card())
+)
+
+demo.morph.gallery.style.specimen.example(
+    db.id("01a26de4-93eb-7d92-8407-8cfdef7a690a")
+    db.schema(ui.morph())
+    ui.morph.view(ui.line.style())
+    ui.morph.position(point(568.0, 24.0))
+    ui.morph.size(size(336.0, 44.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value(demo.style.example())
+)
+
+demo.morph.gallery.style.specimen.rule(
+    db.id("01a26de4-93ec-7460-8f6e-c5ab03e4904f")
+    db.schema(ui.morph())
+    ui.morph.view(ui.line.style())
+    ui.morph.position(point(568.0, 76.0))
+    ui.morph.size(size(336.0, 44.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value(demo.style.rule())
+)
+
+demo.morph.gallery.style.specimen.body(
+    db.id("01a26de4-93ed-75b1-8332-67dbd6358431")
+    db.schema(ui.morph())
+    ui.morph.view(ui.text.style())
+    ui.morph.position(point(568.0, 132.0))
+    ui.morph.size(size(336.0, 120.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value(demo.style.body())
+)
+
+demo.morph.gallery.style.specimen.body.narrow(
+    db.id("01a26de4-93ee-7794-8e6c-702419a900f5")
+    db.schema(ui.morph())
+    ui.morph.view(ui.text.style())
+    ui.morph.position(point(568.0, 268.0))
+    ui.morph.size(size(200.0, 140.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value(demo.style.body())
+)
+
+demo.morph.gallery.style.radii(
+    db.id("01a26de4-93ef-7125-810b-bdc1499c3cf8")
+    db.schema(ui.morph())
+    ui.morph.view(demo.gallery.style.radii())
+    ui.morph.position(point(568.0, 424.0))
+    ui.morph.size(size(336.0, 56.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value([0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0])
+)
+
+// The way back: each gallery page opens with a route to its neighborhood, and
+// the styles page is reached from the graphics board.
+
+{
+    db.id("01a26de4-93f0-7ab2-8bb6-313ae115b694")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(568.0, 492.0))
+    ui.morph.size(size(96.0, 24.0))
+    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.value(ui.screen.navigate(demo.board.graphics(), {}))
+    db.command.label("graphics")
+}
+
+{
+    db.id("01a26de4-93f0-7ab2-8bb6-313ae115b695")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(760.0, 24.0))
+    ui.morph.size(size(96.0, 24.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.style(), {}))
+    db.command.label("styles")
+}
+
+demo.morph.home.link.styles(
+    db.id("01a26de4-93f0-7ab2-8bb6-313ae115b696")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(528.0, 332.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.style(), {}))
+    db.command.label("styles")
+)

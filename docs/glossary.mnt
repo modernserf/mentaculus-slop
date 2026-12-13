@@ -1682,8 +1682,134 @@ color(
             text.code("color()"),
             " despite its membership datom."
         ])
+        text.para([
+            "The ident is one in two roles, the ",
+            text.link(bitmap.encoding()),
+            " pun: the schema and this default view. The specimen is a swatch -- the morph's whole frame filled with the value, under a 1-logical-pixel ",
+            text.code("color.foreground()"),
+            " border. The border is the point: a theme slot that resolves to the backdrop (",
+            text.code("color.background()"),
+            ") and ",
+            text.code("color.transparent()"),
+            " would otherwise render as nothing at all, so a swatch that is not there could not be told from a swatch of the page. It is inset (border-box), so a 1×1 or 2×2 frame paints border and no fill -- the smallest swatch is the border's own width, and that is honest.",
+            "The swatch is the first producer of a literal ",
+            text.code("color.rgba"),
+            " in a real render, and the reason a style need not be stored: the fill rides an inline style (ADR-0163), the value itself the sole style datum, since a render may not mint the style entity a color would otherwise need. A symbolic slot keeps its symbolic form in the resource -- resolution stays at draw time, so a theme switch recolors the swatch like everything else. A value that is not a color degrades to the empty card."
+        ])
     ])
     db.schema(db.schema())
+
+    db.schema(ui.view())
+    ui.view.of(color())
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
+        try
+            // a color value is a box headed by a member of this schema --
+            // color.rgba, color.transparent, or a theme slot selector
+            box(val, head, _)
+            db.datom(head, db.schema(), color())
+        then
+            // the swatch: the value as the fill, one foreground pixel as the
+            // border, riding an inline style -- no stored entity to mint
+            swatch = ui.rect(
+                {
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => {
+                        ui.style.fill_color() => val
+                        ui.style.stroke_color() => color.foreground()
+                        ui.style.stroke_width() => 1.0
+                    }
+                }
+            )
+        else
+            swatch = ui.rect(
+                {
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => ui.style.card()
+                }
+            )
+        end
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            },
+            [swatch]
+        )
+    end
+
+    test()::
+        test.screen(screen, board, 280.0, 140.0)
+        uuid.now(slot)
+        uuid.now(lit)
+        uuid.now(clear)
+        uuid.now(bad)
+        db.transact(_, [
+            [slot, ui.morph.view(), color()]
+            [slot, ui.morph.position(), point(10.0, 10.0)]
+            [slot, ui.morph.size(), size(40.0, 24.0)]
+            [slot, ui.morph.parent(), board]
+            [slot, ui.morph.value(), color.tint()]
+            [lit, ui.morph.view(), color()]
+            [lit, ui.morph.position(), point(60.0, 10.0)]
+            [lit, ui.morph.size(), size(40.0, 24.0)]
+            [lit, ui.morph.parent(), board]
+            [lit, ui.morph.value(), color.rgba(20, 40, 60, 1.0)]
+            [clear, ui.morph.view(), color()]
+            [clear, ui.morph.position(), point(110.0, 10.0)]
+            [clear, ui.morph.size(), size(40.0, 24.0)]
+            [clear, ui.morph.parent(), board]
+            [clear, ui.morph.value(), color.transparent()]
+            [bad, ui.morph.view(), color()]
+            [bad, ui.morph.position(), point(160.0, 10.0)]
+            [bad, ui.morph.size(), size(40.0, 24.0)]
+            [bad, ui.morph.parent(), board]
+            [bad, ui.morph.value(), 7]
+        ])
+        db.datom(ui.view.render(color(), rclause))
+        // the theme slot: the value is the fill, the border the foreground --
+        // the swatch is one inline-styled rect over the whole frame
+        apply([tree, slot], rclause)
+        ui.section(_, [swatch]) = tree
+        swatch = ui.rect(sp)
+        map.get(ok(fill), sp, ui.rect.style())
+        map.get(ok(fill_color), fill, ui.style.fill_color())
+        test.eq(color.tint(), fill_color)
+        map.get(ok(border), fill, ui.style.stroke_color())
+        test.eq(color.foreground(), border)
+        map.get(ok(border_w), fill, ui.style.stroke_width())
+        test.eq(1.0, border_w)
+        map.get(ok(extent), sp, ui.rect.size())
+        test.eq(size(40.0, 24.0), extent)
+        // the literal rgba renders too -- the value is the only style datum
+        apply([tree_lit, lit], rclause)
+        ui.section(_, [lit_swatch]) = tree_lit
+        lit_swatch = ui.rect(lp)
+        map.get(ok(lit_fill), lp, ui.rect.style())
+        map.get(ok(lit_color), lit_fill, ui.style.fill_color())
+        test.eq(color.rgba(20, 40, 60, 1.0), lit_color)
+        // transparent still carries the border, so the swatch is not nothing
+        apply([tree_clear, clear], rclause)
+        ui.section(_, [clear_swatch]) = tree_clear
+        clear_swatch = ui.rect(cp)
+        map.get(ok(clear_fill), cp, ui.rect.style())
+        map.get(ok(clear_color), clear_fill, ui.style.fill_color())
+        test.eq(color.transparent(), clear_color)
+        map.get(ok(clear_border), clear_fill, ui.style.stroke_color())
+        test.eq(color.foreground(), clear_border)
+        map.get(ok(clear_w), clear_fill, ui.style.stroke_width())
+        test.eq(1.0, clear_w)
+        // a non-color value degrades to the empty card
+        apply([tree_bad, bad], rclause)
+        ui.section(_, [card]) = tree_bad
+        card = ui.rect(bp)
+        map.get(ok(card_style), bp, ui.rect.style())
+        test.eq(ui.style.card(), card_style)
+        // and the registry stamps it
+        test.ok(db.datom(ui.view.of(color(), color())))
+    end
 )
 
 color.background(
@@ -13681,7 +13807,11 @@ ui.font(
             text.code("db.ident"),
             " name, its own metrics -- native line height and blank advance, the zoom rule's inputs -- and the ",
             text.link(font.measure()),
-            " readout of the full sample string unwrapped in the picked style. The sample itself -- \"sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890\", uppercase, digits, and punctuation included -- wraps through ",
+            " readout of the full sample string unwrapped in the picked style. The sample itself is ",
+            text.link(ui.font.sample()),
+            " -- one string, read here and by the ",
+            text.link(ui.text.style()),
+            " specimen -- and it wraps through ",
             text.link(ui.doc.view()),
             "'s body-style parameter at the row's width, in the style the row picked: a ",
             text.link(ui.style.font_face()),
@@ -13699,6 +13829,7 @@ ui.font(
     db.constraint(db.constraint.one())
 
     db.schema(ui.view())
+    ui.view.of(ui.font())
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(family)])
         list.collect(specs, [row]:: db.datom(ui.font(inst, family)) ui.font.spec(row, inst) end)
@@ -13768,8 +13899,8 @@ ui.font(
         db.datom(ui.style.font_size(st1, sz1))
         test.eq(14.0, sz1)
         // the readout measures the whole pangram unwrapped in the picked
-        // style
-        sample = "sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890"
+        // style -- the shared specimen text, never a second literal
+        ui.font.sample(sample)
         test.eq(@string.concat("font.body.regular  --  native 12  blank 4  --  ", @string.render(@font.measure(sample, st1))), line)
     end
 )
@@ -14267,6 +14398,37 @@ ui.font.character.offset(
 )
 
 // Refs: adr/0078-faces-as-database-content.md (ADR-0078)
+// Refs: adr/0165-the-shared-specimen-text.md (ADR-0165)
+ui.font.sample(
+    db.id("01a26ddd-7cc1-7fc6-89b3-c4de5e674ef1")
+    db.doc([
+        text.para([
+            "The specimen text, in one place: ",
+            text.code("ui.font.sample(s)"),
+            " binds s to the pangram the specimens set -- lowercase, uppercase, digits, and punctuation, so a compiled face's whole glyph set is exercised on screen once. Two consumers read it: the family specimen's rows (",
+            text.link(ui.font.place()),
+            ") and the ",
+            text.link(ui.text.style()),
+            " specimen, so the specimen text changes in one place and nowhere else. Exactly one solution for a free slot; a ground slot tests equality.",
+            "The string is content, not vocabulary: it is not a style, an attr, or a schema -- it is the text a specimen happens to set, named so two views can agree on it."
+        ])
+    ])
+    db.schema(predicate())
+
+    [s]::
+        s = "sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890"
+    end
+
+    test()::
+        ui.font.sample(s)
+        test.eq("sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890", s)
+        // a ground slot tests, it does not rebind
+        test.ok(ui.font.sample("sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890"))
+        test.fail(ui.font.sample("not the pangram"))
+        test.ok(@string.length(s) > 70)
+    end
+)
+
 ui.font.spec(
     db.id("01a2464f-048c-7257-b9f1-deec34fc6b6c")
     db.doc([
@@ -14403,7 +14565,7 @@ ui.font.place(
 
     [section, y_next, sp, w, y]::
         [label, sample_opt] = sp
-        sample = "sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890"
+        ui.font.sample(sample)
         try ok(st) = sample_opt
         then
             string.concat(j1, label, "  --  ")
@@ -15056,9 +15218,23 @@ ui.line.style(
             text.code("ui.line.style"),
             " entity a ",
             text.code("ui.line"),
-            " entity strokes with. Provisional harness vocabulary -- see ",
+            " entity strokes with. The slot takes either form (ADR-0163): a ref to a stored style entity -- the recommended spelling, shared and editable -- or an inline props map carrying this family's own attrs, ",
+            text.code("ui.line.style() => {ui.style.stroke_width() => 2.0}"),
+            ", decoded by the same constructor with the same defaults so the two spellings cannot drift. Styles stay entities by default; the map is the escape hatch for computed and one-off styling. Provisional harness vocabulary -- see ",
             text.code("ui.section.position"),
             "."
+        ])
+        text.para([
+            "The ident is one in three roles, the ",
+            text.link(bitmap.encoding()),
+            " pun: the family schema, the primitive's style-slot attr, and this default view",
+            ". The specimen is one horizontal stroke across the frame, wearing the subject -- width, color, and pattern read directly. The geometry states the outset rule: the painted band is ",
+            text.code("[y, y + stroke_width)"),
+            ", so a centered segment sits at ",
+            text.code("y = (h - stroke_width) / 2"),
+            ", and the far end insets by the stroke so the whole pen is inside the frame (a stroke that ran to the edge would clip its own end). A stroke width absent from the subject reads 1.0, the paint path's default, so the geometry never guesses differently than the pixels. A value outside the contract degrades to the empty card (",
+            text.link(db.entity()),
+            "'s posture)."
         ])
     ])
     db.schema(db.schema())
@@ -15066,8 +15242,97 @@ ui.line.style(
     db.schema.attr(ui.style.stroke_color())
     db.schema.attr(ui.style.stroke_width())
     db.schema.attr(ui.style.stroke_pattern())
-    db.attr.type(ui.line.style())
+    db.attr.type(union(ui.line.style(), map()))
     db.constraint(db.constraint.one())
+
+    db.schema(ui.view())
+    ui.view.of(ui.line.style())
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
+        try
+            box(val, e, _)
+            db.datom(e, db.schema(), ui.line.style())
+        then
+            // the outset rule: the painted band is [y, y + sw), so centering
+            // is (h - sw) / 2 and the far end insets by sw -- the whole pen
+            // inside the frame. Absent width reads 1.0, the paint default.
+            try db.datom(e, ui.style.stroke_width(), sw) then ok() else sw = 1.0 end
+            y = (h - sw) / 2.0
+            end_x = w - sw
+            painted = ui.line(
+                {ui.line.style() => val},
+                point(0.0, y),
+                point(end_x, y)
+            )
+        else
+            painted = ui.rect(
+                {
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => ui.style.card()
+                }
+            )
+        end
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            },
+            [painted]
+        )
+    end
+
+    test()::
+        test.screen(screen, board, 280.0, 140.0)
+        uuid.now(morph)
+        uuid.now(thin)
+        uuid.now(bare)
+        uuid.now(wide)
+        db.transact(_, [
+            // a wide 4px pen, minted here so the centering arithmetic shows
+            [wide, db.schema(), ui.line.style()]
+            [wide, ui.style.stroke_color(), color.tone()]
+            [wide, ui.style.stroke_width(), 4.0]
+            [morph, ui.morph.view(), ui.line.style()]
+            [morph, ui.morph.position(), point(10.0, 10.0)]
+            [morph, ui.morph.size(), size(120.0, 80.0)]
+            [morph, ui.morph.parent(), board]
+            [morph, ui.morph.value(), wide]
+            // the bundled 1px underline
+            [thin, ui.morph.view(), ui.line.style()]
+            [thin, ui.morph.position(), point(150.0, 10.0)]
+            [thin, ui.morph.size(), size(120.0, 80.0)]
+            [thin, ui.morph.parent(), board]
+            [thin, ui.morph.value(), ui.doc.style.underline()]
+            // an entity of another family: out of contract
+            [bare, ui.morph.view(), ui.line.style()]
+            [bare, ui.morph.position(), point(10.0, 100.0)]
+            [bare, ui.morph.size(), size(120.0, 32.0)]
+            [bare, ui.morph.parent(), board]
+            [bare, ui.morph.value(), ui.style.card()]
+        ])
+        db.datom(ui.view.render(ui.line.style(), rclause))
+        apply([tree, morph], rclause)
+        // the 4px stroke: y = (80 - 4) / 2 = 38, the far end 120 - 4
+        ui.section(_, [stroke]) = tree
+        stroke = ui.line(lp, from, to)
+        map.get(ok(style_shown), lp, ui.line.style())
+        test.eq(wide, style_shown)
+        test.eq(point(0.0, 38.0), from)
+        test.eq(point(116.0, 38.0), to)
+        // the 1px stroke: y = (80 - 1) / 2 = 39.5, the far end 120 - 1
+        apply([tree_thin, thin], rclause)
+        ui.section(_, [thin_stroke]) = tree_thin
+        thin_stroke = ui.line(_, thin_from, thin_to)
+        test.eq(point(0.0, 39.5), thin_from)
+        test.eq(point(119.0, 39.5), thin_to)
+        // out of contract: the empty card
+        apply([tree_bare, bare], rclause)
+        ui.section(_, [card]) = tree_bare
+        card = ui.rect(cp)
+        map.get(ok(card_style), cp, ui.rect.style())
+        test.eq(ui.style.card(), card_style)
+    end
 )
 
 ui.line.to(
@@ -15563,9 +15828,21 @@ ui.rect.style(
             text.code("ui.rect.style"),
             " entity a ",
             text.code("ui.rect"),
-            " entity renders with. Provisional harness vocabulary -- see ",
+            " entity renders with. The slot takes either form (ADR-0163): a ref to a stored style entity -- the recommended spelling, shared and editable -- or an inline props map carrying this family's own attrs, ",
+            text.code("ui.rect.style() => {ui.style.fill_color() => c}"),
+            ", decoded by the same constructor with the same defaults so the two spellings cannot drift. Styles stay entities by default; the map is the escape hatch for computed and one-off styling. Provisional harness vocabulary -- see ",
             text.code("ui.section.position"),
             "."
+        ])
+        text.para([
+            "The ident is one in three roles, the ",
+            text.link(bitmap.encoding()),
+            " pun: the family schema, the primitive's style-slot attr, and this default view",
+            ". The specimen is the style itself -- one rect over the frame, wearing the subject, so fill, stroke, pattern, and corner radius read at a glance. A value that declares neither this family nor ",
+            text.link(ui.view.of()),
+            " -- a string, an entity of another kind -- degrades to the empty card (",
+            text.link(db.entity()),
+            "'s posture); an empty frame is a frame, never a whatever-box. Labels, grids, and captions belong to the gallery board, not here, so the specimen stays the one drawing."
         ])
     ])
     db.schema(db.schema())
@@ -15576,8 +15853,94 @@ ui.rect.style(
     db.schema.attr(ui.style.fill_color())
     db.schema.attr(ui.style.fill_pattern())
     db.schema.attr(ui.style.corner_radius())
-    db.attr.type(ui.rect.style())
+    db.attr.type(union(ui.rect.style(), map()))
     db.constraint(db.constraint.one())
+
+    db.schema(ui.view())
+    ui.view.of(ui.rect.style())
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
+        try
+            box(val, e, _)
+            db.datom(e, db.schema(), ui.rect.style())
+        then
+            // the specimen: the subject worn by one rect over the whole frame
+            painted = ui.rect(
+                {
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => val
+                }
+            )
+        else
+            // out of contract: the empty card, never a render failure
+            painted = ui.rect(
+                {
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => ui.style.card()
+                }
+            )
+        end
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            },
+            [painted]
+        )
+    end
+
+    test()::
+        test.screen(screen, board, 280.0, 140.0)
+        uuid.now(morph)
+        uuid.now(bare)
+        db.transact(_, [
+            [morph, ui.morph.view(), ui.rect.style()]
+            [morph, ui.morph.position(), point(10.0, 10.0)]
+            [morph, ui.morph.size(), size(120.0, 80.0)]
+            [morph, ui.morph.parent(), board]
+            [morph, ui.morph.value(), ui.style.panel()]
+            [bare, ui.morph.view(), ui.rect.style()]
+            [bare, ui.morph.position(), point(10.0, 100.0)]
+            [bare, ui.morph.size(), size(120.0, 32.0)]
+            [bare, ui.morph.parent(), board]
+            [bare, ui.morph.value(), "not a style"]
+        ])
+        db.datom(ui.view.render(ui.rect.style(), rclause))
+        apply([tree, morph], rclause)
+        // the tree is the frame section and the one rect, wearing the subject
+        ui.section(fprops, [specimen]) = tree
+        map.get(ok(fsize), fprops, ui.section.size())
+        test.eq(size(120.0, 80.0), fsize)
+        specimen = ui.rect(sp)
+        map.get(ok(at), sp, ui.rect.position())
+        test.eq(point(0.0, 0.0), at)
+        map.get(ok(extent), sp, ui.rect.size())
+        test.eq(size(120.0, 80.0), extent)
+        map.get(ok(shown), sp, ui.rect.style())
+        test.eq(ui.style.panel(), shown)
+        // a value outside the contract degrades to the empty card
+        apply([tree_bare, bare], rclause)
+        ui.section(_, [card]) = tree_bare
+        card = ui.rect(cp)
+        map.get(ok(card_style), cp, ui.rect.style())
+        test.eq(ui.style.card(), card_style)
+        // and the bundled fill-only backdrop is a subject too
+        uuid.now(third)
+        db.transact(_, [
+            [third, ui.morph.view(), ui.rect.style()]
+            [third, ui.morph.position(), point(150.0, 10.0)]
+            [third, ui.morph.size(), size(60.0, 40.0)]
+            [third, ui.morph.parent(), board]
+            [third, ui.morph.value(), ui.style.background()]
+        ])
+        apply([tree_third, third], rclause)
+        ui.section(_, [backdrop]) = tree_third
+        backdrop = ui.rect(bp)
+        map.get(ok(backdrop_style), bp, ui.rect.style())
+        test.eq(ui.style.background(), backdrop_style)
+    end
 )
 
 ui.route.at(
@@ -18605,9 +18968,30 @@ ui.text.style(
             text.code("ui.text.style"),
             " entity a ",
             text.code("ui.text"),
-            " entity renders with -- shared by id across elements, per the style-entity invariant. Provisional harness vocabulary -- see ",
+            " entity renders with -- shared by id across elements, per the style-entity invariant. The slot takes either form (ADR-0163): a ref to a stored style entity -- the recommended spelling, shared and editable -- or an inline props map carrying this family's own attrs, ",
+            text.code("ui.text.style() => {ui.style.font_size() => 14.0}"),
+            ", decoded by the same constructor with the same defaults so the two spellings cannot drift. Styles stay entities by default; the map is the escape hatch for computed and one-off styling. Provisional harness vocabulary -- see ",
             text.code("ui.section.position"),
             "."
+        ])
+        text.para([
+            "The ident is one in three roles, the ",
+            text.link(bitmap.encoding()),
+            " pun: the family schema, the primitive's style-slot attr, and this default view",
+            ". The specimen sets the shared pangram (",
+            text.link(ui.font.sample()),
+            ") in the subject over a ",
+            text.link(ui.style.card()),
+            " backdrop, under a label line carrying the subject's name and the unwrapped measurement of that pangram in it -- the ",
+            text.link(ui.font()),
+            " row's shape, so a style whose text color matches its backdrop stays legible through its label. The sample wraps through ",
+            text.link(ui.doc.view()),
+            "'s body-style parameter at the frame's width. Face, size, and color are all the specimen shows: the flags are hardcoded empty in the renderer (",
+            text.code("ui.style.font_style"),
+            "'s representation is open, DESIGN.md #23), so no bold or italic cut is implied -- a specimen may not promise what the paint path cannot draw.",
+            "The label's measurement is a strict read (",
+            text.link(font.measure()),
+            "), so a style naming no face or size paints (the renderer's defaults: the app face at 16) but cannot be measured: its sample then draws unwrapped in the subject and the label says so rather than inventing a number. A value outside the contract degrades to the empty card."
         ])
     ])
     db.schema(db.schema())
@@ -18616,8 +19000,163 @@ ui.text.style(
     db.schema.attr(ui.style.font_size())
     db.schema.attr(ui.style.font_style())
     db.schema.attr(ui.style.text_color())
-    db.attr.type(ui.text.style())
+    db.attr.type(union(ui.text.style(), map()))
     db.constraint(db.constraint.one())
+
+    db.schema(ui.view())
+    ui.view.of(ui.text.style())
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
+        try
+            box(val, e, _)
+            db.datom(e, db.schema(), ui.text.style())
+        then
+            ui.font.sample(sample)
+            string.render(shown, val)
+            string.concat(head, shown, "  --  ")
+            // the strict measure walk: a style naming a face and a size wraps
+            // through the doc view's body-style overload; one that does not
+            // still paints (the renderer's defaults) but cannot be measured,
+            // so its sample draws unwrapped and the label says so
+            try
+                db.datom(e, ui.style.font_face(), _)
+                db.datom(e, ui.style.font_size(), _)
+            then
+                font.measure(mw, sample, val)
+                string.concat(label, head, @string.render(mw))
+                ui.doc.view(doc_el, [text.para([sample])], w - 8.0, val)
+                ui.element.size(sample_sz, doc_el)
+                sample_kids = [doc_el]
+            else
+                string.concat(label, head, "renderer defaults")
+                sample_kids = [
+                    ui.text(
+                        {
+                            ui.text.position() => point(0.0, 0.0)
+                            ui.text.style() => val
+                        },
+                        sample
+                    )
+                ]
+                sample_sz = size(w - 8.0, 14.0)
+            end
+            kids = [
+                // the backdrop: a background-colored style stays legible
+                // through its label, the ui.font row's shape
+                ui.rect(
+                    {
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(w, h)
+                        ui.rect.style() => ui.style.card()
+                    }
+                )
+                ui.text(
+                    {
+                        ui.text.position() => point(4.0, 1.0)
+                        ui.text.style() => ui.doc.style.body()
+                    },
+                    label
+                )
+                ui.section(
+                    {
+                        ui.section.position() => point(4.0, 18.0)
+                        ui.section.size() => sample_sz
+                    },
+                    sample_kids
+                )
+            ]
+        else
+            kids = [
+                ui.rect(
+                    {
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(w, h)
+                        ui.rect.style() => ui.style.card()
+                    }
+                )
+            ]
+        end
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            },
+            kids
+        )
+    end
+
+    test()::
+        test.screen(screen, board, 280.0, 140.0)
+        uuid.now(morph)
+        uuid.now(bare)
+        uuid.now(baretext)
+        db.transact(_, [
+            [morph, ui.morph.view(), ui.text.style()]
+            [morph, ui.morph.position(), point(10.0, 10.0)]
+            [morph, ui.morph.size(), size(240.0, 96.0)]
+            [morph, ui.morph.parent(), board]
+            [morph, ui.morph.value(), ui.doc.style.body()]
+            [baretext, db.schema(), ui.text.style()]
+            [baretext, ui.style.text_color(), color.tone()]
+            [bare, ui.morph.view(), ui.text.style()]
+            [bare, ui.morph.position(), point(10.0, 110.0)]
+            [bare, ui.morph.size(), size(240.0, 96.0)]
+            [bare, ui.morph.parent(), board]
+            [bare, ui.morph.value(), baretext]
+        ])
+        db.datom(ui.view.render(ui.text.style(), rclause))
+        apply([tree, morph], rclause)
+        // the card backdrop, the label line, then the wrapped sample
+        ui.section(_, kids) = tree
+        kids = [bg, label_text, sample_section]
+        bg = ui.rect(bp)
+        map.get(ok(bg_style), bp, ui.rect.style())
+        test.eq(ui.style.card(), bg_style)
+        label_text = ui.text(lp, label)
+        map.get(ok(lp_at), lp, ui.text.position())
+        test.eq(point(4.0, 1.0), lp_at)
+        // the label carries the subject's name and the unwrapped measure
+        ui.font.sample(sample)
+        string.render(nm, ui.doc.style.body())
+        string.concat(h, nm, "  --  ")
+        test.eq(@string.concat(h, @string.render(@font.measure(sample, ui.doc.style.body()))), label)
+        sample_section = ui.section(sp, [doc_el])
+        map.get(ok(sp_at), sp, ui.section.position())
+        test.eq(point(4.0, 18.0), sp_at)
+        // the wrap: two fragment lines at the 240-wide frame's body width
+        ui.section(_, blocks) = doc_el
+        ui.section(_, frags) = @list.first(blocks)
+        frags = [f1, f2]
+        f1 = ui.text(fp1, _)
+        map.get(ok(st1), fp1, ui.text.style())
+        test.eq(ui.doc.style.body(), st1)
+        // a style naming no face or size paints with the renderer's defaults:
+        // its sample is one unwrapped line in the subject, the label saying so
+        apply([tree_bare, bare], rclause)
+        ui.section(_, bare_kids) = tree_bare
+        bare_kids = [_, bare_label, bare_section]
+        bare_label = ui.text(_, bare_text)
+        string.concat(bare_head, @string.render(baretext), "  --  renderer defaults")
+        test.eq(bare_head, bare_text)
+        bare_section = ui.section(_, [bare_line])
+        bare_line = ui.text(blp, sample)
+        map.get(ok(bl_style), blp, ui.text.style())
+        test.eq(baretext, bl_style)
+        // a value outside the contract degrades to the empty card
+        uuid.now(notastyle)
+        db.transact(_, [
+            [notastyle, ui.morph.view(), ui.text.style()]
+            [notastyle, ui.morph.position(), point(150.0, 110.0)]
+            [notastyle, ui.morph.size(), size(120.0, 32.0)]
+            [notastyle, ui.morph.parent(), board]
+            [notastyle, ui.morph.value(), 7]
+        ])
+        apply([tree_bad, notastyle], rclause)
+        ui.section(_, [card]) = tree_bad
+        card = ui.rect(cp)
+        map.get(ok(card_style), cp, ui.rect.style())
+        test.eq(ui.style.card(), card_style)
+    end
 )
 
 ui.unfocus(

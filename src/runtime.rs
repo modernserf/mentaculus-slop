@@ -2754,7 +2754,7 @@ fn subtree_captures(
 /// The home board's launch buttons, in the boards' definition order in
 /// demo.mnt (the labels are the boards' `demo.board.label`s): the showcase
 /// boards first, the gallery boards after.
-const HOME_LINKS: [&str; 17] = [
+const HOME_LINKS: [&str; 18] = [
     "demo.morph.home.link.text",
     "demo.morph.home.link.graphics",
     "demo.morph.home.link.buttons",
@@ -2772,6 +2772,7 @@ const HOME_LINKS: [&str; 17] = [
     "demo.morph.home.link.boards",
     "demo.morph.home.link.drops",
     "demo.morph.home.link.slideshow",
+    "demo.morph.home.link.styles",
 ];
 
 /// a session whose demo data predates the file has its own entities under
@@ -3847,13 +3848,13 @@ mod tests {
         }
         assert!(!first.is_empty(), "the first emission is the full log");
 
-        // The frames: the home board's eighteen morphs (the doc column and
-        // the seventeen launch buttons) plus the inspector — the screen's
+        // The frames: the home board's nineteen morphs (the doc column and
+        // the eighteen launch buttons) plus the inspector — the screen's
         // own chrome. The remote is a board morph on the deck's own board.
         assert_eq!(
             d.board_morphs.len(),
-            18,
-            "the doc column, the seventeen buttons"
+            19,
+            "the doc column, the eighteen buttons"
         );
         assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome");
         assert!(d.frame_of.contains_key(&seed.home_doc));
@@ -5160,7 +5161,7 @@ mod tests {
         assert_eq!(origin_of(&d), (0.0, 0.0), "the return reset the pan");
 
         // And the presented plane now enumerates the home board's morphs
-        // (uuid order: the doc column, the fourteen buttons).
+        // (uuid order: the doc column, the eighteen buttons).
         let mut home_morphs = vec![seed.home_doc];
         home_morphs.extend_from_slice(&seed.home_links);
         home_morphs.sort_unstable();

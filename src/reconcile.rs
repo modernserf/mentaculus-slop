@@ -80,15 +80,51 @@ use std::collections::HashMap;
 // the shadow: the element tree resolved to protocol shapes, entity refs
 // still unresolved to protocol ids
 
-/// A referenced shared resource: the entity it came from plus the resolved
-/// content the upload carries. The entity key is what keeps the protocol id
-/// stable across emissions; the content is what the resource refresh
-/// compares. Equality is content-only — ops match by entity (via
-/// [`ShadowOp::same`]), the refresh compares what would be uploaded.
+/// A referenced shared resource's identity.
+///
+/// `Entity` is the ordinary case (ADR-0163): the resource came from a stored
+/// entity, and that entity is what keeps the protocol id stable across
+/// emissions. `Content` is the **inline style**'s case: a props-map style
+/// slot has no entity to hold onto, so its content is its identity — identical
+/// contents share one row (and one protocol id), and a content change is a
+/// different resource (the damage-rule asymmetry the ADR states).
+#[derive(Clone, Debug)]
+pub(crate) enum ResKey {
+    Entity(uuid::Uuid),
+    Content,
+}
+
+/// A referenced shared resource: its key plus the resolved content the upload
+/// carries. The key is what keeps the protocol id stable across emissions; the
+/// content is what the resource refresh compares. Equality is content-only —
+/// ops match by key (via [`ShadowOp::same`]), the refresh compares what would
+/// be uploaded.
 #[derive(Clone, Debug)]
 pub(crate) struct ShadowRes {
-    pub(crate) entity: uuid::Uuid,
+    pub(crate) key: ResKey,
     pub(crate) content: Resource,
+}
+
+impl ShadowRes {
+    /// The stored entity behind the resource, when there is one.
+    pub(crate) fn entity(&self) -> Option<uuid::Uuid> {
+        match self.key {
+            ResKey::Entity(e) => Some(e),
+            ResKey::Content => None,
+        }
+    }
+
+    /// Two ops' resources are the same content when they name the same entity
+    /// (an edited style entity re-uploads in place, never redrawing the ops
+    /// that name it) or carry identical inline content (an inline style has no
+    /// identity past its bytes, so a change redraws — ADR-0163's damage rule).
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        match (&self.key, &other.key) {
+            (ResKey::Entity(a), ResKey::Entity(b)) => a == b,
+            (ResKey::Content, ResKey::Content) => self.content == other.content,
+            _ => false,
+        }
+    }
 }
 
 impl PartialEq for ShadowRes {
@@ -167,7 +203,7 @@ impl PartialEq for FaceGlyphShadow {
         self.codepoint == other.codepoint
             && self.advance == other.advance
             && self.offset == other.offset
-            && self.bitmap.entity == other.bitmap.entity
+            && self.bitmap.entity() == other.bitmap.entity()
     }
 }
 
@@ -191,9 +227,9 @@ pub(crate) enum ShadowStyle {
     },
 }
 
-/// One draw op with the referenced style/image still an entity ref.
-/// Equality is `same` (entity-ref identity for resources), not derived —
-/// see [`ShadowRes`].
+/// One draw op with the referenced style/image still an unresolved resource.
+/// Equality is `same`, not derived — an entity-backed resource compares by the
+/// entity it names, an inline one by its content — see [`ShadowRes`].
 #[derive(Clone, Debug)]
 pub(crate) enum ShadowOp {
     Text {
@@ -223,7 +259,7 @@ impl ShadowOp {
     /// an edited style entity re-uploads through the resource refresh
     /// without redrawing the sections that reference it.
     fn same(&self, prev: &Self) -> bool {
-        let res = |a: &ShadowRes, b: &ShadowRes| a.entity == b.entity;
+        let res = |a: &ShadowRes, b: &ShadowRes| a.same(b);
         match (self, prev) {
             (
                 ShadowOp::Text {
@@ -388,6 +424,17 @@ fn is_reorder(prev_secs: &[&ShadowSection], new_secs: &[&ShadowSection]) -> bool
 // ---------------------------------------------------------------------------
 // resolution: element value → shadow (the decode half of the old emitter;
 // every decode error lands here, before any emission state changes)
+
+/// The three style families, in the order the membership check reads them.
+const STYLE_FAMILIES: [&str; 3] = ["ui.text.style", "ui.line.style", "ui.rect.style"];
+
+/// Where a style's attributes are read from (ADR-0163): a stored style
+/// entity's datoms, or an inline props map on a primitive's style slot.
+#[derive(Clone, Copy)]
+enum StyleAttrs<'a> {
+    Entity(uuid::Uuid),
+    Inline(&'a im::OrdMap<Value, Option<Value>>),
+}
 
 /// The per-emission resolve context (ADR-0094): the machine read through —
 /// immutable for the whole walk, so resolution is a pure function of it —
@@ -581,10 +628,8 @@ impl<'m> Resolver<'m> {
                 &props_key(&props, m, "ui.text.position")?,
                 "ui.text.position",
             )?;
-            let style = self.style(ref_id(
-                &props_key(&props, m, "ui.text.style")?,
-                "ui.text.style",
-            )?)?;
+            let style =
+                self.style_slot(&props_key(&props, m, "ui.text.style")?, "ui.text.style")?;
             let text = string_of(&items[1], "ui.text string")?;
             Ok(ShadowOp::Text {
                 position,
@@ -598,10 +643,8 @@ impl<'m> Resolver<'m> {
             let props = props(&items)?;
             let from = point_of(m, &items[1], "ui.line from")?;
             let to = point_of(m, &items[2], "ui.line to")?;
-            let style = self.style(ref_id(
-                &props_key(&props, m, "ui.line.style")?,
-                "ui.line.style",
-            )?)?;
+            let style =
+                self.style_slot(&props_key(&props, m, "ui.line.style")?, "ui.line.style")?;
             Ok(ShadowOp::Line { from, to, style })
         } else if is("ui.rect") {
             if items.len() != 1 {
@@ -614,10 +657,8 @@ impl<'m> Resolver<'m> {
                 "ui.rect.position",
             )?;
             let size = size_of(m, &props_key(&props, m, "ui.rect.size")?, "ui.rect.size")?;
-            let style = self.style(ref_id(
-                &props_key(&props, m, "ui.rect.style")?,
-                "ui.rect.style",
-            )?)?;
+            let style =
+                self.style_slot(&props_key(&props, m, "ui.rect.style")?, "ui.rect.style")?;
             Ok(ShadowOp::Rect {
                 position,
                 size,
@@ -686,7 +727,7 @@ impl<'m> Resolver<'m> {
             .map_err(|_| "pattern data must be bytes")?
             .to_vec();
         Ok(ShadowRes {
-            entity,
+            key: ResKey::Entity(entity),
             content: Resource::Pattern(Pattern {
                 size: w as u32,
                 data,
@@ -793,7 +834,7 @@ impl<'m> Resolver<'m> {
             ));
         }
         Ok(ShadowRes {
-            entity,
+            key: ResKey::Entity(entity),
             content: Resource::Bitmap(Bitmap {
                 width,
                 height,
@@ -803,17 +844,28 @@ impl<'m> Resolver<'m> {
         })
     }
 
-    fn opt_color(&self, db: uuid::Uuid, attr: &str) -> Result<Option<Color>, String> {
+    /// The attribute source of a style (ADR-0163's refactor): the entity's
+    /// datoms, or an inline props map carried on a primitive's style slot.
+    /// Both feed the one style constructor below, so the inline spelling can
+    /// never drift from the stored spelling.
+    fn attr_source(&self, src: &StyleAttrs<'_>, attr: &str) -> Result<Option<Value>, String> {
         let m = self.m;
-        match one(m, db, ident_of(m, attr)?, attr)? {
+        match src {
+            StyleAttrs::Entity(entity) => one(m, *entity, ident_of(m, attr)?, attr),
+            StyleAttrs::Inline(props) => prop(m, props, attr),
+        }
+    }
+
+    fn opt_color(&self, src: &StyleAttrs<'_>, attr: &str) -> Result<Option<Color>, String> {
+        let m = self.m;
+        match self.attr_source(src, attr)? {
             Some(v) => Ok(Some(color_of(m, &v)?)),
             None => Ok(None),
         }
     }
 
-    fn opt_width(&self, db: uuid::Uuid, attr: &str) -> Result<Option<f64>, String> {
-        let m = self.m;
-        match one(m, db, ident_of(m, attr)?, attr)? {
+    fn opt_width(&self, src: &StyleAttrs<'_>, attr: &str) -> Result<Option<f64>, String> {
+        match self.attr_source(src, attr)? {
             Some(v) => Ok(Some(float_of(&v, attr)?)),
             None => Ok(None),
         }
@@ -821,11 +873,10 @@ impl<'m> Resolver<'m> {
 
     fn opt_pattern(
         &mut self,
-        db: uuid::Uuid,
+        src: &StyleAttrs<'_>,
         attr: &str,
     ) -> Result<Option<Box<ShadowRes>>, String> {
-        let m = self.m;
-        match one(m, db, ident_of(m, attr)?, attr)? {
+        match self.attr_source(src, attr)? {
             Some(v) => Ok(Some(Box::new(self.pattern(ref_id(&v, attr)?)?))),
             None => Ok(None),
         }
@@ -861,58 +912,132 @@ impl<'m> Resolver<'m> {
             }
             Ok(None)
         };
-        let kind = schema_kind(&["ui.text.style", "ui.line.style", "ui.rect.style"])?
+        let kind = schema_kind(&STYLE_FAMILIES)?
             .ok_or_else(|| format!("style entity {entity} declares no ui.*.style schema"))?;
-        let content = match kind.as_str() {
-            "ui.text.style" => Resource::Style(ShadowStyle::Text(TextShadow {
+        let content = Resource::Style(self.style_of(&kind, &StyleAttrs::Entity(entity))?);
+        Ok(ShadowRes {
+            key: ResKey::Entity(entity),
+            content,
+        })
+    }
+
+    /// An **inline style** (ADR-0163): a props map in a primitive's style slot
+    /// carrying the family's `ui.style.*` attrs, resolved through the same
+    /// constructor the stored form uses. No schema guards the keys here, so the
+    /// attribute set is validated against the family's declared `db.schema.attr`
+    /// list up front — `prop` deliberately ignores keys it does not recognize,
+    /// so a typo would otherwise vanish silently. The failure is a rejected
+    /// emission (resolution runs before any emission state, so the previous
+    /// scene stands), like every other decode error in a view's tree — not a
+    /// per-morph render containment; ADR-0163 decision 5 states why.
+    fn inline_style(
+        &mut self,
+        family: &str,
+        props: &im::OrdMap<Value, Option<Value>>,
+    ) -> Result<ShadowRes, String> {
+        let m = self.m;
+        let schema = ident_of(m, family)?;
+        let mut legal: Vec<(uuid::Uuid, String)> = Vec::new();
+        for d in m
+            .checkout
+            .datoms(Some(schema), Some(ident_of(m, "db.schema.attr")?), None)
+        {
+            let attr = ref_id(&d.value, family)?;
+            legal.push((attr, m.idents.name(&attr).unwrap_or("?").to_string()));
+        }
+        for (k, v) in props.iter() {
+            let (head, items) = box_parts(k)?;
+            if !items.is_empty() {
+                return Err(format!(
+                    "{family}: inline style keys must be style attr refs — write {}() => value",
+                    family
+                ));
+            }
+            if !legal.iter().any(|(attr, _)| *attr == head) {
+                let mut names: Vec<&str> = legal.iter().map(|(_, n)| n.as_str()).collect();
+                names.sort_unstable();
+                let written = m
+                    .idents
+                    .name(&head)
+                    .unwrap_or("an attr with no db.ident record")
+                    .to_string();
+                return Err(format!(
+                    "{family}: inline style carries an unknown attr {written}; legal keys are {}",
+                    names.join(", ")
+                ));
+            }
+            if v.is_none() {
+                let name = m.idents.name(&head).unwrap_or("?").to_string();
+                return Err(format!(
+                    "{family}: inline style key {name} carries no value — write {name}() => value"
+                ));
+            }
+        }
+        let content = Resource::Style(self.style_of(family, &StyleAttrs::Inline(props))?);
+        Ok(ShadowRes {
+            key: ResKey::Content,
+            content,
+        })
+    }
+
+    /// The one style constructor (ADR-0163): every attribute read goes through
+    /// the source, so an entity style and its inline twin decode through
+    /// identical code with identical defaults.
+    fn style_of(&mut self, kind: &str, src: &StyleAttrs<'_>) -> Result<ShadowStyle, String> {
+        let m = self.m;
+        Ok(match kind {
+            "ui.text.style" => ShadowStyle::Text(TextShadow {
                 // the face resolves through the face table (ADR-0078): the attr
                 // names an ui.font.instance entity, and the resource half
                 // uploads from the same table layout reads — omitted, the app
                 // face's instance (decision 4)
                 face: {
-                    let instance =
-                        match one(m, entity, ident_of(m, "ui.style.font_face")?, "font face")? {
-                            Some(v) => ref_id(&v, "ui.style.font_face")?,
-                            None => crate::faces::app_instance(m)?,
-                        };
+                    let instance = match self.attr_source(src, "ui.style.font_face")? {
+                        Some(v) => ref_id(&v, "ui.style.font_face")?,
+                        None => crate::faces::app_instance(m)?,
+                    };
                     self.face(instance)?
                 },
-                font_size: self
-                    .opt_width(entity, "ui.style.font_size")?
-                    .unwrap_or(16.0),
+                font_size: self.opt_width(src, "ui.style.font_size")?.unwrap_or(16.0),
                 // the flags' representation is open (DESIGN.md #23); the bitmap
                 // faces ignore them anyway
                 font_style: Vec::new(),
                 text_color: self
-                    .opt_color(entity, "ui.style.text_color")?
+                    .opt_color(src, "ui.style.text_color")?
                     .unwrap_or(Color::Foreground),
-            })),
-            "ui.line.style" => Resource::Style(ShadowStyle::Line {
-                stroke_color: self.opt_color(entity, "ui.style.stroke_color")?,
-                stroke_width: self.opt_width(entity, "ui.style.stroke_width")?,
-                stroke_pattern: self.opt_pattern(entity, "ui.style.stroke_pattern")?,
             }),
-            _ => Resource::Style(ShadowStyle::Rect {
-                stroke_color: self.opt_color(entity, "ui.style.stroke_color")?,
-                stroke_width: self.opt_width(entity, "ui.style.stroke_width")?,
-                stroke_pattern: self.opt_pattern(entity, "ui.style.stroke_pattern")?,
-                fill_color: self.opt_color(entity, "ui.style.fill_color")?,
-                fill_pattern: self.opt_pattern(entity, "ui.style.fill_pattern")?,
-                corner_radius: match one(
-                    m,
-                    entity,
-                    ident_of(m, "ui.style.corner_radius")?,
-                    "corner radius",
-                )? {
+            "ui.line.style" => ShadowStyle::Line {
+                stroke_color: self.opt_color(src, "ui.style.stroke_color")?,
+                stroke_width: self.opt_width(src, "ui.style.stroke_width")?,
+                stroke_pattern: self.opt_pattern(src, "ui.style.stroke_pattern")?,
+            },
+            _ => ShadowStyle::Rect {
+                stroke_color: self.opt_color(src, "ui.style.stroke_color")?,
+                stroke_width: self.opt_width(src, "ui.style.stroke_width")?,
+                stroke_pattern: self.opt_pattern(src, "ui.style.stroke_pattern")?,
+                fill_color: self.opt_color(src, "ui.style.fill_color")?,
+                fill_pattern: self.opt_pattern(src, "ui.style.fill_pattern")?,
+                corner_radius: match self.attr_source(src, "ui.style.corner_radius")? {
                     Some(v) => {
                         let [rx, ry] = floats2(&v, "corner radius")?;
                         Some((rx, ry))
                     }
                     None => None,
                 },
-            }),
-        };
-        Ok(ShadowRes { entity, content })
+            },
+        })
+    }
+
+    /// A primitive's style slot (ADR-0163): either a ref to a stored style
+    /// entity (unchanged) or a props map literal carrying that family's
+    /// `ui.style.*` attrs — the style slot's own attr name is the family
+    /// (attr and schema are one punning ident). No sugar: a bare color is not
+    /// a fill-only style.
+    fn style_slot(&mut self, v: &Value, what: &str) -> Result<ShadowRes, String> {
+        match v.resolve_map() {
+            Ok(map) => self.inline_style(what, &map),
+            Err(_) => self.style(ref_id(v, what)?),
+        }
     }
 
     /// Memoized per emission (ADR-0094): the root theme, once.
@@ -937,7 +1062,7 @@ impl<'m> Resolver<'m> {
             }
         };
         Ok(ShadowRes {
-            entity,
+            key: ResKey::Entity(entity),
             content: Resource::Theme(Theme {
                 background: slot("color.background")?,
                 tint: slot("color.tint")?,
@@ -961,6 +1086,11 @@ struct Tracked {
 
 struct Walk<'a> {
     resources: &'a mut HashMap<uuid::Uuid, Tracked>,
+    /// The content-keyed rows (ADR-0163): the row's content is its key, so the
+    /// scan is exact value equality, no hashing.
+    inline: &'a mut Vec<Tracked>,
+    /// Which inline rows this emission touched — the sweep's keep list.
+    seen: &'a mut Vec<usize>,
     next_id: &'a mut Id,
     msgs: &'a mut Vec<Message>,
     warnings: &'a mut Vec<String>,
@@ -992,18 +1122,55 @@ impl<'a> Walk<'a> {
             Resource::Style(s) => Some(self.protocol_style(s)),
             _ => None,
         };
-        if let Some(t) = self.resources.get(&res.entity) {
-            if &t.content == &res.content {
-                return t.id;
+        let id = match &res.key {
+            ResKey::Entity(entity) => {
+                if let Some(t) = self.resources.get(entity) {
+                    if t.content == res.content {
+                        return t.id;
+                    }
+                }
+                let prior = self.resources.get(entity).and_then(|t| t.id);
+                let id = match &res.content {
+                    Resource::Theme(_) => None,
+                    _ => Some(prior.unwrap_or_else(|| self.fresh_id())),
+                };
+                self.resources.insert(
+                    *entity,
+                    Tracked {
+                        id,
+                        content: res.content.clone(),
+                    },
+                );
+                id
             }
-        }
-        let prior = self.resources.get(&res.entity).and_then(|t| t.id);
-        let id = match &res.content {
-            Resource::Theme(_) => None,
-            _ => Some(prior.unwrap_or_else(|| self.fresh_id())),
+            // Inline styles are content-keyed (ADR-0163): equal content is the
+            // same resource and reuses its row — and its id — while different
+            // content is a different resource with a fresh id, so the ops that
+            // name it re-emit rather than the style re-uploading in place.
+            ResKey::Content => {
+                if let Some(i) = self.inline.iter().position(|t| t.content == res.content) {
+                    if !self.seen.contains(&i) {
+                        self.seen.push(i);
+                    }
+                    return self.inline[i].id;
+                }
+                let id = self.fresh_id();
+                self.inline.push(Tracked {
+                    id: Some(id),
+                    content: res.content.clone(),
+                });
+                self.seen.push(self.inline.len() - 1);
+                Some(id)
+            }
         };
+        self.upload(res, id, protocol);
+        id
+    }
+
+    /// Appends the upload message for a resource whose row is already tracked.
+    fn upload(&mut self, res: &ShadowRes, id: Option<Id>, protocol: Option<Style>) {
         match &res.content {
-            Resource::Style(s) => {
+            Resource::Style(_) => {
                 self.msgs.push(Message::UploadStyle(
                     id.expect("styles carry ids"),
                     protocol.expect("the style computed its protocol form"),
@@ -1022,14 +1189,27 @@ impl<'a> Walk<'a> {
                 .push(Message::UploadFace(id.expect("faces carry ids"), f.clone())),
             Resource::Theme(t) => self.msgs.push(Message::SetTheme(*t)),
         }
-        self.resources.insert(
-            res.entity,
-            Tracked {
-                id,
-                content: res.content.clone(),
-            },
-        );
-        id
+    }
+
+    /// Drops the content-keyed rows the emission no longer carries (ADR-0163's
+    /// bounded-growth rule). Entity rows are never swept: they are bounded by
+    /// the database, and their stability across scenes is the feature — a style
+    /// reused after a scene change re-uploads in place rather than churning a
+    /// fresh id.
+    fn sweep(&mut self) {
+        self.seen.sort_unstable();
+        self.seen.dedup();
+        let mut rows = std::mem::take(self.inline);
+        let mut kept = Vec::with_capacity(self.seen.len());
+        let mut next = 0;
+        for (i, row) in rows.drain(..).enumerate() {
+            if next < self.seen.len() && self.seen[next] == i {
+                kept.push(row);
+                next += 1;
+            }
+        }
+        *self.inline = kept;
+        self.seen.clear();
     }
 
     /// The protocol form of a shadow style, uploading nested resources
@@ -1076,8 +1256,10 @@ impl<'a> Walk<'a> {
     }
 
     fn id_of(&mut self, res: &ShadowRes) -> Id {
-        self.refresh(res)
-            .unwrap_or_else(|| panic!("resource {} carries no protocol id", res.entity))
+        self.refresh(res).unwrap_or_else(|| match res.key {
+            ResKey::Entity(entity) => panic!("resource {entity} carries no protocol id"),
+            ResKey::Content => panic!("an inline style carries no protocol id"),
+        })
     }
 
     /// Uploads a face shadow: each glyph's ink bitmap first (the nested
@@ -1097,7 +1279,7 @@ impl<'a> Walk<'a> {
             })
             .collect();
         let res = ShadowRes {
-            entity: f.entity,
+            key: ResKey::Entity(f.entity),
             content: Resource::Face(FaceRes {
                 ascent: f.ascent,
                 descent: f.descent,
@@ -1310,6 +1492,13 @@ impl<'a> Walk<'a> {
 pub struct Reconciler {
     prev: Option<ShadowSection>,
     resources: HashMap<uuid::Uuid, Tracked>,
+    /// The content-keyed resource rows — inline styles (ADR-0163). Swept each
+    /// emission: a row the scene no longer carries is dropped, so memory stays
+    /// a function of the scene, not of how many style spellings it has ever
+    /// worn.
+    inline: Vec<Tracked>,
+    /// The current emission's touched inline rows, the sweep's keep list.
+    seen: Vec<usize>,
     next_id: Id,
     log: Vec<Message>,
     warnings: Vec<String>,
@@ -1320,6 +1509,8 @@ impl Default for Reconciler {
         Reconciler {
             prev: None,
             resources: HashMap::new(),
+            inline: Vec::new(),
+            seen: Vec::new(),
             // ids start at 1 — the static emitter's discipline (root first)
             next_id: 1,
             log: Vec::new(),
@@ -1363,6 +1554,8 @@ impl Reconciler {
         let prev = self.prev.take();
         let mut walk = Walk {
             resources: &mut self.resources,
+            inline: &mut self.inline,
+            seen: &mut self.seen,
             next_id: &mut self.next_id,
             msgs: &mut self.log,
             warnings: &mut self.warnings,
@@ -1388,6 +1581,7 @@ impl Reconciler {
             _ => {}
         }
         walk.section(prev.as_ref(), &mut root);
+        walk.sweep();
         let walk_t = walk_t0.map(|t| t.elapsed()).unwrap_or_default();
         self.prev = Some(root);
         if let Some(res) = resolve_t {
@@ -2476,5 +2670,337 @@ mod tests {
         let good = tree(&m, vec![text(&m, 2.0, 2.0, "hello")]);
         let delta = rec.reconcile(&m, &good).expect("clean tree still emits");
         assert!(shape(&delta).contains(&("upsert", 1)));
+    }
+
+    // -- inline styles (ADR-0163) ------------------------------------------
+
+    /// A rect whose style slot carries a value of the caller's choosing: a
+    /// stored style ref, or an inline props map.
+    fn styled_rect(m: &Machine, x: f64, y: f64, w: f64, h: f64, style: Value) -> Value {
+        Value::box_(
+            ident_of(m, "ui.rect").expect("defined"),
+            vec![props(
+                m,
+                vec![
+                    (key(m, "ui.rect.position"), pos(m, x, y)),
+                    (key(m, "ui.rect.size"), size(m, w, h)),
+                    (key(m, "ui.rect.style"), style),
+                ],
+            )],
+        )
+    }
+
+    /// Every style the log uploaded, in upload order.
+    fn uploaded_styles(msgs: &[Message]) -> Vec<Style> {
+        msgs.iter()
+            .filter_map(|m| match m {
+                Message::UploadStyle(_, s) => Some(s.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_inline_style_and_its_entity_twin_paint_identically() {
+        // the capability's whole claim: the inline spelling is the stored
+        // spelling, same constructor, same defaults -- so the bytes match.
+        // ui.style.selected is fill=tint and nothing else; the inline twin
+        // says exactly that.
+        let mut m = demo_machine();
+        let stored = tree(
+            &m,
+            vec![styled_rect(
+                &m,
+                4.0,
+                4.0,
+                20.0,
+                20.0,
+                key(&m, "ui.style.selected"),
+            )],
+        );
+        let inline = tree(
+            &m,
+            vec![styled_rect(
+                &m,
+                4.0,
+                4.0,
+                20.0,
+                20.0,
+                props(
+                    &m,
+                    vec![(key(&m, "ui.style.fill_color"), key(&m, "color.tint"))],
+                ),
+            )],
+        );
+        let a = emit_fresh(&m, &stored).expect("stored style emits");
+        let b = emit_fresh(&m, &inline).expect("inline style emits");
+        assert_eq!(
+            uploaded_styles(&a),
+            uploaded_styles(&b),
+            "the twin decodes to the same style resource"
+        );
+        assert_eq!(
+            paint_bytes(&a),
+            paint_bytes(&b),
+            "and paints the same pixels"
+        );
+    }
+
+    #[test]
+    fn identical_inline_contents_share_one_row() {
+        let m = demo_machine();
+        let style = || {
+            props(
+                &m,
+                vec![
+                    (key(&m, "ui.style.fill_color"), key(&m, "color.tint")),
+                    (
+                        key(&m, "ui.style.stroke_color"),
+                        key(&m, "color.foreground"),
+                    ),
+                    (key(&m, "ui.style.stroke_width"), Value::float(1.0)),
+                ],
+            )
+        };
+        let t = tree(
+            &m,
+            vec![
+                styled_rect(&m, 0.0, 0.0, 10.0, 10.0, style()),
+                styled_rect(&m, 20.0, 0.0, 10.0, 10.0, style()),
+            ],
+        );
+        let msgs = emit_fresh(&m, &t).expect("emits");
+        assert_eq!(
+            uploaded_styles(&msgs).len(),
+            1,
+            "one row for identical content"
+        );
+        let mut comp = Compositor::new();
+        comp.apply_log(&msgs);
+        let styles: Vec<Id> = comp
+            .section_ops(1)
+            .expect("the root's ops")
+            .iter()
+            .filter_map(|d| match d {
+                DrawOp::Rect { style, .. } => Some(*style),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(styles.len(), 2, "two rects draw");
+        assert_eq!(styles[0], styles[1], "both ops name the one style id");
+    }
+
+    #[test]
+    fn an_inline_content_change_redraws_and_the_stale_row_is_swept() {
+        // ADR-0163's damage rule, honestly: an inline style has no identity to
+        // hold onto, so changing its content is a different resource -- a fresh
+        // id, an upload, and the section's op list re-emitted -- where an
+        // edited style entity would re-upload in place.
+        let mut m = demo_machine();
+        let before = tree(
+            &m,
+            vec![styled_rect(
+                &m,
+                0.0,
+                0.0,
+                10.0,
+                10.0,
+                props(
+                    &m,
+                    vec![(key(&m, "ui.style.fill_color"), key(&m, "color.tint"))],
+                ),
+            )],
+        );
+        let after = tree(
+            &m,
+            vec![styled_rect(
+                &m,
+                0.0,
+                0.0,
+                10.0,
+                10.0,
+                props(
+                    &m,
+                    vec![(key(&m, "ui.style.fill_color"), key(&m, "color.tone"))],
+                ),
+            )],
+        );
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &before).expect("first emission");
+        let id_before = uploaded_styles(&first).len();
+        assert_eq!(id_before, 1);
+        let delta = rec.reconcile(&m, &after).expect("second emission");
+        assert_eq!(shape(&delta), vec![("upload_style", 3), ("draw", 1)]);
+        assert_eq!(rec.inline.len(), 1, "the stale row was swept");
+        assert_paint_equal(rec.log(), &emit_fresh(&m, &after).expect("fresh"));
+    }
+
+    #[test]
+    fn a_dropped_inline_style_sweeps_its_row() {
+        let mut m = demo_machine();
+        let styled = tree(
+            &m,
+            vec![styled_rect(
+                &m,
+                0.0,
+                0.0,
+                10.0,
+                10.0,
+                props(
+                    &m,
+                    vec![(key(&m, "ui.style.fill_color"), key(&m, "color.tint"))],
+                ),
+            )],
+        );
+        let plain = tree(&m, vec![]);
+        let mut rec = Reconciler::new();
+        rec.reconcile(&m, &styled).expect("first emission");
+        assert_eq!(rec.inline.len(), 1);
+        rec.reconcile(&m, &plain).expect("second emission");
+        assert_eq!(rec.inline.len(), 0, "an unreferenced inline row is dropped");
+        assert_paint_equal(rec.log(), &emit_fresh(&m, &plain).expect("fresh"));
+    }
+
+    #[test]
+    fn an_unknown_inline_style_attr_is_named_against_the_legal_set() {
+        // prop ignores unrecognized keys by design, so the inline path checks
+        // the family's declared attr set -- silently vanishing is worse than a
+        // loud decode error.
+        let m = demo_machine();
+        let bad = tree(
+            &m,
+            vec![styled_rect(
+                &m,
+                0.0,
+                0.0,
+                10.0,
+                10.0,
+                props(
+                    &m,
+                    vec![
+                        (key(&m, "ui.style.fill_color"), key(&m, "color.tint")),
+                        (key(&m, "ui.text.position"), pos(&m, 0.0, 0.0)),
+                    ],
+                ),
+            )],
+        );
+        let mut rec = Reconciler::new();
+        // a recorded attr of another family names itself
+        let err = rec.reconcile(&m, &bad).expect_err("foreign key rejected");
+        assert!(err.contains("ui.rect.style: inline style carries"), "{err}");
+        assert!(err.contains("unknown attr ui.text.position"), "{err}");
+        assert!(err.contains("legal keys are"), "{err}");
+        assert!(err.contains("ui.style.fill_color"), "{err}");
+        assert!(rec.log().is_empty(), "nothing was emitted");
+        // a typo is an unrecorded name -- the derived id has no db.ident, so
+        // the message says so rather than inventing a name
+        let typo = tree(
+            &m,
+            vec![styled_rect(
+                &m,
+                0.0,
+                0.0,
+                10.0,
+                10.0,
+                Value::map(
+                    vec![
+                        (key(&m, "ui.style.fill_color"), Some(key(&m, "color.tint"))),
+                        (
+                            Value::box_(crate::idents::id("ui.style.fill_colour"), vec![]),
+                            Some(key(&m, "color.tint")),
+                        ),
+                    ]
+                    .into_iter()
+                    .fold(im::OrdMap::new(), |acc, (k, v)| acc.update(k, v)),
+                ),
+            )],
+        );
+        let err = rec.reconcile(&m, &typo).expect_err("typo rejected");
+        assert!(err.contains("no db.ident record"), "{err}");
+    }
+
+    /// Mints a morph presenting the `color` view over `v`, and reconciles it
+    /// once — the color swatch is the inline-style path's real consumer, so
+    /// this pins what the view emits and what the resource keeps symbolic.
+    fn color_swatch(m: &mut Machine, v: &str) -> Vec<Message> {
+        let goal = format!(
+            "test.screen(s, b, 200.0, 100.0), uuid.now(mm), \
+             db.transact(_, [[mm, ui.morph.view(), color()], \
+             [mm, ui.morph.position(), point(0.0, 0.0)], \
+             [mm, ui.morph.size(), size(40.0, 24.0)], \
+             [mm, ui.morph.parent(), b], \
+             [mm, ui.morph.value(), {v}]])"
+        );
+        let morph = solve_goal(m, &goal, "mm")
+            .ref_id()
+            .expect("a morph entity ref");
+        Reconciler::new()
+            .reconcile_view(m, morph)
+            .expect("the color view renders")
+    }
+
+    /// The one rect style a swatch emission uploaded.
+    fn swatch_style(msgs: &[Message]) -> crate::render::scene::RectStyle {
+        let styles = uploaded_styles(msgs);
+        match styles.as_slice() {
+            [Style::Rect(rs)] => rs.clone(),
+            other => panic!("expected one rect style, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_color_view_keeps_theme_slots_symbolic_and_borders_every_swatch() {
+        // a symbolic slot stays symbolic in the resource: resolution is the
+        // compositor's, at draw time, so a theme switch recolors the swatch
+        let mut m = demo_machine();
+        let msgs = color_swatch(&mut m, "color.tint()");
+        let rs = swatch_style(&msgs);
+        assert_eq!(rs.fill_color, Some(Color::Tint), "the slot stays a slot");
+        assert_eq!(rs.stroke_color, Some(Color::Foreground), "the border");
+        assert_eq!(rs.stroke_width, Some(1.0), "one logical pixel");
+        // a literal rgba is a value too -- the first real-render producer of
+        // one, with no stored style entity behind it
+        let msgs = color_swatch(&mut m, "color.rgba(20, 40, 60, 1.0)");
+        let rs = swatch_style(&msgs);
+        assert_eq!(rs.fill_color, Some(Color::Rgba(Rgba::new(20, 40, 60, 1.0))));
+        // transparent still carries the border, so the swatch is not nothing
+        let msgs = color_swatch(&mut m, "color.transparent()");
+        let rs = swatch_style(&msgs);
+        assert_eq!(rs.fill_color, Some(Color::Transparent));
+        assert_eq!(rs.stroke_color, Some(Color::Foreground));
+    }
+
+    #[test]
+    fn a_non_color_value_degrades_to_the_empty_card() {
+        let mut m = demo_machine();
+        let msgs = color_swatch(&mut m, "7");
+        let rs = swatch_style(&msgs);
+        assert_eq!(rs.fill_color, Some(Color::Background), "the card backdrop");
+        assert_eq!(rs.stroke_color, None, "no border on the empty card");
+    }
+
+    #[test]
+    fn a_keyless_inline_style_attr_is_rejected() {
+        let m = demo_machine();
+        let bad = tree(
+            &m,
+            vec![styled_rect(
+                &m,
+                0.0,
+                0.0,
+                10.0,
+                10.0,
+                Value::map(
+                    vec![key(&m, "ui.style.fill_color")]
+                        .into_iter()
+                        .fold(im::OrdMap::new(), |acc, k| acc.update(k, None)),
+                ),
+            )],
+        );
+        let err = Reconciler::new()
+            .reconcile(&m, &bad)
+            .expect_err("a missing value is rejected");
+        assert!(err.contains("ui.style.fill_color"), "{err}");
+        assert!(err.contains("carries no value"), "{err}");
     }
 }

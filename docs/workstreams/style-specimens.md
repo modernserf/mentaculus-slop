@@ -56,4 +56,4 @@ Two gaps underneath:
 - `docs/WORKPLAN.md` — the landed row.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or other workstreams' charters. `docs/workstreams/style-specimens.md` itself is this charter.
 
-Status: triaged 2026-12-12; ADRs 0163-0166 reserved (three planned, one spare); seed commit holds the charter only — no DESIGN.md or doc stubs were pre-landed, so the doc slice owns every shared-file edit and the merge surface stays one board plus four entries.
+Status: merged into main on 2026-12-13.
