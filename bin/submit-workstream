@@ -161,9 +161,9 @@ pre_move=$(jj log -r "$branch" --no-graph -T 'change_id.short(32)')
 gate_fail=0
 if [[ $gates == 1 ]]; then
   echo "running gates on the merged result (fmt --check, cargo test, prettier)…"
-  if ! out=$(cargo +nightly fmt --check 2>&1); then
+  if ! out=$(cargo fmt --check 2>&1); then
     gate_fail=1
-    echo "gate failed: cargo +nightly fmt --check"; [[ -n $out ]] && sed 's/^/  /' <<<"$out"
+    echo "gate failed: cargo fmt --check"; [[ -n $out ]] && sed 's/^/  /' <<<"$out"
   fi
   if [[ $gate_fail == 0 ]] && ! out=$(cargo test --quiet 2>&1); then
     gate_fail=1

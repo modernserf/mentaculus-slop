@@ -6,7 +6,8 @@
 # is a no-op — it remains as the fallback for stock-kit sandboxes.
 #
 # Installs what the build gates need but the official pi-kit image lacks:
-#   - rustup + the nightly Rust toolchain (cargo +nightly fmt, cargo test)
+#   - rustup + the pinned nightly Rust toolchain and rustfmt (cargo fmt,
+#     cargo test; see rust-toolchain.toml)
 #   - prettier, globally via npm (npx prettier --check)
 #
 # Run once per sandbox, ideally as the first action of the first session:
@@ -23,18 +24,32 @@ persist() {
   fi
 }
 
-# --- Rust (nightly) -------------------------------------------------------
+# --- Rust (pinned nightly) ------------------------------------------------
+# rust-toolchain.toml pins the same channel; `+nightly` would float past it.
+pinned=nightly-2026-10-27
+export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+
 if ! command -v cargo >/dev/null 2>&1; then
-  export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
-  export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-    | sh -s -- -y --default-toolchain nightly --profile minimal
+    | sh -s -- -y --default-toolchain "$pinned" --profile minimal
   persist "export RUSTUP_HOME=\"$HOME/.rustup\""
   persist "export CARGO_HOME=\"$HOME/.cargo\""
   persist 'export PATH="$HOME/.cargo/bin:$PATH"'
-  echo "installed rustup + nightly"
+  export PATH="$CARGO_HOME/bin:$PATH"
+  echo "installed rustup + $pinned"
 else
   echo "cargo already present: $(cargo --version)"
+fi
+
+# `--profile minimal` omits rustfmt, and a stock image's floating `nightly` is
+# not the pin the gates run against. Install the pin and its formatter
+# explicitly (idempotent), and make it the default so bare `cargo` matches.
+if command -v rustup >/dev/null 2>&1; then
+  rustup toolchain install "$pinned" --profile minimal --component rustfmt
+  rustup default "$pinned"
+else
+  echo "warning: rustup not found; cannot install $pinned" >&2
 fi
 
 # --- Prettier --------------------------------------------------------------
@@ -46,4 +61,4 @@ else
 fi
 
 echo "setup complete — gates should now run:"
-echo "  cargo +nightly fmt && cargo test && npx prettier --check \"**/*.md\""
+echo "  cargo fmt && cargo test && npx prettier --check \"**/*.md\""

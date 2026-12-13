@@ -35,7 +35,7 @@ Start at [docs/DESIGN.md](docs/DESIGN.md) for the design overview, concept map, 
 ## Build & Test
 
 ```sh
-cargo +nightly fmt
+cargo fmt
 cargo build
 cargo test
 ```

@@ -1,7 +1,7 @@
 # Mentaculus toolchain mixin (v2 — matches the pi-kit base, which is a v2 kit).
 #
 # Installs what the build gates need but the base image lacks:
-#   - rustup + a pinned nightly toolchain (cargo +nightly fmt, cargo test)
+#   - rustup + a pinned nightly toolchain and rustfmt (cargo fmt, cargo test)
 #   - prettier, globally via npm (npx prettier --check)
 #
 # Toolchain env vars are exported in /etc/sandbox-persistent.sh so both
@@ -13,7 +13,7 @@
 schemaVersion: "2"
 kind: mixin
 name: mentaculus-toolchain
-version: "0.2.1"
+version: "0.2.2"
 displayName: Mentaculus toolchain
 description: Pinned nightly Rust toolchain and prettier for the mentaculus-slop build gates
 requires:
@@ -40,17 +40,22 @@ agentInstructions:
     This sandbox has the Mentaculus toolchain preinstalled: a pinned
     nightly Rust toolchain (RUSTUP_HOME=/usr/local/rustup,
     CARGO_HOME=/usr/local/cargo, binaries on PATH) and a pinned global
-    prettier. Do not run `bin/setup-env` — it is the fallback for
-    sandboxes created without this mixin, and it is a no-op here.
+    prettier. The repo's rust-toolchain.toml pins the same channel, so run
+    the gates with `cargo fmt` / `cargo test` — never `cargo +nightly`,
+    which floats to the newest nightly instead. Do not run `bin/setup-env`
+    — it is the fallback for sandboxes created without this mixin, and it
+    is a no-op here.
 
 setup:
   install:
-    - description: Install rustup and the pinned nightly toolchain
+    - description: Install rustup, the pinned nightly toolchain, and rustfmt
       command: |
         set -eu
         export RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo
         curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
           | sh -s -- -y --default-toolchain nightly-2026-10-27 --profile minimal --no-modify-path
+        # `--profile minimal` omits rustfmt; the fmt gate needs it explicitly.
+        "$CARGO_HOME/bin/rustup" component add --toolchain nightly-2026-10-27 rustfmt
         ln -sf "$CARGO_HOME/bin"/* /usr/local/bin/
         # Cargo/rustup caches must be writable by the agent user (uid 1000),
         # or cargo fails with "failed to write cache: permission denied".

@@ -1,0 +1,9 @@
+# The toolchain the build gates run. This mirrors the pinned nightly the
+# sandbox kit installs (sbx/mentaculus-toolchain/spec.yaml) and bin/setup-env
+# falls back to; keep all three in sync when bumping. Pinning it here makes a
+# bare `cargo fmt` / `cargo test` use it everywhere, so the fmt gate cannot
+# drift onto a newer floating `+nightly` rustfmt.
+[toolchain]
+channel = "nightly-2026-10-27"
+profile = "minimal"
+components = ["rustfmt"]

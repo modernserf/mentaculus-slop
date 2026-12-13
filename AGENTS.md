@@ -29,7 +29,7 @@ Parallel lines of work run in jj workspaces at `<repo>-ws/NAME` — a sibling of
 
 ## Build & Test
 
-- `cargo +nightly fmt`
+- `cargo fmt`
 - `cargo build`
 - `cargo test`
 - `npx prettier --check "**/*.md"` — verify markdown formatting (`--write` to fix)
@@ -39,6 +39,7 @@ Parallel lines of work run in jj workspaces at `<repo>-ws/NAME` — a sibling of
 ## Working Conventions
 
 - Rust edition 2024.
+- The toolchain is pinned by `rust-toolchain.toml` (nightly-2026-10-27, matching the sandbox kit in `sbx/mentaculus-toolchain`). Run `cargo fmt` — never `cargo +nightly fmt`, which floats to the newest nightly and can make the fmt gate fail on untouched code.
 - When writing or editing Mentaculus code — `.mnt` files, `docs/glossary.mnt` entries, or code examples in docs and ADRs — load and follow the `mentaculus-code` skill (`.agents/skills/mentaculus-code/SKILL.md`).
 - This repository uses **`jj` (jujutsu)**, **not git** — do not assume git-specific workflows, flags, or hooks.
 - **Design before code**: during the current documentation phase, substantive subsystem work begins with the corresponding doc deep-dived and its open questions resolved or ADR'd.
