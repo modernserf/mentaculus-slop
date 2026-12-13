@@ -371,6 +371,18 @@ pub struct PressedChrome {
     pub label: Id,
 }
 
+/// A slider's domain on the wire (ADR-0176): the half-open integer range the
+/// `ui.section.slider` prop carried, decoded to its two bounds. The compositor
+/// classifies a grab on a section carrying it as a slide gesture and reads the
+/// current value off the thumb's scene rect; the tracks' arithmetic is the
+/// in-language `ui.slider.thumb_x`'s inverse, pinned at
+/// `SLIDER_THUMB_W`.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Slider {
+    pub min: i64,
+    pub max: i64,
+}
+
 /// A `ui.section` scene node (ADR-0010 decision 2): position, size, capture
 /// set, ordered children (by id — the tree is by reference, not nesting, so a
 /// section is the unit of independent re-emission), and id.
@@ -432,6 +444,14 @@ pub struct Section {
     /// all-unstamped.
     #[serde(default)]
     pub drag: bool,
+    /// The slide gesture's domain (ADR-0176): presence of the
+    /// `ui.section.slider` prop — the component stamps its range, the
+    /// compositor classifies a grab on it as a slide and owns the gesture
+    /// (the thumb follows through the gesture-rect channel, one `slid`
+    /// commit on release). `serde(default)` so persisted logs from before
+    /// the prop replay as all-unslider'd.
+    #[serde(default)]
+    pub slider: Option<Slider>,
 }
 
 impl Section {
@@ -607,13 +627,33 @@ pub enum EventKind {
     Scrolled(#[cfg_attr(not(test), allow(dead_code))] Point),
     Moved(#[cfg_attr(not(test), allow(dead_code))] Point),
     Resized(#[cfg_attr(not(test), allow(dead_code))] Rect),
-    /// The pure-local tear-off gesture's commit (ADR-0141): the release
-    /// point in the scene root's coordinates, rounded to whole logical
-    /// pixels — the release resolution walks root-space rects (frames,
-    /// board offsets), nothing frame-local surviving the tear. Machinery's
-    /// commit: the select-mode delivery intercepts it, no view handler
-    /// ever sees it.
-    Torn(#[cfg_attr(not(test), allow(dead_code))] Point),
+    /// The pure-local tear-off gesture's commit (ADR-0141): `at` is the
+    /// release point in the scene root's coordinates, rounded to whole
+    /// logical pixels — the release resolution walks root-space rects
+    /// (frames, board offsets), nothing frame-local surviving the tear.
+    /// `corner` is the spawn's top-left, also in root coordinates: the
+    /// stamped section's press-rect translated by the pointer delta, so the
+    /// spawned morph lands exactly where the outline ghost showed (the grab
+    /// offset preserved, the cursor riding the new morph where it rode the
+    /// source). Machinery's commit: the select-mode delivery intercepts it,
+    /// no view handler ever sees it.
+    Torn {
+        #[cfg_attr(not(test), allow(dead_code))]
+        at: Point,
+        #[cfg_attr(not(test), allow(dead_code))]
+        corner: Point,
+    },
+    /// The pure-local slide gesture's commit (ADR-0176): the value the
+    /// release's thumb position names — an int member of the slider's
+    /// range — and the section's tag (the tagged-click shape). Machinery's
+    /// commit: the compositor computes it from the scene and the pointer,
+    /// no view handler receives a per-move event.
+    Slid {
+        #[cfg_attr(not(test), allow(dead_code))]
+        value: i64,
+        #[cfg_attr(not(test), allow(dead_code))]
+        tag: Option<String>,
+    },
 }
 
 impl EventKind {
@@ -631,7 +671,8 @@ impl EventKind {
             EventKind::Scrolled(_) => "ui.event.scrolled",
             EventKind::Moved(_) => "ui.event.moved",
             EventKind::Resized(_) => "ui.event.resized",
-            EventKind::Torn(_) => "ui.event.torn",
+            EventKind::Torn { .. } => "ui.event.torn",
+            EventKind::Slid { .. } => "ui.event.slid",
         }
     }
 }

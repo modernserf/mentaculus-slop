@@ -105,6 +105,7 @@ const drag = {
   frame: 0, // the outline ghost's section (browse mode)
   ring: 0, // the ring ghost's section (select mode, ADR-0074)
   tear: 0, // the outline ghost's stamped section — the tear-off drag (ADR-0141)
+  slider: 0, // the thumb section a slide drag ghosts (ADR-0176)
   resize: null, // the press's edge bands when this drag resizes
   startRect: null, // the ghosted ring's scene rect at the press
   startX: 0,
@@ -192,6 +193,11 @@ function paintGhost() {
     // the release spawns (value, view, size all ride the stamp). Hit-
     // testing ignores it, like every ghost: routing never wobbles.
     comp.paintOutline(drag.tear, drag.dx, drag.dy);
+  } else if (drag.slider) {
+    // The slide ghost (ADR-0176): the compositor already moved the thumb
+    // through the gesture-rect channel at the press and every move — the
+    // client owns no arithmetic, only the repaint (the mapping's second
+    // direction lives compositor-side, the in-language walk its first).
   } else {
     comp.paintOutline(drag.frame, drag.dx, drag.dy);
   }
@@ -217,13 +223,15 @@ function clearGhost() {
   // with it, every later frame (the ghost seam's id crosses the wasm ABI
   // as u64/BigInt; the cleared 0 throws, uncaught in the rAF). A spurious
   // clear (both ids already zero) likewise has nothing to un-paint.
-  if (drag.active || (!drag.ring && !drag.frame && !drag.tear)) return;
+  if (drag.active || (!drag.ring && !drag.frame && !drag.tear && !drag.slider)) return;
   if (drag.ring) comp.setGestureRect(drag.ring, 0, 0, 0, 0);
   else if (drag.frame) comp.paintOutline(drag.frame, 0, 0);
   else if (drag.tear) comp.paintOutline(drag.tear, 0, 0);
+  else if (drag.slider) comp.setGestureRect(drag.slider, 0, 0, 0, 0);
   drag.frame = 0;
   drag.ring = 0;
   drag.tear = 0;
+  drag.slider = 0;
   drag.resize = null;
   drag.startRect = null;
 }
@@ -414,6 +422,7 @@ function dropClient() {
   drag.frame = 0;
   drag.ring = 0;
   drag.tear = 0;
+  drag.slider = 0;
   drag.resize = null;
   drag.startRect = null;
   if (drag.repaint) {
@@ -550,8 +559,20 @@ canvas.addEventListener('pointerdown', (e) => {
     // ui.event.torn (the release point in root coordinates) the driver
     // resolves — spawn on the empty board, or the drop clause of the
     // deepest frame under the point.
-    const tear = comp.tearFrame(hit);
-    if (tear) {
+    // The slide classification (ADR-0176), first among the pointer
+    // gestures: a section carrying the slider prop is the compositor's
+    // gesture — the press jumps the thumb, moves ghost it, the release
+    // commits one ui.event.slid. The view never captures a move, so the
+    // gesture stays out of the log.
+    const slider = comp.sliderFrame(hit);
+    const tear = slider ? 0 : comp.tearFrame(hit);
+    if (slider) {
+      drag.active = true;
+      drag.slider = slider;
+      drag.startX = x;
+      drag.startY = y;
+      scheduleGhost();
+    } else if (tear) {
       drag.active = true;
       drag.tear = tear;
       drag.startX = x;

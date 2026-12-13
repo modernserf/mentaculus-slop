@@ -144,6 +144,7 @@ mod tests {
                 tag: None,
                 pressed: None,
                 drag: false,
+                slider: None,
             }),
             Message::UpsertSection(Section {
                 id: child,
@@ -162,6 +163,7 @@ mod tests {
                 tag: Some("home".to_string()),
                 pressed: Some(crate::render::scene::PressedChrome { card: 8, label: 9 }),
                 drag: false,
+                slider: None,
             }),
             Message::ReorderChildren {
                 parent: 1,

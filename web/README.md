@@ -84,6 +84,16 @@ remain the staleness remedies.
   line names the verdict `stale worker` when the worker's build stamp
   predates the window's core). Real schema
   migration over logs is unsolved (the retention/GC future, DESIGN.md #7).
+- **Sliders** (ADR-0176): `ui.section.slider` crosses the wire as the
+  decoded range bounds on the protocol `Section`, and the compositor
+  classifies a press on a slider-stamped section as the slide gesture — the
+  press jumps the thumb, moves ghost it through the existing gesture-rect
+  channel, and the release commits one `ui.event.slid(value, tag)` (the
+  client's `sliderFrame` binding marks the drag so the ghost holds until the
+  commit's batch, then clears it). The arithmetic lives in the compositor,
+  the in-language `ui.slider.thumb_x` its render-side twin; the client
+  carries no third copy. Browse mode only — the assembly arms the capture
+  there, so select mode leaves the slider event-transparent.
 - **Boot sources (ADR-0088)**: the worker fetches `docs/glossary.mnt` and
   `docs/demo.mnt` from the serving origin at every session creation — boot
   and reset alike — so an edited `.mnt` file lands on the next reset with no

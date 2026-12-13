@@ -47,7 +47,7 @@ pub mod scene;
 pub use raster::{Framebuffer, Painter};
 pub use scene::{
     Bitmap, BitmapEncoding, Color, DrawOp, Event, EventKind, FaceGlyph, FaceRes, Id, Message,
-    Pattern, Point, Rect, Section, Size, Style, Theme,
+    Pattern, Point, Rect, Section, Size, Slider, Style, Theme,
 };
 
 /// The select-mode resize ring's stroke width, in logical pixels (ADR-0074).
@@ -61,6 +61,20 @@ pub const RESIZE_RING_STROKE: f64 = 4.0;
 /// the moving edges and clamps against this floor (no flip; the anchored
 /// edge stays put).
 pub const RESIZE_RING_MIN: f64 = 1.0 + 2.0 * RESIZE_RING_STROKE;
+
+/// The slider thumb's width in logical pixels (ADR-0176): the machinery
+/// constant the in-language `ui.slider.thumb_x` mirrors (the track's travel
+/// is the section's width minus this) and the gesture's inverse arithmetic
+/// reads. The thumb is the section's first child section — the carrier's
+/// own structural rule — and its scene rect is the value at the press.
+pub const SLIDER_THUMB_W: f64 = 8.0;
+
+/// The slider thumb's height and vertical inset inside the 20-pixel band —
+/// the in-language component's numbers, pinned by its test (the machinery
+/// never paints the thumb itself; it only ghosts the rendered section).
+pub const SLIDER_THUMB_H: f64 = 16.0;
+pub const SLIDER_THUMB_Y: f64 = 2.0;
+
 use std::collections::{HashMap, HashSet};
 
 /// The uploaded shared resources a scene references by id.
@@ -108,6 +122,35 @@ pub struct DeviceRect {
 #[derive(Clone, Debug, Default)]
 pub struct PaintDelta {
     pub rects: Vec<DeviceRect>,
+}
+
+/// The slide gesture's live state (ADR-0176): the grabbed slider section and
+/// its thumb, the domain and the band's width, the value the thumb showed at
+/// the press (the zero-delta comparison's quantity), and the thumb's current
+/// parent-relative left edge. Gesture state, never display state; cleared at
+/// the release.
+#[derive(Clone, Copy, Debug)]
+struct SliderGrab {
+    grab: Id,
+    thumb: Id,
+    min: i64,
+    max: i64,
+    width: f64,
+    initial: i64,
+    left: f64,
+}
+
+/// The value a thumb edge names — `slider_left`'s inverse, the release's
+/// arithmetic. The thumb's centre is the pointer, so the press subtracts
+/// half the thumb width before mapping.
+fn slider_value(left: f64, min: i64, max: i64, width: f64) -> i64 {
+    let last = max - 1;
+    let travel = (width - SLIDER_THUMB_W).max(0.0);
+    if last <= min || travel <= 0.0 {
+        return min;
+    }
+    let t = (left / travel).clamp(0.0, 1.0);
+    min + (t * (last - min) as f64).round() as i64
 }
 
 /// The browser's display state: a reproducible cache of the message log
@@ -213,6 +256,12 @@ pub struct Compositor {
     /// no move commit, no click commit). Gesture state, never display
     /// state; cleared at the release.
     tear_grab: Option<Id>,
+    /// The slide gesture's grab (ADR-0176): the grabbed slider's domain and
+    /// thumb, set at the press in browse mode and cleared at the release.
+    /// The ghost rides the existing gesture-rect channel (the thumb paints at
+    /// the overriding rect); the release commits one `ui.event.slid` when the
+    /// value differs from the thumb's press value.
+    slider_grab: Option<SliderGrab>,
     /// The last `paint_delta`'s framebuffer — the client-visible backing
     /// store. Absent until the first incremental paint; a canvas dimension
     /// change rebuilds it (whole-canvas dirty).
@@ -332,6 +381,7 @@ impl Compositor {
                 // receiver (ADR-0052 decisions 3 and 4)
                 if self.grab.is_some_and(|g| subtree.contains(&g)) {
                     self.grab = None;
+                    self.slider_grab = None;
                     // The pressed form dies with the grab (ADR-0139): the
                     // painted band erases, the cache clears.
                     if self.pressed_subject.take().is_some() {
@@ -618,6 +668,43 @@ impl Compositor {
                     .get(&flat.id)
                     .is_some_and(|s| s.drag)
                     .then_some(flat.id);
+                // The slide classification (ADR-0176): the grabber carrying
+                // the slider prop (the assembly armed it for pointer.down in
+                // browse mode) begins the pure-local slide — the thumb jumps
+                // to the press, the value it now names read from the scene.
+                // The gesture-rect channel ghosts the thumb, the release
+                // commits one `slid`, nothing per move.
+                self.slider_grab = None;
+                if let Some(domain) = self.sections.get(&flat.id).and_then(|s| s.slider) {
+                    let thumb = self
+                        .sections
+                        .get(&flat.id)
+                        .and_then(|s| s.children.first().copied());
+                    if let (Some(thumb), Some(abs), Some(width)) = (
+                        thumb,
+                        self.absolute_bounds(flat.id),
+                        self.sections.get(&flat.id).map(|s| s.size.w),
+                    ) {
+                        if let Some((pos, size)) =
+                            self.sections.get(&thumb).map(|s| (s.position, s.size))
+                        {
+                            let initial = slider_value(pos.x, domain.min, domain.max, width);
+                            let travel = (width - SLIDER_THUMB_W).max(0.0);
+                            let left =
+                                ((world.x - abs.x0) - SLIDER_THUMB_W / 2.0).clamp(0.0, travel);
+                            self.slider_grab = Some(SliderGrab {
+                                grab: flat.id,
+                                thumb,
+                                min: domain.min,
+                                max: domain.max,
+                                width,
+                                initial,
+                                left,
+                            });
+                            self.set_gesture_rect(thumb, Rect::new(left, pos.y, size.w, size.h));
+                        }
+                    }
+                }
                 let frame = self.frame_origin(&flats, flat.id);
                 self.events.push(Event {
                     section: flat.id,
@@ -633,6 +720,7 @@ impl Compositor {
                 self.grab = None;
                 self.grab_edges = None;
                 self.tear_grab = None;
+                self.slider_grab = None;
                 self.pointer = world;
                 self.note_pressed();
                 None
@@ -711,6 +799,27 @@ impl Compositor {
             section: grab,
             kind: EventKind::PointerUp(local),
         });
+        // The slide gesture's commit (ADR-0176): one `ui.event.slid` when the
+        // released thumb names a value other than the one it showed at the
+        // press — the zero-delta rule. No move commit, no click commit; the
+        // ghost holds until the client clears it at the commit's batch.
+        if let Some(sg) = self.slider_grab.take() {
+            let value = slider_value(sg.left, sg.min, sg.max, sg.width);
+            if value != sg.initial {
+                let tag = self.sections.get(&sg.grab).and_then(|s| s.tag.clone());
+                self.events.push(Event {
+                    section: sg.grab,
+                    kind: EventKind::Slid { value, tag },
+                });
+            } else {
+                // A zero-delta release commits nothing, so no commit render
+                // will arrive to clear the ghost: lift it here (the scene's
+                // thumb already shows the value, so the ghost was a no-op or
+                // a same-value jitter).
+                self.set_gesture_rect(sg.thumb, Rect::new(0.0, 0.0, 0.0, 0.0));
+            }
+            return;
+        }
         let delta = Point::new(world.x - self.grab_press.x, world.y - self.grab_press.y);
         // The tear-off release (ADR-0141): the tear owns the grab's release
         // — one `ui.event.torn` commit on a non-zero-delta release, the
@@ -724,9 +833,22 @@ impl Compositor {
         // `commitPending` shape).
         if tear == Some(grab) {
             if delta != Point::default() {
+                // The ghost's top-left: the stamped section's root bounds
+                // translated by the pointer delta — what the outline showed
+                // while dragging. The spawn reads it so the new morph lands
+                // under the cursor's own grab point, not with its corner at
+                // the release (the color editor's wide swatch made the
+                // difference obvious).
+                let corner = self
+                    .absolute_bounds(grab)
+                    .map(|b| Point::new((b.x0 + delta.x).round(), (b.y0 + delta.y).round()))
+                    .unwrap_or_else(|| Point::new(world.x.round(), world.y.round()));
                 self.events.push(Event {
                     section: grab,
-                    kind: EventKind::Torn(Point::new(world.x.round(), world.y.round())),
+                    kind: EventKind::Torn {
+                        at: Point::new(world.x.round(), world.y.round()),
+                        corner,
+                    },
                 });
             }
             return;
@@ -1134,6 +1256,24 @@ impl Compositor {
         self.sections.get(&id).is_some_and(|s| s.drag).then_some(id)
     }
 
+    /// The press's slide classification (ADR-0176): the grabbed section
+    /// carrying the slider prop — the gesture's subject, and the thumb
+    /// section it ghosts is the first child section (the component's own
+    /// structural rule). None — not a slide press — otherwise. The gesture
+    /// itself is compositor-owned: the press jumps the thumb, moves ghost
+    /// it, and the release commits `ui.event.slid`.
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn slider_frame(&mut self, id: Id) -> Option<Id> {
+        if self.sections.get(&id).is_some_and(|s| s.slider.is_some()) {
+            self.sections
+                .get(&id)
+                .and_then(|s| s.children.first().copied())
+                .filter(|thumb| self.sections.contains_key(thumb))
+        } else {
+            None
+        }
+    }
+
     /// The press's resize opt-in (ADR-0074): the grabber itself capturing
     /// `ui.event.resized` — the select-mode ring. The walk names the ring
     /// itself (a plane/root child: the plane case hands back the first
@@ -1192,6 +1332,26 @@ impl Compositor {
         // TrackControl posture). Capture-gated delivery is unchanged below.
         self.pointer = world;
         self.note_pressed();
+        // The slide gesture's move (ADR-0176): the thumb follows the pointer
+        // through the gesture-rect channel, all browser-side — no event is
+        // delivered, so nothing per move can reach the log. The thumb's
+        // centre is the pointer; the clamp keeps it on the track.
+        if let Some(mut sg) = self.slider_grab {
+            if let Some(abs) = self.absolute_bounds(sg.grab) {
+                let travel = (sg.width - SLIDER_THUMB_W).max(0.0);
+                sg.left = ((world.x - abs.x0) - SLIDER_THUMB_W / 2.0).clamp(0.0, travel);
+                if let Some(size) = self.sections.get(&sg.thumb).map(|s| s.size) {
+                    let y = self
+                        .sections
+                        .get(&sg.thumb)
+                        .map(|s| s.position.y)
+                        .unwrap_or(SLIDER_THUMB_Y);
+                    self.set_gesture_rect(sg.thumb, Rect::new(sg.left, y, size.w, size.h));
+                }
+            }
+            self.slider_grab = Some(sg);
+            return;
+        }
         if !self
             .sections
             .get(&grab)
@@ -2160,6 +2320,7 @@ fn fixture_log() -> Vec<Message> {
         tag: None,
         pressed: None,
         drag: false,
+        slider: None,
     }));
     log.push(Message::UpsertSection(Section {
         id: card,
@@ -2171,6 +2332,7 @@ fn fixture_log() -> Vec<Message> {
         tag: None,
         pressed: None,
         drag: false,
+        slider: None,
     }));
     log.push(Message::UpsertSection(Section {
         id: content,
@@ -2182,6 +2344,7 @@ fn fixture_log() -> Vec<Message> {
         tag: None,
         pressed: None,
         drag: false,
+        slider: None,
     }));
     let body = "Mentaculus sends; the screen obeys.";
     let wrap_width = 112.0;
@@ -2331,6 +2494,7 @@ mod tests {
                 tag: None,
                 pressed: None,
                 drag: false,
+                slider: None,
             }),
         ];
         let mut comp = Compositor::new();
@@ -2351,6 +2515,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2390,6 +2555,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2424,6 +2590,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.scroll_commit(Point::new(12.0, 12.0), Point::new(10.0, 0.0), Some(CARD));
         assert_eq!(comp.take_events().len(), 1, "through to the plane");
@@ -2440,6 +2607,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.scroll_commit(Point::new(12.0, 12.0), Point::new(10.0, 0.0), Some(CARD));
         let evs = comp.take_events();
@@ -2475,6 +2643,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2540,26 +2709,125 @@ mod tests {
     }
 
     #[test]
+    fn the_slide_grab_jumps_ghosts_and_commits_once() {
+        // ADR-0176's classification, compositor-side: a grabber carrying the
+        // slider prop is the slide gesture — the press jumps the thumb to the
+        // pointer through the gesture-rect channel, moves ghost it with no
+        // event, and the release commits one `ui.event.slid` only when the
+        // value differs from the thumb's press value. The tag rides off the
+        // slider section.
+        let mut comp = Compositor::new();
+        comp.apply(&Message::UpsertSection(Section {
+            id: 1,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(200.0, 20.0),
+            capture: vec![],
+            children: vec![2],
+            caret: None,
+            tag: None,
+            pressed: None,
+            drag: false,
+            slider: None,
+        }));
+        comp.apply(&Message::UpsertSection(Section {
+            id: 2,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(160.0, 20.0),
+            capture: vec!["ui.event.pointer.down".to_string()],
+            children: vec![3],
+            caret: None,
+            tag: Some("r".into()),
+            pressed: None,
+            drag: false,
+            slider: Some(Slider { min: 0, max: 256 }),
+        }));
+        comp.apply(&Message::UpsertSection(Section {
+            id: 3,
+            position: Point::new(0.0, 2.0),
+            size: Size::new(SLIDER_THUMB_W, SLIDER_THUMB_H),
+            capture: vec![],
+            children: vec![],
+            caret: None,
+            tag: None,
+            pressed: None,
+            drag: false,
+            slider: None,
+        }));
+        assert_eq!(comp.slider_frame(2), Some(3));
+        assert_eq!(comp.slider_frame(1), None);
+        // the press jumps the thumb to the pointer: x 80 -> left 76, value
+        // round(76/152*255) = 128
+        assert_eq!(comp.pointer_down(Point::new(80.0, 10.0)), Some(2));
+        assert_eq!(
+            comp.gesture_rect(),
+            Some((3, Rect::new(76.0, 2.0, SLIDER_THUMB_W, SLIDER_THUMB_H)))
+        );
+        // a drag back to the start ghosts the thumb there with no event;
+        // the release names the value the thumb already showed at the press
+        // (0) — zero delta, nothing commits
+        comp.pointer_move(Point::new(0.0, 10.0));
+        assert_eq!(
+            comp.gesture_rect(),
+            Some((3, Rect::new(0.0, 2.0, SLIDER_THUMB_W, SLIDER_THUMB_H)))
+        );
+        comp.pointer_up(Point::new(0.0, 10.0));
+        let evs = comp.take_events();
+        assert!(!evs.iter().any(|e| matches!(e.kind, EventKind::Slid { .. })));
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e.kind, EventKind::PointerUp(_)))
+        );
+        // a press-and-release on a new value commits exactly one tagged slid
+        comp.pointer_down(Point::new(80.0, 10.0));
+        comp.pointer_up(Point::new(80.0, 10.0));
+        let evs = comp.take_events();
+        let slid: Vec<_> = evs
+            .iter()
+            .filter(|e| matches!(e.kind, EventKind::Slid { .. }))
+            .collect();
+        assert_eq!(slid.len(), 1);
+        assert_eq!(slid[0].section, 2);
+        assert_eq!(
+            slid[0].kind,
+            EventKind::Slid {
+                value: 128,
+                tag: Some("r".into())
+            }
+        );
+        assert!(
+            !evs.iter()
+                .any(|e| matches!(e.kind, EventKind::Click { .. }))
+        );
+        // a zero-delta release on the thumb's own value commits nothing
+        comp.pointer_down(Point::new(0.0, 10.0));
+        comp.pointer_up(Point::new(0.0, 10.0));
+        let evs = comp.take_events();
+        assert!(!evs.iter().any(|e| matches!(e.kind, EventKind::Slid { .. })));
+    }
+
+    #[test]
     fn the_tear_grab_commits_torn_and_suppresses_move_and_click() {
         // ADR-0141's classification, compositor-side: a drag-stamped
         // grabber owns the release — one ui.event.torn on a non-zero-delta
         // release (the root point, rounded), no moved even though the drag
         // frame captures it, no click; a zero-delta release emits nothing.
         let mut comp = Compositor::new();
-        let frame = |id: Id, capture: &[&str]| Section {
+        let frame = |id: Id, capture: &[&str], children: &[Id]| Section {
             id,
             position: Point::new(10.0, 10.0),
             size: Size::new(80.0, 60.0),
             capture: capture.iter().map(|s| s.to_string()).collect(),
-            children: vec![],
+            children: children.to_vec(),
             caret: None,
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         };
         comp.apply(&Message::UpsertSection(frame(
             1,
             &["ui.event.pointer.down", "ui.event.moved"],
+            &[2],
         )));
         comp.apply(&Message::UpsertSection(Section {
             id: 2,
@@ -2571,11 +2839,8 @@ mod tests {
             tag: None,
             pressed: None,
             drag: true,
+            slider: None,
         }));
-        comp.apply(&Message::ReorderChildren {
-            parent: 1,
-            order: vec![2],
-        });
         // the tear classification beats the move gesture's
         assert_eq!(comp.tear_frame(2), Some(2));
         assert_eq!(comp.tear_frame(1), None);
@@ -2590,8 +2855,11 @@ mod tests {
         );
         assert_eq!(
             evs.last().map(|e| e.kind.clone()),
-            Some(EventKind::Torn(Point::new(44.0, 41.0))),
-            "the release point in root coordinates, snapped to the pixel grid"
+            Some(EventKind::Torn {
+                at: Point::new(44.0, 41.0),
+                corner: Point::new(39.0, 36.0),
+            }),
+            "the release point and the ghost's corner, both root coordinates"
         );
         // the zero-delta release commits nothing
         comp.pointer_down(Point::new(20.0, 20.0));
@@ -2599,7 +2867,7 @@ mod tests {
         let evs = comp.take_events();
         assert!(
             !evs.iter()
-                .any(|e| matches!(e.kind, EventKind::Torn(_) | EventKind::Moved(_))),
+                .any(|e| matches!(e.kind, EventKind::Torn { .. } | EventKind::Moved(_))),
             "a cell click is not a tear: {evs:?}"
         );
     }
@@ -2621,6 +2889,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2714,6 +2983,7 @@ mod tests {
                 tag: None,
                 pressed: None,
                 drag: false,
+                slider: None,
             };
         comp.apply(&Message::UpsertSection(sec(
             1,
@@ -2868,6 +3138,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -2903,6 +3174,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         assert_eq!(
             comp.pointer_down(Point::new(18.0, 8.0)),
@@ -2997,6 +3269,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: CARD,
@@ -3008,6 +3281,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: BADGE,
@@ -3019,6 +3293,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -3053,6 +3328,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -3069,6 +3345,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: BADGE,
@@ -3098,6 +3375,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -3116,6 +3394,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -3140,6 +3419,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: BADGE,
@@ -3151,6 +3431,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -3192,6 +3473,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -3228,6 +3510,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         // unknown id dropped; omitted child appended
         comp.apply(&Message::ReorderChildren {
@@ -3272,6 +3555,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: 2,
@@ -3283,6 +3567,7 @@ mod tests {
             tag: None,
             pressed,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: 2,
@@ -3403,6 +3688,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: 3,
@@ -3417,6 +3703,7 @@ mod tests {
                 label: 20,
             }),
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: 3,
@@ -3510,6 +3797,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -3563,6 +3851,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         };
         comp.apply(&Message::UpsertSection(Section {
             id: 1,
@@ -3574,6 +3863,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::UpsertSection(section(
             2,
@@ -3638,6 +3928,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.pointer_down(Point::new(35.0, 35.0));
         assert_eq!(
@@ -3655,6 +3946,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.pointer_down(Point::new(35.0, 35.0));
         assert_eq!(
@@ -3678,6 +3970,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: 2,
@@ -3689,6 +3982,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         // inside the child's bounds but outside the root's (the root covers
         // [10,30), half-open): clipped out — unpainted and unhit
@@ -3752,6 +4046,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         let button = |id: Id, x: f64, y: f64, capture: bool, tag: Option<&str>| Section {
             id,
@@ -3767,6 +4062,7 @@ mod tests {
             tag: tag.map(str::to_string),
             pressed: None,
             drag: false,
+            slider: None,
         };
         comp.apply(&Message::UpsertSection(button(
             2,
@@ -3997,6 +4293,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.pointer_move(Point::new(16.0, 16.0));
         assert_eq!(
@@ -4052,6 +4349,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         // the plane: the root's first child, capturing the pan opt-in
         comp.apply(&Message::UpsertSection(Section {
@@ -4064,6 +4362,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         // the morph frame on the plane, carrying the subtree's capture union
         comp.apply(&Message::UpsertSection(Section {
@@ -4076,6 +4375,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         // a field inside the frame, with its own capture set
         comp.apply(&Message::UpsertSection(Section {
@@ -4088,6 +4388,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         // a chrome frame beside the plane: a root child, its own frame
         comp.apply(&Message::UpsertSection(Section {
@@ -4100,6 +4401,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         // the field wins: the payload names the FRAME's coordinates
         comp.pointer_down(Point::new(115.0, 65.0));
@@ -4148,6 +4450,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         };
         comp.apply(&Message::UpsertSection(section.clone()));
         comp.apply(&Message::Draw {
@@ -4232,6 +4535,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         };
         comp.apply(&Message::UpsertSection(frame.clone()));
         let chrome = Section {
@@ -4244,6 +4548,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         };
         comp.apply(&Message::UpsertSection(chrome));
         comp.apply(&Message::Draw {
@@ -4336,6 +4641,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: BADGE,
@@ -4367,6 +4673,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         check_delta(&mut comp, canvas, "morph move");
 
@@ -4393,6 +4700,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         check_delta(&mut comp, canvas, "screen move");
 
@@ -4414,6 +4722,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::Draw {
             section: BADGE,
@@ -4446,6 +4755,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         comp.apply(&Message::SetFocus(Some(CARD)));
         check_delta(&mut comp, canvas, "focus + caret");
@@ -4476,6 +4786,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         check_delta(&mut comp, canvas, "section moved under live outline");
         comp.set_gesture_outline(CARD, Point::default());
@@ -4522,6 +4833,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            slider: None,
         }));
         let delta = comp.paint_delta(canvas, 3);
         assert!(!delta.rects.is_empty());
@@ -5076,7 +5388,10 @@ mod route_publication {
             EventKind::Resized(_) => Shape::Point("ui.event.resized".into(), 0.0, 0.0),
             // The tear-off commit likewise: machinery's (ADR-0141), the
             // sweeps never produce one.
-            EventKind::Torn(_) => Shape::Point("ui.event.torn".into(), 0.0, 0.0),
+            EventKind::Torn { .. } => Shape::Point("ui.event.torn".into(), 0.0, 0.0),
+            // The slide commit is machinery's (ADR-0176); the sweeps never
+            // produce one.
+            EventKind::Slid { .. } => Shape::Point("ui.event.slid".into(), 0.0, 0.0),
             EventKind::Scrolled(p) => Shape::Point("ui.event.scrolled".into(), p.x, p.y),
             EventKind::Key { text, mods } => {
                 let mut names = mods.clone();

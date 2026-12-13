@@ -237,6 +237,12 @@
         // Asked before moveDragFrame: a cell press tears content out, it
         // does not move the morph.
         tearFrame: (id) => x.ment_compositor_tear_frame(c, id),
+        // The slide classification (ADR-0176): the grabbed section
+        // carrying the slider prop answers with its thumb section. The
+        // compositor owns the gesture's arithmetic and ghost; the client
+        // marks the drag active so the ghost holds until the commit's
+        // batch, and repaints the compositor's frame.
+        sliderFrame: (id) => x.ment_compositor_slider_frame(c, id),
         key: (text, modsMask) => {
           const [p, l] = this.writeStr(text);
           x.ment_compositor_key(c, p, l, modsMask);

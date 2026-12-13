@@ -12620,3 +12620,150 @@ demo.morph.home.link.themes(
     ui.morph.value(ui.screen.navigate(demo.board.gallery.theme(), {}))
     db.command.label("themes")
 )
+
+// The color editor's gallery (ADR-0179): two editors over a swatch row and a
+// palette partner, so the review surface shows the whole loop -- edit, tear
+// off, drop.
+demo.board.gallery.color(
+    db.id("6323e08c-5260-4318-a1b0-9a1ca2852d27")
+    db.schema(ui.board())
+    demo.board.label("colors")
+    test.screenshot("docs/screenshots/demo.board.gallery.color.png")
+)
+
+demo.morph.gallery.color.caption(
+    db.id("affdb548-4630-4a2e-bff0-ee2bda4c9eb0")
+    db.schema(ui.morph())
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(548.0, 152.0))
+    ui.morph.parent(demo.board.gallery.color())
+    ui.morph.value([
+        text.heading(["the color editor"])
+        text.para([
+            "The environment's first numeric editor (",
+            text.link("adr/0176-the-slider-and-the-slide-gesture.md", ["ADR-0176"]),
+            ", ",
+            text.link("adr/0177-the-color-editors-render.md", ["ADR-0177"]),
+            "): a ",
+            text.link(color.rgba()),
+            " value shown as a 32-pixel swatch over four channel rows, each a standard ",
+            text.link(ui.slider()),
+            " beside a text field. The slider's drag is pure-local -- the thumb follows the cursor with no per-move event and one ",
+            text.link(ui.event.slid()),
+            " on release -- and the domain rides the component as a ",
+            text.link(range.to()),
+            " value."
+        ])
+        text.para([
+            "Type in a field and press enter to commit that channel; slide a track to commit on release. In select mode the swatch tears off under the ",
+            text.link(color()),
+            " view -- drop an RGBA on another editor's swatch or on the palette partner's slot (",
+            text.link("adr/0178-the-color-editors-interaction.md", ["ADR-0178"]),
+            "). The value lives in the editor until it is dragged out."
+        ])
+    ])
+)
+
+demo.morph.gallery.color.opaque(
+    db.id("97528d9f-677a-4793-9874-3af31c62048b")
+    db.schema(ui.morph())
+    ui.morph.view(color.editor())
+    ui.morph.position(point(24.0, 192.0))
+    ui.morph.size(size(260.0, 154.0))
+    ui.morph.parent(demo.board.gallery.color())
+    ui.morph.value(color.rgba(64, 128, 192, 1.0))
+)
+
+demo.morph.gallery.color.translucent(
+    db.id("d8392e8a-ea72-4137-abe6-02b0203a6032")
+    db.schema(ui.morph())
+    ui.morph.view(color.editor())
+    ui.morph.position(point(312.0, 192.0))
+    ui.morph.size(size(260.0, 154.0))
+    ui.morph.parent(demo.board.gallery.color())
+    ui.morph.value(color.rgba(220, 80, 40, 0.5))
+)
+
+demo.morph.gallery.color.palette(
+    db.id("5a955db2-3772-494d-b199-f50981a79a76")
+    db.schema(ui.morph())
+    ui.morph.view(color.theme())
+    ui.morph.position(point(600.0, 192.0))
+    ui.morph.size(size(148.0, 58.0))
+    ui.morph.parent(demo.board.gallery.color())
+    ui.morph.value(demo.theme.classic())
+)
+
+demo.morph.gallery.color.swatch.red(
+    db.id("79d7c196-7a57-45fe-b11e-09167a7a3f3d")
+    db.schema(ui.morph())
+    ui.morph.view(color())
+    ui.morph.position(point(24.0, 360.0))
+    ui.morph.size(size(40.0, 28.0))
+    ui.morph.parent(demo.board.gallery.color())
+    ui.morph.value(color.rgba(200, 60, 40, 1.0))
+)
+
+demo.morph.gallery.color.swatch.blue(
+    db.id("acb2c458-5068-4144-befd-0e01fe69ac25")
+    db.schema(ui.morph())
+    ui.morph.view(color())
+    ui.morph.position(point(72.0, 360.0))
+    ui.morph.size(size(40.0, 28.0))
+    ui.morph.parent(demo.board.gallery.color())
+    ui.morph.value(color.rgba(60, 120, 200, 0.5))
+)
+
+demo.morph.gallery.color.swatch.gold(
+    db.id("8a527cab-71eb-4b55-81c5-ce337bfdf6fb")
+    db.schema(ui.morph())
+    ui.morph.view(color())
+    ui.morph.position(point(120.0, 360.0))
+    ui.morph.size(size(40.0, 28.0))
+    ui.morph.parent(demo.board.gallery.color())
+    ui.morph.value(color.rgba(240, 200, 60, 1.0))
+)
+
+demo.morph.gallery.color.swatch.slot(
+    db.id("b38e4aec-d968-4320-b071-9476a561dbbb")
+    db.schema(ui.morph())
+    ui.morph.view(color())
+    ui.morph.position(point(168.0, 360.0))
+    ui.morph.size(size(40.0, 28.0))
+    ui.morph.parent(demo.board.gallery.color())
+    ui.morph.value(color.tint())
+)
+
+{
+    db.id("c5c9030e-c789-48ab-b0f7-ad3837bd975e")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(600.0, 360.0))
+    ui.morph.size(size(96.0, 24.0))
+    ui.morph.parent(demo.board.gallery.color())
+    ui.morph.value(ui.screen.navigate(demo.board.graphics(), {}))
+    db.command.label("graphics")
+}
+
+{
+    db.id("1943e0ea-e199-4582-ad1b-818888026d2b")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(760.0, 112.0))
+    ui.morph.size(size(96.0, 24.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.color(), {}))
+    db.command.label("colors")
+}
+
+demo.morph.home.link.colors(
+    db.id("1380c9ec-1b0b-4c06-9244-daa743d593a8")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(528.0, 420.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.color(), {}))
+    db.command.label("colors")
+)

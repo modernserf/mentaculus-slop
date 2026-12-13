@@ -1705,6 +1705,13 @@ color(
             text.code("color.rgba"),
             " value, never a symbolic selector, so the palette's slot command can type-check it as-is."
         ])
+        text.para([
+            "The channel-level editor is ",
+            text.link(color.editor()),
+            ": a swatch over four slider rows, rendering and editing a ",
+            text.code("color.rgba"),
+            " value in place. The swatch there is both a tear-off source under this view and a drop target, so one value can move from editor to editor or into a palette slot."
+        ])
     ])
     db.schema(db.schema())
 
@@ -1865,6 +1872,11 @@ color.rgba(
             " so a symbolic selector or ",
             text.code("color.transparent()"),
             " cannot enter a palette (ADR-0168)."
+        ])
+        text.para([
+            "The channel editor is ",
+            text.link(color.editor()),
+            "; its four channels are ints 0-255 and a float 0.0-1.0, and only a value of this shape is edited or accepted by its drop."
         ])
     ])
     db.schema(color())
@@ -8639,6 +8651,15 @@ range(
             "The range type. A range value is a two-item box [min, max]; range members are range.to and range.through. One entity, two readings -- predicate in call position, value in box position -- disambiguated by arity.",
             " and",
             "."
+        ])
+        text.para([
+            "The ",
+            text.link(ui.slider()),
+            " component's domain is a range value -- ",
+            text.code("range.to(0, 256)"),
+            " for an 8-bit channel, ",
+            text.code("range.to(0, 101)"),
+            " for an alpha position -- and its emitted value is an int member. No stepped float range exists: an integer position over 0..100 with a divide at the write keeps the alpha values exact."
         ])
     ])
     db.schema(db.schema())
@@ -18886,13 +18907,19 @@ ui.section.tag(
         text.para([
             "The tag of a ",
             text.code("ui.section"),
-            " entity: an author-chosen identity string, carried verbatim -- the emitter decodes it onto the protocol section, the compositor never reads it, and the click commit reports it on the delivered event as the two-slot ",
+            " entity: an author-chosen identity string, carried verbatim -- the emitter decodes it onto the protocol section, and the machinery's two commits read it: the click commit reports it on the delivered event as the two-slot ",
             text.code("ui.event.click(pt, tag)"),
-            " (ADR-0126's added slot). A section with no tag attr is untagged: its clicks deliver the one-slot ",
+            " (ADR-0126's added slot), and the slide commit reports it on the two-slot ",
+            text.link(ui.event.slid()),
+            " (ADR-0176). A section with no tag attr is untagged: its clicks deliver the one-slot ",
             text.code("ui.event.click(pt)"),
+            " and its slides the one-slot ",
+            text.code("ui.event.slid(v)"),
             ". Not unique -- the dispatch that unifies a tag runs inside one view's own subtree (ADR-0127's retarget), so collisions stay local. The presets stamp it through ",
             text.link(ui.button.tag()),
-            "."
+            " (the slider through ",
+            text.link(ui.slider.tag()),
+            ")."
         ])
     ])
     db.schema(db.attr())
@@ -22163,5 +22190,1436 @@ value.editor(
         db.command.execute(_, value.editor.submit(ed2))
         test.ok(db.datom(ui.morph.value(sel, "beta")))
         test.ok(db.datom(value.editor.buffer(ed2, "\"beta\"")))
+    end
+)
+
+// Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
+color.editor(
+    db.id("1d7e064e-d2f2-4be3-9966-b8ee2f471d7a")
+    db.doc([
+        text.para([
+            "The standard RGBA channel editor: a view of a ",
+            text.link(color.rgba()),
+            " value shown as a 32-pixel swatch over four channel rows (",
+            text.code("r"),
+            ", ",
+            text.code("g"),
+            ", ",
+            text.code("b"),
+            ", ",
+            text.code("a"),
+            "), each a ",
+            text.link(ui.slider()),
+            " beside a ",
+            text.link(ui.input.body()),
+            " field carrying the channel's canonical text, and one fixed 14-pixel error line under the rows. The view renders and edits the presenting morph's ",
+            text.link(ui.morph.value()),
+            " -- the color lives in the editor until it is dragged out; persisting it into a palette or a style is the drop's job (",
+            text.link(color.theme.set()),
+            "). The swatch is both the tear-off source (the value tears off under the ",
+            text.link(color()),
+            " view) and a drop target: a dropped ",
+            text.code("color.rgba"),
+            " replaces the value, while a symbolic slot and ",
+            text.link(color.transparent()),
+            " decline silently. A subject that is not ",
+            text.code("color.rgba"),
+            " degrades to the empty card."
+        ])
+        text.para([
+            "The edit state is the ",
+            text.link(db.entity.editor.rows()),
+            " shape: ",
+            text.link(color.editor.rows()),
+            " (four ",
+            text.code("[buffer, caret, anchor]"),
+            " triples), ",
+            text.link(color.editor.focus()),
+            ", and a single ",
+            text.link(color.editor.error()),
+            ". Absent rows derive from the value, so a never-typed editor shows its subject; a slide canonicalizes the row it changed (the write disposes the row state, re-deriving). The alpha channel is an int position 0..100 over ",
+            text.code("range.to(0, 101)"),
+            " and the write divides by 100; the text field accepts any float in 0.0-1.0 and stores it unquantized, so a later slide quantizes visibly. The three writing commands are ",
+            text.link(color.editor.submit()),
+            " (enter, the no-veto branch: ok composes and writes, fail records ",
+            text.code("db.error.type_mismatch"),
+            " and writes nothing else), ",
+            text.link(color.editor.channel.set()),
+            " (the slide), and ",
+            text.link(color.editor.set()),
+            " (the drop); all three write through the shared ",
+            text.link(color.editor.compose()),
+            " predicate."
+        ])
+    ])
+    db.schema(ui.view())
+    ui.view.of(color.rgba())
+    ui.view.param(ui.view.param(color.editor.rows()))
+    ui.view.param(ui.view.param(color.editor.focus(), 0))
+    ui.view.param(ui.view.param(color.editor.error()))
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
+        card = ui.rect(
+            {
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => {
+                    ui.style.fill_color() => color.background()
+                    ui.style.stroke_color() => color.tone()
+                    ui.style.stroke_width() => 2.0
+                    ui.style.corner_radius() => [6.0, 6.0]
+                }
+            }
+        )
+        try
+            box(val, color.rgba(), [_, _, _, _])
+        then
+            color.editor.rows.of(rows0, morph)
+            color.editor.layout(geoms, w)
+            color.editor.values(vals, val)
+            ui.view.param.of(f0, morph, color.editor.focus())
+            focused_marks = [
+                m
+                for range.to(i, 0, 4)
+                , try i = f0
+                  then m = ok()
+                  else m = fail()
+                  end
+            ]
+            labels = [
+                ui.text(
+                    {
+                        ui.text.position() => point(lx, y + 3.0)
+                        ui.text.style() => ui.input.body.text()
+                    },
+                    label
+                )
+                for list.member([_, label, y, lx, _, _, _, _, _], geoms)
+            ]
+            swatch = ui.section(
+                {
+                    ui.section.position() => point(4.0, 4.0)
+                    ui.section.size() => size(w - 8.0, 32.0)
+                    ui.section.drag() => ui.drag(val, color())
+                },
+                [
+                    ui.rect({
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(w - 8.0, 32.0)
+                        ui.rect.style() => {
+                            ui.style.fill_color() => val
+                            ui.style.stroke_color() => color.foreground()
+                            ui.style.stroke_width() => 1.0
+                        }
+                    })
+                ]
+            )
+            sliders = [
+                slider
+                for list.member([i, label, y, _, sx, sw, _, _, dom], geoms)
+                , list.at(v, vals, i)
+                , ui.slider(slider, {
+                      ui.slider.position() => point(sx, y)
+                      ui.slider.width() => sw
+                      ui.slider.range() => dom
+                      ui.slider.tag() => label
+                  }, v)
+            ]
+            fields = [
+                field
+                for list.member([i, label, y, _, _, _, fx, fw, _], geoms)
+                , list.at(row, rows0, i)
+                , list.at(mark, focused_marks, i)
+                , [buf, c, a] = row
+                , ui.input.body(field, {
+                      ui.input.position() => point(fx, y)
+                      ui.input.width() => fw
+                      ui.input.events() => ui.capture(
+                          {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+                      )
+                      ui.input.focused() => mark
+                      ui.input.tag() => label
+                  }, [buf, c, a])
+            ]
+            try db.datom(color.editor.error(morph, err))
+            then err_text = @string.display(err)
+            else err_text = ""
+            end
+            error_band = ui.section(
+                {
+                    ui.section.position() => point(4.0, 136.0)
+                    ui.section.size() => size(w - 8.0, 14.0)
+                },
+                [
+                    ui.text({
+                        ui.text.position() => point(0.0, 1.0)
+                        ui.text.style() => ui.input.body.text()
+                    }, err_text)
+                ]
+            )
+            list.append(top1, [card], labels)
+            list.append(top2, top1, [swatch])
+            list.append(mid1, top2, sliders)
+            list.append(mid2, mid1, fields)
+            list.append(kids, mid2, [error_band])
+        else
+            kids = [card]
+        end
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+                )
+            },
+            kids
+        )
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.slid(pos, channel)
+        then db.command.execute(_, color.editor.channel.set(morph, channel, pos))
+        else try event = ui.event.slid(_)
+             then ok()
+             else try event = ui.event.key("enter", _)
+                  then
+                      ui.view.param.of(f0, morph, color.editor.focus())
+                      color.editor.channels(chs)
+                      list.at(channel_row, chs, f0)
+                      [_, channel, _] = channel_row
+                      db.command.execute(_, color.editor.submit(morph, channel))
+                  else try event = ui.event.key(text, mods)
+                       then
+                           ui.view.param.of(f0, morph, color.editor.focus())
+                           color.editor.rows.of(rows0, morph)
+                           list.at(row, rows0, f0)
+                           [buf, c, a] = row
+                           ui.field.edit(
+                               [nb, nc, na], buf, c, a,
+                               ui.event.key(text, mods), ui.input.body.text()
+                           )
+                           rows2 = [
+                               nrow
+                               for range.to(k, 0, 4)
+                               , list.at(r1, rows0, k)
+                               , try k = f0
+                                 then nrow = [nb, nc, na]
+                                 else nrow = r1
+                                 end
+                           ]
+                           db.command.execute(_, color.editor.edit(morph, rows2, f0))
+                       else try event = ui.event.pointer.down(pt)
+                            then
+                                db.datom(ui.morph.size(morph, size(w, _)))
+                                color.editor.rows.of(rows0, morph)
+                                try color.editor.press([rows, focus], rows0, w, pt)
+                                then
+                                    ui.focus(morph)
+                                    db.command.execute(_, color.editor.edit(morph, rows, focus))
+                                else ok()
+                                end
+                            else try event = ui.event.pointer.move(pt)
+                                 then
+                                     ui.view.param.of(f0, morph, color.editor.focus())
+                                     db.datom(ui.morph.size(morph, size(w, _)))
+                                     color.editor.rows.of(rows0, morph)
+                                     try color.editor.drag([rows, focus], rows0, w, f0, pt)
+                                     then db.command.execute(_, color.editor.edit(morph, rows, focus))
+                                     else ok()
+                                     end
+                                 else ok()
+                                 end
+                            end
+                       end
+                  end
+             end
+        end
+    end
+
+    ui.view.drop(cmd, morph, pt, value)::
+        db.datom(ui.morph.size(morph, size(w, _)))
+        point(px, py) = pt
+        type.check(color.rgba(), value)
+        px >= 4.0
+        px < w - 4.0
+        py >= 4.0
+        py < 36.0
+        cmd = color.editor.set(morph, value)
+    end
+
+    test()::
+        uuid.now(m)
+        uuid.now(bad)
+        db.transact(_, [
+            [m, ui.morph.value(), color.rgba(10, 20, 30, 0.5)]
+            [m, ui.morph.view(), color.editor()]
+            [m, ui.morph.size(), size(200.0, 154.0)]
+            [bad, ui.morph.value(), 7]
+            [bad, ui.morph.view(), color.editor()]
+            [bad, ui.morph.size(), size(200.0, 154.0)]
+        ])
+        db.datom(ui.view.render(color.editor(), rclause))
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(size(200.0, 154.0)), props, ui.section.size())
+        // card, four labels, swatch, four sliders, four fields, error band
+        list.length(15, kids)
+        kids = [card, rl, gl, bl, al, swatch, s0, s1, s2, s3, f0, f1, f2, f3, err]
+        ui.text(_, "r") = rl
+        ui.text(_, "a") = al
+        swatch = ui.section(sp, sk)
+        map.get(ok(point(4.0, 4.0)), sp, ui.section.position())
+        map.get(ok(size(192.0, 32.0)), sp, ui.section.size())
+        map.get(ok(drag), sp, ui.section.drag())
+        ui.drag(dv, dview) = drag
+        test.eq(color.rgba(10, 20, 30, 0.5), dv)
+        test.eq(color(), dview)
+        s0 = ui.section(s0p, s0k)
+        map.get(ok(point(16.0, 40.0)), s0p, ui.section.position())
+        map.get(ok(size(132.0, 20.0)), s0p, ui.section.size())
+        map.get(ok(range.to(0, 256)), s0p, ui.section.slider())
+        map.get(ok("r"), s0p, ui.section.tag())
+        f0 = ui.section(f0p, _)
+        map.get(ok(point(152.0, 40.0)), f0p, ui.section.position())
+        map.get(ok(size(44.0, 20.0)), f0p, ui.section.size())
+        err = ui.section(ep, _)
+        map.get(ok(point(4.0, 136.0)), ep, ui.section.position())
+        // the alpha row slides 0..100 and the field shows the unquantized
+        // float; the derived buffer is the canonical text
+        s3 = ui.section(s3p, _)
+        map.get(ok(range.to(0, 101)), s3p, ui.section.slider())
+        color.editor.rows.of(rows, m)
+        rows = [
+            ["10", 0, 0]
+            ["20", 0, 0]
+            ["30", 0, 0]
+            ["0.5", 0, 0]
+        ]
+        // the slide: one typed command, the value composed, the row state
+        // disposed
+        test.deliver(m, ui.event.slid(99, "r"))
+        test.ok(db.datom(ui.morph.value(m, color.rgba(99, 20, 30, 0.5))))
+        test.fail(db.datom(color.editor.rows(m, _)))
+        // the channel-set command's vetoes
+        test.fail(db.command.execute(_, color.editor.channel.set(m, "x", 1)))
+        test.fail(db.command.execute(_, color.editor.channel.set(m, "r", 256)))
+        // submit parses and canonicalizes; the buffer's text replaces the
+        // value and the row state disposes
+        db.command.execute(_, color.editor.edit(
+            m,
+            [["99", 0, 0], ["20", 0, 0], ["30", 0, 0], ["0.25", 0, 0]],
+            3
+        ))
+        test.deliver(m, ui.event.key("enter", {}))
+        test.ok(db.datom(ui.morph.value(m, color.rgba(99, 20, 30, 0.25))))
+        test.fail(db.datom(color.editor.rows(m, _)))
+        test.fail(db.datom(color.editor.error(m, _)))
+        // a bad buffer records the type mismatch and writes nothing else
+        db.command.execute(_, color.editor.edit(
+            m,
+            [["zzz", 0, 0], ["20", 0, 0], ["30", 0, 0], ["0.25", 0, 0]],
+            0
+        ))
+        test.deliver(m, ui.event.key("enter", {}))
+        test.ok(db.datom(color.editor.error(m, db.error.type_mismatch("int 0-255", "zzz"))))
+        test.ok(db.datom(ui.morph.value(m, color.rgba(99, 20, 30, 0.25))))
+        // a valid submit clears the error
+        db.command.execute(_, color.editor.edit(
+            m,
+            [["8", 0, 0], ["20", 0, 0], ["30", 0, 0], ["0.25", 0, 0]],
+            0
+        ))
+        test.deliver(m, ui.event.key("enter", {}))
+        test.fail(db.datom(color.editor.error(m, _)))
+        test.ok(db.datom(ui.morph.value(m, color.rgba(8, 20, 30, 0.25))))
+        // the whole-value set and the drop clause
+        db.command.execute(_, color.editor.set(m, color.rgba(1, 2, 3, 1.0)))
+        test.ok(db.datom(ui.morph.value(m, color.rgba(1, 2, 3, 1.0))))
+        db.datom(ui.view.drop(color.editor(), dclause))
+        apply([cmd, m, point(20.0, 10.0), color.rgba(4, 5, 6, 0.5)], dclause)
+        test.eq(color.editor.set(m, color.rgba(4, 5, 6, 0.5)), cmd)
+        test.fail(apply([_, m, point(20.0, 60.0), color.rgba(4, 5, 6, 0.5)], dclause))
+        test.fail(apply([_, m, point(20.0, 10.0), color.transparent()], dclause))
+        test.fail(apply([_, m, point(20.0, 10.0), color.tint()], dclause))
+        // the degrade branch: a non-rgba subject is the empty card
+        apply([tree_bad, bad], rclause)
+        ui.section(_, [card_bad]) = tree_bad
+        card_bad = ui.rect(_)
+        // and the registry stamp
+        test.ok(db.datom(ui.view.of(color.editor(), color.rgba())))
+    end
+)
+
+// Refs: adr/0177-the-color-editors-render.md (ADR-0177)
+color.editor.rows(
+    db.id("66bcac27-2155-4331-bf7e-c2dd0b838678")
+    db.doc([
+        text.para([
+            "The color editor's row state: four ",
+            text.code("[buffer, caret, anchor]"),
+            " triples in channel order (",
+            text.code("r"),
+            ", ",
+            text.code("g"),
+            ", ",
+            text.code("b"),
+            ", ",
+            text.code("a"),
+            "), ",
+            text.link(db.entity.editor.rows()),
+            "'s shape verbatim. Absent, the rows derive from the morph's value through ",
+            text.link(color.editor.rows.of()),
+            "; a write of the value disposes this attr, so the next render re-derives the canonical buffers."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+)
+
+// Refs: adr/0177-the-color-editors-render.md (ADR-0177)
+color.editor.focus(
+    db.id("33fbb711-aeac-4889-bf4a-414f2ca0c46e")
+    db.doc([
+        text.para([
+            "The color editor's focused row index (0..3), declared with default 0 through ",
+            text.link(ui.view.param()),
+            ". The row the keyboard edits and the row the caret annotation marks: exactly one ",
+            text.link(ui.input.focused()),
+            " key passes ",
+            text.code("ok()"),
+            " per render, so the frame caret hoist lifts one bar."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+)
+
+// Refs: adr/0178-the-color-editors-interaction.md (ADR-0178)
+color.editor.error(
+    db.id("8a9b56ee-e073-4bb5-949b-0e3e34cddd06")
+    db.doc([
+        text.para([
+            "The color editor's last rejected submit: a ",
+            text.code("db.error.type_mismatch(expected, received)"),
+            " value recorded by ",
+            text.link(color.editor.submit()),
+            " when a channel's buffer does not parse or falls outside its range. The error line is painted whether or not this attr stands, so the frame never resizes and no command writes geometry; a successful submit, a slide, and a drop all retract it."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+)
+
+// Refs: adr/0177-the-color-editors-render.md (ADR-0177)
+color.editor.channels(
+    db.id("27bcfcaa-138b-4e49-b169-92842e262cc4")
+    db.doc([
+        text.para([
+            "The color editor's channel roster: four ",
+            text.code("[index, label, range]"),
+            " rows in render order -- ",
+            text.code("r"),
+            ", ",
+            text.code("g"),
+            ", ",
+            text.code("b"),
+            " over ",
+            text.code("range.to(0, 256)"),
+            " and ",
+            text.code("a"),
+            " over ",
+            text.code("range.to(0, 101)"),
+            ". One definition the layout, the submit's channel lookup, and the tests share."
+        ])
+    ])
+    db.schema(predicate())
+
+    [chs]::
+        chs = [
+            [0, "r", range.to(0, 256)]
+            [1, "g", range.to(0, 256)]
+            [2, "b", range.to(0, 256)]
+            [3, "a", range.to(0, 101)]
+        ]
+    end
+
+    test()::
+        color.editor.channels(chs)
+        list.length(4, chs)
+        list.at([3, "a", range.to(0, 101)], chs, 3)
+    end
+)
+
+// Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
+ui.slider(
+    db.id("e314ff87-d0fe-44ad-9db8-15cf4c153151")
+    db.doc([
+        text.para([
+            "The standard slider component: a 20-logical-pixel band carrying a track and an 8x16 thumb, ",
+            text.link(ui.input.body()),
+            "'s band. The component contract: the clause is ",
+            text.code("[sec, params, value]"),
+            " -- a params map keyed by ",
+            text.link(ui.slider.position()),
+            ", ",
+            text.link(ui.slider.width()),
+            ", ",
+            text.link(ui.slider.range()),
+            ", and ",
+            text.link(ui.slider.tag()),
+            " over the rendered section, the value an int member of the range. The thumb's position is ",
+            text.link(ui.slider.thumb_x()),
+            "'s walk; the thumb is the section's first child section (the carrier's structural rule) and its scene rect is the value the gesture reads at the press."
+        ])
+        text.para([
+            "The domain is a ",
+            text.link(range.to()),
+            " value -- the language's half-open integer range -- and no new value type is introduced: the track reads the two bounds only, the last member sitting at the track's end. The alpha channel's float domain is an int position over 0..100 with a divide at the write, which keeps the values exact; a stepped float range waits for a consumer whose domain is not integer-quantizable. Disabled is absent ",
+            text.link(ui.slider.range()),
+            ": no ",
+            text.code("ui.section.slider"),
+            " prop, no gesture, the ",
+            text.link(ui.slider.style.disabled()),
+            " chrome -- a captureless band, event-transparent exactly as a captureless button is. The enabled section captures nothing itself; the assembly arms it for ",
+            text.code("pointer.down"),
+            " in browse mode and the machinery owns the slide gesture (",
+            text.link(ui.event.slid()),
+            "), so no per-move event can reach the log."
+        ])
+    ])
+    db.schema(predicate())
+
+    [sec, params, value]::
+        map.get(ok(w), params, ui.slider.width())
+        map.get(ok(pos), params, ui.slider.position())
+        props0 = {
+            ui.section.position() => pos
+            ui.section.size() => size(w, 20.0)
+        }
+        map.get(tag_read, params, ui.slider.tag())
+        try tag_read = ok(tag)
+        then map.put(props1, props0, ui.section.tag(), tag)
+        else props1 = props0
+        end
+        map.get(dom_read, params, ui.slider.range())
+        try dom_read = ok(dom)
+        then
+            ui.slider.thumb_x(dom, value, w, tx)
+            map.put(props, props1, ui.section.slider(), dom)
+            band_st = ui.slider.style()
+        else
+            tx = 0.0
+            props = props1
+            band_st = ui.slider.style.disabled()
+        end
+        sec = ui.section(
+            props,
+            [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, 20.0)
+                    ui.rect.style() => band_st
+                })
+                ui.rect({
+                    ui.rect.position() => point(0.0, 8.0)
+                    ui.rect.size() => size(w, 4.0)
+                    ui.rect.style() => ui.slider.track.style()
+                })
+                ui.section(
+                    {
+                        ui.section.position() => point(tx, 2.0)
+                        ui.section.size() => size(8.0, 16.0)
+                    },
+                    [
+                        ui.rect({
+                            ui.rect.position() => point(0.0, 0.0)
+                            ui.rect.size() => size(8.0, 16.0)
+                            ui.rect.style() => ui.slider.thumb.style()
+                        })
+                    ]
+                )
+            ]
+        )
+    end
+
+    test()::
+        apply([enabled, {
+            ui.slider.position() => point(0.0, 0.0)
+            ui.slider.width() => 160.0
+            ui.slider.range() => range.to(0, 256)
+            ui.slider.tag() => "r"
+        }, 0], ui.slider())
+        ui.section(props, kids) = enabled
+        map.get(ok(size(160.0, 20.0)), props, ui.section.size())
+        map.get(ok(range.to(0, 256)), props, ui.section.slider())
+        map.get(ok("r"), props, ui.section.tag())
+        kids = [band, track, thumb]
+        ui.rect(bp) = band
+        map.get(ok(ui.slider.style()), bp, ui.rect.style())
+        ui.rect(tp2) = track
+        map.get(ok(ui.slider.track.style()), tp2, ui.rect.style())
+        thumb = ui.section(hp, hk)
+        map.get(ok(point(0.0, 2.0)), hp, ui.section.position())
+        map.get(ok(size(8.0, 16.0)), hp, ui.section.size())
+        hk = [hire]
+        ui.rect(hp2) = hire
+        map.get(ok(ui.slider.thumb.style()), hp2, ui.rect.style())
+        // the last member sits at the track's end (the travel is the band
+        // minus the thumb's width)
+        apply([last, {
+            ui.slider.position() => point(0.0, 0.0)
+            ui.slider.width() => 160.0
+            ui.slider.range() => range.to(0, 256)
+        }, 255], ui.slider())
+        ui.section(_, [_, _, last_thumb]) = last
+        last_thumb = ui.section(lp, _)
+        map.get(ok(point(152.0, 2.0)), lp, ui.section.position())
+        // disabled: absent range -- no prop, no capture, the disabled chrome
+        apply([off, {
+            ui.slider.position() => point(0.0, 0.0)
+            ui.slider.width() => 160.0
+        }, 0], ui.slider())
+        ui.section(op, okids) = off
+        map.get(no_prop, op, ui.section.slider())
+        test.eq(no_prop, fail())
+        map.get(no_cap, op, ui.section.capture())
+        test.eq(no_cap, fail())
+        okids = [band_off, _, _]
+        ui.rect(bop) = band_off
+        map.get(ok(off_st), bop, ui.rect.style())
+        test.eq(off_st, ui.slider.style.disabled())
+    end
+)
+
+// Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
+ui.slider.position(
+    db.id("2b993d7c-f1b0-4fcd-8afd-881abfecd094")
+    db.doc([
+        text.para([
+            "The slider's placement: the band's top-left in its parent's frame, a ",
+            text.code("point()"),
+            " value. Required: absence fails the render, the per-morph containment degrading."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(point())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
+ui.slider.width(
+    db.id("75e1fc2c-3a31-45d7-a3cc-78560f87936c")
+    db.doc([
+        text.para([
+            "The slider's width in logical pixels -- the band's width, the height the component's own 20. Required: absence fails the render. The thumb's travel is this width minus the 8-pixel thumb, so a narrow slider still pins its thumb on the band."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(float())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
+ui.slider.range(
+    db.id("edd2cb58-4b3d-4648-902c-4b48d5bd429c")
+    db.doc([
+        text.para([
+            "The slider's domain: a ",
+            text.link(range.to()),
+            " value, half-open, whose int members are the values the control can emit. Required for an enabled slider -- absence is the disabled spelling: no prop, no gesture, the ",
+            text.link(ui.slider.style.disabled()),
+            " chrome. The track's arithmetic reads the bounds only: ",
+            text.code("min"),
+            " the first member, ",
+            text.code("max - 1"),
+            " the last."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(range())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176); adr/0126-section-tags.md (ADR-0126)
+ui.slider.tag(
+    db.id("b6dc1e09-05ad-4ff6-9e55-0f186d022cbb")
+    db.doc([
+        text.para([
+            "The slider's identity: the tag string the band stamps as its ",
+            text.link(ui.section.tag()),
+            " prop, which the slide commit reports as the two-slot ",
+            text.code("ui.event.slid(value, tag)"),
+            " -- ",
+            text.link(ui.button.tag()),
+            "'s precedent, so a handler can tell its rows apart. Optional, absent = untagged (the one-slot ",
+            text.link(ui.event.slid()),
+            "). The tag is identity, stable across enable/disable; a disabled slider stamps it on a captureless band, so no slide ever commits."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
+ui.slider.style(
+    db.id("7c2b3bd0-75eb-4e87-b232-dbd9832a05d5")
+    db.doc([
+        text.para([
+            "The slider's band chrome: background fill and a 1-pixel foreground stroke, square corners -- ",
+            text.link(ui.input.body.style()),
+            "'s recipe so the slider and the field beside it read as one row. The disabled card is ",
+            text.link(ui.slider.style.disabled()),
+            ". Restyling the slider means editing these entities, not the view."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(1.0)
+    ui.style.fill_color(color.background())
+)
+
+// Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
+ui.slider.style.disabled(
+    db.id("f737d374-3cc3-4959-8fe6-e4b2d1626792")
+    db.doc([
+        text.para([
+            "The slider's disabled band: the enabled card with a doubled, dithered stroke -- the absent-",
+            text.link(ui.slider.range()),
+            " convention's visual cue, ",
+            text.link(ui.input.body.style.disabled()),
+            "'s recipe."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(2.0)
+    ui.style.fill_color(color.background())
+    ui.style.stroke_pattern(ui.pattern.dither50())
+)
+
+// Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
+ui.slider.track.style(
+    db.id("75c3c7e9-b1d0-437e-b01c-e130ab39f992")
+    db.doc([
+        text.para([
+            "The slider's track: a 4-pixel-high tone fill at the band's vertical centre -- what the thumb visits, restyled in one place."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.tone())
+)
+
+// Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
+ui.slider.thumb.style(
+    db.id("197f4efe-316a-4d63-a3a5-19e27cca072a")
+    db.doc([
+        text.para([
+            "The slider's thumb: an 8x16 foreground fill under a 1-pixel background stroke -- the band's mark, the section the gesture ghosts."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.foreground())
+    ui.style.stroke_color(color.background())
+    ui.style.stroke_width(1.0)
+)
+
+// Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
+ui.slider.thumb_x(
+    db.id("766596b3-2e19-4ecd-a73e-d9a58114116c")
+    db.doc([
+        text.para([
+            "The shared thumb walk: ",
+            text.code("ui.slider.thumb_x(range, value, width, x)"),
+            " binds x to the thumb's left edge in the slider's local coordinates -- the value's linear place over the track's travel (the band's width minus the 8-pixel thumb). The last member sits at the track's end; a single-member domain (",
+            text.code("max - 1 = min"),
+            ") pins the thumb at the start; a value outside the domain clamps to the nearest member. The compositor's inverse and the gesture's ghost mirror this walk (ADR-0176)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [range, v, width, x]::
+        box(range, _, [mn, mx])
+        last = mx - 1
+        try mn >= last
+        then x = 0.0
+        else
+            try v < mn
+            then cv = mn
+            else try v > last
+                 then cv = last
+                 else cv = v
+                 end
+            end
+            x = (cv - mn) * (width - 8.0) / (last - mn)
+        end
+    end
+
+    test()::
+        ui.slider.thumb_x(range.to(0, 256), 0, 160.0, x0)
+        test.eq(0.0, x0)
+        ui.slider.thumb_x(range.to(0, 256), 255, 160.0, x1)
+        test.eq(152.0, x1)
+        ui.slider.thumb_x(range.to(0, 256), 128, 160.0, x2)
+        test.eq(128 * 152.0 / 255.0, x2)
+        ui.slider.thumb_x(range.to(5, 6), 5, 160.0, x3)
+        test.eq(0.0, x3)
+        ui.slider.thumb_x(range.to(0, 101), 100, 160.0, x4)
+        test.eq(152.0, x4)
+    end
+)
+
+// Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
+ui.section.slider(
+    db.id("1b9139ee-f790-4f20-b4e5-f2f7ba1636f9")
+    db.doc([
+        text.para([
+            "The slide gesture's opt-in prop on a ",
+            text.link(ui.section()),
+            ": the slider's ",
+            text.link(ui.slider.range()),
+            " value. Presence marks the section the compositor's slide gesture owns -- the assembly arms it for ",
+            text.code("pointer.down"),
+            " in browse mode, the press jumps the thumb, moves ghost it through the gesture-rect channel, and the release commits one ",
+            text.link(ui.event.slid()),
+            " when the value differs from the thumb's press value. The prop is the component's; no view authors it by hand, and a section without it is not a slider."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(range())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
+ui.event.slid(
+    db.id("f67ec2af-6911-4535-88b8-0a1f21451f11")
+    db.doc([
+        text.para([
+            "The pure-local slide gesture's commit: one semantic event on release carrying the int value the released thumb names, and -- for a tagged slider -- the section's tag, the tagged-click shape (",
+            text.link(ui.event.click()),
+            "). Opt-in is the ",
+            text.link(ui.section.slider()),
+            " prop, not a capture member -- the commit is machinery's (the compositor computes it from the scene and the pointer), and a view never receives a per-move event. A release on the value the thumb already showed commits nothing (the zero-delta rule)."
+        ])
+    ])
+    db.schema(ui.event())
+    db.schema.extends(ui.event())
+    db.shape([int()])
+    db.shape([int(), string()])
+
+    test()::
+        ui.event.slid(v) = ui.event.slid(42)
+        test.eq(42, v)
+        ui.event.slid(v2, tag) = ui.event.slid(7, "r")
+        test.eq(7, v2)
+        test.eq("r", tag)
+        test.fail(ui.event.slid(42) = ui.event.slid(42, "r"))
+    end
+)
+
+// Refs: adr/0177-the-color-editors-render.md (ADR-0177)
+color.editor.layout(
+    db.id("c662dc05-ccfd-4c4b-a533-a1444370fe53")
+    db.doc([
+        text.para([
+            "The color editor's shared geometry: ",
+            text.code("color.editor.layout(rows, w)"),
+            " yields four rows ",
+            text.code("[index, label, y, label_x, slider_x, slider_w, field_x, field_w, range]"),
+            " -- the 32-pixel swatch at y 4, the first row at y 40 on a 24-pixel stride, the fixed 44-pixel field at the right edge, the slider between. Render builds both controls from these rows and the drop clause hit-tests the swatch's own constants; one walk, so a resize cannot disconnect them (ADR-0177)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [rows, w]::
+        color.editor.channels(chs)
+        sw = w - 68.0
+        fx = w - 48.0
+        rows = [
+            [i, label, 40.0 + i * 24.0, 4.0, 16.0, sw, fx, 44.0, dom]
+            for list.member([i, label, dom], chs)
+        ]
+    end
+
+    test()::
+        color.editor.layout(rows, 200.0)
+        rows = [
+            [0, "r", 40.0, 4.0, 16.0, 132.0, 152.0, 44.0, range.to(0, 256)]
+            [1, "g", 64.0, 4.0, 16.0, 132.0, 152.0, 44.0, range.to(0, 256)]
+            [2, "b", 88.0, 4.0, 16.0, 132.0, 152.0, 44.0, range.to(0, 256)]
+            [3, "a", 112.0, 4.0, 16.0, 132.0, 152.0, 44.0, range.to(0, 101)]
+        ]
+    end
+)
+
+// Refs: adr/0177-the-color-editors-render.md (ADR-0177)
+color.editor.values(
+    db.id("a464a4a6-4975-4107-9fde-8273e83e4be2")
+    db.doc([
+        text.para([
+            "The color editor's slider values: ",
+            text.code("color.editor.values(vals, value)"),
+            " unpacks a ",
+            text.code("color.rgba"),
+            " into ",
+            text.code("[r, g, b, alpha_position]"),
+            " -- the three int channels and the alpha float rounded to an int position over 0..100 (",
+            text.code("float.floor(a * 100 + 0.5)"),
+            "). The text buffers read the unquantized channel values instead (",
+            text.link(color.editor.rows.of()),
+            "), so the field never loses precision to the slider."
+        ])
+    ])
+    db.schema(predicate())
+
+    [vals, val]::
+        box(val, color.rgba(), [r, g, b, a])
+        float.floor(ap, a * 100.0 + 0.5)
+        vals = [r, g, b, ap]
+    end
+
+    test()::
+        color.editor.values(vals, color.rgba(10, 20, 30, 0.5))
+        test.eq([10, 20, 30, 50], vals)
+        color.editor.values(vals2, color.rgba(1, 2, 3, 1.0))
+        test.eq([1, 2, 3, 100], vals2)
+    end
+)
+
+// Refs: adr/0177-the-color-editors-render.md (ADR-0177)
+color.editor.rows.of(
+    db.id("5a9a12ee-6ae9-46e0-8aee-2a82785a1074")
+    db.doc([
+        text.para([
+            "The color editor's rows read: ",
+            text.code("color.editor.rows.of(rows, morph)"),
+            " binds the rows param when present, else derives -- four ",
+            text.code("[buffer, caret, anchor]"),
+            " triples in channel order, each buffer the channel's canonical text through ",
+            text.link(string.render()),
+            " (the alpha float included, unquantized). One clause for render, handle, and the commands alike."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, morph]::
+        try db.datom(color.editor.rows(morph, out))
+        then ok()
+        else
+            db.datom(ui.morph.value(morph, val))
+            box(val, color.rgba(), [r, g, b, a])
+            out = [
+                [buf, 0, 0]
+                for list.member(tv, [r, g, b, a])
+                , string.render(buf, tv)
+            ]
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.value(), color.rgba(10, 20, 30, 0.5)]
+        ])
+        color.editor.rows.of(rows, m)
+        test.eq([["10", 0, 0], ["20", 0, 0], ["30", 0, 0], ["0.5", 0, 0]], rows)
+        db.command.execute(_, color.editor.edit(m, [["1", 0, 0], ["2", 0, 0], ["3", 0, 0], ["4", 0, 0]], 2))
+        color.editor.rows.of(stored, m)
+        test.eq(4, @list.length(stored))
+    end
+)
+
+// Refs: adr/0178-the-color-editors-interaction.md (ADR-0178)
+color.editor.press(
+    db.id("7f26ce5c-0da8-4d83-bb01-1f3d41afaf87")
+    db.doc([
+        text.para([
+            "The color editor's field press, computed: ",
+            text.code("color.editor.press([rows, focus], rows0, w, pt)"),
+            " -- the row whose band the point lands in (the slider's area declines: the slide gesture is the compositor's, the field's band is the text's), the caret at the measured index within that row's buffer (",
+            text.link(ui.field.index.at()),
+            " over ",
+            text.link(ui.input.body.text()),
+            "), the anchor collapsed, the row focused. Pure -- the caller executes ",
+            text.link(color.editor.edit()),
+            " with the pair."
+        ])
+    ])
+    db.schema(predicate())
+
+    [[rows2, focus2], rows0, w, point(px, py)]::
+        color.editor.layout(geoms, w)
+        list.member([i, _, ry, _, _, _, fx, fw, _], geoms)
+        px >= fx
+        px < fx + fw
+        py >= ry
+        py < ry + 20.0
+        list.at(row, rows0, i)
+        [buf, _, _] = row
+        ui.field.index.at(ci, px - fx - 4.0, ui.input.body.text(), buf)
+        rows2 = [
+            nrow
+            for range.to(k, 0, 4)
+            , list.at(r1, rows0, k)
+            , try k = i
+              then nrow = [buf, ci, ci]
+              else nrow = r1
+              end
+        ]
+        focus2 = i
+    end
+
+    test()::
+        rows0 = [["10", 0, 0], ["20", 0, 0], ["30", 0, 0], ["0.5", 0, 0]]
+        color.editor.press([rows, f], rows0, 200.0, point(160.0, 46.0))
+        test.eq(0, f)
+        [b0, c0, a0] = @list.at(rows, 0)
+        test.eq("10", b0)
+        test.ok(c0 >= 0)
+        test.eq(c0, a0)
+        color.editor.press([rows2, f2], rows0, 200.0, point(160.0, 94.0))
+        test.eq(2, f2)
+        // the slider's area declines
+        test.fail(color.editor.press(_, rows0, 200.0, point(60.0, 46.0)))
+    end
+)
+
+// Refs: adr/0178-the-color-editors-interaction.md (ADR-0178)
+color.editor.drag(
+    db.id("e5d37100-d654-409c-a5cc-d0820e6155c0")
+    db.doc([
+        text.para([
+            "The color editor's field drag, computed: ",
+            text.code("color.editor.drag([rows2, focus2], rows0, w, focus0, pt)"),
+            " -- the focused row kept, the caret extended to the measured index, the anchor staying where the press put it (",
+            text.link(db.entity.editor.drag()),
+            "'s shape). Pure -- the caller executes ",
+            text.link(color.editor.edit()),
+            " with the pair."
+        ])
+    ])
+    db.schema(predicate())
+
+    [[rows2, focus2], rows0, w, focus0, point(px, py)]::
+        color.editor.layout(geoms, w)
+        list.at([_, _, ry, _, _, _, fx, fw, _], geoms, focus0)
+        px >= fx
+        px < fx + fw
+        py >= ry
+        py < ry + 20.0
+        list.at(row, rows0, focus0)
+        [buf, _, anchor] = row
+        ui.field.index.at(ci, px - fx - 4.0, ui.input.body.text(), buf)
+        rows2 = [
+            nrow
+            for range.to(k, 0, 4)
+            , list.at(r1, rows0, k)
+            , try k = focus0
+              then nrow = [buf, ci, anchor]
+              else nrow = r1
+              end
+        ]
+        focus2 = focus0
+    end
+
+    test()::
+        rows0 = [["10", 2, 0], ["20", 0, 0], ["30", 0, 0], ["0.5", 0, 0]]
+        color.editor.drag([rows, f], rows0, 200.0, 0, point(170.0, 46.0))
+        [b0, c0, a0] = @list.at(rows, 0)
+        test.eq("10", b0)
+        test.ok(c0 >= 2)
+        test.eq(0, a0)
+        test.eq(0, f)
+        test.fail(color.editor.drag(_, rows0, 200.0, 0, point(60.0, 46.0)))
+    end
+)
+
+// Refs: adr/0178-the-color-editors-interaction.md (ADR-0178)
+color.editor.compose(
+    db.id("1bfa77fa-9221-4c78-8204-a08673fb8600")
+    db.doc([
+        text.para([
+            "Composition, one predicate both writing paths call: ",
+            text.code("color.editor.compose(out, value, channel, v)"),
+            " replaces one channel of a ",
+            text.code("color.rgba"),
+            " -- ",
+            text.code("channel"),
+            " one of ",
+            text.code("\"r\""),
+            ", ",
+            text.code("\"g\""),
+            ", ",
+            text.code("\"b\""),
+            ", ",
+            text.code("\"a\""),
+            ", ",
+            text.code("v"),
+            " the channel's semantic value (an int 0-255, or the alpha float 0.0-1.0). A value that is not an rgba, or a channel outside the roster, fails."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, value, "r", v]::
+        box(value, color.rgba(), [_, g, b, a])
+        out = color.rgba(v, g, b, a)
+    end
+
+    [out, value, "g", v]::
+        box(value, color.rgba(), [r, _, b, a])
+        out = color.rgba(r, v, b, a)
+    end
+
+    [out, value, "b", v]::
+        box(value, color.rgba(), [r, g, _, a])
+        out = color.rgba(r, g, v, a)
+    end
+
+    [out, value, "a", v]::
+        box(value, color.rgba(), [r, g, b, _])
+        out = color.rgba(r, g, b, v)
+    end
+
+    test()::
+        color.editor.compose(o, color.rgba(1, 2, 3, 0.5), "r", 9)
+        test.eq(color.rgba(9, 2, 3, 0.5), o)
+        color.editor.compose(o2, color.rgba(1, 2, 3, 0.5), "a", 0.25)
+        test.eq(color.rgba(1, 2, 3, 0.25), o2)
+        test.fail(color.editor.compose(_, color.rgba(1, 2, 3, 0.5), "x", 1))
+        test.fail(color.editor.compose(_, color.tint(), "r", 1))
+    end
+)
+
+// Refs: adr/0178-the-color-editors-interaction.md (ADR-0178)
+color.editor.parse(
+    db.id("db268a41-ba13-4c5d-b7d8-32cc77a09430")
+    db.doc([
+        text.para([
+            "The color editor's channel read: ",
+            text.code("color.editor.parse(channel, buffer, v)"),
+            " parses a field buffer through ",
+            text.link(string.parse.value()),
+            " and checks it against the channel's domain -- ",
+            text.code("r"),
+            "/",
+            text.code("g"),
+            "/",
+            text.code("b"),
+            " an int 0-255, ",
+            text.code("a"),
+            " a float 0.0-1.0. Fails on a parse error, a wrong type, or an out-of-range value; ",
+            text.link(color.editor.submit()),
+            " branches on the failure to record the error."
+        ])
+    ])
+    db.schema(predicate())
+
+    [channel, buf, v]::
+        string.parse.value(parsed, buf)
+        ok(v) = parsed
+        try channel = "a"
+        then
+            float(v)
+            v >= 0.0
+            v <= 1.0
+        else
+            int(v)
+            v >= 0
+            v <= 255
+        end
+    end
+
+    test()::
+        color.editor.parse("r", "200", v)
+        test.eq(200, v)
+        color.editor.parse("a", "0.37", va)
+        test.eq(0.37, va)
+        test.fail(color.editor.parse("r", "256", _))
+        test.fail(color.editor.parse("r", "1.5", _))
+        test.fail(color.editor.parse("a", "1.5", _))
+        test.fail(color.editor.parse("a", "1", _))
+        test.fail(color.editor.parse("r", "zzz", _))
+    end
+)
+
+// Refs: adr/0178-the-color-editors-interaction.md (ADR-0178)
+color.editor.edit(
+    db.id("89010351-864c-4cef-a428-ea40a2bf8a33")
+    db.doc([
+        text.para([
+            "Store the color editor's row state: ",
+            text.code("color.editor.edit(morph, rows, focus)"),
+            " retract-carries the whole rows list and the focus index -- the no-op-suppressed writes the keystroke, press, and drag handlers execute once per event. The value is untouched: the edit state buffers until a submit or a slide."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), value(), int()])
+
+    db.command.batch(batch, morph, rows, focus)::
+        try db.datom(color.editor.rows(morph, old_rows))
+        then
+            try old_rows = rows
+            then rm = []
+            else rm = [
+                [db.op.retract(), morph, color.editor.rows(), old_rows]
+                [db.op.assert(), morph, color.editor.rows(), rows]
+            ]
+            end
+        else rm = [[db.op.assert(), morph, color.editor.rows(), rows]]
+        end
+        try db.datom(color.editor.focus(morph, old_focus))
+        then
+            try old_focus = focus
+            then fm = []
+            else fm = [
+                [db.op.retract(), morph, color.editor.focus(), old_focus]
+                [db.op.assert(), morph, color.editor.focus(), focus]
+            ]
+            end
+        else fm = [[db.op.assert(), morph, color.editor.focus(), focus]]
+        end
+        list.append(batch, rm, fm)
+    end
+
+    test()::
+        uuid.now(e)
+        db.transact(_, [
+            [e, ui.morph.value(), color.rgba(1, 2, 3, 1.0)]
+            [e, ui.morph.view(), color.editor()]
+        ])
+        db.command.execute(_, color.editor.edit(e, [["5", 0, 0], ["2", 0, 0], ["3", 0, 0], ["1.0", 0, 0]], 0))
+        test.ok(db.datom(color.editor.rows(e, _)))
+        test.ok(db.datom(color.editor.focus(e, 0)))
+        // the no-op: a re-assertion writes nothing
+        db.datom(db.command.batch(color.editor.edit(), clause))
+        apply([batch, e, [["5", 0, 0], ["2", 0, 0], ["3", 0, 0], ["1.0", 0, 0]], 0], clause)
+        test.eq([], batch)
+    end
+)
+
+// Refs: adr/0178-the-color-editors-interaction.md (ADR-0178)
+color.editor.channel.set(
+    db.id("f534484f-6e09-4acf-a134-673f8848b21a")
+    db.doc([
+        text.para([
+            "Set one channel from the slider: ",
+            text.code("color.editor.channel.set(morph, channel, value)"),
+            " reads the morph's ",
+            text.code("color.rgba"),
+            " value, composes the channel through ",
+            text.link(color.editor.compose()),
+            " (the alpha position divided by 100 at the write -- 37/100 is the same double as the literal 0.37, never an accumulated step), and retract-carries the value. The row state and the recorded error dispose, so the render re-derives the canonical buffers. A same-value write expands to nothing; a non-rgba value, an unknown channel, or an out-of-domain position is a silent veto."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), string(), int()])
+
+    db.command.batch(batch, morph, channel, value)::
+        db.datom(ui.morph.value(morph, old))
+        box(old, color.rgba(), [_, _, _, _])
+        try channel = "a"
+        then
+            value >= 0
+            value <= 100
+            v = value / 100.0
+        else
+            value >= 0
+            value <= 255
+            v = value
+        end
+        color.editor.compose(next, old, channel, v)
+        try next = old
+        then batch = []
+        else
+            moves = [
+                [db.op.retract(), morph, ui.morph.value(), old]
+                [db.op.assert(), morph, ui.morph.value(), next]
+            ]
+            try db.datom(color.editor.rows(morph, old_rows))
+            then list.append(m1, moves, [[db.op.retract(), morph, color.editor.rows(), old_rows]])
+            else m1 = moves
+            end
+            try db.datom(color.editor.error(morph, old_err))
+            then list.append(batch, m1, [[db.op.retract(), morph, color.editor.error(), old_err]])
+            else batch = m1
+            end
+        end
+    end
+
+    test()::
+        uuid.now(e)
+        db.transact(_, [
+            [e, ui.morph.value(), color.rgba(10, 20, 30, 0.5)]
+            [e, ui.morph.view(), color.editor()]
+        ])
+        db.command.execute(_, color.editor.channel.set(e, "g", 88))
+        test.ok(db.datom(ui.morph.value(e, color.rgba(10, 88, 30, 0.5))))
+        db.command.execute(_, color.editor.channel.set(e, "a", 100))
+        test.ok(db.datom(ui.morph.value(e, color.rgba(10, 88, 30, 1.0))))
+        test.fail(db.command.execute(_, color.editor.channel.set(e, "a", 101)))
+        test.fail(db.command.execute(_, color.editor.channel.set(e, "r", 256)))
+        db.datom(db.command.batch(color.editor.channel.set(), clause))
+        apply([batch, e, "r", 10], clause)
+        test.eq([], batch)
+    end
+)
+
+// Refs: adr/0178-the-color-editors-interaction.md (ADR-0178)
+color.editor.submit(
+    db.id("1d7e064e-d2f2-4be3-9966-b8ee2f471d2a")
+    db.doc([
+        text.para([
+            "Commit one channel's buffer: ",
+            text.code("color.editor.submit(morph, channel)"),
+            " -- the no-veto branch. A buffer that parses and fits the channel's domain composes through ",
+            text.link(color.editor.compose()),
+            " and retract-carries the value, then disposes the rows, focus, and error. A buffer that does not (",
+            text.link(color.editor.parse()),
+            " fails) records ",
+            text.code("db.error.type_mismatch(expected, received)"),
+            " -- the expected string the channel's domain, the received the raw buffer -- and writes nothing else, so the edit state stands and the error line paints. No new error case."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), string()])
+
+    db.command.batch(batch, morph, channel)::
+        db.datom(ui.morph.value(morph, old))
+        box(old, color.rgba(), [_, _, _, _])
+        color.editor.channels(chs)
+        list.member([i, channel, _], chs)
+        color.editor.rows.of(rows, morph)
+        list.at(row, rows, i)
+        [buf, _, _] = row
+        try color.editor.parse(channel, buf, v)
+        then
+            color.editor.compose(next, old, channel, v)
+            moves = [
+                [db.op.retract(), morph, ui.morph.value(), old]
+                [db.op.assert(), morph, ui.morph.value(), next]
+            ]
+            try db.datom(color.editor.rows(morph, old_rows))
+            then list.append(m1, moves, [[db.op.retract(), morph, color.editor.rows(), old_rows]])
+            else m1 = moves
+            end
+            try db.datom(color.editor.focus(morph, old_focus))
+            then list.append(m2, m1, [[db.op.retract(), morph, color.editor.focus(), old_focus]])
+            else m2 = m1
+            end
+            try db.datom(color.editor.error(morph, old_err))
+            then list.append(batch, m2, [[db.op.retract(), morph, color.editor.error(), old_err]])
+            else batch = m2
+            end
+        else
+            try channel = "a"
+            then expected = "float 0.0-1.0"
+            else expected = "int 0-255"
+            end
+            err = db.error.type_mismatch(expected, buf)
+            try db.datom(color.editor.error(morph, prior))
+            then batch = [
+                [db.op.retract(), morph, color.editor.error(), prior]
+                [db.op.assert(), morph, color.editor.error(), err]
+            ]
+            else batch = [[db.op.assert(), morph, color.editor.error(), err]]
+            end
+        end
+    end
+
+    test()::
+        uuid.now(e)
+        db.transact(_, [
+            [e, ui.morph.value(), color.rgba(1, 2, 3, 0.5)]
+            [e, ui.morph.view(), color.editor()]
+        ])
+        db.command.execute(_, color.editor.edit(
+            e,
+            [["200", 0, 0], ["2", 0, 0], ["3", 0, 0], ["0.25", 0, 0]],
+            0
+        ))
+        db.command.execute(_, color.editor.submit(e, "r"))
+        test.ok(db.datom(ui.morph.value(e, color.rgba(200, 2, 3, 0.5))))
+        test.fail(db.datom(color.editor.rows(e, _)))
+        test.fail(db.datom(color.editor.focus(e, _)))
+        // the bad buffer records and keeps the value; the state stands
+        db.command.execute(_, color.editor.edit(
+            e,
+            [["zzz", 0, 0], ["2", 0, 0], ["3", 0, 0], ["0.25", 0, 0]],
+            0
+        ))
+        db.command.execute(_, color.editor.submit(e, "r"))
+        test.ok(db.datom(color.editor.error(e, db.error.type_mismatch("int 0-255", "zzz"))))
+        test.ok(db.datom(ui.morph.value(e, color.rgba(200, 2, 3, 0.5))))
+        test.ok(db.datom(color.editor.rows(e, _)))
+        // alpha's expected string differs
+        db.command.execute(_, color.editor.edit(
+            e,
+            [["200", 0, 0], ["2", 0, 0], ["3", 0, 0], ["2.0", 0, 0]],
+            3
+        ))
+        db.command.execute(_, color.editor.submit(e, "a"))
+        test.ok(db.datom(color.editor.error(e, db.error.type_mismatch("float 0.0-1.0", "2.0"))))
+    end
+)
+
+// Refs: adr/0178-the-color-editors-interaction.md (ADR-0178)
+color.editor.set(
+    db.id("9a1c5f23-77d1-4a4e-9b4f-2f6f2f7c1a10")
+    db.doc([
+        text.para([
+            "Replace the color editor's whole value: ",
+            text.code("color.editor.set(morph, rgba)"),
+            " -- the drop's command. The value is checked against ",
+            text.code("color.rgba()"),
+            " with ",
+            text.link(type.check()),
+            " (a symbolic slot and ",
+            text.link(color.transparent()),
+            " have no channels, so they decline), the write is retract-carried and no-op suppressed, and the row state, focus, and error dispose."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), color.rgba()])
+
+    db.command.batch(batch, morph, rgba)::
+        type.check(color.rgba(), rgba)
+        db.datom(ui.morph.value(morph, old))
+        try old = rgba
+        then batch = []
+        else
+            moves = [
+                [db.op.retract(), morph, ui.morph.value(), old]
+                [db.op.assert(), morph, ui.morph.value(), rgba]
+            ]
+            try db.datom(color.editor.rows(morph, old_rows))
+            then list.append(m1, moves, [[db.op.retract(), morph, color.editor.rows(), old_rows]])
+            else m1 = moves
+            end
+            try db.datom(color.editor.focus(morph, old_focus))
+            then list.append(m2, m1, [[db.op.retract(), morph, color.editor.focus(), old_focus]])
+            else m2 = m1
+            end
+            try db.datom(color.editor.error(morph, old_err))
+            then list.append(batch, m2, [[db.op.retract(), morph, color.editor.error(), old_err]])
+            else batch = m2
+            end
+        end
+    end
+
+    test()::
+        uuid.now(e)
+        db.transact(_, [
+            [e, ui.morph.value(), color.rgba(1, 2, 3, 1.0)]
+            [e, ui.morph.view(), color.editor()]
+        ])
+        db.command.execute(_, color.editor.set(e, color.rgba(4, 5, 6, 0.5)))
+        test.ok(db.datom(ui.morph.value(e, color.rgba(4, 5, 6, 0.5))))
+        test.fail(db.command.execute(_, color.editor.set(e, color.transparent())))
+        test.fail(db.command.execute(_, color.editor.set(e, color.tint())))
+        db.datom(db.command.batch(color.editor.set(), clause))
+        apply([batch, e, color.rgba(4, 5, 6, 0.5)], clause)
+        test.eq([], batch)
     end
 )

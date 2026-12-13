@@ -358,6 +358,11 @@ pub(crate) struct ShadowSection {
     /// value and view stay driver-side — the assembly records them beside
     /// the paths, machine Values never entering the wire.
     pub(crate) drag: bool,
+    /// The slide gesture's domain (ADR-0176): presence of the
+    /// `ui.section.slider` prop, decoded to its two bounds — protocol-final
+    /// content like the tag (a domain-only change is one upsert). Absent =
+    /// the section is not a slider.
+    pub(crate) slider: Option<(i64, i64)>,
     /// Root-only (`ui.section.theme`): resolved slots; refreshed like any
     /// resource, riding `SetTheme`.
     pub(crate) theme: Option<ShadowRes>,
@@ -578,6 +583,14 @@ impl<'m> Resolver<'m> {
             }
             None => false,
         };
+        // ADR-0176: the slide gesture's domain rides the props as
+        // ui.section.slider — the component's range() value, decoded to its
+        // two bounds. The wire carries the bounds (the compositor's mapping
+        // needs them); absent = not a slider, the default.
+        let slider = match prop(m, &props, "ui.section.slider")? {
+            Some(v) => Some(crate::emit::slider_of(m, &v, "ui.section.slider")?),
+            None => None,
+        };
         let children = list_of(&items[1], "ui.section children")?;
         let mut out = ShadowSection {
             id: 0,
@@ -588,6 +601,7 @@ impl<'m> Resolver<'m> {
             tag,
             press,
             drag,
+            slider,
             theme: None,
             children: Vec::with_capacity(children.len()),
         };
@@ -1423,6 +1437,7 @@ impl<'a> Walk<'a> {
                     || new.tag != p.tag
                     || new.press != p.press
                     || new.drag != p.drag
+                    || new.slider != p.slider
             }
             None => true,
         };
@@ -1447,6 +1462,9 @@ impl<'a> Walk<'a> {
                 tag: new.tag.clone(),
                 pressed,
                 drag: new.drag,
+                slider: new
+                    .slider
+                    .map(|(min, max)| crate::render::scene::Slider { min, max }),
             }));
         } else if reorder {
             self.msgs.push(Message::ReorderChildren {

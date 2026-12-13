@@ -1165,6 +1165,15 @@ pub unsafe extern "C" fn ment_compositor_tear_frame(c: *mut WebCompositor, id: I
     with_comp(c, |wc| wc.comp.tear_frame(id)).unwrap_or(0)
 }
 
+/// The slide gesture's thumb section (ADR-0176): nonzero when the grabbed
+/// section carries the slider prop — the client marks the drag active (the
+/// ghost holds until the commit's batch clears it) and repaints. `0` when
+/// the press is not a slide.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_slider_frame(c: *mut WebCompositor, id: Id) -> Id {
+    with_comp(c, |wc| wc.comp.slider_frame(id)).unwrap_or(0)
+}
+
 /// A pure-local scroll commit (ADR-0055 decision 6): the browser pans
 /// provisionally during the gesture and commits once — `origin` the
 /// absolute new viewport origin in board coordinates, `(x, y)` the pointer

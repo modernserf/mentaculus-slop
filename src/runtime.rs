@@ -1199,20 +1199,24 @@ impl Driver {
                     machinery_execute(m, cmd)?;
                     Ok(Delivery::Delivered(1))
                 }
-                EventKind::Torn(p) => {
+                EventKind::Torn { at, corner } => {
                     // The tear-off release (ADR-0141/0142): the stamped
                     // section's payload resolves the release — the deepest
                     // frame containing the point runs its view's drop
                     // clause (an embed window: the structural spawn one
                     // level down), no frame at all: the presented board
-                    // spawns, everything else declines silently.
+                    // spawns, everything else declines silently. The commit
+                    // carries both the release point (routing and drop
+                    // hit-testing) and the ghost's top-left (the spawn's
+                    // position), so a spawn lands where the drag showed it.
                     let n = tear_release(
                         m,
                         &self.tears,
                         &self.frame_rects,
                         &self.board_offsets,
                         ev.section,
-                        *p,
+                        *at,
+                        *corner,
                     )?;
                     Ok(Delivery::Delivered(n))
                 }
@@ -1275,7 +1279,20 @@ impl Driver {
             // select-mode machinery block above intercepts it (ADR-0141),
             // and outside select mode the stamp is absent so no tear grab
             // can exist. Dropped keeps the match total.
-            EventKind::Torn(_) => return Ok(Delivery::Dropped),
+            EventKind::Torn { .. } => return Ok(Delivery::Dropped),
+            // The slide gesture's commit (ADR-0176): the released thumb's
+            // value and the slider's tag — the tagged-click shape, per-arity
+            // beside the untagged one. Browse-mode machinery only, so the
+            // view-bound arm is exactly where it lands.
+            EventKind::Slid { value, tag } => {
+                let head = id(m, "ui.event.slid")?;
+                match tag {
+                    Some(tag) => {
+                        Value::box_(head, vec![Value::int(*value), Value::string(tag.clone())])
+                    }
+                    None => Value::box_(head, vec![Value::int(*value)]),
+                }
+            }
         };
 
         // One provide extent per event — a fresh pattern scope per delivery,
@@ -2206,6 +2223,100 @@ fn stamp_drag_walk(
     }
 }
 
+/// The slider-stamp walk (ADR-0176), browse mode's read of a view tree:
+/// every `ui.section.slider`-stamped section gains `pointer.down` in its
+/// capture set — the prop-armed control's opt-in, the slide gesture being
+/// the compositor's (the view never captures, so nothing per move can reach
+/// the log). Select mode leaves the tree alone: there the frame's press
+/// selects and moves, and the slider section stays event-transparent.
+/// Returns the rewritten tree when anything changed; unchanged subtrees ride
+/// untouched (the drag walk's structural-sharing posture).
+fn stamp_slider_walk(m: &Machine, ids: &Ids, tree: &Value) -> Result<Option<Value>, String> {
+    let (head, items) = tree
+        .resolve_box()
+        .map_err(|_| "element tree node is not a box".to_string())?;
+    if head != ids.ui_section {
+        return Ok(None); // a primitive: no stamp, no capture
+    }
+    let props = items
+        .get(0)
+        .ok_or("ui.section value is missing its props map")?
+        .resolve_map()
+        .map_err(|_| "ui.section props must be a map".to_string())?;
+    let children = items
+        .get(1)
+        .ok_or("ui.section value is missing its children")?;
+    let (children_head, children_items) = children
+        .resolve_box()
+        .map_err(|_| "ui.section children are not a list".to_string())?;
+    if children_head != crate::idents::LIST {
+        return Err("ui.section children are not a list".into());
+    }
+    let mut new_children: Vec<Value> = Vec::with_capacity(children_items.len());
+    let mut kids_changed = false;
+    for child in &children_items {
+        let is_section = child
+            .resolve_box()
+            .map(|(h, _)| h == ids.ui_section)
+            .unwrap_or(false);
+        if is_section {
+            match stamp_slider_walk(m, ids, child)? {
+                Some(t) => {
+                    new_children.push(t);
+                    kids_changed = true;
+                }
+                None => new_children.push(child.clone()),
+            }
+        } else {
+            new_children.push(child.clone());
+        }
+    }
+    let mut new_props = props.clone();
+    let mut stamped = false;
+    if let Some(slider_value) = crate::emit::prop(m, &props, "ui.section.slider")? {
+        stamped = true;
+        crate::emit::slider_of(m, &slider_value, "ui.section.slider")?;
+        let capture_key = Value::box_(ids.sec_capture, Vec::new());
+        let down = Value::box_(ids.event_pointer_down, Vec::new());
+        let new_capture = match props.get(&capture_key) {
+            Some(Some(cap)) => {
+                let (cap_head, cap_items) = cap
+                    .resolve_box()
+                    .map_err(|_| "the capture prop is not a box".to_string())?;
+                if cap_head != ids.ui_capture || cap_items.len() != 1 {
+                    return Err("the capture prop is not a ui.capture value".into());
+                }
+                let set = cap_items[0]
+                    .resolve_map()
+                    .map_err(|_| "ui.capture's set is not a map".to_string())?;
+                if set.contains_key(&down) {
+                    None
+                } else {
+                    let mut with_down = set.clone();
+                    with_down.insert(down, None);
+                    Some(Value::box_(ids.ui_capture, vec![Value::map(with_down)]))
+                }
+            }
+            _ => {
+                let mut set = im::OrdMap::new();
+                set.insert(down, None);
+                Some(Value::box_(ids.ui_capture, vec![Value::map(set)]))
+            }
+        };
+        if let Some(capture) = new_capture {
+            new_props.insert(capture_key, Some(capture));
+        }
+    }
+    if stamped || kids_changed {
+        Ok(Some(Value::box_(
+            ids.ui_section,
+            vec![Value::map(new_props), Value::list(new_children)],
+        )))
+    } else {
+        Ok(None)
+    }
+}
+
 /// One morph's frame (ADR-0054 decision 3) and its embed splice
 /// (ADR-0104): the frame is machinery's — position/size from the morph
 /// entity, the subtree capture union, select mode's gesture opt-ins — the
@@ -2253,7 +2364,13 @@ fn assemble_morph_frame(
             None => tree,
         }
     } else {
-        tree
+        // Browse mode arms the sliders (ADR-0176): the prop-stamped sections
+        // gain the press capture, the compositor's slide gesture the only
+        // reader. Select mode's branch above owns the tree instead.
+        match stamp_slider_walk(m, ids, &tree)? {
+            Some(stamped) => stamped,
+            None => tree,
+        }
     };
     // The chrome shadow (ADR-0057): a machinery sibling section immediately
     // before the frame — shadow and frame rise and fall together (the
@@ -3050,6 +3167,7 @@ fn tear_release(
     offsets: &std::collections::HashMap<uuid::Uuid, (f64, f64)>,
     section: u64,
     at: render::Point,
+    corner: render::Point,
 ) -> Result<usize, String> {
     let ids = Ids::resolve(m)?;
     let Some(stamp) = tears.get(&section) else {
@@ -3094,7 +3212,7 @@ fn tear_release(
                 let Some(&(ox, oy)) = offsets.get(&sub_board) else {
                     return Ok(0);
                 };
-                let pt = geometry(ids.point, at.x - ox, at.y - oy);
+                let pt = geometry(ids.point, corner.x - ox, corner.y - oy);
                 return tear_spawn(m, &ids, &stamp, sub_board, pt);
             }
             Ok(0) // a non-accepting view: the drop declines silently
@@ -3115,7 +3233,7 @@ fn tear_release(
             let Some(&(ox, oy)) = offsets.get(&board) else {
                 return Ok(0);
             };
-            let pt = geometry(ids.point, at.x - ox, at.y - oy);
+            let pt = geometry(ids.point, corner.x - ox, corner.y - oy);
             tear_spawn(m, &ids, &stamp, board, pt)
         }
     }

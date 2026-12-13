@@ -316,6 +316,30 @@ pub(crate) fn drag_of(m: &Machine, v: &Value, what: &str) -> Result<(Value, Valu
     Ok((items[0].clone(), items[1].clone()))
 }
 
+/// The slider's domain value (ADR-0176): `ui.section.slider` carries the
+/// component's range — a `range()` value box, decoded to its two integer
+/// bounds. The domain is half-open (`[min, max)`), the track's arithmetic
+/// reading `min` and `max - 1` only; a single-member domain (`max = min + 1`)
+/// pins the thumb at the track's start.
+pub(crate) fn slider_of(m: &Machine, v: &Value, what: &str) -> Result<(i64, i64), String> {
+    let (id, items) = box_parts(v)?;
+    if items.len() != 2 {
+        return Err(format!("{what}: expected a range(min, max) value"));
+    }
+    let range = ident_of(m, "range")?;
+    let schema = ident_of(m, "db.schema")?;
+    let is_range = m
+        .checkout
+        .attr_values(id, schema)
+        .iter()
+        .filter_map(|parent| ref_id(parent, what).ok())
+        .any(|parent| parent == range);
+    if !is_range {
+        return Err(format!("{what}: expected a range(min, max) value"));
+    }
+    Ok((int_of(&items[0], what)?, int_of(&items[1], what)?))
+}
+
 /// The pixel dims value — the punned `bitmap.size(w, h)` box (ADR-0131; the
 /// canonical spelling) or the legacy two-int list the bare-attr data may
 /// still hold — `bitmap.size`, `pattern.size`.
@@ -757,6 +781,7 @@ mod tests {
             vec![
                 "docs/screenshots/demo.board.gallery.bitmap.png",
                 "docs/screenshots/demo.board.gallery.button.png",
+                "docs/screenshots/demo.board.gallery.color.png",
                 "docs/screenshots/demo.board.gallery.doc.png",
                 "docs/screenshots/demo.board.gallery.drops.png",
                 "docs/screenshots/demo.board.gallery.editors.png",
@@ -786,6 +811,7 @@ mod tests {
         let names = [
             ("demo.board.gallery.bitmap", Carrier::Board),
             ("demo.board.gallery.button", Carrier::Board),
+            ("demo.board.gallery.color", Carrier::Board),
             ("demo.board.gallery.doc", Carrier::Board),
             ("demo.board.gallery.drops", Carrier::Board),
             ("demo.board.gallery.editors", Carrier::Board),

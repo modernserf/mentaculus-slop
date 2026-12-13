@@ -58,4 +58,4 @@ Two things are missing, and the second is the interesting one.
 - `docs/WORKPLAN.md` — the landed row.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/color-editor.md` itself is this charter.
 
-Status: seeded 2026-12-13, awaiting the workstream sandbox.
+Status: merged into main on 2026-12-13.
