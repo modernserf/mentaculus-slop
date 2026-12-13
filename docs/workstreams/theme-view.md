@@ -46,3 +46,5 @@ The demo has only `demo.theme.classic` and `demo.theme.dark`, and the dark golde
 - `src/emit.rs` — the manifest's expected path and carrier lists.
 - `docs/WORKPLAN.md` — the landed row.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/theme-view.md` itself is this charter.
+
+Status: merged into main on 2026-12-13.

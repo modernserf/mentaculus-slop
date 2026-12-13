@@ -49,8 +49,11 @@
 //! the reconciler untouched). At emission each referenced resource is
 //! compared against the last uploaded content: equal → reuse the protocol
 //! id, changed → re-upload *the same id* (upload-over-id replaces), fresh →
-//! upload. The theme rides `SetTheme` (id-less); `Some` → `None` has no
-//! unset message, so it emits nothing and records a warning.
+//! upload. The theme rides `SetTheme` (id-less) and is compared against the
+//! last `SetTheme` in the log, not against a per-entity upload: a switch back
+//! to an unchanged theme must re-emit it or the page keeps the old palette
+//! while the data and the toggles update. `Some` → `None` has no unset
+//! message, so it emits nothing and records a warning.
 //!
 //! **The equivalence criterion**: applying a reconciler's first emission
 //! plus deltas paints bit-identically to a fresh full emission of the final
@@ -1086,6 +1089,8 @@ struct Tracked {
 
 struct Walk<'a> {
     resources: &'a mut HashMap<uuid::Uuid, Tracked>,
+    /// The theme the log last carried (the compositor's current palette).
+    theme: &'a mut Option<crate::render::scene::Theme>,
     /// The content-keyed rows (ADR-0163): the row's content is its key, so the
     /// scan is exact value equality, no hashing.
     inline: &'a mut Vec<Tracked>,
@@ -1118,6 +1123,19 @@ impl<'a> Walk<'a> {
     /// unchanged (each nested resource's own content compare decides whether
     /// its bytes moved; ADR-0078's per-glyph granularity rides this).
     fn refresh(&mut self, res: &ShadowRes) -> Option<Id> {
+        // The theme is the one resource whose truth is the last message,
+        // not the last upload for an entity: `SetTheme` is id-less and
+        // global. Per-entity tracking would suppress a switch back to a
+        // theme this entity already carried while the compositor is
+        // wearing a different one — the click changes the datom and the
+        // toggle, but the page keeps the old palette until a fresh render.
+        if let Resource::Theme(t) = &res.content {
+            if *self.theme != Some(*t) {
+                *self.theme = Some(*t);
+                self.upload(res, None, None);
+            }
+            return None;
+        }
         let protocol = match &res.content {
             Resource::Style(s) => Some(self.protocol_style(s)),
             _ => None,
@@ -1492,6 +1510,10 @@ impl<'a> Walk<'a> {
 pub struct Reconciler {
     prev: Option<ShadowSection>,
     resources: HashMap<uuid::Uuid, Tracked>,
+    /// The last theme this log carried. `SetTheme` is id-less and global:
+    /// what the compositor wears is the last message, not what some entity
+    /// last uploaded, so a switch back to an unchanged theme must re-emit.
+    theme: Option<crate::render::scene::Theme>,
     /// The content-keyed resource rows — inline styles (ADR-0163). Swept each
     /// emission: a row the scene no longer carries is dropped, so memory stays
     /// a function of the scene, not of how many style spellings it has ever
@@ -1509,6 +1531,7 @@ impl Default for Reconciler {
         Reconciler {
             prev: None,
             resources: HashMap::new(),
+            theme: None,
             inline: Vec::new(),
             seen: Vec::new(),
             // ids start at 1 — the static emitter's discipline (root first)
@@ -1554,6 +1577,7 @@ impl Reconciler {
         let prev = self.prev.take();
         let mut walk = Walk {
             resources: &mut self.resources,
+            theme: &mut self.theme,
             inline: &mut self.inline,
             seen: &mut self.seen,
             next_id: &mut self.next_id,
@@ -2487,6 +2511,40 @@ mod tests {
         let c = tree(&m, vec![image(&m, 2.0, 2.0, "demo.gradient", Some(2))]);
         let delta = rec.reconcile(&m, &c).expect("delta");
         assert_eq!(shape(&delta), vec![("draw", 1)]);
+    }
+
+    #[test]
+    fn switching_theme_away_and_back_emits_set_theme_each_time() {
+        // `SetTheme` is id-less and global: the compositor wears the last
+        // message, not the last upload for a theme entity. Switching back
+        // to a previously worn, unchanged palette must re-emit it, or the
+        // data and the toggles update while the page keeps the old colors
+        // until a fresh render (a reload) rebuilds the log.
+        let m = demo_machine();
+        let classic = tree(&m, vec![]);
+        let dark = section(
+            &m,
+            props(
+                &m,
+                vec![
+                    (key(&m, "ui.section.position"), pos(&m, 0.0, 0.0)),
+                    (key(&m, "ui.section.size"), size(&m, 100.0, 80.0)),
+                    (key(&m, "ui.section.theme"), key(&m, "demo.theme.dark")),
+                ],
+            ),
+            vec![],
+        );
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &classic).expect("first emission");
+        assert!(shape(&first).contains(&("set_theme", 0)));
+        let away = rec.reconcile(&m, &dark).expect("switch away");
+        assert_eq!(shape(&away), vec![("set_theme", 0)]);
+        let back = rec.reconcile(&m, &classic).expect("switch back");
+        assert_eq!(shape(&back), vec![("set_theme", 0)]);
+        // The whole delta chain paints like a fresh emission of the final
+        // tree — the equivalence criterion that the missing SetTheme broke.
+        let fresh = emit_fresh(&m, &classic).expect("fresh emission");
+        assert_paint_equal(&[first, away, back].concat(), &fresh);
     }
 
     #[test]

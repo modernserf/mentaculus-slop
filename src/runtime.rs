@@ -8654,6 +8654,7 @@ mod tests {
         let frame = d.frame_of[&seed.home_links[18]];
         click_frame(&mut d, frame);
         let hot_dog = id(&d.machine, "demo.theme.hot.dog.stand").expect("theme");
+        let classic = id(&d.machine, "demo.theme.classic").expect("classic theme");
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
         let theme_attr = id(&d.machine, "ui.screen.theme").expect("theme attr");
         // hot dog stand's card sits at (24, 336); its 28×18 use button
@@ -8672,16 +8673,62 @@ mod tests {
         d.deliver(&click)
             .expect("delivery runs")
             .delivered_or_panic();
-        d.render().expect("render");
+        let msgs = d.render().expect("render");
+        let wrote = d
+            .machine
+            .checkout
+            .attr_values(screen, theme_attr)
+            .into_iter()
+            .next()
+            .expect("a theme preference");
         assert_eq!(
-            d.machine
-                .checkout
-                .attr_values(screen, theme_attr)
-                .into_iter()
-                .next()
-                .map(|v| ref_of(&v)),
-            Some(hot_dog),
+            ref_of(&wrote),
+            hot_dog,
             "use wrote the screen's theme preference"
+        );
+        // The render must carry the new palette to the display, not just
+        // the datom: the theme switch is the SetTheme message whose slots
+        // the compositor resolves at paint time. Read the expectation from
+        // the machine (testing.md invariant 15), not a transcribed color.
+        let expected = expect::theme_slot(&d.machine, hot_dog, "color.background");
+        assert!(
+            msgs.iter().any(|m| matches!(
+                m,
+                crate::render::scene::Message::SetTheme(t) if t.background == expected
+            )),
+            "the render carries the new theme to the compositor: {msgs:?}"
+        );
+        let mut comp = Compositor::new();
+        comp.apply_log(&msgs);
+        assert_eq!(
+            comp.theme().map(|t| t.background),
+            Some(expected),
+            "the compositor holds the new theme"
+        );
+        // Switching back to a previously worn, unchanged palette must
+        // re-emit SetTheme: the compositor's current theme, not the theme
+        // entity's last upload, is what a switch has to overwrite.
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let at = render::Point::new(266.0, 201.0); // classic card's use button
+        comp.pointer_down(at);
+        comp.pointer_up(at);
+        let click = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Click { tag: Some(_), .. }))
+            .expect("the second tagged use click commits");
+        d.deliver(&click)
+            .expect("delivery runs")
+            .delivered_or_panic();
+        let back = d.render().expect("render");
+        let expected_classic = expect::theme_slot(&d.machine, classic, "color.background");
+        assert!(
+            back.iter().any(|m| matches!(
+                m,
+                crate::render::scene::Message::SetTheme(t) if t.background == expected_classic
+            )),
+            "switching back re-emits SetTheme: {back:?}"
         );
     }
 
